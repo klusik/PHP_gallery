@@ -2232,6 +2232,11 @@ after an unconfirmed closure.
 The Qt creation fixture checks root and child creation after a stopped
 Watcher's key closure fails. It also verifies that in-flight closure blocks
 creation and the failed closure still blocks starting a replacement approval.
+The Qt gallery-menu fixture checks native headings, icons and the first actions
+in desktop and narrow windows. Clicking View online gallery uses the exact
+context row and approved installation. The hosted Qt artifact records both
+Czech menu sizes. The Gallery HTTP fixture covers browser Admin authorization,
+the canonical redirect and the rendered child gallery.
 The saved flight fixture checks exact active Watcher binding, stopped recording
 evidence, and use of the shared worker for new PDFs sent to that destination.
 The Qt Photos fixture restores an account's saved tree without a preference

@@ -145,6 +145,9 @@ The connection menu owns local files and saved upload links. Gallery actions
 remain in the selected gallery's menu and follow the authenticated session's
 permissions. Both frontends show the stored card-format choices in their shared
 order, with the label below each icon. Qt wraps the choices as space narrows.
+In the Qt gallery menu, Add subgallery and View online gallery lead the icon
+actions. Short native headings mark Gallery, Watcher, Local cache and Edit &
+tools. Tree rows, folder cards and the gallery heading use the same groups.
 The compact add, refresh and gallery menu buttons leave space for a single
 heading row when it fits, and the format indicator occupies space only when it is visible.
 The saved gallery-tree width applies inside the Photos split and is retained

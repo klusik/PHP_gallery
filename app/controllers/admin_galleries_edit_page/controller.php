@@ -39,6 +39,7 @@ declare(strict_types=1);
 namespace Gallery\Controllers;
 
 use function Gallery\Core\csrf_field;
+use function Gallery\Core\gallery_public_url;
 use function Gallery\Core\render_footer;
 use function Gallery\Core\render_header;
 use function Gallery\Core\request_method;
@@ -61,7 +62,7 @@ use function Gallery\Views\view_render_admin_gallery_editor_form_open;
  * Authenticate the editor request and render fields and revision from the same gallery snapshot.
  *
  * @return void Emits an editor, delegates POST/panel responses, or redirects an
- *     explicit browser handoff to the existing Admin gallery drawer.
+ *     explicit browser handoff to the canonical gallery or Admin drawer.
  * @author Rudolf Klusal
  */
 function cms_admin_edit_gallery(): void
@@ -80,6 +81,10 @@ function cms_admin_edit_gallery(): void
     }
     if (admin_edit_gallery_handle_json_panel_request($gallery)) {
         return;
+    }
+    if (request_method() === 'GET' && ($_GET['open_online'] ?? '') === '1') {
+        // Resolve the canonical gallery path inside the browser's Admin session.
+        \Gallery\Core\redirect_to(gallery_public_url($gallery));
     }
 
     // Schema and feature readiness is resolved once so every phase agrees.

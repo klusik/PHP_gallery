@@ -880,6 +880,12 @@ are supported; it grants no web Admin session or extra native linking scope.
 Deployed usage is unknown. Native URL/session fixtures and drawer navigation
 fixtures cover the handoff; actual browser login and panel rendering require
 separate desktop qualification.
+The optional Qt **View online gallery** handoff uses `open_online=1` on the
+same Admin route. The server resolves the current canonical gallery URL after
+browser login and redirects there with the site's ordinary access policy.
+Older servers open their existing gallery editor. Keep this fallback for mixed
+client/server versions. Deployed usage is unknown. Native menu and PHP HTTP
+fixtures own the contextual target and canonical redirect checks.
 
 The native cache keeps its legacy flat object format and public-media admission.
 Explicit retained galleries use separate hashed directories in the same cache

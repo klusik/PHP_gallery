@@ -62,16 +62,18 @@ from .support import (
     ReadCancelled,
     UUID,
     UnlinkedSite,
+    add_menu_section,
     escape,
     field,
     format_gallery_bytes,
     format_safe_photos_failure,
-    gallery_editor_url,
+    gallery_browser_url,
     gettext,
     gettext_noop,
     load_photos_tree_preferences,
     logging,
     photo_information_groups,
+    qt_icon,
     read_gallery_tree,
     read_photo,
     replace,
@@ -481,7 +483,7 @@ class QtPhotosActionsMixin:
         if self._gallery_id is not None:
             self._fill_gallery_menu(self._gallery_menu, self._gallery_id)
     def _fill_gallery_menu(self, menu: QMenu, gallery: int) -> None:
-        """Offer the existing scoped actions for the exact current or child gallery.
+        """Group scoped actions for the exact gallery that owns the menu.
 
         Args:
             menu (QMenu): Native header or contextual menu to populate.
@@ -494,51 +496,82 @@ class QtPhotosActionsMixin:
             return
         self._active_gallery_menu = menu
         self._simbrief_menu_entry = None
-        menu.addAction(self._text('gallery_info'), lambda: self._request_information(session, gallery))
+        add_menu_section(menu, self._text('gallery_menu'))
+        menu.addAction(
+            qt_icon('add', tone='focus'), self._text('create_child'),
+            lambda: self.create_gallery(parent_id=gallery, choose_parent=False)
+            if self._owns_gallery(session, gallery) else None,
+        )
+        menu.addAction(
+            qt_icon('external'), self._text('view_online'),
+            lambda: self._open_web_gallery(session, gallery),
+        )
+        menu.addAction(
+            qt_icon('info'), self._text('gallery_info'),
+            lambda: self._request_information(session, gallery),
+        )
         if self.start_contextual is not None and self.connections is not None and session.can_upload():
-            menu.addAction(self._text('start_watcher'), lambda: self._start_contextual_watcher(session, gallery))
-        if not session.can_read_admin_media() or not session.can_edit_gallery_metadata():
-            menu.addAction(self._text('approve_admin'), self.approve_admin)
-        if session.can_read_media():
-            menu.addSeparator()
-            if self._preload_worker is not None and self._preload_worker.is_alive():
-                menu.addAction(self._text('preload_cancel'), self._stop_preload)
-            else:
-                menu.addAction(self._text('preload'), lambda: self._start_preload(session, gallery))
-                menu.addAction(
-                    self._text('preload_thumbnails'),
-                    lambda: self._start_preload(session, gallery, thumbnails_only=True),
-                )
-                pinned = menu.addAction(self._text('keep_preloaded'))
-                pinned.setCheckable(True)
-                pinned.setChecked(session.gallery_pinned(gallery))
-                pinned.setToolTip(self._text('keep_preloaded_hint'))
-                pinned.triggered.connect(lambda keep: self._start_preload(session, gallery, pinned=keep))
-        if session.can_create_gallery():
-            menu.addAction(self._text('create_child'), lambda: self.create_gallery(
-                parent_id=gallery, choose_parent=False,
-            ) if self._owns_gallery(session, gallery) else None)
-        else:
-            menu.addAction(self._text('create_child'), self.approve_admin)
-        if session.can_edit_gallery_metadata():
-            for caption, field in (
-                (self._text('edit_title'), 'title'), (self._text('edit_description'), 'description'),
-                (gettext('NSFW'), 'nsfw'), (gettext('Listed'), 'listed'),
-            ):
-                menu.addAction(caption, lambda _checked=False, key=field: self.edit_gallery(gallery, field=key)
-                               if self._owns_gallery(session, gallery) else None)
-        if session.can_change_gallery_visibility():
-            menu.addAction(self._text('visibility'), lambda: self.edit_gallery(gallery, field='visibility')
-                           if self._owns_gallery(session, gallery) else None)
-        menu.addAction(self._text('edit_gallery'), lambda: self._open_web_gallery_editor(session, gallery))
+            add_menu_section(menu, gettext('Watcher'))
+            menu.addAction(
+                qt_icon('play'), self._text('start_watcher'),
+                lambda: self._start_contextual_watcher(session, gallery),
+            )
         if self.simbrief_action is not None and self.simbrief_available is not None:
             self._simbrief_menu_entry = menu.addAction(
-                self._text('simbrief'), lambda: self._open_context_simbrief(session, gallery),
+                qt_icon('location'), self._text('simbrief'),
+                lambda: self._open_context_simbrief(session, gallery),
             )
             self.update_simbrief_context(self.simbrief_available())
             if not self._gallery_context_demand:
                 self._gallery_context_demand = True
                 self._sync_gallery_context_demand()
+        if session.can_read_media():
+            add_menu_section(menu, self._text('menu_local_cache'))
+            if self._preload_worker is not None and self._preload_worker.is_alive():
+                menu.addAction(qt_icon('stop'), self._text('preload_cancel'), self._stop_preload)
+            else:
+                menu.addAction(
+                    qt_icon('cloud'), self._text('preload'),
+                    lambda: self._start_preload(session, gallery),
+                )
+                menu.addAction(
+                    qt_icon('photos'), self._text('preload_thumbnails'),
+                    lambda: self._start_preload(session, gallery, thumbnails_only=True),
+                )
+                # Fusion uses the icon slot for the retention checkbox.
+                pinned = menu.addAction(self._text('keep_preloaded'))
+                pinned.setCheckable(True)
+                pinned.setChecked(session.gallery_pinned(gallery))
+                pinned.setToolTip(self._text('keep_preloaded_hint'))
+                pinned.triggered.connect(lambda keep: self._start_preload(session, gallery, pinned=keep))
+        add_menu_section(menu, self._text('menu_tools'))
+        if not session.can_read_admin_media() or not session.can_edit_gallery_metadata():
+            menu.addAction(
+                qt_icon('settings'), self._text('approve_admin'),
+                lambda: self.approve_admin() if self._owns_gallery(session, gallery) else None,
+            )
+        if session.can_edit_gallery_metadata():
+            for icon, caption, field in (
+                ('edit', self._text('edit_title'), 'title'),
+                ('queue', self._text('edit_description'), 'description'),
+                ('help', gettext('NSFW'), 'nsfw'),
+                ('list', gettext('Listed'), 'listed'),
+            ):
+                menu.addAction(
+                    qt_icon(icon), caption,
+                    lambda _checked=False, key=field: self.edit_gallery(gallery, field=key)
+                    if self._owns_gallery(session, gallery) else None,
+                )
+        if session.can_change_gallery_visibility():
+            menu.addAction(
+                qt_icon('eye'), self._text('visibility'),
+                lambda: self.edit_gallery(gallery, field='visibility')
+                if self._owns_gallery(session, gallery) else None,
+            )
+        menu.addAction(
+            qt_icon('settings'), self._text('edit_gallery'),
+            lambda: self._open_web_gallery(session, gallery, edit=True),
+        )
     def _sync_gallery_context_demand(self) -> None:
         """Combine grid and menu visibility requests for simulator observation.
 
@@ -656,18 +689,21 @@ class QtPhotosActionsMixin:
         if self._active_gallery_menu is None and self._gallery_context_demand:
             self._gallery_context_demand = False
             self._sync_gallery_context_demand()
-    def _open_web_gallery_editor(self, session: LinkingSession, gallery: int) -> None:
-        """Open the reference browser editor using only the approved installation.
+    def _open_web_gallery(
+        self, session: LinkingSession, gallery: int, *, edit: bool = False,
+    ) -> None:
+        """Open the exact contextual gallery in the system browser.
 
         Args:
             session (LinkingSession): Exact live site session from the menu.
             gallery (int): Exact current or contextual linked gallery.
+            edit (bool): Open the Admin editor when true. False shows the online gallery.
         Returns:
-            None: The browser owns its own authentication and receives no gallery credentials.
+            None: Launches a credential-free handoff or reports a browser failure.
         """
         if self._identity is None or not self._owns_gallery(session, gallery):
             return
-        url = gallery_editor_url(session, self._identity[0], gallery)
+        url = gallery_browser_url(session, self._identity[0], gallery, edit=edit)
         if url is None:
             return
         try:
@@ -675,7 +711,7 @@ class QtPhotosActionsMixin:
         except Exception:
             opened = False
         if not opened:
-            self.status_message(self._text('edit_gallery_failed'))
+            self.status_message(self._text('edit_gallery_failed' if edit else 'view_online_failed'))
     def _owns_gallery(self, session: LinkingSession, gallery: int) -> bool:
         """Validate contextual actions against the exact live gallery catalogue.
 
@@ -736,7 +772,10 @@ class QtPhotosActionsMixin:
         elif self._session is not None and self._session.can_create_gallery():
             menu = QMenu(self._gallery_tree)
             menu.aboutToHide.connect(menu.deleteLater)
-            menu.addAction(self._text('create_root'), lambda: self.create_gallery(choose_parent=False))
+            menu.addAction(
+                qt_icon('add', tone='focus'), self._text('create_root'),
+                lambda: self.create_gallery(choose_parent=False),
+            )
             menu.popup(anchor)
     def _start_contextual_watcher(self, session: LinkingSession, gallery: int) -> None:
         """Verify one exact photo destination and start its scoped Watcher.

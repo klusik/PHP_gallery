@@ -382,6 +382,19 @@ def render_smooth_icon(
             line(((width // 2 - 1, height // 2 + 3),
                   (width // 2 + 7, height // 2 - 5),
                   (width // 2 + 2, height // 2 - 5)))
+        elif key == "edit":
+            # Keep the pencil nib and cap distinct in the small icon slot.
+            x, y = width // 2, height // 2
+            line(((x - 6, y + 6), (x - 5, y + 1), (x + 4, y - 7),
+                  (x + 7, y - 4), (x - 1, y + 5), (x - 6, y + 6)))
+            line(((x + 2, y - 5), (x + 5, y - 2)))
+        elif key == "eye":
+            # The centered pupil leaves a clear gap inside the outline.
+            x, y = width // 2, height // 2
+            line(((x - 7, y), (x - 4, y - 3), (x, y - 4),
+                  (x + 4, y - 3), (x + 7, y), (x + 4, y + 3),
+                  (x, y + 4), (x - 4, y + 3), (x - 7, y)))
+            draw.ellipse((cx - scale, cy - scale, cx + scale, cy + scale), fill=color)
         elif key == "location":
             draw.ellipse((cx - 6 * scale, cy - 7 * scale,
                           cx + 6 * scale, cy + 5 * scale),

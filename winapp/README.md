@@ -1910,8 +1910,8 @@ newest-first open without a complete current-session snapshot still needs the
 full ascending API read: the server has no reverse cursor and the disk tree
 cache lacks photo IDs/titles. The cold-open delay is not claimed fixed. For a timeout while awaiting response headers on the read with phase `media` and route `app_linking_media`, with no HTTP status, the validated prefix and cursor are retained. One full refresh invocation permits at most one automatic retry, and only when the prior physical completion event is absent or set. If it is unset, the refresh returns the existing error without waiting or scheduling another attempt, preserving the safe cursor for manual Retry. The retry uses the existing per-request timeout; neither that limit nor metadata freshness is extended. Cancellation, authorization failure, or a malformed response discards partial state. HTTP 429 continues through its existing quota/Retry-After path. A cold open still requires the complete ordered scan.
 
-Both gallery-menu triggers share compact Information & access, Local cache,
-Edit & tools and Create categories. **Gallery information** keeps inventory,
+Both Legacy Tk gallery-menu triggers share compact Information & access,
+Local cache, Edit & tools and Create categories. **Gallery information** keeps inventory,
 dates and thumbnail-quality summaries read-only. Its visibility action reuses
 the existing fresh-revision Public / Private / Unpublished selector. NSFW Guard
 saves directly to the online gallery under separately approved metadata
@@ -2181,6 +2181,12 @@ operation; this is separate from the ordinary cache quota.
 web Admin editor in its right-side panel. The browser uses its own Admin
 login; WinApp credentials are never included in the URL. Older web servers
 open their ordinary full-page editor instead.
+In Qt, the tree, folder cards and the gallery heading share a menu with icons
+and short section headings. **Add subgallery** and **View online gallery** are
+the first two actions. Watcher, local cache and editing actions follow in their
+own sections. **View online gallery** opens the gallery from that menu in the
+default browser. The server uses the browser's Admin session to resolve the
+gallery's current address. Older servers open their standard gallery editor.
 The add button in the tree toolbar creates a gallery at the site's root.
 Use the add button beside the selected gallery's title, a gallery's context
 menu or blank photo space to create a subgallery. Each form opens inline.

@@ -1,6 +1,6 @@
 {
     "version": "1.8.3",
-    "generated_at": "2026-11-28T18:59:34+00:00",
+    "generated_at": "2026-11-28T22:51:44+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
@@ -40,7 +40,7 @@
         "app/controllers/admin_galleries_edit_page.php": "sha256:b47fa94afa7b59715bd93ebe943ca84905dd492a75b571dac4db061e0e49e238",
         "app/controllers/admin_galleries_edit_page/archive_media.php": "sha256:7d2f7b3cab5d1bac558ec86c86ef23fe8d1f0c7cce9da83502964cf554351b4b",
         "app/controllers/admin_galleries_edit_page/capabilities.php": "sha256:1cfc374f53b4ea75f3af6e8ad39f27411c33f141118c95a820c5e7b1a8b2dceb",
-        "app/controllers/admin_galleries_edit_page/controller.php": "sha256:dcbcf6121329ab9f1ebabd499dab6554f96c907d95014cc7c3135b5d615a0bbd",
+        "app/controllers/admin_galleries_edit_page/controller.php": "sha256:857e604ce5fdf8d2085c6f1ccbbc544c329c15b789f7c176309252cfc59ee442",
         "app/controllers/admin_galleries_edit_page/overview.php": "sha256:03811bfe573ae2bc7e941059e0c13c127be63d632d369c91e20814a38725ed76",
         "app/controllers/admin_galleries_edit_page/pdf_documents.php": "sha256:2a2ea06698203a9c79ac8ebaa5801572a52ea1b032d9e11633c11d945d8a5999",
         "app/controllers/admin_galleries_edit_page/post_actions.php": "sha256:496f21bec4fde3c50614c79eea3ce91de26ec992a2c4b1b5e598ef3693a48424",

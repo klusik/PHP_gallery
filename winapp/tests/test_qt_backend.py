@@ -2706,6 +2706,100 @@ class QtBackendTests(_NativeQtAppFixture):
                     commands.snapshot.return_value = CaptureStatus()
                     window.exit_window()
 
+    def test_gallery_context_menu_groups_actions_and_opens_the_clicked_gallery(self) -> None:
+        """Check the real tree menu on desktop and narrow Qt layouts.
+
+        Returns:
+            None: The first two actions are scannable and the browser handoff
+                targets the context row while the selected gallery stays put.
+        """
+        language = current_language()
+        configure_language('cs')
+        self.addCleanup(configure_language, language)
+        with tempfile.TemporaryDirectory() as folder:
+            profile = Path(folder)
+            save_ui_language(profile, 'cs')
+            issuer = 'https://gallery.example.test/Galerie'
+            parent = LinkedGallery(1, None, 'Mass Effect')
+            child = LinkedGallery(2, parent.gallery_id, 'Screenshoty')
+            session = mock.create_autospec(LinkingSession, instance=True, spec_set=True)
+            session.available.return_value = True
+            session.matches_issuer.side_effect = lambda candidate: candidate == issuer
+            session.can_create_gallery.return_value = True
+            session.can_read_media.return_value = True
+            session.can_read_admin_media.return_value = True
+            session.can_edit_gallery_metadata.return_value = True
+            session.can_change_gallery_visibility.return_value = True
+            session.can_upload.return_value = True
+            session.gallery_pinned.return_value = False
+            connections = ConnectionActions(mock.Mock(), mock.Mock(), lambda: None, lambda: None)
+            window = QtWindow(
+                profile, MAIN.APP_VERSION, '', MAIN.WatcherConfig().activity_history_limit,
+                False, connections=connections,
+            )
+            photos = window.photos
+            photos.start_contextual = mock.Mock()
+            tree = photos._gallery_tree
+            path = photos_account_tree_path(profile, issuer, 1)
+            artifact_dir = os.environ.get('PHP_GALLERY_QT_ARTIFACT_DIR')
+            with (
+                mock.patch('uploader.photos.qt.media.read_gallery_photos', return_value=()),
+                mock.patch('uploader.photos.qt.actions.webbrowser.open', return_value=True) as browser,
+            ):
+                try:
+                    window.show()
+                    photos._receive_catalogue(LinkedPhotos(
+                        session, issuer, 1, (parent, child), load_photos_tree_preferences(path),
+                    ))
+                    self.wait_for(lambda: not photos._load.busy())
+                    self.assertEqual(parent.gallery_id, photos._gallery_id)
+                    tree.expandItem(photos._gallery_items[parent.gallery_id])
+                    for variant, size in (
+                        ('desktop', (window.width(), window.height())),
+                        ('narrow', QT_WINDOW_MINIMUM),
+                    ):
+                        window.resize(*size)
+                        self.application.processEvents()
+                        row = tree.visualItemRect(photos._gallery_items[child.gallery_id])
+                        self.assertTrue(row.isValid())
+                        photos._tree_context_menu(row.center())
+                        menu = photos._active_gallery_menu
+                        assert menu is not None
+                        self.wait_for(menu.isVisible)
+                        sections = [action for action in menu.actions() if action.isSeparator()]
+                        self.assertEqual([
+                            'Galerie', gettext('Watcher'), 'Lokální cache', 'Úpravy a nástroje',
+                        ], [action.text() for action in sections])
+                        entries = [action for action in menu.actions() if not action.isSeparator()]
+                        self.assertEqual(
+                            ['Přidat podgalerii', 'Zobrazit online galerii'],
+                            [entry.text() for entry in entries[:2]],
+                        )
+                        for action in menu.actions():
+                            geometry = menu.actionGeometry(action)
+                            self.assertTrue(geometry.isValid() and menu.rect().contains(geometry))
+                            if not action.isSeparator() and not action.isCheckable():
+                                self.assertFalse(action.icon().isNull(), action.text())
+                        if artifact_dir:
+                            artifacts = Path(artifact_dir)
+                            artifacts.mkdir(parents=True, exist_ok=True)
+                            image_path = artifacts / f'gallery-context-menu-{variant}.png'
+                            self.assertTrue(menu.grab().save(str(image_path)))
+                        if variant == 'narrow':
+                            QTest.mouseClick(
+                                menu, Qt.MouseButton.LeftButton,
+                                pos=menu.actionGeometry(entries[1]).center(),
+                            )
+                        else:
+                            menu.close()
+                    browser.assert_called_once_with(
+                        f'{issuer}/index.php?page=admin_edit_gallery'
+                        f'&id={child.gallery_id}&open_online=1',
+                    )
+                    self.assertEqual(parent.gallery_id, photos._gallery_id)
+                finally:
+                    window.exit_window()
+
     def test_photos_load_simbrief_is_independent_of_gallery_menu_context(self) -> None:
         """Expose the load-only action for eligible linked Photos grids.
 
