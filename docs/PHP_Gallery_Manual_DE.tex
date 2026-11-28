@@ -68,8 +68,8 @@
 
 % Ausgabenmetadaten stehen hier, damit eine Versionsaktualisierung nur eine
 % Versionsänderung benötigt.
-\newcommand{\version}{1.8.3}
-\newcommand{\manualdate}{28.~November~2026}
+\newcommand{\version}{1.8.4}
+\newcommand{\manualdate}{29.~November~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -1984,9 +1984,12 @@ Beide Oberflächen verwenden die linke Symbolleiste und~die kompakte Verbindungs
 Flugsteuerung und~gespeicherte Flüge finden Sie unter \ui{Watcher}.
 Fortschritt und~gespeicherte Berichte öffnen sich separat. Unter \ui{KI}
 finden Sie die~Einstellungen des~Workers und~optionale Abhängigkeiten.
-Das Galeriemenü in~Qt-Fotos bietet freigegebene Details, Vorladen und~lokale
-Aufbewahrung. Im Fotomenü lassen sich Details öffnen und nach Admin-Freigabe
-die~Sichtbarkeit ändern oder das~Löschen der~ausgewählten Fotos bestätigen.
+Das Galeriemenü in~Qt-Fotos beginnt mit \ui{Untergalerie anlegen}
+und~\ui{Galerie online ansehen}. Symbole und~kurze Überschriften gruppieren
+Galerie, Ordnerüberwachung, lokalen Cache und~Bearbeitung. Die Online-Aktion
+öffnet die Galerie aus dem Menü im Standardbrowser mit dessen Admin-Anmeldung.
+Im Fotomenü lassen sich Details öffnen und nach Admin-Freigabe die~Sichtbarkeit
+ändern oder das~Löschen der~ausgewählten Fotos bestätigen.
 Die~Bestätigung erscheint neben dem~Foto, über das~Sie das~Menü geöffnet haben.
 In~Qt kennzeichnet ein~rotierender Pfeil jede gerade geladene Miniatur.
 Wartende Miniaturen zeigen ein~statisches Symbol. Die~Fortschrittskarte der
@@ -2880,6 +2883,11 @@ Entwurfs prüft den Status und kann einmal mit demselben Schlüssel und den
 exakten ursprünglichen Eingaben fortsetzen. Echte ausstehende oder ungeklärte
 Servereinträge bleiben abweisbar. Der Schutz benötigt das ursprüngliche
 Serverregister; eine ältere Datenbanksicherung kann dessen Historie entfernen.
+Wenn die Ordnerüberwachung in Qt beendet wurde, können Sie in Fotos mit der
+bestehenden Berechtigung Haupt- und Untergalerien erstellen, während der
+Widerruf des temporären Schlüssels auf einen weiteren Versuch wartet.
+Wählen Sie unter Ordnerüberwachung \ui{Erneut versuchen}, um den Zugriff
+zu beenden.
 Die erweiterte Verwaltung behält \ui{Resume original creation} und
 \ui{Close unresolved creation} für ältere ungeklärte Anfragen. Prüfen Sie
 ursprünglichen Titel, Elternziel und Speicher vor Verwendung. Der Abschluss
@@ -11474,17 +11482,6 @@ aller vier TeX-Handbuchquellen, nicht nur der~sichtbaren Benutzeroberfläche. Be
 normaler Entwicklung bleiben \filepath{PATCH_NOTES.md} und~die gespeicherten
 Handbuch-PDFs unverändert.
 
-Der issue-362-Quellworkflow stellt zusätzlich ein unprivilegiertes
-Recovery-Artefakt mit vorbereiteten Ausgaben bereit. Beide PHP-Quick-Jobs
-führen die Vorbereitung und deren schreibgeschützte Prüfung aus; nur der
-PHP~8.5-Job lädt nach erfolgreicher Vorbereitung die vollständigen Bytes von
-\filepath{app/runtime/modules.php}, \filepath{app/production-files.json} und
-\filepath{app/core-manifest.json} vor den Featuretests hoch. Der Artefaktname
-beginnt mit \codeword{issue-362-prepared-} und enthält die exakte Quell-SHA. Der
-Maintainer kann diese vorbereiteten Bytes prüfen und committen. Das Artefakt ist
-weder FULL-Qualifikation noch Publisher-Berechtigung; vor der Nutzung SHA
-prüfen und alle drei Dateien kontrollieren.
-
 Die Vorbereitung eines temporären CI-Checkouts aktualisiert nicht den lokalen
 Checkout. Alle drei kanonischen Ausgaben im Feature-Branch speichern und vor
 der Übergabe eines lauffähigen Checkouts durch gehostete Vorbereitung der
@@ -11587,13 +11584,17 @@ Das ausgewählte Prozessprotokoll gibt den vollständigen Fehler-Traceback direk
 nach dem FAIL/ERROR-Endeintrag aus; so bleibt der Grund erhalten, wenn ein
 späteres Timeout den abschließenden JSON-Bericht verhindert.
 
-Der Workflow \ui{Issue 381 Watcher recovery} bietet auch einen manuellen
-Browser-Diagnosemodus. Er führt nur den zentralen Befehl
-\codeword{php scripts/audit.php --suite=browser-map} auf dem gewählten
-Feature-SHA aus und behält Berichte sowie Screenshots. Getrennte Nebenläufigkeit
-verhindert den Abbruch normaler Source-/WinApp-Prüfungen durch die Diagnose.
-Zentrale Grenzen und Prüfungen bleiben erhalten; dies ersetzt nicht die
-vollständige Integrationsmatrix FULL.
+Der manuelle Workflow \ui{WinApp diagnostics} läuft auf der gewählten
+Feature-SHA. Das Profil \codeword{gallery} prüft die Galerie unter Windows und
+bietet optional Qt-Screenshots vor und nach der Änderung sowie Upgrades
+installierter Versionen. Unter Linux und Windows prüft
+\codeword{ui-regression} die native Oberfläche. \codeword{watcher-recovery}
+prüft die Wiederherstellung des Watchers und führt getrennte Quellcodeprüfungen
+aus. \codeword{browser-diagnostics} führt nur den zentralen Befehl
+\codeword{php scripts/audit.php --suite=browser-map} aus und speichert
+Berichte sowie Screenshots. Jedes Profil hat je Branch eine eigene Gruppe für
+die Nebenläufigkeit. Die Integrationsqualifikation erfordert die vollständige
+FULL-Matrix.
 Interaktive Fixtures aktivieren vor vertrauenswürdiger Eingabe ihren eigenen
 Browser-Tab; emulierter DOM-Fokus beweist keinen nativen Vollbildmodus.
 

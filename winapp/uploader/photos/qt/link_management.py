@@ -1277,13 +1277,20 @@ class QtPhotosLinkMixin:
             self._maintenance_busy or self._selecting_saved_target
             or self._gallery_editor is not None and self._gallery_editor.busy()
         )
-    def _can_disconnect(self) -> bool:
-        """Check grant ownership before browsing replaces the current connection.
+    def _can_disconnect(
+        self, *, transfer_busy: Callable[[], bool] | None = None,
+    ) -> bool:
+        """Check for active work before an exclusive gallery action.
 
+        Args:
+            transfer_busy (Callable[[], bool] | None): Transfer check for a
+                gallery action using the current grant. None checks transfers
+                that protect the connection from replacement.
         Returns:
-            bool: Closing this grant cannot withdraw an accepted request.
+            bool: True when the action can proceed without interfering with work.
         """
-        if self.busy() or self.transfer_busy():
+        check_transfers = self.transfer_busy if transfer_busy is None else transfer_busy
+        if self.busy() or check_transfers():
             self.status_message('Wait for the current operation to finish.')
             return False
         return True

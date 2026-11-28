@@ -61,21 +61,38 @@ _BROWSER_GALLERY_ROLLING_SCOPES = tuple(
 )
 
 
+def gallery_browser_url(
+    session: LinkingSession, issuer: str, gallery_id: int, *, edit: bool = False,
+) -> str | None:
+    """Build a browser handoff on the exact approved site's Admin route.
+
+    Args:
+        session (LinkingSession): Exact live gallery session selected by the operator.
+        issuer (str): Canonical installation approved in that session.
+        gallery_id (int): Exact physical gallery from the current linked tree.
+        edit (bool): Open the gallery editor when true. False opens the online view.
+    Returns:
+        str | None: Credential-free link or None for a mismatched input.
+    """
+    canonical = linking_issuer(issuer + '/index.php')
+    if (canonical != issuer or not session.matches_issuer(canonical)
+            or type(gallery_id) is not int or not 0 < gallery_id <= LINKING_GALLERY_ID_MAX):
+        return None
+    action = 'open_panel' if edit else 'open_online'
+    return f'{canonical}/index.php?page=admin_edit_gallery&id={gallery_id}&{action}=1'
+
+
 def gallery_editor_url(session: LinkingSession, issuer: str, gallery_id: int) -> str | None:
-    """Build the verified site's fixed gallery editor route for the browser.
+    """Build the same browser editor link for the native backends.
 
     Args:
         session (LinkingSession): Exact live gallery session selected by the operator.
         issuer (str): Canonical installation approved in that session.
         gallery_id (int): Exact physical gallery from the current linked tree.
     Returns:
-        str | None: Same-site editor link, or no route for a mismatched input.
+        str | None: Same-site editor link or None for a mismatched input.
     """
-    canonical = linking_issuer(issuer + '/index.php')
-    if (canonical != issuer or not session.matches_issuer(canonical)
-            or type(gallery_id) is not int or not 0 < gallery_id <= LINKING_GALLERY_ID_MAX):
-        return None
-    return f'{canonical}/index.php?page=admin_edit_gallery&id={gallery_id}&open_panel=1'
+    return gallery_browser_url(session, issuer, gallery_id, edit=True)
 
 
 @dataclass(frozen=True)

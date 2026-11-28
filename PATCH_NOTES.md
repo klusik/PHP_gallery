@@ -1,5 +1,53 @@
 # Patch notes
 
+## Version 1.8.4
+
+PHP Gallery 1.8.4 includes WinApp 2.0.4 with a reorganized gallery menu and a
+fix for gallery creation after stopping Watcher.
+
+### Highlights
+
+#### Windows companion
+
+- Grouped the Qt gallery menu into labeled sections with compact icons. Put
+  **Add subgallery** and **View online gallery** at the top.
+- Added **View online gallery** to open the gallery under the pointer in the
+  default browser, including when a different gallery is selected in Photos.
+- Fixed root gallery and subgallery creation after a stopped Watcher's
+  temporary upload key failed to close.
+
+### Technical Details
+
+#### Browser handoff and Watcher recovery
+
+- Resolved the gallery's current canonical URL in the server's Admin route.
+  The browser uses its own Admin sign-in and receives no WinApp credentials.
+  Older Gallery servers continue to open their existing gallery editor.
+- Kept gallery creation on the existing request journal and approved grant.
+  An active key closure still blocks creation and a failed closure still
+  blocks starting a replacement Watcher approval.
+
+#### Verification and maintenance
+
+- Added native Qt regressions for the menu and stopped Watcher recovery. The
+  HTTP fixture checks Admin authorization, the child gallery redirect, and
+  the rendered destination.
+- Consolidated gallery, native UI, Watcher recovery, and Chromium diagnostics
+  into one manual Actions workflow. Retired the standalone performance
+  investigation workflows. [#362](https://github.com/klusik/PHP_gallery/issues/362)
+  [#434](https://github.com/klusik/PHP_gallery/issues/434)
+- Updated all four manual editions for the WinApp behavior and the new
+  diagnostic workflow.
+
+### User Impact
+
+- Linked gallery operators can go from the WinApp tree straight to the gallery
+  they want to share or inspect online.
+- WinApp users can keep organizing galleries without restarting the app while
+  a stopped Watcher's failed key closure awaits a retry.
+- Maintainers can select the relevant diagnostic checks from one Actions
+  workflow.
+
 ## Version 1.8.3
 
 PHP Gallery 1.8.3 includes WinApp 2.0.3. This patch organized the Windows

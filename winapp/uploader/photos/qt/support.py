@@ -105,7 +105,7 @@ from ...desktop_connection import (
 
     ConnectionActions, DesktopLinkedSite, LinkedRecoveryActions, desktop_upload_vault,
 
-    find_live_link, forget_browser_upload_grant, gallery_editor_url,
+    find_live_link, forget_browser_upload_grant, gallery_browser_url, gallery_editor_url,
 
     live_link_sites, open_saved_upload_session, persist_browser_gallery_grant,
 
@@ -207,7 +207,9 @@ from ...qt_photo_source import (
 
 from ...qt_read_lane import QtReadLane, ReadCancelled
 
-from ...qt_theme import ACTION_ICON_SIZE, ActionButton, RaisedSurface, ToggleSwitch, qt_icon
+from ...qt_theme import (
+    ACTION_ICON_SIZE, ActionButton, RaisedSurface, ToggleSwitch, add_menu_section, qt_icon,
+)
 
 from ...session_resume import delete_transient, load_transient
 

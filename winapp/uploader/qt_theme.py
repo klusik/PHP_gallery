@@ -15,7 +15,7 @@ from typing import Callable, Literal
 from PySide6.QtCore import QPoint, QSize, Qt
 from PySide6.QtGui import QColor, QFontDatabase, QIcon, QImage, QPaintEvent, QPalette, QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QFrame, QGraphicsDropShadowEffect, QPushButton,
+    QApplication, QCheckBox, QFrame, QGraphicsDropShadowEffect, QMenu, QPushButton,
     QStyle, QStyleOptionButton, QStylePainter,
 )
 
@@ -50,6 +50,21 @@ RAISED_SURFACE_SHADOW_DROP = 4
 # Type: int. Units: alpha byte. Scope: shared Qt raised surfaces.
 # Consumers: RaisedSurface. Rationale: Contrast without a hard black outline.
 RAISED_SURFACE_SHADOW_ALPHA = 152
+
+
+def add_menu_section(menu: QMenu, caption: str) -> None:
+    """Add a compact section label using the native Fusion menu separator.
+
+    Args:
+        menu (QMenu): Popup that owns the associated actions.
+        caption (str): Localized label for the following group.
+    Returns:
+        None: Appends a small heading that the menu skips during navigation.
+    """
+    font = menu.font()
+    font.setPointSize(UI_EYEBROW_POINTS)
+    font.setBold(True)
+    menu.addSection(caption).setFont(font)
 
 
 @lru_cache(maxsize=ICON_CACHE_LIMIT)

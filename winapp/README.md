@@ -1375,15 +1375,13 @@ view. A moved selected row opens its new ancestor path to remain visible.
 Repeated refreshes cancel and ignore older responses through the same
 single catalogue worker. Until fresh confirmation, retained rows remain
 navigation hints and upload/create actions wait.
-Maintainer UI diagnostics can select `native_only` in the existing hosted
-WinApp workflow. This runs the central `winapp-native` suite on Windows and
-records its exact narrower scope; it cannot qualify complete WinApp coverage.
-The issue-scoped **Issue 380 integrated WinApp UI** workflow runs central
-`scripts/audit.php --suite=winapp-partitioned` discovery on Ubuntu 24.04 with
-Xvfb and Windows Server 2025, retaining exact-commit artifacts. It owns runtime
-coverage for the integrated shell and support report; feature BASIC remains
-source-only, and this workflow alone does not establish FULL qualification or
-integration.
+Maintainers can run **WinApp diagnostics** in GitHub Actions on a selected
+branch. In the `gallery` profile, `native_only` runs the central `winapp-native`
+suite on Windows and records its focused viewer scope. Select `ui-regression`
+for complete `winapp-partitioned` discovery on Ubuntu 24.04 with Xvfb and
+Windows Server 2025. This profile retains exact-commit runtime evidence for
+the integrated shell and support report. Integration qualification uses its
+own FULL matrix.
 Loaded galleries remain usable while the loading status above the tree and a
 small smooth spinning ring beside it indicate more work. The indicator covers
 initial reads and paced continuation, then stops on completion, error or
@@ -1912,8 +1910,8 @@ newest-first open without a complete current-session snapshot still needs the
 full ascending API read: the server has no reverse cursor and the disk tree
 cache lacks photo IDs/titles. The cold-open delay is not claimed fixed. For a timeout while awaiting response headers on the read with phase `media` and route `app_linking_media`, with no HTTP status, the validated prefix and cursor are retained. One full refresh invocation permits at most one automatic retry, and only when the prior physical completion event is absent or set. If it is unset, the refresh returns the existing error without waiting or scheduling another attempt, preserving the safe cursor for manual Retry. The retry uses the existing per-request timeout; neither that limit nor metadata freshness is extended. Cancellation, authorization failure, or a malformed response discards partial state. HTTP 429 continues through its existing quota/Retry-After path. A cold open still requires the complete ordered scan.
 
-Both gallery-menu triggers share compact Information & access, Local cache,
-Edit & tools and Create categories. **Gallery information** keeps inventory,
+Both Legacy Tk gallery-menu triggers share compact Information & access,
+Local cache, Edit & tools and Create categories. **Gallery information** keeps inventory,
 dates and thumbnail-quality summaries read-only. Its visibility action reuses
 the existing fresh-revision Public / Private / Unpublished selector. NSFW Guard
 saves directly to the online gallery under separately approved metadata
@@ -2183,6 +2181,12 @@ operation; this is separate from the ordinary cache quota.
 web Admin editor in its right-side panel. The browser uses its own Admin
 login; WinApp credentials are never included in the URL. Older web servers
 open their ordinary full-page editor instead.
+In Qt, the tree, folder cards and the gallery heading share a menu with icons
+and short section headings. **Add subgallery** and **View online gallery** are
+the first two actions. Watcher, local cache and editing actions follow in their
+own sections. **View online gallery** opens the gallery from that menu in the
+default browser. The server uses the browser's Admin session to resolve the
+gallery's current address. Older servers open their standard gallery editor.
 The add button in the tree toolbar creates a gallery at the site's root.
 Use the add button beside the selected gallery's title, a gallery's context
 menu or blank photo space to create a subgallery. Each form opens inline.
@@ -2267,6 +2271,10 @@ If the context closed or the connection changed before the result returned,
 the receipt stays available to recover that same draft.
 If cleanup fails, the confirmed gallery remains usable and exact evidence is
 retained for recovery. Invalid local records are not deleted automatically.
+
+In Qt, after Watcher stops, Photos can create root galleries and subgalleries
+through the current approval while closure of the temporary Watcher key awaits
+retry. Choose **Retry** on the Watcher page to finish closing access.
 
 Advanced management still exposes read-only **Check create status** and
 explicit **Resume original creation** / **Close unresolved creation** for
@@ -3189,19 +3197,20 @@ controls, SimConnect-unavailable handling, AI shutdown isolation, tray callback
 scheduling, update integrity, cancellation, worker admission and helper
 readiness.
 
-For uncertain Watcher recovery, **Issue 381 Watcher recovery** runs the central
-complete WinApp suite in its existing partitions on hosted Linux and Windows,
-alongside source contracts. Windows requires the real Tk recovery fixture and
+For uncertain Watcher recovery, select `watcher-recovery` in **WinApp
+diagnostics**. It runs the complete WinApp partitions on hosted Linux and
+Windows, alongside source contracts. Windows requires the real Tk fixture and
 retains desktop/narrow screenshots. The fixtures include the 81-item uncertain
 head and a never-sent new head blocked by older target history. See
 `docs/UPLOADER_QUEUE.md` and the recovery section in `TESTING.md` for decision
-and evidence boundaries. No screenshot or source test is installed-client
-acceptance, and feature verification does not publish the 1.1.2 installer.
+and evidence boundaries.
 
-The **Issue 380 integrated WinApp UI** workflow also covers gallery loading
-progress. Its desktop/narrow screenshots, cache checks, test-audit results and
-gallery-load-progress evidence are tied to the exact event SHA and the current
-origin/main merge base. They do not establish an installed-client PASS.
+The `ui-regression` profile also covers gallery loading progress. Its
+desktop/narrow screenshots, cache checks, test-audit results and
+gallery-load-progress evidence are tied to the exact event SHA and the immutable
+`origin/main` merge base. In the `gallery` profile, `installed_updates` checks
+upgrades from published installers on a disposable Windows runner. See
+[WinApp diagnostics](../TESTING.md#winapp-diagnostics) for the available profiles.
 
 For a release build, also smoke-test on Windows with the real target gallery,
 tray, local thumbnail runtime, optional SimConnect, and any intentionally

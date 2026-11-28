@@ -65,8 +65,8 @@
 \definecolor{GalleryRed}{HTML}{8A2F2F}
 
 % Edition metadata lives here so a release update requires one version edit.
-\newcommand{\version}{1.8.3}
-\newcommand{\manualdate}{28 November 2026}
+\newcommand{\version}{1.8.4}
+\newcommand{\manualdate}{29 November 2026}
 
 \hypersetup{
   colorlinks=true,
@@ -1785,9 +1785,12 @@ Both frontends use the~left icon rail and~the~compact connection header.
 Flight controls and~saved flights are in~\ui{Watcher}.
 Capture progress and~saved reports open separately. The~\ui{AI} panel
 holds worker settings and~optional dependency actions in~both frontends.
-In~Qt Photos, the~gallery menu provides authorized details, preload and~local
-retention. The~photo menu provides details and, with Admin approval, a~visibility
-action and~confirmed deletion of~the~selected photo or~batch.
+In~Qt Photos, the~gallery menu starts with \ui{Add subgallery} and~
+\ui{View online gallery}. Icons and~short headings group gallery, Watcher,
+local cache and~editing actions. The~online action opens the~gallery from the~menu
+in~the~default browser using its~own Admin login. The~photo menu provides
+details and, with Admin approval, a~visibility action and~confirmed deletion
+of~the~selected photo or~batch.
 The~deletion confirmation opens beside the~photo that opened the~menu.
 In~Qt, a~rotating arrow marks each thumbnail being loaded. Waiting thumbnails
 show a~static symbol. The~Watcher progress card groups the~available actions
@@ -2597,6 +2600,9 @@ the~same draft checks status and~may resume once with~the~same key and~exact
 inputs. A~real pending or~reconciliation claim remains subject to~server
 refusal. The~original server ledger is~required; an~older database backup
 can~remove its history.
+In~Qt, after Watcher stops, Photos can~use the~current approval to~create a~root
+gallery or~subgallery while closure of~the~temporary key awaits retry. Choose
+\ui{Retry} on~the~Watcher page to~finish closing access.
 Advanced management retains \ui{Resume original creation} and~
 \ui{Close unresolved creation} for~legacy unresolved requests. Review
 the~original title, parent and~storage before using these tools. Closure needs
@@ -10503,15 +10509,6 @@ require reviewing all~four TeX manual editions, not~only user-facing pages.
 Routine development leaves \filepath{PATCH_NOTES.md} and~the~tracked manual PDFs
 unchanged.
 
-The issue-362 source workflow also provides an unprivileged recovery artifact
-for prepared outputs. Both PHP quick jobs run preparation and its read-only
-check; after successful preparation, only the PHP~8.5 job uploads the complete bytes of
-\filepath{app/runtime/modules.php}, \filepath{app/production-files.json}, and
-\filepath{app/core-manifest.json} before feature tests. The artifact name starts
-with \codeword{issue-362-prepared-} and includes the exact source SHA. It lets
-the owner review and commit those prepared bytes. It is not FULL qualification
-or publisher authority; verify the SHA and inspect all three files before use.
-
 Preparation in a temporary CI checkout does not update the local checkout.
 Persist all three canonical outputs on the feature branch and require final-SHA
 hosted re-preparation to reproduce them before claiming a runnable checkout.
@@ -10610,12 +10607,15 @@ Selected-child logs flush the~full failure traceback immediately after each
 FAIL/ERROR terminal record, preserving its~reason if~a~later timeout prevents
 the~final JSON report.
 
-The~\ui{Issue 381 Watcher recovery} workflow also offers a~manual browser
-diagnostics mode. It~runs only the~central
-\codeword{php scripts/audit.php --suite=browser-map} on~the~selected feature
-SHA, retaining reports and~screenshots. Separate concurrency prevents that
-diagnosis from cancelling normal source/WinApp checks. It~preserves central
-limits and~assertions and~does~not replace the~complete integration FULL.
+The~manual \ui{WinApp diagnostics} workflow runs on~the~selected feature SHA.
+Use \codeword{gallery} for~Windows gallery checks, with optional before/after
+Qt screenshots and~installed upgrades. On~Linux and~Windows,
+\codeword{ui-regression} exercises the~native UI and~\codeword{watcher-recovery}
+checks Watcher recovery alongside separate source contracts.
+\codeword{browser-diagnostics} runs only the~central
+\codeword{php scripts/audit.php --suite=browser-map} and~retains reports
+and~screenshots. Each~profile has its~own concurrency group per~branch.
+Integration qualification requires the~complete FULL matrix.
 Interactive fixtures activate their own browser tab before trusted input;
 emulated DOM focus alone does~not prove native fullscreen entry.
 

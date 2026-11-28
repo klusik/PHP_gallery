@@ -1633,12 +1633,16 @@ class QtCapture(QWidget):
         """
         return self._busy or self.commands.snapshot().alive
 
-    def blocks_connection_action(self, *, allow_linked_rename: bool) -> bool:
+    def blocks_connection_action(
+        self, *, allow_linked_rename: bool, allow_failed_cleanup: bool = False,
+    ) -> bool:
         """Protect capture authority while an action uses its linked connection.
 
         Args:
             allow_linked_rename (bool): Whether the action is a title edit that
                 keeps the capture target and uses the serialized linked transport.
+            allow_failed_cleanup (bool): Whether an existing grant can create a
+                gallery while the stopped capture retains its exact key for retry.
         Returns:
             bool: True while capture or cleanup must block this gallery action.
         """
@@ -1651,7 +1655,10 @@ class QtCapture(QWidget):
             allow_linked_rename and state.can_checkpoint
             and state.capture_target is not None
         )
-        return state.context_cleanup_failed or (state.alive and not linked_rename)
+        return (
+            (state.alive and not linked_rename)
+            or (state.context_cleanup_failed and not allow_failed_cleanup)
+        )
 
     def import_capture_actions(
         self,

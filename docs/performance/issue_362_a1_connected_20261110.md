@@ -197,11 +197,11 @@ or a new production tree-cache algorithm yet.
 
 ## Rerun and cleanup contract
 
-The existing
-[`.github/workflows/issue-362-a1-baseline.yml`](../../.github/workflows/issue-362-a1-baseline.yml)
-runs on pushes to its exact feature branch and can be dispatched
-by an authorized maintainer. It creates its own disposable fixture,
-runs `tools/perf/issue_362_a1_http.php` within PHP CLI, and passes
+The
+[historical A1 workflow](https://github.com/klusik/PHP_gallery/blob/db1c47d1c07ec87c6c4f70b8f5b19ed17a8fd63c/.github/workflows/issue-362-a1-baseline.yml)
+ran on pushes to its feature branch and supported maintainer dispatch.
+It created its own disposable fixture, ran
+`tools/perf/issue_362_a1_http.php` within PHP CLI, and passed
 real ephemeral bearer grants only to isolated Python children. The client code
 is `tools/perf/issue_362_a1_connected.py`; the earlier cURL and Tk
 owners are retained. Per-run data, exact source SHA, UTC clocks,

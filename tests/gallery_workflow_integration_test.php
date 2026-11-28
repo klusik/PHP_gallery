@@ -588,6 +588,22 @@ try {
     check(is_file($folder . '/gallery.json'), 'Create sidecar missing.');
     echo "PASS gallery workflow HTTP create database and sidecar\n";
 
+    $stage = 'WinApp browser gallery handoff';
+    $onlineRoute = '/index.php?page=admin_edit_gallery&id=' . $id . '&open_online=1';
+    check($anonymous->request($onlineRoute, null, true)['status'] === 401,
+        'The online gallery handoff must require browser Admin access.');
+    $handoff = $admin->request($onlineRoute);
+    $onlineLocation = $handoff['headers']['location'] ?? '';
+    $expectedPublicPath = trim((string) ($gallery['url_path'] ?: $gallery['slug']), '/');
+    check($handoff['status'] === 302
+        && $expectedPublicPath !== ''
+        && str_contains(rawurldecode($onlineLocation), $expectedPublicPath),
+        'The exact child gallery must redirect to its canonical browser path.');
+    $onlineGallery = $admin->request($onlineLocation);
+    check($onlineGallery['status'] === 200
+        && str_contains($onlineGallery['body'], $fields['title']),
+        'The canonical browser route must render the child gallery.');
+
     $stage = 'classic multipart upload';
     $sample = $directory . '/galleries/seed/sample-1.jpg';
     $upload = [

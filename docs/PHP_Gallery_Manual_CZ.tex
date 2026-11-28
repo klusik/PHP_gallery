@@ -65,8 +65,8 @@
 
 % Metadata vydání jsou zde, takže aktualizace vydání vyžaduje jedinou úpravu
 % verze.
-\newcommand{\version}{1.8.3}
-\newcommand{\manualdate}{28.~listopadu~2026}
+\newcommand{\version}{1.8.4}
+\newcommand{\manualdate}{29.~listopadu~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -1783,9 +1783,12 @@ Obě rozhraní mají vlevo navigaci ikonami a~v~horní liště stav připojení.
 Ovládání letu i~uložené lety jsou v~panelu \ui{Watcher}.
 Průběh záznamu a~uložené zprávy se~otevírají samostatně. V~panelu \ui{AI}
 najdete nastavení workeru a~volitelné závislosti v~obou rozhraních.
-V~Qt Fotkách nabízí nabídka galerie povolené údaje, přednačtení
-a~ponechání dat v~místní cache. Nabídka fotky zobrazí údaje a~po schválení
-správcem umožní změnit viditelnost a~potvrdit smazání vybraných fotek.
+V~Qt Fotkách začíná nabídka galerie volbami \ui{Přidat podgalerii}
+a~\ui{Zobrazit online galerii}. Ikonky a~krátké nadpisy oddělují galerie,
+Sledovátko, lokální cache a~úpravy. Online volba otevře galerii z~nabídky
+ve výchozím prohlížeči s~jeho vlastním přihlášením do administrace.
+Nabídka fotky zobrazí údaje a~po schválení správcem umožní změnit viditelnost
+a~potvrdit smazání vybraných fotek.
 Potvrzení smazání se~otevře u~fotky, ze~které jste vyvolali nabídku.
 V~Qt označuje rotující šipka právě načítané náhledy. Čekající náhledy mají
 statický symbol. Panel průběhu Watcheru seskupuje dostupné akce v~samostatné
@@ -2565,6 +2568,9 @@ ověří původní stav. Opětovné odeslání stejného návrhu ověří stav a
 obnovit požadavek se stejným klíčem a~přesnými původními vstupy. Skutečný
 čekající nebo nevyřešený serverový záznam server dál odmítá. Ochrana vyžaduje
 původní serverový registr; starší databázová záloha může jeho historii odstranit.
+Pokud se po zastavení Sledovátka v~Qt nepodaří ukončit dočasný přístup,
+v~Galerii lze se stávajícím oprávněním vytvořit galerii i~podgalerii.
+Ukončení přístupu zopakujete tlačítkem \ui{Zkusit znovu} na kartě Sledovátko.
 Pokročilá správa zachovává \ui{Resume original creation} a~
 \ui{Close unresolved creation} pro starší nevyřešené požadavky. Před použitím
 zkontrolujte původní název, rodiče a~úložiště. Uzavření vyžaduje výslovné
@@ -10456,16 +10462,6 @@ všech čtyř jazykových zdrojů TeX, nejen uživatelsky viditelných obrazovek
 běžném vývoji se~nemění \filepath{PATCH_NOTES.md} ani sledované soubory PDF
 příruček.
 
-Zdrojový workflow issue~362 nabízí také neprivilegovaný recovery artifact
-s~připravenými výstupy. Oba rychlé PHP joby provedou přípravu a~kontrolu bez
-zápisu; úplné bajty souborů \filepath{app/runtime/modules.php},
-\filepath{app/production-files.json} a~\filepath{app/core-manifest.json}
-nahraje po úspěšné přípravě před testy pouze job PHP~8.5. Název artifactu začíná na
-\codeword{issue-362-prepared-} a~obsahuje přesné SHA zdrojů. Vlastník může tyto
-připravené bajty zkontrolovat a~commitnout. Artifact nepředstavuje FULL
-kvalifikaci ani pravomoc vydavatele; před použitím ověřte SHA a~zkontrolujte
-všechny tři soubory.
-
 Příprava dočasného CI checkoutu sama neaktualizuje lokální checkout. Všechny tři
 kanonické výstupy uložte do feature větve a~před předáním funkčního checkoutu
 ověřte, že~je hostovaná příprava pro konečné SHA znovu vytvoří beze změny.
@@ -10562,12 +10558,15 @@ Log vybraného procesu ihned za~koncovým záznamem FAIL/ERROR vypíše celý
 traceback, takže při pozdějším vypršení limitu zůstane zachován důvod před
 dokončením závěrečného JSON reportu.
 
-Workflow \ui{Issue 381 Watcher recovery} nabízí také ruční režim browser
-diagnostiky. Pro vybrané feature SHA spustí pouze centrální
+Ruční workflow \ui{WinApp diagnostics} běží na~vybraném feature SHA. Profil
+\codeword{gallery} ověří galerii na~Windows a~volitelně pořídí snímky Qt před
+změnou a~po~ní nebo otestuje upgrade instalované aplikace. Na~Linuxu
+i~Windows profil \codeword{ui-regression} ověří nativní UI a~profil
+\codeword{watcher-recovery} otestuje obnovu Watcheru včetně samostatné kontroly
+zdrojů. Profil \codeword{browser-diagnostics} spustí pouze centrální
 \codeword{php scripts/audit.php --suite=browser-map} a~uchová reporty
-i~screenshoty. Samostatná concurrency brání zrušení běžných source/WinApp
-kontrol diagnostickým během. Centrální limity i~ověření zůstávají platné;
-tato zpětná vazba nenahrazuje úplnou integrační matici FULL.
+i~screenshoty. Každý profil má na~větvi vlastní concurrency group.
+Kvalifikace integrace vyžaduje úplnou matici FULL.
 Interaktivní browser fixtures před trusted input aktivují vlastní tab;
 samotná emulace DOM focus nedokazuje vstup do nativního fullscreenu.
 

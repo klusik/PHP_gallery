@@ -771,17 +771,16 @@ real Tk menus, selectors and embedded panels to exercise Settings at standard
 and minimum widths, including every language choice and worker-count option,
 and Watcher, AI and flight PDF preference controls in all four languages. It
 also exercises the import options, Activity filters and Photos cache quotas.
-The hosted Issue 380 workflow requires a display for these tests. The profile
-fixtures verify deferred and refused restart, reversion to the active language,
-and persistence independent of website and PDF languages. The diagnostic
-fixtures verify the redacted Activity record, native UTC status and stable
-connection output underneath the translated captions.
+The `ui-regression` profile of **WinApp diagnostics** requires a display for
+these tests. Language profile fixtures verify deferred and refused restart,
+reversion to the active language, and persistence independent of website and PDF
+languages. The diagnostic fixtures verify the redacted Activity record, native
+UTC status and stable connection output underneath the translated captions.
 
-The issue-scoped Issue 380 integrated WinApp UI workflow runs central
-scripts/audit.php --suite=winapp-partitioned on Ubuntu 24.04 under Xvfb and
-Windows Server 2025, retaining exact-commit artifacts. This is the runtime
-evidence owner for report and shell changes; source BASIC alone does not run it,
-and this workflow does not establish FULL qualification or integration.
+Use the `ui-regression` profile of **WinApp diagnostics** for runtime evidence
+on report and shell changes. It runs the central `winapp-partitioned` suite
+on Ubuntu 24.04 under Xvfb and Windows Server 2025, retaining exact-commit
+artifacts. BASIC and integration qualification have their own hosted checks.
 Manual Windows acceptance
 must inspect
 the report preview at normal and narrow widths, then exercise Refresh, Copy,
@@ -1812,7 +1811,7 @@ migration ledger, administrator password verification, fresh layout defaults,
 lock release, and HTTP 403 after completion. The disposable workflow wrapper
 requires its PASS; an ordinary audit without that fixture reports explicit SKIP.
 
-This guide applies to PHP Gallery Version 1.8.3. Release verification uses the
+This guide applies to PHP Gallery Version 1.8.4. Release verification uses the
 central audit runner's `release` profile as the single authoritative automated
 qualification pass, plus any material environment-dependent/manual coverage
 reported by that profile and the retained Version 0.97 coverage: recoverable
@@ -2061,11 +2060,26 @@ and actual hosted acceptance remain separate from a green fixture. See the
 
 ## Central Audit Runner
 
+### WinApp diagnostics
+
+Open **WinApp diagnostics** in GitHub Actions, select the branch and choose a
+`profile`. The workflow runs on demand from
+[`winapp-gallery-sections.yml`](.github/workflows/winapp-gallery-sections.yml)
+with read-only repository permissions and binds evidence to the selected
+commit. Each profile has a separate concurrency group per branch.
+
+| Profile | Hosted coverage |
+| --- | --- |
+| `gallery` (default) | Windows gallery partitions. Set `native_only` for the viewer, `visual_baseline` for Qt screenshots, or `installed_updates` for upgrade tests. |
+| `ui-regression` | Complete WinApp partitions with native Tk on Linux/Xvfb and Windows. Set `source_policy` to include the Python import policy and PHP regression fixtures on Linux. |
+| `watcher-recovery` | Shared source contracts and complete WinApp partitions on Linux and Windows, with native recovery evidence on Windows. |
+| `browser-diagnostics` | The central Chromium `browser-map` suite and its reports and screenshots. |
+
 ### WinApp gallery controls
 
-The `winapp-gallery-sections.yml` manual `visual_baseline` input opts into a
-read-only Windows before/after Qt capture. Supply the full commit SHA of an
-ancestor of the workflow event candidate. Each exact source gets a fresh Python
+In the `gallery` profile, `visual_baseline` opts into a read-only Windows
+before/after Qt capture. Supply the full SHA of an ancestor of the workflow
+candidate. Each exact source gets a fresh Python
 3.14.10 virtual environment, declared `winapp/requirements.txt` dependencies
 and a successful `pip check`; the same virtual-environment interpreter runs
 both registered `winapp-partitioned-no-visual` and `winapp-visual-parity`
@@ -2075,10 +2089,10 @@ visual suites run as separate retained steps, so a failing ordinary result does
 not discard its report or screenshots. The visual step always delegates to the
 central audit, which requires a valid exact-source ordinary report and partition
 proof; missing or invalid evidence leaves visual parity blocked. A final workflow
-gate still requires both suite steps to succeed. The central audit remains the
-owner of canonical discovery and the exact delegated-ID coverage proof. Without
-this input, the existing push and dispatch behavior is unchanged. This capture
-does not install or publish the candidate.
+gate still requires both suite steps to succeed. The central audit owns
+canonical discovery and the exact delegated-ID coverage proof. The capture
+uses source checkouts on disposable runners.
+
 The manual `installed_updates` input is independent of `visual_baseline` and is
 off by default. When selected, the workflow builds one pristine setup from the
 exact candidate through the registered `winapp-frozen-installer` audit using
@@ -2215,6 +2229,14 @@ The Photos Watcher fixture checks explicit selection, the temporary key
 handoff, and retirement of an unused key after a refused start. The capture
 owner fixture checks a report writer's barrier and retry of the exact key
 after an unconfirmed closure.
+The Qt creation fixture checks root and child creation after a stopped
+Watcher's key closure fails. It also verifies that in-flight closure blocks
+creation and the failed closure still blocks starting a replacement approval.
+The Qt gallery-menu fixture checks native headings, icons and the first actions
+in desktop and narrow windows. Clicking View online gallery uses the exact
+context row and approved installation. The hosted Qt artifact records both
+Czech menu sizes. The Gallery HTTP fixture covers browser Admin authorization,
+the canonical redirect and the rendered child gallery.
 The saved flight fixture checks exact active Watcher binding, stopped recording
 evidence, and use of the shared worker for new PDFs sent to that destination.
 The Qt Photos fixture restores an account's saved tree without a preference
@@ -2289,10 +2311,10 @@ The prepared qualifier checks that the Windows build, source and paired Photos
 use the same relevant versions. Physical frame rate and GPU memory require
 separate measurements.
 
-The central complete WinApp discovery covers gallery controls. The existing
-read-only **Issue 381 Watcher recovery** workflow can run its serial partitions
-on Linux and Windows for an exact selected feature SHA and retain native
-screenshots. Protected integration separately owns canonical preparation,
+The central complete WinApp discovery covers gallery controls. The read-only
+`watcher-recovery` profile of **WinApp diagnostics** can run its serial
+partitions on Linux and Windows for an exact selected feature SHA and retain
+native screenshots. Protected integration separately owns canonical preparation,
 independent BASIC, shared source contracts, Chromium and real database coverage.
 The temporary Issue 385 development workflow was retired after qualification.
 
@@ -2338,7 +2360,7 @@ stable with the compact gallery-picker and disconnect icons.
 The switch samples are software
 timings from a populated fixture, with repeated mutations checked separately.
 
-The existing **Issue 380 integrated WinApp UI** workflow runs this feature on
+The `ui-regression` profile of **WinApp diagnostics** runs this feature on
 Windows and Linux/Xvfb, bound to the exact event SHA and its immutable
 `origin/main` merge base. Its artifact contains the actual Tk desktop/narrow
 phase screenshots under `cache/test-audit/gallery-load-progress/` alongside
@@ -2400,19 +2422,16 @@ cache accounting still runs after dismissal. Screenshots are retained as
 
 ### Watcher uncertain-head recovery
 
-The issue-scoped **Issue 381 Watcher recovery** workflow checks the exact feature
+Select `watcher-recovery` in **WinApp diagnostics** to check the exact feature
 SHA through `scripts/audit.php`. It runs `--profile=source-contracts` separately
-from `--suite=winapp-partitioned` on Linux and Windows. The latter keeps the
-central complete discovery in its registered serial partitions. It performs no integration,
-release, installer build or production operation. Ordinary feature BASIC remains
-a separate required source result.
+from `--suite=winapp-partitioned` on Linux and Windows. The WinApp job uses
+the registered serial partitions for complete discovery. Feature BASIC owns
+the required source result.
 
-A manual dispatch with `browser_diagnostics=true` runs only the central
-`--suite=browser-map` owner on that exact feature SHA. It skips the recovery
-source/WinApp jobs for that dispatch, retains browser reports and screenshots,
-and uses separate concurrency so diagnosis cannot cancel normal recovery
-qualification. The central registry, limits and assertions remain authoritative;
-this focused feedback does not replace the complete integration FULL matrix.
+Select `browser-diagnostics` for just the central `--suite=browser-map` owner
+on the exact feature SHA. It retains browser reports and screenshots. Profile
+concurrency lets it run independently of recovery qualification. Integration
+qualification uses the complete FULL matrix.
 Interactive fixtures activate their owned tab with `Page.bringToFront` before
 trusted input. Emulated DOM focus alone is not native fullscreen proof: native
 coverage still requires the real `document.fullscreenElement`, and refusal fails.
@@ -9231,14 +9250,10 @@ does not advertise the capability. The per-item publication owner and
 and transient results. These client fixtures do not establish target-host
 acceptance.
 
-The issue-362 source workflow runs candidate preparation and its read-only
-check in both PHP quick jobs. After successful preparation and before the
-feature profile starts, only the PHP 8.5 job uploads the complete bytes of `app/runtime/modules.php`,
-`app/production-files.json`, and `app/core-manifest.json` as
-`issue-362-prepared-${{ github.sha }}`. This unprivileged recovery artifact is
-for owner review and commit of those exact prepared outputs. Verify its source
-SHA and inspect all three files; the artifact is not FULL qualification or
-publisher authority.
+The issue #362 workflows produced historical benchmark and qualification
+evidence. The central audit still owns the `thumbnail-batch` profile and its
+HTTP and WinApp diagnostic suites. New feature candidates use the shared
+hosted preparation and integration workflow.
 
 Before claiming the working checkout runnable, follow the
 [runtime handoff rule](app/AGENTS.md#runnable-checkout-handoff): persist all three
@@ -9964,13 +9979,11 @@ fonts/DPI. It checks a single wide row, bounded narrow controls, the retained
 version, connection status transitions and update-button wiring. The measured
 height is UI geometry, not installed-host performance evidence.
 
-The **WinApp gallery sections** workflow runs on an isolated Windows runner,
-bound to its exact SHA and the immutable main merge-base. Push feedback uses
-the existing central `winapp-native` diagnostic after an observed native failure.
-Explicit dispatch defaults to the complete unchanged `winapp-partitioned` owner;
-its optional `native_only` input selects the focused diagnostic. Native-only
-evidence never substitutes for complete qualification. The native section fixture retains all four
-photo/folder combinations at desktop and narrow widths under
+The `gallery` profile of **WinApp diagnostics** runs on an isolated Windows
+runner, bound to its exact SHA and the immutable main merge-base. A manual
+dispatch defaults to the complete `winapp-partitioned` suite. The optional
+`native_only` input selects focused `winapp-native` evidence. The native section
+fixture retains all four photo/folder combinations at desktop and narrow widths under
 `cache/test-audit/gallery-sections/`. It checks actual wrapping and vertical-only
 scrolling, hidden empty/disabled sections, separate local ratios/order and no
 metadata/visibility mutation. A second native fixture reopens the real thumbnail
