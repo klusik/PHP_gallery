@@ -1,36 +1,47 @@
 # Project: PHP Gallery
 # Repository: https://github.com/klusik/PHP_gallery
 # File: .github/workflows/winapp-gallery-sections.yml
-# Module Type: Native WinApp Verification Workflow
-# Purpose: Verify native gallery/header layouts with desktop/narrow screenshots.
+# Module Type: Manual WinApp Diagnostics Workflow
+# Purpose: Verify WinApp gallery, native UI and Watcher recovery on demand.
 # Responsibilities:
-#   - Execute central native diagnostics or complete partitions on the exact SHA
-#   - Retain native geometry, cache regressions and rendered screenshot evidence
-#   - Keep credentials, installed accounts and protected publication out of tests
+#   - Run the selected central audit profile or suite on the exact event SHA.
+#   - Retain native screenshots, installed upgrade and failed child evidence.
+#   - Isolate Chromium diagnosis and testing from protected publication.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
-name: WinApp gallery sections
+name: WinApp diagnostics
+run-name: WinApp diagnostics (${{ inputs.profile }})
 
 on:
-  push:
-    branches:
-      - feature/winapp-1-3-gallery-sections
-      - feature/winapp-compact-header
-      - feature/winapp-rounded-surfaces-divider
   workflow_dispatch:
     inputs:
+      profile:
+        description: Diagnostic profile to run on the selected branch
+        required: true
+        type: choice
+        default: gallery
+        options:
+          - gallery
+          - ui-regression
+          - watcher-recovery
+          - browser-diagnostics
       native_only:
-        description: Diagnose only the central native viewer owner
+        description: Run only the central native viewer owner in the gallery profile
         required: false
         type: boolean
         default: false
       visual_baseline:
-        description: Optional full ancestor SHA for exact before/after Qt visual capture
+        description: Full ancestor SHA for before/after Qt capture in the gallery profile
         required: false
         type: string
         default: ''
       installed_updates:
-        description: Build the candidate setup and verify installed upgrades from published releases
+        description: Verify installed upgrades from published releases in the gallery profile
+        required: false
+        type: boolean
+        default: false
+      source_policy:
+        description: Also run the central Python import policy and PHP fixtures in ui-regression
         required: false
         type: boolean
         default: false
@@ -39,13 +50,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: winapp-gallery-sections-${{ github.ref }}
+  group: winapp-diagnostics-${{ github.ref }}-${{ inputs.profile }}
   cancel-in-progress: true
 
 jobs:
   winapp:
     name: WinApp gallery verification
-    if: ${{ !inputs.visual_baseline && inputs.installed_updates != true }}
+    if: inputs.profile == 'gallery' && !inputs.visual_baseline && !inputs.installed_updates
     runs-on: windows-2025
     # Purpose: Bound complete central partitions and native screenshot capture.
     # Type: int. Units: minutes. Scope: this isolated Windows job.
@@ -56,9 +67,9 @@ jobs:
       PHP_GALLERY_REQUIRE_PILLOW: '1'
       PHP_GALLERY_BROWSER: disabled
       GALLERY_WORKFLOW_BROWSER: disabled
-      # Push feedback isolates the observed native failure. Explicit dispatch
-      # defaults to the complete unchanged partition coordinator for handoff.
-      WINAPP_AUDIT_SUITE: ${{ (github.event_name == 'push' || inputs.native_only == true) && 'winapp-native' || 'winapp-partitioned' }}
+      # Default to complete partitions. The opt-in isolates native viewer
+      # diagnosis when the complete suite cannot supply focused feedback.
+      WINAPP_AUDIT_SUITE: ${{ inputs.native_only && 'winapp-native' || 'winapp-partitioned' }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -106,7 +117,7 @@ jobs:
 
   visual-comparison:
     name: Qt visual parity (${{ matrix.side }})
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.visual_baseline != '' }}
+    if: inputs.profile == 'gallery' && inputs.visual_baseline != ''
     runs-on: windows-2025
     strategy:
       fail-fast: false
@@ -253,7 +264,7 @@ jobs:
 
   frozen-build:
     name: Candidate frozen installer build
-    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.visual_baseline != '' || inputs.installed_updates == true) }}
+    if: inputs.profile == 'gallery' && (inputs.visual_baseline != '' || inputs.installed_updates)
     runs-on: windows-2025
     # Purpose: Bound the registered PyInstaller build and native startup smoke.
     # Type: int. Units: minutes. Scope: one exact-candidate frozen build.
@@ -335,7 +346,7 @@ jobs:
 
   installed-updates:
     name: Windows installed updates from Tk and Qt
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.installed_updates == true }}
+    if: inputs.profile == 'gallery' && inputs.installed_updates
     needs: [frozen-build]
     runs-on: windows-2025
     # Purpose: Bound the central authentic-upgrade audit and retained diagnostics.
@@ -407,3 +418,232 @@ jobs:
           # Type: int. Units: days. Scope: this exact-candidate upgrade run.
           # Consumers: source review. Rationale: preserve details through review.
           retention-days: 14
+
+  native-regression:
+    name: >-
+      ${{ inputs.profile == 'watcher-recovery'
+          && format('Complete WinApp recovery ({0})', matrix.os)
+          || format('Complete WinApp and native Tk ({0})', matrix.os) }}
+    if: inputs.profile == 'ui-regression' || inputs.profile == 'watcher-recovery'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    env:
+      PHP_GALLERY_REQUIRE_LOCALIZATION_TK: ${{ inputs.profile == 'ui-regression' && '1' || '' }}
+      # Keep the updater source-checkout fixture clean in UI regression runs.
+      PYTHONDONTWRITEBYTECODE: ${{ inputs.profile == 'ui-regression' && '1' || '' }}
+    # Purpose: Bound provisioning and the complete central partitioned suite.
+    # Type: int. Units: minutes. Scope: one OS verification job.
+    # Consumers: Actions timeout. Rationale: 15 covers setup and the existing
+    # 480-second partition coordinator without changing its limit.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Bind the exact source SHA and immutable comparison base
+        shell: pwsh
+        env:
+          EXPECTED_SOURCE_SHA: ${{ github.sha }}
+        run: |
+          $actualSource = (git rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $actualSource -ne $env:EXPECTED_SOURCE_SHA) {
+            throw 'The checkout does not match the selected event SHA.'
+          }
+          $sourceBase = (git merge-base HEAD origin/main).Trim()
+          if ($LASTEXITCODE -ne 0 -or $sourceBase -notmatch '^[0-9a-f]{40}$') {
+            throw 'The immutable origin/main comparison base is unavailable.'
+          }
+          "PHP_GALLERY_SOURCE_BASE=$sourceBase" |
+            Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - uses: actions/setup-python@v6
+        id: python
+        with:
+          python-version: '3.14'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          coverage: none
+      - name: Install declared companion dependencies
+        run: python -m pip install --disable-pip-version-check -r winapp/requirements-core.txt
+      - name: Provision the Linux Tk display
+        if: inputs.profile == 'ui-regression' && runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb python3-tk
+      - name: Run central WinApp discovery on Linux
+        if: inputs.profile == 'ui-regression' && runner.os == 'Linux'
+        env:
+          PHP_GALLERY_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: xvfb-run -a php scripts/audit.php --suite=winapp-partitioned
+      - name: Run central WinApp discovery on Windows
+        if: inputs.profile == 'ui-regression' && runner.os == 'Windows'
+        env:
+          PHP_GALLERY_PYTHON: ${{ steps.python.outputs.python-path }}
+          PHP_GALLERY_WATCH_RECOVERY_QA_DIR: cache/test-audit/watch-recovery
+          PHP_GALLERY_REQUIRE_WATCH_RECOVERY_TK: '1'
+        run: php scripts/audit.php --suite=winapp-partitioned
+      - name: Run complete central WinApp recovery discovery
+        if: inputs.profile == 'watcher-recovery'
+        env:
+          PHP_GALLERY_PYTHON: ${{ steps.python.outputs.python-path }}
+          PHP_GALLERY_REQUIRE_PILLOW: '1'
+          PHP_GALLERY_BROWSER: disabled
+          GALLERY_WORKFLOW_BROWSER: disabled
+          PHP_GALLERY_WATCH_RECOVERY_QA_DIR: cache/test-audit/watch-recovery
+          PHP_GALLERY_REQUIRE_WATCH_RECOVERY_TK: ${{ runner.os == 'Windows' && '1' || '0' }}
+        run: php scripts/audit.php --suite=winapp-partitioned
+      - name: Verify the central import gate
+        if: ${{ !cancelled() && inputs.profile == 'ui-regression' && runner.os == 'Linux' && inputs.source_policy }}
+        env:
+          PHP_GALLERY_PYTHON: ${{ steps.python.outputs.python-path }}
+          PHP_GALLERY_BROWSER: disabled
+        run: php scripts/audit.php --suite=python-import-policy
+      - name: Verify the PHP regression fixtures
+        if: ${{ !cancelled() && inputs.profile == 'ui-regression' && runner.os == 'Linux' && inputs.source_policy }}
+        env:
+          PHP_GALLERY_PYTHON: ${{ steps.python.outputs.python-path }}
+          PHP_GALLERY_BROWSER: disabled
+        run: php scripts/audit.php --suite=php-regression
+      - name: Retain exact-commit UI test reports
+        if: ${{ always() && inputs.profile == 'ui-regression' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: issue-380-winapp-${{ matrix.os }}-${{ github.sha }}
+          path: cache/test-audit/
+          if-no-files-found: error
+      - name: Retain complete outcomes, recovery screenshots and diagnostics
+        if: ${{ always() && inputs.profile == 'watcher-recovery' }}
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: issue-381-winapp-${{ matrix.os }}-${{ github.sha }}
+          path: cache/test-audit/**/*
+          if-no-files-found: error
+          # Type: int. Units: days. Scope: native/portable evidence artifact.
+          # Consumers: Actions retention. Rationale: seven days permits source
+          # and screenshot review while keeping disposable evidence bounded.
+          retention-days: 7
+
+  recovery-source:
+    if: inputs.profile == 'watcher-recovery'
+    name: Recovery source contracts
+    runs-on: ubuntu-24.04
+    # Type: int. Units: minutes. Scope: one source-contract job.
+    # Consumers: Actions timeout. Rationale: fifteen minutes bounds central
+    # whole-tree scanners without changing their existing per-owner limits.
+    timeout-minutes: 15
+    env:
+      PHP_GALLERY_AUDIT_CANDIDATE: ${{ github.sha }}
+      PHP_GALLERY_SOURCE_OWNER: shared-source-contracts
+      PHP_GALLERY_BROWSER: disabled
+      GALLERY_WORKFLOW_BROWSER: disabled
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: pdo_sqlite, curl, gd, zip, dom, mbstring, intl
+          coverage: none
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+      - name: Verify immutable source and run central contracts
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          source_base="$(git merge-base HEAD origin/main)"
+          test -n "$source_base"
+          export PHP_GALLERY_SOURCE_BASE="$source_base"
+          php scripts/audit.php --profile=source-contracts
+      - name: Retain source outcomes and child diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: issue-381-source-${{ github.sha }}
+          path: cache/test-audit/**/*
+          if-no-files-found: error
+          # Type: int. Units: days. Scope: source evidence artifact.
+          # Consumers: Actions retention. Rationale: seven days permits review
+          # and focused repair without retaining temporary runner data forever.
+          retention-days: 7
+
+  browser-diagnostics:
+    name: Targeted Chromium browser diagnostics
+    if: inputs.profile == 'browser-diagnostics'
+    runs-on: ubuntu-24.04
+    # Type: int. Units: minutes. Scope: one targeted browser diagnostic.
+    # Consumers: Actions timeout. Rationale: matches the required FULL Chromium
+    # owner and bounds browser-map fixtures without changing owner limits.
+    timeout-minutes: 25
+    env:
+      PHP_GALLERY_AUDIT_CANDIDATE: ${{ github.sha }}
+      PHP_GALLERY_BROWSER_REQUIRED: '1'
+      GALLERY_WORKFLOW_BROWSER: disabled
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: pdo_mysql, pdo_sqlite, curl, gd, zip, dom, mbstring, intl
+          ini-values: error_reporting=E_ALL, display_errors=On
+          coverage: none
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - name: Discover and verify required Chromium
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          source_base="$(git merge-base HEAD origin/main)"
+          test -n "$source_base"
+          echo "PHP_GALLERY_SOURCE_BASE=$source_base" >> "$GITHUB_ENV"
+          browser_path=''
+          for candidate in google-chrome google-chrome-stable chromium chromium-browser; do
+            if browser_path="$(command -v "$candidate")"; then
+              break
+            fi
+          done
+          if [[ -z "$browser_path" || ! -x "$browser_path" ]]; then
+            echo 'BLOCKED required Chromium executable was not found on the runner.' >&2
+            exit 1
+          fi
+          "$browser_path" --version
+          printf 'PHP_GALLERY_BROWSER=%s\n' "$browser_path" >> "$GITHUB_ENV"
+      - name: Run the central browser-map audit
+        run: php scripts/audit.php --suite=browser-map
+      - name: Retain browser diagnostics and audit evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: issue-381-browser-${{ github.sha }}
+          path: |
+            cache/test-audit/**/*
+            cache/test-audit/latest.json
+            cache/test-audit/latest.md
+            cache/test-audit/**/browser-map.log
+          if-no-files-found: error
+          # Type: int. Units: days. Scope: targeted browser evidence artifact.
+          # Consumers: Actions retention. Rationale: seven days supports focused
+          # diagnosis while limiting disposable runner evidence retention.
+          retention-days: 7

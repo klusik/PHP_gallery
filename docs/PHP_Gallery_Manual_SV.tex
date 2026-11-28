@@ -10767,16 +10767,6 @@ säkerhet, paketering eller CI kräver granskning av~alla fyra TeX-manualkällor
 inte bara synliga användarsidor. Vanligt utvecklingsarbete ändrar varken
 \filepath{PATCH_NOTES.md} eller de~versionshanterade PDF-manualerna.
 
-Källarbetsflödet för issue~362 tillhandahåller också en oprivilegierad
-återställningsartefakt med förberedda utdata. Båda PHP-snabbjobben kör
-förberedelsen och den skrivskyddade kontrollen; endast PHP~8.5-jobbet laddar efter
-godkänd förberedelse upp de fullständiga bytena för \filepath{app/runtime/modules.php},
-\filepath{app/production-files.json} och \filepath{app/core-manifest.json} före
-funktionstesterna. Artefaktnamnet börjar med \codeword{issue-362-prepared-} och
-innehåller den exakta käll-SHA:n. Ägaren kan granska och checka in dessa
-förberedda byte. Artefakten är inte FULL-kvalificering eller publicerarbehörighet;
-verifiera SHA:n och granska alla tre filer före användning.
-
 Förberedelse i en tillfällig CI-arbetskopia uppdaterar inte den lokala kopian.
 Spara alla tre kanoniska utdata på feature-grenen och låt värdbaserad förberedelse
 för slutlig SHA återskapa dem oförändrade innan arbetskopian lämnas som körbar.
@@ -10877,12 +10867,15 @@ Den valda processens logg skriver hela felspårningen direkt efter det avslutand
 FAIL/ERROR-inlägget, så att orsaken bevaras om en senare timeout hindrar den
 slutliga JSON-rapporten.
 
-Arbetsflödet \ui{Issue 381 Watcher recovery} har även ett manuellt läge för
-webbläsardiagnostik. Det kör endast det centrala kommandot
-\codeword{php scripts/audit.php --suite=browser-map} på valt feature-SHA
-och behåller rapporter samt skärmbilder. Separat samtidighet hindrar diagnosen
-från att avbryta vanliga source-/WinApp-kontroller. Centrala gränser och
-kontroller bevaras; diagnosen ersätter inte hela integrationsmatrisen FULL.
+Det manuella arbetsflödet \ui{WinApp diagnostics} körs på valt feature-SHA.
+Profilen \codeword{gallery} kontrollerar galleriet i Windows, med valfria
+Qt-skärmbilder före och efter ändringen samt uppgraderingar av installerade
+versioner. På Linux och Windows testar \codeword{ui-regression} det inbyggda
+gränssnittet. \codeword{watcher-recovery} testar Watcher-återställning med
+separata källkodskontroller. \codeword{browser-diagnostics} kör endast det
+centrala kommandot \codeword{php scripts/audit.php --suite=browser-map} och
+sparar rapporter och skärmbilder. Varje profil har en egen samtidighetsgrupp
+per gren. Integrationskvalificering kräver hela FULL-matrisen.
 Interaktiva fixtures aktiverar sin egen webbläsarflik före betrodd inmatning;
 emulerat DOM-fokus bevisar inte att äkta helskärm har aktiverats.
 

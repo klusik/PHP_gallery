@@ -10456,16 +10456,6 @@ všech čtyř jazykových zdrojů TeX, nejen uživatelsky viditelných obrazovek
 běžném vývoji se~nemění \filepath{PATCH_NOTES.md} ani sledované soubory PDF
 příruček.
 
-Zdrojový workflow issue~362 nabízí také neprivilegovaný recovery artifact
-s~připravenými výstupy. Oba rychlé PHP joby provedou přípravu a~kontrolu bez
-zápisu; úplné bajty souborů \filepath{app/runtime/modules.php},
-\filepath{app/production-files.json} a~\filepath{app/core-manifest.json}
-nahraje po úspěšné přípravě před testy pouze job PHP~8.5. Název artifactu začíná na
-\codeword{issue-362-prepared-} a~obsahuje přesné SHA zdrojů. Vlastník může tyto
-připravené bajty zkontrolovat a~commitnout. Artifact nepředstavuje FULL
-kvalifikaci ani pravomoc vydavatele; před použitím ověřte SHA a~zkontrolujte
-všechny tři soubory.
-
 Příprava dočasného CI checkoutu sama neaktualizuje lokální checkout. Všechny tři
 kanonické výstupy uložte do feature větve a~před předáním funkčního checkoutu
 ověřte, že~je hostovaná příprava pro konečné SHA znovu vytvoří beze změny.
@@ -10562,12 +10552,15 @@ Log vybraného procesu ihned za~koncovým záznamem FAIL/ERROR vypíše celý
 traceback, takže při pozdějším vypršení limitu zůstane zachován důvod před
 dokončením závěrečného JSON reportu.
 
-Workflow \ui{Issue 381 Watcher recovery} nabízí také ruční režim browser
-diagnostiky. Pro vybrané feature SHA spustí pouze centrální
+Ruční workflow \ui{WinApp diagnostics} běží na~vybraném feature SHA. Profil
+\codeword{gallery} ověří galerii na~Windows a~volitelně pořídí snímky Qt před
+změnou a~po~ní nebo otestuje upgrade instalované aplikace. Na~Linuxu
+i~Windows profil \codeword{ui-regression} ověří nativní UI a~profil
+\codeword{watcher-recovery} otestuje obnovu Watcheru včetně samostatné kontroly
+zdrojů. Profil \codeword{browser-diagnostics} spustí pouze centrální
 \codeword{php scripts/audit.php --suite=browser-map} a~uchová reporty
-i~screenshoty. Samostatná concurrency brání zrušení běžných source/WinApp
-kontrol diagnostickým během. Centrální limity i~ověření zůstávají platné;
-tato zpětná vazba nenahrazuje úplnou integrační matici FULL.
+i~screenshoty. Každý profil má na~větvi vlastní concurrency group.
+Kvalifikace integrace vyžaduje úplnou matici FULL.
 Interaktivní browser fixtures před trusted input aktivují vlastní tab;
 samotná emulace DOM focus nedokazuje vstup do nativního fullscreenu.
 

@@ -11474,17 +11474,6 @@ aller vier TeX-Handbuchquellen, nicht nur der~sichtbaren Benutzeroberfläche. Be
 normaler Entwicklung bleiben \filepath{PATCH_NOTES.md} und~die gespeicherten
 Handbuch-PDFs unverändert.
 
-Der issue-362-Quellworkflow stellt zusätzlich ein unprivilegiertes
-Recovery-Artefakt mit vorbereiteten Ausgaben bereit. Beide PHP-Quick-Jobs
-führen die Vorbereitung und deren schreibgeschützte Prüfung aus; nur der
-PHP~8.5-Job lädt nach erfolgreicher Vorbereitung die vollständigen Bytes von
-\filepath{app/runtime/modules.php}, \filepath{app/production-files.json} und
-\filepath{app/core-manifest.json} vor den Featuretests hoch. Der Artefaktname
-beginnt mit \codeword{issue-362-prepared-} und enthält die exakte Quell-SHA. Der
-Maintainer kann diese vorbereiteten Bytes prüfen und committen. Das Artefakt ist
-weder FULL-Qualifikation noch Publisher-Berechtigung; vor der Nutzung SHA
-prüfen und alle drei Dateien kontrollieren.
-
 Die Vorbereitung eines temporären CI-Checkouts aktualisiert nicht den lokalen
 Checkout. Alle drei kanonischen Ausgaben im Feature-Branch speichern und vor
 der Übergabe eines lauffähigen Checkouts durch gehostete Vorbereitung der
@@ -11587,13 +11576,17 @@ Das ausgewählte Prozessprotokoll gibt den vollständigen Fehler-Traceback direk
 nach dem FAIL/ERROR-Endeintrag aus; so bleibt der Grund erhalten, wenn ein
 späteres Timeout den abschließenden JSON-Bericht verhindert.
 
-Der Workflow \ui{Issue 381 Watcher recovery} bietet auch einen manuellen
-Browser-Diagnosemodus. Er führt nur den zentralen Befehl
-\codeword{php scripts/audit.php --suite=browser-map} auf dem gewählten
-Feature-SHA aus und behält Berichte sowie Screenshots. Getrennte Nebenläufigkeit
-verhindert den Abbruch normaler Source-/WinApp-Prüfungen durch die Diagnose.
-Zentrale Grenzen und Prüfungen bleiben erhalten; dies ersetzt nicht die
-vollständige Integrationsmatrix FULL.
+Der manuelle Workflow \ui{WinApp diagnostics} läuft auf der gewählten
+Feature-SHA. Das Profil \codeword{gallery} prüft die Galerie unter Windows und
+bietet optional Qt-Screenshots vor und nach der Änderung sowie Upgrades
+installierter Versionen. Unter Linux und Windows prüft
+\codeword{ui-regression} die native Oberfläche. \codeword{watcher-recovery}
+prüft die Wiederherstellung des Watchers und führt getrennte Quellcodeprüfungen
+aus. \codeword{browser-diagnostics} führt nur den zentralen Befehl
+\codeword{php scripts/audit.php --suite=browser-map} aus und speichert
+Berichte sowie Screenshots. Jedes Profil hat je Branch eine eigene Gruppe für
+die Nebenläufigkeit. Die Integrationsqualifikation erfordert die vollständige
+FULL-Matrix.
 Interaktive Fixtures aktivieren vor vertrauenswürdiger Eingabe ihren eigenen
 Browser-Tab; emulierter DOM-Fokus beweist keinen nativen Vollbildmodus.
 

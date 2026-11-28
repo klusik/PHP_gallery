@@ -10503,15 +10503,6 @@ require reviewing all~four TeX manual editions, not~only user-facing pages.
 Routine development leaves \filepath{PATCH_NOTES.md} and~the~tracked manual PDFs
 unchanged.
 
-The issue-362 source workflow also provides an unprivileged recovery artifact
-for prepared outputs. Both PHP quick jobs run preparation and its read-only
-check; after successful preparation, only the PHP~8.5 job uploads the complete bytes of
-\filepath{app/runtime/modules.php}, \filepath{app/production-files.json}, and
-\filepath{app/core-manifest.json} before feature tests. The artifact name starts
-with \codeword{issue-362-prepared-} and includes the exact source SHA. It lets
-the owner review and commit those prepared bytes. It is not FULL qualification
-or publisher authority; verify the SHA and inspect all three files before use.
-
 Preparation in a temporary CI checkout does not update the local checkout.
 Persist all three canonical outputs on the feature branch and require final-SHA
 hosted re-preparation to reproduce them before claiming a runnable checkout.
@@ -10610,12 +10601,15 @@ Selected-child logs flush the~full failure traceback immediately after each
 FAIL/ERROR terminal record, preserving its~reason if~a~later timeout prevents
 the~final JSON report.
 
-The~\ui{Issue 381 Watcher recovery} workflow also offers a~manual browser
-diagnostics mode. It~runs only the~central
-\codeword{php scripts/audit.php --suite=browser-map} on~the~selected feature
-SHA, retaining reports and~screenshots. Separate concurrency prevents that
-diagnosis from cancelling normal source/WinApp checks. It~preserves central
-limits and~assertions and~does~not replace the~complete integration FULL.
+The~manual \ui{WinApp diagnostics} workflow runs on~the~selected feature SHA.
+Use \codeword{gallery} for~Windows gallery checks, with optional before/after
+Qt screenshots and~installed upgrades. On~Linux and~Windows,
+\codeword{ui-regression} exercises the~native UI and~\codeword{watcher-recovery}
+checks Watcher recovery alongside separate source contracts.
+\codeword{browser-diagnostics} runs only the~central
+\codeword{php scripts/audit.php --suite=browser-map} and~retains reports
+and~screenshots. Each~profile has its~own concurrency group per~branch.
+Integration qualification requires the~complete FULL matrix.
 Interactive fixtures activate their own browser tab before trusted input;
 emulated DOM focus alone does~not prove native fullscreen entry.
 

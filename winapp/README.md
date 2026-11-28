@@ -1375,15 +1375,13 @@ view. A moved selected row opens its new ancestor path to remain visible.
 Repeated refreshes cancel and ignore older responses through the same
 single catalogue worker. Until fresh confirmation, retained rows remain
 navigation hints and upload/create actions wait.
-Maintainer UI diagnostics can select `native_only` in the existing hosted
-WinApp workflow. This runs the central `winapp-native` suite on Windows and
-records its exact narrower scope; it cannot qualify complete WinApp coverage.
-The issue-scoped **Issue 380 integrated WinApp UI** workflow runs central
-`scripts/audit.php --suite=winapp-partitioned` discovery on Ubuntu 24.04 with
-Xvfb and Windows Server 2025, retaining exact-commit artifacts. It owns runtime
-coverage for the integrated shell and support report; feature BASIC remains
-source-only, and this workflow alone does not establish FULL qualification or
-integration.
+Maintainers can run **WinApp diagnostics** in GitHub Actions on a selected
+branch. In the `gallery` profile, `native_only` runs the central `winapp-native`
+suite on Windows and records its focused viewer scope. Select `ui-regression`
+for complete `winapp-partitioned` discovery on Ubuntu 24.04 with Xvfb and
+Windows Server 2025. This profile retains exact-commit runtime evidence for
+the integrated shell and support report. Integration qualification uses its
+own FULL matrix.
 Loaded galleries remain usable while the loading status above the tree and a
 small smooth spinning ring beside it indicate more work. The indicator covers
 initial reads and paced continuation, then stops on completion, error or
@@ -3189,19 +3187,20 @@ controls, SimConnect-unavailable handling, AI shutdown isolation, tray callback
 scheduling, update integrity, cancellation, worker admission and helper
 readiness.
 
-For uncertain Watcher recovery, **Issue 381 Watcher recovery** runs the central
-complete WinApp suite in its existing partitions on hosted Linux and Windows,
-alongside source contracts. Windows requires the real Tk recovery fixture and
+For uncertain Watcher recovery, select `watcher-recovery` in **WinApp
+diagnostics**. It runs the complete WinApp partitions on hosted Linux and
+Windows, alongside source contracts. Windows requires the real Tk fixture and
 retains desktop/narrow screenshots. The fixtures include the 81-item uncertain
 head and a never-sent new head blocked by older target history. See
 `docs/UPLOADER_QUEUE.md` and the recovery section in `TESTING.md` for decision
-and evidence boundaries. No screenshot or source test is installed-client
-acceptance, and feature verification does not publish the 1.1.2 installer.
+and evidence boundaries.
 
-The **Issue 380 integrated WinApp UI** workflow also covers gallery loading
-progress. Its desktop/narrow screenshots, cache checks, test-audit results and
-gallery-load-progress evidence are tied to the exact event SHA and the current
-origin/main merge base. They do not establish an installed-client PASS.
+The `ui-regression` profile also covers gallery loading progress. Its
+desktop/narrow screenshots, cache checks, test-audit results and
+gallery-load-progress evidence are tied to the exact event SHA and the immutable
+`origin/main` merge base. In the `gallery` profile, `installed_updates` checks
+upgrades from published installers on a disposable Windows runner. See
+[WinApp diagnostics](../TESTING.md#winapp-diagnostics) for the available profiles.
 
 For a release build, also smoke-test on Windows with the real target gallery,
 tray, local thumbnail runtime, optional SimConnect, and any intentionally
