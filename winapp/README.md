@@ -2266,6 +2266,10 @@ the receipt stays available to recover that same draft.
 If cleanup fails, the confirmed gallery remains usable and exact evidence is
 retained for recovery. Invalid local records are not deleted automatically.
 
+In Qt, after Watcher stops, Photos can create root galleries and subgalleries
+through the current approval while closure of the temporary Watcher key awaits
+retry. Choose **Retry** on the Watcher page to finish closing access.
+
 Advanced management still exposes read-only **Check create status** and
 explicit **Resume original creation** / **Close unresolved creation** for
 legacy profile-wide requests. Resume requires review of the original title

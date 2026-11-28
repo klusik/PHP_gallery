@@ -283,7 +283,7 @@ class QtPhotosActionsMixin:
 
         self._run_gallery_action(select, gettext_noop('Watcher gallery selected.'))
     def create_gallery(self, *, parent_id: int | None = None, choose_parent: bool = True) -> None:
-        """Create an explicitly named root or child through the durable journal.
+        """Create a root or child through the durable journal and current grant.
 
         Args:
             parent_id (int | None): Exact contextual parent, or None for root.
@@ -293,11 +293,13 @@ class QtPhotosActionsMixin:
             None: Presents a verified result or retains its original intent for retry.
         """
         session, identity = self._session, self._identity
-        if session is None or identity is None or not self._can_disconnect():
+        if session is None or identity is None:
             self.status_message('Gallery connection is unavailable.')
             return
         if not session.can_create_gallery():
             self.approve_admin()
+            return
+        if not self._can_disconnect(transfer_busy=self._gallery_create_busy):
             return
         caption = gettext('Create gallery')
         if choose_parent:
@@ -339,7 +341,9 @@ class QtPhotosActionsMixin:
             return CreatedGallery(session, receipt)
 
         self._run_gallery_action(
-            create, gettext_noop('Gallery created.'), failure_caption=self._text('create_failed'),
+            create, gettext_noop('Gallery created.'),
+            failure_caption=self._text('create_failed'),
+            transfer_busy=self._gallery_create_busy,
         )
     def edit_gallery(
         self, gallery_id: int | None = None, *, field: str | None = None, trigger: QWidget | None = None,
@@ -1441,7 +1445,7 @@ class QtPhotosActionsMixin:
     def _run_gallery_action(
         self, command: Callable[[Event], GalleryActionResult], success: str, *,
         refresh_tree: bool = False, refresh_photos: tuple[int, str] | None = None,
-        failure_caption: str = '',
+        failure_caption: str = '', transfer_busy: Callable[[], bool] | None = None,
     ) -> None:
         """Start one exclusive explicit action and preserve the active grant until it ends.
 
@@ -1453,10 +1457,12 @@ class QtPhotosActionsMixin:
             refresh_photos (tuple[int, str] | None): Exact gallery ID and
                 uncertainty caption for a one-shot photo mutation.
             failure_caption (str): Scoped localized failure, or the default connection message.
+            transfer_busy (Callable[[], bool] | None): Recheck the action's
+                transfer ownership before dispatch. None uses the general check.
         Returns:
             None: Queues a result or presents an error without replaying a request.
         """
-        if not self._can_disconnect():
+        if not self._can_disconnect(transfer_busy=transfer_busy):
             return
         self._maintenance_busy = True
         self._action_success = success

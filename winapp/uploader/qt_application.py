@@ -310,6 +310,9 @@ class QtWindow(QMainWindow):
             profile, gallery_address, connections, self.transfer_busy,
             capture.start_contextual if capture is not None else None,
             gallery_rename_busy=lambda: self.transfer_busy(allow_linked_rename=True),
+            gallery_create_busy=lambda: self.transfer_busy(
+                allow_failed_cleanup=True,
+            ),
         )
         self.photos.splitter_moved.connect(self._schedule_layout_save)
         self.operator = QtOperatorViews(
@@ -1480,18 +1483,23 @@ class QtWindow(QMainWindow):
             return False
         return not self.updater.installed or not capture.can_checkpoint()
 
-    def transfer_busy(self, *, allow_linked_rename: bool = False) -> bool:
+    def transfer_busy(
+        self, *, allow_linked_rename: bool = False, allow_failed_cleanup: bool = False,
+    ) -> bool:
         """Keep gallery access alive while another view owns a transfer.
 
         Args:
             allow_linked_rename (bool): Allow a title edit during steady linked
                 capture through the existing shared upload and writer fences.
+            allow_failed_cleanup (bool): Allow creation through the current
+                grant when a stopped Watcher's key closure awaits retry.
         Returns:
             bool: True if an active operation must block this Photos action.
         """
         return ((self.import_flow is not None and self.import_flow.busy())
                 or (self.capture is not None and self.capture.blocks_connection_action(
                     allow_linked_rename=allow_linked_rename,
+                    allow_failed_cleanup=allow_failed_cleanup,
                 ))
                 or self.flight_reports.busy() or self.ai.has_work() or self.updater.gate.active)
 

@@ -278,6 +278,7 @@ class QtPhotos(QWidget, QtPhotosUiMixin, QtPhotosLinkMixin, QtPhotosActionsMixin
         transfer_busy: Callable[[], bool] | None = None,
         start_contextual: Callable[[LinkedUploadTarget], None] | None = None,
         *, gallery_rename_busy: Callable[[], bool] | None = None,
+        gallery_create_busy: Callable[[], bool] | None = None,
     ) -> None:
         """Compose compact photo controls around a retained Qt Quick viewport.
 
@@ -290,6 +291,9 @@ class QtPhotos(QWidget, QtPhotosUiMixin, QtPhotosLinkMixin, QtPhotosActionsMixin
                 Starts the verified gallery's Watcher with its temporary key.
             gallery_rename_busy (Callable[[], bool] | None): Checks transfer
                 ownership for a title edit. None uses the general transfer check.
+            gallery_create_busy (Callable[[], bool] | None): Checks transfer
+                ownership for creation with the current grant. None uses the
+                general transfer check.
         Returns:
             None: Prepares the empty catalogue and native renderer.
         """
@@ -306,6 +310,7 @@ class QtPhotos(QWidget, QtPhotosUiMixin, QtPhotosLinkMixin, QtPhotosActionsMixin
         self.transfer_busy = transfer_busy or (lambda: False)
         self.start_contextual = start_contextual
         self._gallery_rename_busy = gallery_rename_busy
+        self._gallery_create_busy = gallery_create_busy
         self.simbrief_available: Callable[[], bool] | None = None
         self.simbrief_action: Callable[[], None] | None = None
         self.load_simbrief_action: Callable[[], None] | None = None

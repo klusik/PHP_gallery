@@ -2630,6 +2630,82 @@ class QtBackendTests(_NativeQtAppFixture):
                 finally:
                     window.exit_window()
 
+    def test_gallery_create_survives_unconfirmed_watcher_key_closure(self) -> None:
+        """Exercise native gallery creation after a stopped Watcher needs retry.
+
+        Returns:
+            None: An in-flight closure blocks creation. A failed closure retains
+                the link-change fence while Photos creates a root and a child.
+        """
+        with tempfile.TemporaryDirectory() as folder:
+            profile = Path(folder)
+            issuer = 'https://gallery.example.test'
+            parent = LinkedGallery(1, None, 'Parent')
+            root = LinkedGallery(2, None, 'New root')
+            child = LinkedGallery(3, parent.gallery_id, 'New child')
+            session = mock.create_autospec(LinkingSession, instance=True, spec_set=True)
+            session.available.return_value = True
+            session.can_create_gallery.return_value = True
+            session.can_read_media.return_value = False
+            commands = mock.Mock()
+            commands.events = Queue()
+            commands.report_target.return_value = None
+            pending = CaptureStatus(context_cleanup_failed=True, linked_mode=True)
+            commands.snapshot.return_value = replace(pending, alive=True)
+            window = QtWindow(
+                profile, MAIN.APP_VERSION, '', MAIN.WatcherConfig().activity_history_limit,
+                False, capture=commands,
+            )
+            photos = window.photos
+            path = photos_account_tree_path(profile, issuer, 1)
+            receipts = (
+                BoundCreateReceipt(root, sha256(b'root creation').hexdigest()),
+                BoundCreateReceipt(child, sha256(b'child creation').hexdigest()),
+            )
+            with (
+                mock.patch('uploader.photos.qt.media.read_gallery_photos', return_value=()),
+                mock.patch('uploader.photos.qt.actions.QInputDialog.getText',
+                           side_effect=((root.title, True), (child.title, True))) as editor,
+                mock.patch('uploader.photos.qt.actions.GalleryCreateJournal.acknowledge'),
+                mock.patch('uploader.photos.qt.actions.GalleryCreateJournal.create_or_resume',
+                           side_effect=receipts) as create,
+                mock.patch.object(photos, '_open_authorization_dialog') as authorize,
+            ):
+                try:
+                    window.show()
+                    photos._receive_catalogue(LinkedPhotos(
+                        session, issuer, 1, (parent,), load_photos_tree_preferences(path),
+                    ))
+                    self.wait_for(lambda: not photos._load.busy())
+                    photos.create_gallery(choose_parent=False)
+                    editor.assert_not_called()
+                    create.assert_not_called()
+                    self.assertEqual(
+                        gettext('Wait for the current operation to finish.'),
+                        photos.status.text(),
+                    )
+
+                    commands.snapshot.return_value = pending
+                    photos.link_uploads()
+                    authorize.assert_not_called()
+                    photos.create_gallery(choose_parent=False)
+                    self.wait_for(
+                        lambda: not photos.busy() and root.gallery_id in photos._gallery_items,
+                    )
+                    photos._create_child_button.click()
+                    self.wait_for(
+                        lambda: not photos.busy() and child.gallery_id in photos._gallery_items,
+                    )
+                    self.assertEqual([
+                        mock.call(session, issuer, 1, root.title, None),
+                        mock.call(session, issuer, 1, child.title, parent.gallery_id),
+                    ], create.call_args_list)
+                    commands.retry_context_cleanup.assert_not_called()
+                    self.assertTrue(window.transfer_busy())
+                finally:
+                    commands.snapshot.return_value = CaptureStatus()
+                    window.exit_window()
+
     def test_photos_load_simbrief_is_independent_of_gallery_menu_context(self) -> None:
         """Expose the load-only action for eligible linked Photos grids.
 
