@@ -68,7 +68,7 @@
 
 % Ausgabenmetadaten stehen hier, damit eine Versionsaktualisierung nur eine
 % Versionsänderung benötigt.
-\newcommand{\version}{1.8.4}
+\newcommand{\version}{1.8.5}
 \newcommand{\manualdate}{29.~November~2026}
 
 \hypersetup{
@@ -2269,7 +2269,8 @@ Klicken Sie im Hauptfenster auf \ui{Website verbinden}. Bestätigen Sie die
 Adresse der gespeicherten API-Verbindung oder geben Sie die Adresse Ihrer
 PHP-Gallery-Website mit ihrem Installationspfad ein. Wählen Sie danach eine
 Galerie aus.
-Für eine Website mit aktiver Verbindung wählen Sie \ui{Website wechseln}.
+Für eine verbundene Website wählen Sie \ui{Website wechseln}.
+\ui{Website verbinden} fordert die Genehmigung für eine neue Website im Browser an.
 Host und Installationspfad können Sie auch ohne Protokoll eingeben.
 Beim Bestätigen ergänzt WinApp \texttt{https://} und zeigt die normalisierte
 Adresse vor der Prüfung der Galerie. Auf demselben
@@ -2299,12 +2300,17 @@ falls erforderlich. Interne Hosting-Verzeichnisse gehören nicht in die
 Verbindungsadresse. Bei internen Pfadumschreibungen prüft PHP Gallery~1.0.1
 den öffentlichen Installationspfad.
 
-Die drei Punkte neben der verbundenen Adresse öffnen die Verbindungsübersicht.
-Unter \ui{Aktiv verbunden} wechseln Sie mit der bestehenden Genehmigung.
-Das Profil behält bis zu 20~Einträge unter \ui{Letzte Adressen} über einen
-Neustart hinweg. Wählen Sie eine Adresse für eine neue Genehmigung.
-Das Ein/Aus-Symbol trennt die gewählte Website, das Kreuz entfernt eine
-letzte Adresse. Das Upload-Ziel hat eine eigene Auswahl.
+Die drei Punkte neben der verbundenen Adresse öffnen die Website-Verwaltung.
+Alle Einträge unter \ui{Verbundene Websites} tragen ein Häkchen. \ui{Aktuell
+geöffnet} kennzeichnet die angezeigte Website. Beim Wechsel verwendet WinApp
+die aktive oder sicher gespeicherte Genehmigung. Das Ein/Aus-Symbol trennt die
+gewählte Website nach Bestätigung. Ihre Adresse bleibt unter \ui{Letzte
+Adressen}, wo das Kreuz sie aus dem Profil entfernt.
+
+Das Profil speichert bis zu 20~zuletzt verwendete Adressen. Unter Windows und
+macOS versucht WinApp beim Start, die zuletzt erfolgreich geöffnete Website
+und das ausgewählte Album wiederherzustellen, sofern Zugriff und Album noch
+verfügbar sind. Das Upload-Ziel hat eine eigene Auswahl.
 
 Öffnen Sie das Listensymbol \ui{Galerie auswählen…} neben der Adresse und geben
 Sie einen Suchbegriff in \ui{Galerien suchen} ein. Titel haben Vorrang vor

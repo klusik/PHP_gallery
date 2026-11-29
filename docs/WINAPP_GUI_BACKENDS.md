@@ -64,9 +64,10 @@ to its departed rows can fetch them again.
 The gallery heading leaves spare width beside the title. Ratio controls sit
 next to the other gallery actions and move below the title at the same narrow
 widths as Tk, preserving readable labels in that layout.
-The gallery address prompt shows live links and recent addresses as expanded
-native lists in both frontends. Selecting a row prefills the address. A saved
-or Admin request keeps its verified address locked through the consent step.
+The gallery address prompt shows checked pairings and recent addresses as
+expanded native lists in both frontends. The current website has its own label.
+Selecting a row prefills the address. An explicit saved-upload reconnect or
+Admin request keeps its verified address locked through the consent step.
 
 ## Visual and interaction reference
 
@@ -282,13 +283,12 @@ The Watcher folder gear opens its own preferences sheet over the current
 workspace. Save applies the watched directory, timing and source rules through
 the Watcher owner. Escape or Cancel discards this sheet's changes, and the main
 Settings card keeps any unsaved connection draft.
-The Qt Photos connection keeps its address, localized request status, Cancel
-and submit action in the modal through browser approval. Enter uses the same
-address normalization as Tk. An idle live address shows Switch to website.
-Connect again replaces only that dialog's pending browsing attempt. Existing
-upload and permission admission rules still apply.
-Previously verified addresses appear from the shared profile history. Removing
-an inactive address edits that history only.
+The compact Qt website manager opens beside the address's ellipsis. It keeps
+the address, localized status and actions visible through browser approval.
+Enter uses the same address normalization as Tk. A live or securely saved
+pairing shows **Switch to website**. **Connect again** replaces the dialog's
+pending browser attempt. Disconnect confirms the chosen pairing before
+revocation. Removing an unpaired address edits the shared profile history.
 The Qt Lightbox keeps the location pin in the same toolbar position even when
 the current photo has no coordinates. Photo information and slideshow controls
 remain available in the image context menu. Escape dismisses an open menu,
@@ -299,19 +299,21 @@ inside the gallery card. A visible subgallery shelf takes its place when there
 are child galleries. Photo-format controls appear when photo rows are ready.
 Both Photos inspectors present the same binary size captions from exact byte
 counts, including a single decimal place for binary units above bytes.
-The address chooser and Linked now menu can reopen a still-authorized site.
-The previous site stays visible through approval of another site. After a
-verified switch, only its grant is kept in memory and the shared Photos view
-releases its previous catalogue and textures. This leaves the explicit upload
-destination with its existing owner.
+The address chooser and Linked now menu reuse live approvals. The chooser
+also verifies saved approvals through the native vault. The previous site
+stays visible until the requested catalogue is verified. Photos retains live
+grants while releasing the previous catalogue and textures. The explicit
+upload destination keeps its existing owner.
 The compact header keeps its connection actions in the same positions while
 switching workspaces. Its gallery action opens a scoped native picker over
 the active workspace and filters the authorized tree. The Tools menu and its
 Ctrl+Shift+G shortcut open the same picker in both frontends. A listing-only approval
 can choose a Photos gallery. A separate upload action revalidates the site,
 account, scope and destination through the shared admission owner.
-After native startup on Windows or macOS, Photos can restore browsing from
-the same verified gallery binding. On macOS an existing short-lived approval
+After native startup on Windows or macOS, Photos tries the last successfully
+viewed website ahead of the saved upload destination. The verified account's
+tree preference restores the last selected album if it is still available.
+On macOS an existing short-lived approval
 can also be read from Keychain until its original expiry. If the Keychain
 requires an unlock or permission prompt, startup leaves manual approval to the
 operator. An explicit Photos connection can use temporary browser consent

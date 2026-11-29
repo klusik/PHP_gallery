@@ -148,14 +148,15 @@ class _LinkAddressChoices(ttk.Frame):
 
     def __init__(
         self, parent: tk.Misc, linked_label: str, recent_label: str,
-        on_select: Callable[[str], None],
+        current_label: str, on_select: Callable[[str], None],
     ) -> None:
         """Create a compact, keyboard-selectable address list.
 
         Args:
             parent (tk.Misc): Address card owning the list.
-            linked_label (str): Heading for live, approved links.
+            linked_label (str): Heading for live and securely saved links.
             recent_label (str): Heading for saved addresses needing approval.
+            current_label (str): Marker for the website currently open in Photos.
             on_select (Callable[[str], None]): Copy the selected issuer to the field.
 
         Returns:
@@ -175,6 +176,7 @@ class _LinkAddressChoices(ttk.Frame):
                 and (issuer := self.selected_address())) else None,
         )
         self._headings = (('linked', linked_label), ('recent', recent_label))
+        self._current_label = current_label
         self._projection: tuple[tuple[str, ...], tuple[str, ...], str] | None = None
 
     def selected_address(self) -> str:
@@ -189,10 +191,10 @@ class _LinkAddressChoices(ttk.Frame):
     def render(
         self, linked: tuple[str, ...], recent: tuple[str, ...], current: str,
     ) -> bool:
-        """Refresh the visible groups when live links or recent addresses change.
+        """Refresh the visible groups when pairings or recent addresses change.
 
         Args:
-            linked (tuple[str, ...]): Currently usable installation addresses.
+            linked (tuple[str, ...]): Live or securely saved installation addresses.
             recent (tuple[str, ...]): Remaining recently used installation addresses.
             current (str): Installation currently selected for browsing.
 
@@ -205,13 +207,15 @@ class _LinkAddressChoices(ttk.Frame):
         self._projection = projection
         self.results.delete(*self.results.get_children())
         rows = 0
-        for (group, label), addresses in zip(self._headings, (linked, recent)):
+        for (group, heading), addresses in zip(self._headings, (linked, recent)):
             if not addresses:
                 continue
-            self.results.insert('', 'end', iid=group, text=label, open=True)
+            self.results.insert('', 'end', iid=group, text=heading, open=True)
             rows += 1
             for address in addresses:
-                label = '✓ ' + address if address == current else address
+                label = '✓ ' + address if group == 'linked' else address
+                if address == current:
+                    label += ' · ' + self._current_label
                 self.results.insert(group, 'end', iid=address, text=label)
                 rows += 1
         self.results.configure(height=max(1, min(rows, LINKING_ADDRESS_VISIBLE_ROWS)))

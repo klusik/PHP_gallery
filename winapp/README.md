@@ -1537,7 +1537,8 @@ authoritative and are not hidden by route fallback.
 Click **Connect website** in the main window. Confirm the website address
 suggested from the saved API endpoint, choose a recent address, or enter
 the PHP Gallery website address including its installation folder if present.
-For a site with a live connection, choose **Switch to website**.
+For a paired site, choose **Switch to website**. **Connect website** opens
+browser approval when the address has no usable saved access.
 You choose an upload gallery after connecting. While approval is pending or
 if it fails, choose **Connect again** to start a new request. Approve the
 newest browser page. Any running upload keeps its original connection.
@@ -1556,15 +1557,19 @@ For connection problems, compare the WinApp browser-linking diagnostics with
 see the request, sign-in, claim and consent results. The exchange reference
 pairs a prepared callback with any token request the server received.
 
-Use the **⋯** beside the linked address to open the same chooser while
-connected. **Linked now** lists the installations with live access. Select
-one and click **Switch to website** to use its current approval. **Recent
-addresses** keeps up to 20 previously used installation URLs across restarts.
-Choose one to resume a saved grant or start browser approval. The power icon
-unlinks the selected live
-site, and the × removes a recent address from the profile. The browsing
-site and the upload destination have independent selections. Use **Choose
-gallery…** and **Use for uploads** to change the upload destination.
+Use the **⋯** next to the linked address to open the website manager.
+Every site under **Paired websites** has a checkmark. **Current** identifies
+the open site. Switching reuses a live approval or verifies its saved grant.
+The previous site remains available while another site connects. The power
+icon disconnects the selected pairing after confirmation. Its URL stays in
+**Recent addresses**, where × removes the address from the profile.
+
+The profile remembers up to 20 recently used addresses. On Windows and macOS,
+Photos tries the last successfully opened website at startup and restores its
+last selected album when the saved access and album are still available.
+Windows Credential Manager and macOS Keychain store the supported approvals.
+The browsing selection is independent of the upload destination. Use
+**Choose gallery…** and **Use for uploads** to change the upload destination.
 
 A gallery on the same computer can use its direct `http://localhost`
 address. WinApp preserves the installation port and path. For other pasted

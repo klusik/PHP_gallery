@@ -25,6 +25,7 @@ from .. import (
 )
 from ...desktop_connection import (
     DesktopLinkedSite as _LinkedSite, find_live_link, live_link_sites,
+    saved_desktop_gallery_addresses,
 )
 from .dialog import (
     LINKING_ADDRESS_STATUS_WRAP, LINKING_DIALOG_WRAP_INSET,
@@ -111,8 +112,9 @@ class LinkingPickerBehaviorMixin:
         entry = ttk.Entry(card, textvariable=address)
         entry.pack(fill='x', pady=(6, 0))
         choices = _LinkAddressChoices(
-            card, self._text('linking_live_addresses'),
-            self._text('linking_recent_addresses'), address.set,
+            card, self._text('linking_paired_addresses'),
+            self._text('linking_recent_addresses'),
+            self._text('linking_current_address'), address.set,
         )
         # Reserve room for multiline feedback while keeping the actions still.
         hint = ttk.Label(
@@ -121,7 +123,8 @@ class LinkingPickerBehaviorMixin:
             justify='left', anchor='w',
         )
         hint.pack(fill='x', pady=(4, 0))
-        submitted = False
+        submitted = ''
+        saved: tuple[str, ...] | None = None
         min_width = LINKING_ADDRESS_STATUS_WRAP + LINKING_DIALOG_WRAP_INSET
 
         def submit() -> None:
@@ -150,8 +153,9 @@ class LinkingPickerBehaviorMixin:
                 self.open(self._root, issuer, manage=True)
                 return
             hint.configure(textvariable=self._status, style='Status.TLabel')
-            self.link(issuer, restart=submitted or self._owns_website_request())
-            submitted = True
+            retry = submitted == issuer or (not submitted and self._owns_website_request())
+            self.link(issuer, restart=retry)
+            submitted = issuer
             if self._address_prompt is not None:
                 refresh()
 
@@ -167,13 +171,22 @@ class LinkingPickerBehaviorMixin:
             self._dismiss_address_prompt()
 
         def unlink_choice() -> None:
-            """Request revocation for the exact live address in the field.
+            """Request revocation for the exact paired address in the field.
 
             Returns:
                 None: Updates the list or displays the upload guard's refusal.
             """
+            nonlocal saved
+            issuer = linking_prompt_issuer(address.get())
+            if not issuer or not messagebox.askyesno(
+                self._text('linking_unlink_address'),
+                self._text('linking_unlink_confirm').format(website=issuer),
+                parent=dialog, default='no',
+            ):
+                return
             hint.configure(textvariable=self._status, style='Status.TLabel')
-            self.unlink(linking_issuer(address.get()))
+            self.unlink(issuer)
+            saved = None
             refresh()
 
         def forget_choice() -> None:
@@ -182,8 +195,9 @@ class LinkingPickerBehaviorMixin:
             Returns:
                 None: Clears the field after a successful local removal.
             """
-            issuer = linking_issuer(address.get())
-            if issuer not in self._recent_links or self._live_link(issuer) is not None:
+            issuer = linking_prompt_issuer(address.get())
+            if (issuer not in self._recent_links or issuer in (saved or ())
+                    or self._live_link(issuer) is not None):
                 return
             hint.configure(textvariable=self._status, style='Status.TLabel')
             if self._save_recent_links(tuple(link for link in self._recent_links if link != issuer)):
@@ -200,32 +214,38 @@ class LinkingPickerBehaviorMixin:
                 None: Fits changed groups and projects the current browser action
                     or the availability of a new request.
             """
+            nonlocal saved
+            own_request = self._owns_website_request()
+            busy = ((self._worker is not None and self._worker.is_alive())
+                    or ((own_request or submitted) and not self._events.empty()))
+            if saved is None and not busy and self._recent_link_path is not None:
+                saved = saved_desktop_gallery_addresses(
+                    self._recent_link_path.parent, self._recent_links,
+                )
             live = tuple(site.issuer for site in self._live_links())
-            recent = tuple(issuer for issuer in self._recent_links if issuer not in live)
-            if choices.render(live, recent, self._session_issuer):
-                if live or recent:
+            paired = tuple(dict.fromkeys((*live, *(saved or ()))))
+            recent = tuple(issuer for issuer in self._recent_links if issuer not in paired)
+            if choices.render(paired, recent, self._session_issuer):
+                if paired or recent:
                     choices.pack(fill='x', pady=(8, 0), after=entry)
                 else:
                     choices.pack_forget()
                 dialog.update_idletasks()
                 dialog.minsize(min_width, dialog.winfo_reqheight())
-            issuer = linking_issuer(address.get())
-            own_request = self._owns_website_request()
+            issuer = linking_prompt_issuer(address.get())
             if own_request and not manage and not submitted:
                 hint.configure(textvariable=self._status, style='Status.TLabel')
-            busy = ((self._worker is not None and self._worker.is_alive())
-                    or ((own_request or submitted) and not self._events.empty()))
             entry.state(['disabled'] if busy else ['!disabled'])
             choices.results.state(['disabled'] if busy else ['!disabled'])
             confirm.state(['disabled'] if busy and (manage or not own_request)
                           else ['!disabled'])
             label = title
-            if not manage and issuer in live and not busy:
+            if not manage and issuer in paired and not busy:
                 label = self._text('linking_open_saved_link')
-            elif not manage and (own_request or submitted):
+            elif not manage and (busy and own_request or issuer and submitted == issuer):
                 label = self._text('linking_connect_again')
             confirm.configure(text=label)
-            disconnectable = (issuer in live or issuer in self._reconnect_issuers
+            disconnectable = (issuer in paired or issuer in self._reconnect_issuers
                               or (self._offline_binding is not None
                                   and self._offline_binding.issuer == issuer))
             unlink_button.state(['!disabled'] if disconnectable and not busy else ['disabled'])

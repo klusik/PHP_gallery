@@ -290,6 +290,32 @@ def saved_desktop_gallery_binding(path: Path, issuer: str) -> OfflineBinding | N
     return None
 
 
+def saved_desktop_gallery_addresses(
+    profile: Path, issuers: tuple[str, ...],
+) -> tuple[str, ...]:
+    """Identify saved gallery approvals from the known installation addresses.
+
+    Args:
+        profile (Path): Current profile holding the native vault binding hints.
+        issuers (tuple[str, ...]): Known canonical addresses in display order.
+    Returns:
+        tuple[str, ...]: Addresses with a valid local browsing binding, in the
+            same order. Restoring an address still verifies the native grant.
+    """
+    if sys.platform not in ('win32', 'darwin'):
+        return ()
+    path = profile / 'offline-link.json'
+    saved = []
+    for issuer in issuers:
+        try:
+            binding = saved_desktop_gallery_binding(path, issuer)
+        except (OSError, RuntimeError, ValueError):
+            continue
+        if binding is not None and 'galleries:list' in binding.scope.split():
+            saved.append(issuer)
+    return tuple(saved)
+
+
 def remember_desktop_transient_link(session: LinkingSession, account_id: int) -> None:
     """Retain an already-approved short-lived link in macOS Keychain.
 

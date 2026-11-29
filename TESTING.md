@@ -1811,7 +1811,7 @@ migration ledger, administrator password verification, fresh layout defaults,
 lock release, and HTTP 403 after completion. The disposable workflow wrapper
 requires its PASS; an ordinary audit without that fixture reports explicit SKIP.
 
-This guide applies to PHP Gallery Version 1.8.4. Release verification uses the
+This guide applies to PHP Gallery Version 1.8.5. Release verification uses the
 central audit runner's `release` profile as the single authoritative automated
 qualification pass, plus any material environment-dependent/manual coverage
 reported by that profile and the retained Version 0.97 coverage: recoverable
@@ -2076,6 +2076,15 @@ commit. Each profile has a separate concurrency group per branch.
 | `browser-diagnostics` | The central Chromium `browser-map` suite and its reports and screenshots. |
 
 ### WinApp gallery controls
+
+The native Qt gallery link cases check the ellipsis beside the address and
+retain manager and header screenshots at desktop and minimum window sizes.
+They cover checkmarks on live and saved pairings, verified switches, a failed
+switch with the current site retained, and a Windows startup profile with a
+different upload destination. The startup fixture checks the previous album
+and the original upload mode. The fixtures use synthetic sites and grants.
+For installed Windows acceptance, pair two real sites, visit an album on the
+second, close and reopen WinApp, then switch to the first with its saved approval.
 
 In the `gallery` profile, `visual_baseline` opts into a read-only Windows
 before/after Qt capture. Supply the full SHA of an ancestor of the workflow

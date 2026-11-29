@@ -539,14 +539,17 @@ class QtWindow(QMainWindow):
         self.link_address = QLabel()
         self.link_address.setObjectName('headerLinkAddress')
         self.link_address.setTextFormat(Qt.TextFormat.PlainText)
-        self.link_address.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.link_address.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
         self.link_address.setWordWrap(True)
-        links.addWidget(self.link_address, stretch=1)
+        links.addWidget(self.link_address)
         self._links_trigger = ActionButton(
-            tr(current_language(), 'linking_address_manager'), self.photos.link,
+            tr(current_language(), 'linking_address_manager'),
+            lambda: self.photos.link(anchor=self._links_trigger),
             icon="more", icon_only=True,
         )
+        self._links_trigger.setObjectName('headerGalleryLinks')
         links.addWidget(self._links_trigger)
+        links.addStretch()
         self._link_choose = ActionButton(
             gettext("Choose gallery…"), self.photos.open_gallery_picker, icon="list", icon_only=True,
         )

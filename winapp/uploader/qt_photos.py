@@ -17,8 +17,6 @@ from .photos.qt.support import (
     ConnectionActions,
     CreatedGallery,
     CredentialStoreUnavailable,
-    DESKTOP_DIALOG_MARGIN,
-    DESKTOP_DIALOG_SIZE,
     DesktopLinkedSite,
     Event,
     FOLDER_AUTO_SHARE,
@@ -43,7 +41,6 @@ from .photos.qt.support import (
     LIGHTBOX_CONTROLS_IDLE_MS,
     LIGHTBOX_EDGE_INSET,
     LIGHTBOX_TOOLBAR_TOP_INSET,
-    LINKING_ADDRESS_VISIBLE_ROWS,
     LINKING_KEEPALIVE_SECONDS,
     LINKING_RECOVERY_MAX_FILE_BYTES,
     LinkedGallery,
@@ -343,6 +340,8 @@ class QtPhotos(QWidget, QtPhotosUiMixin, QtPhotosLinkMixin, QtPhotosActionsMixin
         self._authorization_submit: ActionButton | None = None
         self._authorization_recent: QTreeWidget | None = None
         self._authorization_forget: ActionButton | None = None
+        self._authorization_unlink: ActionButton | None = None
+        self._authorization_saved_addresses: tuple[str, ...] = ()
         self._photo_context: QFrame | None = None
         self._photo_context_anchor = QPoint()
         self._inspected_photo: LinkedPhoto | None = None

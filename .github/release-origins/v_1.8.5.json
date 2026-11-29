@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "version": "1.8.5",
+  "release_branch": "release/v_1.8.5",
+  "selected_develop_sha": "8234da479f5966b9d2e6b7560b017bb8b49c1cf1",
+  "initial_main_sha": "43d3d6e523f625656f4321be57d5bb4123ba7f24",
+  "previous_stable_tag": "v_1.8.4",
+  "previous_stable_sha": "43d3d6e523f625656f4321be57d5bb4123ba7f24"
+}
