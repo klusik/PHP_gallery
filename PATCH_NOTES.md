@@ -1,5 +1,46 @@
 # Patch notes
 
+## Version 1.8.5
+
+PHP Gallery 1.8.5 includes WinApp 2.0.5 with a gallery website manager and
+restored browsing selection across restarts.
+
+### Highlights
+
+#### Windows companion
+
+- Moved the website manager next to the linked address. Added a checkmark to
+  each paired website and a separate label for the website currently open.
+- Added switching through live or securely saved approvals. Connecting a new
+  website opens browser consent. The previous website stays available while
+  WinApp verifies the selected website.
+- Added confirmation before disconnecting a selected pairing. Recent addresses
+  can also be removed from the local history.
+
+### Technical Details
+
+#### Photos connection and startup
+
+- Recorded the current website in the existing address history after a
+  successful switch. Startup uses that website and restores the last selected
+  album from the verified account's saved tree preferences when available.
+- Reused the platform credential vault and exact website and account bindings.
+  Browsing and uploads continued to use their own selections.
+
+#### Verification and documentation
+
+- Extended `winapp/tests/test_qt_backend.py` to cover the compact manager at
+  desktop and narrow widths, failed switches, restart with a separate upload
+  target, and disconnecting a selected pairing.
+- Updated the companion documentation and all four manual editions.
+
+### User Impact
+
+- WinApp operators can switch between paired gallery websites and resume the
+  last album after restarting when its saved access is available.
+- Watcher and Import retain their chosen upload destination while operators
+  browse another website in Photos.
+
 ## Version 1.8.4
 
 PHP Gallery 1.8.4 includes WinApp 2.0.4 with a reorganized gallery menu and a
