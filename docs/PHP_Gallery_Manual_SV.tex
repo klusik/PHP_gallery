@@ -2104,7 +2104,8 @@ fortfarande startvärden. Windows reparse-punkter och beständighet vid strömav
 Klicka på \ui{Anslut webbplats} i huvudfönstret. Bekräfta den sparade
 API-anslutningens adress eller ange adressen till din PHP Gallery-webbplats
 med eventuell installationssökväg. Välj galleri efter anslutningen.
-Välj \ui{Byt webbplats} för en webbplats med aktiv anslutning.
+Välj \ui{Byt webbplats} för en länkad webbplats. \ui{Anslut webbplats} begär
+ett godkännande i webbläsaren för en ny webbplats.
 Värdnamn och installationssökväg kan också anges utan protokoll.
 Vid bekräftelse lägger WinApp till \texttt{https://} och visar den
 normaliserade adressen innan galleriet kontrolleras. På samma dator kan
@@ -2133,12 +2134,17 @@ Använd webbplatsens publika URL med dess publika underkatalog när det behövs.
 Interna hostingkataloger hör inte till länkadressen. Servrar med intern
 sökvägsomskrivning behöver PHP Gallery~1.0.1 för att verifiera den publika sökvägen.
 
-De tre punkterna bredvid den länkade adressen öppnar länklistan.
-Under \ui{Länkade nu} byter du webbplats med det aktuella godkännandet.
-Profilen sparar upp till 20~poster under \ui{Senaste adresser} efter omstart.
-Välj en adress för ett nytt godkännande. Strömikonen kopplar från den
-valda webbplatsen och krysset tar bort en tidigare adress.
-Uppladdningsmålet väljs separat.
+De tre punkterna bredvid den länkade adressen öppnar webbplatshanteringen.
+Varje post under \ui{Länkade webbplatser} har en bock. \ui{Öppen nu} markerar
+den aktuella webbplatsen. Ett byte återanvänder det aktuella eller säkert
+sparade godkännandet. Strömikonen kopplar från den valda webbplatsen efter
+bekräftelse. Adressen finns kvar under \ui{Senaste adresser}, där krysset
+tar bort den från profilen.
+
+Profilen sparar upp till 20~senast använda adresser. I Windows och macOS
+försöker WinApp vid start öppna den senast visade webbplatsen och det valda
+albumet, om åtkomsten och albumet fortfarande finns. Uppladdningsmålet väljs
+separat.
 
 Öppna listikonen \ui{Välj galleri…} bredvid adressen och skriv i
 \ui{Sök gallerier}.

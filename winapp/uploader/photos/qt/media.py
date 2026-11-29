@@ -107,10 +107,15 @@ class QtPhotosMediaMixin:
             site = result.site
             pending = self._pending_live_site
             if (pending is None or pending.session is not site.session
-                    or pending.issuer != site.issuer or pending.user_id != site.user_id
-                    or not self._contains_live_site(site)):
+                    or pending.issuer != site.issuer or pending.user_id != site.user_id):
                 return
             self._pending_live_site = None
+            if not self._contains_live_site(site):
+                self.progress.hide()
+                self.status_message('Gallery connection is unavailable.')
+                self._render_authorization_addresses()
+                self._sync_authorization_dialog()
+                return
             switching_site = True
             result = LinkedPhotos(
                 site.session, site.issuer, site.user_id,
@@ -159,8 +164,6 @@ class QtPhotosMediaMixin:
         if self._selecting_saved_target:
             self._selecting_saved_target = False
             self.work_changed.emit(False)
-        if isinstance(result, LinkedPhotos):
-            self._close_authorization_dialog()
         replacing_account = not same_tree_owner and (
             self._identity == (result.issuer, result.user_id)
             or any(
@@ -187,6 +190,7 @@ class QtPhotosMediaMixin:
                     result.session.close()
                 self.link_button.setEnabled(True)
                 self.progress.hide()
+                self._sync_authorization_dialog()
                 return
             current = DesktopLinkedSite(
                 self._identity[0], self._session, self._identity[1],
@@ -294,8 +298,9 @@ class QtPhotosMediaMixin:
             self._install_catalogue(())
             self.status.setText(gettext("No galleries found."))
         self._sync_capture_markers()
-        if result.owns_session:
+        if not same_tree_owner:
             self._remember_recent_address(result.issuer)
+        self._close_authorization_dialog()
     def restore_tree_width(self, width: int) -> None:
         """Restore the shared Photos tree geometry when a gallery is linked.
 
@@ -482,6 +487,7 @@ class QtPhotosMediaMixin:
                 self.status.setText(
                     authorization_failure or gettext("Gallery connection is unavailable."),
                 )
+            self._render_authorization_addresses()
             self._sync_authorization_dialog()
         elif restoring and self._startup_saved_mode is None:
             self.status.clear()
@@ -1058,7 +1064,8 @@ class QtPhotosMediaMixin:
         if self._session is not None and not self._session.available():
             if self._tree_order or self.detailOpen:
                 self._install_catalogue(())
-            if self._attempt is None or not self._load.busy():
+            if (self._pending_live_site is None
+                    and (self._attempt is None or not self._load.busy())):
                 self.disconnect()
             self.status.setText(gettext("Gallery connection is unavailable."))
         self._schedule_keepalive()

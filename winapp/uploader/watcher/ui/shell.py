@@ -593,7 +593,8 @@ class WatcherShellMixin:
         """
         bar = runtime.ttk.Frame(header, style="App.TFrame")
         bar.grid(row=0, column=0, sticky='ew')
-        bar.columnconfigure(0, weight=1)
+        # Leave the flexible space after the address and its site manager.
+        bar.columnconfigure(2, weight=1)
         address = runtime.ttk.Label(
             bar, style="App.Status.TLabel", wraplength=WINDOW_SUMMARY_WRAP,
         )
@@ -614,9 +615,9 @@ class WatcherShellMixin:
         # One set of cells keeps global controls anchored through tab changes.
         address.grid(row=0, column=0, sticky="w", padx=(0, 8))
         links.grid(row=0, column=1, sticky="w", padx=(2, 6))
-        choose.grid(row=0, column=2, sticky="w", padx=(0, 6))
-        disconnect.grid(row=0, column=3, sticky="w")
-        connect.grid(row=0, column=2, columnspan=2, sticky="w")
+        choose.grid(row=0, column=3, sticky="w", padx=(0, 6))
+        disconnect.grid(row=0, column=4, sticky="w")
+        connect.grid(row=0, column=3, columnspan=2, sticky="w")
         linked_address = self.linking_manager.linked_address
         status = self.linking_manager.status
         attach_inline_tooltip(address, linked_address, self._storage_context_surface)
@@ -639,9 +640,9 @@ class WatcherShellMixin:
             # Reserve only the compact controls belonging to this link state.
             # The choice cell includes its six-pixel right padding.
             bar.columnconfigure(
-                2, minsize=choose.winfo_reqwidth() + 6 if linked else connect.winfo_reqwidth(),
+                3, minsize=choose.winfo_reqwidth() + 6 if linked else connect.winfo_reqwidth(),
             )
-            bar.columnconfigure(3, minsize=disconnect.winfo_reqwidth() if linked else 0)
+            bar.columnconfigure(4, minsize=disconnect.winfo_reqwidth() if linked else 0)
             bar.rowconfigure(0, minsize=max(
                 connect.winfo_reqheight(), choose.winfo_reqheight(),
                 disconnect.winfo_reqheight(),
@@ -710,7 +711,7 @@ class WatcherShellMixin:
             feedback_changed = previous is None or show_feedback != previous[3]
             if show_feedback and (previous is None or not previous[3]):
                 feedback.grid(
-                    row=1, column=0, columnspan=4, sticky="w", pady=(4, 0),
+                    row=1, column=0, columnspan=5, sticky="w", pady=(4, 0),
                 )
             elif not show_feedback and previous is not None and previous[3]:
                 feedback.grid_remove()

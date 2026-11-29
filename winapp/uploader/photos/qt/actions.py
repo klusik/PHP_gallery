@@ -1569,8 +1569,15 @@ class QtPhotosActionsMixin:
             ))
             return
         if isinstance(result, UnlinkedSite):
-            if self._session is result.site.session:
+            session = result.session
+            if session is not None and self._session is session:
                 self._detach_current_site()
+            elif session is not None:
+                self._parked_links = tuple(
+                    site for site in self._parked_links if site.session is not session
+                )
+                session.close()
+            self._render_authorization_addresses()
             if result.revoked:
                 self.status_message(gettext_noop('Gallery unlinked.'))
             else:
@@ -1617,6 +1624,8 @@ class QtPhotosActionsMixin:
         """
         self._maintenance_busy = False
         unlinking, self._unlink_pending = self._unlink_pending, False
+        if unlinking:
+            self._sync_authorization_dialog()
         self.work_changed.emit(False)
         photo_refresh = self._refresh_photos_after_action
         self._refresh_photos_after_action = None

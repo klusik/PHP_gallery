@@ -2041,7 +2041,8 @@ výpadku napájení zatím nejsou ověřeny.
 V~hlavním okně klikněte na \ui{Připojit web}. Potvrďte adresu z~uloženého
 API připojení nebo zadejte adresu svého webu PHP Gallery včetně případné
 instalační složky. Konkrétní galerii vyberete po~připojení.
-U~webu s~aktivním připojením zvolte \ui{Přepnout web}.
+U~spárovaného webu zvolte \ui{Přepnout web}. Volba \ui{Připojit web}
+vyžádá schválení nového webu v~prohlížeči.
 Doménu a~cestu instalace lze zadat i~bez protokolu. Při potvrzení WinApp
 doplní \texttt{https://} a~před ověřením galerie zobrazí upravenou adresu.
 Na stejném počítači funguje i~HTTP adresa na \texttt{localhost}.
@@ -2067,12 +2068,16 @@ Použijte veřejnou URL webu, případně s~jeho veřejným podadresářem.
 Interní složky hostingu do adresy propojení nepatří. Servery s~interním
 přepisem cest potřebují PHP Gallery~1.0.1 pro ověření veřejné cesty.
 
-Tři tečky vedle propojené adresy otevřou přehled propojení.
-V~části \ui{Aktivní propojení} lze přepnout na jiný web s~platným
-schválením. Profil uchová až 20~položek v~části \ui{Nedávné adresy}
-i~po restartu. Výběrem adresy předvyplníte nové schválení.
-Ikona vypnutí odpojí vybraný web a~křížek odebere nedávnou adresu.
-Cíl pro nahrávání se vybírá samostatně.
+Tři tečky vedle propojené adresy otevřou správu webů. Každá položka v~části
+\ui{Spárované weby} je označená fajfkou. Popisek \ui{Právě otevřený} patří
+aktuálnímu webu. Přepnutí využije platné nebo bezpečně uložené schválení.
+Ikona vypnutí po potvrzení odpojí vybraný web. Jeho adresa zůstane v~části
+\ui{Nedávné adresy}, odkud ji křížkem odeberete z~profilu.
+
+Profil uchová až 20~naposledy použitých adres. Ve Windows a~na~macOS se
+WinApp po~spuštění pokusí otevřít poslední úspěšně načtený web a~vybrané album,
+pokud jsou přístup i~album stále dostupné. Cíl pro nahrávání se vybírá
+samostatně.
 
 Otevřete ikonu seznamu \ui{Vybrat galerii…} vedle adresy a~pište do pole
 \ui{Hledat galerie}.

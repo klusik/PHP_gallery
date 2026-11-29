@@ -63,13 +63,13 @@ WATCHER_WINDOW_MINIMUM = (840, 500)
 # Rationale: 560 by 340 accommodates the compact Watcher form and its footer.
 WATCHER_SETTINGS_MINIMUM = (560, 340)
 # Purpose: Keep the owning workspace visible around a desktop dialog.
-# Type: int. Units: logical pixels per edge. Scope: centered modal placement.
+# Type: int. Units: logical pixels per edge. Scope: desktop dialog placement.
 # Consumers: EmbeddedWindow._fit and QtPhotos authorization.
 # Rationale: 20 px retains context at the supported main-window minimum.
 DESKTOP_DIALOG_MARGIN = 20
 # Purpose: Reserve content and footer space for a desktop dialog.
 # Type: tuple[int, int]. Units: logical pixels. Scope: preferred modal size.
-# Consumers: EmbeddedWindow and QtPhotos authorization.
+# Consumers: EmbeddedWindow default geometry.
 # Rationale: 900 by 620 accommodates longer dialogs on an ample desktop.
 DESKTOP_DIALOG_SIZE = (900, 620)
 # Purpose: Show recent and active addresses without expanding the link prompt.
@@ -77,6 +77,11 @@ DESKTOP_DIALOG_SIZE = (900, 620)
 # Consumers: Tk and Qt linking dialogs. Rationale: Six keeps the remaining
 # controls visible while an independent scrollbar exposes more history.
 LINKING_ADDRESS_VISIBLE_ROWS = 6
+# Purpose: Fit the native website chooser around its address and short list.
+# Type: int. Units: logical pixels. Scope: preferred Qt website chooser width.
+# Consumers: QtPhotos._open_authorization_dialog. Rationale: 460 fits site
+# paths and translated controls while leaving the surrounding workspace visible.
+LINKING_ADDRESS_PANEL_WIDTH = 460
 # Purpose: Preserve the same compact shell spacing between desktop frontends.
 # Type: tuple[int, int, int, int]. Units: logical pixels, left/top/right/bottom.
 # Scope: WinApp main window. Consumers: Tk and Qt shell.

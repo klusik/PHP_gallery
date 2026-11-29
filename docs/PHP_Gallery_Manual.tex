@@ -2057,7 +2057,8 @@ durability have not~yet been qualified.
 Click \ui{Connect website} in~the~main window. Confirm the~suggested address
 from the~saved API connection or~enter the~PHP Gallery website address,
 including the~installation folder when present. Choose a~gallery after connecting.
-For~a~site with a~live connection, choose \ui{Switch to website}.
+Choose \ui{Switch to website} for~a~paired site. \ui{Connect website} requests
+browser approval for~a~new site.
 You can also enter a~host and~installation path without a~scheme.
 On~confirmation, WinApp adds \texttt{https://} and~shows the~normalized
 address before checking the~gallery.
@@ -2084,11 +2085,16 @@ Use the~public website URL, including its~public subdirectory when needed.
 Internal hosting directories do~not~belong in~the~link address. Servers with
 internal path rewriting need PHP Gallery~1.0.1 for~public-mount verification.
 
-Use the~ellipsis beside the~linked address to~open the~links chooser.
-Select an~entry under \ui{Linked now} to~switch using its current approval.
-The~profile keeps up~to~20 \ui{Recent addresses} across restarts. Select one
-to~start a~new approval. The~power icon unlinks the~selected site and~the
-cross removes a~recent address. The~upload destination has its own selection.
+Use the~ellipsis beside the~linked address to~manage websites. A~checkmark
+appears beside each entry under \ui{Paired websites}. \ui{Current} identifies
+the open site. A~switch reuses the~live or~securely saved approval. The~power
+icon disconnects the~selected pairing after confirmation. Its address stays
+under \ui{Recent addresses}, where the~cross removes it from the~profile.
+
+The~profile keeps up~to~20 recently used addresses. On~Windows and~macOS,
+Photos tries the~last successfully opened site at~startup and~restores the
+selected album when access and~the album are still available. The~upload
+destination has its own selection.
 
 Open the~list icon labeled \ui{Choose gallery…} beside the~address and type
 in~\ui{Search galleries}.

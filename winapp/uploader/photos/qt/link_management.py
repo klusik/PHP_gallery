@@ -13,10 +13,10 @@ from .support import (
     Callable,
     CredentialStoreUnavailable,
     DESKTOP_DIALOG_MARGIN,
-    DESKTOP_DIALOG_SIZE,
     DesktopLinkedSite,
     Event,
     GALLERIES_SCOPE,
+    LINKING_ADDRESS_PANEL_WIDTH,
     LINKING_ADDRESS_VISIBLE_ROWS,
     LinkedPhotos,
     LinkingAttempt,
@@ -84,6 +84,7 @@ from .support import (
     revoke_saved_gallery_grant,
     save_offline_binding,
     save_recent_gallery_addresses,
+    saved_desktop_gallery_addresses,
     saved_desktop_gallery_binding,
     saved_offline_hint_path,
     scope_base,
@@ -196,13 +197,16 @@ class QtPhotosLinkMixin:
             None: Leaves the old site visible until the selected tree is verified.
         """
         if site.session is self._session and self._identity == (site.issuer, site.user_id):
+            self._close_authorization_dialog()
             return
-        if (self._authorization_active or not self._contains_live_site(site)
+        if (self._authorization_active or self._pending_live_site is not None
+                or not self._contains_live_site(site)
                 or not self._can_switch_photos_site()):
             return
         self._pending_live_site = site
         self._start_progress()
         self.status.setText(gettext('Loading galleries…'))
+        self._sync_authorization_dialog()
         self._sync_connection_state()
 
         def load_tree(
@@ -356,14 +360,55 @@ class QtPhotosLinkMixin:
             None: Removes only the current grant and keeps its saved destination
                 eligible for the normal verified reconnect and recovery workflow.
         """
-        session, identity = self._session, self._identity
-        if session is None or identity is None or not self._can_disconnect():
+        if self._identity is not None and self._session is not None:
+            issuer, account = self._identity
+            self._unlink_site(issuer, site=DesktopLinkedSite(issuer, self._session, account))
+
+    def _unlink_site(
+        self, issuer: str, *, confirm: bool = False, site: DesktopLinkedSite | None = None,
+    ) -> None:
+        """Remove one selected pairing through the exact session or vault binding.
+
+        Args:
+            issuer (str): Canonical installation selected for removal.
+            confirm (bool): Confirm the exact website in the address chooser.
+            site (DesktopLinkedSite | None): Exact session for a direct disconnect.
+                None resolves the site's current live or saved pairing.
+        Returns:
+            None: Starts guarded removal, or retains the pairing on refusal.
+        """
+        if not issuer or not self._can_disconnect():
             return
-        if self._authorization_active or self._startup_browse:
+        if (self._authorization_active or self._startup_browse
+                or self._pending_live_site is not None):
             self.status_message('Wait for the current gallery request to finish.')
             return
-        site = DesktopLinkedSite(identity[0], session, identity[1])
-        scope = session.approved_scope()
+        if site is None:
+            site = find_live_link(self._live_sites(), issuer)
+        hint = self.profile / 'offline-link.json'
+        saved_binding = None
+        if site is None:
+            try:
+                saved_binding = saved_desktop_gallery_binding(hint, issuer)
+            except (OSError, RuntimeError, ValueError):
+                self.status_message('The securely saved gallery connection is unavailable.')
+                return
+            if saved_binding is None:
+                return
+        if confirm:
+            answer = QMessageBox.question(
+                self._authorization_dialog or self,
+                tr(self.language, 'linking_unlink_address'),
+                tr(self.language, 'linking_unlink_confirm').format(website=issuer),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes or not self._can_disconnect():
+                return
+            if site is not None and not self._contains_live_site(site):
+                return
+        session = site.session if site is not None else None
+        scope = session.approved_scope() if session is not None else ''
         self._keepalive.cancel()
         self.status_message('Removing the saved connection…')
         self.link_action_reported.emit(self.status.text())
@@ -378,40 +423,48 @@ class QtPhotosLinkMixin:
             """
             if cancelled.is_set():
                 raise ReadCancelled
-            if sys.platform == 'darwin':
-                transient = load_transient(site.issuer)
+            if site is not None and sys.platform == 'darwin':
+                transient = load_transient(issuer)
                 if (transient is not None and transient.account_id == site.user_id
                         and transient.scope == scope):
-                    delete_transient(site.issuer)
-            binding = saved_desktop_gallery_binding(self.profile / 'offline-link.json', site.issuer)
+                    delete_transient(issuer)
+            binding = saved_binding
+            if site is not None:
+                current = saved_desktop_gallery_binding(hint, issuer)
+                if (current is not None and current.account_id == site.user_id
+                        and current.scope == scope):
+                    binding = current
             revoked = None
-            if binding is not None and binding.account_id == site.user_id and binding.scope == scope:
+            if binding is not None:
                 store = desktop_upload_vault(self.profile)
                 if store is None:
                     raise LinkingError('Secure storage is unavailable.')
                 revoked = revoke_saved_gallery_grant(
-                    self.profile, site.issuer, site.user_id, binding, store,
+                    self.profile, issuer, binding.account_id, binding, store,
                 )
-            site.session.disable_renewal()
-            if revoked is None:
-                try:
-                    site.session.revoke()
-                except (RuntimeError, OSError):
-                    revoked = False
-                else:
-                    revoked = True
-            return UnlinkedSite(site, revoked)
+            if session is not None:
+                session.disable_renewal()
+                if revoked is None:
+                    try:
+                        session.revoke()
+                    except (RuntimeError, OSError):
+                        revoked = False
+                    else:
+                        revoked = True
+            return UnlinkedSite(session, bool(revoked))
 
-        self._unlink_pending = True
         self._run_gallery_action(remove, '', failure_caption=gettext_noop(
             'The saved secure reconnect could not be removed. The gallery remains connected.',
         ))
+        self._unlink_pending = self._maintenance_busy
+        self._sync_authorization_dialog()
     def _authorize(
         self, uploads: bool, saved: ModeRecord | None = None, *,
         admin_previous: tuple[str, int] | None = None,
         reapprove: bool = False,
         address_override: str | None = None,
         requested_scope: str | None = None,
+        anchor: QWidget | None = None,
     ) -> None:
         """Obtain an explicit scoped grant without admitting background transfers.
 
@@ -425,6 +478,7 @@ class QtPhotosLinkMixin:
                 persistent Photos authorization dialog.
             requested_scope (str | None): Exact scope chosen in the management
                 controls, never a persisted upload-target transition.
+            anchor (QWidget | None): Visible header trigger for the address chooser.
         Returns:
             None: Opens approval and mounts a verified live gallery catalogue.
         """
@@ -439,8 +493,13 @@ class QtPhotosLinkMixin:
         ):
             self.status_message('Gallery connection is unavailable.')
             return
+        if self._pending_live_site is not None:
+            self.status_message('Wait for the current gallery request to finish.')
+            return
         if address_override is None and (saved is None or admin_previous is not None):
-            self._open_authorization_dialog(uploads, saved, admin_previous, reapprove)
+            self._open_authorization_dialog(
+                uploads, saved, admin_previous, reapprove, anchor=anchor,
+            )
             return
         if admin_previous is not None:
             address = admin_previous[0]
@@ -540,9 +599,7 @@ class QtPhotosLinkMixin:
             if fresh_browse and issuer:
                 live_site = find_live_link(self._live_sites(), issuer)
                 if live_site is not None:
-                    self._close_authorization_dialog()
                     self._select_live_site(live_site)
-                    self._remember_recent_address(issuer)
                     return
             if requested_scope is not None:
                 scope = requested_scope
@@ -909,6 +966,7 @@ class QtPhotosLinkMixin:
     def _open_authorization_dialog(
         self, uploads: bool, saved: ModeRecord | None,
         admin_previous: tuple[str, int] | None, reapprove: bool,
+        *, anchor: QWidget | None = None,
     ) -> None:
         """Present the persistent address and approval controls for Photos.
 
@@ -917,6 +975,7 @@ class QtPhotosLinkMixin:
             saved (ModeRecord | None): Existing saved target, when reconnecting.
             admin_previous (tuple[str, int] | None): Existing Admin identity.
             reapprove (bool): Whether the existing scope requires a new grant.
+            anchor (QWidget | None): Visible header control for contextual placement.
         Returns:
             None: Opens the modal address form without blocking Qt's event loop.
         """
@@ -928,7 +987,8 @@ class QtPhotosLinkMixin:
             self._startup_browse = False
             self._load.cancel()
             self.status.clear()
-        dialog = QDialog(self)
+        owner = self.window()
+        dialog = QDialog(owner)
         dialog.setObjectName('photosAuthorizationDialog')
         dialog.setWindowTitle(tr(self.language, 'linking_connect_website'))
         dialog.setWindowModality(Qt.WindowModality.WindowModal)
@@ -941,9 +1001,9 @@ class QtPhotosLinkMixin:
         address.setObjectName('photosAuthorizationAddress')
         address.setPlaceholderText(tr(self.language, 'linking_website_address'))
         active_issuer = self._identity[0] if self._identity is not None else ''
-        initial_address = active_issuer or self.gallery_address or (
+        initial_address = active_issuer or (
             self._recent_gallery_addresses[0]
-            if self._recent_gallery_addresses else ''
+            if self._recent_gallery_addresses else self.gallery_address
         )
         address.setText(initial_address)
         if saved is not None or admin_previous is not None:
@@ -964,7 +1024,6 @@ class QtPhotosLinkMixin:
         status.setObjectName('photosAuthorizationStatus')
         status.setWordWrap(True)
         layout.addWidget(status)
-        layout.addStretch()
 
         def submit_address() -> None:
             """Validate the visible address before starting authorization.
@@ -978,7 +1037,7 @@ class QtPhotosLinkMixin:
                 address.setFocus()
                 return
             address.setText(issuer)
-            submit.setProperty('authorizationSubmitted', True)
+            submit.setProperty('authorizationSubmittedIssuer', issuer)
             self._sync_authorization_history_actions(issuer)
             self.gallery_address = issuer
             self._authorize(
@@ -994,6 +1053,13 @@ class QtPhotosLinkMixin:
         )
         forget.setObjectName('photosAuthorizationForget')
         buttons.addWidget(forget)
+        unlink = ActionButton(
+            tr(self.language, 'linking_unlink_address'),
+            lambda: self._unlink_site(linking_prompt_issuer(address.text()), confirm=True),
+            icon='power', icon_only=True,
+        )
+        unlink.setObjectName('photosAuthorizationUnlink')
+        buttons.addWidget(unlink)
         buttons.addStretch()
         cancel = ActionButton(gettext('Cancel'), self.cancel_authorization)
         cancel.setObjectName('photosAuthorizationCancel')
@@ -1004,7 +1070,6 @@ class QtPhotosLinkMixin:
         submit.setObjectName('photosAuthorizationSubmit')
         submit.setDefault(True)
         submit.setProperty('mayReplaceWebsiteRequest', saved is None and admin_previous is None and not uploads)
-        submit.setProperty('authorizationSubmitted', False)
         buttons.addWidget(submit)
         layout.addLayout(buttons)
         self._authorization_dialog = dialog
@@ -1013,25 +1078,34 @@ class QtPhotosLinkMixin:
         self._authorization_submit = submit
         self._authorization_recent = recent
         self._authorization_forget = forget
+        self._authorization_unlink = unlink
         self._render_authorization_addresses()
         recent.currentItemChanged.connect(self._select_authorization_recent_address)
         address.textChanged.connect(self._sync_authorization_history_actions)
         self._sync_authorization_history_actions(address.text())
-        owner = self.window()
-        dialog.resize(
-            min(DESKTOP_DIALOG_SIZE[0], max(1, owner.width() - 2 * DESKTOP_DIALOG_MARGIN)),
-            min(DESKTOP_DIALOG_SIZE[1], max(1, owner.height() - 2 * DESKTOP_DIALOG_MARGIN)),
-        )
-        dialog.move(owner.mapToGlobal(owner.rect().center()) - dialog.rect().center())
+        margin = DESKTOP_DIALOG_MARGIN
+        bounds = owner.rect().adjusted(margin, margin, -margin, -margin)
+        width = min(LINKING_ADDRESS_PANEL_WIDTH, bounds.width())
+        height = max(dialog.minimumSizeHint().height(), layout.totalHeightForWidth(width))
+        dialog.resize(width, height)
+        origin = bounds.center() - dialog.rect().center()
+        if anchor is not None and anchor.isVisible():
+            origin = owner.mapFromGlobal(anchor.mapToGlobal(anchor.rect().bottomLeft()))
+            origin.setX(max(bounds.x(), min(origin.x(), bounds.x() + bounds.width() - width)))
+            origin.setY(max(bounds.y(), min(origin.y(), bounds.y() + bounds.height() - height)))
+        dialog.move(owner.mapToGlobal(origin))
         dialog.finished.connect(self._authorization_dialog_closed)
         dialog.open()
+        if self._authorization_active:
+            self._sync_authorization_dialog()
         self._sync_connection_state()
         address.setFocus()
     def _sync_authorization_dialog(self) -> None:
-        """Mirror the active authorization phase inside its modal surface.
+        """Mirror the active authorization, switch or removal inside its modal.
 
         Returns:
-            None: Freezes the address and permits replacement only for browsing.
+            None: Freezes the address and permits replacement of a browser request
+                only during browsing authorization.
         """
         dialog = self._authorization_dialog
         address = self._authorization_address
@@ -1041,14 +1115,15 @@ class QtPhotosLinkMixin:
             return
         if self.status.text():
             status.setText(self.status.text())
-        address.setEnabled(not self._authorization_active)
+        changing_pairing = self._pending_live_site is not None or self._unlink_pending
+        address.setEnabled(not self._authorization_active and not changing_pairing)
         submit.setEnabled(
-            not self._authorization_active
-            or bool(submit.property('mayReplaceWebsiteRequest')),
+            not changing_pairing and (not self._authorization_active
+                                      or bool(submit.property('mayReplaceWebsiteRequest'))),
         )
         self._sync_authorization_history_actions(address.text())
     def _render_authorization_addresses(self) -> None:
-        """Show active and recent addresses as distinct, compact inline groups.
+        """Show paired websites and recent addresses in compact inline groups.
 
         Returns:
             None: Keeps the prefilled address as a keyboard starting point.
@@ -1059,23 +1134,36 @@ class QtPhotosLinkMixin:
         address = self._authorization_address
         if tree is None or address is None:
             return
-        live = () if address.isReadOnly() else tuple(site.issuer for site in self._live_sites())
+        paired: tuple[str, ...] = ()
+        self._authorization_saved_addresses = ()
+        if not address.isReadOnly():
+            entered = linking_prompt_issuer(address.text())
+            known = tuple(dict.fromkeys((*self._recent_gallery_addresses, entered)))
+            self._authorization_saved_addresses = saved_desktop_gallery_addresses(
+                self.profile, tuple(issuer for issuer in known if issuer),
+            )
+            live = tuple(site.issuer for site in self._live_sites())
+            paired = tuple(dict.fromkeys((*live, *self._authorization_saved_addresses)))
         current = self._identity[0] if self._identity is not None else ''
         recent = tuple(issuer for issuer in self._recent_gallery_addresses
-                       if issuer not in live and not (address.isReadOnly() and issuer == current))
+                       if issuer not in paired and not (address.isReadOnly() and issuer == current))
         count = 0
         with QSignalBlocker(tree):
             tree.clear()
             for group_name, issuers in (
-                ('linking_live_addresses', live), ('linking_recent_addresses', recent),
+                ('linking_paired_addresses', paired), ('linking_recent_addresses', recent),
             ):
                 if not issuers:
                     continue
                 group = QTreeWidgetItem(tree, [tr(self.language, group_name)])
                 group.setFlags(group.flags() & ~Qt.ItemFlag.ItemIsSelectable)
                 for issuer in issuers:
-                    item = QTreeWidgetItem(group, [('✓ ' + issuer) if issuer == current else issuer])
+                    label = f'✓ {issuer}' if issuer in paired else issuer
+                    if issuer == current:
+                        label += ' · ' + tr(self.language, 'linking_current_address')
+                    item = QTreeWidgetItem(group, [label])
                     item.setData(0, Qt.ItemDataRole.UserRole, issuer)
+                    item.setToolTip(0, label)
                     if issuer == address.text():
                         tree.setCurrentItem(item)
                 group.setExpanded(True)
@@ -1084,7 +1172,10 @@ class QtPhotosLinkMixin:
         tree.setVisible(count > 0)
         if count:
             row_height = max(tree.fontMetrics().height(), tree.sizeHintForRow(0))
-            tree.setFixedHeight(min(count, LINKING_ADDRESS_VISIBLE_ROWS) * row_height + 2 * tree.frameWidth())
+            # The scrollable list has one frame edge above and below its rows.
+            tree.setFixedHeight(
+                min(count, LINKING_ADDRESS_VISIBLE_ROWS) * row_height + 2 * tree.frameWidth(),
+            )
     def _select_authorization_recent_address(
         self, current: QTreeWidgetItem | None, _previous: QTreeWidgetItem | None,
     ) -> None:
@@ -1099,13 +1190,14 @@ class QtPhotosLinkMixin:
         address = self._authorization_address
         issuer = current.data(0, Qt.ItemDataRole.UserRole) if current is not None else None
         if (not isinstance(issuer, str) or not issuer or address is None
-                or address.isReadOnly() or self._authorization_active
+                or not address.isEnabled() or address.isReadOnly()
                 or (issuer not in self._recent_gallery_addresses
+                    and issuer not in self._authorization_saved_addresses
                     and find_live_link(self._live_sites(), issuer) is None)):
             return
         address.setText(issuer)
     def _sync_authorization_history_actions(self, text: str) -> None:
-        """Update the live-site action and local history removal state.
+        """Update the paired-site action and local history removal state.
 
         Args:
             text (str): Current field text emitted by QLineEdit.
@@ -1115,27 +1207,29 @@ class QtPhotosLinkMixin:
         """
         recent = self._authorization_recent
         forget = self._authorization_forget
+        unlink = self._authorization_unlink
         address = self._authorization_address
         submit = self._authorization_submit
-        if recent is None or forget is None or address is None or submit is None:
+        if recent is None or forget is None or unlink is None or address is None or submit is None:
             return
-        issuer = linking_issuer(text)
-        live_issuers = {site.issuer for site in self._live_sites()}
-        recent.setEnabled(not self._authorization_active and not address.isReadOnly())
+        issuer = linking_prompt_issuer(text)
+        live = find_live_link(self._live_sites(), issuer)
+        paired = live is not None or issuer in self._authorization_saved_addresses
+        editable = not address.isReadOnly()
+        ready = editable and address.isEnabled()
+        recent.setEnabled(ready)
         caption = 'linking_connect_website'
         if self._authorization_active:
             caption = 'linking_connect_again'
-        elif (bool(submit.property('mayReplaceWebsiteRequest'))
-              and issuer in live_issuers):
+        elif bool(submit.property('mayReplaceWebsiteRequest')) and paired:
             caption = 'linking_open_saved_link'
-        elif bool(submit.property('authorizationSubmitted')):
+        elif issuer and submit.property('authorizationSubmittedIssuer') == issuer:
             caption = 'linking_connect_again'
         submit.setText(tr(self.language, caption))
-        forget.setVisible(
-            bool(issuer and issuer in self._recent_gallery_addresses
-                 and issuer not in live_issuers),
-        )
-        forget.setEnabled(not self._authorization_active)
+        forget.setVisible(editable and issuer in self._recent_gallery_addresses and not paired)
+        forget.setEnabled(ready)
+        unlink.setVisible(editable and paired)
+        unlink.setEnabled(ready)
     def _forget_authorization_recent_address(self) -> None:
         """Remove the selected inactive address from shared profile history.
 
@@ -1147,10 +1241,11 @@ class QtPhotosLinkMixin:
         status = self._authorization_status
         if recent is None or address is None or status is None:
             return
-        issuer = linking_issuer(address.text())
-        live_issuers = {site.issuer for site in self._live_sites()}
-        if (not issuer or issuer not in self._recent_gallery_addresses
-                or issuer in live_issuers or self._authorization_active):
+        issuer = linking_prompt_issuer(address.text())
+        if (not address.isEnabled() or address.isReadOnly()
+                or issuer not in self._recent_gallery_addresses
+                or issuer in self._authorization_saved_addresses
+                or find_live_link(self._live_sites(), issuer) is not None):
             return
         remaining = tuple(
             value for value in self._recent_gallery_addresses if value != issuer
@@ -1207,9 +1302,11 @@ class QtPhotosLinkMixin:
         self._authorization_submit = None
         self._authorization_recent = None
         self._authorization_forget = None
+        self._authorization_unlink = None
+        self._authorization_saved_addresses = ()
         if dialog is not None:
             dialog.deleteLater()
-        if self._authorization_active:
+        if self._authorization_active or self._pending_live_site is not None:
             self.cancel_authorization()
         else:
             self._sync_connection_state()
@@ -1230,10 +1327,11 @@ class QtPhotosLinkMixin:
         """
         if self._selecting_saved_target:
             return
-        if not self._authorization_active:
+        if not self._authorization_active and self._pending_live_site is None:
             self._close_authorization_dialog()
             return
         self._authorization_active = False
+        self._pending_live_site = None
         self._load.cancel()
         attempt, self._attempt = self._attempt, None
         if attempt is not None:
@@ -2061,7 +2159,7 @@ class QtPhotosLinkMixin:
         self._sync_folder_section()
 
     def resume_saved_browse(self) -> None:
-        """Restore the most recent verified Photos grant after native readiness.
+        """Restore the last verified Photos website after native readiness.
 
         Returns:
             None: Requests at most one saved browsing grant on the read lane.
@@ -2098,15 +2196,17 @@ class QtPhotosLinkMixin:
                 saved = self.connections.saved() if self.connections is not None else None
             except RuntimeError:
                 saved = None
-            issuer = saved.issuer if saved is not None and saved.mode == 'linked' else None
-            if not issuer and recent:
-                issuer = recent[0]
+            # Before a profile has Photos history, honor its legacy upload hint.
+            # Keep this fallback for upgraded profiles without an address history.
+            issuer = recent[0] if recent else (
+                saved.issuer if saved is not None and saved.mode == 'linked' else None
+            )
             if issuer:
                 publish(LinkingProgress(gettext('Checking the securely saved connection…')))
                 try:
                     self._publish_saved_browse(issuer, cancelled, publish)
                 except OfflineRefreshPending:
-                    if saved is None or saved.mode != 'linked':
+                    if saved is None or saved.mode != 'linked' or saved.issuer != issuer:
                         raise
                     if cancelled.is_set():
                         return

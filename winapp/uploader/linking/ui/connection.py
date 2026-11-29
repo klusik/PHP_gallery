@@ -490,6 +490,12 @@ class LinkingConnectionMixin:
         """
         if self._worker is not None and self._worker.is_alive():
             return
+        target = self._active_upload_target
+        if target is not None and target.issuer == issuer:
+            refusal = self._target_refusal(target.binding())
+            if refusal is not None:
+                self._status.set(refusal)
+                return
         for site in self._live_links():
             if site.issuer == issuer:
                 site.session.close()
@@ -499,7 +505,6 @@ class LinkingConnectionMixin:
             self._clear_session_display()
         self._parked_links = tuple(site for site in self._parked_links
                                    if site.issuer != issuer)
-        target = self._active_upload_target
         if target is not None and target.issuer == issuer:
             target.session.close()
             self._active_upload_target = None

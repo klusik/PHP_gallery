@@ -424,12 +424,17 @@ keeps the picker usable beyond the 10,000-row catalog budget. Keep basic
 listing for older servers and for permissions that do not include search.
 Deployed catalog sizes and mixed-version search use are unknown.
 
-The WinApp links chooser retains one live approval per exact installation
-in memory. The browsing view and the upload target have separate bindings,
-including the session captured by an active worker. Expiry and explicit
-unlink affect the matching session. Profile history stores only canonical
-recent addresses in `recent-gallery-links.json`, up to 20. Profiles without
-the file can use the existing saved destination hint. On macOS, startup may
+The WinApp links chooser retains live approvals per exact installation in
+memory and identifies saved pairings through existing native-vault binding
+hints. Applying a saved pairing still verifies the exact issuer, account and
+scope. The browsing view and upload target have separate bindings, including
+the session captured by an active worker. Expiry and explicit unlink affect the
+matching pairing. Profile history stores canonical recent addresses in
+`recent-gallery-links.json`, up to 20. A successful switch puts the verified
+browsing address first. Startup uses that address and the existing per-account
+tree selection. Keep the saved destination as a startup fallback for upgraded
+profiles without browsing history. Usage of those profiles is unknown. On
+macOS, startup may
 restore a transient listing grant from the user's Keychain within its original
 expiry, after server identity verification. The application uses the login
 Keychain for source launches. The native adapter suppresses password dialogs
@@ -444,6 +449,8 @@ rolling consent and rotate a saved credential from Keychain or Windows
 Credential Manager at startup. Older clients still support interactive
 browser approval.
 Installed multi-link use and the frequency of inaccessible Keychains are unknown.
+Hosted Qt fixtures cover live switching, a rejected switch, restored selection
+with a different saved destination and explicit unlink of one chosen pairing.
 [Apple Keychain implementations](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains).
 
 Existing linked upload target selection is enabled for a verified local Windows

@@ -944,13 +944,15 @@ class QtPhotosUiMixin:
         ))
         self._sync_connection_state()
         self.formatChanged.emit()
-    def link(self) -> None:
+    def link(self, *, anchor: QWidget | None = None) -> None:
         """Start explicit recovery or ask which gallery to authorize.
 
+        Args:
+            anchor (QWidget | None): Visible header trigger for contextual placement.
         Returns:
             None: Starts exact saved-link recovery or the normal browser flow.
         """
         if self._startup_saved_mode is not None:
             self._reapprove_startup_saved()
             return
-        self._authorize(False)
+        self._authorize(False, anchor=anchor)

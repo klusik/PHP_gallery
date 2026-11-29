@@ -115,6 +115,8 @@ from ...desktop_connection import (
 
     revoke_saved_gallery_grant, saved_desktop_gallery_binding, verify_live_gallery_activity,
 
+    saved_desktop_gallery_addresses,
+
 )
 
 from ...diagnostics import format_safe_photos_failure
@@ -225,7 +227,9 @@ from ...upload_mode import ModeRecord
 
 from ...ui_layout import (
 
-    DESKTOP_DIALOG_MARGIN, DESKTOP_DIALOG_SIZE, LINKING_ADDRESS_VISIBLE_ROWS, PHOTOS_HEADING_STACK_WIDTH,
+    DESKTOP_DIALOG_MARGIN, LINKING_ADDRESS_PANEL_WIDTH, LINKING_ADDRESS_VISIBLE_ROWS,
+
+    PHOTOS_HEADING_STACK_WIDTH,
 
     PHOTOS_HEADING_TITLE_MINIMUM, PHOTOS_INFO_PANE_WIDTH, PHOTOS_TREE_WIDTH,
 
@@ -668,13 +672,13 @@ class UnlinkedSite:
 
     Attributes:
 
-        site (DesktopLinkedSite): The site and original approved session removed.
+        session (LinkingSession | None): Original live session, if one was removed.
 
         revoked (bool): Whether the server confirmed revocation or absence.
 
     """
 
-    site: DesktopLinkedSite
+    session: LinkingSession | None
 
     revoked: bool
 

@@ -2077,6 +2077,15 @@ commit. Each profile has a separate concurrency group per branch.
 
 ### WinApp gallery controls
 
+The native Qt gallery link cases check the ellipsis beside the address and
+retain manager and header screenshots at desktop and minimum window sizes.
+They cover checkmarks on live and saved pairings, verified switches, a failed
+switch with the current site retained, and a Windows startup profile with a
+different upload destination. The startup fixture checks the previous album
+and the original upload mode. The fixtures use synthetic sites and grants.
+For installed Windows acceptance, pair two real sites, visit an album on the
+second, close and reopen WinApp, then switch to the first with its saved approval.
+
 In the `gallery` profile, `visual_baseline` opts into a read-only Windows
 before/after Qt capture. Supply the full SHA of an ancestor of the workflow
 candidate. Each exact source gets a fresh Python

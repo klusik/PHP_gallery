@@ -92,8 +92,8 @@ from uploader.state_store import (
 )
 from uploader.ui_icons import render_smooth_icon, render_toggle_switch
 from uploader.ui_layout import (
-    PHOTOS_TREE_WIDTH, UI_LAYOUT_INFO_WIDTH_BOUNDS,
-    UI_LAYOUT_VIEWER_MINIMUM_WIDTH,
+    LINKING_ADDRESS_PANEL_WIDTH, PHOTOS_TREE_WIDTH, SHELL_RAIL_GAP,
+    UI_LAYOUT_INFO_WIDTH_BOUNDS, UI_LAYOUT_VIEWER_MINIMUM_WIDTH,
 )
 from uploader.upload_mode import ModeRecord
 from uploader.watcher.recovery import WatchRecoverySnapshot
@@ -3613,9 +3613,9 @@ class QtBackendTests(_NativeQtAppFixture):
                 self.assertEqual(
                     tr('en', 'linking_open_saved_link'), browse_submit.text(),
                 )
-                with mock.patch.object(photos, '_select_live_site') as select_live:
+                with mock.patch.object(photos._load, 'submit') as read:
                     browse_submit.click()
-                select_live.assert_called_once()
+                read.assert_not_called()
                 self.assertIsNone(photos._authorization_dialog)
 
                 photos._open_authorization_dialog(False, None, None, False)
@@ -3741,17 +3741,18 @@ class QtBackendTests(_NativeQtAppFixture):
             saved.gallery_id = writer.gallery_id
             select = mock.Mock()
             connections = ConnectionActions(select, mock.Mock(), lambda: saved, lambda: writer)
-            window = QtWindow(profile, '1.7.1', '', 500, False, connections=connections)
+            window = QtWindow(profile, MAIN.APP_VERSION, '', 500, False, connections=connections)
             photos = window.photos
             try:
                 window.show()
                 self.wait_for(lambda: photos._connect_card.isVisible())
                 first_path = photos_account_tree_path(profile, first_issuer, 17)
                 second_path = photos_account_tree_path(profile, second_issuer, 29)
-                photos._receive_catalogue(LinkedPhotos(
-                    first_session, first_issuer, 17, (),
-                    load_photos_tree_preferences(first_path),
-                ))
+                with mock.patch.object(window.settings, 'refresh_storage'):
+                    photos._receive_catalogue(LinkedPhotos(
+                        first_session, first_issuer, 17, (),
+                        load_photos_tree_preferences(first_path),
+                    ))
                 pending_attempt = mock.Mock()
                 with (
                     mock.patch('uploader.photos.qt.link_management.LinkingAttempt', return_value=pending_attempt),
@@ -3778,6 +3779,81 @@ class QtBackendTests(_NativeQtAppFixture):
                 first_session.close.assert_not_called()
                 self.assertIs(saved, connections.saved())
                 self.assertIs(writer, connections.active())
+                history_path = profile / 'recent-gallery-links.json'
+                self.assertEqual(
+                    (second_issuer, first_issuer),
+                    load_recent_gallery_addresses(history_path),
+                )
+
+                output = os.environ.get('PHP_GALLERY_QT_ARTIFACT_DIR')
+                for layout, size in (
+                    ('desktop', window.size()), ('narrow', window.minimumSize()),
+                ):
+                    with self.subTest(layout=layout):
+                        window.resize(size)
+                        self.application.processEvents()
+                        trigger = window._links_trigger
+                        address_end = window.link_address.mapTo(
+                            window, window.link_address.rect().topRight(),
+                        )
+                        trigger_start = trigger.mapTo(window, trigger.rect().topLeft())
+                        self.assertGreater(trigger_start.x(), address_end.x())
+                        # QRect's last pixel is inclusive, then the layout gap starts.
+                        self.assertLessEqual(
+                            trigger_start.x() - address_end.x(), SHELL_RAIL_GAP + 1,
+                        )
+                        trigger.click()
+                        manager = photos._authorization_dialog
+                        assert manager is not None
+                        self.wait_for(manager.isVisible)
+                        self.assertLessEqual(manager.width(), LINKING_ADDRESS_PANEL_WIDTH)
+                        for corner in (manager.rect().topLeft(), manager.rect().bottomRight()):
+                            self.assertTrue(window.rect().contains(
+                                window.mapFromGlobal(manager.mapToGlobal(corner)),
+                            ))
+                        rows = manager.findChild(QTreeWidget, 'photosAuthorizationRecent')
+                        assert rows is not None
+                        group = rows.topLevelItem(0)
+                        self.assertEqual(tr('en', 'linking_paired_addresses'), group.text(0))
+                        self.assertEqual(f'✓ {first_issuer}', group.child(1).text(0))
+                        self.assertEqual(
+                            f'✓ {second_issuer} · ' + tr('en', 'linking_current_address'),
+                            group.child(0).text(0),
+                        )
+                        if output:
+                            artifacts = Path(output)
+                            artifacts.mkdir(parents=True, exist_ok=True)
+                            self.assertTrue(window.grab().save(str(
+                                artifacts / f'gallery-link-header-{layout}.png',
+                            )))
+                            self.assertTrue(manager.grab().save(str(
+                                artifacts / f'gallery-link-manager-{layout}.png',
+                            )))
+                        manager.reject()
+
+                window._links_trigger.click()
+                manager = photos._authorization_dialog
+                assert manager is not None
+                address = manager.findChild(QLineEdit, 'photosAuthorizationAddress')
+                submit = manager.findChild(QPushButton, 'photosAuthorizationSubmit')
+                assert address is not None and submit is not None
+                address.setText(first_issuer)
+                with mock.patch(
+                    'uploader.photos.qt.link_management.read_gallery_tree',
+                    side_effect=LinkingError('Fixture catalogue unavailable.'),
+                ) as read_tree:
+                    submit.click()
+                    self.assertIs(second_session, photos._session)
+                    self.assertFalse(submit.isEnabled())
+                    self.wait_for(lambda: not photos._load.busy() and submit.isEnabled())
+                read_tree.assert_called_once_with(first_session, mock.ANY)
+                self.assertIs(manager, photos._authorization_dialog)
+                self.assertIs(second_session, photos._session)
+                self.assertEqual(
+                    (second_issuer, first_issuer),
+                    load_recent_gallery_addresses(history_path),
+                )
+                manager.reject()
 
                 photos._populate_gallery_menu()
                 site_menu = photos._gallery_menu.actions()[0].menu()
@@ -3796,9 +3872,130 @@ class QtBackendTests(_NativeQtAppFixture):
                 self.assertEqual(1, len(photos._parked_links))
                 self.assertIs(second_session, photos._parked_links[0].session)
                 second_session.close.assert_not_called()
+                self.assertEqual(
+                    (first_issuer, second_issuer),
+                    load_recent_gallery_addresses(history_path),
+                )
                 self.assertIs(saved, connections.saved())
                 self.assertIs(writer, connections.active())
                 select.assert_not_called()
+            finally:
+                window.exit_window()
+
+    def test_photos_restores_browsing_site_and_saved_pairs_after_restart(self) -> None:
+        """Resume the last viewed site ahead of an independent upload selection.
+
+        Returns:
+            None: Restores the saved album, shows both paired websites, switches
+                from the vault without browser consent, and confirms unlinking
+                just one of the pairings without changing the upload selection.
+        """
+        with tempfile.TemporaryDirectory() as folder:
+            profile = Path(folder)
+            first = 'https://gallery.example/visited'
+            second = 'https://gallery.example/paired'
+            recent = 'https://gallery.example/recent'
+            upload = 'https://upload.example/target'
+            account = FIXTURE_ADMIN_ID
+            # Two authorized album rows distinguish restored selection from fallback.
+            root = LinkedGallery(17, None, 'First album')
+            selected = LinkedGallery(29, None, 'Last viewed album')
+            first_session = mock.create_autospec(LinkingSession, instance=True, spec_set=True)
+            second_session = mock.create_autospec(LinkingSession, instance=True, spec_set=True)
+            for session in (first_session, second_session):
+                session.available.return_value = True
+                session.approved_scope.return_value = ROLLING_GALLERIES_SCOPE
+            saved = mock.Mock(spec=ModeRecord, mode='linked', issuer=upload)
+            select = mock.Mock()
+            connections = ConnectionActions(select, mock.Mock(), lambda: saved, lambda: None)
+            path = profile / 'recent-gallery-links.json'
+            save_recent_gallery_addresses(path, (first, second, recent))
+            self.assertTrue(save_photos_tree_preferences(
+                photos_account_tree_path(profile, first, account), selected=selected.gallery_id,
+            ))
+            hint = profile / 'offline-link.json'
+            for issuer in (first, second):
+                save_offline_binding(offline_binding_path(hint, issuer), OfflineBinding(
+                    issuer, account, ROLLING_GALLERIES_SCOPE,
+                ))
+            window = QtWindow(profile, MAIN.APP_VERSION, upload, 500, False, connections=connections)
+            photos = window.photos
+            sites = (DesktopLinkedSite(first, first_session, account),
+                     DesktopLinkedSite(second, second_session, account))
+            try:
+                window.show()
+                with (
+                    mock.patch('uploader.photos.qt.link_management.sys', mock.Mock(platform='win32')),
+                    mock.patch('uploader.desktop_connection.sys', mock.Mock(platform='win32')),
+                    mock.patch(
+                        'uploader.photos.qt.link_management.restore_desktop_gallery_link',
+                        side_effect=sites,
+                    ) as restore,
+                    mock.patch(
+                        'uploader.photos.qt.link_management.read_gallery_tree',
+                        side_effect=((root, selected), ()),
+                    ),
+                    mock.patch('uploader.photos.qt.media.read_gallery_photos', return_value=()),
+                    mock.patch('uploader.photos.qt.link_management.LinkingAttempt') as attempt,
+                    mock.patch('uploader.photos.qt.link_management.webbrowser.open') as browser,
+                ):
+                    photos.resume_saved_browse()
+                    self.wait_for(lambda: photos._session is first_session and not photos._load.busy())
+                    self.assertEqual(selected.gallery_id, photos._gallery_id)
+                    restore.assert_called_once_with(profile, first, mock.ANY)
+                    window._links_trigger.click()
+                    manager = photos._authorization_dialog
+                    assert manager is not None
+                    rows = manager.findChild(QTreeWidget, 'photosAuthorizationRecent')
+                    submit = manager.findChild(QPushButton, 'photosAuthorizationSubmit')
+                    assert rows is not None and submit is not None
+                    paired = rows.topLevelItem(0)
+                    self.assertEqual(f'✓ {second}', paired.child(1).text(0))
+                    self.assertEqual(recent, rows.topLevelItem(1).child(0).text(0))
+                    rows.setCurrentItem(rows.topLevelItem(1).child(0))
+                    self.assertEqual(tr('en', 'linking_connect_website'), submit.text())
+                    rows.setCurrentItem(paired.child(1))
+                    self.assertEqual(tr('en', 'linking_open_saved_link'), submit.text())
+                    submit.click()
+                    self.wait_for(lambda: photos._session is second_session and not photos._load.busy())
+                    restore.assert_called_with(profile, second, mock.ANY)
+                    attempt.return_value.push_request.assert_not_called()
+                    browser.assert_not_called()
+                    self.assertEqual((second, first, recent), load_recent_gallery_addresses(path))
+
+                    window._links_trigger.click()
+                    manager = photos._authorization_dialog
+                    assert manager is not None
+                    field = manager.findChild(QLineEdit, 'photosAuthorizationAddress')
+                    unlink = manager.findChild(QPushButton, 'photosAuthorizationUnlink')
+                    assert field is not None and unlink is not None
+                    field.setText(first)
+                    self.assertTrue(unlink.isVisible())
+                    binding = OfflineBinding(first, account, ROLLING_GALLERIES_SCOPE)
+                    with (
+                        mock.patch.object(QMessageBox, 'question', side_effect=(
+                            QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes,
+                        )),
+                        mock.patch(
+                            'uploader.photos.qt.link_management.desktop_upload_vault',
+                            return_value=mock.sentinel.vault,
+                        ),
+                        mock.patch(
+                            'uploader.photos.qt.link_management.revoke_saved_gallery_grant',
+                            return_value=True,
+                        ) as revoke,
+                    ):
+                        unlink.click()
+                        revoke.assert_not_called()
+                        first_session.close.assert_not_called()
+                        unlink.click()
+                        self.wait_for(lambda: first_session.close.called and not photos.busy())
+                        revoke.assert_called_once_with(profile, first, account, binding, mock.sentinel.vault)
+                    self.assertIs(second_session, photos._session)
+                    self.assertIs(saved, connections.saved())
+                    second_session.close.assert_not_called()
+                    select.assert_not_called()
+                    manager.reject()
             finally:
                 window.exit_window()
 
