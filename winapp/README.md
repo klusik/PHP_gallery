@@ -163,11 +163,11 @@ refresh or reconcile the queue.
 ## Interface and local feature settings
 
 **Settings > Interface > GUI backend** selects the desktop frontend for the
-next launch. WinApp 2.0.0 starts **Qt / PySide6** when the profile has no saved
-choice. The standard Windows setup includes both Qt and **Legacy Tk**. Saved
-choices are retained and the startup supervisor falls back to Legacy Tk if
-Qt cannot start. The setting is independent of the
-upload configuration and the Tk Canvas choice. Both frontends show the active
+next launch. WinApp starts **Qt / PySide6** when the profile has no readable,
+valid saved choice. The standard Windows setup includes Qt and **Legacy Tk**.
+The startup supervisor falls back to Legacy Tk if Qt cannot start. The setting
+is independent of the upload configuration and the Tk Canvas choice.
+Both frontends show the active
 backend, offer restart or a later retry, and can cancel a pending selection.
 In Legacy Tk, Photos displays a warning above the gallery. **Switch to Qt and
 restart** saves Qt as the selected interface and uses the same coordinated
@@ -227,10 +227,12 @@ The same destination can receive a newly created PDF revision in one action.
 On macOS, Lightbox can render supported HDR sources through Core Image and
 the native EDR layer. It keeps a bounded Qt SDR rendition available if the
 source, OS or current display cannot present HDR.
-The launcher opens Legacy Tk when retained work needs its recovery owner.
-An idle Windows update restarts the selected interface. Qt can also open
-after an older verified helper asks for a Watcher continuation and profile
-admission finds none to resume.
+Retained work stays on disk while the chosen interface opens. Qt resumes a
+Watcher checkpoint only when its saved evidence and any update ticket match.
+When the local work state cannot be verified, Qt keeps Photos and local
+history available and withholds Watcher and Import upload controls for that
+launch. Legacy Tk remains available as an explicit recovery choice.
+An idle Windows update restarts the selected interface.
 Flights explicitly closed by older versions remain available as local history.
 The selected backend opens with the verified archived queues and their original
 photographs still available in the saved flights.

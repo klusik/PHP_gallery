@@ -411,6 +411,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         int: Zero after a normal exit, relaunch, activation or startup
             reconciliation. One after a failed launch, configuration or
             coordination, or --once overlapping a running app.
+            Two for an invalid supervised startup environment.
     """
     args = parse_args(list(argv) if argv is not None else sys.argv[1:])
     instance = WindowsInstance(watcher_state.CONFIG_DIR)
@@ -538,7 +539,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                         assert_local_windows_profile(store.path.parent)
                     owner = saved_gui_mode()
                     desktop = DesktopConfiguration(store, config, owner)
-                    settings, connections = desktop.settings, desktop.connections
+                    connections = desktop.connections
                     view = owner.view()
                     if view.state in LEGACY_UPLOAD_STATES and api_url and api_key:
                         import_binding = connection_binding(api_url, api_key)
@@ -548,13 +549,6 @@ def main(argv: Optional[List[str]] = None) -> int:
                         assert record.issuer is not None and record.account_id is not None and record.gallery_id is not None
                         capture_binding = linked_target_binding(record.issuer, record.account_id, record.gallery_id)
                         capture_scope = record.scope or ''
-                    import_actions = desktop_import_actions(store, desktop.current, saved_gui_mode, desktop.active)
-                    capture = DesktopCapture(
-                        store, desktop.current, owner, desktop.active,
-                        desktop.restore_capture_access, desktop.persist_revoked_config,
-                        desktop.persist_abandoned_config,
-                        desktop.save_watcher_preference,
-                    )
                 except (OSError, ModeCoordinatorError):
                     logging.warning('Qt local upload settings could not be verified.')
             if args.after_update is not None:
@@ -567,24 +561,42 @@ def main(argv: Optional[List[str]] = None) -> int:
                         raise ValueError('Update continuation ticket does not match this installation.')
                     installer_restart = ticket.session_id, ticket.target_version
                 except (OSError, RuntimeError, ValueError):
-                    report_gui_startup(handshake, args.gui_child, 'refused', 'update_continuation')
-                    return 1
+                    logging.warning('Qt update restart skipped unverified Watcher continuation.')
+            restart_version = None
+            if desktop is not None and (
+                args.after_update is None or installer_restart is not None
+            ):
+                restart_version = runtime.APP_VERSION
             start_work = inspect_gui_profile_work(
                 watcher_state.CONFIG_DIR, legacy_import_binding=import_binding,
                 capture_binding=capture_binding, capture_scope=capture_scope,
-                restart_version=runtime.APP_VERSION if capture is not None else None,
+                restart_version=restart_version,
                 installer_restart=installer_restart,
                 linked_history_recovery=connections is not None and connections.recovery is not None,
             )
+            # An unverified journal can withhold its upload writers. Photos
+            # and local history can still use the selected Qt frontend.
             if start_work.blocked:
-                logging.warning('Qt profile admission refused: %s', start_work.refusal_stage)
-                report_gui_startup(handshake, args.gui_child, 'refused', 'pending_work')
-                return 1
+                logging.warning('Qt retained work unavailable: %s', start_work.refusal_stage)
+            elif desktop is not None:
+                try:
+                    capture = DesktopCapture(
+                        store, desktop.current, saved_gui_mode(), desktop.active,
+                        desktop.restore_capture_access, desktop.persist_revoked_config,
+                        desktop.persist_abandoned_config, desktop.save_watcher_preference,
+                    )
+                    import_actions = desktop_import_actions(
+                        store, desktop.current, saved_gui_mode, desktop.active,
+                    )
+                    settings = desktop.settings
+                except OSError:
+                    logging.warning('Qt local upload workers could not be initialized.')
             resume_capture = (
                 start_work.restart is not None
                 and start_work.restart.phase == 'prepared'
             )
-            if installer_restart is not None and start_work.restart is None:
+            if (installer_restart is not None and start_work.restart is None
+                    and not start_work.blocked):
                 # Older idle Qt updaters used the ticket's active-capture default.
                 # The shared admission above already checked the retained profile.
                 logging.info(

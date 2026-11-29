@@ -2213,9 +2213,13 @@ then verifies that retry reopens the same job ID with a new generation.
 The native local PDF fixture uses a stopped synthetic flight, the existing
 workspace lease and report finalization worker. It holds the renderer while
 attempting restart and verifies the earlier report and completion bytes.
-Backend admission verifies that a safely queued Import can change frontend
-under the exact saved legacy binding. A foreign binding or uncertain FIFO
-head refuses the change and preserves the complete journal bytes.
+Recovery admission verifies that a safely queued Import can change frontend
+under the exact saved legacy binding. A foreign binding or unverified FIFO
+head withholds recovery and preserves the complete journal bytes. Startup
+fixtures open Qt on ordinary and unverified update restarts with an old
+Watcher marker and verify the original bytes and absence of work writers.
+The native source fixture starts real Qt through the saved backend choice
+with the old marker in place and observes first-frame readiness.
 Capture admission reads the original Watcher journal without publishing a
 new cutoff or dispatching. Native Watcher widgets exercise Start, live
 telemetry presentation, the restart barrier and explicit retained Interrupt.
