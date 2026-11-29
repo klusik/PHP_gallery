@@ -65,7 +65,7 @@
 \definecolor{GalleryRed}{HTML}{8A2F2F}
 
 % Edition metadata lives here so a release update requires one version edit.
-\newcommand{\version}{1.8.5}
+\newcommand{\version}{1.8.6}
 \newcommand{\manualdate}{29 November 2026}
 
 \hypersetup{
@@ -1833,10 +1833,10 @@ Watcher factory reset restores its~defaults. Selected saved PDFs can be
 uploaded to~the~running Watcher's gallery.
 On~Windows you can also link for~uploads and~select a~gallery in~Photos.
 Authorized gallery tools create galleries and~edit their metadata.
-On~restart a~verified
-unfinished import opens for~review and~explicit retry. WinApp opens Tkinter
-if~Qt startup fails or~pending work requires Tkinter. Use \codeword{--gui-backend tkinter} for~one launch
-or~cancel the~pending selection in~\ui{Settings}.
+On~restart a~verified unfinished import opens for~review and~explicit retry.
+Qt opens even when retained work needs further verification. If~Qt startup
+fails, WinApp opens Legacy Tk. Use \codeword{--gui-backend tkinter} for~one
+launch or~cancel the~pending selection in~\ui{Settings}.
 
 \subsection{Durable capture queue and~recovery}
 
@@ -2847,11 +2847,13 @@ available. A~panel owning input suppresses menu commands and~these shortcuts
 until it closes.
 
 In~\ui{Settings > Interface > GUI backend}, \ui{Qt / PySide6} is~the~default
-for a~profile without a~saved choice. \ui{Legacy Tk} is~also available.
+for~a~profile without a~valid saved choice. \ui{Legacy Tk} is~also available.
 The~standard Windows setup includes Qt. Source launches use the~Qt dependencies
 from the~complete requirements.
 Apply the~choice with \ui{Restart WinApp}. Active work must settle or~have
 a~verified continuation before restart. Both frontends use the~same profile.
+If~Qt cannot verify the~retained work, it~keeps Photos and~local history
+available and~leaves Watcher and~Import uploads paused for~that launch.
 If~Qt startup fails, Legacy Tk opens. You can select Legacy Tk to~keep it
 for~subsequent launches. In~Legacy Tk, Photos shows a~warning above
 the~gallery. \ui{Switch to Qt and restart} saves Qt as the~selected interface

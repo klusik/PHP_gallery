@@ -1,13 +1,13 @@
 # Project: PHP Gallery
 # Repository: https://github.com/klusik/PHP_gallery
 # File: winapp/uploader/gui_backend_profile.py
-# Module Type: Desktop profile admission service
-# Purpose: Keep recoverable WinApp work with its qualified desktop owner.
+# Module Type: Desktop work recovery service
+# Purpose: Identify retained work that Qt can safely recover.
 # Responsibilities: Inspect accepted work without modifying any work document.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 
-"""Evaluate whether a profile can enter Qt without orphaning existing work."""
+"""Verify retained work independently of desktop backend selection."""
 
 from dataclasses import dataclass
 import math
@@ -39,7 +39,7 @@ GuiProfileRefusal = Literal[
 
 @dataclass(frozen=True)
 class GuiProfileWork:
-    """Identify a refused launch or explicit recovery rows for the new owner.
+    """Identify refused work admission or explicit recovery rows for Qt.
 
     The refusal stage is a fixed diagnostic label safe for the support log.
     """
@@ -259,7 +259,7 @@ def inspect_gui_profile_work(
     installer_restart: tuple[str, str] | None = None,
     linked_history_recovery: bool = False,
 ) -> GuiProfileWork:
-    """Open Qt only when each accepted operation has its qualified UI owner.
+    """Determine which retained operations have a verified Qt recovery owner.
 
     Args:
         profile (Path): Profile already admitted by the desktop instance owner.
@@ -273,7 +273,7 @@ def inspect_gui_profile_work(
         linked_history_recovery (bool): Admit at most one safe standalone linked
             uncertainty marker per target ledger for native review-only UI.
     Returns:
-        GuiProfileWork: Read-only refusal or stable explicitly recoverable job IDs.
+        GuiProfileWork: Work admission refusal or stable explicitly recoverable job IDs.
             Unknown or incompatible work retains its qualified owner and records
             a fixed refusal stage suitable for diagnostics.
     """

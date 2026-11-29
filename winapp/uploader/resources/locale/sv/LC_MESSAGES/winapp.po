@@ -2419,12 +2419,6 @@ msgstr "Uppdatering tillgänglig: {version}"
 msgid "WinApp is up to date."
 msgstr "WinApp är uppdaterad."
 
-msgid "WinApp opened with Legacy Tk to finish the update continuation."
-msgstr "WinApp öppnades med Legacy Tk för att slutföra återupptagningen efter uppdateringen."
-
-msgid "WinApp opened with Legacy Tk to keep pending work available. Review Watcher, Activity and Flight before switching to Qt."
-msgstr "WinApp öppnades med Legacy Tk för att behålla pågående arbete. Kontrollera Watcher, Aktivitet och Flygning innan du byter till Qt."
-
 msgid "Finish the current work in Legacy Tk before switching to Qt."
 msgstr "Slutför pågående arbete i Legacy Tk innan du byter till Qt."
 

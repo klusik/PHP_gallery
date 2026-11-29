@@ -97,21 +97,27 @@ nor an explicit pystray backend, since the library's Xorg import opens a display
 This is a supported deployment mode for the WinApp launcher. Native tray
 integration remains available on desktop launches with a suitable tray backend.
 
-WinApp 2.0.0 defaults to Qt when the independent `ui-backend.json` preference
-is absent. Its two existing identifiers still preserve saved choices.
-Malformed or unreadable preferences select Legacy Tk. Backend selection is
-independent of credentials, queues and upload configuration. The one-launch
+WinApp defaults to Qt when the independent `ui-backend.json` preference is
+missing, malformed or unreadable. Its two existing identifiers preserve
+valid saved choices. Backend selection is independent of credentials,
+queues and upload configuration. The one-launch
 CLI option leaves the saved selection alone. The desktop launcher owns the
 bounded, nonce-bound Qt startup. It verifies the shared configuration before
 handoff and requires child exit before a fresh fallback. Unreadable or damaged
 configuration is reported before launching a GUI backend. Qt absence,
 incompatible drivers and failed startup retain Legacy Tk and CLI operation.
-Both backends can resume an admitted Watcher from
-the exact installed update ticket. Legacy Tk is the compatibility owner for earlier
-continuations and pending work whose Qt recovery owner cannot be verified.
-Exact Watcher review keeps the saved target, queue identity and operator
-confirmation. Removal requires verified operator parity and an explicit
-compatibility decision.
+Both backends can resume an admitted Watcher from the exact installed update
+ticket. The Qt launcher logs unverified recovery evidence and still opens Qt.
+It withholds local Watcher and Import writers when the work inspection fails.
+Legacy Tk remains an explicit compatibility choice for older continuations
+and pending work. Keep the Tk runtime fallback for missing or incompatible Qt
+libraries and graphics plugins. Retirement requires verified operator parity
+and an explicit compatibility decision.
+
+An installed WinApp 2.0.5 report showed the retained-work fallback notice again
+after restart. The underlying journal evidence was unavailable. A disposable
+profile with an older Watcher marker exercises the same launcher branch while
+checking that the original marker bytes survive startup.
 [WinApp composition and evidence](WINAPP_GUI_BACKENDS.md).
 
 WinApp 1.8.0 uses a common onedir runtime and the ordinary installer asset

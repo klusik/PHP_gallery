@@ -34,7 +34,9 @@ if str(WINAPP) not in sys.path:
 from qt_installer_tools import installed_window, request_window_close, wait_for_desktop_exit
 from uploader.config import APP_PROFILE_NAME
 from uploader.dependency_versions import dependency_versions, record_tk_patchlevel
-from uploader.gui_backend import GUI_STARTUP_POLL_SECONDS, GUI_STARTUP_SECONDS, GuiBackend
+from uploader.gui_backend import (
+    GUI_STARTUP_POLL_SECONDS, GUI_STARTUP_SECONDS, GuiBackend, save_gui_backend,
+)
 
 SOURCE_PROFILE = os.environ.get("PHP_GALLERY_WINAPP_SOURCE_PROFILE")
 # Purpose: Bound process closure after observing the actual source GUI.
@@ -109,13 +111,15 @@ class SourceBackendEnvironment(unittest.TestCase):
         print("WinApp source dependency versions: " + json.dumps(evidence, sort_keys=True), flush=True)
 
     def _observe_backend(
-        self, profile_root: Path, backend: GuiBackend,
+        self, profile_root: Path, backend: GuiBackend, *, retained_work: bool = False,
     ) -> tuple[float, str | None]:
         """Launch one production source entrypoint and await its GUI signal.
 
         Args:
             profile_root (Path): Exclusive application and local-data fixture root.
-            backend (GuiBackend): Exact toolkit requested on the ordinary CLI.
+            backend (GuiBackend): Exact toolkit requested for this launch.
+            retained_work (bool): Launch from a saved preference with an old
+                Watcher marker that the Qt recovery owner cannot verify.
         Returns:
             tuple[float, str | None]: Seconds until ready and the observed Qt
                 runtime version, or None for the selected Tk backend.
@@ -133,11 +137,20 @@ class SourceBackendEnvironment(unittest.TestCase):
             "version": (WINAPP / "VERSION").read_text(encoding="utf-8").strip(),
             "available": None,
         }), encoding="utf-8")
-        log = profile_root / APP_PROFILE_NAME / "watcher.log"
+        profile = profile_root / APP_PROFILE_NAME
+        log = profile / "watcher.log"
         output = profile_root / "process.log"
         child_environment = {**os.environ, "APPDATA": str(profile_root), "LOCALAPPDATA": str(local)}
         command = [sys.executable, str(WINAPP / "gallery_watch_upload.pyw"),
-                   "--config", str(config), "--gui-backend", backend]
+                   "--config", str(config)]
+        marker = profile / 'flights' / 'unfinished' / 'watcher-restart.json'
+        retained = b'{"synthetic":true}'
+        if retained_work:
+            marker.parent.mkdir(parents=True)
+            marker.write_bytes(retained)
+            save_gui_backend(profile, backend)
+        else:
+            command.extend(('--gui-backend', backend))
         ready = re.compile(rf"Desktop backend ready: {backend}; pid=(\d+)")
         expected_pid: int | None = None
         qt_version: str | None = None
@@ -167,6 +180,10 @@ class SourceBackendEnvironment(unittest.TestCase):
                     expected_pid, f"{backend} source GUI never became ready.\n{observations}\n"
                     + output.read_text(encoding="utf-8", errors="replace"),
                 )
+                if retained_work:
+                    self.assertIn('Qt retained work unavailable: flight_journal', observations)
+                    self.assertNotIn('Qt startup fallback:', observations)
+                    self.assertEqual(retained, marker.read_bytes())
                 if os.name == "nt":
                     self.assertTrue(request_window_close(expected_pid), "No window belonged to the ready GUI.")
                     deadline = time.monotonic() + SOURCE_EXIT_SECONDS
@@ -186,9 +203,20 @@ class SourceBackendEnvironment(unittest.TestCase):
                     if process.poll() is None:
                         process.kill()
                 else:
-                    # This isolated group owns only a blank source smoke profile.
+                    # This isolated group owns only the disposable source profile.
                     try:
                         os.killpg(process.pid, signal.SIGTERM)
                     except ProcessLookupError:
                         pass
                 process.wait(timeout=SOURCE_EXIT_SECONDS)
+
+    @unittest.skipUnless(SOURCE_PROFILE == 'pyside6', 'The native Qt runtime is required.')
+    def test_saved_qt_restarts_with_retained_watcher_work(self) -> None:
+        """Open a real Qt window using the saved choice after a Tk switch.
+
+        Returns:
+            None: Confirms native readiness and preserves the retained marker.
+        """
+        with tempfile.TemporaryDirectory(prefix='winapp-retained-work-') as folder:
+            profile_root = Path(folder).resolve() / 'restart'
+            self._observe_backend(profile_root, 'pyside6', retained_work=True)

@@ -2,7 +2,7 @@
 # Repository: https://github.com/klusik/PHP_gallery
 # File: winapp/tests/test_gui_backend.py
 # Module Type: WinApp desktop lifecycle tests
-# Purpose: Verify stable selection, safe startup evidence and pending-work refusal.
+# Purpose: Verify backend selection, readiness and safe retained-work recovery.
 # Responsibilities: Use only isolated profiles and bounded child processes.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
@@ -124,12 +124,11 @@ class BackendPreferenceTests(unittest.TestCase):
         TkBackendSettings.restart_with_qt(settings)
         self.assertEqual([call.save('pyside6')], callbacks.mock_calls)
 
-    def test_preferences_are_independent_and_fail_closed(self) -> None:
+    def test_preferences_keep_valid_choices_and_default_to_qt(self) -> None:
         """Round-trip both choices and reject duplicate or malformed values.
 
         Returns:
-            None: Qt starts by default. Valid choices persist and malformed
-                preferences keep the Legacy Tk recovery path.
+            None: Only a valid saved selection overrides the Qt default.
         """
         with tempfile.TemporaryDirectory() as folder:
             profile = Path(folder)
@@ -153,7 +152,8 @@ class BackendPreferenceTests(unittest.TestCase):
             ):
                 with self.subTest(raw=raw):
                     preference.write_bytes(raw)
-                    self.assertEqual("tkinter", gui_backend.load_gui_backend(profile))
+                    self.assertEqual("pyside6", gui_backend.load_gui_backend(profile))
+                    self.assertEqual(raw, preference.read_bytes())
 
     def test_cli_override_keeps_saved_choice(self) -> None:
         """Verify the stable override reaches Tk without writing the preference.
@@ -321,6 +321,67 @@ class BackendPreferenceTests(unittest.TestCase):
                 run_qt.call_args.kwargs['ready']()
                 report.assert_called_once_with(handshake, child_nonce, 'ready')
 
+    def test_qt_opens_with_unverified_retained_work(self) -> None:
+        """Reproduce the retained-work startup refusal through the launcher.
+
+        Returns:
+            None: Ordinary and unverified update restarts open Qt with the
+                local evidence intact and no admitted capture or import writer.
+        """
+        with tempfile.TemporaryDirectory() as folder:
+            profile = Path(folder).resolve()
+            handshake = profile / 'handshake'
+            handshake.mkdir()
+            flight = profile / 'flights' / 'unfinished'
+            flight.mkdir(parents=True)
+            marker = flight / 'watcher-restart.json'
+            retained = b'{"synthetic":true}'
+            marker.write_bytes(retained)
+            self.assertEqual('flight_journal', inspect_gui_profile_work(profile).refusal_stage)
+            # Supervised startup and updater session IDs both use UUID hex.
+            child_nonce, update_nonce = 'a' * 32, 'b' * 32
+            with (
+                patch.object(watcher_state, 'CONFIG_DIR', profile),
+                patch.object(watcher_state, 'ConfigStore') as store,
+                patch.object(launcher, 'WindowsInstance') as instance,
+                patch.object(launcher, 'setup_logging'),
+                patch.object(launcher, 'assert_local_windows_profile'),
+                patch.object(launcher, 'GuiModeOwner'),
+                patch.object(launcher, 'DesktopCapture') as capture,
+                patch.object(launcher, 'desktop_import_actions') as imports,
+                patch.object(launcher, 'WatcherApp') as legacy,
+                patch.object(launcher, 'run_qt', return_value=False) as run_qt,
+                patch.object(launcher, 'report_gui_startup') as report,
+                patch.object(launcher, 'sys', SimpleNamespace(platform='win32', stderr=sys.stderr)),
+                patch.object(launcher.update_helper, 'updates_root', return_value=profile / 'updates'),
+                patch.dict(os.environ, {gui_backend.GUI_STARTUP_DIRECTORY: str(handshake)}),
+            ):
+                instance.return_value.acquire.return_value = True
+                store.return_value.path = profile / 'config.json'
+                store.return_value.load.return_value = watcher_state.WatcherConfig()
+                for restart in ([], ['--after-update', update_nonce]):
+                    with self.subTest(after_update=bool(restart)):
+                        run_qt.reset_mock()
+                        report.reset_mock()
+                        self.assertEqual(0, launcher.main([
+                            '--config', str(store.return_value.path),
+                            *restart, '--gui-child', child_nonce,
+                        ]))
+                        run_qt.assert_called_once()
+                        options = run_qt.call_args.kwargs
+                        self.assertIsNotNone(options['connections'])
+                        self.assertIsNone(options['runtime_settings'])
+                        self.assertIsNone(options['import_actions'])
+                        self.assertIsNone(options['capture'])
+                        self.assertFalse(options['resume_capture'])
+                        self.assertEqual((), options['recoverable_imports'])
+                        options['ready']()
+                        report.assert_called_once_with(handshake, child_nonce, 'ready')
+                        self.assertEqual(retained, marker.read_bytes())
+                capture.assert_not_called()
+                imports.assert_not_called()
+                legacy.assert_not_called()
+
     def test_frozen_qt_reuses_stable_launcher_and_requires_current_runtime(self) -> None:
         """Verify Tk and supervised Qt relaunch the one public executable.
 
@@ -353,7 +414,7 @@ class BackendPreferenceTests(unittest.TestCase):
         """Prove that an unreadable or pending continuation remains untouched.
 
         Returns:
-            None: An empty profile is eligible and a continuation prevents Qt.
+            None: An unknown continuation or report cannot admit recovery.
         """
         with tempfile.TemporaryDirectory() as folder:
             profile = Path(folder)

@@ -65,7 +65,7 @@
 
 % Metadata vydání jsou zde, takže aktualizace vydání vyžaduje jedinou úpravu
 % verze.
-\newcommand{\version}{1.8.5}
+\newcommand{\version}{1.8.6}
 \newcommand{\manualdate}{29.~listopadu~2026}
 
 \hypersetup{
@@ -1832,11 +1832,10 @@ Tovární reset obnoví výchozí nastavení Watcheru. Vybraná uložená PDF lz
 nahrát do~galerie běžícího Watcheru.
 Na~Windows můžete ve~fotografiích také propojit účet pro~nahrávání a~vybrat
 galerii. S~příslušným oprávněním tam také vytvoříte galerii nebo upravíte metadata.
-Po~restartu se
-ověřený nedokončený import otevře k~prohlédnutí a~ručnímu opakování.
-Při~selhání startu Qt
-nebo rozpracované úloze se~otevře Tkinter. Volba \codeword{--gui-backend tkinter} platí pro~jedno
-spuštění. Čekající změnu můžete zrušit v~\ui{Nastavení}.
+Po~restartu se ověřený nedokončený import otevře k~prohlédnutí a~ručnímu
+opakování. Qt se otevře i~tehdy, když rozpracované úlohy vyžadují další ověření.
+Při~selhání startu Qt se~otevře Legacy Tk. Volba \codeword{--gui-backend tkinter}
+platí pro~jedno spuštění. Čekající změnu můžete zrušit v~\ui{Nastavení}.
 
 \subsection{Trvalá fronta capture a~obnova}
 
@@ -2810,12 +2809,14 @@ Watcheru a~připojení, obnovu fronty, kontrolu aktualizací a~diagnostiku.
 dostupné. Panel, který právě vlastní vstup, do zavření potlačí příkazy nabídky
 a~tyto zkratky.
 
-V~\ui{Nastavení > Rozhraní > Backend rozhraní} je~pro~profil bez uložené volby
+V~\ui{Nastavení > Rozhraní > Backend rozhraní} je~pro~profil bez platné uložené volby
 výchozí \ui{Qt / PySide6}. K~dispozici je také \ui{Legacy Tk}.
 Běžný instalátor Windows zahrnuje Qt. Při~běhu ze~zdrojů použijte Qt závislosti
 z~kompletních požadavků.
 Volba se projeví po~\ui{Restartovat WinApp}. Rozpracovaná úloha musí skončit
 nebo mít ověřený záznam pro~pokračování. Obě rozhraní sdílejí stejný profil.
+Pokud Qt nemůže ověřit uložený stav úloh, Fotky a~místní historie zůstanou
+dostupné a~upload z~Watcheru a~Importu při~tomto spuštění zůstane pozastavený.
 Při~selhání startu Qt se~otevře Legacy Tk, který lze zvolit i~pro~další spuštění.
 V~Legacy Tk se nad fotkami zobrazí upozornění.
 \ui{Přepnout na Qt a~restartovat} uloží Qt jako zvolené rozhraní a~požádá

@@ -68,7 +68,7 @@
 
 % Ausgabenmetadaten stehen hier, damit eine Versionsaktualisierung nur eine
 % Versionsänderung benötigt.
-\newcommand{\version}{1.8.5}
+\newcommand{\version}{1.8.6}
 \newcommand{\manualdate}{29.~November~2026}
 
 \hypersetup{
@@ -2040,7 +2040,8 @@ Galerie wählen. Mit den~passenden Rechten können Sie Galerien erstellen
 und ihre Metadaten bearbeiten.
 Ein geprüfter, unvollständiger Import öffnet sich nach einem Neustart zur
 Überprüfung und zum ausdrücklichen Wiederholen.
-Falls Qt nicht startet oder ausstehende Arbeit Tkinter erfordert, öffnet sich Tkinter. Die~Option
+Qt öffnet sich auch, wenn ausstehende Arbeit noch geprüft werden muss.
+Falls Qt nicht startet, öffnet sich Legacy Tk. Die~Option
 \codeword{--gui-backend tkinter} gilt für einen Start.
 
 \subsection{Dauerhafte Capture-Warteschlange und Wiederherstellung}
@@ -3159,13 +3160,15 @@ Die Navigationsregister bleiben verfügbar. Solange ein Panel die Eingabe
 besitzt, sind Menübefehle und~Kurzbefehle gesperrt.
 
 Unter \ui{Einstellungen > Oberfläche > GUI-Backend} ist \ui{Qt / PySide6}
-die~Vorgabe ohne gespeicherte Auswahl. \ui{Legacy Tk} bleibt verfügbar.
+die~Vorgabe ohne gültige gespeicherte Auswahl. \ui{Legacy Tk} bleibt verfügbar.
 Das Standard-Setup für Windows enthält Qt. Für den Quellstart sind die
 Qt-Abhängigkeiten in~den vollständigen Anforderungen enthalten.
 Übernehmen Sie die Auswahl mit \ui{WinApp neu starten}. Laufende Arbeit muss
 abgeschlossen sein oder eine überprüfte Fortsetzung besitzen. Beide
-Oberflächen verwenden dasselbe Profil. Bei einem Startfehler von Qt öffnet
-sich Legacy Tk. Sie können Legacy Tk auch für spätere Starts wählen.
+Oberflächen verwenden dasselbe Profil. Kann Qt gespeicherte Arbeit nicht
+prüfen, bleiben Fotos und der lokale Verlauf verfügbar. Uploads aus Watcher
+und Import bleiben für diesen Start angehalten. Bei einem Startfehler von Qt
+öffnet sich Legacy Tk. Sie können Legacy Tk auch für spätere Starts wählen.
 Über den Fotos zeigt Legacy Tk einen Hinweis an.
 \ui{Zu Qt wechseln und neu starten} speichert Qt als gewählte Oberfläche
 und fordert einen koordinierten Neustart an. Unter macOS

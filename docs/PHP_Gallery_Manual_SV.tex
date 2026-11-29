@@ -66,7 +66,7 @@
 
 % Utgåvemetadata finns här så att en utgåveuppdatering kräver en enda
 % versionsändring.
-\newcommand{\version}{1.8.5}
+\newcommand{\version}{1.8.6}
 \newcommand{\manualdate}{29~november~2026}
 
 \hypersetup{
@@ -1897,8 +1897,9 @@ I~Windows kan du även länka för uppladdning och välja galleri i~Foton.
 Med rätt behörighet kan du skapa gallerier och redigera deras metadata.
 Efter omstart öppnas en verifierad, oavslutad import för granskning och~ett
 uttryckligt nytt försök.
-WinApp öppnas med Tkinter om Qt inte startar eller om väntande arbete
-kräver Tkinter. Kör med \codeword{--gui-backend tkinter} för en~enstaka start.
+Qt öppnas även när väntande arbete behöver kontrolleras. Om Qt inte kan
+starta öppnas Legacy Tk. Kör med \codeword{--gui-backend tkinter} för en~enstaka
+start.
 
 \subsection{Beständig capture-kö och återställning}
 
@@ -2922,12 +2923,14 @@ Navigeringsflikarna finns kvar. En panel som äger inmatningen spärrar
 menykommandon och~dessa kortkommandon tills den stängs.
 
 Under \ui{Inställningar > Gränssnitt > GUI-backend} är \ui{Qt / PySide6}
-standardvalet för en profil utan sparat val. \ui{Legacy Tk} finns kvar.
+standardvalet för en profil utan giltigt sparat val. \ui{Legacy Tk} finns kvar.
 Standardinstallationen för Windows innehåller Qt. Vid källkodskörning ingår
 Qt-beroendena i~de fullständiga kraven.
 Använd \ui{Starta om WinApp} för att tillämpa valet. Pågående jobb måste
 avslutas eller ha en verifierad fortsättning. Båda gränssnitten använder samma
-profil. Om Qt inte kan starta öppnas Legacy Tk. Du kan också välja Legacy Tk
+profil. Om Qt inte kan verifiera sparat arbete finns Foton och lokal historik
+kvar, och uppladdningar från Watcher och Import pausas under den körningen.
+Om Qt inte kan starta öppnas Legacy Tk. Du kan också välja Legacy Tk
 för framtida starter. I Legacy Tk visas en varning ovanför galleriet.
 \ui{Byt till Qt och starta om} sparar Qt som valt gränssnitt och begär en
 samordnad omstart. I macOS använder Qt Lightbox EDR när bilden och skärmen

@@ -30,7 +30,9 @@ The toolkit boundary is process startup and feature presentation. A Qt session
 uses a single `QApplication`; service extraction for each feature follows
 [#351](https://github.com/klusik/PHP_gallery/issues/351). Both frontends
 submit work through the existing durable admission, event and shutdown
-contracts. A backend switch requires quiescence and verified recovery state.
+contracts. A backend switch requires quiescence. The selected Qt frontend can
+open if retained work cannot be verified. The launcher withholds the local
+upload command owners in that case and keeps Photos and local history available.
 
 Qt Widgets provides the native form and table controls. Qt Quick provides a
 retained scene graph for image-heavy views. An embedded `QQuickWidget` adds an
@@ -476,7 +478,7 @@ resource soak is run
 
 | Operator path | Tk owner | Qt owner | Canonical source tests and hosted evidence | Boundary or remaining gap |
 | --- | --- | --- | --- | --- |
-| Select, defer, cancel or switch the desktop backend | `uploader/launcher.py`, `uploader/gui_backend.py`; stable `.pyw` entry for early flags | `QtWindow` in `qt_application.py`; `qt_shell.py`; `gui_backend.py` | `test_gui_backend.py::test_preferences_are_independent_and_fail_closed`, `test_gui_backend.py::test_supervisor_waits_for_child_death_before_fallback`, `test_qt_backend.py::test_backend_later_and_cancel_keep_the_current_qt_session`; source and paired visual run [45866705246](https://github.com/klusik/PHP_gallery/actions/runs/45866705246) at `070d4d4` | Installed transitions and missing-library fallback are covered on Windows by run [45860420889](https://github.com/klusik/PHP_gallery/actions/runs/45860420889); other installed platforms are not established. |
+| Select, defer, cancel or switch the desktop backend | `uploader/launcher.py`, `uploader/gui_backend.py`; stable `.pyw` entry for early flags | `QtWindow` in `qt_application.py`; `qt_shell.py`; `gui_backend.py` | `test_gui_backend.py::test_qt_opens_with_unverified_retained_work`, `test_gui_backend.py::test_supervisor_waits_for_child_death_before_fallback`, `test_source_backend_environment.py::test_saved_qt_restarts_with_retained_watcher_work`; historical source and paired visual run [45866705246](https://github.com/klusik/PHP_gallery/actions/runs/45866705246) at `070d4d4` | Installed transitions and missing-library fallback are covered on Windows by run [45860420889](https://github.com/klusik/PHP_gallery/actions/runs/45860420889); other installed platforms are not established. |
 | Start, reactivate or recover the desktop | `uploader/launcher.py`, `uploader/watcher/ui/app.py`, `uploader/windows_startup.py`, `uploader/gui_backend.py` | `QtWindow`; `qt_application.py`; `gui_backend.py` | `test_source_backend_environment.py`, `test_gui_backend.py`, `test_windows_startup.py`; installed startup/fault cases in [45860420889](https://github.com/klusik/PHP_gallery/actions/runs/45860420889) | Source readiness is distinct from installed package qualification. |
 | Browse Photos, select collections, edit media or restore layout | `uploader/photos/tk/workspace/`, `uploader/photos/tk/viewer/`, `uploader/photos/qt/`, `uploader/gallery_folders.py`; composition in `uploader/watcher/ui/photos_connection.py` | `QtPhotos` in `qt_photos.py`; `QtWindow` composition | `test_qt_backend.py::test_restores_stable_gallery_selection_and_remembered_photo_focus`, `test_qt_backend.py::test_gallery_create_keeps_failed_draft_and_admits_the_verified_child`, `test_qt_backend.py::test_admin_media_confirmation_refresh_and_metadata_scope`; paired native visual evidence in [45866705246](https://github.com/klusik/PHP_gallery/actions/runs/45866705246) | Fullscreen software behavior is covered; physical display HDR/EDR and device audio are not established by hosted screenshots. |
 | Use the Lightbox, cache, preload or slideshow | `uploader/photos/tk/viewer/`, `uploader/photos/qt/media.py`, `uploader/gallery_lightbox.py`, `uploader/gallery_preload.py`, shared media/cache policy owners | `qt_photos.py`, shared preload and image-policy owners | `test_qt_backend.py::test_gallery_music_and_slideshow_use_the_current_presentation_grant`, `test_qt_backend.py::test_viewport_reuses_decoded_frames_without_retaining_old_scene_slots`, `test_qt_hdr.py`; hosted Photos interaction evidence in [45866705246](https://github.com/klusik/PHP_gallery/actions/runs/45866705246) | Physical HDR/EDR output, speaker output and GPU performance need suitable hardware; the software runner does not prove them. |
@@ -614,9 +616,9 @@ The native Tk-only smoke verifies the supported runtime in the resulting bundle.
 
 The two frontends share the updater, the standard setup and its one descriptor.
 An idle Qt update records its idle intent before starting the helper. The
-relaunch uses the saved interface selection. For a verified older helper
-ticket, Qt first admits the profile and resumes only an exact matching capture
-checkpoint.
+relaunch uses the saved interface selection. Qt resumes an exact matching
+capture checkpoint from a verified helper ticket. When that evidence fails
+verification, Qt opens and records the recovery outcome in the local log.
 An onedir helper stages a verified, bounded copy of the same executable and
 runtime outside the install directory. The published 1.7.1 onefile helper
 already understands the common setup name and installs it at the same

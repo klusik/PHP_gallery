@@ -56,13 +56,6 @@ def fallback_notice(reason: GuiFallback) -> str:
             "Qt dependencies could not load. WinApp opened with Legacy Tk. "
             "Install the optional Qt requirements for this Python and retry in Settings.",
         )
-    if reason == "pending_work":
-        return gettext(
-            "WinApp opened with Legacy Tk to keep pending work available. "
-            "Review Watcher, Activity and Flight before switching to Qt.",
-        )
-    if reason == "update_continuation":
-        return gettext("WinApp opened with Legacy Tk to finish the update continuation.")
     return gettext(
         "Qt did not become ready. WinApp opened with Legacy Tk. "
         "Review the WinApp log and retry or cancel the change in Settings.",

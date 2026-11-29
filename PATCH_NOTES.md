@@ -1,5 +1,36 @@
 # Patch notes
 
+## Version 1.8.6
+
+PHP Gallery 1.8.6 includes WinApp 2.0.6 with a fix for Qt startup on
+profiles containing unfinished upload or Watcher records.
+
+### Highlights
+
+#### Windows companion
+
+- Fixed restarts that opened Legacy Tk when saved Import or Watcher work
+  needed further verification.
+- Made Qt the default for invalid or unreadable backend preferences.
+  Automatic fallback to Legacy Tk handles Qt startup failures.
+
+### Technical Details
+
+#### Startup and recovery
+
+- Logged unverified update tickets and retained work locally. Automatic
+  Watcher continuation requires a verified checkpoint and a matching
+  installer ticket for update restarts.
+- Added launcher tests for ordinary and update restarts and a native Qt
+  startup test with a retained Watcher marker.
+- Updated the companion documentation and all four manual editions.
+
+### User Impact
+
+- Operators can open Photos and local history in Qt while retained work
+  needs review. WinApp leaves that work on disk and withholds Watcher
+  and Import upload actions for that session.
+
 ## Version 1.8.5
 
 PHP Gallery 1.8.5 includes WinApp 2.0.5 with a gallery website manager and
