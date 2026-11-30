@@ -248,27 +248,27 @@ class QtPhotosActionsMixin:
             self.status_message(unavailable)
             return
         self.status_message(tr(self.language, 'linking_review_done'))
-    def select_upload_gallery(self, gallery: int | None = None, *, confirm: bool = True) -> None:
+    def select_upload_gallery(self, gallery: int | None = None) -> None:
         """Verify a specifically approved gallery before publishing its mode.
 
         Args:
             gallery (int | None): Exact row chosen in the scoped picker, or the
                 active Photos gallery for its existing current-gallery command.
-            confirm (bool): Ask for confirmation when no picker action approved it.
         Returns:
-            None: Selects the real linked target without starting any transfer.
+            None: Selects the verified target or requests the required browser link.
         """
         connections, session, identity = self.connections, self._session, self._identity
         gallery = self._gallery_id if gallery is None else gallery
         if (connections is None or session is None or gallery is None or identity is None
-                or not session.can_upload() or not self._can_disconnect()):
+                or not self._owns_gallery(session, gallery)):
             self.status_message('Gallery connection is unavailable.')
             return
-        title = gettext('Select upload gallery')
-        if confirm and QMessageBox.question(
-            self, title, f'{title} #{gallery}?',
-        ) != QMessageBox.StandardButton.Yes:
+        if not self._can_disconnect():
             return
+        if not session.can_upload():
+            self._authorize(True, address_override=identity[0], upload_gallery=gallery)
+            return
+        self._retire_preload()
         self.status_message('Verifying the administrator and selected gallery…')
 
         def select(cancel: Event) -> None:
@@ -510,12 +510,19 @@ class QtPhotosActionsMixin:
             qt_icon('info'), self._text('gallery_info'),
             lambda: self._request_information(session, gallery),
         )
-        if self.start_contextual is not None and self.connections is not None and session.can_upload():
+        if self.start_contextual is not None and self.connections is not None:
             add_menu_section(menu, gettext('Watcher'))
-            menu.addAction(
-                qt_icon('play'), self._text('start_watcher'),
-                lambda: self._start_contextual_watcher(session, gallery),
-            )
+            if session.can_upload():
+                menu.addAction(
+                    qt_icon('play'), self._text('start_watcher'),
+                    lambda: self._start_contextual_watcher(session, gallery),
+                )
+            else:
+                menu.addAction(
+                    qt_icon('play'), tr(self.language, 'linking_use_for_upload'),
+                    lambda: self.select_upload_gallery(gallery)
+                    if self._owns_gallery(session, gallery) else None,
+                )
         if self.simbrief_action is not None and self.simbrief_available is not None:
             self._simbrief_menu_entry = menu.addAction(
                 qt_icon('location'), self._text('simbrief'),
@@ -784,18 +791,14 @@ class QtPhotosActionsMixin:
             session (LinkingSession): Existing browser-approved Photos session.
             gallery (int): Exact physical gallery shown in the current menu.
         Returns:
-            None: Starts work after explicit consent through the shared queue owner.
+            None: Starts work from the chosen menu action through the queue owner.
         """
         start, connections, identity = self.start_contextual, self.connections, self._identity
         if (start is None or connections is None or identity is None
                 or not self._owns_gallery(session, gallery)
                 or not session.can_upload() or not self._can_disconnect()):
             return
-        caption = self._text('start_watcher')
-        if QMessageBox.question(self, caption, f'{caption} #{gallery}?') != QMessageBox.StandardButton.Yes:
-            return
-        if not self._owns_gallery(session, gallery):
-            return
+        self._retire_preload()
 
         def launch(cancelled: Event) -> None:
             """Transfer the registered key only after exact target admission.
@@ -1569,14 +1572,14 @@ class QtPhotosActionsMixin:
             ))
             return
         if isinstance(result, UnlinkedSite):
+            QT_PHOTOS_LOGGER.info('Qt gallery unlink: stage=complete; revoked=%s', result.revoked)
             session = result.session
             if session is not None and self._session is session:
-                self._detach_current_site()
+                self._detach_current_site(session_closed=True)
             elif session is not None:
                 self._parked_links = tuple(
                     site for site in self._parked_links if site.session is not session
                 )
-                session.close()
             self._render_authorization_addresses()
             if result.revoked:
                 self.status_message(gettext_noop('Gallery unlinked.'))
@@ -1626,6 +1629,10 @@ class QtPhotosActionsMixin:
         unlinking, self._unlink_pending = self._unlink_pending, False
         if unlinking:
             self._sync_authorization_dialog()
+            if failure:
+                QT_PHOTOS_LOGGER.warning('Qt gallery unlink: stage=failed; reason=%s', failure)
+                if self._session is not None:
+                    self._viewport_timer.start()
         self.work_changed.emit(False)
         photo_refresh = self._refresh_photos_after_action
         self._refresh_photos_after_action = None
@@ -1651,9 +1658,11 @@ class QtPhotosActionsMixin:
                 session, issuer, account, read_gallery_tree(session, cancel),
                 load_photos_tree_preferences(path), owns_session=False,
             )))
-    def _detach_current_site(self) -> None:
+    def _detach_current_site(self, *, session_closed: bool = False) -> None:
         """Clear the current authorized view after local release or explicit unlink.
 
+        Args:
+            session_closed (bool): The unlink worker already retired the exact session.
         Returns:
             None: Withdraws only the matching catalogue, media and in-memory session.
         """
@@ -1672,7 +1681,7 @@ class QtPhotosActionsMixin:
         if self._attempt is not None:
             self._attempt.close()
             self._attempt = None
-        if self._session is not None:
+        if self._session is not None and not session_closed:
             self._session.close()
         had_connection = self._identity is not None
         self._session = None

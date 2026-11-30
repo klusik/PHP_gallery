@@ -2106,7 +2106,8 @@ Klicka på \ui{Anslut webbplats} i huvudfönstret. Bekräfta den sparade
 API-anslutningens adress eller ange adressen till din PHP Gallery-webbplats
 med eventuell installationssökväg. Välj galleri efter anslutningen.
 Välj \ui{Byt webbplats} för en länkad webbplats. \ui{Anslut webbplats} begär
-ett godkännande i webbläsaren för en ny webbplats.
+ett godkännande i webbläsaren för en ny webbplats. För en Qt-profil som stöds
+omfattar begäran uppladdning när webbplatsen erbjuder det.
 Värdnamn och installationssökväg kan också anges utan protokoll.
 Vid bekräftelse lägger WinApp till \texttt{https://} och visar den
 normaliserade adressen innan galleriet kontrolleras. På samma dator kan
@@ -2138,8 +2139,8 @@ sökvägsomskrivning behöver PHP Gallery~1.0.1 för att verifiera den publika s
 De tre punkterna bredvid den länkade adressen öppnar webbplatshanteringen.
 Varje post under \ui{Länkade webbplatser} har en bock. \ui{Öppen nu} markerar
 den aktuella webbplatsen. Ett byte återanvänder det aktuella eller säkert
-sparade godkännandet. Strömikonen kopplar från den valda webbplatsen efter
-bekräftelse. Adressen finns kvar under \ui{Senaste adresser}, där krysset
+sparade godkännandet. Strömikonen börjar direkt koppla från den valda
+webbplatsen i Qt. Adressen finns kvar under \ui{Senaste adresser}, där krysset
 tar bort den från profilen.
 
 Profilen sparar upp till 20~senast använda adresser. I Windows och macOS
@@ -2155,8 +2156,10 @@ webbplatsen. Indrag och överordnade namn för den valda träffen visar hierarki
 Pilen läser in fler träffar. Grundläggande liståtkomst kan filtrera namnen på
 den aktuella sidan. Godkänn en ny länk på en server som stöder katalogsökning.
 
-Med godkänd uppladdningsbehörighet väljer du ett galleri och klickar på
-\ui{Använd för uppladdning}. I en lokal profil som stöds använder WinApp den godkända
+Välj ett galleri och klicka på \ui{Använd för uppladdning}. Om den befintliga
+länken bara tillåter visning begär Qt uppladdningsbehörighet i webbläsaren
+och behåller valt galleri för samma konto. I en lokal profil som stöds
+använder WinApp den godkända
 uppladdningsbehörigheten automatiskt, även vid körning från källkod på macOS.
 Efter verifieringen visar \ui{Upload gallery}
 målet i Watcher och Import. De tre punkterna visar fler åtgärder.
@@ -2164,6 +2167,9 @@ Krysset \ui{Koppla från webbplats} avslutar den aktuella länken. Anslut samma
 konto efter omstart och välj galleriet igen. Hantera avancerad åtkomst i
 \ui{Manage link…} i inställningarna. Uppladdning med API-nyckel använder en
 egen \ui{Gallery URL} och en galleribegränsad nyckel.
+I Qt startar \ui{Starta mappbevakning för det här galleriet} Watcher med
+ett klick när länken tillåter uppladdning. Anslutning, frånkoppling, val av
+uppladdningsmål och start av Watcher avbryter förinläsningen.
 Vyn för länkhantering visar endast behörigheter som stöds av galleriet och den
 aktuella plattformen. En aktiv behörighet visas som skrivskyddad tills den
 kopplas från. Säker lagring kräver separat samtycke i webbläsaren och ett
@@ -2930,6 +2936,9 @@ Använd \ui{Starta om WinApp} för att tillämpa valet. Pågående jobb måste
 avslutas eller ha en verifierad fortsättning. Båda gränssnitten använder samma
 profil. Om Qt inte kan verifiera sparat arbete finns Foton och lokal historik
 kvar, och uppladdningar från Watcher och Import pausas under den körningen.
+En sparad förhandsgranskning av Import utan målkoppling, tecken på en
+överföring eller kö lämnar båda uppladdningsfunktionerna tillgängliga.
+Om verifieringen av Import misslyckas visar Qt orsaken i Watcher och Import.
 Om Qt inte kan starta öppnas Legacy Tk. Du kan också välja Legacy Tk
 för framtida starter. I Legacy Tk visas en varning ovanför galleriet.
 \ui{Byt till Qt och starta om} sparar Qt som valt gränssnitt och begär en

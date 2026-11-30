@@ -2083,6 +2083,13 @@ They cover checkmarks on live and saved pairings, verified switches, a failed
 switch with the current site retained, and a Windows startup profile with a
 different upload destination. The startup fixture checks the previous album
 and the original upload mode. The fixtures use synthetic sites and grants.
+The Qt picker regression checks the desktop and narrow action geometry,
+rejects a different browser account and selects the original gallery after a
+valid upload grant. The loopback authorization fixture checks the normal
+Connect action's upload scope. The profile fixture admits an unstarted preview
+and preserves refusal and unchanged bytes when a queue or start is present.
+The contextual Watcher fixture checks that preload cancellation happens
+before selection and that the action asks no desktop confirmation.
 For installed Windows acceptance, pair two real sites, visit an album on the
 second, close and reopen WinApp, then switch to the first with its saved approval.
 

@@ -294,7 +294,15 @@ def inspect_gui_profile_work(
             recoverable = []
             import_uncertain: set[tuple[str, str]] = set()
             import_binding = capture_binding if capture_scope else legacy_import_binding
+            queue_root = profile / 'import-queues'
             for job in jobs:
+                if (job.id not in bindings and not job.has_dispatch_evidence()
+                        and re.fullmatch(r'[0-9a-f]{32}', job.id) is not None
+                        and (not _local_entry(queue_root, directory=True)
+                             or not _local_entry(queue_root / job.id, directory=True))):
+                    # Import persists previews before Start. Preserve them
+                    # without treating them as an accepted queue to recover.
+                    continue
                 has_unknown = any(
                     item.reason in (LEGACY_UPLOAD_UNCERTAIN_REASON, LINKED_UPLOAD_UNCERTAIN_REASON)
                     for item in job.items

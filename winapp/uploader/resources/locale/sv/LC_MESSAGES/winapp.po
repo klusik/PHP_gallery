@@ -2355,9 +2355,6 @@ msgstr "Välj en sparad flygning."
 msgid "Some photos could not be loaded. Use Refresh to retry."
 msgstr "Vissa foton kunde inte läsas in. Välj Uppdatera för att försöka igen."
 
-msgid "Link for uploads"
-msgstr "Länka för uppladdning"
-
 msgid "Select upload gallery"
 msgstr "Välj galleri för uppladdning"
 

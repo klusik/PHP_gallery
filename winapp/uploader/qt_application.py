@@ -190,6 +190,7 @@ class QtWindow(QMainWindow):
         capture: CaptureCommands | None = None, recoverable_capture: bool = False,
         runtime_settings: RuntimeSettings | None = None, connections: ConnectionActions | None = None,
         dependencies: DependencyActions | None = None,
+        import_state_unverified: bool = False,
     ) -> None:
         """Compose native pages and restore shared window geometry.
 
@@ -211,6 +212,8 @@ class QtWindow(QMainWindow):
             runtime_settings (RuntimeSettings | None): Existing writable profile settings.
             connections (ConnectionActions | None): Shared explicit upload mode transitions.
             dependencies (DependencyActions | None): Existing runtime diagnostics and repair operations.
+            import_state_unverified (bool): Retained Import failed the local
+                work verification and upload commands were withheld at startup.
         Returns:
             None: Creates the Qt shell without automatically resuming a writer.
         """
@@ -330,6 +333,10 @@ class QtWindow(QMainWindow):
         self.operator.flights.layout_body.addWidget(self.flight_reports)
         self.flight_reports.add_dispatch_action(self.operator.saved_flight_simbrief_button)
         self.import_flow: QtImport | None = None
+        import_notice = (
+            tr(current_language(), 'watcher_import_state_unverified')
+            if import_state_unverified else ''
+        )
         if import_actions is not None:
             self.import_flow = QtImport(
                 import_actions, self.operator.show_import_snapshot, self.operator.selected_import_id,
@@ -350,6 +357,8 @@ class QtWindow(QMainWindow):
                 history_widget.hide()
             self.operator.imports.layout_body.addWidget(self.import_flow)
             self.operator.imports.layout_body.addStretch()
+        elif import_notice:
+            self.operator.imports.notice.setText(import_notice)
         import_scroll = QScrollArea()
         import_scroll.setWidgetResizable(True)
         import_scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -422,7 +431,7 @@ class QtWindow(QMainWindow):
         else:
             watcher = QWidget()
             watcher_layout = QVBoxLayout(watcher)
-            watcher_note = QLabel(gettext('Gallery connection is unavailable.'))
+            watcher_note = QLabel(import_notice or gettext('Gallery connection is unavailable.'))
             watcher_note.setObjectName('notice')
             watcher_note.setWordWrap(True)
             watcher_layout.addWidget(watcher_note)
@@ -883,7 +892,6 @@ class QtWindow(QMainWindow):
         menu.addSeparator()
         for caption, command in (
             (tr(current_language(), "linking_connect_website"), self.photos.link),
-            (gettext("Link for uploads"), self.photos.link_uploads),
             ("&" + gettext("Reconnect saved link"), self.photos.reconnect_uploads),
             (gettext("Reapprove saved link"), self.photos.reapprove_uploads),
             (gettext("Forget saved link"), self.photos.forget_uploads),
@@ -892,7 +900,7 @@ class QtWindow(QMainWindow):
         if self.photos.connections is not None:
             menu.addAction(
                 gettext("Select upload gallery"),
-                self.photos.select_upload_gallery,
+                lambda: self.photos.select_upload_gallery(),
             )
         if self.settings.can_select_saved_api_key():
             menu.addAction(gettext("Use saved API key"), self.settings.select_saved_api_key)
@@ -2012,6 +2020,7 @@ def run_qt(
     resume_capture: bool = False,
     reset_watcher: bool = False,
     dependencies: DependencyActions | None = None,
+    import_state_unverified: bool = False,
 ) -> bool:
     """Start a single Qt event loop and confirm the first retained scene frame.
 
@@ -2038,6 +2047,8 @@ def run_qt(
         resume_capture (bool): Resume an admitted ordinary or installer checkpoint.
         reset_watcher (bool): Continue a previously confirmed durable factory reset.
         dependencies (DependencyActions | None): Shared runtime diagnostics and repair commands.
+        import_state_unverified (bool): Import verification withheld the upload
+            commands on the current profile.
     Returns:
         bool: True if a Settings or menu action requested an ordinary relaunch.
     Raises:
@@ -2053,7 +2064,7 @@ def run_qt(
         ai_factory=ai_factory, redact_ai=redact_ai, import_actions=import_actions,
         capture=capture, recoverable_capture=recoverable_capture,
         runtime_settings=runtime_settings, connections=connections,
-        dependencies=dependencies,
+        dependencies=dependencies, import_state_unverified=import_state_unverified,
     )
     window.photos.prepare_graphics_readiness()
     startup_opacity = window.windowOpacity()

@@ -2272,6 +2272,8 @@ PHP-Gallery-Website mit ihrem Installationspfad ein. Wählen Sie danach eine
 Galerie aus.
 Für eine verbundene Website wählen Sie \ui{Website wechseln}.
 \ui{Website verbinden} fordert die Genehmigung für eine neue Website im Browser an.
+Bei einem unterstützten Qt-Profil umfasst die Anfrage den Upload-Zugriff,
+wenn die Website ihn anbietet.
 Host und Installationspfad können Sie auch ohne Protokoll eingeben.
 Beim Bestätigen ergänzt WinApp \texttt{https://} und zeigt die normalisierte
 Adresse vor der Prüfung der Galerie. Auf demselben
@@ -2304,8 +2306,8 @@ den öffentlichen Installationspfad.
 Die drei Punkte neben der verbundenen Adresse öffnen die Website-Verwaltung.
 Alle Einträge unter \ui{Verbundene Websites} tragen ein Häkchen. \ui{Aktuell
 geöffnet} kennzeichnet die angezeigte Website. Beim Wechsel verwendet WinApp
-die aktive oder sicher gespeicherte Genehmigung. Das Ein/Aus-Symbol trennt die
-gewählte Website nach Bestätigung. Ihre Adresse bleibt unter \ui{Letzte
+die aktive oder sicher gespeicherte Genehmigung. Das Ein/Aus-Symbol startet in
+Qt das Trennen der gewählten Website direkt. Ihre Adresse bleibt unter \ui{Letzte
 Adressen}, wo das Kreuz sie aus dem Profil entfernt.
 
 Das Profil speichert bis zu 20~zuletzt verwendete Adressen. Unter Windows und
@@ -2322,8 +2324,9 @@ Der Pfeil lädt weitere Treffer. Mit einfachem Listenzugriff lassen sich die
 Titel der aktuellen Seite filtern. Für die Katalogsuche ist eine neue
 Genehmigung auf einem unterstützten Server nötig.
 
-Wählen Sie mit genehmigtem Upload-Zugriff einen Treffer und klicken Sie auf
-\ui{Für Uploads nutzen}.
+Wählen Sie einen Treffer und klicken Sie auf \ui{Für Uploads nutzen}.
+Bei einer bestehenden Verbindung zum Durchsuchen fordert Qt Upload-Zugriff
+im Browser an und behält die ausgewählte Galerie für dasselbe Konto bei.
 In einem unterstützten lokalen Profil verwendet WinApp die genehmigte
 Upload-Berechtigung automatisch, auch beim Start aus dem Quellcode unter
 macOS. Nach der Prüfung zeigt \ui{Upload gallery} das
@@ -2333,6 +2336,9 @@ nach einem Neustart dasselbe Konto und wählen Sie die Galerie erneut. Erweitert
 finden Sie in den Einstellungen unter \ui{Manage link…}. Uploads per
 API-Schlüssel verwenden eine eigene \ui{Gallery URL} und einen
 galeriegebundenen Schlüssel.
+In Qt startet \ui{Ordnerüberwachung für diese Galerie starten} den Watcher
+mit einem Klick, wenn für die Galerie Upload-Zugriff besteht. Verbinden,
+Trennen, die Wahl des Upload-Ziels und der Watcher-Start beenden das Vorladen.
 Die Verwaltung zeigt nur Berechtigungen, die Galerie und Plattform
 unterstützen. Eine aktive Freigabe ist bis zum Trennen schreibgeschützt.
 Das sichere Speichern erfordert eine separate Browserzustimmung und einen
@@ -3167,7 +3173,10 @@ Qt-Abhängigkeiten in~den vollständigen Anforderungen enthalten.
 abgeschlossen sein oder eine überprüfte Fortsetzung besitzen. Beide
 Oberflächen verwenden dasselbe Profil. Kann Qt gespeicherte Arbeit nicht
 prüfen, bleiben Fotos und der lokale Verlauf verfügbar. Uploads aus Watcher
-und Import bleiben für diesen Start angehalten. Bei einem Startfehler von Qt
+und Import bleiben für diesen Start angehalten. Eine gespeicherte
+Importvorschau ohne Zielbindung, Versandnachweis oder Warteschlange lässt
+beide Upload-Funktionen verfügbar. Schlägt die Importprüfung fehl, zeigt Qt
+den Grund in Watcher und Import an. Bei einem Startfehler von Qt
 öffnet sich Legacy Tk. Sie können Legacy Tk auch für spätere Starts wählen.
 Über den Fotos zeigt Legacy Tk einen Hinweis an.
 \ui{Zu Qt wechseln und neu starten} speichert Qt als gewählte Oberfläche

@@ -231,7 +231,10 @@ Retained work stays on disk while the chosen interface opens. Qt resumes a
 Watcher checkpoint only when its saved evidence and any update ticket match.
 When the local work state cannot be verified, Qt keeps Photos and local
 history available and withholds Watcher and Import upload controls for that
-launch. Legacy Tk remains available as an explicit recovery choice.
+launch. A saved Import preview with no upload binding, dispatch evidence, or
+queue leaves both controls available. If retained Import work cannot be verified,
+the Watcher and Import pages identify the local block.
+Legacy Tk remains available as an explicit recovery choice.
 An idle Windows update restarts the selected interface.
 Flights explicitly closed by older versions remain available as local history.
 The selected backend opens with the verified archived queues and their original
@@ -1541,7 +1544,9 @@ suggested from the saved API endpoint, choose a recent address, or enter
 the PHP Gallery website address including its installation folder if present.
 For a paired site, choose **Switch to website**. **Connect website** opens
 browser approval when the address has no usable saved access.
-You choose an upload gallery after connecting. While approval is pending or
+On a supported Qt profile, the standard browser request includes upload
+permission when the website advertises it. You choose the upload gallery
+after connecting. While approval is pending or
 if it fails, choose **Connect again** to start a new request. Approve the
 newest browser page. Any running upload keeps its original connection.
 You can also type a host and optional installation path without a scheme,
@@ -1563,7 +1568,8 @@ Use the **⋯** next to the linked address to open the website manager.
 Every site under **Paired websites** has a checkmark. **Current** identifies
 the open site. Switching reuses a live approval or verifies its saved grant.
 The previous site remains available while another site connects. The power
-icon disconnects the selected pairing after confirmation. Its URL stays in
+icon starts disconnecting the selected Qt pairing directly. Qt cancels cache
+preloading and releases the selected grant on its worker. Its URL stays in
 **Recent addresses**, where × removes the address from the profile.
 
 The profile remembers up to 20 recently used addresses. On Windows and macOS,
@@ -1612,10 +1618,15 @@ titles. The arrow loads more results for the same search. A basic link or a
 catalog beyond the 10,000-gallery search budget can filter the current
 page by title. For catalog search on a supporting server, approve a new link.
 
-Choose a result and click **Use for uploads**. WinApp uses the browser-approved
-upload access for that gallery, including on a fresh profile without an API
-key. After verification the picker closes and **Upload gallery** shows the
-destination in Watcher and Import. Save a folder with **Choose folder…** in
+Choose a result and click **Use for uploads**. Qt verifies and uses the
+browser-approved access for that gallery, including on a fresh profile without
+an API key. With an existing listing-only link, the same click opens the
+browser for upload access and keeps the selected gallery for the same account.
+After verification **Upload gallery** shows the destination in Watcher and
+Import. **Use this gallery for Watcher** starts Watcher from an authorized
+gallery's context menu with a single click. Connecting, choosing an upload
+target and starting Watcher take priority over cache preloading.
+Save a folder with **Choose folder…** in
 Watcher or add files in Import. The ellipsis reveals more gallery actions.
 The × icon labeled **Disconnect website** ends the current link. A destination
 using that link needs reconnecting.

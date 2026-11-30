@@ -2355,9 +2355,6 @@ msgstr "Vyberte uložený let."
 msgid "Some photos could not be loaded. Use Refresh to retry."
 msgstr "Některé fotky se nepodařilo načíst. Zkuste volbu Obnovit."
 
-msgid "Link for uploads"
-msgstr "Propojit pro nahrávání"
-
 msgid "Select upload gallery"
 msgstr "Vybrat galerii pro nahrávání"
 
