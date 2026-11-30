@@ -1,5 +1,55 @@
 # Patch notes
 
+## Version 1.8.7
+
+PHP Gallery 1.8.7 includes WinApp 2.0.7, which makes connecting a website,
+choosing an upload gallery, and starting Watcher more direct in Qt.
+
+### Highlights
+
+#### WinApp gallery uploads
+
+- Included upload access in the standard website connection when the Qt profile
+  and server support it.
+- Made **Use for uploads** available on an existing browse-only connection. The
+  action opens the browser for the required access and keeps the selected
+  gallery when the same account completes authorization.
+- Made the gallery context menu start Watcher directly for an authorized
+  gallery. Gallery selection and disconnect also start from the chosen action
+  without a second desktop confirmation.
+- Gave connecting, choosing an upload target, starting Watcher, and disconnecting
+  priority over background photo preloading.
+- Kept Watcher and Import available when a saved Import record is only an
+  unstarted preview. Both workspaces now explain when retained Import work
+  cannot be verified.
+
+### Technical Details
+
+#### Windows companion
+
+- Updated `winapp/uploader/photos/qt/link_management.py` to verify the website,
+  account, and selected gallery before assigning the upload target. The
+  disconnect worker now closes the session away from the Qt event loop.
+- Shared the Import dispatch check between startup inspection and upload-target
+  changes. The startup check preserves unstarted previews and continues to
+  hold upload actions when retained work cannot be verified.
+- Updated the WinApp guide and all four manual editions for the new connection
+  and upload flow.
+
+#### Tests
+
+- Extended Qt regression coverage for browser upload scope, target selection
+  after renewed access, rejection of a different account, and Watcher priority
+  over cache preloading.
+- Extended profile coverage for unstarted Import previews and for retained
+  work with evidence of dispatch or a queued upload.
+
+### User Impact
+
+- The changes apply to the Qt Windows companion. Site operators can connect a
+  supported website, choose the destination, and start uploading from Watcher
+  or Import with fewer steps.
+
 ## Version 1.8.6
 
 PHP Gallery 1.8.6 includes WinApp 2.0.6 with a fix for Qt startup on
