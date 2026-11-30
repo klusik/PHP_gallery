@@ -118,6 +118,12 @@ An installed WinApp 2.0.5 report showed the retained-work fallback notice again
 after restart. The underlying journal evidence was unavailable. A disposable
 profile with an older Watcher marker exercises the same launcher branch while
 checking that the original marker bytes survive startup.
+An installed WinApp 2.0.6 report recorded an Import refusal while Qt opened
+Photos. The exact profile queue records were unavailable. The Qt profile
+inspector keeps the same verified dispatch and binding checks for accepted
+work. An unbound preflight without dispatch evidence or a queue has no
+accepted target to recover, so it remains on disk without withholding the
+upload commands.
 [WinApp composition and evidence](WINAPP_GUI_BACKENDS.md).
 
 WinApp 1.8.0 uses a common onedir runtime and the ordinary installer asset

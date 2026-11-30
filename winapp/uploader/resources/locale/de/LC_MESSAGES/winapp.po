@@ -2355,9 +2355,6 @@ msgstr "Wählen Sie einen gespeicherten Flug aus."
 msgid "Some photos could not be loaded. Use Refresh to retry."
 msgstr "Einige Fotos konnten nicht geladen werden. Wählen Sie Aktualisieren, um es erneut zu versuchen."
 
-msgid "Link for uploads"
-msgstr "Für Uploads verknüpfen"
-
 msgid "Select upload gallery"
 msgstr "Upload-Galerie auswählen"
 

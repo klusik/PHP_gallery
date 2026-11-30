@@ -1159,29 +1159,15 @@ class JobStateStore:
         if any(job_id not in indexed for job_id in bindings):
             return False
         for job in jobs:
-            counts = job.counts()
-            # A terminal item is not evidence that its original target binding
-            # was never accepted. Missing ownership blocks *any* target change,
-            # even when an older process left a locally complete job behind.
-            has_dispatch_evidence = bool(
-                job.started_at or job.finished_at or job.bytes_sent
-                or any(
-                    item.attempt_count or item.server_result
-                    or item.state not in (
-                        "discovered", "validating", "staged", "hashing",
-                        "queued", "skipped_duplicate", "skipped_unsupported",
-                    )
-                    or "uncertain" in item.reason.lower()
-                    or "unconfirmed" in item.reason.lower()
-                    for item in job.items
-                )
-            )
             if job.id not in bindings:
-                if has_dispatch_evidence:
+                # Missing ownership still blocks target changes for dispatched
+                # jobs, including locally complete jobs left by older versions.
+                if job.has_dispatch_evidence():
                     return False
                 # An undispatched preflight is a preview. Retain its record,
                 # but do not require it to own an upload destination.
                 continue
+            counts = job.counts()
             if (counts['active'] or counts['failed'] or counts['cancelled']):
                 if bindings.get(job.id) != target_binding:
                     return False

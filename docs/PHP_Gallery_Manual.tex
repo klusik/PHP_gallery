@@ -65,8 +65,8 @@
 \definecolor{GalleryRed}{HTML}{8A2F2F}
 
 % Edition metadata lives here so a release update requires one version edit.
-\newcommand{\version}{1.8.6}
-\newcommand{\manualdate}{29 November 2026}
+\newcommand{\version}{1.8.7}
+\newcommand{\manualdate}{30 November 2026}
 
 \hypersetup{
   colorlinks=true,
@@ -2058,7 +2058,8 @@ Click \ui{Connect website} in~the~main window. Confirm the~suggested address
 from the~saved API connection or~enter the~PHP Gallery website address,
 including the~installation folder when present. Choose a~gallery after connecting.
 Choose \ui{Switch to website} for~a~paired site. \ui{Connect website} requests
-browser approval for~a~new site.
+browser approval for~a~new site. On~a~supported Qt profile, the~request
+includes upload access when the~site offers it.
 You can also enter a~host and~installation path without a~scheme.
 On~confirmation, WinApp adds \texttt{https://} and~shows the~normalized
 address before checking the~gallery.
@@ -2088,7 +2089,7 @@ internal path rewriting need PHP Gallery~1.0.1 for~public-mount verification.
 Use the~ellipsis beside the~linked address to~manage websites. A~checkmark
 appears beside each entry under \ui{Paired websites}. \ui{Current} identifies
 the open site. A~switch reuses the~live or~securely saved approval. The~power
-icon disconnects the~selected pairing after confirmation. Its address stays
+icon starts disconnecting the~selected pairing directly in~Qt. Its address stays
 under \ui{Recent addresses}, where the~cross removes it from the~profile.
 
 The~profile keeps up~to~20 recently used addresses. On~Windows and~macOS,
@@ -2104,13 +2105,18 @@ Indentation and~the selected row's parent titles show the~hierarchy.
 The~arrow loads more matches. With basic list access you can filter the~current
 page by name. Approve a~new link on a~supporting server for catalog search.
 
-With approved upload access, choose a~result and click \ui{Use for uploads}.
+Choose a~result and~click \ui{Use for uploads}. In~Qt, if~the~existing website
+link only allows browsing, this action requests upload access in~the~browser
+and~keeps the~selected gallery for~the~same account.
 On~a~supported local profile,
 including a~source run on~macOS, WinApp uses the~approved upload access
 automatically. After verification,
 \ui{Upload gallery} shows the~destination in~Watcher and~Import. The~ellipsis
 reveals more gallery actions. The~cross labeled \ui{Disconnect website}
 ends the~current link.
+In~Qt, \ui{Use this gallery for Watcher} starts Watcher in~one click on~a~gallery
+with upload access. Connecting, disconnecting, setting the~upload gallery
+and~starting Watcher cancel cache preloading.
 After restart, reconnect to~the~same account and~select the~gallery again.
 Use \ui{Manage link…} in~Settings for~advanced access. API-key uploads use
 their own \ui{Gallery URL} and~gallery-scoped key.
@@ -2854,6 +2860,9 @@ Apply the~choice with \ui{Restart WinApp}. Active work must settle or~have
 a~verified continuation before restart. Both frontends use the~same profile.
 If~Qt cannot verify the~retained work, it~keeps Photos and~local history
 available and~leaves Watcher and~Import uploads paused for~that launch.
+A~saved Import preview without an~upload binding, dispatch evidence or~queue
+leaves both upload controls available. If~Import verification fails, Qt
+shows the~reason in~Watcher and~Import.
 If~Qt startup fails, Legacy Tk opens. You can select Legacy Tk to~keep it
 for~subsequent launches. In~Legacy Tk, Photos shows a~warning above
 the~gallery. \ui{Switch to Qt and restart} saves Qt as the~selected interface

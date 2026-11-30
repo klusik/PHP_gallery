@@ -433,6 +433,44 @@ class BackendPreferenceTests(unittest.TestCase):
             report.write_bytes(b'{"phase":"completed"}')
             self.assertFalse(inspect_gui_profile_work(profile).blocked)
 
+    def test_unstarted_preflight_leaves_qt_uploads_available(self) -> None:
+        """Allow clean previews while preserving evidence of a possible dispatch.
+
+        Returns:
+            None: Read-only Qt startup ignores a preview but refuses the same
+                unbound job when a queue or an upload start is recorded.
+        """
+        with tempfile.TemporaryDirectory() as folder:
+            profile = Path(folder).resolve()
+            state = profile / 'upload_state.json'
+            store = JobStateStore(state)
+            source = profile / 'preview.jpg'
+            source.write_bytes(b'synthetic preview source')
+            job = ImportJob.create('files', source.name, 'Fixture gallery')
+            item = ImportItem.create(source)
+            item.transition('queued')
+            job.items = [item]
+            store.save_job(job)
+            original = state.read_bytes()
+
+            eligible = inspect_gui_profile_work(profile)
+            self.assertFalse(eligible.blocked)
+            self.assertEqual((), eligible.recoverable_imports)
+            self.assertEqual(original, state.read_bytes())
+
+            # Even with preview-shaped metadata, a queue indicates ownership.
+            queue = profile / 'import-queues' / job.id
+            queue.mkdir(parents=True)
+            self.assertEqual('import', inspect_gui_profile_work(profile).refusal_stage)
+            self.assertEqual(original, state.read_bytes())
+            queue.rmdir()
+
+            job.started_at = time.time()
+            store.save_job(job)
+            dispatched = state.read_bytes()
+            self.assertEqual('import', inspect_gui_profile_work(profile).refusal_stage)
+            self.assertEqual(dispatched, state.read_bytes())
+
     def test_legacy_recovery_reuses_exact_binding_and_never_rewrites_unknown_work(self) -> None:
         """Prove Qt distinguishes an exact held import from unverified work.
 

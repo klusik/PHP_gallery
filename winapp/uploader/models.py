@@ -321,6 +321,27 @@ class ImportJob:
             return False
         return any(item.state in RECOVERABLE_ITEM_STATES for item in self.items)
 
+    def has_dispatch_evidence(self) -> bool:
+        """Distinguish a persisted preflight from work with possible upload history.
+
+        Returns:
+            bool: True when a timestamp, receipt, attempt, or item state means
+                the job cannot be treated as an undispatched preview.
+        """
+        return bool(
+            self.started_at or self.finished_at or self.bytes_sent
+            or any(
+                item.attempt_count or item.server_result
+                or item.state not in (
+                    'discovered', 'validating', 'staged', 'hashing', 'queued',
+                    'skipped_duplicate', 'skipped_unsupported',
+                )
+                or 'uncertain' in item.reason.lower()
+                or 'unconfirmed' in item.reason.lower()
+                for item in self.items
+            )
+        )
+
     def to_dict(self) -> Dict[str, Any]:
         """Return a JSON-compatible job dictionary."""
         data = asdict(self)

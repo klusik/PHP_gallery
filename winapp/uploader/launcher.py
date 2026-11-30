@@ -617,6 +617,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 ai_factory=prepare_ai if desktop is not None else None,
                 import_actions=import_actions,
                 recoverable_imports=start_work.recoverable_imports,
+                import_state_unverified=start_work.refusal_stage == 'import',
                 capture=capture,
                 recoverable_capture=start_work.recoverable_capture,
                 resume_capture=resume_capture,

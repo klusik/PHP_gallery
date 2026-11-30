@@ -98,7 +98,9 @@ class QtPhotosMediaMixin:
             if self._authorization_active or self._startup_browse:
                 if result.failed:
                     self._authorization_failure = result.caption
-                self.status.setText(result.caption)
+                self.status_message(result.caption)
+                if self._selecting_saved_target:
+                    self.link_action_reported.emit(result.caption)
                 self._sync_authorization_dialog()
                 self._sync_connection_state()
             return
@@ -161,7 +163,8 @@ class QtPhotosMediaMixin:
             self._attempt = None
             self._link_cancel_button.hide()
             self.status.clear()
-        if self._selecting_saved_target:
+        selected_upload = self._selecting_saved_target
+        if selected_upload:
             self._selecting_saved_target = False
             self.work_changed.emit(False)
         replacing_account = not same_tree_owner and (
@@ -300,6 +303,11 @@ class QtPhotosMediaMixin:
         self._sync_capture_markers()
         if not same_tree_owner:
             self._remember_recent_address(result.issuer)
+        if selected_upload:
+            self.status_message('Watcher gallery selected.')
+            self.link_action_reported.emit(self.status.text())
+            if self._gallery_picker is not None:
+                self._gallery_picker.accept()
         self._close_authorization_dialog()
     def restore_tree_width(self, width: int) -> None:
         """Restore the shared Photos tree geometry when a gallery is linked.
@@ -769,7 +777,7 @@ class QtPhotosMediaMixin:
         Returns:
             None: Maintains one thumbnail lane and an independent detail lane.
         """
-        if not self._photos_active or self._group or self.detailOpen:
+        if not self._photos_active or self._group or self.detailOpen or self._unlink_pending:
             return
         limit = (self._batch_limit if self._healthy and not renew_proofs
                  else MEDIA_HTTP_BATCH_INITIAL_SIZE)

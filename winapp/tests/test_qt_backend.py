@@ -123,7 +123,7 @@ try:
     )
     from uploader.linking import (
         CALLBACK_LIFETIME_SECONDS, GALLERIES_SCOPE,
-        ROLLING_GALLERIES_SCOPE, ROLLING_UPLOAD_SCOPE,
+        ROLLING_GALLERIES_SCOPE, ROLLING_UPLOAD_SCOPE, UPLOAD_SCOPE,
         LinkedGallery, LinkedGalleryEditSnapshot, LinkedIdentity, LinkedMediaPage,
         LinkedPhoto, LinkedPresentation, LinkedTrack, LinkingError, LinkingSession,
         LinkingThumbnailProofChanged, MediaReadTimings,
@@ -2647,14 +2647,17 @@ class QtBackendTests(_NativeQtAppFixture):
             session.available.return_value = True
             session.can_create_gallery.return_value = True
             session.can_read_media.return_value = False
+            session.can_upload.return_value = True
             commands = mock.Mock()
             commands.events = Queue()
             commands.report_target.return_value = None
             pending = CaptureStatus(context_cleanup_failed=True, linked_mode=True)
             commands.snapshot.return_value = replace(pending, alive=True)
+            select = mock.Mock()
+            connections = ConnectionActions(select, mock.Mock(), lambda: None, lambda: None)
             window = QtWindow(
                 profile, MAIN.APP_VERSION, '', MAIN.WatcherConfig().activity_history_limit,
-                False, capture=commands,
+                False, capture=commands, connections=connections,
             )
             photos = window.photos
             path = photos_account_tree_path(profile, issuer, 1)
@@ -2669,7 +2672,7 @@ class QtBackendTests(_NativeQtAppFixture):
                 mock.patch('uploader.photos.qt.actions.GalleryCreateJournal.acknowledge'),
                 mock.patch('uploader.photos.qt.actions.GalleryCreateJournal.create_or_resume',
                            side_effect=receipts) as create,
-                mock.patch.object(photos, '_open_authorization_dialog') as authorize,
+                mock.patch('uploader.photos.qt.actions.verify_linked_upload_target') as verify,
             ):
                 try:
                     window.show()
@@ -2686,8 +2689,13 @@ class QtBackendTests(_NativeQtAppFixture):
                     )
 
                     commands.snapshot.return_value = pending
-                    photos.link_uploads()
-                    authorize.assert_not_called()
+                    photos.select_upload_gallery(parent.gallery_id)
+                    self.assertEqual(
+                        gettext('Wait for the current operation to finish.'),
+                        photos.status.text(),
+                    )
+                    verify.assert_not_called()
+                    select.assert_not_called()
                     photos.create_gallery(choose_parent=False)
                     self.wait_for(
                         lambda: not photos.busy() and root.gallery_id in photos._gallery_items,
@@ -3445,10 +3453,11 @@ class QtBackendTests(_NativeQtAppFixture):
             window = QtWindow(profile, MAIN.APP_VERSION, '', 500, False, connections=connections)
             photos = window.photos
             photos.start_contextual = start
+            preload = mock.Mock()
             with (
                 mock.patch('uploader.photos.qt.media.read_gallery_photos', return_value=()),
                 mock.patch('uploader.photos.qt.actions.verify_linked_upload_target', return_value=target) as verify,
-                mock.patch.object(QMessageBox, 'question', return_value=QMessageBox.StandardButton.Yes),
+                mock.patch.object(QMessageBox, 'question') as question,
             ):
                 try:
                     window.show()
@@ -3457,8 +3466,13 @@ class QtBackendTests(_NativeQtAppFixture):
                         session, issuer, 1, (LinkedGallery(1, None, 'Root'),),
                         load_photos_tree_preferences(path),
                     ))
+                    photos._preload_worker = preload
+                    photos._preload_session = session
                     photos._start_contextual_watcher(session, 1)
+                    preload.stop.assert_called_once_with()
+                    photos._preload_worker = None
                     self.wait_for(lambda: not photos.busy())
+                    question.assert_not_called()
                     select.assert_called_once_with(target)
                     self.assertIsNone(select.call_args.args[0].watch_key)
                     self.assertEqual('accepted synthetic key', start.call_args.args[0].watch_key)
@@ -3888,7 +3902,7 @@ class QtBackendTests(_NativeQtAppFixture):
         Returns:
             None: Restores the saved album, shows both paired websites, switches
                 from the vault without browser consent, and confirms unlinking
-                just one of the pairings without changing the upload selection.
+                just one chosen pairing without a modal question or target change.
         """
         with tempfile.TemporaryDirectory() as folder:
             profile = Path(folder)
@@ -3973,9 +3987,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     self.assertTrue(unlink.isVisible())
                     binding = OfflineBinding(first, account, ROLLING_GALLERIES_SCOPE)
                     with (
-                        mock.patch.object(QMessageBox, 'question', side_effect=(
-                            QMessageBox.StandardButton.No, QMessageBox.StandardButton.Yes,
-                        )),
+                        mock.patch.object(QMessageBox, 'question') as question,
                         mock.patch(
                             'uploader.photos.qt.link_management.desktop_upload_vault',
                             return_value=mock.sentinel.vault,
@@ -3986,10 +3998,8 @@ class QtBackendTests(_NativeQtAppFixture):
                         ) as revoke,
                     ):
                         unlink.click()
-                        revoke.assert_not_called()
-                        first_session.close.assert_not_called()
-                        unlink.click()
                         self.wait_for(lambda: first_session.close.called and not photos.busy())
+                        question.assert_not_called()
                         revoke.assert_called_once_with(profile, first, account, binding, mock.sentinel.vault)
                     self.assertIs(second_session, photos._session)
                     self.assertIs(saved, connections.saved())
@@ -4107,12 +4117,13 @@ class QtBackendTests(_NativeQtAppFixture):
             finally:
                 window.exit_window()
 
-    def test_browser_browse_persists_only_its_approved_listing_grant(self) -> None:
+    def test_normal_link_requests_uploads_with_safe_listing_fallback(self) -> None:
         """Verify Photos grants and safe browser fallback in the native lane.
 
         Returns:
-            None: The normal grant is persisted, unavailable storage falls back
-                without replacing owners, and uncertain rotation fails closed.
+            None: Listing-only fallback is persisted with its actual scope,
+                normal capable sites receive upload access, and uncertain
+                rotation and cancellation preserve their original owners.
         """
         with tempfile.TemporaryDirectory() as folder:
             profile = Path(folder)
@@ -4149,6 +4160,7 @@ class QtBackendTests(_NativeQtAppFixture):
                 ):
                     photos._authorize(False, address_override=issuer)
                     self.wait_for(lambda: photos._session is session and not photos._load.busy())
+                    self.assertTrue(attempt.push_request.call_args.kwargs['prefer_upload'])
                     self.assertTrue(attempt.push_request.call_args.kwargs['prefer_rolling'])
                     store.assert_called_once_with(
                         profile, mock.sentinel.vault, issuer, identity, session, refresh,
@@ -4422,7 +4434,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     return True
 
                 expected_scope = (
-                    app_linking.READ_SCOPE + ' gallery:visibility galleries:search'
+                    app_linking.READ_UPLOAD_SCOPE + ' gallery:visibility galleries:search'
                     + app_linking.ADMIN_PRESENTATION_SCOPE_SUFFIX
                     + app_linking.GALLERY_EDIT_SCOPE_SUFFIX
                     + app_linking.ROLLING_SCOPE_SUFFIX
@@ -4482,7 +4494,7 @@ class QtBackendTests(_NativeQtAppFixture):
                         self.assertTrue(photos._session.can_list_galleries())
                         self.assertTrue(photos._session.can_read_admin_media())
                         self.assertTrue(photos._session.can_edit_gallery_metadata())
-                        self.assertFalse(photos._session.can_upload())
+                        self.assertTrue(photos._session.can_upload())
                         self.assertEqual(1, photos._gallery_tree.topLevelItemCount())
                         approved_binding = load_offline_binding(
                             offline_binding_path(profile / 'offline-link.json', authority.issuer),
@@ -4578,8 +4590,8 @@ class QtBackendTests(_NativeQtAppFixture):
         """Invoke the actual header unlink action with an active and parked site.
 
         Returns:
-            None: The native operation removes the exact current session and
-                retains the parked site independently of the upload mode.
+            None: The native operation cancels preloading, closes the exact
+                session away from Qt, and retains the parked site.
         """
         with tempfile.TemporaryDirectory() as folder:
             profile = Path(folder)
@@ -4593,6 +4605,18 @@ class QtBackendTests(_NativeQtAppFixture):
             connections = ConnectionActions(select, mock.Mock(), lambda: None, lambda: None)
             window = QtWindow(profile, '1.7.1', '', 500, False, connections=connections)
             photos = window.photos
+            preload = mock.Mock()
+            close_threads: list[int] = []
+
+            def close_session() -> None:
+                """Record which thread tears down the selected transport.
+
+                Returns:
+                    None: Records the caller's thread identity for the assertion.
+                """
+                close_threads.append(threading.get_ident())
+
+            current.close.side_effect = close_session
             try:
                 window.show_page('settings')
                 for session, issuer in ((old, first), (current, second)):
@@ -4606,10 +4630,15 @@ class QtBackendTests(_NativeQtAppFixture):
                     mock.patch('uploader.photos.qt.link_management.load_transient', return_value=None),
                     mock.patch('uploader.photos.qt.link_management.saved_desktop_gallery_binding', return_value=None),
                 ):
+                    photos._preload_worker = preload
+                    photos._preload_session = current
                     window._link_disconnect.click()
+                    preload.stop.assert_called_once_with()
+                    photos._preload_worker = None
                     self.wait_for(lambda: photos._session is None and not photos.busy())
                 current.revoke.assert_called_once_with()
                 current.close.assert_called_once_with()
+                self.assertNotIn(threading.get_ident(), close_threads)
                 old.revoke.assert_not_called()
                 old.close.assert_not_called()
                 self.assertIs(old, photos._parked_links[0].session)
@@ -4665,6 +4694,102 @@ class QtBackendTests(_NativeQtAppFixture):
                     self.assertTrue(dialog.isVisible())
                     dialog.reject()
                     self.assertIsNone(photos._gallery_picker)
+            finally:
+                window.exit_window()
+
+    def test_read_only_picker_keeps_the_gallery_through_upload_authorization(self) -> None:
+        """Select an exact upload target from an existing read-only website.
+
+        Returns:
+            None: The real Qt picker requests one browser grant, rejects a
+                different account and sets the original gallery on success.
+        """
+        with tempfile.TemporaryDirectory() as folder:
+            profile = Path(folder)
+            issuer = 'https://gallery.example'
+            account = FIXTURE_ADMIN_ID
+            row = LinkedGallery(17, None, 'Fixture gallery')
+            browse = mock.create_autospec(LinkingSession, instance=True)
+            browse.available.return_value = True
+            browse.can_list_galleries.return_value = True
+            browse.can_upload.return_value = False
+            browse.approved_scope.return_value = GALLERIES_SCOPE
+            foreign = mock.create_autospec(LinkingSession, instance=True)
+            foreign.can_upload.return_value = True
+            foreign.identity.return_value = LinkedIdentity(account + 1, 'Different account')
+            upload = mock.create_autospec(LinkingSession, instance=True)
+            upload.available.return_value = True
+            upload.can_list_galleries.return_value = True
+            upload.can_upload.return_value = True
+            upload.approved_scope.return_value = UPLOAD_SCOPE
+            upload.identity.return_value = LinkedIdentity(account, 'Original account')
+            attempts = mock.Mock()
+            attempts.push_request.return_value.authorization_url = issuer + '/approve'
+            attempts.wait_for_callback.return_value = 'approved'
+            attempts.requests_offline_access.return_value = False
+            attempts.exchange_once.side_effect = (foreign, upload)
+            target = LinkedUploadTarget(upload, issuer, account, row.gallery_id, row.title)
+            select = mock.Mock()
+            connections = ConnectionActions(select, mock.Mock(), lambda: None, lambda: None)
+            window = QtWindow(profile, MAIN.APP_VERSION, '', 500, False, connections=connections)
+            photos = window.photos
+            try:
+                window.show()
+                window.show_page('watcher')
+                with (
+                    mock.patch('uploader.photos.qt.media.read_gallery_photos', return_value=()),
+                    mock.patch('uploader.photos.qt.link_management.LinkingAttempt', return_value=attempts),
+                    mock.patch('uploader.photos.qt.link_management.desktop_upload_vault', return_value=None),
+                    mock.patch('uploader.photos.qt.link_management.read_gallery_tree', return_value=(row,)),
+                    mock.patch('uploader.photos.qt.link_management.webbrowser.open', return_value=True) as browser,
+                    mock.patch('uploader.photos.qt.link_management.remember_desktop_transient_link'),
+                    mock.patch('uploader.photos.qt.link_management.verify_linked_upload_target', return_value=target) as verify,
+                    mock.patch.object(QMessageBox, 'question') as question,
+                ):
+                    path = photos_account_tree_path(profile, issuer, account)
+                    photos._receive_catalogue(LinkedPhotos(
+                        browse, issuer, account, (row,), load_photos_tree_preferences(path),
+                    ))
+                    self.wait_for(lambda: not photos._load.busy())
+                    for variant, size in (
+                        ('desktop', (window.width(), window.height())),
+                        ('narrow', QT_WINDOW_MINIMUM),
+                    ):
+                        window.resize(*size)
+                        window._link_choose.click()
+                        picker = photos._gallery_picker
+                        assert picker is not None
+                        choose = picker.findChild(QPushButton, 'linkedGalleryChoose')
+                        assert choose is not None
+                        self.wait_for(choose.isVisible)
+                        self.assertTrue(choose.isEnabled())
+                        self.assertEqual(tr(photos.language, 'linking_use_for_upload'), choose.text())
+                        self.assertTrue(picker.rect().contains(choose.geometry()))
+                        artifact_dir = os.environ.get('PHP_GALLERY_QT_ARTIFACT_DIR')
+                        if artifact_dir:
+                            artifacts = Path(artifact_dir)
+                            artifacts.mkdir(parents=True, exist_ok=True)
+                            self.assertTrue(picker.grab().save(str(
+                                artifacts / f'linked-gallery-upload-{variant}.png',
+                            )))
+                        if variant == 'desktop':
+                            choose.click()
+                            self.wait_for(lambda: not photos._load.busy())
+                            self.assertIs(photos._session, browse)
+                            foreign.close.assert_called_once_with()
+                            verify.assert_not_called()
+                            select.assert_not_called()
+                            picker.reject()
+                        else:
+                            browser.reset_mock()
+                            choose.click()
+                            self.wait_for(lambda: photos._session is upload and not photos._load.busy())
+                            browser.assert_called_once_with(issuer + '/approve')
+                    verify.assert_called_once_with(upload, issuer, account, UPLOAD_SCOPE, row.gallery_id, mock.ANY)
+                    select.assert_called_once_with(target)
+                    question.assert_not_called()
+                    self.assertIsNone(photos._gallery_picker)
+                    self.assertEqual(row.gallery_id, photos._gallery_id)
             finally:
                 window.exit_window()
 

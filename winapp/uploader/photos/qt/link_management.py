@@ -203,6 +203,7 @@ class QtPhotosLinkMixin:
                 or not self._contains_live_site(site)
                 or not self._can_switch_photos_site()):
             return
+        self._retire_preload()
         self._pending_live_site = site
         self._start_progress()
         self.status.setText(gettext('Loading galleries…'))
@@ -237,13 +238,6 @@ class QtPhotosLinkMixin:
             publish(LiveSiteCatalogue(site, galleries, tree_state))
 
         self._load.submit(load_tree)
-    def link_uploads(self) -> None:
-        """Request explicit upload and available Admin Photos permission.
-
-        Returns:
-            None: Opens browser consent and leaves target selection to the operator.
-        """
-        self._authorize(True)
     def approve_admin(self) -> None:
         """Request explicit Admin media consent for the currently linked site.
 
@@ -364,14 +358,11 @@ class QtPhotosLinkMixin:
             issuer, account = self._identity
             self._unlink_site(issuer, site=DesktopLinkedSite(issuer, self._session, account))
 
-    def _unlink_site(
-        self, issuer: str, *, confirm: bool = False, site: DesktopLinkedSite | None = None,
-    ) -> None:
+    def _unlink_site(self, issuer: str, *, site: DesktopLinkedSite | None = None) -> None:
         """Remove one selected pairing through the exact session or vault binding.
 
         Args:
             issuer (str): Canonical installation selected for removal.
-            confirm (bool): Confirm the exact website in the address chooser.
             site (DesktopLinkedSite | None): Exact session for a direct disconnect.
                 None resolves the site's current live or saved pairing.
         Returns:
@@ -395,21 +386,15 @@ class QtPhotosLinkMixin:
                 return
             if saved_binding is None:
                 return
-        if confirm:
-            answer = QMessageBox.question(
-                self._authorization_dialog or self,
-                tr(self.language, 'linking_unlink_address'),
-                tr(self.language, 'linking_unlink_confirm').format(website=issuer),
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            if answer != QMessageBox.StandardButton.Yes or not self._can_disconnect():
-                return
-            if site is not None and not self._contains_live_site(site):
-                return
         session = site.session if site is not None else None
-        scope = session.approved_scope() if session is not None else ''
+        self._retire_preload()
         self._keepalive.cancel()
+        if session is not None and session is self._session:
+            self._load.cancel()
+            self._details.cancel()
+            self._dismiss_information()
+            self._cancel_thumbnail_group()
+        QT_PHOTOS_LOGGER.info('Qt gallery unlink: stage=started')
         self.status_message('Removing the saved connection…')
         self.link_action_reported.emit(self.status.text())
 
@@ -423,6 +408,7 @@ class QtPhotosLinkMixin:
             """
             if cancelled.is_set():
                 raise ReadCancelled
+            scope = session.approved_scope() if session is not None else ''
             if site is not None and sys.platform == 'darwin':
                 transient = load_transient(issuer)
                 if (transient is not None and transient.account_id == site.user_id
@@ -451,6 +437,7 @@ class QtPhotosLinkMixin:
                         revoked = False
                     else:
                         revoked = True
+                session.close()
             return UnlinkedSite(session, bool(revoked))
 
         self._run_gallery_action(remove, '', failure_caption=gettext_noop(
@@ -465,6 +452,7 @@ class QtPhotosLinkMixin:
         address_override: str | None = None,
         requested_scope: str | None = None,
         anchor: QWidget | None = None,
+        upload_gallery: int | None = None,
     ) -> None:
         """Obtain an explicit scoped grant without admitting background transfers.
 
@@ -479,6 +467,8 @@ class QtPhotosLinkMixin:
             requested_scope (str | None): Exact scope chosen in the management
                 controls, never a persisted upload-target transition.
             anchor (QWidget | None): Visible header trigger for the address chooser.
+            upload_gallery (int | None): Exact gallery already chosen for uploads
+                on the current read-only connection, or None for link-only work.
         Returns:
             None: Opens approval and mounts a verified live gallery catalogue.
         """
@@ -510,6 +500,15 @@ class QtPhotosLinkMixin:
         else:
             address = saved.issuer or ''
         current, current_identity = self._session, self._identity
+        connections = self.connections
+        if upload_gallery is not None and (
+            not uploads or saved is not None or admin_previous is not None
+            or requested_scope is not None or connections is None or current is None
+            or current_identity is None or address != current_identity[0]
+            or not self._owns_gallery(current, upload_gallery)
+        ):
+            self.status_message('Gallery connection is unavailable.')
+            return
         admin_mode_snapshot = None
         admin_target_snapshot = None
         admin_binding_snapshot = None
@@ -582,6 +581,7 @@ class QtPhotosLinkMixin:
             requested_scope is None and saved is None
             and admin_previous is None and not uploads
         )
+        prefer_upload = fresh_browse and connections is not None
         reusable = None
         if (admin_previous is None and saved is not None and not reapprove and current is not None
                 and self._identity == (saved.issuer, saved.account_id)
@@ -629,9 +629,10 @@ class QtPhotosLinkMixin:
         self._pending_live_site = None
         self._startup_browse = False
         self._attempt = attempt
+        self._retire_preload()
         self._authorization_active = True
         self._authorization_failure = ''
-        self._selecting_saved_target = saved is not None
+        self._selecting_saved_target = saved is not None or upload_gallery is not None
         self._link_cancel_button.setVisible(
             self._authorization_dialog is None and not self._selecting_saved_target,
         )
@@ -664,6 +665,10 @@ class QtPhotosLinkMixin:
             saved_storage_unavailable = False
             step = 'restore'
             try:
+                expected_mode = (
+                    connections.saved() if upload_gallery is not None
+                    and connections is not None else saved
+                )
                 store = admin_store
                 refresh = None
                 refresh_deadline = None
@@ -696,6 +701,7 @@ class QtPhotosLinkMixin:
                         raise LinkingError('Secure offline storage is unavailable.')
                     step = 'request'
                     request = attempt.push_request(
+                        prefer_upload=prefer_upload,
                         prefer_admin_media=(
                             admin_previous is not None
                             or saved is None and requested_scope is None
@@ -736,7 +742,8 @@ class QtPhotosLinkMixin:
                     request_upload = uploads or admin_upgrade_target is not None
                     if (request_upload and not session.can_upload()
                             or not request_upload and (
-                                not session.can_read_media() or session.can_upload()
+                                not session.can_read_media()
+                                or session.can_upload() and not prefer_upload
                             )):
                         raise LinkingError('Gallery connection is unavailable.')
                 else:
@@ -766,6 +773,8 @@ class QtPhotosLinkMixin:
                             and not session.can_read_media()):
                         raise LinkingError('Gallery connection is unavailable.')
                 identity = session.identity()
+                if upload_gallery is not None and current_identity != (issuer, identity.user_id):
+                    raise LinkingError('Gallery connection is unavailable.')
                 if admin_previous is not None and (
                     not session.can_read_admin_media() or identity.user_id != admin_previous[1]
                 ):
@@ -797,6 +806,11 @@ class QtPhotosLinkMixin:
                     )
                     if cancelled.is_set() or self.connections.saved() != saved:
                         raise ReadCancelled
+                elif upload_gallery is not None:
+                    target = verify_linked_upload_target(
+                        session, issuer, identity.user_id, session.approved_scope(),
+                        upload_gallery, cancelled,
+                    )
                 step = 'catalogue'
                 publish(LinkingProgress(gettext('Loading galleries…')))
                 galleries = (
@@ -852,7 +866,7 @@ class QtPhotosLinkMixin:
                             except Exception:
                                 remove_offline_binding(path, binding)
                                 raise
-                    elif fresh_browse:
+                    elif fresh_browse and not session.can_upload():
                         persist_browser_gallery_grant(
                             self.profile, store, issuer, identity, session,
                             refresh, remaining, cancelled,
@@ -898,10 +912,11 @@ class QtPhotosLinkMixin:
                       and (not fresh_browse or store is not None)):
                     remember_desktop_transient_link(session, identity.user_id)
                 if target is not None and admin_upgrade_target is None:
-                    assert self.connections is not None
-                    if cancelled.is_set() or self.connections.saved() != saved:
+                    assert connections is not None
+                    if cancelled.is_set() or connections.saved() != expected_mode:
                         raise ReadCancelled
-                    self.connections.select(target)
+                    step = 'target'
+                    connections.select(target)
                     selected = target.gallery_id
                 path = photos_account_tree_path(self.profile, issuer, identity.user_id)
                 tree_state = load_photos_tree_preferences(path)
@@ -940,6 +955,8 @@ class QtPhotosLinkMixin:
         if isinstance(error, (LinkingResponseError, LinkingUnavailable)):
             logger.warning('Qt gallery linking failed: step=%s; %s', step, error.safe_summary)
             if isinstance(error, LinkingUnavailable):
+                if error.reason == 'scope_unavailable':
+                    return tr(self.language, 'linking_permission_unavailable')
                 return tr(self.language, 'linking_website_address_unavailable')
             transport_message = {
                 'dns_failure': gettext_noop('Could not resolve the gallery address (DNS).'),
@@ -961,6 +978,7 @@ class QtPhotosLinkMixin:
             'identity': gettext_noop('The linking response could not be accepted.'),
             'catalogue': gettext_noop('Could not load galleries.'),
             'storage': gettext_noop('The approved Photos connection could not be saved safely.'),
+            'target': tr(self.language, 'linking_upload_target_unavailable'),
         }.get(step, gettext_noop('Gallery connection is unavailable.'))
         return gettext(message)
     def _open_authorization_dialog(
@@ -1055,7 +1073,7 @@ class QtPhotosLinkMixin:
         buttons.addWidget(forget)
         unlink = ActionButton(
             tr(self.language, 'linking_unlink_address'),
-            lambda: self._unlink_site(linking_prompt_issuer(address.text()), confirm=True),
+            lambda: self._unlink_site(linking_prompt_issuer(address.text())),
             icon='power', icon_only=True,
         )
         unlink.setObjectName('photosAuthorizationUnlink')
@@ -1219,12 +1237,12 @@ class QtPhotosLinkMixin:
         ready = editable and address.isEnabled()
         recent.setEnabled(ready)
         caption = 'linking_connect_website'
-        if self._authorization_active:
+        if self._authorization_active or (
+            issuer and submit.property('authorizationSubmittedIssuer') == issuer
+        ):
             caption = 'linking_connect_again'
         elif bool(submit.property('mayReplaceWebsiteRequest')) and paired:
             caption = 'linking_open_saved_link'
-        elif issuer and submit.property('authorizationSubmittedIssuer') == issuer:
-            caption = 'linking_connect_again'
         submit.setText(tr(self.language, caption))
         forget.setVisible(editable and issuer in self._recent_gallery_addresses and not paired)
         forget.setEnabled(ready)
@@ -1512,8 +1530,8 @@ class QtPhotosLinkMixin:
 
         recovery_work_changed(self.busy())
         footer = QHBoxLayout()
-        can_upload = session.can_upload()
-        caption = tr(self.language, 'linking_use_for_upload' if can_upload else 'linking_select_gallery')
+        select_for_upload = self.connections is not None
+        caption = tr(self.language, 'linking_use_for_upload' if select_for_upload else 'linking_select_gallery')
 
         def choose() -> None:
             """Apply the exact gallery only while its original site owns the tree.
@@ -1528,11 +1546,10 @@ class QtPhotosLinkMixin:
             gallery = int(selected)
             if gallery not in self._gallery_items:
                 return
-            if can_upload:
-                self.select_upload_gallery(gallery, confirm=False)
+            if select_for_upload:
+                self.select_upload_gallery(gallery)
             else:
                 self._gallery_tree.setCurrentItem(self._gallery_items[gallery])
-                feedback.setText(tr(self.language, 'linking_upload_approval_needed'))
 
         select = ActionButton(caption, choose, primary=True)
         select.setObjectName('linkedGalleryChoose')

@@ -33,6 +33,17 @@ submit work through the existing durable admission, event and shutdown
 contracts. A backend switch requires quiescence. The selected Qt frontend can
 open if retained work cannot be verified. The launcher withholds the local
 upload command owners in that case and keeps Photos and local history available.
+The Import inspection shares the target-change definition of dispatch evidence.
+An unbound preview with no dispatch evidence or queue remains on disk and
+leaves the Qt command owners available. Qt identifies a refused Import state
+in the Watcher and Import workspaces.
+
+Qt's normal website connection requests upload scope when the local profile
+and server support it. The picker can request that scope on an existing
+listing-only link and select the original gallery after verifying the same
+issuer and account. Connect, unlink, upload-target selection and contextual
+Watcher start cancel cache preloading. Unlink retires the selected session on
+the worker before clearing the view.
 
 Qt Widgets provides the native form and table controls. Qt Quick provides a
 retained scene graph for image-heavy views. An embedded `QQuickWidget` adds an
