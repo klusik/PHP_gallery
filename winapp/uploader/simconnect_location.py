@@ -22,7 +22,8 @@ OPEN metadata selects MSFS 2020 aircraft position or MSFS 2024 camera world
 position with aircraft fallback. Unknown generations use available camera
 exports as a bounded capability probe. All providers share one connection,
 dispatch loop and response-wait deadline; failures remain optional metadata
-failures rather than upload errors. Native calls belong to the watcher thread.
+failures rather than upload errors. Optional acquisition and diagnostics run
+under one process-wide physical owner with a bounded caller wait.
 """
 import ctypes
 import logging
@@ -35,8 +36,16 @@ import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple
+from .models import JsonValue
 
 SIMCONNECT_CAMERA_QUERY_TIMEOUT_SECONDS = 1.0
+SIMCONNECT_NOT_RUNNING_MESSAGE = "Microsoft Flight Simulator is not running."
+# Purpose: Bound how long optional screenshot metadata can delay FIFO upload.
+# Type: float. Units: seconds. Scope: process-wide caller wait for one optional
+# location read. Consumers: SimConnectLocationClient.current_location_snapshot.
+# Rationale: Native DLL resolution/ctypes calls may exceed the internal response
+# budget; the physical owner remains admitted until its actual completion.
+SIMCONNECT_OPTIONAL_READ_CALLER_TIMEOUT_SECONDS = 1.5
 SIMCONNECT_POSITION_REFERENTIAL_WORLD = 2
 SIMCONNECT_DLL_ENV_VAR = "SIMCONNECT_DLL"
 SIMCONNECT_CLIENT_ID = b"PHPGalleryUploader"
@@ -51,6 +60,13 @@ SIMCONNECT_REQUEST_ID = 1
 SIMCONNECT_DEFINITION_ID = 1
 APP_DIR = Path(__file__).resolve().parent.parent
 SIMCONNECT_COMMON_DLL_PATHS = [Path.home() / name / "SimConnect SDK" / "lib" / "SimConnect.dll" for name in ("MSFS 2024 SDK", "MSFS SDK", "AppData/Local/Programs/MSFS 2024 SDK", "AppData/Local/Programs/MSFS SDK")]
+
+# Purpose: Keep at most one physical SimConnect acquisition alive process-wide.
+# Type: threading.Lock. Units: admitted native reads. Scope: this Python process.
+# Consumers: SimConnectLocationClient.current_location_snapshot.
+# Rationale: Python cannot safely cancel a thread blocked in DLL resolution or
+# ctypes; ownership must last until that call actually returns.
+_SIMCONNECT_READ_OWNER = threading.Lock()
 
 @dataclass
 class SimCameraLocation:
@@ -599,6 +615,75 @@ class SimConnectLocationClient:
                 location or None, plus a diagnostic string.
         """
         return self.current_location()
+
+    def current_location_snapshot(
+        self,
+        simulator_running: Optional[Callable[[], bool]] = None,
+    ) -> Tuple[Optional[SimCameraLocation], str, Optional[Dict[str, JsonValue]]]:
+        """Read optional coordinates and diagnostics under one physical owner.
+
+        A daemon owner isolates DLL discovery, process inspection, native calls,
+        and the lock-taking diagnostics copy from the screenshot caller. A
+        caller timeout discards its result; it does not release the physical
+        owner or permit a competing native read.
+
+        Args:
+            simulator_running (Optional[Callable[[], bool]]): Optional process
+                probe run inside the isolated owner before native acquisition.
+
+        Returns:
+            Tuple[Optional[SimCameraLocation], str, Optional[Dict[str, JsonValue]]]:
+                Fresh coordinates, a diagnostic message, and completed
+                diagnostics. Timeout/busy results contain no coordinates or
+                diagnostics.
+        """
+        if not _SIMCONNECT_READ_OWNER.acquire(blocking=False):
+            return None, "Another optional simulator read is still finishing.", None
+
+        completed = threading.Event()
+        result: Tuple[Optional[SimCameraLocation], str, Optional[Dict[str, JsonValue]]] = (
+            None, "Simulator location is unavailable.", None,
+        )
+
+        def read_owned() -> None:
+            """Perform one native read and publish only its own result.
+
+            Returns:
+                None: Releases process ownership after native cleanup finishes.
+            """
+            nonlocal result
+            try:
+                if simulator_running is not None and not simulator_running():
+                    result = (None, SIMCONNECT_NOT_RUNNING_MESSAGE, None)
+                else:
+                    location, message = self.current_location()
+                    snapshot = self.diagnostics_snapshot()
+                    result = (location, message, snapshot)
+            except Exception as exc:  # noqa: BLE001
+                result = (
+                    None,
+                    f"Optional simulator read failed: {type(exc).__name__}.",
+                    None,
+                )
+            finally:
+                _SIMCONNECT_READ_OWNER.release()
+                completed.set()
+
+        owner = threading.Thread(
+            target=read_owned,
+            name="simconnect-optional-location-owner",
+            daemon=True,
+        )
+        try:
+            owner.start()
+        except RuntimeError:
+            if owner.ident is None:
+                _SIMCONNECT_READ_OWNER.release()
+            return None, "Optional simulator read could not start.", None
+        completed.wait(SIMCONNECT_OPTIONAL_READ_CALLER_TIMEOUT_SECONDS)
+        if not completed.is_set():
+            return None, "Simulator location read exceeded its caller deadline.", None
+        return result
 
     def current_location(self) -> Tuple[Optional[SimCameraLocation], str]:
         """

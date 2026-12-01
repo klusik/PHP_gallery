@@ -162,7 +162,7 @@ def atomic_write_json(
         OSError: Writing or replacement fails, or required fsync is unavailable.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    encoded = json.dumps(payload, indent=2, ensure_ascii=False)
+    encoded = encode_json_payload(payload)
     # Each writer owns its staging file; a second process must never truncate
     # another writer's shared ".tmp" before either publication completes.
     descriptor, stage_name = tempfile.mkstemp(
@@ -181,6 +181,18 @@ def atomic_write_json(
         stage.replace(path)
     finally:
         stage.unlink(missing_ok=True)
+
+
+def encode_json_payload(payload: Dict[str, JsonValue]) -> str:
+    """Serialize state using the exact text representation written atomically.
+
+    Args:
+        payload (Dict[str, JsonValue]): Complete JSON document owned by a state writer.
+
+    Returns:
+        str: Pretty UTF-8-compatible JSON text without an added trailing newline.
+    """
+    return json.dumps(payload, indent=2, ensure_ascii=False)
 
 
 def load_recent_gallery_addresses(path: Path) -> tuple[str, ...]:

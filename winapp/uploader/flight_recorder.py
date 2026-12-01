@@ -300,6 +300,8 @@ class FlightRecorder(threading.Thread):
         self.simulator_build: str | None = None
         self.aircraft: str | None = None
         self.completed = False
+        self._terminal_checkpoint_verified = False
+        self._terminal_checkpoint_payload: dict[str, object] | None = None
         self.warnings: list[str] = []
         self._sample_count = 0
         self._capture_mode = "normal"
@@ -596,6 +598,8 @@ class FlightRecorder(threading.Thread):
 
         Returns:
             None: A same-directory temporary file is atomically renamed.
+        Raises:
+            OSError: A terminal checkpoint cannot be read back exactly.
         """
         elapsed = (
             self._elapsed_offset + time.monotonic() - self.started_monotonic
@@ -623,6 +627,32 @@ class FlightRecorder(threading.Thread):
         with self._checkpoint_lock:
             temp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
             temp.replace(path)
+            if ended:
+                readback = json.loads(path.read_text(encoding="utf-8"))
+                if not isinstance(readback, dict) or readback != payload:
+                    raise OSError("Flight recorder checkpoint did not read back.")
+                self._terminal_checkpoint_verified = True
+                self._terminal_checkpoint_payload = payload
+
+    def verify_terminal_checkpoint(self) -> bool:
+        """Recheck the exact terminal metadata before report analysis.
+
+        Returns:
+            bool: True only when the stopped recorder's current metadata still
+                matches its read-back terminal checkpoint byte-for-value.
+        """
+        if (self.is_alive() or not self.completed
+                or not self._terminal_checkpoint_verified
+                or self._terminal_checkpoint_payload is None):
+            return False
+        try:
+            with self._checkpoint_lock:
+                metadata = json.loads(
+                    (self.directory / "session.json").read_text(encoding="utf-8"),
+                )
+        except (OSError, UnicodeError, json.JSONDecodeError, RecursionError):
+            return False
+        return metadata == self._terminal_checkpoint_payload
 
     def _discontinuity(
         self,
@@ -936,8 +966,8 @@ class FlightRecorder(threading.Thread):
                 self.stop_event.wait(max(0.01, remaining))
         finally:
             client.stop()
-            self.completed = True
             self._checkpoint(ended=True)
+            self.completed = True
             self.emit(
                 "info",
                 f"Flight recording stopped; {self._sample_count} samples saved.",
@@ -952,6 +982,7 @@ class FlightRecorder(threading.Thread):
         Raises:
             RuntimeError: Recorder was not started.
             TimeoutError: Native worker still writes after the bounded wait.
+            OSError: The final recorder checkpoint is absent or unverified.
         """
         if self.ident is None:
             raise RuntimeError("Flight recorder must be started before finalize.")
@@ -959,4 +990,6 @@ class FlightRecorder(threading.Thread):
         self.join(timeout=FLIGHT_FINALIZE_WAIT_SECONDS)
         if self.is_alive():
             raise TimeoutError("Flight recorder has not finished writing.")
+        if not self._terminal_checkpoint_verified or not self.completed:
+            raise OSError("Flight recorder checkpoint is not terminal.")
         return analyze_session(self.directory)

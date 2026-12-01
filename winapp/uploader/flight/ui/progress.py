@@ -20,7 +20,10 @@ from uploader.ui_shell import messagebox
 from uploader.diagnostics import format_watch_recovery_diagnostic
 
 from uploader.flight_jobs import connection_binding, read_document
-from uploader.flight_report_translations import recovery_text, tr
+from uploader.flight_report_translations import (
+    legacy_revoke_blocker_key, recovery_text, tr,
+)
+from uploader.linked_upload import LinkingError, UploadPipelineLease
 from uploader.localization import current_language
 from uploader.flight_workflow import FinalizationWorker
 from uploader.watcher.queue import WatchRecoveryError
@@ -196,11 +199,6 @@ class ProgressMixin:
             self.stop()
             if revoke:
                 self.stop_other_workers()
-            if watching:
-                drain = getattr(photo_worker, "request_drain", None)
-                if not callable(drain):
-                    raise RuntimeError("Watcher cannot safely drain accepted files.")
-                drain()
             self.resume_workers = []
             recovery_step = 'queue_admission'
             if not watching:
@@ -217,8 +215,64 @@ class ProgressMixin:
                             self.resume_workers.append(resumed)
             recovery_step = 'finalization_start'
             self._progress_generation += 1
+            cutoff_requested = threading.Event()
+            finalization_owner: dict[str, FinalizationWorker] = {}
+
+            def wait_for_captured_workers(
+                cancel: threading.Event, deadline: float,
+            ) -> None:
+                """Persist and verify the captured Watcher cutoff off Tk.
+
+                Args:
+                    cancel (threading.Event): Finalizer cancellation signal.
+                    deadline (float): Monotonic graceful-drain deadline.
+                Returns:
+                    None: The captured cutoff is durable and its accepted work
+                        reached the ordinary finalization boundary.
+                Raises:
+                    RuntimeError: The exact queue has no verified cutoff.
+                """
+                if watching and photo_worker is not None:
+                    if cancel.is_set():
+                        raise InterruptedError("Pending work is retained.")
+                    if not cutoff_requested.is_set():
+                        cutoff_requested.set()
+                        captured_operation = finalization_owner.get("worker")
+                        if captured_operation is not None:
+                            captured_operation.update(
+                                "draining", "Finish requested; saving queue cutoff.",
+                            )
+                        drain = getattr(photo_worker, "request_drain", None)
+                        if not callable(drain):
+                            raise RuntimeError(
+                                "Watcher cannot safely drain accepted files."
+                            )
+                        drain()
+                        manifest = getattr(photo_worker, "drain_manifest", None)
+                        expected_manifest = (
+                            plans[0].directory / "watch-drain.json"
+                            if plans else None
+                        )
+                        if (manifest is None or expected_manifest is None
+                                or Path(manifest) != expected_manifest
+                                or not expected_manifest.is_file()):
+                            raise RuntimeError(
+                                "The captured Watcher cutoff is not durable."
+                            )
+                        cutoff_row = read_document(expected_manifest)
+                        if (not cutoff_row.get("cutoff")
+                                or cutoff_row.get("frozen") is not True):
+                            raise RuntimeError(
+                                "The captured Watcher cutoff is not durable."
+                            )
+                        if captured_operation is not None:
+                            captured_operation.update(
+                                "draining", "Finish cutoff saved; draining accepted work.",
+                            )
+                self.wait_for_workers(cancel, deadline)
+
             self.operation = FinalizationWorker(
-                plans, upload_url, api_key, self.wait_for_workers,
+                plans, upload_url, api_key, wait_for_captured_workers,
                 self.submit_revoke, revoke,
                 emit=lambda level, message: self.host.events.put((level, message)),
                 gui_admission=gui_admission,
@@ -229,6 +283,7 @@ class ProgressMixin:
                     if revoke else None
                 ),
             )
+            finalization_owner["worker"] = self.operation
             self.operation.flight_generation = self._progress_generation
             self.operation.trigger_reason = trigger_reason
             if automatic:
@@ -348,7 +403,19 @@ class ProgressMixin:
                 worker for worker in self.resume_workers
                 if worker.is_alive() and requires_queue_drain(worker)
             ]
-            extras = [self.recorder, self.host.utc_sync, *resume_extras]
+            recorder = self.recorder
+            report_recorder_required = (
+                operation is not None
+                and recorder is not None
+                and any(
+                    plan.reports_enabled and not plan.abandoned
+                    and Path(recorder.directory) == plan.directory
+                    for plan in operation.plans
+                )
+            )
+            extras = list(resume_extras)
+            if report_recorder_required and recorder is not None:
+                extras.append(recorder)
             if watcher_blocks_finish:
                 extras.append(watched)
             if any(worker is not None and worker.is_alive() for worker in extras):
@@ -422,6 +489,19 @@ class ProgressMixin:
                 raise TimeoutError("Workers did not drain: " + "; ".join(blockers))
             cancel.wait(DRAIN_POLL_SECONDS)
         operation = self.operation
+        if operation is not None:
+            recorder = self.recorder
+            for plan in operation.plans:
+                if (not plan.reports_enabled or plan.abandoned or recorder is None
+                        or Path(recorder.directory) != plan.directory):
+                    continue
+                verify_checkpoint = getattr(
+                    recorder, "verify_terminal_checkpoint", None,
+                )
+                if not callable(verify_checkpoint) or not verify_checkpoint():
+                    raise RuntimeError(
+                        "Flight recorder checkpoint is not terminal; reports are retained."
+                    )
         if any(not queue_path.exists() for queue_path in matched_queue_paths):
             raise RuntimeError("The captured Watcher queue is missing; recovery is required.")
         for plan in operation.plans if operation is not None else self.pending():
@@ -437,18 +517,6 @@ class ProgressMixin:
                         str(row.get("error") or "")
                         or self.text('capture_recovery_paused')
                     )
-        for job_id, binding in self.import_bindings.entries().items():
-            if not wants_revoke or binding != self.binding():
-                continue
-            job = self.host.job_store.get_job(job_id)
-            if job is None:
-                raise RuntimeError("Accepted import state is unavailable.")
-            counts = job.counts()
-            if counts["failed"] or counts["cancelled"] or counts["active"]:
-                raise RuntimeError(
-                    "Accepted import files remain unresolved. Retry the import."
-                )
-            self.import_bindings.resolve(job_id)
 
     def submit_revoke(self) -> None:
         """Revoke only this worker's admitted key and queue its exact cleanup.
@@ -467,16 +535,60 @@ class ProgressMixin:
                 or operation._gui_work.kind != 'legacy_revoke'
                 or not operation.wants_revoke or not operation.server_request_sent):
             raise RuntimeError('Revocation ownership is unavailable.')
-        response = self.revoke_transport(
-            operation.upload_url, operation.api_key,
-            before_request=operation._gui_work.checkpoint,
-        )
-        if response.get('ok') is not True or response.get('action') != 'revoke':
-            raise RuntimeError('Server revocation is unconfirmed.')
-        operation.confirm_server_revocation()
-        self.host.events.put({
-            'kind': 'api_key_revoked', 'payload': {'operation': operation},
-        })
+        pipeline = UploadPipelineLease(self.host.job_store.path.parent)
+        try:
+            try:
+                pipeline.acquire()
+            except LinkingError as exc:
+                raise RuntimeError(
+                    tr(current_language(), 'legacy_revoke_pipeline_busy'),
+                ) from exc
+
+            def checkpoint_request() -> None:
+                """Recheck the captured config generation and revoke ticket.
+
+                Returns:
+                    None: The exact legacy credential remains current.
+
+                Raises:
+                    RuntimeError: Saved connection or operation authority changed.
+                """
+                config = self.host.config
+                current_binding = connection_binding(
+                    self.normalize(config.gallery_url), config.api_key.strip(),
+                )
+                captured_binding = connection_binding(
+                    operation.upload_url, operation.api_key,
+                )
+                if (operation.config_generation is None
+                        or getattr(config, '_snapshot_token', None)
+                        is not operation.config_generation
+                        or current_binding != captured_binding):
+                    raise RuntimeError(
+                        'Captured revocation configuration changed.',
+                    )
+                operation._gui_work.checkpoint()
+
+            checkpoint_request()
+            blockers = self.import_bindings.legacy_revoke_blockers(
+                self.host.job_store,
+                connection_binding(operation.upload_url, operation.api_key),
+            )
+            blocker_key = legacy_revoke_blocker_key(blockers)
+            if blocker_key:
+                raise RuntimeError(tr(current_language(), blocker_key))
+            response = self.revoke_transport(
+                operation.upload_url, operation.api_key,
+                before_request=checkpoint_request,
+            )
+            if response.get('ok') is not True or response.get('action') != 'revoke':
+                raise RuntimeError('Server revocation is unconfirmed.')
+            operation.confirm_server_revocation()
+            self.host.events.put({
+                'kind': 'api_key_revoked', 'payload': {'operation': operation},
+            })
+        finally:
+            pipeline.release()
 
     def revoked(self, error: str = "") -> None:
         """Acknowledge GUI-owned local credential persistence.
@@ -1182,10 +1294,27 @@ class ProgressMixin:
         try:
             if binding != self.binding():
                 raise ValueError("Saved connection changed before abandonment cleanup.")
-            for job_id, owner in self.import_bindings.entries().items():
-                if owner == binding:
-                    self.import_bindings.resolve(job_id)
-            self.host.forget_flight_connection(binding)
+            pipeline = UploadPipelineLease(self.host.job_store.path.parent)
+            try:
+                pipeline.acquire()
+            except LinkingError as exc:
+                raise RuntimeError(
+                    tr(current_language(), 'legacy_revoke_pipeline_busy'),
+                ) from exc
+            try:
+                blockers = self.import_bindings.legacy_revoke_blockers(
+                    self.host.job_store, binding,
+                )
+                blocker_key = legacy_revoke_blocker_key(blockers)
+                if blocker_key:
+                    raise RuntimeError(tr(current_language(), blocker_key))
+                if binding != self.binding():
+                    raise ValueError(
+                        "Saved connection changed before abandonment cleanup.",
+                    )
+                self.host.forget_flight_connection(binding)
+            finally:
+                pipeline.release()
         except Exception as exc:
             operation.confirm_local_cleanup(str(exc))
             return

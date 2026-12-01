@@ -353,6 +353,17 @@ class QtImport(QFrame):
         """
         return bool(self._preparing) or self._worker is not None
 
+    def blocks_capture(self) -> bool:
+        """Report only manual Import work that may own the shared writer.
+
+        Returns:
+            bool: True during upload admission or while its worker is retained.
+        """
+        upload = self._upload
+        return self._preparing == 'upload' or (
+            upload is not None and upload.is_alive()
+        )
+
     def set_capture_actions(
         self, primary_caption: str, primary_command: Callable[[], None] | None,
         secondary_caption: str, secondary_command: Callable[[], None] | None,
@@ -437,7 +448,7 @@ class QtImport(QFrame):
         Returns:
             None: Moves discovery off the Qt GUI thread.
         """
-        if self._admission_locked or self.busy():
+        if self.busy():
             return
         previous = self._plan.job.id if self._plan is not None else None
         self._source = source
@@ -605,6 +616,12 @@ class QtImport(QFrame):
         try:
             worker.start()
         except RuntimeError:
+            if worker.is_alive():
+                # Some thread wrappers can raise after the OS thread starts.
+                # Keep the exact writer owner and observe its real completion.
+                self.status.setText(gettext('Import running'))
+                self._timer.start()
+                return
             self._worker = None
             self._upload = None
             self._plan = None
@@ -867,14 +884,15 @@ class QtImport(QFrame):
         Returns:
             None: Admits a new click only when its action is currently allowed.
         """
-        can_admit = not self.busy() and not self._admission_locked
+        can_prepare = not self.busy()
+        can_admit = can_prepare and not self._admission_locked
         for control in (
             self.files, self.folder, self.archive, self.recursive,
             self.server_thumbnails,
         ):
-            control.setEnabled(can_admit)
+            control.setEnabled(can_prepare)
         self.local_thumbnails.setEnabled(
-            can_admit and self._actions.local_thumbnail_available,
+            can_prepare and self._actions.local_thumbnail_available,
         )
         self.start_button.setEnabled(
             can_admit and self._approval is not None and self._plan is not None

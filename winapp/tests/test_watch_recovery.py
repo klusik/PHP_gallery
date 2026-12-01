@@ -31,11 +31,17 @@ from uploader.linked_upload import UploadPipelineLease
 from uploader.watcher.queue import WatchQueueItem, WatchQueueStore, observe_watch_source
 from uploader.watcher.recovery import WatchRecoveryCoordinator
 
-# Purpose: Bound concurrency-fixture synchronization without a local test loop.
-# Type: tuple[float,float]. Units: seconds. Scope: one gate regression.
-# Consumers: test_decision_waits_for_worker_head_gate.
-# Rationale: One second detects early execution; three seconds bounds thread join.
-RECOVERY_GATE_FIXTURE_SECONDS = (1.0, 3.0)
+# Purpose: Bound the independent passive-reader/mutation actor fixture.
+# Type: tuple[float, float]. Units: seconds. Scope: one gate-held recovery test.
+# Consumers: WatchRecoveryTests.test_passive_snapshot_ignores_gate_and_mutation_fails_fast.
+# Rationale: One second detects a blocked snapshot/action; three seconds bounds cleanup.
+RECOVERY_PASSIVE_FIXTURE_SECONDS = (1.0, 3.0)
+
+# Purpose: Keep a synthetic rate-limited head in its unexpired retry interval.
+# Type: float. Units: seconds. Scope: one recovery skip rejection fixture.
+# Consumers: WatchRecoveryTests.test_rate_limited_upload_cannot_be_skipped.
+# Rationale: One minute mirrors the minimum server hint without sleeping.
+RECOVERY_429_FIXTURE_RETRY_SECONDS = 60.0
 
 
 def no_receipt(item: WatchQueueItem) -> bool:
@@ -359,8 +365,8 @@ class WatchRecoveryTests(unittest.TestCase):
         self.store.update(head, state='acknowledged', sha256='a' * 64)
         head = self.store.head()
         assert head is not None
-        blocked = self.store.update(
-            head, state='blocked', phase='prior_upload_review', attempts=0,
+        legacy_head = self.store.update(
+            head, state='uncertain', phase='recovery', attempts=2,
             sha256='b' * 64,
             reason='Earlier linked upload has an unknown result; review required.',
         )
@@ -400,7 +406,7 @@ class WatchRecoveryTests(unittest.TestCase):
         assert result is not None
         current = self.store.head()
         assert current is not None
-        self.assertEqual([blocked.item_id], reviewed)
+        self.assertEqual([legacy_head.item_id], reviewed)
         self.assertEqual('preparing', current.state)
         self.assertEqual('', current.disposition)
         self.assertTrue(all(path.exists() for path in paths))
@@ -509,6 +515,55 @@ class WatchRecoveryTests(unittest.TestCase):
         self.assertEqual([], restored.data['pending'])
         self.assertFalse(source.exists())
 
+    def test_stabilizing_source_can_be_skipped_only_without_live_transport(self) -> None:
+        """Retain an existing stabilizing source on an explicit safe skip.
+
+        Returns:
+            None: Idle review records a skip without deleting the source, while
+                a live transport refuses the same stale decision unchanged.
+        """
+        source = self.add_items(1)[0]
+        head = self.store.head()
+        assert head is not None
+        self.store.update(head, state='stabilizing', phase='stability')
+        coordinator = self.coordinator()
+        snapshot = coordinator.snapshot()
+        assert snapshot is not None
+        before = self.store.path.read_bytes()
+        with self.assertRaises(ValueError):
+            self.coordinator(active=True).skip_head(snapshot)
+        self.assertEqual(before, self.store.path.read_bytes())
+        self.lease._native.verify()
+        self.assertTrue(source.exists())
+
+        # The original snapshot remains current because the rejected decision
+        # made no durable transition; safe explicit skip records history only.
+        coordinator.skip_head(snapshot)
+        self.assertTrue(source.exists())
+        self.assertEqual('skipped_by_user', self.store.items()[0].disposition)
+
+    def test_rate_limited_upload_cannot_be_skipped(self) -> None:
+        """Keep an exact 429 retry gate from being bypassed by local Skip.
+
+        Returns:
+            None: The persisted upload head and source remain unchanged for retry.
+        """
+        source = self.add_items(1)[0]
+        head = self.store.head()
+        assert head is not None
+        self.store.update(
+            head, state='retry_wait', phase='upload', http_status=429,
+            next_retry_at=self.store.clock() + RECOVERY_429_FIXTURE_RETRY_SECONDS,
+        )
+        coordinator = self.coordinator()
+        snapshot = coordinator.snapshot()
+        assert snapshot is not None
+        before = self.store.path.read_bytes()
+        with self.assertRaisesRegex(ValueError, 'not eligible for review'):
+            coordinator.skip_head(snapshot)
+        self.assertEqual(before, self.store.path.read_bytes())
+        self.assertTrue(source.exists())
+
     def test_retained_resume_allows_safe_dead_worker_view_and_rejects_stale_stop(self) -> None:
         """Resume a safe review-only queue and reject a changed stop flag.
 
@@ -558,14 +613,15 @@ class WatchRecoveryTests(unittest.TestCase):
                     coordinator.skip_head(stale_snapshot)
                 self.assertEqual(original, self.store.path.read_bytes())
 
-    def test_decision_waits_for_worker_head_gate(self) -> None:
-        """Serialize review with an in-flight head transition on shared gate.
+    def test_passive_snapshot_ignores_gate_and_mutation_fails_fast(self) -> None:
+        """Keep the committed view available while refusing competing mutation.
 
         Returns:
-            None: Decision remains blocked until the worker releases its gate.
+            None: A gate-held snapshot remains readable and the decision leaves
+                the queue unchanged with a retryable busy reason.
         """
         self.add_items(1)
-        gate = threading.RLock()
+        gate = threading.Lock()
         coordinator = WatchRecoveryCoordinator(
             self.store, self.lease, None, no_receipt, no_transport,
             'a' * 64, 'legacy', ignore_linked_review,
@@ -573,27 +629,44 @@ class WatchRecoveryTests(unittest.TestCase):
         )
         snapshot = coordinator.snapshot()
         assert snapshot is not None
+        before = self.store.path.read_bytes()
         started = threading.Event()
         finished = threading.Event()
+        outcomes: list[tuple[object, str]] = []
 
-        def decide() -> None:
-            """Attempt a decision while worker owns the shared head gate.
+        def observe_and_decide() -> None:
+            """Read the projection and attempt mutation from a distinct actor.
 
             Returns:
-                None: Signals entry and completion around the serialized action.
+                None: Captures the passive snapshot and retryable gate refusal.
             """
             started.set()
-            coordinator.skip_head(snapshot)
-            finished.set()
+            current = coordinator.snapshot()
+            if current is None:
+                outcomes.append((None, 'missing'))
+                finished.set()
+                return
+            try:
+                coordinator.skip_head(snapshot)
+            except ValueError as error:
+                outcomes.append((current, str(error)))
+            finally:
+                finished.set()
 
+        actor = threading.Thread(target=observe_and_decide, daemon=True)
         with gate:
-            thread = threading.Thread(target=decide)
-            thread.start()
-            self.assertTrue(started.wait(RECOVERY_GATE_FIXTURE_SECONDS[0]))
-            self.assertFalse(finished.is_set())
-        thread.join(RECOVERY_GATE_FIXTURE_SECONDS[1])
-        self.assertFalse(thread.is_alive())
-        self.assertTrue(finished.is_set())
+            actor.start()
+            self.assertTrue(started.wait(RECOVERY_PASSIVE_FIXTURE_SECONDS[0]))
+            completed_while_held = finished.wait(RECOVERY_PASSIVE_FIXTURE_SECONDS[0])
+        actor.join(RECOVERY_PASSIVE_FIXTURE_SECONDS[1])
+        self.assertFalse(actor.is_alive())
+        self.assertTrue(completed_while_held)
+        self.assertEqual(1, len(outcomes))
+        current, reason = outcomes[0]
+        self.assertIsNotNone(current)
+        self.assertEqual(snapshot.decision_token, current.decision_token)
+        self.assertIn('retry this review action', reason)
+        self.assertEqual(before, self.store.path.read_bytes())
 
     def test_force_finished_session_is_read_only_to_recovery_coordinator(self) -> None:
         """Keep durable recovery visible while refusing every old-session mutation.

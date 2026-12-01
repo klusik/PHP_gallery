@@ -22,7 +22,7 @@ from typing import Callable
 import unittest
 
 from scripts.audit_winapp_partitioned import validate_child_report
-from scripts.audit_winapp_report import TestReport
+from scripts.audit_winapp_report import SELECTED_TEST_IDS_FILE_ENV, TestReport
 
 # Purpose: Bound the independent Qt class within one canonical audit partition.
 # Type: int. Units: seconds. Scope: one QApplication fixture process.
@@ -115,7 +115,11 @@ class NativeQtTestCase(unittest.TestCase):
             AssertionError: A child crashed, exceeded its time budget or reported
                 incomplete coverage.
         """
-        ids = [case.id() for case in unittest.defaultTestLoader.loadTestsFromTestCase(cls)]
+        canonical_ids = [
+            case.id()
+            for case in unittest.defaultTestLoader.loadTestsFromTestCase(cls)
+        ]
+        ids = cls._selected_native_ids(canonical_ids)
         if sys.platform == 'darwin':
             cohort_size = NATIVE_QT_CASES_PER_DARWIN_PROCESS
         elif sys.platform == 'win32':
@@ -129,6 +133,50 @@ class NativeQtTestCase(unittest.TestCase):
             cases = ids[start:start + cohort_size]
             reports.update(cls._run_native_child(cases))
         return reports
+
+    @classmethod
+    def _selected_native_ids(cls, canonical_ids: list[str]) -> list[str]:
+        """Keep a delegated Qt child within its validated parent selection.
+
+        Args:
+            canonical_ids (list[str]): IDs discovered by unittest for this class.
+
+        Returns:
+            list[str]: Exact requested IDs in canonical class order, or the full
+                canonical list when the audit is running complete discovery.
+
+        Raises:
+            AssertionError: The selected-ID witness is malformed, duplicated,
+                or requests a non-canonical case from this class.
+        """
+        selection_path = os.environ.get(SELECTED_TEST_IDS_FILE_ENV)
+        if selection_path is None:
+            return canonical_ids
+        try:
+            requested = json.loads(
+                Path(selection_path).read_text(encoding='utf-8'),
+            )
+        except (OSError, json.JSONDecodeError) as error:
+            raise AssertionError(
+                f'Native Qt selection witness is unreadable: {type(error).__name__}.'
+            ) from error
+        if (not isinstance(requested, list)
+                or not all(isinstance(test_id, str) for test_id in requested)
+                or len(requested) != len(set(requested))):
+            raise AssertionError('Native Qt selection witness is not a unique string list.')
+        class_prefix = f'{cls.__module__}.{cls.__qualname__}.'
+        requested_for_class = [
+            test_id for test_id in requested
+            if test_id.startswith(class_prefix)
+        ]
+        canonical_set = set(canonical_ids)
+        if (not requested_for_class
+                or any(test_id not in canonical_set for test_id in requested_for_class)):
+            raise AssertionError(
+                'Native Qt selection witness does not match canonical class IDs.'
+            )
+        requested_set = set(requested_for_class)
+        return [test_id for test_id in canonical_ids if test_id in requested_set]
 
     @classmethod
     def _run_native_child(cls, ids: list[str]) -> dict[str, TestReport]:

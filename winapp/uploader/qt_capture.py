@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QApplication, QCheckBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout,
     QInputDialog, QLabel, QMainWindow,
     QLineEdit, QMessageBox, QProgressBar, QScrollArea, QTableWidget, QTableWidgetItem, QToolTip,
-    QVBoxLayout, QWidget,
+    QSizePolicy, QVBoxLayout, QWidget,
 )
 
 from .watcher.capture_session import (
@@ -50,7 +50,15 @@ from .ui_layout import (
     OVERLAY_ACTION_COLUMNS, OVERLAY_HEIGHT_PX, OVERLAY_MARGIN_PX, OVERLAY_WIDTH_PX,
     WORKSPACE_ACTION_HEIGHT, WORKSPACE_CARD_INSETS, WORKSPACE_COMPACT_ACTION_HEIGHT,
 )
-from .watcher.recovery import RECOVERY_DIGEST_PREFIX_CHARS, sanitize_recovery_label
+from .watcher.recovery import (
+    RECOVERY_DIGEST_PREFIX_CHARS,
+    WatchRecoveryCoordinator,
+    sanitize_recovery_label,
+)
+from .watcher.health import WatchHealthSnapshot
+from .translation_catalog.watcher_translation_catalog import (
+    format_watch_health_detail,
+)
 
 
 @dataclass(frozen=True)
@@ -87,6 +95,7 @@ WATCHER_START_PROGRESS_RANGE = (0, 0)
 # recognizable while preventing them from setting a wider scroll-area minimum.
 RECOVERY_LABEL_BREAK_CHARS = 16
 ReviewResult = tuple[CaptureReview, QImage | None]
+ReviewReadResult = str | ReviewResult
 RemoteReviewResult = tuple[QImage | None, str]
 
 
@@ -118,6 +127,25 @@ def capture_progress_indeterminate(state: CaptureStatus, busy: bool) -> bool:
     return bool(
         busy or state.alive or state.capturing or state.recording or state.finishing
         or state.revocation_cleanup_pending or state.abandon_cleanup_pending
+    )
+
+
+def capture_blocks_import_admission(
+    state: CaptureStatus, command_busy: bool,
+) -> bool:
+    """Gate Import while a photo writer or capture mutation owns the profile.
+
+    Args:
+        state (CaptureStatus): Current immutable Watcher and cleanup projection.
+        command_busy (bool): Whether QtCapture has an admitted mutation in flight.
+    Returns:
+        bool: True while a Watcher worker, finalizer or credential cleanup can
+            conflict with Import; a recorder or UTC reader alone does not block.
+    """
+    return bool(
+        command_busy or state.watcher_worker_active or state.finishing
+        or state.revocation_cleanup_pending or state.abandon_cleanup_pending
+        or state.context_cleanup_failed
     )
 
 
@@ -231,6 +259,7 @@ class QtCapture(QWidget):
 
     activity = Signal(str, str)
     busy_changed = Signal(bool)
+    import_admission_changed = Signal(bool)
     watcher_activity_changed = Signal(bool)
     finished = Signal()
     restart_ready = Signal(bool)
@@ -256,6 +285,9 @@ class QtCapture(QWidget):
         self, commands: CaptureCommands, root: Path, protected: Callable[[], bool],
         sanitize: Callable[[str], str], selected_flight: Callable[[], Path | None],
         pending: bool = False, presence: GamePresence | None = None,
+        start_blocked: Callable[[], bool] | None = None,
+        start_block_reason: Callable[[], str | None] | None = None,
+        command_block_reason: Callable[[], str | None] | None = None,
     ) -> None:
         """Create Watcher and Flight controls sharing one serial command lane.
 
@@ -268,6 +300,12 @@ class QtCapture(QWidget):
             pending (bool): An unfinished exact Watcher plan was verified at launch.
             presence (GamePresence | None): Existing Windows observer, demanded only
                 while the Watcher surface is visible and interactive.
+            start_blocked (Callable[[], bool] | None): Exact Import and updater
+                admission fence for starting Photos capture.
+            start_block_reason (Callable[[], str | None] | None): Current
+                localized owner of a closed Start admission fence.
+            command_block_reason (Callable[[], str | None] | None): Current
+                localized owner of a closed mutation admission fence.
         Returns:
             None: Starts state observation without resuming or transmitting work.
         """
@@ -275,6 +313,9 @@ class QtCapture(QWidget):
         self.commands = commands
         self.root = root
         self.protected = protected
+        self.start_blocked = start_blocked or protected
+        self.start_block_reason = start_block_reason
+        self.command_block_reason = command_block_reason
         self.sanitize = sanitize
         self.selected_flight = selected_flight
         self._presence = presence
@@ -283,13 +324,17 @@ class QtCapture(QWidget):
         self.language = current_language()
         self._busy = False
         self._watch_start_requested = False
+        self._watch_start_cancel_requested = False
         self._dispatch_feedback = False
         self._was_alive = False
         self._reported_busy = False
+        self._reported_import_admission: bool | None = None
         self._reported_watcher_activity = False
         self._queue_backpressure = False
         self._queue_review_state = ''
         self._queue_dispatch_active = False
+        self._watcher_health: WatchHealthSnapshot | None = None
+        self._latest_queue_event_applied: dict[str, object] | None = None
         self._reported_queue_waiting = False
         self._pending = pending
         self._linked_upload_selected = False
@@ -339,6 +384,9 @@ class QtCapture(QWidget):
         )
         self._review_preview_lane = QtReadLane[RemoteReviewResult](
             self._show_review_remote, self._finish_review_preview, self,
+        )
+        self._review_read_lane = QtReadLane[ReviewReadResult](
+            self._show_review_result, self._finish_review_read, self,
         )
         layout = QVBoxLayout(self)
         layout.setContentsMargins(*CAPTURE_WORKSPACE_INSETS)
@@ -435,6 +483,7 @@ class QtCapture(QWidget):
         )
         self.watch_details.setTextFormat(Qt.TextFormat.PlainText)
         self.watch_details.setObjectName('status')
+        self._watch_details_base = self.watch_details.text()
         watch_layout.addWidget(self.watch_details)
         self.folder_inspection_status = QLabel()
         self.folder_inspection_status.setObjectName('watchFolderInspectionStatus')
@@ -446,6 +495,14 @@ class QtCapture(QWidget):
         self.start_button = ActionButton(
             gettext('Start Watcher'), self.start, primary=True, icon='play',
         )
+        self.cancel_start_button = ActionButton(
+            gettext('Cancel Watcher preparation'), self.cancel_start,
+            icon='close',
+        )
+        self.cancel_start_button.setAccessibleName(
+            gettext('Cancel Watcher preparation'),
+        )
+        self.cancel_start_button.hide()
         self.resume_button = ActionButton(
             gettext('Continue'), self.resume_checkpoint, primary=True, icon='play',
         )
@@ -455,6 +512,7 @@ class QtCapture(QWidget):
             recovery_text(self.language, 'force_stop_watch'), self.interrupt, icon='stop',
         )
         actions.addWidget(self.start_button)
+        actions.addWidget(self.cancel_start_button)
         actions.addWidget(self.resume_button)
         self.refresh_button = ActionButton(
             gettext('Refresh upload queue'), self.refresh,
@@ -632,7 +690,8 @@ class QtCapture(QWidget):
         focus_order = (
             self.review_button, self.record, self.flight_settings_button,
             self.choose_folder_button, self.folder_settings_button, self.reset_button,
-            self.watcher_help_button, self.start_button, self.resume_button,
+            self.watcher_help_button, self.start_button, self.cancel_start_button,
+            self.resume_button,
             self.refresh_button, self.inspect_folder_button,
             self.finish_button, self.abandon_button, self.interrupt_button,
             self.close_button, self.retry_access_button, self.retry_revocation_button,
@@ -1149,6 +1208,35 @@ class QtCapture(QWidget):
             self._progress_autoclose_row.hide()
             self.hide_progress()
 
+    def _health_tooltip(self) -> str:
+        """Format cached liveness and confirmation for on-demand inspection.
+
+        Returns:
+            str: Localized status, pending count and last confirmed upload time.
+        """
+        health = self._watcher_health
+        if health is None:
+            return (
+                recovery_text(self.language, 'watch_recovery_transport_active')
+                if self._queue_dispatch_active else ''
+            )
+        status = recovery_text(self.language, 'watch_health_' + health.status)
+        reason = recovery_text(
+            self.language, 'watch_health_reason_' + health.reason_id,
+        )
+        confirmed = (
+            time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(
+                health.last_confirmed_upload_wall,
+            )) if health.last_confirmed_upload_wall is not None
+            else recovery_text(self.language, 'watch_recovery_none')
+        )
+        caption = recovery_text(self.language, 'watch_health_caption').format(
+            status=status, reason=reason, pending=health.pending_count,
+            confirmed=confirmed,
+        )
+        detail = format_watch_health_detail(health, self.language)
+        return caption + ('\n' + detail if detail else '')
+
     def _refresh_progress_dialog(self, state: CaptureStatus) -> None:
         """Mirror current capture labels and existing safe action state.
 
@@ -1385,8 +1473,7 @@ class QtCapture(QWidget):
         """
         state = self.commands.snapshot()
         if state.watcher_worker_active and self._queue_review_state:
-            if not self._queue_dispatch_active:
-                self.review()
+            self.review()
         elif state.resume_available:
             self.resume_checkpoint()
         elif (self._pending or state.more_retained
@@ -1633,6 +1720,17 @@ class QtCapture(QWidget):
         """
         return self._busy or self.commands.snapshot().alive
 
+    def blocks_import_admission(self) -> bool:
+        """Return whether capture currently owns Import's shared writer gate.
+
+        Returns:
+            bool: True for an active photo worker, mutation, finalizer or
+                credential cleanup; independent recorder/UTC work remains open.
+        """
+        return capture_blocks_import_admission(
+            self.commands.snapshot(), self._busy,
+        )
+
     def blocks_connection_action(
         self, *, allow_linked_rename: bool, allow_failed_cleanup: bool = False,
     ) -> bool:
@@ -1776,13 +1874,47 @@ class QtCapture(QWidget):
         Returns:
             None: Schedules an explicitly requested Start.
         """
-        if self._busy or self.protected():
+        if self._busy:
+            self.status.setText(
+                gettext('Wait for the current Watcher operation to finish.'),
+            )
+            return
+        if self.start_blocked():
+            reason = self.start_block_reason() if self.start_block_reason else None
+            self.status.setText(
+                reason or gettext('Capture cannot start while another operation is active.'),
+            )
             return
         self._watch_start_requested = True
-        self._submit(self.commands.start)
+        self._submit(self.commands.start, allow_protected=True)
         if not self._busy:
             self._watch_start_requested = False
             self._poll()
+
+    def cancel_start(self) -> None:
+        """Request cancellation before Qt's durable Watcher start boundary.
+
+        Returns:
+            None: Keeps the current command owner until its physical preparation
+                returns and reports whether cancellation was accepted.
+        """
+        if not self._watch_start_requested or not self._busy:
+            return
+        result = self.commands.cancel_start()
+        if result == 'accepted':
+            self._watch_start_cancel_requested = True
+            self.cancel_start_button.setEnabled(False)
+            self.status.setText(gettext(
+                'Wait for the current Watcher operation to finish.',
+            ))
+        elif result == 'too_late':
+            self._watch_start_cancel_requested = True
+            self.cancel_start_button.setEnabled(False)
+            self.status.setText(gettext(
+                'Watcher startup is being published. Cancellation is too late; its owner remains active.',
+            ))
+        else:
+            self.status.setText(gettext('Starting Watcher…'))
 
     def finish(self) -> None:
         """Give the user control over the original Finish cutoff.
@@ -1791,7 +1923,7 @@ class QtCapture(QWidget):
             None: Starts graceful finalization after confirmation.
         """
         if self._confirm(self.finish_button.text(), tr(self.language, 'finish_preparing_detail')):
-            self._submit(self.commands.finish)
+            self._submit(self.commands.finish, allow_protected=True)
             if self._busy:
                 self.show_progress()
 
@@ -1862,7 +1994,7 @@ class QtCapture(QWidget):
         """
         if self._confirm(self.interrupt_button.text(), recovery_text(self.language, 'watch_stop_stopping')):
             self._pending = True
-            self._submit(self.commands.interrupt)
+            self._submit(self.commands.interrupt, allow_protected=True)
 
     def force_finish(self) -> None:
         """Release a captured Finish only after terminal markers are verified.
@@ -2112,20 +2244,38 @@ class QtCapture(QWidget):
         """Open explicit review using the original queue and current target.
 
         Returns:
-            None: Restores the accepted owner if needed and prepares evidence.
+            None: Reads the live owner's committed evidence independently of
+                the serialized mutation command lane.
         """
         if self.commands.snapshot().alive:
-            self._submit(self._read_review)
+            self._review_read_lane.submit(self._run_review_read)
         else:
             self._queue_available = False
             self._review_after_queue = True
             self._submit(self.commands.recover)
 
-    def _read_review(self) -> CaptureResult | None:
+    def _run_review_read(
+        self, cancelled: Event, publish: Callable[[ReviewReadResult], None],
+    ) -> None:
+        """Read the current passive review away from the serialized command lane.
+
+        Args:
+            cancelled (Event): Generation fence owned by the read lane.
+            publish (Callable[[ReviewReadResult], None]): Current GUI result.
+        Returns:
+            None: Publishes only exact current review evidence or a safe status.
+        """
+        if cancelled.is_set():
+            return
+        result = self._read_review()
+        if result is not None and not cancelled.is_set():
+            publish(result)
+
+    def _read_review(self) -> ReviewReadResult | None:
         """Decode a bounded local preview away from the event loop.
 
         Returns:
-            CaptureResult | None: The immutable queue generation and owned pixels,
+            ReviewReadResult | None: The immutable queue generation and owned pixels,
                 a safe status caption, or None while the worker is starting.
         """
         review = self.commands.review()
@@ -2138,6 +2288,102 @@ class QtCapture(QWidget):
             except ValueError:
                 pass
         return replace(review, preview=None), image
+
+    def _show_review_result(self, result: ReviewReadResult) -> None:
+        """Present a passive review result without changing command ownership.
+
+        Args:
+            result (ReviewReadResult): Current exact review or safe status.
+        Returns:
+            None: Opens the dialog or updates its non-mutating status caption.
+        """
+        if isinstance(result, str):
+            self.status.setText(gettext(result))
+        else:
+            self._show_review(*result)
+
+    def _finish_review_read(self, failure: str) -> None:
+        """Report review-read failure without releasing a command lane owner.
+
+        Args:
+            failure (str): Safe exception class or empty success.
+        Returns:
+            None: Shows an actionable review-read failure when needed.
+        """
+        if failure:
+            self.status.setText(
+                recovery_text(self.language, 'watch_recovery_snapshot_failed'),
+            )
+
+    def _apply_current_queue_detail(
+        self, detail: dict[str, object], event: dict[str, object] | None = None,
+    ) -> None:
+        """Reject queued presentation from a retired Watcher generation.
+
+        Args:
+            detail (dict[str, object]): One replaceable queue presentation.
+            event (dict[str, object] | None): Source mailbox event when known.
+        Returns:
+            None: Applies only current-worker status and avoids polling the
+                same cached projection repeatedly.
+        """
+        worker = detail.get('worker')
+        identity_reader = getattr(self.commands, 'watcher_worker_identity', None)
+        if (worker is not None and callable(identity_reader)
+                and identity_reader() != id(worker)):
+            self._latest_queue_event_applied = event
+            return
+        self._apply_queue_detail(detail)
+        self._latest_queue_event_applied = event
+
+    def _apply_queue_detail(self, detail: dict[str, object]) -> None:
+        """Update Watcher labels from a current owner or test projection.
+
+        Args:
+            detail (dict[str, object]): Current queue fields only.
+        Returns:
+            None: Updates queue status, passive review state and scan caption.
+        """
+        self._queue_available = True
+        count = detail.get('queued_count')
+        if type(count) is int:
+            self._header_count = str(count)
+        ignored = detail.get('ignored_at_startup', detail.get('ignored'))
+        if type(ignored) is int and ignored >= 0:
+            self._ignored_startup = str(ignored)
+        scanned = detail.get('last_scan')
+        if type(scanned) in (int, float) and scanned > 0:
+            self._header_scan = time.strftime('%H:%M', time.localtime(scanned))
+        self._queue_backpressure = (
+            (type(count) is int and count > 0)
+            or detail.get('state') in ('retry_wait', 'uncertain', 'auth_required', 'blocked')
+            or bool(detail.get('reason'))
+        )
+        queue_state = detail.get('state')
+        head_phase = detail.get('head_phase')
+        self._queue_review_state = (
+            queue_state
+            if queue_state in (
+                'uncertain', 'blocked', 'auth_required', 'missing',
+            ) or queue_state == 'retry_wait' and head_phase in (
+                'source', 'stability', 'preparation',
+            ) or queue_state == 'stabilizing' and head_phase == 'stability'
+            else ''
+        )
+        self._queue_dispatch_active = detail.get('dispatch_active') is True
+        if detail.get('head_id'):
+            self.head.setText(recovery_text(self.language, 'watch_recovery_local').format(
+                sequence=detail.get('head_sequence'), name=detail.get('head_file'),
+                count=detail.get('queued_count'),
+                target=gettext(self.sanitize(str(detail.get('reason') or ''))),
+            ))
+        else:
+            self.head.clear()
+        self._watch_details_base = (
+            gettext('Ignored at startup: {value}').format(
+                value=self._ignored_startup,
+            ) + '   ' + gettext('Last scan: ') + self._header_scan
+        )
 
     def _confirm(self, caption: str, detail: str) -> bool:
         """Require an explicit affirmative choice for a state-changing command.
@@ -2153,16 +2399,35 @@ class QtCapture(QWidget):
             QMessageBox.StandardButton.No,
         ) == QMessageBox.StandardButton.Yes
 
-    def _submit(self, command: Callable[[], CaptureResult | None], *, dispatch: bool = False) -> None:
+    def _submit(
+        self, command: Callable[[], CaptureResult | None], *,
+        dispatch: bool = False, allow_protected: bool = False,
+    ) -> None:
         """Run the next admitted operator command on one lane.
 
         Args:
             command (Callable[[], CaptureResult | None]): Profile-bound command.
             dispatch (bool): Present the result with the Flight OFP controls.
+            allow_protected (bool): Allow exact current-worker Finish, Stop or
+                passive review through unrelated shell activity.
         Returns:
             None: The command runs off the UI thread, with no queued duplicate.
         """
-        if self._busy or self.protected():
+        if self._busy:
+            if self.isVisible():
+                self.status.setText(gettext(
+                    'Wait for the current Watcher operation to finish.',
+                ))
+            return
+        if self.protected() and not allow_protected:
+            if self.isVisible():
+                reason = (
+                    self.command_block_reason()
+                    if self.command_block_reason is not None else None
+                )
+                self.status.setText(reason or gettext(
+                    'Wait for the current operation to finish.',
+                ))
             return
         self._busy = True
         self._dispatch_feedback = dispatch
@@ -2246,6 +2511,19 @@ class QtCapture(QWidget):
         dialog.setObjectName('watchRecoveryReview')
         dialog.setWindowTitle(title)
         layout = QVBoxLayout(dialog)
+        if head.review_blocked_by_earlier_upload:
+            blocker = RaisedSurface(dialog, 'watchRecoveryPriorBlocker')
+            blocker_layout = QVBoxLayout(blocker)
+            blocker_label = QLabel(wrap_recovery_display_text(
+                self.sanitize(sanitize_recovery_label(head.error)),
+            ), blocker)
+            blocker_label.setObjectName('watchRecoveryPriorBlockerText')
+            blocker_label.setTextFormat(Qt.TextFormat.PlainText)
+            blocker_label.setWordWrap(True)
+            blocker_label.setMinimumWidth(0)
+            blocker_label.setMinimumHeight(blocker_label.sizeHint().height())
+            blocker_layout.addWidget(blocker_label)
+            layout.addWidget(blocker)
         scroll = QScrollArea(dialog)
         scroll.setWidgetResizable(True)
         body = QWidget(scroll)
@@ -2257,14 +2535,22 @@ class QtCapture(QWidget):
             count=head.pending_count,
             target=sanitize_recovery_label(review.target_label or head.target_binding),
         )
-        if head.review_blocked_by_earlier_upload:
-            text += '\n' + recovery_text(language, 'watch_recovery_prior_identity').format(
+        if not head.review_blocked_by_earlier_upload:
+            text += '\n' + self.sanitize(sanitize_recovery_label(head.error))
+        else:
+            text += '\n' + recovery_text(
+                language, 'watch_recovery_prior_identity',
+            ).format(
                 marker=head.prior_blocker_marker,
                 name=sanitize_recovery_label(Path(head.prior_blocker_path).name),
-                digest=head.prior_blocker_sha256, target=head.prior_blocker_target_binding,
+                digest=head.prior_blocker_sha256,
+                target=sanitize_recovery_label(head.prior_blocker_target_binding),
             )
-        text += '\n' + self.sanitize(sanitize_recovery_label(head.error))
         detail = QLabel(wrap_recovery_display_text(text))
+        # Keep the complete prior item identity with the scrollable evidence;
+        # the pinned blocker retains only the actionable reason.
+        if head.review_blocked_by_earlier_upload:
+            detail.setObjectName('watchRecoveryPriorIdentityText')
         detail.setTextFormat(Qt.TextFormat.PlainText)
         detail.setWordWrap(True)
         detail.setMinimumWidth(0)
@@ -2283,16 +2569,22 @@ class QtCapture(QWidget):
                 progress=self.sanitize(sanitize_recovery_label(head.progress)) or absent,
                 progress_at=timestamp(head.progress_at), phase=head.phase or head.state,
                 http_status=head.http_status or absent,
+                attempts=head.attempts,
+                retry_at=timestamp(head.next_retry_at),
             ),
         ))
         facts.setTextFormat(Qt.TextFormat.PlainText)
         facts.setWordWrap(True)
         facts.setMinimumWidth(0)
         evidence.addWidget(facts)
+        transport_active = getattr(head, 'transport_active', False)
         previews = QGridLayout()
         previews.setColumnStretch(0, 1)
         previews.setColumnStretch(1, 1)
-        remote_caption = QLabel(recovery_text(language, 'watch_recovery_loading'))
+        remote_caption = QLabel(recovery_text(
+            language, 'watch_review_remote_wait'
+            if transport_active else 'watch_recovery_loading',
+        ))
         remote_caption.setObjectName('watchRecoveryRemoteCaption')
         local_caption = QLabel(recovery_text(
             language, 'watch_recovery_local_loaded' if image is not None
@@ -2301,6 +2593,11 @@ class QtCapture(QWidget):
         for column, label in enumerate((remote_caption, local_caption)):
             label.setWordWrap(True)
             label.setTextFormat(Qt.TextFormat.PlainText)
+            label.setMinimumWidth(0)
+            label.setSizePolicy(
+                QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum,
+            )
+            label.setMinimumHeight(max(1, label.sizeHint().height()))
             previews.addWidget(label, 0, column)
         remote_image = QLabel()
         remote_image.setObjectName('watchRecoveryRemoteImage')
@@ -2329,16 +2626,37 @@ class QtCapture(QWidget):
                 dialog.accept()
                 self._submit(lambda: self.commands.decide(review, decision))
 
+        recovery_intent_pending = getattr(
+            head, 'recovery_intent_pending', False,
+        )
+        mutation_blocked = transport_active or self._busy
+        if transport_active:
+            detail.setText(detail.text() + '\n' + recovery_text(
+                language, 'watch_recovery_transport_active',
+            ))
+        if recovery_intent_pending:
+            detail.setText(detail.text() + '\n' + recovery_text(
+                language, 'watch_recovery_intent_pending',
+            ))
+        elif self._busy:
+            detail.setText(detail.text() + '\n' + recovery_text(
+                language, 'watch_recovery_command_busy',
+            ))
         options: tuple[tuple[CaptureDecision, str, bool], ...] = (
-            ('receipt', 'watch_recovery_confirm', review.can_receipt),
-            ('approve', 'watch_recovery_approve_upload', review.can_approve and image is not None),
-            ('earlier', 'watch_recovery_review_earlier', head.review_blocked_by_earlier_upload),
-            ('continue', 'watch_recovery_resume_pending', head.retained_stop and
+            ('repair', 'watch_recovery_retry_saved_decision',
+             recovery_intent_pending and getattr(review, 'can_repair', False)
+             and not mutation_blocked),
+            ('receipt', 'watch_recovery_confirm', review.can_receipt and not mutation_blocked and not recovery_intent_pending),
+            ('approve', 'watch_recovery_approve_upload', review.can_approve and image is not None and not mutation_blocked and not recovery_intent_pending),
+            ('earlier', 'watch_recovery_review_earlier', head.review_blocked_by_earlier_upload and not mutation_blocked and not recovery_intent_pending),
+            ('continue', 'watch_recovery_resume_pending', not mutation_blocked and not recovery_intent_pending and head.retained_stop and
              not head.review_blocked_by_earlier_upload and not (head.state == 'retry_wait'
              and head.phase == 'source') and head.state in (
                  'observed', 'stabilizing', 'preparing', 'inventory', 'retry_wait',
              )),
-            ('skip', 'watch_recovery_skip', True),
+            ('skip', 'watch_recovery_skip',
+             WatchRecoveryCoordinator.can_skip_head(head)
+             and not mutation_blocked and not recovery_intent_pending),
         )
         for decision, key, enabled in options:
             if enabled:
@@ -2390,7 +2708,8 @@ class QtCapture(QWidget):
                 return
             publish((pixels, f'watch_recovery_remote_{kind}'))
 
-        self._review_preview_lane.submit(load_remote)
+        if not getattr(review.snapshot, 'transport_active', False):
+            self._review_preview_lane.submit(load_remote)
 
     def _show_review_remote(self, result: RemoteReviewResult) -> None:
         """Present the current authorized comparison without changing actions.
@@ -2473,6 +2792,7 @@ class QtCapture(QWidget):
         relaunch, self._checkpoint_relaunch = self._checkpoint_relaunch, None
         self._busy = False
         self._watch_start_requested = False
+        self._watch_start_cancel_requested = False
         if failure:
             label = self.dispatch_status if self._dispatch_feedback else self.status
             message = recovery_text(self.language, 'watch_recovery_decision_unexpected')
@@ -2505,6 +2825,18 @@ class QtCapture(QWidget):
             None: Updates responsive buttons, phase, queue and Flight controls.
         """
         self._sync_presence_demand()
+        for lane in (
+            self._lane, self._folder_inspection_lane,
+            self._retained_summary_lane, self._review_preview_lane,
+            self._review_read_lane,
+        ):
+            lane.observe()
+        health_provider = getattr(self.commands, 'watcher_health', None)
+        if callable(health_provider):
+            health = health_provider()
+            self._watcher_health = (
+                health if isinstance(health, WatchHealthSnapshot) else None
+            )
         for _ in range(CAPTURE_UI_EVENT_BATCH):
             try:
                 event = self.commands.events.get_nowait()
@@ -2524,49 +2856,48 @@ class QtCapture(QWidget):
             elif event.get('kind') == 'watch_queue':
                 detail = event.get('payload')
                 if isinstance(detail, dict):
-                    self._queue_available = True
-                    count = detail.get('queued_count')
-                    if type(count) is int:
-                        self._header_count = str(count)
-                    ignored = detail.get('ignored_at_startup', detail.get('ignored'))
-                    if type(ignored) is int and ignored >= 0:
-                        self._ignored_startup = str(ignored)
-                    scanned = detail.get('last_scan')
-                    if type(scanned) in (int, float) and scanned > 0:
-                        self._header_scan = time.strftime('%H:%M', time.localtime(scanned))
-                    self._queue_backpressure = (
-                        (type(count) is int and count > 0)
-                        or detail.get('state') in ('retry_wait', 'uncertain', 'auth_required', 'blocked')
-                        or bool(detail.get('reason'))
+                    self._apply_current_queue_detail(detail, event)
+            elif event.get('kind') == 'watch_stop_retained':
+                payload = event.get('payload')
+                if isinstance(payload, dict) and payload.get('worker') is getattr(
+                    self.commands, 'worker', None,
+                ):
+                    failed = bool(payload.get('error'))
+                    message = gettext(
+                        'Pending uploads could not be retained safely.'
+                        if failed else
+                        'Watcher stop saved; pending uploads were retained.',
                     )
-                    queue_state = detail.get('state')
-                    head_phase = detail.get('head_phase')
-                    self._queue_review_state = (
-                        queue_state
-                        if queue_state in (
-                            'uncertain', 'blocked', 'auth_required', 'missing',
-                        ) or queue_state == 'retry_wait' and head_phase == 'source'
-                        else ''
-                    )
-                    self._queue_dispatch_active = detail.get('dispatch_active') is True
-                    if detail.get('head_id'):
-                        self.head.setText(recovery_text(self.language, 'watch_recovery_local').format(
-                            sequence=detail.get('head_sequence'), name=detail.get('head_file'),
-                            count=detail.get('queued_count'),
-                            target=gettext(self.sanitize(str(detail.get('reason') or ''))),
-                        ))
-                    else:
-                        self.head.clear()
-                    self.watch_details.setText(
-                        gettext('Ignored at startup: {value}').format(
-                            value=self._ignored_startup,
-                        ) + '   ' + gettext('Last scan: ') + self._header_scan,
-                    )
+                    self.status.setText(message)
+                    self.activity.emit('warning' if failed else 'success', message)
+        latest = getattr(self.commands.events, 'latest_watch_queue_event', None)
+        if (isinstance(latest, dict)
+                and latest is not self._latest_queue_event_applied):
+            detail = latest.get('payload')
+            if isinstance(detail, dict):
+                self._apply_current_queue_detail(detail, latest)
         if not self._busy:
             if self._awaiting_revocation_cleanup:
                 self.retry_legacy_revocation_cleanup()
             self.commands.reconcile_workers(retire_context=not self.protected())
         state = self.commands.snapshot()
+        lifecycle_provider = getattr(self.commands, 'lifecycle_snapshot', None)
+        lifecycle = lifecycle_provider() if callable(lifecycle_provider) else None
+        retained_stop_pending = bool(
+            lifecycle is not None
+            and getattr(lifecycle, 'retained_stop_requested', False) is True
+            and getattr(lifecycle, 'retained_stop_durable', False) is not True
+            and not getattr(lifecycle, 'retained_stop_error', '')
+        )
+        health = self._watcher_health
+        health_notice = (
+            '\n' + self._health_tooltip()
+            if health is not None and health.status in {'stalled', 'blocked'}
+            else ''
+        )
+        watch_details = self._watch_details_base + health_notice
+        if self.watch_details.text() != watch_details:
+            self.watch_details.setText(watch_details)
         watcher_starting = self._watch_start_requested or state.watcher_starting
         if state.dispatch_route != self._reported_dispatch_route:
             self._reported_dispatch_route = state.dispatch_route
@@ -2579,6 +2910,9 @@ class QtCapture(QWidget):
             self.start_button.setText(start_caption)
             self.start_button.setAccessibleName(start_caption)
         self.watcher_start_progress.setVisible(watcher_starting)
+        self.cancel_start_button.setVisible(watcher_starting)
+        if not self._watch_start_cancel_requested:
+            self.cancel_start_button.setEnabled(watcher_starting)
         if state.watcher_worker_active != self._reported_watcher_activity:
             self._reported_watcher_activity = state.watcher_worker_active
             self.watcher_activity_changed.emit(self._reported_watcher_activity)
@@ -2599,7 +2933,10 @@ class QtCapture(QWidget):
             self.finished.emit()
         if self._review_after_queue and not self._busy and (self._queue_available or not state.alive):
             self._review_after_queue = False
-            self._submit(self._read_review)
+            if state.alive:
+                self._review_read_lane.submit(self._run_review_read)
+            else:
+                self._submit(self.commands.recover)
         busy = self._busy or state.alive
         if not state.alive:
             self._queue_backpressure = False
@@ -2611,7 +2948,12 @@ class QtCapture(QWidget):
         if self._reported_busy != busy:
             self._reported_busy = busy
             self.busy_changed.emit(busy)
+        import_admission = capture_blocks_import_admission(state, self._busy)
+        if self._reported_import_admission != import_admission:
+            self._reported_import_admission = import_admission
+            self.import_admission_changed.emit(import_admission)
         permitted = not self._busy and not self.protected()
+        worker_permitted = not self._busy
         stage = ('finishing' if state.finishing else 'running' if state.capturing
                  else 'starting' if self._busy else 'pending' if self._pending else 'stopped')
         header = (self._header_count, self._header_scan, stage, permitted and state.capturing)
@@ -2622,6 +2964,10 @@ class QtCapture(QWidget):
             state, permitted, self._pending,
             self._linked_upload_selection_known, self._linked_upload_selected,
             self._queue_review_state, self._queue_dispatch_active,
+            retained_stop_pending,
+            getattr(lifecycle, 'retained_stop_durable', False),
+            getattr(lifecycle, 'retained_stop_error', ''),
+            getattr(lifecycle, 'physical_transport_active', None),
         )
         self._notify_import_actions(state, permitted)
         if self._rendered_controls == controls:
@@ -2667,12 +3013,34 @@ class QtCapture(QWidget):
             watcher_status = recovery_text(self.language, 'capture_recovery_paused')
         else:
             watcher_status = gettext('Watcher stopped')
+        if lifecycle is not None and getattr(
+            lifecycle, 'retained_stop_requested', False,
+        ) is True:
+            retained_error = getattr(lifecycle, 'retained_stop_error', '')
+            if retained_error:
+                watcher_status = gettext(
+                    'Pending uploads could not be retained safely.',
+                )
+            elif getattr(lifecycle, 'retained_stop_durable', False) is True:
+                if getattr(lifecycle, 'physical_transport_active', None) is True:
+                    watcher_status = gettext(
+                        'Watcher stop saved; an in-flight upload is still finishing.',
+                    )
+                else:
+                    watcher_status = gettext(
+                        'Watcher stop saved; pending uploads were retained.',
+                    )
+            elif getattr(lifecycle, 'retained_stop_publishing', False) is True:
+                watcher_status = gettext(
+                    'Saving the Watcher stop; pending uploads remain protected.',
+                )
         if self.watcher_state.text() != watcher_status:
             self.watcher_state.setText(watcher_status)
         retained_only = self._retained_only(state)
         self.flight_preview.setVisible(not retained_only)
         self.start_button.setEnabled(
-            permitted and not state.alive and not self._pending and not state.context_cleanup_failed,
+            worker_permitted and not self.start_blocked() and not state.alive
+            and not self._pending and not state.context_cleanup_failed,
         )
         self.retry_access_button.setVisible(state.context_cleanup_failed)
         self.retry_access_button.setEnabled(permitted and not state.alive)
@@ -2680,7 +3048,7 @@ class QtCapture(QWidget):
         self.retry_revocation_button.setEnabled(
             permitted and not state.finishing and self._legacy_revocation is not None,
         )
-        self.finish_button.setEnabled(permitted and not state.finishing and (state.alive or self._pending))
+        self.finish_button.setEnabled(worker_permitted and not state.finishing and (state.alive or self._pending))
         abandon_visible = bool(
             state.abandon_cleanup_pending
             or (state.legacy_mode or state.linked_mode)
@@ -2696,17 +3064,16 @@ class QtCapture(QWidget):
             gettext('Retry') if state.abandon_cleanup_pending
             else tr(self.language, 'abandon'),
         )
-        self.interrupt_button.setEnabled(permitted and state.interrupt_available)
+        self.interrupt_button.setEnabled(
+            worker_permitted and state.interrupt_available
+            and not retained_stop_pending,
+        )
         self.finish_button.setVisible(state.alive or self._pending)
         self.interrupt_button.setVisible(state.interrupt_available)
         self.refresh_button.setEnabled(permitted and state.capturing)
-        self.review_button.setEnabled(
-            permitted and (state.alive or self._pending) and not self._queue_dispatch_active,
-        )
-        self.review_button.setToolTip(
-            recovery_text(self.language, 'watch_recovery_transport_active')
-            if self._queue_dispatch_active else '',
-        )
+        self.review_button.setEnabled(state.alive or (worker_permitted and self._pending))
+        self.review_button.setToolTip(self._health_tooltip())
+        self.status.setToolTip(self._health_tooltip())
         self.review_button.setVisible(state.alive or self._pending)
         self._refresh_action_visibility(state)
         self.close_button.setVisible(self._pending)
@@ -2786,6 +3153,7 @@ class QtCapture(QWidget):
         self._folder_inspection_lane.close()
         self._retained_summary_lane.close()
         self._review_preview_lane.close()
+        self._review_read_lane.close()
         self._lane.close()
         if not self.busy():
             self.commands.close()

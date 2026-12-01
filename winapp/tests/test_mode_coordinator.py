@@ -9,6 +9,8 @@
 # License: MIT License (see LICENSE file in repository)
 """Portable source fixtures; no native Windows or network operation runs."""
 
+import queue
+import threading
 import unittest
 from dataclasses import replace
 from types import TracebackType
@@ -18,8 +20,16 @@ from unittest.mock import Mock
 from uploader.linking import ADMIN_MEDIA_SCOPE_SUFFIX, LinkingSession, UPLOAD_SCOPE
 from uploader.config_snapshot import ConfigSnapshot
 from uploader.linked_upload import LinkedUploadTarget
+from uploader.imports.preflight import ImportPreflightThread
 from uploader.mode_coordinator import GuiModeOwner, ModeCoordinator, ModeCoordinatorError
 from uploader.upload_mode import ModeRecord, encode_mode_record, profile_path_digest
+
+# Purpose: Bound synchronization and joining in the held local preflight fixture.
+# Type: float. Units: seconds. Scope: one deterministic mode-admission regression.
+# Consumers: test_local_preflight_releases_mode_ticket_before_hash_work.
+# Rationale: Five seconds leaves headroom for fixture scheduling while ensuring
+#   a failed synchronization cannot leave the test worker running indefinitely.
+_PREFLIGHT_TEST_WAIT_SECONDS = 5.0
 
 
 class _ConfigPort:
@@ -254,6 +264,51 @@ class ModeCoordinatorTests(unittest.TestCase):
             failed.initialize()
         with self.assertRaises(ModeCoordinatorError):
             failed.acquire('legacy', self.config)
+
+    def test_local_preflight_releases_mode_ticket_before_hash_work(self) -> None:
+        """Allow a mode save while a local preflight remains paused in hashing.
+
+        Returns:
+            None: Exact config admission is checked first, then released before
+                authority-free local work begins.
+        """
+        gui = GuiModeOwner(self.config, lambda: self.vault)
+        gui.initialize()
+        hash_started = threading.Event()
+        release_hash = threading.Event()
+        worker = ImportPreflightThread(
+            self.config, 'files', [], None, None, False, False,
+            queue.Queue(), None, gui_admission=(gui, self.config),
+        )
+
+        def held_hash_work() -> None:
+            """Pause local work at the point representing expensive hashing.
+
+            Returns:
+                None: Completes only after the concurrent config operation.
+            """
+            hash_started.set()
+            release_hash.wait()
+
+        worker._run_owned = held_hash_work
+        worker.start()
+        try:
+            self.assertTrue(hash_started.wait(_PREFLIGHT_TEST_WAIT_SECONDS))
+
+            def save_config() -> _ConfigPort:
+                """Advance the same immutable config owner by one generation.
+
+                Returns:
+                    _ConfigPort: Updated exact port accepted by GUI rebind.
+                """
+                self.config.generation += 1
+                return self.config
+
+            gui.save(save_config)
+        finally:
+            release_hash.set()
+            worker.join(_PREFLIGHT_TEST_WAIT_SECONDS)
+        self.assertFalse(worker.is_alive(), 'Local preflight worker did not exit.')
 
     def test_gui_save_is_serialized_with_active_and_child_work(self) -> None:
         """Block a GUI config write until all accepted work has closed.

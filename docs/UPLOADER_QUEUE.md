@@ -14,6 +14,21 @@ covers missed events and platforms without notifications. The producer continues
 during thumbnail preparation, HTTP, renewal and retry waits. It never hashes
 unfinished sources or starts network operations.
 
+The startup exclusion boundary uses the strict complete-scan entry point: if
+the root or any recursive subtree is unreadable or redirected, startup remains
+uninitialized and no partial set becomes `initial_sources`. During an already
+verified session, recursive reconciliation can return safe candidates from
+accessible ordinary subtrees together with `complete=false`, fixed failure
+categories/counts and a bounded set of local relative-path details. Symlink
+directories remain excluded by the existing traversal policy. A recursive
+junction or unreadable subtree makes the scan incomplete; the producer does
+not traverse it. Safe candidates are durably appended in their observed batch
+order, so a source hidden in an inaccessible subtree may receive a later
+sequence when it becomes visible. Partial scans do not revise startup
+exclusions, infer that any accepted source is missing, or advance the last
+complete scan time/generation. Finish waits for a later complete covered scan.
+Capacity and journal-publication failures remain separate fail-closed results.
+
 `winapp/uploader/watcher/queue.py` extends `state_store.py` atomic publication.
 Session `watch-drain.json` version 2 contains the exact target binding and scope,
 original folder/recursion and startup exclusions, ordered source generations,
@@ -29,6 +44,81 @@ acknowledgement is reported. A stale writer cannot replace newer Finish or
 acknowledgement evidence. Disk/readback failures preserve sources and pause
 progress while the same owner retries discovery/recovery. Journals are bounded
 at 32 MiB and 20,000 generations; exhaustion is a visible block, never eviction.
+Admission warns at 24 MiB or 15,000 generations. New source admission also
+reserves 64 KiB below the byte ceiling for an existing head's durable state
+transition. Capacity refusal retains the unaccepted source and reports
+admission degradation; it does not mark the journal corrupt or claim a fresh
+final scan. Existing accepted work can continue while its transitions remain
+inside the unchanged hard ceiling. The limit is a safe refusal boundary, not
+automatic compaction: users must Finish, review, or close retained history.
+The 20,000-generation refusal covers both a new path and a changed generation
+whose prior bytes have explicit one-use approval. A refused batch is not
+published as a completed scan: its scan generation and checkpoint stay at the
+last durable observation. The source remains on disk, outside the accepted FIFO,
+and must be reconciled again after capacity is made available. Item-cap refusal
+is an admission condition, so the consumer may continue already accepted work;
+it is not a journal-integrity failure. If a final scan cannot admit every
+eligible source, Finish remains incomplete and requires another safe review or
+session boundary. Reconciliation currently publishes a batch atomically; it
+does not checkpoint a partially scanned subtree when a later candidate reaches
+capacity. A partial recursive discovery batch is also atomic: it can admit only
+the exact candidates that were observed safely, while retaining the previous
+complete scan time/generation as the Finish witness. If publication or capacity
+fails, no candidate from that batch is reported accepted.
+
+A capacity refusal also writes one compact profile-owned witness per physical
+capture root. It binds the old target/scope, root path and device/file identity,
+recursive setting, session ID and retained session directory; it contains no
+per-photo inventory. The persistent profile record is published under the
+accepted-work owner in `capacity-handoffs/`, outside queue cleanup. Ordinary
+Finish, abandon and journal retirement do not remove it. Before a fresh session
+captures its initial exclusion baseline, a background check blocks the same or
+overlapping physical scan scope across target changes. A different folder
+remains available, but a pre-populated folder is treated as historical content
+at startup. After reviewing the exact old session and preserving all accepted
+or uncertain originals, start Watcher on a separate empty folder and wait for
+its ready baseline before moving positively never-admitted overflow originals
+there. Alternatively, select only positively never-admitted originals in the
+authorized normal Import flow after the old writer's protection permits it. A
+missing, malformed,
+redirected or over-limit handoff registry blocks startup for review; the
+application never treats its unknown sources as pre-existing exclusions.
+If the persistent profile record cannot be confirmed, the exact old session
+keeps a session-local fallback witness. Ordinary retained closure refuses
+while that fallback remains. A successful registry readback clears the matching
+fallback; if both overflow publications fail, the separately pre-armed active
+root witness still guards cross-session overlap, and the old session stays open
+for review while already accepted FIFO work remains eligible.
+
+Every GUI capture session also pre-arms one bounded exact-source witness in
+`active-capture-scopes/` after its empty journal shell is durable and before
+the worker can discover or baseline a source. The witness binds the physical
+root identity, lexical path, recursive policy, target/scope and exact session;
+it does not enumerate photographs or change FIFO/capacity limits. If the
+witness cannot be published and read back, startup stops before the first
+baseline, so the plan shell has admitted no photographs and an overlapping
+fresh session cannot silently absorb them. A matching original session can
+continue. Stop, Force Finish, retained closure, and abandonment leave the
+witness in place; a different, non-overlapping folder remains available. The
+sole empty-startup exception is an exact pre-baseline shell with no scan,
+initial boundary, accepted row or transport: after its journal is durably
+force-closed and its exact plan is read back abandoned, that session's own
+active witness can be retired. Any changed or uncertain shell keeps the guard.
+
+The active witness is retired only after the exact journal proves an unforced,
+empty completed photo cutoff with verified order and a complete post-cutoff
+scan. Report generation or delivery is not part of this photo-scope proof.
+A live clean Finish carries the selected root's identity from its verified
+complete scan and uses the same durably published queue snapshot plus exact
+plan to retire the marker. It does not probe an external source provider or
+reload the full journal while holding capture/transport ownership. After
+process loss or when that proof is unavailable, the next overlapping Start
+checks completion outside the profile lock, then rereads the marker under its
+owner before removing it. An unreadable or mismatched marker remains a blocker.
+The separate permanent capacity witness is never removed by clean photo
+completion. Older binaries that do not read `active-capture-scopes/` cannot
+provide cross-binding protection after downgrade; the current version must
+retain and inspect this evidence for safe continuation.
 
 Newly discovered batches use a valid Steam local timestamp embedded after the
 game prefix, otherwise native birth time, otherwise first observation. Equal
@@ -48,7 +138,11 @@ append operations. A user's selected gallery sort/filter can display another
 order. This change never reorders existing gallery contents.
 
 Startup exclusions remain protected. Optional original fingerprints are read
-only while the consumer is idle, with discovery continuing independently.
+by one read-only daemon owner while the consumer is idle. The consumer never
+waits for this optional stat/hash/stat; it alone merges a completed result
+against the exact committed startup signature. A stuck helper is not replaced
+or joined during shutdown. Discovery and accepted-head processing continue
+independently.
 Changed same-path content becomes a new generation. Restored confirmed bytes
 are deduplicated within the destination. A changed historical source whose
 original bytes were never fingerprinted blocks for review rather than silently
@@ -65,6 +159,13 @@ deliberately stronger than a per-target local fence. Other computers/profiles
 are outside that local proof; the server independently retains its gallery
 mutation lock. A mode ticket alone is not a single-consumer lock.
 
+The scheduled `--once` path uses the same profile pipeline lease and checks the
+retained exact-root witnesses before its one-shot scan can create a baseline or
+admit work. An overlapping or unverifiable witness stops the command with a
+fixed review instruction; a distinct non-overlapping root remains usable. This
+prevents a one-shot command from forwarding originals under another binding or
+silently converting an older unresolved source scope into pre-existing content.
+
 Only the oldest unresolved item may hash/prepare its transfer, query inventory,
 open an HTTP connection or upload. B cannot start any network stage while A is
 unstable, missing, unreadable, waiting, unauthorized or unknown. Imports no
@@ -73,14 +174,60 @@ head performs that check. Local ZIP extraction and local preview are retained.
 
 | State | Permitted next action |
 | --- | --- |
-| observed / stabilizing | Wait for the same source to become stable. |
-| inventory / preparing | Resolve only this head's authorization and preparation. |
-| dispatching | Finish the original request and persist its validated acknowledgement. |
-| retry_wait | Continue local admission; retry this head after its persisted deadline. |
-| auth_required | Retain capture and explain the required authorization action. |
-| uncertain / blocked | Retain the head; no automatic resend or later transfer without a decision. |
-| acknowledged | Only now may the following sequence start its pipeline. |
-| skipped | Explicit user disposition permits the next item; the original and unknown history remain retained. |
+| observed / discovery | Consumer validates the exact source, then moves it through stability and preparation. Later items remain queued. |
+| stabilizing / stability | Wait for this generation to remain unchanged. Review may explicitly Skip this retained head only after revalidating the exact session, head, source generation and target, with no physical transport, pending saved recovery intent or earlier unresolved marker; the original stays retained. |
+| preparing / hash or preparation | Retry safe local work. A failure enters retry wait; no server request has begun. |
+| inventory / inventory | Query only this FIFO head. Transient failures retry the same head; an inventory retry wait cannot be skipped to evade a server limit. |
+| retry_wait / source | Retry the same path when available, or explicitly Skip the exact missing head while retaining its source history. |
+| retry_wait / stability or preparation | Retry local pre-dispatch work, or explicitly Skip the retained head when no HTTP status/transport evidence exists and exact session/head/source/target checks pass with no live transport, pending saved intent or earlier unresolved marker. |
+| retry_wait / inventory or upload (including 429) | Preserve the durable absolute deadline and retry the same head after restart. A valid Retry-After is honored; absent or invalid hints use bounded local backoff. Skip is unavailable; a long server wait is not proof of failure. |
+| auth_required | Reconnect the exact linked target/account when available, or explicitly Skip this exact head when no earlier blocker or live transport remains. Legacy mode cannot silently adopt linked refresh behavior. |
+| blocked / prior_upload_review | Inspect and explicitly review the exact earlier uncertainty first, including after restart. Review marks only that exact earlier marker as reviewed; its original remains retained and it is not acknowledged. The current head may then resume its own ordinary FIFO checks; Skip is unavailable while the earlier blocker remains. |
+| blocked / source or known server refusal | Keep the exact bytes for review; an explicit Skip may advance the queue if no earlier blocker or live writer exists. |
+| uncertain / upload or recovery | A request with unknown outcome is never resent automatically. Confirm only an exact durable receipt, make a one-head explicit duplicate-reviewed approval, or explicitly Skip; each publication rechecks the exact session, target, source and idle transport. |
+| dispatching / upload | The physical request owner retains the mutation fence through actual completion. A restart turns the incomplete dispatch into uncertainty; a caller deadline does not imply cancellation. |
+| acknowledged / skipped | Terminal history is retained. Only this disposition permits the following sequence to start its pipeline. |
+
+Session-level intent adds a second gate around those item transitions:
+
+| Session condition | Admission and consumer behavior | Supported recovery |
+| --- | --- | --- |
+| Active, no cutoff | Admit safely observed generations and process one FIFO head. | Refresh is a local scan request; it does not reset retry, uncertainty or order. |
+| Finish cutoff, not completed | Admit only positively eligible pre-cutoff sources; continue accepted FIFO work and require a complete fresh scan after the last item transition. | Retry safe heads, review exact blockers, or use Force Finish if graceful completion cannot proceed. |
+| Retained stop | Preserve cutoff and every accepted row; producer/consumer do not resume or dispatch. | Explicit Continue validates the saved session/target and safe head before clearing retained stop. |
+| Force finished | Terminal admission and dispatch fence; pending outcomes and source files remain unchanged. | No resume or recovery mutation. A later Start is a new session and baseline. |
+| Completed | Durable final barrier has passed; no more admission or item transition. | Start a new session if capture is needed. |
+| Startup boundary not captured | The initial folder boundary is unknown; this session cannot safely resume as active capture. | Retry a complete initial scan or use the authorized local-close path; never promote a partial set to exclusions. |
+
+Linked mode binds the queue to the verified issuer, account, gallery and scope;
+receipt confirmation and prior-uncertainty review use that exact linked history.
+An exact linked reconnect may restore authorization without switching the
+target. Legacy mode keeps its conservative serialization and does not claim
+linked receipt or refresh semantics; ambiguous post-dispatch outcomes remain
+uncertain. A malformed legacy order is retained for review and cannot be
+renumbered into a new FIFO.
+
+These actions always address the exact current head snapshot. Stale generation,
+target, mode, receipt, attempts, saved retry deadline or live-transport evidence
+disables mutation and requires a fresh review. Recovery details show the exact
+durable head attempt count and saved wall-clock retry deadline. That saved value
+is evidence from the journal; Watcher Health separately reports the live
+monotonic Retry-After floor when one exists. Recovery display does not replace
+that floor with a newly computed policy. An interrupted cross-file decision
+is repaired idempotently from its durable intent before queue processing; if
+the intent cannot be reconstructed, retain it for read-only support and use
+only the existing confirmed local-close workflow when its exact ownership
+checks permit closure.
+
+Capacity is a queue-level admission condition, not a terminal item state. The
+near-limit warning gives the operator time to drain or review history. At a hard
+limit, new or changed generations remain on disk and accepted rows retain their
+order and receipts. If a finished scan cannot admit all eligible candidates,
+Finish remains incomplete. There is no automatic history eviction or
+compaction; the supported handoff is to drain/review the queue or explicitly
+close the exact retained session locally, preserving unresolved rows and
+original files. A malformed or unowned journal is not eligible for this
+handoff.
 
 Thumbnail/preparation errors before dispatch are retryable. Write-ahead markers
 are created after local preparation, immediately before HTTP dispatch. Linked
@@ -146,6 +293,11 @@ timestamp. A validated server hint takes precedence, with the five-second local
 minimum preventing aggressive polling. Missing/invalid hints use exponential
 5–300 second backoff. Attempts have no terminal count: intent survives repeated
 limits, restart and sleep/wake. No inventory is repeated during a known wait.
+For a live 429, the worker also keeps the remaining Retry-After duration on a
+monotonic deadline. Health uses the later of that process-local deadline and
+the persisted wall-clock deadline, so a forward wall-clock jump cannot report
+the active server wait as expired. After restart, the persisted wall deadline
+remains the available retry evidence.
 Speculative Photos preload/adjacent prefetch yields while the pipeline is
 waiting or blocked; explicit browsing remains available.
 
@@ -173,6 +325,26 @@ saved target. The panel reports the next matching session's recorded unresolved
 count and first filename. **Continue** verifies the saved issuer, account and
 gallery before handing the session to the existing scoped drain. Missing access
 leaves recovery available while the user reconnects that account.
+The recovery view reads only the latest readback-confirmed in-memory journal
+projection, so it remains available while a producer or consumer owns slow disk
+work. A decision is still authoritative only after a fail-fast acquisition of
+the mutation gate and revalidation of target, scope, leases, head and physical
+transport. A busy writer or unfinished/unknown transport rejects the decision
+without changing the journal; the original owner keeps its leases until the
+transport's actual completion event.
+
+A known server 429 retains both its durable wall-clock retry deadline and a
+process-local monotonic deadline for the same head. Moving the system clock
+forward or refreshing the queue cannot bypass the live wait. Ordinary Skip is
+unavailable for a rate-limited head, so a later request cannot evade the
+server-directed limit.
+
+While an in-process recovery decision owns a durable intent, the periodic
+producer defers reconciliation without treating the intentional pause as a
+corrupt journal or a complete fresh scan. It does not advance scan time or
+generation, clear the intent, infer absence, or satisfy Finish. The producer
+retries after that exact decision exits; if the process ends first, ordinary
+restart repair owns the retained intent.
 
 An inactive matching session can also be closed locally after confirmation.
 The Watcher owner takes the existing pipeline and target leases, checks the
@@ -364,6 +536,24 @@ new screenshot created after Start. That observation establishes renewed
 new-source uploads only. It does not resolve the earlier upload or recover
 the old FIFO, and is not the supported 1.1.2 recovery workflow.
 
+When a capture reaches the safe journal capacity, Watcher retains one bounded
+persistent profile-owned witness for the exact old scan root, destination
+binding and session. A new Start is checked before it creates a plan or takes
+an initial baseline; overlapping roots are refused so untouched overflow
+photos cannot be reclassified as pre-existing. Review or finish that exact old
+session and preserve every accepted or uncertain original. To continue with
+positively never-admitted overflow files, first start Watcher on a separate
+empty folder and wait until its initial baseline is ready; only then move those
+files into the watched folder. A pre-populated folder is excluded at startup.
+An authorized normal Import is another route for files verified never admitted,
+after the old writer's protection permits it. If profile-record publication
+cannot be confirmed, a session-local fallback keeps the old session open and
+blocks ordinary closure until matching profile-registry readback. If both
+overflow writes fail, the pre-armed active-root witness remains the overlap
+guard and the old session remains owner. Ordinary session retirement does not
+remove the persistent profile record; a factory reset may retire session-local
+fallback data but does not silently erase the profile record.
+
 ## Verification boundary
 
 Central WinApp discovery owns `test_watch_queue.py` and `test_uploader_fifo.py`;
@@ -373,3 +563,20 @@ the synthetic 22-image outage case. Ordinary feature BASIC checks source syntax
 and declaration documentation; it does not execute these runtime regressions,
 qualify the installed Windows application, establish production deployment,
 or explain unrelated Photos 503 responses without server evidence.
+
+The opt-in hosted `winapp-watcher-capacity` diagnostic builds synthetic journals
+and isolated directories of small valid PNG files at 1,000, 5,000, 10,000 and
+19,900 entries without sending network requests. It reports fixture creation
+time separately from the production discovery owner's metadata scan, then
+reports journal bytes, verified restore, durable publication/readback,
+one-generation reconciliation, idle and publication-contended consumer head
+selection, combined-benchmark Python allocation peak and optional process
+working set. The scan observation does not decode image contents; fixture
+creation and discovery are distinct reported durations. Its Tk
+probe counts callbacks before publication entry, while the atomic write is held,
+and through readback; it also reports the longest active callback interval. The
+synthetic root runs beside the real background serializer and publisher. This
+measures event-loop dispatch and passive snapshot responsiveness, not full
+application rendering or a GUI service-level objective.
+The benchmark runs only when explicitly selected and is excluded from ordinary
+discovery and baseline replay.

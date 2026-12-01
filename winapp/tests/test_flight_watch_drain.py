@@ -23,7 +23,8 @@ import time
 import unittest
 from watcher_test_support import initialize_watcher_fixture
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
+from typing import Iterator
 from unittest import mock
 
 WINAPP_DIR = Path(__file__).resolve().parents[1]
@@ -31,20 +32,48 @@ if str(WINAPP_DIR) not in sys.path:
     sys.path.insert(0, str(WINAPP_DIR))
 
 from uploader.flight_workflow import FinalizationWorker
-from uploader.flight_jobs import read_document
+from uploader.flight_jobs import SessionPlan, connection_binding, read_document
 from uploader.linked_upload import LinkedUploadTarget
 from uploader import http_transport
+from uploader.models import ImportItem, ImportJob
+from uploader import discovery as watch_discovery
 from uploader.watcher.workers import common as watch_common
 from uploader.watcher.workers import watcher as watcher_worker
 from uploader.watcher.ui import watcher as watcher_ui
+from uploader.watcher.ui.settings import shutdown as watcher_shutdown
 from uploader.watcher import state as watcher_state
-from uploader.watcher.queue import observe_watch_source
+from uploader.watcher import desktop as watcher_desktop
+from uploader.watcher import queue as watcher_queue
+from uploader.watcher.queue import WatchQueueStore, observe_watch_source
+from uploader.watcher.capture_session import (
+    CaptureEvent, CaptureEvents, start_capture_recorder,
+)
+from uploader.simconnect_location import SimCameraLocation, SimConnectLocationClient
 
 # Purpose: Bound completion of the synthetic initial-folder worker.
 # Type: float. Units: seconds. Scope: bounded watcher lifecycle regressions.
-# Consumers: startup exclusion and update continuation worker tests.
+# Consumers: startup, continuation and liveness worker regressions.
 # Rationale: Three seconds expose a stuck worker without hanging discovery.
 PREPARATION_WAIT_SECONDS = 3.0
+
+# Purpose: Trigger the durable item-count admission refusal in one source.
+# Type: int. Units: generations. Scope: one queue capacity fixture.
+# Consumers: WatchDrainTests.test_item_capacity_refusal_keeps_accepted_head_eligible.
+# Rationale: One admitted source makes the next observation exercise hard capacity.
+WATCH_QUEUE_ITEM_CAPACITY_FIXTURE = 1
+
+# Purpose: Give the mocked Watcher a stable configured profile port.
+# Type: int. Units: TCP port. Scope: one startup-failure fixture.
+# Consumers: WatchDrainTests.test_watcher_start_error_cleans_prestart_only_and_retains_live_owner.
+# Rationale: A valid unprivileged port keeps the fixture independent of sockets.
+WATCHER_START_FAILURE_CONFIG_PORT = 8091
+
+# Purpose: Satisfy the real post-cutoff completion grace without sleeping.
+# Type: float. Units: seconds. Scope: the synthetic Finish barrier race fixture.
+# Consumers: WatchDrainTests.test_partial_scan_in_progress_cannot_complete_finished_queue.
+# Rationale: A past fixture cutoff makes scan generation, not elapsed test time,
+#   control the held and released completion observations.
+FINISH_BARRIER_PAST_CUTOFF_SECONDS = 60.0
 
 
 def load_main_module() -> ModuleType:
@@ -72,6 +101,15 @@ MAIN: ModuleType
 class WatcherAppFixture(mock.Mock):
     """Supply class-dispatched Watcher helpers to a constructor-free test host."""
 
+    _watch_start_pending = False
+    _watch_start_dispatching = False
+    _watch_start_cleanup_owner = None
+    _watch_start_thread = None
+    _watch_start_result = None
+    _watch_start_mode_work = None
+    _watch_start_stale_results = None
+    _watcher_key_checking = False
+
     def watcher_reset_blocked(self) -> bool:
         """Use the production reset fence for contextual resume checks.
 
@@ -79,6 +117,14 @@ class WatcherAppFixture(mock.Mock):
             bool: Whether reset state blocks new Watcher work.
         """
         return MAIN.WatcherApp.watcher_reset_blocked(self)
+
+    def _watcher_start_owner_retained(self) -> bool:
+        """Use the production predicate for physically retained preparation.
+
+        Returns:
+            bool: Whether Watcher startup work remains owned.
+        """
+        return MAIN.WatcherApp._watcher_start_owner_retained(self)
 
     def _watcher_connection_selected(self) -> bool:
         """Use the production saved-target binding predicate.
@@ -88,9 +134,788 @@ class WatcherAppFixture(mock.Mock):
         """
         return MAIN.WatcherApp._watcher_connection_selected(self)
 
+    def _show_watch_start_blocker(self, message: str) -> None:
+        """Use the production feedback owner for a constructor-free app.
+
+        Args:
+            message (str): Localized reason the Watcher cannot start yet.
+
+        Returns:
+            None: Leaves the existing startup admission state intact.
+        """
+        return MAIN.WatcherApp._show_watch_start_blocker(self, message)
+
 
 class WatchDrainTests(unittest.TestCase):
     """Keep accepted photograph work durable across Stop, errors and restart."""
+
+    def test_start_manual_upload_defers_missing_source_probe_to_worker(self) -> None:
+        """Avoid probing every accepted original from the Tk Start callback.
+
+        Returns:
+            None: The exact recoverable path reaches the existing worker owner,
+                which performs source verification off the event loop.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / 'missing-original.jpg'
+            item = ImportItem(
+                id='fixture-item', path=str(source), source_label=str(source),
+                state='failed_retryable',
+            )
+            job = ImportJob(
+                id='fixture-job', source_kind='files', source_label=str(source),
+                target_gallery_label='Fixture gallery', items=[item],
+            )
+            config = watcher_state.WatcherConfig()
+            config.gallery_url = 'https://gallery.example.test/index.php'
+            config.api_key = 'fixture-key'
+            app = WatcherAppFixture()
+            app._ordinary_restart_closing = False
+            app.updates = None
+            app.api_key_revoke_running = False
+            app.manual_worker = None
+            app.preflight_worker = None
+            app._import_detail_request = None
+            app.current_job = job
+            app.current_config.return_value = config
+            app.capture_linked_target.return_value = None
+            app.connection_change_allowed.return_value = True
+            app._save_owned_config.return_value = config
+            app.config = config
+            app.flights.session_state.return_value = 'idle'
+            app.manual_local_thumbnails_var.get.return_value = False
+            original_is_file = Path.is_file
+
+            def reject_gui_probe(path: Path) -> bool:
+                """Fail if the Tk action touches its selected original.
+
+                Args:
+                    path (Path): Filesystem entry whose kind is requested.
+                Returns:
+                    bool: Original result for unrelated paths.
+                """
+                if path == source:
+                    raise AssertionError('Tk probed the import source.')
+                return original_is_file(path)
+
+            with mock.patch.object(
+                Path, 'is_file', autospec=True, side_effect=reject_gui_probe,
+            ):
+                MAIN.WatcherApp.start_manual_upload(app)
+
+            app.launch_manual_job.assert_called_once_with(
+                job, [source], config, None,
+            )
+
+    def test_start_manual_upload_reports_live_restart_update_and_detail_fences(self) -> None:
+        """Explain each live Start refusal in the Import status surface.
+
+        Returns:
+            None: Restart checkpoint, updater and pending detail owners each
+                give the operator a localized next action without starting work.
+        """
+        cases = (
+            (
+                True, None, None,
+                'Wait for the Watcher restart checkpoint to finish.',
+            ),
+            (
+                False, mock.Mock(blocked=mock.Mock(return_value=True)), None,
+                'An update operation is still in progress.',
+            ),
+            (
+                False, None, (1, 'job-id', 'selected'),
+                'Import details are still loading. Wait for them to finish before starting the upload.',
+            ),
+        )
+        for restart_closing, updates, detail_request, message in cases:
+            with self.subTest(message=message):
+                app = WatcherAppFixture()
+                app._ordinary_restart_closing = restart_closing
+                app.updates = updates
+                app._import_detail_request = detail_request
+                app.api_key_revoke_running = False
+                app.manual_worker = None
+                app.preflight_worker = None
+                app.manual_status_var = mock.Mock()
+                MAIN.WatcherApp.start_manual_upload(app)
+                app.manual_status_var.set.assert_called_once_with(
+                    watcher_ui.gettext(message),
+                )
+                app.launch_manual_job.assert_not_called()
+
+    def test_recoverable_import_review_defers_missing_source_probe_to_worker(self) -> None:
+        """Keep missing recovered originals visible without Tk filesystem reads.
+
+        Returns:
+            None: Explicit recovery review retains the accepted path and leaves
+                its physical availability check to the existing Import worker.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / 'missing-recovered.jpg'
+            item = ImportItem(
+                id='recovered-item', path=str(source), source_label=str(source),
+                state='failed_retryable',
+            )
+            job = ImportJob(
+                id='recovered-job', source_kind='files', source_label=str(source),
+                target_gallery_label='Fixture gallery', items=[item],
+            )
+            app = WatcherAppFixture()
+            app.exiting = False
+            app.current_job = None
+            app.job_store.recoverable_jobs.return_value = [job]
+            app.manual_selection_var = mock.Mock()
+            app.render_preflight_plan = mock.Mock()
+            app.select_tab = mock.Mock()
+            app.write_log = mock.Mock()
+            original_is_file = Path.is_file
+
+            def reject_gui_probe(path: Path) -> bool:
+                """Fail if recovery review probes its accepted original.
+
+                Args:
+                    path (Path): Filesystem entry whose kind is requested.
+                Returns:
+                    bool: Original result for unrelated paths.
+                """
+                if path == source:
+                    raise AssertionError('Tk probed the recovered source.')
+                return original_is_file(path)
+
+            with (
+                mock.patch.object(
+                    Path, 'is_file', autospec=True, side_effect=reject_gui_probe,
+                ),
+                mock.patch.object(
+                    watcher_ui.runtime.messagebox, 'askyesno', return_value=True,
+                ),
+            ):
+                MAIN.WatcherApp.offer_recoverable_jobs(app)
+
+            self.assertEqual([source], app.manual_paths)
+            self.assertEqual(job, app.current_job)
+            app.render_preflight_plan.assert_called_once()
+            app.select_tab.assert_called_once_with('import')
+
+    def test_open_watched_folder_keeps_filesystem_wait_off_tk(self) -> None:
+        """Keep a slow selected-folder stat outside the Tk callback.
+
+        Returns:
+            None: The action returns while its filesystem owner is held, then
+                opens the exact folder and queues one terminal result.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            entered = threading.Event()
+            release = threading.Event()
+            original_is_dir = Path.is_dir
+            app = WatcherAppFixture()
+            app.watched_folder_var.get.return_value = str(folder)
+            app.events = queue.Queue()
+            app._watch_folder_open_generation = 0
+            app._watch_folder_open_thread = None
+            app._watch_folder_open_cancel = None
+
+            def held_is_dir(path: Path) -> bool:
+                """Hold only the selected directory check until released.
+
+                Args:
+                    path (Path): Filesystem entry whose kind is requested.
+                Returns:
+                    bool: Real directory result after explicit release.
+                """
+                if path == folder:
+                    entered.set()
+                    if not release.wait(PREPARATION_WAIT_SECONDS):
+                        raise TimeoutError('Held folder check was not released.')
+                return original_is_dir(path)
+
+            with (
+                mock.patch.object(
+                    Path, 'is_dir', autospec=True, side_effect=held_is_dir,
+                ),
+                mock.patch.object(
+                    watcher_state.os, 'startfile', create=True,
+                ) as startfile,
+            ):
+                MAIN.WatcherApp.open_watched_folder(app)
+                self.assertTrue(entered.wait(PREPARATION_WAIT_SECONDS))
+                owner = app._watch_folder_open_thread
+                self.assertIsNotNone(owner)
+                self.assertTrue(owner.is_alive())
+                release.set()
+                assert owner is not None
+                owner.join(PREPARATION_WAIT_SECONDS)
+                self.assertFalse(owner.is_alive())
+                startfile.assert_called_once_with(str(folder))
+
+            event = app.events.get_nowait()
+            self.assertEqual('watch_folder_open_complete', event['kind'])
+            self.assertFalse(event['payload']['missing'])
+            self.assertEqual('', event['payload']['error'])
+
+    def test_open_watched_folder_cancels_stale_selection(self) -> None:
+        """Avoid opening a previous folder after the selected path changes.
+
+        Returns:
+            None: Changing the selection while fallback resolution is held
+                prevents the browser side effect and drops stale completion.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            entered = threading.Event()
+            release = threading.Event()
+            original_resolve = Path.resolve
+            app = WatcherAppFixture()
+            app.watched_folder_var.get.return_value = str(folder)
+            app.watch_folder_display_var = mock.Mock()
+            app.events = queue.Queue()
+            app._watch_folder_open_generation = 0
+            app._watch_folder_open_thread = None
+            app._watch_folder_open_cancel = None
+
+            def held_resolve(
+                path: Path, strict: bool = False,
+            ) -> Path:
+                """Hold fallback URL resolution until its owner is fenced.
+
+                Args:
+                    path (Path): Captured folder being resolved.
+                    strict (bool): Whether the underlying resolve requires existence.
+                Returns:
+                    Path: Resolved folder after explicit release.
+                """
+                if path == folder:
+                    entered.set()
+                    if not release.wait(PREPARATION_WAIT_SECONDS):
+                        raise TimeoutError('Held fallback resolve was not released.')
+                return original_resolve(path, strict=strict)
+
+            with (
+                mock.patch.object(
+                    Path, 'resolve', autospec=True, side_effect=held_resolve,
+                ),
+                mock.patch.object(
+                    watcher_state, 'os', SimpleNamespace(),
+                ),
+                mock.patch.object(watcher_shutdown.webbrowser, 'open') as browser_open,
+            ):
+                MAIN.WatcherApp.open_watched_folder(app)
+                self.assertTrue(entered.wait(PREPARATION_WAIT_SECONDS))
+                owner = app._watch_folder_open_thread
+                self.assertIsNotNone(owner)
+                app.watched_folder_var.get.return_value = str(folder / 'new-selection')
+                MAIN.WatcherApp.update_watch_folder_display(app)
+                self.assertTrue(app._watch_folder_open_cancel.is_set())
+                release.set()
+                assert owner is not None
+                owner.join(PREPARATION_WAIT_SECONDS)
+                self.assertFalse(owner.is_alive())
+                browser_open.assert_not_called()
+
+            result = app.events.get_nowait()
+            self.assertEqual(result['kind'], 'watch_folder_open_complete')
+            self.assertIs(result['payload']['owner'], owner)
+            self.assertTrue(result['payload']['cancelled'])
+            app.events.put(result)
+            app.exiting = False
+            app._event_drain_total_count = 0
+            app._event_drain_last_count = 0
+            app._take_watcher_publication_fallback = lambda: None
+            MAIN.WatcherApp._drain_event_batch(app)
+            self.assertIsNone(app._watch_folder_open_thread)
+            self.assertIsNone(app._watch_folder_open_cancel)
+
+    def test_open_watched_folder_start_error_retains_live_owner(self) -> None:
+        """Retain an open-folder owner when Thread.start raises after entry.
+
+        Returns:
+            None: The physical filesystem owner stays supervised until it
+                returns, and its terminal event remains available to Tk.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            entered = threading.Event()
+            release = threading.Event()
+            original_is_dir = Path.is_dir
+            original_start = threading.Thread.start
+            app = WatcherAppFixture()
+            app.watched_folder_var.get.return_value = str(folder)
+            app.status_var = mock.Mock()
+            app.events = queue.Queue()
+            app._watch_folder_open_generation = 0
+            app._watch_folder_open_thread = None
+            app._watch_folder_open_cancel = None
+
+            def held_is_dir(path: Path) -> bool:
+                """Hold the real folder check after its worker enters.
+
+                Args:
+                    path (Path): Filesystem entry whose folder kind is checked.
+                Returns:
+                    bool: Original directory status after explicit release.
+                """
+                if path == folder:
+                    entered.set()
+                    if not release.wait(PREPARATION_WAIT_SECONDS):
+                        raise TimeoutError('Held folder check was not released.')
+                return original_is_dir(path)
+
+            def start_then_raise(thread: threading.Thread) -> None:
+                """Raise after a real child thread has acquired physical work.
+
+                Args:
+                    thread (threading.Thread): Open-folder owner being started.
+                Returns:
+                    None: The child continues under the original Thread runtime.
+                """
+                original_start(thread)
+                raise RuntimeError('Synthetic late start error.')
+
+            with (
+                mock.patch.object(
+                    Path, 'is_dir', autospec=True, side_effect=held_is_dir,
+                ),
+                mock.patch.object(
+                    watcher_state.os, 'startfile', create=True,
+                ) as startfile,
+                mock.patch.object(
+                    threading.Thread, 'start', autospec=True,
+                    side_effect=start_then_raise,
+                ),
+            ):
+                MAIN.WatcherApp.open_watched_folder(app)
+                self.assertTrue(entered.wait(PREPARATION_WAIT_SECONDS))
+                owner = app._watch_folder_open_thread
+                self.assertIsNotNone(owner)
+                self.assertTrue(owner.is_alive())
+                self.assertIsNotNone(app._watch_folder_open_cancel)
+                app.status_var.set.assert_called_once_with(
+                    watcher_ui.gettext(
+                        'Wait for the current Watcher operation to finish.',
+                    ),
+                )
+                release.set()
+                assert owner is not None
+                owner.join(PREPARATION_WAIT_SECONDS)
+                self.assertFalse(owner.is_alive())
+                startfile.assert_called_once_with(str(folder))
+
+            event = app.events.get_nowait()
+            self.assertEqual('watch_folder_open_complete', event['kind'])
+
+    def test_tk_start_reports_existing_reset_restart_update_and_pending_fences(self) -> None:
+        """Keep blocked Start actions visible without clearing accepted startup.
+
+        Returns:
+            None: Both Start entrypoints preserve each existing admission fence
+                and show localized retry instructions for a live owner and the
+                Photos contextual entry point.
+        """
+        cases = (
+            (
+                'reset', 'Wait for the current Watcher operation to finish.',
+                {'_watcher_reset_running': True},
+            ),
+            (
+                'restart', 'Wait for the Watcher restart checkpoint to finish.',
+                {'_ordinary_restart_closing': True},
+            ),
+            (
+                'update',
+                'Wait for the update operation to finish before starting capture.',
+                {'updates': SimpleNamespace(blocked=lambda: True)},
+            ),
+            (
+                'pending', 'Wait for the current Watcher operation to finish.',
+                {'_watch_start_pending': True},
+            ),
+        )
+        entrypoints = ('start', '_start_watcher')
+        for reason, message, overrides in cases:
+            applicable = entrypoints if reason != 'pending' else ('start',)
+            for entrypoint in applicable:
+                with self.subTest(reason=reason, entrypoint=entrypoint):
+                    app = WatcherAppFixture()
+                    app._watcher_profile = None
+                    app._watcher_reset_running = False
+                    app._watcher_profile_invalid = False
+                    app._ordinary_restart_closing = False
+                    app._watch_start_pending = True
+                    app.worker = None
+                    app.status_var = mock.Mock()
+                    app.updates = SimpleNamespace(blocked=lambda: False)
+                    for name, value in overrides.items():
+                        setattr(app, name, value)
+
+                    getattr(self.main.WatcherApp, entrypoint)(app)
+
+                    app.status_var.set.assert_called_once_with(
+                        watcher_ui.gettext(message),
+                    )
+                    self.assertTrue(app._watch_start_pending)
+                    self.assertIsNone(app.worker)
+
+        for entrypoint in entrypoints:
+            with self.subTest(reason='live_worker', entrypoint=entrypoint):
+                app = WatcherAppFixture()
+                app._watcher_profile = None
+                app._watcher_reset_running = False
+                app._watcher_profile_invalid = False
+                app._ordinary_restart_closing = False
+                app._watch_start_pending = False
+                app._watch_start_dispatching = False
+                app._watch_start_cleanup_owner = None
+                app.worker = mock.Mock()
+                app.worker.is_alive.return_value = True
+                app.api_key_revoke_running = False
+                app.status_var = mock.Mock()
+                app.updates = SimpleNamespace(blocked=lambda: False)
+
+                getattr(self.main.WatcherApp, entrypoint)(app)
+
+                app.status_var.set.assert_called_once_with(
+                    watcher_ui.gettext(
+                        'Wait for the current Watcher operation to finish.',
+                    ),
+                )
+                self.assertIsNotNone(app.worker)
+                app.worker.is_alive.assert_called_once_with()
+
+        app = WatcherAppFixture()
+        app._watcher_profile = None
+        app._watcher_reset_running = False
+        app._watcher_profile_invalid = False
+        app._watch_start_pending = True
+        app.status_var = mock.Mock()
+        app.updates = SimpleNamespace(blocked=lambda: False)
+        app.linking_manager = mock.Mock()
+
+        self.main.WatcherApp.open_gallery_watcher(
+            app, mock.Mock(), mock.Mock(),
+        )
+
+        app.status_var.set.assert_called_with(
+            watcher_ui.gettext(
+                'Wait for the current Watcher operation to finish.',
+            ),
+        )
+        app.linking_manager.start_photos_watcher.assert_not_called()
+
+        app = WatcherAppFixture()
+        app._watcher_profile = None
+        app._watcher_reset_running = False
+        app._watcher_profile_invalid = False
+        app._ordinary_restart_closing = False
+        app._watch_start_pending = False
+        app._watch_start_generation = 0
+        app._watch_start_cancel = None
+        app.worker = None
+        app.flights = SimpleNamespace(session_state=lambda: 'active')
+        app.status_var = mock.Mock()
+        app.updates = SimpleNamespace(blocked=lambda: False)
+        app.refresh_watcher_header = mock.Mock()
+        app.watcher_action_button = None
+        app.watch_start_progress = None
+        app._set_watch_start_activity = (
+            self.main.WatcherApp._set_watch_start_activity.__get__(
+                app, WatcherAppFixture,
+            )
+        )
+
+        self.main.WatcherApp.open_gallery_watcher(
+            app, mock.Mock(), mock.Mock(),
+        )
+
+        app.status_var.set.assert_called_with(
+            watcher_ui.gettext(
+                'Wait for the current Watcher operation to finish.',
+            ),
+        )
+        self.assertFalse(app._watch_start_pending)
+        self.assertIsNone(app.worker)
+
+    def test_desktop_interrupt_uses_background_retention_publisher(self) -> None:
+        """Avoid waiting on the photo journal in the capture command owner.
+
+        Returns:
+            None: The worker owns asynchronous cutoff publication while UTC and
+                Flight stop independently and the desktop transition lock is free.
+        """
+        capture = object.__new__(watcher_desktop.DesktopCapture)
+        capture.finalizer = None
+        capture._worker_transition = threading.Lock()
+        worker = mock.Mock()
+        worker.is_alive.return_value = True
+        worker.start_retained_stop_publication.return_value = True
+        capture.worker = worker
+        capture.utc = mock.Mock()
+        capture.recorder = mock.Mock()
+        capture.emit = mock.Mock()
+        with mock.patch.object(
+            watcher_worker, 'watch_recovery_owner_held', return_value=True,
+        ):
+            capture.interrupt()
+
+        worker.start_retained_stop_publication.assert_called_once_with()
+        worker.publish_retained_stop.assert_not_called()
+        capture.utc.stop.assert_called_once_with()
+        capture.recorder.stop.assert_called_once_with()
+        self.assertTrue(capture._worker_transition.acquire(blocking=False))
+        capture._worker_transition.release()
+
+    def test_qt_start_capacity_handoff_refuses_before_creating_session(self) -> None:
+        """Stop Qt Start before its recorder plan or queue can be created.
+
+        Returns:
+            None: Both an overlapping witness and unreadable history refuse
+                before any recorder, worker, or durable session side effect.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            folder = root / 'watch'
+            folder.mkdir()
+            config = SimpleNamespace(
+                watched_folder=str(folder), watch_recursive=False,
+            )
+            capture = object.__new__(watcher_desktop.DesktopCapture)
+            capture._context_cleanup_failed = False
+            capture._start_cancel_lock = threading.Lock()
+            capture._start_cancel = None
+            capture._start_cancel_available = False
+            capture.root = root / 'flights'
+            capture.snapshot = mock.Mock(return_value=SimpleNamespace(alive=False))
+            capture._workspace = mock.Mock()
+            capture._connection = mock.Mock(return_value=(
+                config, mock.Mock(), None, 'a' * 64,
+            ))
+
+            for result, message in (
+                (True, 'This folder overlaps an earlier Watcher capture'),
+                (OSError('invalid retained witness'),
+                 'Earlier capture handoff could not be verified'),
+            ):
+                with self.subTest(message=message):
+                    with (
+                        mock.patch.object(
+                            watcher_desktop, 'pending_sessions', return_value=False,
+                        ),
+                        mock.patch.object(
+                            watcher_desktop, 'capacity_handoff_overlaps',
+                            side_effect=result if isinstance(result, OSError)
+                            else None, return_value=result if type(result) is bool
+                            else None,
+                        ) as overlap,
+                        mock.patch.object(
+                            watcher_desktop, 'prepare_capture_recording',
+                        ) as prepare,
+                        mock.patch.object(
+                            watcher_desktop, 'WatcherThread',
+                        ) as worker_type,
+                    ):
+                        with self.assertRaisesRegex(ValueError, message):
+                            capture.start()
+                    overlap.assert_called_once()
+                    prepare.assert_not_called()
+                    worker_type.assert_not_called()
+
+    def test_optional_recorder_prestart_failure_keeps_photo_owner_admissible(self) -> None:
+        """Treat a fresh recorder pre-start failure as warning-only work.
+
+        Returns:
+            None: Confirms the shared capture owner reports the fault without
+                inventing a recorder thread or propagating startup failure.
+        """
+        recorder = threading.Thread(target=lambda: None)
+        warnings: list[tuple[str, str]] = []
+        with mock.patch.object(
+            recorder, 'start', side_effect=RuntimeError('synthetic pre-start'),
+        ):
+            started = start_capture_recorder(
+                recorder, lambda level, message: warnings.append((level, message)),
+                'localized recorder warning',
+            )
+        self.assertFalse(started)
+        self.assertIsNone(recorder.ident)
+        self.assertEqual(
+            warnings, [('warning', 'localized recorder warning')],
+        )
+
+    def test_optional_recorder_start_error_preserves_started_thread(self) -> None:
+        """Keep ownership when Thread.start raises after creating its thread.
+
+        Returns:
+            None: Confirms the shared owner recognizes the started thread and
+                does not issue a false photos-only warning.
+        """
+        release = threading.Event()
+        recorder = threading.Thread(target=release.wait)
+        original_start = recorder.start
+        warnings: list[tuple[str, str]] = []
+
+        def start_then_raise() -> None:
+            """Start the thread before simulating a late admission error.
+
+            Returns:
+                None: The genuine recorder thread remains owned by the test.
+            Raises:
+                RuntimeError: Simulates an error after the thread started.
+            """
+            original_start()
+            raise RuntimeError('synthetic post-start')
+
+        try:
+            with mock.patch.object(recorder, 'start', side_effect=start_then_raise):
+                started = start_capture_recorder(
+                    recorder,
+                    lambda level, message: warnings.append((level, message)),
+                    'localized recorder warning',
+                )
+            self.assertTrue(started)
+            self.assertTrue(recorder.is_alive())
+            self.assertEqual(warnings, [])
+        finally:
+            release.set()
+            if recorder.ident is not None:
+                recorder.join(timeout=PREPARATION_WAIT_SECONDS)
+
+    def test_watcher_start_error_cleans_prestart_only_and_retains_live_owner(self) -> None:
+        """Preserve a worker that became live before its start wrapper failed.
+
+        Returns:
+            None: The current startup receipt admits exactly one physical
+                start attempt and retains any owner that acquired an ident.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            target = LinkedUploadTarget(
+                mock.Mock(), "https://gallery.example.test", 7, 9,
+                "Screenshots", "synthetic watcher key",
+            )
+            config = self.main.WatcherConfig(
+                gallery_url="https://gallery.example.test",
+                api_key="fixture-key",
+                watched_folder=str(folder),
+                watch_recursive=False,
+                delete_uploaded_files=False,
+                scan_interval_seconds=0.0,
+                stable_seconds=0.0,
+            )
+            for worker_started, became_live in (
+                (False, False), (True, True), (True, False),
+            ):
+                with self.subTest(
+                    worker_started=worker_started, became_live=became_live,
+                ):
+                    app = WatcherAppFixture()
+                    app._watcher_profile = None
+                    app._watcher_reset_running = False
+                    app._watcher_profile_invalid = False
+                    app._ordinary_restart_closing = False
+                    app._watch_start_pending = True
+                    app._watch_start_generation = 1
+                    app._watch_start_completed_generation = -1
+                    app._watch_start_cancel = None
+                    app._watch_start_result_lock = threading.Lock()
+                    app._watch_start_result = None
+                    app._watch_start_stale_results = {}
+                    app._watch_start_mode_work = None
+                    app._watch_start_target = target
+                    app.api_key_revoke_running = False
+                    app.worker = None
+                    app.manual_worker = None
+                    app.updates = None
+                    app.watched_folder_var.get.return_value = str(folder)
+                    app.flights.can_start.return_value = True
+                    app.flights.start_session.return_value = folder
+                    app.capture_linked_target.return_value = target
+                    app.current_watcher_config.return_value = config
+                    app.connection_change_allowed.return_value = True
+                    app._save_owned_config.return_value = config
+                    app.config_store.mode_port.return_value = (
+                        WATCHER_START_FAILURE_CONFIG_PORT
+                    )
+                    app.status_var = mock.Mock()
+                    app.watch_start_progress = None
+                    app.watcher_action_button = None
+                    app.refresh_watcher_header = mock.Mock()
+                    app._set_watch_start_activity = (
+                        self.main.WatcherApp._set_watch_start_activity.__get__(
+                            app, WatcherAppFixture,
+                        )
+                    )
+                    app._watch_start_failed = (
+                        self.main.WatcherApp._watch_start_failed.__get__(
+                            app, WatcherAppFixture,
+                        )
+                    )
+                    worker = object.__new__(self.main.WatcherThread)
+                    threading.Thread.__init__(worker, daemon=True)
+                    worker.config = config
+                    worker.linked_target = target
+                    target_lease = mock.Mock()
+                    worker._linked_lease = target_lease
+                    worker.start = mock.Mock(side_effect=RuntimeError(
+                        "synthetic start error",
+                    ))
+                    if worker_started:
+                        worker._ident = 7
+                    worker.is_alive = mock.Mock(return_value=became_live)
+                    app.events = queue.Queue()
+                    app.root = mock.Mock()
+                    app.status_var = mock.Mock()
+                    app._set_watch_start_activity = mock.Mock()
+                    app.refresh_watcher_action = mock.Mock()
+                    app.refresh_utc_sync = mock.Mock()
+                    app.refresh_activity_monitor_state = mock.Mock()
+                    app.write_log = mock.Mock()
+                    app.linking_manager = SimpleNamespace(
+                        discard_photos_watcher_target=mock.Mock(),
+                    )
+                    payload = {
+                        'generation': 1, 'cancelled': False, 'worker': worker,
+                        'binding': 'binding', 'config': config, 'config_port': object(),
+                        'profile': None, 'preferences': None, 'dispatch': None,
+                        'recorder': None, 'plan': None, 'contextual_flight': False,
+                        'contextual_target': target, 'error': '', 'error_kind': '',
+                        'queue_ready': True, 'mode_work': None,
+                        'lease_released': False, 'lease_cleanup_error': '',
+                    }
+                    app._schedule_unstarted_watcher_cleanup = (
+                        self.main.WatcherApp._schedule_unstarted_watcher_cleanup.__get__(
+                            app, WatcherAppFixture,
+                        )
+                    )
+                    with (
+                        mock.patch.object(watcher_ui.runtime.messagebox, "showerror") as showerror,
+                    ):
+                        self.main.WatcherApp.finish_watcher_start(app, payload)
+
+                    if worker_started:
+                        self.assertIs(app.worker, worker)
+                        target_lease.release.assert_not_called()
+                        app.flights.stop.assert_not_called()
+                        expected_status = (
+                            "still running" if became_live else "stopped after"
+                        )
+                        activity_message = app._set_watch_start_activity.call_args.args[1]
+                        self.assertIn(expected_status, activity_message)
+                        self.assertNotIn("synthetic start error", activity_message)
+                        showerror.assert_not_called()
+                    else:
+                        cleanup_event = app.events.get(
+                            timeout=PREPARATION_WAIT_SECONDS,
+                        )
+                        self.assertEqual(
+                            'watch_start_lease_cleanup', cleanup_event['kind'],
+                        )
+                        self.assertIs(app.worker, worker)
+                        target_lease.release.assert_called_once_with()
+                        self.assertIsNone(worker._linked_lease)
+                        self.assertIsNotNone(app._watch_start_cleanup_owner)
+                        app.linking_manager.discard_photos_watcher_target.assert_not_called()
+                        showerror.assert_called_once()
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -214,9 +1039,10 @@ class WatchDrainTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             folder = root / 'watch'
-            workspace = root / 'session'
+            profile = root / 'profile'
+            workspace = profile / 'flights' / 'session'
             folder.mkdir()
-            workspace.mkdir()
+            workspace.mkdir(parents=True)
             old_photo = folder / 'already-present.jpg'
             old_photo.write_bytes(b'historical screenshot')
             first = self.make_watcher(folder, workspace)
@@ -325,6 +1151,494 @@ class WatchDrainTests(unittest.TestCase):
             self.assertIs(row['frozen'], False)
             self.assertEqual(0.0, row['cutoff'])
 
+    def test_accepted_drain_progresses_when_capture_discovery_fails(self) -> None:
+        """Drain already accepted work after a producer-only scan failure.
+
+        Returns:
+            None: An accepted original is acknowledged despite later discovery
+                failure, while the original remains available to its owner.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            folder = root / 'watch'
+            workspace = root / 'session'
+            folder.mkdir()
+            workspace.mkdir()
+            source = folder / 'accepted-before-failure.jpg'
+            source.write_bytes(b'accepted original')
+            watcher = self.make_watcher(folder, workspace)
+            watcher.configure_drain(workspace, ())
+            watcher._queue.reconcile([observe_watch_source(source, 1.0)])
+            watcher.request_drain()
+            uploaded = threading.Event()
+            producer_failed = threading.Event()
+
+            def confirm_upload(
+                _url: str, path: Path, _metadata: dict[str, str],
+                _digest: str, _size: int,
+            ) -> dict[str, int]:
+                """Acknowledge the accepted source and stop this fixture run.
+
+                Args:
+                    _url (str): Synthetic upload endpoint.
+                    path (Path): Accepted source owned by the drain.
+                    _metadata (dict[str, str]): Synthetic capture metadata.
+                    _digest (str): Captured source digest.
+                    _size (int): Captured source length.
+
+                Returns:
+                    dict[str, int]: Confirmed upload result for the fixture.
+                """
+                self.assertEqual(source, path)
+                uploaded.set()
+                watcher.stop_event.set()
+                return {'uploaded': 1, 'scanned': 1}
+
+            def record_discovery_error(level: str, message: str) -> None:
+                """Observe the producer's published failure without replacing it.
+
+                Args:
+                    level (str): Original Watcher event severity.
+                    message (str): Original human-readable Watcher status.
+
+                Returns:
+                    None: Forwards every event and signals after error state is set.
+                """
+                watcher.emit_original(level, message)
+                producer_error = str(getattr(watcher, '_producer_error', ''))
+                if level == 'error' and 'discover' in producer_error.casefold():
+                    producer_failed.set()
+
+            watcher.emit_original = watcher.emit
+            watcher.emit = record_discovery_error
+            watcher.upload_watched_file.side_effect = confirm_upload
+
+            ensure_producer = watcher._ensure_capture_producer
+
+            def start_producer_before_consumer(folder_path: Path) -> None:
+                """Wait until the real producer publishes its injected failure.
+
+                Args:
+                    folder_path (Path): Captured folder passed to the producer.
+
+                Returns:
+                    None: The consumer starts only after the fault is observable.
+                """
+                ensure_producer(folder_path)
+                if not producer_failed.wait(PREPARATION_WAIT_SECONDS):
+                    raise TimeoutError('Producer failure was not published.')
+
+            worker = threading.Thread(
+                target=watcher._run_owned,
+                name='watch-discovery-failure-drain-regression',
+                daemon=True,
+            )
+            try:
+                with mock.patch.object(
+                    watcher_worker, 'discover_watch_sources_partial',
+                    side_effect=OSError('synthetic discovery failure'),
+                ), mock.patch.object(
+                    watcher, '_ensure_capture_producer',
+                    side_effect=start_producer_before_consumer,
+                ):
+                    worker.start()
+                    worker.join(PREPARATION_WAIT_SECONDS)
+            finally:
+                watcher.stop_event.set()
+                watcher._producer_stop.set()
+                watcher._producer_wake.set()
+                watcher._consumer_wake.set()
+                if worker.ident is not None:
+                    worker.join(PREPARATION_WAIT_SECONDS)
+
+            self.assertFalse(worker.is_alive(), 'Drain fixture did not exit.')
+            self.assertTrue(uploaded.is_set(), 'Accepted work did not drain.')
+            self.assertTrue(source.exists(), 'Acknowledgement removed the original.')
+            self.assertIsNone(watcher._queue.head())
+
+    def test_item_capacity_refusal_keeps_accepted_head_eligible(self) -> None:
+        """Keep admitted FIFO work draining when a new source hits item capacity.
+
+        Returns:
+            None: Capacity refusal remains an admission fault, accepted work is
+                acknowledged, the overflow handoff blocks a new baseline, and
+                both original source files remain available for review. A new
+                empty root can baseline first and admit an exact original only
+                after the explicit ready boundary.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            folder = root / 'watch'
+            profile = root / 'profile'
+            workspace = profile / 'flights' / 'session'
+            folder.mkdir()
+            workspace.mkdir(parents=True)
+            accepted = folder / 'accepted.png'
+            accepted_bytes = b'accepted original bytes'
+            accepted.write_bytes(accepted_bytes)
+            watcher = self.make_watcher(folder, workspace)
+            with mock.patch.object(
+                watcher_queue, 'WATCH_QUEUE_MAX_ITEMS',
+                WATCH_QUEUE_ITEM_CAPACITY_FIXTURE,
+            ):
+                binding = connection_binding(
+                    http_transport.normalize_upload_url(watcher.config.gallery_url),
+                    watcher.config.api_key.strip(),
+                )
+                SessionPlan(workspace, binding, (), False).save()
+                with (
+                    mock.patch.object(watcher_state, 'CONFIG_DIR', profile),
+                    mock.patch.object(
+                        watcher_worker, 'record_capacity_handoff',
+                        side_effect=OSError('profile witness fault'),
+                    ),
+                    mock.patch.object(
+                        watcher_worker, 'record_unverified_capacity_handoff',
+                        side_effect=OSError('session witness fault'),
+                    ),
+                ):
+                    # The active exact-root witness must predate both baseline
+                    # capture and the injected post-refusal witness failures.
+                    watcher.configure_drain(workspace, ())
+                    watcher._queue.reconcile([observe_watch_source(accepted, 1.0)])
+                    accepted_scan_generation = watcher._queue.scan_generation
+                    refused = folder / 'refused.png'
+                    refused_bytes = b'unadmitted original bytes'
+                    refused.write_bytes(refused_bytes)
+                    watcher.scan_once(
+                        folder, 'https://gallery.example.test/upload',
+                    )
+                    self.assertTrue(
+                        watcher_worker.capacity_handoff_overlaps(
+                            profile, folder, False,
+                        ),
+                    )
+                    separate = root / 'separate'
+                    separate.mkdir()
+                    self.assertFalse(
+                        watcher_worker.capacity_handoff_overlaps(
+                            profile, separate, False,
+                        ),
+                    )
+
+            watcher.upload_watched_file.assert_called_once()
+            self.assertEqual(
+                accepted, watcher.upload_watched_file.call_args.args[1],
+            )
+            self.assertEqual('', watcher._queue_persistence_error)
+            self.assertIn(
+                'durable active-folder protection still blocks overlapping Watcher starts',
+                watcher._producer_error,
+            )
+            self.assertEqual(
+                accepted_scan_generation, watcher._queue.scan_generation,
+            )
+            items = watcher._queue.items()
+            self.assertEqual(WATCH_QUEUE_ITEM_CAPACITY_FIXTURE, len(items))
+            self.assertEqual('acknowledged', items[0].state)
+            self.assertEqual(accepted_bytes, accepted.read_bytes())
+            self.assertEqual(refused_bytes, refused.read_bytes())
+            recovered = WatchQueueStore(
+                workspace / 'watch-drain.json', binding, folder, False,
+            )
+            recovered.restore(read_only=True)
+            self.assertIsNone(recovered.head())
+            self.assertTrue(watcher_worker.capacity_handoff_overlaps(
+                profile, folder, False,
+            ), 'A new reader/target must not baseline the overlapping source root.')
+
+            new_workspace = profile / 'flights' / 'separate-session'
+            new_workspace.mkdir(parents=True)
+            SessionPlan(new_workspace, binding, (), False).save()
+            new_watcher = self.make_watcher(separate, new_workspace)
+            ready_publisher = watcher_worker.publish_capture_control
+
+            def stop_after_empty_baseline(
+                events: CaptureEvents, event: CaptureEvent,
+            ) -> None:
+                """Stop only after production publishes the ready boundary.
+
+                Args:
+                    events (CaptureEvents): Watcher lifecycle mailbox owned by the fixture.
+                    event (CaptureEvent): Exact startup control or other owner event.
+                Returns:
+                    None: Preserves event delivery and ends after empty baseline.
+                """
+                ready_publisher(events, event)
+                if (isinstance(event, dict)
+                        and event.get('kind') == 'watcher_start_ready'):
+                    new_watcher.stop_event.set()
+
+            with mock.patch.object(watcher_state, 'CONFIG_DIR', profile), mock.patch.object(
+                    watcher_worker, 'publish_capture_control',
+                    side_effect=stop_after_empty_baseline):
+                new_watcher.configure_drain(new_workspace, None)
+                new_watcher.run()
+            self.assertTrue(new_watcher.initial_captured)
+            self.assertEqual([], new_watcher._queue.data['initial'])
+            startup_events: list[CaptureEvent] = []
+            while not new_watcher.events.empty():
+                startup_events.append(new_watcher.events.get_nowait())
+            self.assertTrue(any(
+                isinstance(event, dict)
+                and event.get('kind') == 'watcher_start_ready'
+                for event in startup_events
+            ))
+            admitted = separate / refused.name
+            admitted.write_bytes(refused_bytes)
+            new_watcher.stop_event.clear()
+            new_watcher.scan_once(
+                separate, 'https://gallery.example.test/upload',
+            )
+            self.assertEqual(1, new_watcher.upload_watched_file.call_count)
+            self.assertEqual(admitted, new_watcher.upload_watched_file.call_args.args[1])
+            self.assertEqual(refused_bytes, admitted.read_bytes())
+            self.assertEqual('acknowledged', new_watcher._queue.items()[0].state)
+            self.assertIsNone(new_watcher._queue.head())
+
+    def test_slow_optional_simconnect_read_does_not_hold_screenshot_upload(self) -> None:
+        """Keep FIFO upload moving while one native location read is stuck.
+
+        Returns:
+            None: The native reader keeps sole ownership after caller timeout;
+                the photo uploads without stale or competing coordinates.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            folder = root / 'watch'
+            workspace = root / 'session'
+            folder.mkdir()
+            workspace.mkdir()
+            source = folder / 'native-read-stall.jpg'
+            source.write_bytes(b'accepted screenshot')
+            watcher = self.make_watcher(folder, workspace)
+            watcher.config.attach_sim_camera_metadata = True
+            watcher.sim_camera_metadata_fields = (
+                MAIN.WatcherThread.sim_camera_metadata_fields.__get__(
+                    watcher, MAIN.WatcherThread,
+                )
+            )
+            watcher.configure_drain(workspace, ())
+            watcher._queue.reconcile([observe_watch_source(source, 1.0)])
+            watcher.request_drain()
+            native_entered = threading.Event()
+            release_native = threading.Event()
+            native_owner_finished = threading.Event()
+            uploaded = threading.Event()
+            native_calls = 0
+
+            def hold_native_read() -> tuple[SimCameraLocation | None, str]:
+                """Hold the synthetic native owner past its caller deadline.
+
+                Returns:
+                    tuple[SimCameraLocation | None, str]: Late coordinates that
+                        must be discarded
+                        because the original Watcher caller already timed out.
+                """
+                nonlocal native_calls
+                native_calls += 1
+                native_entered.set()
+                release_native.wait()
+                return SimCameraLocation(
+                    latitude=1.0, longitude=2.0, altitude=3.0,
+                    source='synthetic',
+                ), 'late synthetic result'
+
+            simconnect_client = SimConnectLocationClient()
+            simconnect_client.current_location = hold_native_read
+
+            def finish_native_diagnostics() -> dict[str, str]:
+                """Signal that the process-owned read reached its final step.
+
+                Returns:
+                    dict[str, str]: Empty diagnostics for this synthetic read.
+                """
+                native_owner_finished.set()
+                return {}
+
+            simconnect_client.diagnostics_snapshot = finish_native_diagnostics
+            watcher.simconnect_client = simconnect_client
+
+            def confirm_upload(
+                _url: str, path: Path, metadata: dict[str, str],
+                _digest: str, _size: int,
+            ) -> dict[str, int]:
+                """Record metadata and stop after the accepted photo succeeds.
+
+                Args:
+                    _url (str): Synthetic upload endpoint.
+                    path (Path): Accepted screenshot sent to the transport.
+                    metadata (dict[str, str]): Optional simulator form fields.
+                    _digest (str): Captured source digest.
+                    _size (int): Captured source length.
+
+                Returns:
+                    dict[str, int]: Confirmed synthetic upload response.
+                """
+                self.assertEqual(source, path)
+                self.assertEqual({}, metadata)
+                uploaded.set()
+                watcher.stop_event.set()
+                return {'uploaded': 1, 'scanned': 1}
+
+            watcher.upload_watched_file.side_effect = confirm_upload
+            worker = threading.Thread(
+                target=watcher._run_owned,
+                name='watch-simconnect-read-isolation-regression',
+                daemon=True,
+            )
+            try:
+                with mock.patch.object(watcher_worker, 'msfs_running', return_value=True):
+                    worker.start()
+                    self.assertTrue(
+                        native_entered.wait(PREPARATION_WAIT_SECONDS),
+                        'Watcher never entered the optional native read.',
+                    )
+                    self.assertTrue(
+                        uploaded.wait(PREPARATION_WAIT_SECONDS),
+                        'Optional SimConnect read blocked screenshot upload.',
+                    )
+                    later_fields = MAIN.WatcherThread.sim_camera_metadata_fields(
+                        watcher, source,
+                    )
+                    self.assertEqual({}, later_fields)
+                    self.assertEqual(1, native_calls)
+            finally:
+                release_native.set()
+                watcher.stop_event.set()
+                watcher._producer_stop.set()
+                watcher._producer_wake.set()
+                watcher._consumer_wake.set()
+                if worker.ident is not None:
+                    worker.join(PREPARATION_WAIT_SECONDS)
+
+            self.assertFalse(worker.is_alive(), 'Watcher did not leave the drain.')
+            self.assertTrue(source.exists(), 'Optional metadata failure lost the source.')
+            if native_entered.is_set():
+                self.assertTrue(
+                    native_owner_finished.wait(PREPARATION_WAIT_SECONDS),
+                    'Synthetic native owner did not finish after release.',
+                )
+
+    def test_retired_utc_reader_does_not_hold_photo_report_drain(self) -> None:
+        """Let photo/report finalization finish while an old clock read retires.
+
+        Returns:
+            None: A live UTC worker does not block this exact photo queue drain.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            plan = SimpleNamespace(
+                directory=Path(temporary) / 'no-journal', binding='synthetic',
+                reports_enabled=True, abandoned=False,
+            )
+            capture = SimpleNamespace(
+                recorder=None,
+                utc=SimpleNamespace(is_alive=lambda: True),
+                worker=None,
+            )
+            watcher_desktop.DesktopCapture._wait_for_drain(
+                capture, plan, None, threading.Event(),
+                time.monotonic() + PREPARATION_WAIT_SECONDS,
+            )
+
+    def test_photo_only_qt_drain_ignores_retired_recorder_and_utc(self) -> None:
+        """Keep unrelated recorder and UTC owners out of a Qt photo-only drain.
+
+        Returns:
+            None: The exact empty queue drain returns while both physical owners
+                remain held, then cleanup releases and joins them.
+        """
+        recorder_entered = threading.Event()
+        utc_entered = threading.Event()
+        release = threading.Event()
+
+        def hold_physical_owner(entered: threading.Event) -> None:
+            """Hold an independent native owner until explicit release.
+
+            Args:
+                entered (threading.Event): Signals this owner's physical entry.
+            Returns:
+                None: Waits for the fixture's cleanup event.
+            """
+            entered.set()
+            if not release.wait(PREPARATION_WAIT_SECONDS):
+                raise TimeoutError('Held independent owner was not released.')
+
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary) / 'photo-only'
+            directory.mkdir()
+            recorder = threading.Thread(
+                target=hold_physical_owner, args=(recorder_entered,), daemon=True,
+            )
+            recorder.directory = directory
+            utc = threading.Thread(
+                target=hold_physical_owner, args=(utc_entered,), daemon=True,
+            )
+            recorder.start()
+            utc.start()
+            try:
+                self.assertTrue(recorder_entered.wait(PREPARATION_WAIT_SECONDS))
+                self.assertTrue(utc_entered.wait(PREPARATION_WAIT_SECONDS))
+                capture = SimpleNamespace(
+                    recorder=recorder, utc=utc, worker=None,
+                )
+                plan = SimpleNamespace(
+                    directory=directory, binding='synthetic',
+                    reports_enabled=False, abandoned=False,
+                )
+                watcher_desktop.DesktopCapture._wait_for_drain(
+                    capture, plan, None, threading.Event(), time.monotonic(),
+                )
+                self.assertTrue(recorder.is_alive())
+                self.assertTrue(utc.is_alive())
+                report_plan = SimpleNamespace(
+                    directory=directory, binding='synthetic',
+                    reports_enabled=True, abandoned=False,
+                )
+                with self.assertRaises(TimeoutError):
+                    watcher_desktop.DesktopCapture._wait_for_drain(
+                        capture, report_plan, None, threading.Event(),
+                        time.monotonic(),
+                    )
+                self.assertTrue(recorder.is_alive())
+            finally:
+                release.set()
+                recorder.join(PREPARATION_WAIT_SECONDS)
+                utc.join(PREPARATION_WAIT_SECONDS)
+
+    def test_report_drain_requires_live_recorder_terminal_checkpoint(self) -> None:
+        """Block report analysis when its live recorder lacks terminal proof.
+
+        Returns:
+            None: Photos-only sessions remain independent of recorder reports.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            recorder = mock.Mock()
+            recorder.directory = directory
+            recorder.is_alive.return_value = False
+            recorder.verify_terminal_checkpoint.return_value = False
+            capture = SimpleNamespace(recorder=recorder, utc=None)
+            plan = SimpleNamespace(
+                directory=directory, binding='synthetic', reports_enabled=True,
+                abandoned=False,
+            )
+            with self.assertRaisesRegex(RuntimeError, 'checkpoint is not terminal'):
+                watcher_desktop.DesktopCapture._wait_for_drain(
+                    capture, plan, None, threading.Event(),
+                    time.monotonic() + PREPARATION_WAIT_SECONDS,
+                )
+            recorder.verify_terminal_checkpoint.assert_called_once_with()
+            photos_only = SimpleNamespace(
+                directory=directory, binding='synthetic', reports_enabled=False,
+                abandoned=False,
+            )
+            watcher_desktop.DesktopCapture._wait_for_drain(
+                capture, photos_only, None, threading.Event(),
+                time.monotonic() + PREPARATION_WAIT_SECONDS,
+            )
+            recorder.verify_terminal_checkpoint.assert_called_once_with()
+
     def test_update_continuation_rejects_changed_or_frozen_boundary(self) -> None:
         """Require the exact original folder, recursion and open cutoff state.
 
@@ -388,7 +1702,11 @@ class WatchDrainTests(unittest.TestCase):
             diagnostic = watcher.drain_error
             self.assertIn('phase=inventory', diagnostic)
             self.assertIn('error_type=ValueError', diagnostic)
-            self.assertIn('source=gallery_watch_upload.pyw:WatcherThread.run:', diagnostic)
+            self.assertIn(
+                'source=winapp/uploader/watcher/workers/watcher.py:'
+                'WatcherThread.run:',
+                diagnostic,
+            )
             self.assertNotIn(secret, diagnostic)
             self.assertNotIn('fixture-secret', diagnostic)
             self.assertNotIn('photo.jpg', diagnostic)
@@ -628,8 +1946,11 @@ class WatchDrainTests(unittest.TestCase):
             watcher.configure_drain(workspace, {old_photo})
 
             with mock.patch.object(
-                watcher_worker, "discover_watch_sources",
-                return_value=[observe_watch_source(old_photo, time.time())],
+                watcher_worker, "discover_watch_sources_partial",
+                return_value=watch_discovery.WatchDiscoveryResult(
+                    sources=(observe_watch_source(old_photo, time.time()),),
+                    complete=True, failure_counts={}, failure_details=(),
+                ),
             ):
                 watcher.scan_once(folder, "https://gallery.example.test/upload")
 
@@ -736,8 +2057,11 @@ class WatchDrainTests(unittest.TestCase):
             restarted.stability.stable.return_value = True
 
             with mock.patch.object(
-                watcher_worker, "discover_watch_sources",
-                return_value=[observe_watch_source(partial, time.time())],
+                watcher_worker, "discover_watch_sources_partial",
+                return_value=watch_discovery.WatchDiscoveryResult(
+                    sources=(observe_watch_source(partial, time.time()),),
+                    complete=True, failure_counts={}, failure_details=(),
+                ),
             ):
                 restarted.run()
 
@@ -1135,6 +2459,196 @@ class WatchDrainTests(unittest.TestCase):
             self.assertEqual("error", operation.snapshot().phase)
             self.assertFalse(operation.server_request_sent)
             self.assertEqual([], revoke_calls)
+
+    def test_partial_recursive_scan_admits_safe_subtree_then_recovers_complete_scan(self) -> None:
+        """Admit safe candidates but wait for full coverage before scan freshness.
+
+        Returns:
+            None: A later full pass admits the hidden subtree at its later FIFO position.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            folder = root / 'watch'
+            workspace = root / 'session'
+            blocked = folder / 'blocked'
+            safe = folder / 'safe'
+            blocked.mkdir(parents=True)
+            safe.mkdir()
+            workspace.mkdir()
+            hidden = blocked / 'hidden.png'
+            visible = safe / 'visible.png'
+            hidden.write_bytes(b'hidden candidate')
+            visible.write_bytes(b'visible candidate')
+            watcher = self.make_watcher(folder, workspace)
+            watcher.config.watch_recursive = True
+            watcher.configure_drain(workspace, set())
+            real_scandir = watch_discovery.os.scandir
+
+            def selective_scandir(
+                path: str | os.PathLike[str],
+            ) -> Iterator[os.DirEntry[str]]:
+                """Make only one nested subtree unavailable to the producer.
+
+                Args:
+                    path (str | os.PathLike[str]): Directory passed by discovery.
+                Returns:
+                    Iterator[os.DirEntry[str]]: Native accessible directory entries.
+                Raises:
+                    PermissionError: The synthetic blocked subtree is inaccessible.
+                """
+                if Path(path) == blocked:
+                    raise PermissionError('fixture subtree unavailable')
+                return real_scandir(path)
+
+            with mock.patch.object(
+                watch_discovery.os, 'scandir', side_effect=selective_scandir,
+            ):
+                self.assertEqual(1, watcher._reconcile_watch_queue(folder))
+            first = watcher._queue.items()
+            self.assertEqual([str(visible)], [item.source.path for item in first])
+            self.assertTrue(watcher._discovery_incomplete)
+            self.assertEqual({'directory_unreadable': 1},
+                             watcher._discovery_failure_counts)
+            self.assertEqual(0, watcher._queue.scan_generation)
+            self.assertIn('incomplete', watcher._producer_error)
+
+            self.assertEqual(1, watcher._reconcile_watch_queue(folder))
+            items = watcher._queue.items()
+            self.assertEqual([str(visible), str(hidden)],
+                             [item.source.path for item in items])
+            self.assertEqual([1, 2], [item.sequence for item in items])
+            self.assertFalse(watcher._discovery_incomplete)
+            self.assertEqual({}, watcher._discovery_failure_counts)
+            self.assertEqual(1, watcher._queue.scan_generation)
+            self.assertEqual('', watcher._producer_error)
+
+    def test_partial_scan_in_progress_cannot_complete_finished_queue(self) -> None:
+        """Keep the final barrier closed across a partial producer publication.
+
+        Returns:
+            None: A held scan owner prevents queue completion until its incomplete
+                state clears and a later reconciliation completes successfully.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            folder = root / 'watch'
+            workspace = root / 'session'
+            folder.mkdir()
+            workspace.mkdir()
+            watcher = self.make_watcher(folder, workspace)
+            watcher.configure_drain(workspace, set())
+            watcher._queue.reconcile([], scan_complete=True)
+            watcher._queue.finish(
+                time.time() - FINISH_BARRIER_PAST_CUTOFF_SECONDS,
+            )
+            watcher._queue.reconcile([], scan_complete=True)
+            watcher.drain_event.set()
+            watcher._discovery_incomplete = True
+            watcher._producer_error = ''
+            original_complete = watcher._queue.complete
+            watcher._queue.complete = mock.Mock(wraps=original_complete)
+            scan_returned = threading.Event()
+            consumer_waiting = threading.Event()
+            restored_scan_recorded = False
+
+            def no_op_scan(_folder: Path, _upload_url: str) -> None:
+                """Represent scan work completed while producer owns its barrier.
+
+                Args:
+                    _folder (Path): Configured watched folder.
+                    _upload_url (str): Captured endpoint passed by the owner.
+                Returns:
+                    None: Signals that the consumer reached its completion check.
+                """
+                nonlocal restored_scan_recorded
+                if not restored_scan_recorded:
+                    # _run_owned restores the journal after start. Establish the
+                    # previously sufficient complete witness after that restore.
+                    watcher._queue.reconcile([], scan_complete=True)
+                    restored_scan_recorded = True
+                scan_returned.set()
+
+            watcher.scan_once = no_op_scan
+            watcher._ensure_capture_producer = mock.Mock()
+            original_wake_wait = watcher._consumer_wake.wait
+
+            def observe_consumer_wait(timeout: float | None = None) -> bool:
+                """Signal that incomplete evidence withheld the Finish attempt.
+
+                Args:
+                    timeout (float | None): Existing consumer poll interval.
+                Returns:
+                    bool: Delegates the ordinary wake event result.
+                """
+                consumer_waiting.set()
+                return original_wake_wait(timeout)
+
+            watcher._consumer_wake.wait = observe_consumer_wait
+            watcher._scan_lock.acquire()
+            self.addCleanup(watcher.stop)
+            watcher.start()
+            self.addCleanup(watcher.join, PREPARATION_WAIT_SECONDS)
+            try:
+                self.assertTrue(scan_returned.wait(PREPARATION_WAIT_SECONDS))
+                self.assertTrue(consumer_waiting.wait(PREPARATION_WAIT_SECONDS))
+                watcher._queue.complete.assert_not_called()
+                self.assertTrue(watcher.is_alive())
+                self.assertFalse(watcher._queue.data['completed'])
+            finally:
+                watcher._scan_lock.release()
+                watcher._discovery_incomplete = False
+                # The held scan can only clear its barrier with new complete
+                # evidence; this is deliberately later than the consumer check.
+                watcher._queue.reconcile([], scan_complete=True)
+                watcher._consumer_wake.set()
+            watcher.join(PREPARATION_WAIT_SECONDS)
+            self.assertFalse(watcher.is_alive())
+            watcher._queue.complete.assert_called_once()
+            self.assertTrue(watcher._queue.data['completed'])
+
+    def test_real_worker_keeps_initial_boundary_uninitialized_on_partial_scan(self) -> None:
+        """Refuse startup when a recursive exclusion subtree is unavailable.
+
+        Returns:
+            None: No partial initial observation can become protected exclusions.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            folder = root / 'watch'
+            workspace = root / 'session'
+            blocked = folder / 'blocked'
+            blocked.mkdir(parents=True)
+            workspace.mkdir()
+            (blocked / 'existing.png').write_bytes(b'existing startup photo')
+            watcher = self.make_watcher(folder, workspace)
+            watcher.config.watch_recursive = True
+            watcher.configure_drain(workspace, None)
+            real_scandir = watch_discovery.os.scandir
+
+            def selective_scandir(
+                path: str | os.PathLike[str],
+            ) -> Iterator[os.DirEntry[str]]:
+                """Fail the nested directory during the real startup scan.
+
+                Args:
+                    path (str | os.PathLike[str]): Directory passed by discovery.
+                Returns:
+                    Iterator[os.DirEntry[str]]: Native iterator for the root.
+                Raises:
+                    PermissionError: The startup exclusion boundary is unknown.
+                """
+                if Path(path) == blocked:
+                    raise PermissionError('fixture startup boundary unavailable')
+                return real_scandir(path)
+
+            with mock.patch.object(
+                watch_discovery.os, 'scandir', side_effect=selective_scandir,
+            ):
+                watcher._run_owned()
+            self.assertFalse(watcher.initial_captured)
+            self.assertFalse(watcher._queue.data['initial_captured'])
+            self.assertEqual([], watcher._queue.data['initial'])
+            self.assertTrue(watcher.stop_event.is_set())
 
 
 if __name__ == "__main__":

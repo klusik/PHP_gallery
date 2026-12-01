@@ -11,8 +11,9 @@
 
 from contextlib import ExitStack
 from dataclasses import dataclass
+import math
 from pathlib import Path
-from queue import Queue
+from queue import Full, Queue
 from threading import Event
 from typing import Callable, Literal, Protocol
 
@@ -27,9 +28,130 @@ from ..flight_workflow import FinalizationWorker
 from ..linked_upload import LinkedTargetLease, LinkedUploadTarget, UploadPipelineLease
 from .queue import WatchQueueStore
 from .recovery import WatchRecoveryRemote, WatchRecoverySnapshot
+from .health import WatchHealthSnapshot
+from .profile import (
+    release_pristine_active_capture_scope,
+    require_capacity_handoff_resolved,
+)
 
-CaptureDecision = Literal['receipt', 'skip', 'approve', 'earlier', 'continue']
-CaptureEvents = Queue[tuple[str, str] | dict[str, object]]
+CaptureDecision = Literal['receipt', 'skip', 'approve', 'earlier', 'continue', 'repair']
+CaptureEvent = tuple[str, str] | dict[str, object]
+CaptureEvents = Queue[CaptureEvent]
+
+
+class CaptureEventMailbox(Queue[CaptureEvent]):
+    """Keep replaceable UI telemetry out of reserved control capacity.
+
+    Attributes:
+        dropped_observations (int): Count of telemetry refused at the reserve
+            boundary or when all bounded slots are occupied.
+    """
+
+    def __init__(self, capacity: int, control_reserve: int) -> None:
+        """Create a bounded FIFO with protected room for critical callbacks.
+
+        Args:
+            capacity (int): Total queued event capacity.
+            control_reserve (int): Slots observations cannot consume.
+        Returns:
+            None: Creates an ordinary Queue-compatible event mailbox.
+        Raises:
+            ValueError: Capacity is nonpositive or the reserve is outside it.
+        """
+        if capacity <= 0 or control_reserve < 0 or control_reserve >= capacity:
+            raise ValueError('Capture event capacity and control reserve are invalid.')
+        super().__init__(maxsize=capacity)
+        self._observation_limit = capacity - control_reserve
+        self._dropped_observations = 0
+        self._latest_watch_queue_event: dict[str, object] | None = None
+
+    @property
+    def dropped_observations(self) -> int:
+        """Return the number of replaceable observations refused at admission.
+
+        Returns:
+            int: Bounded mailbox overflow count for noncritical UI events.
+        """
+        with self.mutex:
+            return self._dropped_observations
+
+    @property
+    def latest_watch_queue_event(self) -> dict[str, object] | None:
+        """Return the last current queue view without waiting for FIFO space.
+
+        Returns:
+            dict[str, object] | None: One cached replaceable queue event, or
+                None until the worker has published its first snapshot.
+        """
+        with self.mutex:
+            return self._latest_watch_queue_event
+
+    def offer_observation(self, event: CaptureEvent) -> bool:
+        """Append one presentation event without waiting for a consumer.
+
+        Args:
+            event (CaptureEvent): Status or current projection, never a command
+                completion that the owner must deliver losslessly.
+        Returns:
+            bool: True when admitted below the control reserve; False when the
+                UI is behind and the caller must rely on authoritative owner state.
+        """
+        with self.not_full:
+            if isinstance(event, dict) and event.get('kind') == 'watch_queue':
+                self._latest_watch_queue_event = event
+            if self._qsize() >= self._observation_limit:
+                self._dropped_observations = min(
+                    self._dropped_observations + 1, self.maxsize,
+                )
+                return False
+            self._put(event)
+            self.unfinished_tasks += 1
+            self.not_empty.notify()
+            return True
+
+
+def offer_capture_observation(events: CaptureEvents, event: CaptureEvent) -> bool:
+    """Offer replaceable presentation data without waiting for the GUI.
+
+    Args:
+        events (CaptureEvents): Bounded Qt mailbox or the unbounded Tk queue.
+        event (CaptureEvent): Status or current queue projection, not a command
+            completion or decision result.
+    Returns:
+        bool: True when the event entered the mailbox; False when a bounded
+            desktop mailbox is full and the caller must rely on current owner state.
+    """
+    publisher = getattr(events, 'offer_observation', None)
+    if callable(publisher):
+        return bool(publisher(event))
+    try:
+        events.put_nowait(event)
+    except Full:
+        return False
+    return True
+
+
+def publish_capture_control(events: CaptureEvents, event: CaptureEvent) -> None:
+    """Retain lossless controls while coalescing callbacks Qt reads as state.
+
+    Args:
+        events (CaptureEvents): Native Qt mailbox or toolkit event queue.
+        event (CaptureEvent): Lifecycle or terminal owner callback.
+    Returns:
+        None: Keeps terminal control in FIFO order; Qt readiness callbacks are
+            represented by the current capture owner's scalar snapshot instead.
+    """
+    if isinstance(events, CaptureEventMailbox) and isinstance(event, dict):
+        if event.get('kind') in {'watcher_start_ready', 'watcher_start_finished'}:
+            return
+        payload = event.get('payload')
+        if (event.get('kind') == 'watch_stop_retained'
+                and isinstance(payload, dict)
+                and payload.get('on_persisted') is None):
+            # Qt polls the owner's lifecycle snapshot; this wake is replaceable.
+            events.offer_observation(event)
+            return
+    events.put(event)
 
 
 @dataclass(frozen=True)
@@ -212,13 +334,19 @@ def inspect_watch_folder(
 
 @dataclass(frozen=True)
 class CaptureReview:
-    """Carry one exact recovery decision witness and its enabled operations."""
+    """Carry one exact recovery decision witness and its enabled operations.
+
+    Attributes:
+        can_repair (bool): Whether the existing background owner verified that
+            an exact saved decision can be retried for this snapshot.
+    """
 
     snapshot: WatchRecoverySnapshot
     can_receipt: bool
     can_approve: bool
     preview: bytes | None = None
     target_label: str = ''
+    can_repair: bool = False
 
 
 class CaptureCommands(Protocol):
@@ -231,6 +359,15 @@ class CaptureCommands(Protocol):
 
         Returns:
             None: Starts admitted work or raises before new capture is active.
+        """
+
+    def cancel_start(self) -> Literal['accepted', 'not_ready', 'too_late']:
+        """Cancel read-only startup before its durable session boundary.
+
+        Returns:
+            Literal['accepted', 'not_ready', 'too_late']: Whether the current
+                read-only owner accepted cancellation, has not registered yet,
+                or crossed the durable publication boundary.
         """
 
     def start_contextual(self, target: LinkedUploadTarget) -> None:
@@ -368,6 +505,20 @@ class CaptureCommands(Protocol):
             CaptureReview | None: Exact current review evidence or no live owner.
         """
 
+    def watcher_health(self) -> WatchHealthSnapshot | None:
+        """Read the cached, redacted Watcher liveness projection.
+
+        Returns:
+            WatchHealthSnapshot | None: Current owner health, or no live Watcher.
+        """
+
+    def watcher_worker_identity(self) -> int | None:
+        """Return the identity of the current live Watcher without reading it.
+
+        Returns:
+            int | None: Current worker identity, or None when no worker is live.
+        """
+
     def review_remote(
         self, review: CaptureReview, cancelled: Event,
     ) -> WatchRecoveryRemote | None:
@@ -497,13 +648,13 @@ class CaptureCommands(Protocol):
         """
 
     def decide(self, review: CaptureReview, decision: CaptureDecision) -> None:
-        """Apply only the operator's confirmed decision to the reviewed head.
+        """Apply one explicit safe disposition or exact saved-intent retry.
 
         Args:
             review (CaptureReview): Exact immutable snapshot last shown.
             decision (CaptureDecision): Explicit requested disposition.
         Returns:
-            None: Persists a shared decision and wakes the corresponding worker.
+            None: Persists the reviewed decision and wakes its original owner.
         """
 
     def snapshot(self) -> CaptureStatus:
@@ -575,6 +726,32 @@ def prepare_capture_recording(
     return recorder, plan
 
 
+def start_capture_recorder(
+    recorder: FlightRecorder, emit: Callable[[str, str], None],
+    unavailable_message: str,
+) -> bool:
+    """Start an optional recorder while preserving any thread that began.
+
+    Args:
+        recorder (FlightRecorder): Fresh recorder already bound to its durable
+            session plan.
+        emit (Callable[[str, str], None]): Thread-safe warning sink.
+        unavailable_message (str): Localized explanation for a recorder that
+            failed before its thread started.
+    Returns:
+        bool: True when the recorder thread started or remains alive after a
+            start error; False only when startup failed before thread creation.
+    """
+    try:
+        recorder.start()
+    except (OSError, RuntimeError):
+        if recorder.ident is not None or recorder.is_alive():
+            return True
+        emit('warning', unavailable_message)
+        return False
+    return True
+
+
 def persist_retained_capture_closure(
     profile: Path, lease: WorkspaceLease, plan: SessionPlan, linked: bool,
     cutoff: float, step: Callable[[str], None], *,
@@ -597,6 +774,7 @@ def persist_retained_capture_closure(
     Returns:
         None: The original journal and plan have durable local terminal markers.
     """
+    require_capacity_handoff_resolved(plan.directory)
     with ExitStack() as ownership:
         step('pipeline_lease')
         if active_pipeline is None:
@@ -617,6 +795,8 @@ def persist_retained_capture_closure(
                 if active_target._native is None or active_target._binding != plan.binding:
                     raise RuntimeError('Active linked target ownership is unavailable.')
                 active_target._native.verify()
+        pristine_shell = False
+        journal: WatchQueueStore | None = None
         step('workspace_and_plan')
         lease.verify()
         if (plan.directory.resolve(strict=True) != lease.root.resolve(strict=True) / plan.session_id
@@ -640,9 +820,43 @@ def persist_retained_capture_closure(
             journal.restore(for_close=True)
             step('journal_terminal_write')
             journal.force_finish(cutoff)
+            pristine_shell = _is_pristine_unscanned_journal(journal)
         step('plan_terminal_write')
         plan.persist_abandoned(lease)
+        if pristine_shell and journal is not None:
+            step('empty_shell_scope_release')
+            closed_plan = SessionPlan.load(plan.directory, check_queue=False)
+            release_pristine_active_capture_scope(profile, closed_plan, journal)
         step('lease_release')
+
+
+def _is_pristine_unscanned_journal(queue: WatchQueueStore) -> bool:
+    """Recognize only an empty queue shell that never began source discovery.
+
+    Args:
+        queue (WatchQueueStore): Close-verified journal after Force Finish.
+    Returns:
+        bool: True when no baseline, scan, accepted item, or transport exists.
+    """
+    row = queue.data
+    return (
+        row.get('initial_captured') is False
+        and all(row.get(field) == [] for field in (
+            'initial', 'initial_sources', 'items', 'pending',
+        ))
+        and row.get('scan_generation') == 0
+        and row.get('last_scan_at') == 0
+        and row.get('last_change_scan_generation') == 0
+        and row.get('recovery_intent') is None
+        and row.get('approved_upload') is None
+        and row.get('force_finished') is True
+        and row.get('completed') is False
+        and row.get('frozen') is True
+        and type(row.get('cutoff')) in (int, float)
+        and math.isfinite(float(row.get('cutoff', 0)))
+        and row.get('cutoff', 0) > 0
+        and row.get('force_finished_at') == row.get('cutoff')
+    )
 
 
 def verify_unfrozen_capture(

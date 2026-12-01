@@ -812,6 +812,25 @@ _LinkingTransportStep = Literal[
 _LINKING_TRANSPORT_STEPS: tuple[_LinkingTransportStep, ...] = (
     'unknown', 'slot', 'dns', 'connect', 'tls', 'request', 'headers', 'body',
 )
+
+
+@dataclass(frozen=True)
+class LinkingTransportObservation:
+    """Describe one redacted phase of a live linking transport operation.
+
+    ``transport_started`` records entry into the admitted worker, distinct from
+    caller-side slot admission. The completion Event belongs to the actual
+    transport control object and is set after its slot and socket are released.
+    """
+
+    step: _LinkingTransportStep
+    step_started_monotonic: float
+    request_started: bool
+    transport_started: bool
+    operation_finished: threading.Event
+
+
+LinkingTransportObserver = Callable[[LinkingTransportObservation], None]
 _LinkingAvailability = Literal['true', 'false', 'unknown']
 _LinkingUnavailableReason = Literal[
     'server_unavailable', 'scope_unavailable', 'request_unavailable',

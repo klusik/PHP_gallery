@@ -11,6 +11,7 @@
 
 """Regression coverage for durable flight plans and connection ownership."""
 
+import errno
 import json
 import os
 import subprocess
@@ -27,6 +28,7 @@ from uploader.flight_jobs import (
     FlightPreferences,
     ImportBindings,
     SessionPlan,
+    WorkspaceLeaseError,
     WorkspaceLease,
     WatcherContinuation,
     WatcherContinuationError,
@@ -41,7 +43,7 @@ from uploader.flight_jobs import (
 )
 from uploader.flight_simbrief import DispatchPlan
 from uploader.models import ImportItem, ImportJob
-from uploader.state_store import JobStateStore
+from uploader.state_store import JobStateStore, atomic_write_json, default_upload_state
 
 
 # Type: str; Units: hexadecimal SHA-256 characters; Scope: test receipts.
@@ -455,6 +457,59 @@ class FlightJobsTests(unittest.TestCase):
                 first_job.id: first, second_job.id: second,
             })
 
+    def test_legacy_revoke_allows_completed_unbound_history_and_blocks_alias(self) -> None:
+        """Permit exact terminal proof while refusing an unfinished key alias.
+
+        Returns:
+            None: A completed old unbound job is harmless, while a distinct
+                endpoint fingerprint cannot prove its API key is different.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            ledger = ImportBindings(root / "flights")
+            store = JobStateStore(root / "upload_state.json")
+            current = connection_binding("https://gallery.test/api", "shared-key")
+            alias = connection_binding("https://alias.test/api", "shared-key")
+
+            completed = ImportJob.create("files", "old", "Gallery")
+            completed.started_at = 1.0
+            completed.finished_at = 2.0
+            completed.items = [ImportItem(
+                "completed-item", "/unused/completed.jpg", "completed.jpg",
+                state="confirmed", attempt_count=1,
+                server_result={"uploaded": 1},
+            )]
+            historical = default_upload_state()
+            historical['jobs'][completed.id] = completed.to_dict()
+            atomic_write_json(store.path, historical)
+            self.assertEqual((), ledger.legacy_revoke_blockers(store, current))
+
+            unbound = ImportJob.create("files", "unbound", "Gallery")
+            unbound.started_at = 3.0
+            unbound.items = [ImportItem(
+                "unbound-item", "/unused/unbound.jpg", "unbound.jpg",
+                state="uploading", attempt_count=1,
+            )]
+            # Existing unbound dispatch history can only arrive from an older
+            # persisted snapshot, never through admission of a new dispatched job.
+            historical['jobs'][unbound.id] = unbound.to_dict()
+            atomic_write_json(store.path, historical)
+            self.assertEqual(
+                ("unbound_dispatch_history",),
+                ledger.legacy_revoke_blockers(store, current),
+            )
+
+            unresolved = ImportJob.create("files", "pending", "Gallery")
+            unresolved.items = [ImportItem(
+                "pending-item", "/unused/pending.jpg", "pending.jpg",
+            )]
+            store.save_job(unresolved)
+            ledger.admit_job(store, unresolved, alias)
+            self.assertEqual(
+                ("legacy_alias_pending", "unbound_dispatch_history"),
+                ledger.legacy_revoke_blockers(store, current),
+            )
+
     def test_workspace_lease_is_exclusive_and_releasable(self) -> None:
         """Ensure one live process owns a workspace until release.
 
@@ -464,14 +519,44 @@ class FlightJobsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             first = WorkspaceLease(root)
+            self.assertEqual('held', first.diagnostic.reason)
+            self.assertIsNotNone(first.diagnostic.held_since_monotonic)
             try:
-                with self.assertRaises(RuntimeError):
+                with self.assertRaises(WorkspaceLeaseError) as caught:
                     WorkspaceLease(root)
+                self.assertIsNone(caught.exception.held_since_monotonic)
             finally:
                 first.release()
                 first.release()
+            self.assertIsNone(first.diagnostic)
             second = WorkspaceLease(root)
+            self.assertEqual('held', second.diagnostic.reason)
             second.release()
+            primitive = (
+                'uploader.flight_jobs.msvcrt.locking'
+                if os.name == 'nt' else 'uploader.flight_jobs.fcntl.flock'
+            )
+            with patch(primitive, side_effect=OSError(errno.EACCES, 'injected')):
+                with self.assertRaises(WorkspaceLeaseError) as injected:
+                    WorkspaceLease(root / 'injected')
+            self.assertEqual('contended', injected.exception.reason)
+            self.assertEqual('native_lock', injected.exception.stage)
+
+    def test_workspace_lease_reports_changed_identity_without_owner_data(self) -> None:
+        """Classify exact workspace verification failure as identity change.
+
+        Returns:
+            None: Keeps the old RuntimeError API and exposes only fixed facts.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            with patch(
+                    'uploader.flight_jobs._check_accepted_owner_path',
+                    side_effect=ValueError('identity changed')):
+                with self.assertRaises(WorkspaceLeaseError) as caught:
+                    WorkspaceLease(Path(temporary))
+            self.assertEqual('identity_changed', caught.exception.reason)
+            self.assertEqual('workspace_verify', caught.exception.stage)
+            self.assertIsNone(caught.exception.held_since_monotonic)
 
     def test_watcher_continuation_save_load_and_strict_payload(self) -> None:
         """Round-trip one bounded update continuation under its workspace lease.

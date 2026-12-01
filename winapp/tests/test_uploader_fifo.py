@@ -26,6 +26,7 @@ from uploader.models import JsonValue
 from uploader.linking import LinkingError, LinkingResponseError
 from uploader.linked_upload import UploadPipelineLease
 from uploader.watcher import state as watcher_state
+from uploader import discovery as watch_discovery
 from uploader.watcher.queue import (
     WATCH_QUEUE_STABILITY_MIN_SECONDS, WatchSource, observe_watch_source,
 )
@@ -37,11 +38,24 @@ from uploader.watcher.workers import watcher as watcher_worker
 # Rationale: Three seconds exposes a deadlock without waiting for production backoff.
 FIFO_FIXTURE_WAIT_SECONDS = 3.0
 
+# Purpose: Keep synthetic source generations deterministically ordered.
+# Type: float. Units: virtual capture seconds. Scope: one FIFO test fixture.
+# Consumers: UploaderFifoTests.create and create_atomically.
+# Rationale: A distinct timestamp per helper call is structural fixture data,
+# not a retry or scheduling delay.
+CAPTURE_FIXTURE_STEP_SECONDS = 0.1
+
 # Purpose: Keep event polling responsive while bounded worker publication completes.
 # Type: float. Units: seconds. Scope: Force Stop event-consumption regression only.
 # Consumers: Two watcher stop-publication event queue reads.
 # Rationale: Repeated short reads keep the same deadline checks responsive.
 FIFO_EVENT_POLL_SECONDS = 0.05
+
+# Purpose: Let a fixture hash remain physically held beyond the dispatch assertion.
+# Type: float. Units: seconds. Scope: one historical-read worker regression.
+# Consumers: UploaderFifoTests.test_held_initial_fingerprint_does_not_block_new_head_dispatch.
+# Rationale: Four ordinary fixture windows distinguish a live read from a caller wait.
+FINGERPRINT_FIXTURE_HOLD_SECONDS = 4 * FIFO_FIXTURE_WAIT_SECONDS
 
 
 class UploaderFifoTests(unittest.TestCase):
@@ -101,8 +115,10 @@ class UploaderFifoTests(unittest.TestCase):
         self.worker.upload_watched_file = mock.Mock(side_effect=self.transfer)
         discovery = watcher_worker.discover_watch_sources
 
-        def observe(folder: Path, suffixes: set[str], recursive: bool) -> list[WatchSource]:
-            """Retain real file discovery with deterministic birth/order clocks.
+        def observe(
+            folder: Path, suffixes: set[str], recursive: bool,
+        ) -> watch_discovery.WatchDiscoveryResult:
+            """Retain real discovery with deterministic admission timestamps.
 
             Args:
                 folder (Path): Fixture-owned source directory.
@@ -110,13 +126,21 @@ class UploaderFifoTests(unittest.TestCase):
                 recursive (bool): Original capture recursion preference.
 
             Returns:
-                list[WatchSource]: Actual observed identities with controlled time evidence.
+                WatchDiscoveryResult: Complete observations with controlled time evidence.
             """
-            return [replace(item, born_at=self.births[Path(item.path).name],
-                            captured_at=self.births[Path(item.path).name])
-                    for item in discovery(folder, suffixes, recursive)]
+            sources = tuple(
+                replace(item, born_at=self.births[Path(item.path).name],
+                        captured_at=self.births[Path(item.path).name])
+                for item in discovery(folder, suffixes, recursive)
+            )
+            return watch_discovery.WatchDiscoveryResult(
+                sources=sources, complete=True, failure_counts={},
+                failure_details=(),
+            )
 
-        observation = mock.patch.object(watcher_worker, 'discover_watch_sources', side_effect=observe)
+        observation = mock.patch.object(
+            watcher_worker, 'discover_watch_sources_partial', side_effect=observe,
+        )
         observation.start()
         self.addCleanup(observation.stop)
 
@@ -130,10 +154,37 @@ class UploaderFifoTests(unittest.TestCase):
         Returns:
             Path: New ordinary source file; no real screenshot is opened or uploaded.
         """
-        self.now += 0.1  # Structural distinct capture timestamps, not a retry delay.
+        self.now += CAPTURE_FIXTURE_STEP_SECONDS
         self.births[name] = self.now
         path = self.folder / name
         path.write_bytes(content if content is not None else name.encode('ascii'))
+        return path
+
+    def create_atomically(self, name: str, content: bytes) -> Path:
+        """Publish a complete synthetic capture through an unsupported temp name.
+
+        Args:
+            name (str): Supported image basename beneath the capture folder.
+            content (bytes): Complete synthetic image payload to publish.
+
+        Returns:
+            Path: The final supported image path after its atomic rename.
+        """
+        self.now += CAPTURE_FIXTURE_STEP_SECONDS
+        self.births[name] = self.now
+        path = self.folder / name
+        temporary_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode='wb', dir=self.folder, prefix='.capture-publish-',
+                suffix='.tmp', delete=False,
+            ) as staged:
+                temporary_path = Path(staged.name)
+                staged.write(content)
+            temporary_path.replace(path)
+        finally:
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
         return path
 
     def inventory(self, url: str, key: str, candidates: list[dict[str, JsonValue]], **options: bool) -> bool:
@@ -220,13 +271,22 @@ class UploaderFifoTests(unittest.TestCase):
             return result
 
         self.worker.upload_watched_file.side_effect = upload
+        monotonic_time = watcher_worker.time.monotonic
+        monotonic_now = [monotonic_time()]
+        watcher_worker.time.monotonic = lambda: monotonic_now[0]
         self.scan()
         self.assertEqual([('inventory', 'a.png'), ('upload', 'a.png')], self.trace)
         deadline = self.worker._queue.head().next_retry_at
+        monotonic_deadline = self.worker._retry_monotonic_deadlines[
+            self.worker._queue.head().item_id
+        ]
         self.worker.request_refresh()
         self.scan()
         self.assertEqual(2, len(self.trace))
-        self.now = deadline
+        self.now = deadline + 3600
+        self.scan()
+        self.assertEqual(2, len(self.trace))
+        monotonic_now[0] = monotonic_deadline
         self.scan()
         self.assertEqual(['a.png', 'a.png', 'b.png', 'c.png'],
                          [name for stage, name in self.trace if stage == 'upload'])
@@ -236,8 +296,12 @@ class UploaderFifoTests(unittest.TestCase):
         """Reproduce the missing 22 screenshots without a new initial snapshot.
 
         Returns:
-            None: All outage arrivals are durable while B has no network workflow.
+            None: All outage arrivals are durable while A honors its wall and
+                monotonic retry deadlines before the original FIFO resumes.
         """
+        real_monotonic = watcher_worker.time.monotonic
+        monotonic_now = [real_monotonic()]
+        watcher_worker.time.monotonic = lambda: monotonic_now[0]
         self.create('a.png')
         failure = LinkingResponseError(
             'linking', 'app_linking_inventory', 429, 'json', 'http_status',
@@ -257,9 +321,16 @@ class UploaderFifoTests(unittest.TestCase):
         self.assertFalse(self.worker.stop_event.is_set())
         self.assertEqual(0.0, self.worker._queue.data['cutoff'])
         self.worker.request_drain()
-        self.now = self.worker._queue.head().next_retry_at
+        head = self.worker._queue.head()
+        assert head is not None
+        wall_deadline = head.next_retry_at
+        monotonic_deadline = self.worker._retry_monotonic_deadlines[head.item_id]
+        self.now = wall_deadline
         self.worker.remote_inventory.refresh.side_effect = self.inventory
         self.worker.remote_inventory.last_error = None
+        self.scan()
+        self.assertEqual([], self.trace)
+        monotonic_now[0] = monotonic_deadline
         self.scan()
         self.assertEqual(23, len([stage for stage, name in self.trace if stage == 'upload']))
 
@@ -583,6 +654,147 @@ class UploaderFifoTests(unittest.TestCase):
         self.assertEqual('acknowledged', self.worker._queue.items()[0].state)
         self.assertTrue(source.exists())
 
+    def test_live_transport_event_keeps_review_passive_and_pipeline_fenced(self) -> None:
+        """Keep committed review available while a physical owner remains live.
+
+        Returns:
+            None: Review cannot mutate or release the pipeline until the exact
+                transport event finishes, and the source remains retained.
+        """
+        source = self.create('transport-still-live.png', b'held-transport')
+        self.worker._queue.reconcile([
+            observe_watch_source(source, self.now),
+        ])
+        head = self.worker._queue.head()
+        assert head is not None
+        self.worker._queue.update(
+            head, state='stabilizing', phase='stability',
+        )
+        pipeline = UploadPipelineLease(self.root / 'profile')
+        pipeline.acquire()
+        self.addCleanup(pipeline.release)
+        self.worker._pipeline_lease = pipeline
+        finished = threading.Event()
+        self.worker._pending_transport = finished
+        self.worker._transport_active.set()
+        self.worker._initialize_recovery_coordinator(pipeline)
+        self.addCleanup(finished.set)
+
+        snapshot = self.worker.recovery_coordinator.snapshot()
+        self.assertIsNotNone(snapshot)
+        self.assertTrue(snapshot.transport_active)
+        before = self.worker._queue.path.read_bytes()
+        with self.assertRaisesRegex(ValueError, 'exclusively'):
+            self.worker.recovery_coordinator.skip_head(snapshot)
+        self.assertEqual(before, self.worker._queue.path.read_bytes())
+        self.assertTrue(source.exists())
+        self.assertEqual([], self.trace)
+        contender = UploadPipelineLease(self.root / 'profile')
+        self.addCleanup(contender.release)
+        with self.assertRaises(LinkingError):
+            contender.acquire()
+        finished.set()
+        self.worker._transport_active.clear()
+        self.assertFalse(self.worker._physical_transport_state())
+        self.assertTrue(source.exists())
+        self.assertEqual([], self.trace)
+
+    def test_held_initial_fingerprint_does_not_block_new_head_dispatch(self) -> None:
+        """Keep an optional old-file hash outside the FIFO consumer wait path.
+
+        Returns:
+            None: A new accepted source dispatches while the single historical
+                fingerprint helper remains blocked, with both sources retained.
+        """
+        historical = self.create('initial-baseline.png', b'old-baseline')
+        worker = self.main.WatcherThread(
+            self.main.WatcherConfig(
+                gallery_url='https://gallery.example.test', api_key='fixture-key',
+                watched_folder=str(self.folder), delete_uploaded_files=False,
+                attach_sim_camera_metadata=False, stable_seconds=0.0,
+            ), queue.Queue(),
+        )
+        worker.configure_drain(self.root / 'fingerprint-session', [historical])
+        worker._queue.clock = lambda: self.now
+        worker.stability = mock.Mock()
+        worker.stability.stable.return_value = True
+        worker.remote_inventory = mock.Mock(return_value=True)
+        worker.remote_inventory.refresh.return_value = True
+        worker.remote_inventory.has_hash.return_value = False
+        worker.remote_inventory.last_error = None
+        entered_hash = threading.Event()
+        release_hash = threading.Event()
+        dispatched = threading.Event()
+        uploaded_paths: list[str] = []
+        original_hash = watcher_worker.http_transport.sha256_file
+
+        def held_hash(path: Path) -> str:
+            """Hold only the startup exclusion's optional fingerprint read.
+
+            Args:
+                path (Path): Source path selected by the read-only helper.
+
+            Returns:
+                str: Exact SHA-256 digest after fixture release.
+            """
+            if path == historical:
+                entered_hash.set()
+                release_hash.wait(FINGERPRINT_FIXTURE_HOLD_SECONDS)
+            return original_hash(path)
+
+        def upload(
+            url: str, path: Path, metadata: dict[str, str], file_hash: str, size: int,
+        ) -> dict[str, JsonValue]:
+            """Record one later FIFO upload while the old hash is held.
+
+            Args:
+                url (str): Synthetic endpoint.
+                path (Path): Current accepted queue head.
+                metadata (dict[str, str]): Optional camera fields.
+                file_hash (str): Exact source digest.
+                size (int): Original source byte count.
+
+            Returns:
+                dict[str, JsonValue]: Valid synthetic upload receipt.
+            """
+            worker._mark_watch_dispatch()
+            uploaded_paths.append(path.name)
+            dispatched.set()
+            return {'ok': True, 'uploaded': 1, 'scanned': 1}
+
+        worker.upload_watched_file = upload
+        hash_patch = mock.patch.object(
+            watcher_worker.http_transport, 'sha256_file', side_effect=held_hash,
+        )
+        hash_patch.start()
+        self.addCleanup(hash_patch.stop)
+        self.addCleanup(worker.join, FIFO_FIXTURE_WAIT_SECONDS)
+        self.addCleanup(worker.stop)
+        self.addCleanup(release_hash.set)
+        worker.start()
+        self.assertTrue(entered_hash.wait(FIFO_FIXTURE_WAIT_SECONDS))
+
+        current = self.create_atomically(
+            'new-accepted.png', b'accepted-while-hash-held',
+        )
+        self.assertEqual(b'accepted-while-hash-held', current.read_bytes())
+        worker._reconcile_watch_queue(self.folder)
+        self.assertIn(
+            str(current), [item.source.path for item in worker._queue.items()],
+        )
+        worker._consumer_wake.set()
+        self.assertTrue(dispatched.wait(FIFO_FIXTURE_WAIT_SECONDS))
+        self.assertEqual(['new-accepted.png'], uploaded_paths)
+        self.assertFalse(release_hash.is_set())
+        self.assertTrue(historical.exists())
+        self.assertTrue(current.exists())
+
+        release_hash.set()
+        fingerprint_thread = worker._initial_fingerprint_thread
+        if fingerprint_thread is not None:
+            fingerprint_thread.join(FIFO_FIXTURE_WAIT_SECONDS)
+            self.assertFalse(fingerprint_thread.is_alive())
+
     def test_force_stop_holds_pipeline_until_cutoff_readback_and_request_end(self) -> None:
         """Keep both fences through Stop publication and the active late ACK.
 
@@ -651,6 +863,7 @@ class UploaderFifoTests(unittest.TestCase):
         self.assertIsNotNone(failure_event)
         failure_event['payload']['on_persisted'](False)
         self.assertEqual([False], failed_result)
+        app._watch_retained_stop_pending.pop(id(self.worker), None)
         self.assertTrue(self.worker.is_alive())
         self.assertFalse(self.worker.stop_event.is_set())
         first_cutoff = self.worker._retained_stop_cutoff
@@ -689,6 +902,10 @@ class UploaderFifoTests(unittest.TestCase):
             app, saved_result.append,
         ))
         self.assertTrue(persist_started.wait(FIFO_FIXTURE_WAIT_SECONDS))
+        duplicate_result: list[bool] = []
+        self.assertTrue(self.main.WatcherApp.stop_and_keep_watch_pending(
+            app, duplicate_result.append,
+        ))
         self.assertEqual(first_cutoff, self.worker._retained_stop_cutoff)
         self.assertFalse(self.worker.stop_event.is_set())
         with self.assertRaises(LinkingError):
@@ -708,6 +925,8 @@ class UploaderFifoTests(unittest.TestCase):
         self.assertEqual([first_cutoff], persisted_cutoffs)
         success_event['payload']['on_persisted'](True)
         self.assertEqual([True], saved_result)
+        self.assertEqual([True], duplicate_result)
+        app._watch_retained_stop_pending.pop(id(self.worker), None)
         self.assertTrue(self.worker.stop_event.is_set())
         self.assertTrue(self.worker.is_alive())
         release_upload.set()

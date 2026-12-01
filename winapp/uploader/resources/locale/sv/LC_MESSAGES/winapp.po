@@ -1839,6 +1839,24 @@ msgstr "Vänta tills den pågående importen har stoppats innan du försöker ig
 msgid "Wait for the current operation to finish."
 msgstr "Vänta tills den pågående åtgärden är klar."
 
+msgid "An Import upload is active. Wait for it to finish before retrying this Watcher action."
+msgstr "En Import-uppladdning pågår. Vänta tills den är klar innan du försöker med den här Watcher-åtgärden igen."
+
+msgid "Settings are saving changes. Wait for storage to finish before retrying this Watcher action."
+msgstr "Inställningarna sparas. Vänta tills sparandet är klart innan du försöker med den här Watcher-åtgärden igen."
+
+msgid "A Flight report is being generated. Wait for it to finish before retrying this Watcher action."
+msgstr "En flygrapport skapas. Vänta tills den är klar innan du försöker med den här Watcher-åtgärden igen."
+
+msgid "A Photos operation is active. Wait for it to finish before retrying this Watcher action."
+msgstr "En Fotos-åtgärd pågår. Vänta tills den är klar innan du försöker med den här Watcher-åtgärden igen."
+
+msgid "An update is in progress. Wait for it to finish before retrying this Watcher action."
+msgstr "En uppdatering pågår. Vänta tills den är klar innan du försöker med den här Watcher-åtgärden igen."
+
+msgid "Import details are still loading. Wait for them to finish before starting the upload."
+msgstr "Importinformationen läses in. Vänta tills den är klar innan du startar uppladdningen."
+
 msgid "Wait for the previous gallery verification to finish."
 msgstr "Vänta tills den föregående galleriverifieringen är klar."
 
@@ -1898,6 +1916,15 @@ msgstr "Hjälp med mappbevakning"
 
 msgid "Watcher is still running"
 msgstr "Mappbevakningen pågår fortfarande"
+
+msgid "Watcher is still running after a startup error. Its current work is retained; check its status before retrying."
+msgstr "Mappbevakningen kör fortfarande efter ett startfel. Det aktuella arbetet behålls; kontrollera statusen innan du försöker igen."
+
+msgid "Watcher stopped after a startup error. Review its final status before retrying."
+msgstr "Mappbevakningen stoppades efter ett startfel. Granska slutstatusen innan du försöker igen."
+
+msgid "The previous Watcher target cleanup is incomplete. Review Watcher status before retrying."
+msgstr "Rensningen av det föregående mappbevakningsmålet är inte klar. Kontrollera statusen innan du försöker igen."
 
 msgid "WATCHER PREFERENCES"
 msgstr "INSTÄLLNINGAR FÖR MAPPBEVAKNING"
@@ -2057,6 +2084,33 @@ msgstr "Återställningen av uppladdningen till det länkade galleriet behöver 
 
 msgid "Gallery authorization could not be verified; AI heartbeat stopped."
 msgstr "Det gick inte att verifiera galleribehörigheten. De regelbundna livstecknen för AI-jobbet har stoppats."
+
+msgid "AI heartbeat request is still active; worker and mode access remain held."
+msgstr "AI-begäran om livstecken pågår fortfarande; worker och åtkomst till läget är fortsatt spärrade."
+
+msgid "Wait for the active Import upload to finish before starting capture."
+msgstr "Vänta tills den aktiva Import-uppladdningen är klar innan bevakningen startas."
+
+msgid "Wait for the update operation to finish before starting capture."
+msgstr "Vänta tills uppdateringen är klar innan bevakningen startas."
+
+msgid "Wait for the current Watcher operation to finish."
+msgstr "Vänta tills den aktuella Watcher-åtgärden är klar."
+
+msgid "Capture cannot start while another operation is active."
+msgstr "Bevakningen kan inte startas medan en annan åtgärd pågår."
+
+msgid "Pending uploads could not be retained safely."
+msgstr "Väntande uppladdningar kunde inte behållas på ett säkert sätt."
+
+msgid "Watcher stop saved; pending uploads were retained."
+msgstr "Watcher-stoppet sparades; väntande uppladdningar behölls."
+
+msgid "Watcher stop saved; an in-flight upload is still finishing."
+msgstr "Watcher-stoppet sparades; en pågående uppladdning slutförs fortfarande."
+
+msgid "Saving the Watcher stop; pending uploads remain protected."
+msgstr "Watcher-stoppet sparas; väntande uppladdningar är fortsatt skyddade."
 
 msgid "Gallery authorization could not be verified; AI worker stopped."
 msgstr "Det gick inte att verifiera galleribehörigheten. AI-bearbetningen av metadata har stoppats."
@@ -2454,3 +2508,60 @@ msgstr "Ingen mapp har valts för bevakning."
 
 msgid "Continue"
 msgstr "Fortsätt"
+
+msgid "Capture history is nearing its safe capacity. Finish or review retained work."
+msgstr "Inspelningshistoriken närmar sig sin säkra kapacitet. Avsluta inspelningen eller granska sparat arbete."
+
+msgid "Earlier capture handoff could not be verified. Review retained capture history before starting another session."
+msgstr "Överlämningen från den tidigare inspelningen kunde inte verifieras. Granska sparad inspelningshistorik innan en ny session startas."
+
+msgid "Watcher reached its safe capture capacity. Keep the original photos and review this exact session. Use ordinary Import only for photos confirmed absent from its accepted FIFO. To continue with Watcher, start in a separate empty folder, wait for the initial scan to finish, then add only those confirmed never-admitted originals."
+msgstr "Watcher har nått sin säkra inspelningskapacitet. Behåll originalfotona och granska exakt den här sessionen. Använd vanlig Import endast för foton som har bekräftats saknas i den accepterade kön. Om du vill fortsätta med Watcher startar du i en separat tom mapp, väntar tills den första genomsökningen är klar och lägger sedan endast till de bekräftat aldrig antagna originalen."
+
+msgid "Both capacity handoff records failed. Keep this exact session open and its original photos for review; the durable active-folder protection still blocks overlapping Watcher starts. Use ordinary Import only for photos confirmed absent from this session’s accepted FIFO."
+msgstr "Båda överlämningsposterna för kapaciteten misslyckades. Behåll exakt den här sessionen öppen och originalfotona för granskning; det beständiga mappskyddet blockerar fortfarande överlappande Watcher-starter. Använd vanlig Import endast för foton som har bekräftats saknas i sessionens accepterade kö."
+
+msgid "The profile capacity registry could not be saved, but this session’s safety record was retained. Keep this exact session open until registry confirmation. Use ordinary Import only for photos confirmed absent from its accepted FIFO."
+msgstr "Profilens kapacitetsregister kunde inte sparas, men sessionens säkerhetspost finns kvar. Behåll exakt den här sessionen öppen tills registret har bekräftats. Använd vanlig Import endast för foton som har bekräftats saknas i den accepterade kön."
+
+msgid "Import is waiting for its original upload transport to finish; writer ownership is retained."
+msgstr "Importen väntar på att den ursprungliga överföringen ska avslutas; skrivägarskapet behålls."
+
+msgid "Cancellation requested. Waiting for the current local operation to finish."
+msgstr "Avbrytning begärd. Väntar på att den pågående lokala åtgärden ska slutföras."
+
+msgid "Watcher preparation cancelled."
+msgstr "Förberedelsen av Watcher avbröts."
+
+msgid "Cancel Watcher preparation"
+msgstr "Avbryt förberedelsen av Watcher"
+
+msgid "Watcher startup cancelled before a session was prepared."
+msgstr "Watcher-starten avbröts innan en session förbereddes."
+
+msgid "Watcher startup is being published. Cancellation is too late; its owner remains active."
+msgstr "Watcher-starten sparas. Det är för sent att avbryta; ägaren är fortfarande aktiv."
+
+msgid "This folder overlaps an earlier Watcher capture. Review that exact session first. Use ordinary Import only for photos confirmed absent from its accepted FIFO, or start Watcher in a separate empty folder, wait for its initial scan to finish, then add only those photos. Keep the original session and photos for review."
+msgstr "Den här mappen överlappar en tidigare Watcher-inspelning. Granska exakt den sessionen först. Använd vanlig Import endast för foton som har bekräftats saknas i den accepterade kön, eller starta Watcher i en separat tom mapp, vänta tills den första genomsökningen är klar och lägg sedan endast till de fotona. Behåll den ursprungliga sessionen och fotona för granskning."
+
+msgid "Watcher start cancelled. The prepared session remains available for review."
+msgstr "Starten av Watcher avbröts. Den förberedda sessionen finns kvar för granskning."
+
+msgid "Watcher start cancelled."
+msgstr "Starten av Watcher avbröts."
+
+msgid "Watcher could not start preparation."
+msgstr "Förberedelsen av Watcher kunde inte startas."
+
+msgid "Watcher configuration could not be verified."
+msgstr "Det gick inte att verifiera Watcher-konfigurationen."
+
+msgid "The upload connection could not be verified. Connect to a gallery or choose the saved API-key connection."
+msgstr "Det gick inte att verifiera uppladdningsanslutningen. Anslut ett galleri eller välj den sparade API-nyckelanslutningen."
+
+msgid "The upload connection changed while Watcher was preparing. Retry Start after reconnecting."
+msgstr "Uppladdningsanslutningen ändrades medan Watcher förbereddes. Återanslut och starta Watcher igen."
+
+msgid "Linked gallery access expired or changed. Reconnect before starting Watcher."
+msgstr "Åtkomsten till det länkade galleriet har upphört eller ändrats. Återanslut innan du startar Watcher."

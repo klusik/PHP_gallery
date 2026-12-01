@@ -163,6 +163,7 @@ class LinkingManager(LinkingDialogMixin, LinkingPollingMixin, LinkingConnectionM
         self._owner: object | None = None
         self._direct_owner: object | None = None
         self._cancel = threading.Event()
+        self._photos_watch_cancel: threading.Event | None = None
         self._gallery_cancel: threading.Event | None = None
         self._events: queue.Queue[
             tuple[object, str, PushedAuthorization
@@ -506,6 +507,7 @@ class LinkingManager(LinkingDialogMixin, LinkingPollingMixin, LinkingConnectionM
         owner, cancel = object(), threading.Event()
         self._owner = self._direct_owner = owner
         self._cancel = cancel
+        self._photos_watch_cancel = cancel
         self._status.set(gettext('Preparing the Watcher connection…'))
 
         def worker() -> None:
@@ -536,6 +538,10 @@ class LinkingManager(LinkingDialogMixin, LinkingPollingMixin, LinkingConnectionM
                         session.close_watch_key(gallery.gallery_id, key)
                     except LinkingError:
                         pass
+                if self._photos_watch_cancel is cancel:
+                    self._photos_watch_cancel = None
+                if cancel.is_set():
+                    self._events.put((owner, 'photos_watch_cancelled', failure))
 
         self._worker = threading.Thread(
             target=worker, name='PHPGalleryPhotosWatcher', daemon=True,
@@ -549,6 +555,17 @@ class LinkingManager(LinkingDialogMixin, LinkingPollingMixin, LinkingConnectionM
             failure(message)
             return
         self._schedule_poll()
+
+    def cancel_photos_watcher_start(self) -> None:
+        """Cancel only the current Photos-to-Watcher key preparation.
+
+        Returns:
+            None: Signals the key worker; its completion event remains owned
+                until any opened temporary credential is safely closed.
+        """
+        cancel = self._photos_watch_cancel
+        if cancel is not None:
+            cancel.set()
 
     def _apply_photos_watch_start(self, request: _PhotosWatchStart) -> bool:
         """Admit and start the original verified Watcher request on Tk.

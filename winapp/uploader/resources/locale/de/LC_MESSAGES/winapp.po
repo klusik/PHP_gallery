@@ -1839,6 +1839,24 @@ msgstr "Warten Sie, bis der aktuelle Import angehalten wurde, bevor Sie fehlgesc
 msgid "Wait for the current operation to finish."
 msgstr "Warten Sie, bis der aktuelle Vorgang abgeschlossen ist."
 
+msgid "An Import upload is active. Wait for it to finish before retrying this Watcher action."
+msgstr "Ein Import-Upload läuft. Warten Sie, bis er abgeschlossen ist, bevor Sie diese Watcher-Aktion erneut ausführen."
+
+msgid "Settings are saving changes. Wait for storage to finish before retrying this Watcher action."
+msgstr "Die Einstellungen werden gespeichert. Warten Sie, bis der Speichervorgang abgeschlossen ist, bevor Sie diese Watcher-Aktion erneut ausführen."
+
+msgid "A Flight report is being generated. Wait for it to finish before retrying this Watcher action."
+msgstr "Ein Flugbericht wird erstellt. Warten Sie, bis er abgeschlossen ist, bevor Sie diese Watcher-Aktion erneut ausführen."
+
+msgid "A Photos operation is active. Wait for it to finish before retrying this Watcher action."
+msgstr "Ein Fotos-Vorgang läuft. Warten Sie, bis er abgeschlossen ist, bevor Sie diese Watcher-Aktion erneut ausführen."
+
+msgid "An update is in progress. Wait for it to finish before retrying this Watcher action."
+msgstr "Ein Update läuft. Warten Sie, bis es abgeschlossen ist, bevor Sie diese Watcher-Aktion erneut ausführen."
+
+msgid "Import details are still loading. Wait for them to finish before starting the upload."
+msgstr "Importdetails werden noch geladen. Warten Sie, bis der Vorgang abgeschlossen ist, bevor Sie den Upload starten."
+
 msgid "Wait for the previous gallery verification to finish."
 msgstr "Warten Sie, bis die vorherige Galerieprüfung abgeschlossen ist."
 
@@ -1898,6 +1916,15 @@ msgstr "Hilfe zur Ordnerüberwachung"
 
 msgid "Watcher is still running"
 msgstr "Ordnerüberwachung läuft noch"
+
+msgid "Watcher is still running after a startup error. Its current work is retained; check its status before retrying."
+msgstr "Die Ordnerüberwachung läuft nach einem Startfehler weiter. Ihre aktuelle Arbeit bleibt erhalten; prüfen Sie vor einem erneuten Versuch den Status."
+
+msgid "Watcher stopped after a startup error. Review its final status before retrying."
+msgstr "Die Ordnerüberwachung wurde nach einem Startfehler beendet. Prüfen Sie vor einem erneuten Versuch den endgültigen Status."
+
+msgid "The previous Watcher target cleanup is incomplete. Review Watcher status before retrying."
+msgstr "Die Bereinigung des Ziels der vorherigen Ordnerüberwachung ist unvollständig. Prüfen Sie vor einem erneuten Versuch den Status."
 
 msgid "WATCHER PREFERENCES"
 msgstr "EINSTELLUNGEN DER ORDNERÜBERWACHUNG"
@@ -2057,6 +2084,33 @@ msgstr "Die Wiederherstellung des Uploads in die verknüpfte Galerie muss manuel
 
 msgid "Gallery authorization could not be verified; AI heartbeat stopped."
 msgstr "Die Galerieberechtigung konnte nicht geprüft werden. Die regelmäßige Bestätigung des KI-Auftrags wurde angehalten."
+
+msgid "AI heartbeat request is still active; worker and mode access remain held."
+msgstr "Die KI-Heartbeat-Anfrage läuft noch; Worker und Moduszugriff bleiben gesperrt."
+
+msgid "Wait for the active Import upload to finish before starting capture."
+msgstr "Warten Sie mit dem Start der Überwachung, bis der aktive Import abgeschlossen ist."
+
+msgid "Wait for the update operation to finish before starting capture."
+msgstr "Warten Sie mit dem Start der Überwachung, bis die Aktualisierung abgeschlossen ist."
+
+msgid "Wait for the current Watcher operation to finish."
+msgstr "Warten Sie, bis der aktuelle Watcher-Vorgang abgeschlossen ist."
+
+msgid "Capture cannot start while another operation is active."
+msgstr "Die Überwachung kann nicht gestartet werden, solange ein anderer Vorgang läuft."
+
+msgid "Pending uploads could not be retained safely."
+msgstr "Ausstehende Uploads konnten nicht sicher bewahrt werden."
+
+msgid "Watcher stop saved; pending uploads were retained."
+msgstr "Der Watcher-Stopp wurde gespeichert; ausstehende Uploads bleiben erhalten."
+
+msgid "Watcher stop saved; an in-flight upload is still finishing."
+msgstr "Der Watcher-Stopp wurde gespeichert; ein laufender Upload wird noch abgeschlossen."
+
+msgid "Saving the Watcher stop; pending uploads remain protected."
+msgstr "Der Watcher-Stopp wird gespeichert; ausstehende Uploads bleiben geschützt."
 
 msgid "Gallery authorization could not be verified; AI worker stopped."
 msgstr "Die Galerieberechtigung konnte nicht geprüft werden. Die Metadatenverarbeitung per KI wurde angehalten."
@@ -2454,3 +2508,60 @@ msgstr "Kein überwachter Ordner ausgewählt."
 
 msgid "Continue"
 msgstr "Fortsetzen"
+
+msgid "Capture history is nearing its safe capacity. Finish or review retained work."
+msgstr "Der Aufnahmeverlauf nähert sich seiner sicheren Kapazität. Beenden Sie die Aufnahme oder prüfen Sie zurückgehaltene Arbeit."
+
+msgid "Earlier capture handoff could not be verified. Review retained capture history before starting another session."
+msgstr "Die Übergabe der früheren Aufnahme konnte nicht überprüft werden. Prüfen Sie den gespeicherten Aufnahmeverlauf, bevor Sie eine weitere Sitzung starten."
+
+msgid "Watcher reached its safe capture capacity. Keep the original photos and review this exact session. Use ordinary Import only for photos confirmed absent from its accepted FIFO. To continue with Watcher, start in a separate empty folder, wait for the initial scan to finish, then add only those confirmed never-admitted originals."
+msgstr "Watcher hat seine sichere Aufnahmekapazität erreicht. Bewahren Sie die Originalfotos auf und prüfen Sie genau diese Sitzung. Verwenden Sie den normalen Import nur für Fotos, die nachweislich nicht in ihrer angenommenen Warteschlange stehen. Um Watcher fortzusetzen, starten Sie es in einem separaten leeren Ordner, warten Sie den ersten Scan ab und fügen Sie erst danach nur diese nachweislich nie angenommenen Originale hinzu."
+
+msgid "Both capacity handoff records failed. Keep this exact session open and its original photos for review; the durable active-folder protection still blocks overlapping Watcher starts. Use ordinary Import only for photos confirmed absent from this session’s accepted FIFO."
+msgstr "Beide Kapazitätsübergaben sind fehlgeschlagen. Lassen Sie genau diese Sitzung geöffnet und bewahren Sie die Originalfotos zur Prüfung auf; der dauerhafte Schutz des aktiven Ordners blockiert weiterhin überlappende Watcher-Starts. Verwenden Sie den normalen Import nur für Fotos, die nachweislich nicht in der angenommenen Warteschlange dieser Sitzung stehen."
+
+msgid "The profile capacity registry could not be saved, but this session’s safety record was retained. Keep this exact session open until registry confirmation. Use ordinary Import only for photos confirmed absent from its accepted FIFO."
+msgstr "Das Profilkapazitätsregister konnte nicht gespeichert werden, der Sicherheitsnachweis dieser Sitzung blieb jedoch erhalten. Lassen Sie genau diese Sitzung geöffnet, bis das Register bestätigt ist. Verwenden Sie den normalen Import nur für Fotos, die nachweislich nicht in ihrer angenommenen Warteschlange stehen."
+
+msgid "Import is waiting for its original upload transport to finish; writer ownership is retained."
+msgstr "Der Import wartet auf das Ende seines ursprünglichen Upload-Transports; die Schreibberechtigung bleibt erhalten."
+
+msgid "Cancellation requested. Waiting for the current local operation to finish."
+msgstr "Abbruch angefordert. Warten, bis der aktuelle lokale Vorgang abgeschlossen ist."
+
+msgid "Watcher preparation cancelled."
+msgstr "Die Watcher-Vorbereitung wurde abgebrochen."
+
+msgid "Cancel Watcher preparation"
+msgstr "Watcher-Vorbereitung abbrechen"
+
+msgid "Watcher startup cancelled before a session was prepared."
+msgstr "Der Watcher-Start wurde vor der Sitzungsvorbereitung abgebrochen."
+
+msgid "Watcher startup is being published. Cancellation is too late; its owner remains active."
+msgstr "Der Watcher-Start wird gespeichert. Ein Abbruch ist zu spät; der Besitzer bleibt aktiv."
+
+msgid "This folder overlaps an earlier Watcher capture. Review that exact session first. Use ordinary Import only for photos confirmed absent from its accepted FIFO, or start Watcher in a separate empty folder, wait for its initial scan to finish, then add only those photos. Keep the original session and photos for review."
+msgstr "Dieser Ordner überschneidet sich mit einer früheren Watcher-Aufnahme. Prüfen Sie zuerst genau diese Sitzung. Verwenden Sie den normalen Import nur für Fotos, die nachweislich nicht in ihrer angenommenen Warteschlange stehen. Alternativ starten Sie Watcher in einem separaten leeren Ordner, warten den ersten Scan ab und fügen erst danach nur diese Fotos hinzu. Bewahren Sie die ursprüngliche Sitzung und die Fotos zur Prüfung auf."
+
+msgid "Watcher start cancelled. The prepared session remains available for review."
+msgstr "Der Watcher-Start wurde abgebrochen. Die vorbereitete Sitzung bleibt zur Überprüfung erhalten."
+
+msgid "Watcher start cancelled."
+msgstr "Der Watcher-Start wurde abgebrochen."
+
+msgid "Watcher could not start preparation."
+msgstr "Die Watcher-Vorbereitung konnte nicht gestartet werden."
+
+msgid "Watcher configuration could not be verified."
+msgstr "Die Watcher-Konfiguration konnte nicht überprüft werden."
+
+msgid "The upload connection could not be verified. Connect to a gallery or choose the saved API-key connection."
+msgstr "Die Upload-Verbindung konnte nicht überprüft werden. Verbinden Sie eine Galerie oder wählen Sie die gespeicherte API-Schlüssel-Verbindung."
+
+msgid "The upload connection changed while Watcher was preparing. Retry Start after reconnecting."
+msgstr "Die Upload-Verbindung hat sich während der Watcher-Vorbereitung geändert. Stellen Sie die Verbindung wieder her und starten Sie Watcher erneut."
+
+msgid "Linked gallery access expired or changed. Reconnect before starting Watcher."
+msgstr "Der Zugriff auf die verknüpfte Galerie ist abgelaufen oder hat sich geändert. Stellen Sie die Verbindung vor dem Start von Watcher wieder her."

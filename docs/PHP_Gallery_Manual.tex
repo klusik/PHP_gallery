@@ -1862,6 +1862,17 @@ its~owner until it~actually ends. FIFO, target/scope, retry deadlines,
 uncertainty and~Finish cutoff remain binding. Finish persists its~first cutoff,
 waits for~eligible unfinished sources and~requires a~new final scan after
 the~last acknowledgement. Photo queues can~wait beyond five minutes.
+The~passive review reads the~latest confirmed queue projection without waiting
+for slow writer work. Decisions fail fast while a~writer or~unfinished/unknown
+transport owns the~mutation fence; the~original owner keeps its~leases until
+the~physical request ends. A~known server 429 also keeps a~monotonic live retry
+wait alongside its~durable deadline, and~\ui{Skip photo} cannot bypass it.
+Alongside existing explicit Skip for~an~exact retained uncertain, blocked or
+authorization-required head, Review offers Skip for~a~stabilizing head or~local
+pre-dispatch source, stability or~preparation retry. It~revalidates the~exact
+session, head, source generation and~target; a~physical request, saved recovery
+intent or~earlier unresolved marker blocks Skip. A~rate-limited head keeps
+its~saved deadline and~continues through the~same-head retry.
 Verified same-target screenshot Finish intent resumes after restart;
 legacy key revocation retains its~separate renewed-confirmation rule.
 New linked flight sessions attach their~PDF reports to~the~original upload
@@ -1904,10 +1915,23 @@ the~already authorized durable publication finishes normally.
 In~a~short window, evidence scrolls while the~decision and~close controls
 remain visible below it.
 In~Qt, \ui{Force Continue…} opens this review when the~current Watcher
-item requires a~decision and~the~active request has ended. Progress shows
+item requires a~decision, including while the~active request still owns its
+transport. Progress shows
 the~reason for a~known block and~labels an~unknown upload result explicitly.
 The~local preview and~available decisions are~ready while the~optional
 comparison loads.
+Review also opens while the~upload request remains physically active; queue-changing
+decisions stay disabled until it ends. The~Tk status stays short; hover it or
+open Review for~the~full localized health details. Tk and~Qt show the~blocking
+subsystem and~owner, blocker age separately from~time without forward progress,
+transport as~active, verified idle, unknown or~not applicable, and~receipt as
+confirmed, absent, unknown or~not applicable. Details include a~known retry deadline and~safe
+actions for~each affected scope. They use worker-cached facts and~do not read
+the~journal or~wait on~the~blocked operation. A~caller timeout does not mean
+that the~physical request finished or~that the~upload succeeded; ownership stays
+with the~request until completion is~observed.
+While that request runs, a~short separate caption says the~remote comparison is
+waiting; the~full decision blocker remains in~the~review details.
 After a~worker restart, \ui{Continue} also releases safe pending
 work in~the~same session, preserving its~retry deadline.
 Explicit recovery after a~failed Stop save also restores reconciliation
@@ -1917,6 +1941,30 @@ An~earlier unknown can~also block a~new session's first photo before
 it~is~sent. Relinking and~deleting local files do~not~clear that history.
 Review must distinguish the~older unknown from the~current unsent source;
 reviewing the~older operation cannot acknowledge the~new one.
+If queue capacity refuses a~source, its original stays outside the~accepted
+FIFO and the~scan cannot confirm a~complete final result. A~small profile-owned
+witness blocks a~new capture in the~same or~an~overlapping physical folder,
+even after the~old queue is retired or~the~target changes. Finish or~review the
+exact old session and~preserve all accepted or~uncertain originals. To continue
+with files verified never admitted, start Watcher on a~separate empty folder,
+wait until its initial baseline is ready, and~only then move those files into
+the~watched folder; a~pre-populated folder is excluded at startup. Authorized
+normal Import can~also select only positively never-admitted files after the
+old writer's protection permits it. A~different folder remains available. The
+persistent profile record survives queue retirement. If that record cannot be
+confirmed, a~session-local fallback keeps the~old session open; ordinary
+closure waits for matching registry readback. If both overflow writes fail,
+the~pre-armed active-root witness remains the~overlap guard.
+Start preparation checks the~folder and~retained session in~a~background owner.
+Cancel requests that owner to~stop but does not terminate a~filesystem operation
+already in~progress. A~late or~cancelled result cannot admit the~Watcher.
+Folder-status and~\ui{Open watched folder} checks also run outside the~UI thread;
+changing the~selected folder makes an~older result stale. \ui{Cancel Watcher
+preparation} in~Qt is~available during read-only checks; once durable session
+publication begins, its~owner remains supervised and~the~Qt cancellation window
+is~closed. Tk can~still cancel after its~durable preparation receipt and~before
+the~physical worker starts. Manual and~recovered Import pass reviewed source
+paths to~their worker, which revalidates each original before processing it.
 \ui{Inspect folder (read-only)} shows separate filesystem findings without
 changing the~queue, startup exclusions, cutoff or~live status.
 Close the~progress overlay to~return to~the~workspace. \ui{Interrupt} stops admission
@@ -1930,8 +1978,13 @@ Choose \ui{Continue} to~resume the~original queue, using the~saved API key
 or~the~approved website connection. If~access is~unavailable, the~queue remains
 paused with its~originals, reports and~upload history. Start Watcher creates
 a~new capture boundary. Normal Finish waits for~its~own queues and~required final
-scan, without waiting for~an~unrelated idle Watcher or~creating an~empty
-automatic Finish loop. Diagnostics identify the~capture and~worker separately.
+scan. It~waits for~the matching recorder only for~report-enabled, non-abandoned
+plans; photo-only and~abandoned plans complete without parsing telemetry.
+Finish does~not wait for~an~unrelated idle Watcher or~a~retired UTC reader,
+or create an~empty automatic Finish loop. Diagnostics identify the~capture
+and~worker separately.
+If~a~fresh flight recorder cannot start, photo capture continues with a~warning;
+without telemetry, no flight PDF is generated.
 
 Inventory/upload no~longer share 60 requests per IP per 300~s.
 Upload grant budgets count requests; account/IP/global storage budgets charge
@@ -2825,6 +2878,15 @@ the~inactive, verified session locally after confirmation. It~preserves
 screenshots, reports and~upload history. For~unverifiable local state, use
 \ui{Help > Support diagnostics…}. The~report includes the~latest recovery phase
 and~most recent failure, including available HTTP status.
+Copy keeps the~live owner/health snapshot current from worker-cached status
+even while optional local settings and~log sections are~still loading.
+
+If~a~saved recovery decision was interrupted, Review keeps new Confirm,
+Approve and~Skip actions unavailable. \ui{Retry saved decision} appears only
+after the~exact intent is~verified and~the~transport is~idle; it~retries
+that intent without creating a~new approval. When another live local owner
+blocks a~command, the~status names that owner and~the~next action. Independent
+reads do~not reserve a~Watcher writer slot.
 
 In~the~Watcher tab, \ui{Watcher factory reset…} stops capture and~restores
 its default settings after confirmation. It~forgets the~upload destination,
@@ -3115,6 +3177,12 @@ Refresh and the~app log are~under the~ellipsis. \ui{Finish flight and create PDF
 all four editions and~finishes accepted work and~required delivery. It~keeps
 the~upload connection and~works with automatic creation off.
 
+Finish keeps the~window responsive while the~captured Watcher cutoff is~saved
+in~the~background. Progress distinguishes the~request from~the~durable
+read-back; a~failed save retains the~queue for~review. When reports are enabled,
+analysis waits for~the~live recorder's verified terminal metadata checkpoint.
+Photos-only capture does not wait on~report checkpoint proof.
+
 Selected languages render simultaneously in separate processes, one per
 language (currently up~to four). Flight analysis and map backgrounds are
 prepared
@@ -3173,6 +3241,9 @@ before setup; an~active manual import retains its~own controls.
 Qt~offers the~same idle Begin or~Reconnect action in~Watcher and~Import. Its
 Begin dialog starts from saved connection values and saves only the~URL and
 API key; Cancel and unrelated unsaved Settings values remain untouched.
+Import upload waits only for a~live Watcher photo worker, a~capture mutation,
+finalizer or~credential cleanup. A~flight recorder or~UTC reader alone leaves
+Import available; broader capture ownership still protects exit and~report actions.
 SimBrief's Load/Unload control, settings icon and~status appear only
 for~a~detected
 flight; hiding retains the~loaded plan. Outside a~flight context, Watcher,
@@ -3300,6 +3371,15 @@ measurable.
 Failures retain tasks and~local files for recovery, with explicit local-only
 resolution available. Restart restores work but~never restores Revoke consent;
 a~new confirmation is~required. No~empty report is~created.
+Before saved-key Revoke or~local abandonment clears the~key, WinApp acquires
+the~shared profile upload lease and~checks the~accepted Import job and~binding
+ledgers together. Unfinished Imports for~this key or~an~endpoint alias block
+cleanup; a~different legacy endpoint fingerprint cannot prove that its~key
+differs. Unbound jobs with upload history, orphan bindings, and~unverifiable
+ledgers also block. A~preflight-only unbound preview and~strictly completed
+Import history do~not. Review or~finish blocked work in~Import Activity, then
+retry. The~ledger lock is~released before server revocation; the~profile upload
+lease remains held through the~request.
 
 The~gallery-scoped token advertises the~optional
 \texttt{flight\_reports\_v1} capability. The~JSON
@@ -5012,8 +5092,9 @@ worker. It~claims one authenticated analysis job, downloads only the~claimed
 asset, produces internal searchable metadata with the~selected local
 backend/model generation, and~returns the~result to~the~existing
 upload-automation endpoint. This worker is~separate from~human captions.
-Stopping waits until any in-flight heartbeat request actually ends; blocked
-HTTP or~DNS can~extend this wait beyond the~socket timeout.
+Stopping keeps the~AI worker's mode lease with its~heartbeat until the~request
+actually ends; a~delayed status notice does not cancel it. Blocked HTTP or~DNS
+can~extend this wait beyond the~socket timeout.
 A~gallery-level \ui{Force AI metadata regeneration} action clears the~stored
 generated rows/old queue state for~that gallery branch and~queues fresh work;
 the~heavy analysis still runs on~the~Windows worker.
@@ -10623,12 +10704,27 @@ on~Windows and~retains screenshots before and~after loading a~test plan.
 Selected-child logs flush the~full failure traceback immediately after each
 FAIL/ERROR terminal record, preserving its~reason if~a~later timeout prevents
 the~final JSON report.
+The~opt-in \codeword{winapp-watcher-capacity} suite measures synthetic journal
+sizes from 1,000 through 19,900 generations, including durable I/O, reconciliation,
+consumer lock contention, a~Tk event-loop heartbeat and~memory. It~uses no~network;
+the heartbeat is not a~full-application rendering measurement.
+After a~capacity refusal, a~persistent profile record blocks a~new startup
+whose initial scan overlaps the~old capture root, across target changes. Keep
+the~exact old session and its accepted or~uncertain originals under review.
+For files verified never admitted, start Watcher on a~separate empty folder,
+wait for its ready baseline, and~only then move those files into it; a~pre-filled
+folder is excluded at startup. Authorized normal Import may select only files
+positively known never admitted after the~old writer's protection permits it.
 
 The~manual \ui{WinApp diagnostics} workflow runs on~the~selected feature SHA.
 Use \codeword{gallery} for~Windows gallery checks, with optional before/after
 Qt screenshots and~installed upgrades. On~Linux and~Windows,
 \codeword{ui-regression} exercises the~native UI and~\codeword{watcher-recovery}
 checks Watcher recovery alongside separate source contracts.
+On~Windows, enable \codeword{watcher_liveness} under
+\codeword{watcher-recovery} to run the~centrally selected native Tk/Qt
+lifecycle regressions instead of the~complete recovery partitions. Missing
+toolkits or~skipped selected fixtures fail this focused result.
 \codeword{browser-diagnostics} runs only the~central
 \codeword{php scripts/audit.php --suite=browser-map} and~retains reports
 and~screenshots. Each~profile has its~own concurrency group per~branch.

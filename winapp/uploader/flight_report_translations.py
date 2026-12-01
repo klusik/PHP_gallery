@@ -19,6 +19,7 @@ from .translation_catalog import TRANSLATIONS as _TRANSLATIONS
 from .translation_catalog.watcher_translation_catalog import (
     _WATCH_QUEUE_REFRESH_LABELS, _WATCH_RECOVERY_LABELS, recovery_text,
 )
+from .flight_jobs import LegacyRevokeBlocker
 from .translation_catalog.report_translation_extensions import apply_report_translation_extensions
 from .translation_catalog.photos_translation_extensions import apply_photos_translation_extensions
 from .translation_catalog.photos_detail_translation_catalog import apply_photos_detail_translation_catalog
@@ -44,6 +45,28 @@ def tr(language: str, key: str) -> str:
     """
     selected = _TRANSLATIONS.get(language.lower(), _TRANSLATIONS["en"])
     return selected.get(key, _TRANSLATIONS["en"].get(key, key))
+
+
+def legacy_revoke_blocker_key(
+    blockers: tuple[LegacyRevokeBlocker, ...],
+) -> str:
+    """Select the clearest localized reason for retained Import evidence.
+
+    Args:
+        blockers (tuple[LegacyRevokeBlocker, ...]): Paired ledger findings.
+
+    Returns:
+        str: Translation key for the highest-priority blocker, or empty when clear.
+    """
+    for blocker, key in (
+        ("import_history_unverifiable", "legacy_revoke_import_unverified"),
+        ("unbound_dispatch_history", "legacy_revoke_import_unbound"),
+        ("legacy_alias_pending", "legacy_revoke_import_alias"),
+        ("accepted_import_pending", "legacy_revoke_import_pending"),
+    ):
+        if blocker in blockers:
+            return key
+    return ""
 
 
 def supported_languages() -> tuple[str, ...]:

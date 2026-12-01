@@ -2319,6 +2319,14 @@ itself, then runs the upgrade journeys and retains a sanitized per-scenario
 report. The installed journeys, native credential sentinel and active-Watcher
 continuation use disposable profiles and source folders.
 
+For the installed Tk-to-Qt Settings switch, the harness sends the real
+`Ctrl+Shift+B` shortcut and waits within the existing `INSTALLED_SMOKE_SECONDS`
+deadline for the exact-PID marker `Desktop backend picker focus ready; pid=<pid>`.
+The marker is emitted only after a one-shot post-idle check confirms the real
+Settings combobox is `root.focus_get()`; the harness then sends the selection
+keys and verifies both the saved choice and restart prompt. A fixed delay alone
+does not establish focus. The Qt-to-Tk switch path is unchanged.
+
 The same hosted workflow admits the paired Photos comparison for an
 explicit comparison checkpoint. The central `watcher-tk-performance`
 suite retains exact workload identity, raw child samples, runner/API facts
@@ -2512,6 +2520,74 @@ earlier-blocker review and cancellation. The native Windows owner requires Tk
 with `PHP_GALLERY_REQUIRE_WATCH_RECOVERY_TK=1` and retains desktop/narrow PNGs
 under `PHP_GALLERY_WATCH_RECOVERY_QA_DIR`. Source-only assertions and screenshots
 of synthetic fixtures do not establish installed-client or production behavior.
+
+The `WinApp diagnostics` workflow's `watcher-recovery` profile has an opt-in
+`watcher_liveness` selection for focused Windows Tk and Qt lifecycle coverage.
+It runs the exact centrally declared `winapp-watcher-liveness` suite, requires
+both native toolkits and fails if any selected test or fixture skips. The normal
+profile continues to run the complete Linux/Windows recovery partitions.
+When a selected audit case belongs to a native Qt fixture class, the delegated
+child receives the same validated selected-ID file and executes only that class's
+requested canonical IDs. Full discovery still runs the complete class. Both modes
+require an exact child report, so the delegation cannot widen a bounded selection
+or count missing child cases as success.
+For a pre-fix comparison, the optional `watcher_workload_baseline` dispatch input
+accepts a full ancestor SHA only with `watcher-recovery` and `watcher_liveness`.
+Its separate Windows job checks out that runtime, replaces only
+`test_watcher_liveness_workload.py` with the candidate fixture, verifies the
+uploader and every other tracked byte still match the pinned runtime, and runs
+the same central suite with Python 3.14 and Tk/Qt enabled. The artifact records
+both SHAs and the exact fixture hash. A replay dispatch skips the candidate
+native job and uses a separate concurrency group. Run the ordinary candidate
+selection independently on the same candidate SHA. The replay is diagnostic
+only and does not qualify or replace candidate results.
+
+The selected synthetic liveness workload admits 52 source generations in 13
+rolling four-source waves over three virtual capture hours. The real producer
+admits the first wave before an injected discovery outage; one later wave is
+admitted while the first synthetic transport remains held, and the remaining
+waves arrive while FIFO consumption continues. Each wave has three unique byte
+payloads and one repeated payload. The harness records synthetic positive
+dispatch hashes and compares every retained original against its captured
+SHA-256. Its passive latency is a recovery-coordinator snapshot callback, not a
+native GUI measurement; its virtual clock, local files and synthetic transport
+do not establish real flight-hour, network or installed-client behavior.
+
+The focused hosted selection also verifies that lifecycle health remains
+readable while the journal lock is held, distinguishes publication request,
+readback and failure, and reports incomplete discovery with its checkpoint age.
+It also checks separate blocker and no-progress ages, simultaneous lifecycle,
+discovery and transport conditions, truthful recent-progress classification,
+transport active/idle/unknown/not-applicable states, receipt state and
+localized Tk/Qt safe-action details. Health is projected from worker-cached
+facts without acquiring the blocked queue or lifecycle owner.
+Admission coverage holds local preflight hashing while an independent mode
+operation proceeds. Tk and Qt regressions cover retained-stop and Force Finish
+publication after a missed UI wake, live transport review, callback failures,
+terminal recorder checkpoint readback and the existing exact-cohort result
+owner. These deterministic cases exercise cached state and synthetic work;
+they do not qualify native hardware, installed-client behavior or server
+recovery.
+Tk startup fixtures also verify visible localized reasons for reset, restart,
+updater and pending-start admission fences without clearing startup state.
+Folder inspection checks availability on its background owner and returns a
+distinct actionable missing-folder result without changing the queue journal.
+Startup filesystem inspection is held by an Event in the integration fixture;
+canceling that preparation cannot start the Watcher or release ownership for an
+operation that is still running. A durable startup receipt also prevents late
+completion from reviving a cancelled start. Capacity handoff fixtures verify
+that retained originals remain outside the retired queue and block a new
+overlapping capture scope; unreadable handoff evidence fails closed.
+
+The opt-in `watcher_capacity_benchmark` input runs the separate
+`winapp-watcher-capacity` central suite on Windows. It measures valid synthetic
+journals at 1,000, 5,000, 10,000 and 19,900 generations, including bytes,
+verified load, durable publication/readback, reconciliation, consumer lock
+contention, Tk timer callbacks during an Event-held publication, tracemalloc and
+optional process working set. Its Tk probe measures a synthetic event loop, not
+full application rendering. The exact test report and benchmark output are
+retained in a distinct artifact; ordinary recovery partitions and baseline
+replay do not execute this costlier diagnostic.
 
 The incident vectors are 81 pending accepted items after last confirmed sequence
 443, with uncertain sequence 444, and a different first item in a new session
@@ -9890,8 +9966,13 @@ and continued Photos access before selecting the next gallery.
 Watcher preparation fixtures cover immediate busy feedback, background initial
 folder capture and exclusion of preexisting screenshots. Exercise Stop and
 interruption during preparation before claiming that recovery cannot admit
-historical files. Finish progress must have a phase and activity indicator on
-its first visible frame, including before pending-plan refresh.
+historical files. Startup failure coverage also distinguishes an error after the
+worker became live, which must retain the linked target and Flight owner, from
+a genuine pre-start failure, which releases the unstarted target and stops only
+the newly opened Flight. The live-worker case publishes a sanitized status and
+does not expose the wrapper exception. Finish progress must have a phase and
+activity indicator on its first visible frame, including before pending-plan
+refresh.
 
 Windows source-deletion coverage must compare the source captured before the
 send with the native opened file after acknowledgement. Verify successful
@@ -10461,6 +10542,17 @@ child; the parent's complete disjoint ID proof and the existing 90/480-second
 limits remain authoritative. Portable fixtures cover scoped loading, refusal
 cases and real selected-child report publication without a second full scan.
 
+Issue #455's focused Watcher liveness profile uses canonical selected test IDs.
+The audit parent validates the full ordered allowlist and passes a selected-ID
+file to the native Qt child; the child filters the discovered class by those
+exact identities while retaining strict child report validation. The
+`test_qt_start_capacity_handoff_refuses_before_creating_session` fixture checks
+that Qt refuses an overlapping or unreadable capacity handoff before creating
+a session or starting `WatcherThread`. Tk held-startup cancellation and durable
+startup-receipt cancellation have separate selected cases. These scoped
+fixtures do not establish the full startup, close/restart, provider-stall or
+cross-backend interaction matrix.
+
 The gallery writer fixture executes the real copy, Trash and restore wrappers
 against an injected linked-creation reservation refusal. It requires each guard
 to run after lease acquisition and before any delegated write, and checks that
@@ -10582,7 +10674,10 @@ writer invalidation/safety/recovery/resumable behavior, Smart Gallery
 rules/public contracts and source-map hardening, telemetry observer/populated
 compaction, Admin test-run reports, sessions, access/NSFW schema policy and
 runtime dependencies/module plan/split paths, plus disposable workflow safety,
-central audit evidence and feature-policy core/adapters.
+central audit evidence and feature-policy core/adapters. The authenticated
+disposable workflow child also proves a legacy upload commit followed by a
+deliberately lost HTTP reply, with exact database/file readback and passive
+inventory recovery without replay.
 FULL retains ordinary discovery and unchanged owners. The
 reused generic pool preserves serial barriers, extension requirements and child
 logs. Every selected child must have unambiguous PASS, zero exit and no timeout;

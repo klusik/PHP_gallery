@@ -16,7 +16,6 @@ import queue
 import threading
 import time
 import tkinter as tk
-from contextlib import nullcontext
 from pathlib import Path
 from tkinter import ttk
 from typing import TYPE_CHECKING, Callable
@@ -26,6 +25,7 @@ from uploader.watcher.recovery import (
     WatchRecoverySnapshot, read_recovery_preview,
     sanitize_recovery_label,
 )
+from uploader.watcher.health import WatchHealthSnapshot
 from uploader.flight_report_translations import recovery_text
 from uploader.ui_theme import Button, GlassCard
 from uploader.overlay import OverlayPanel
@@ -94,6 +94,7 @@ class WatchRecoveryReviewDialog:
             [WatchRecoverySnapshot], bytes | tuple[bytes, str] | None
         ] | None = None,
         initial_snapshot: WatchRecoverySnapshot | None = None,
+        health_snapshot: WatchHealthSnapshot | None = None,
     ) -> None:
         """Create a compact responsive review dialog.
 
@@ -108,6 +109,8 @@ class WatchRecoveryReviewDialog:
                 observation, and a tuple carries body plus receipt/observation kind.
             initial_snapshot (WatchRecoverySnapshot | None): Optional snapshot
                 already prepared by a worker; omitted snapshots load in background.
+            health_snapshot (WatchHealthSnapshot | None): Cached, redacted health
+                facts from the same worker, projected without filesystem or network I/O.
         Returns:
             None: Opens a non-mutating review window.
         """
@@ -118,6 +121,7 @@ class WatchRecoveryReviewDialog:
         self._snapshot_pending = initial_snapshot is None
         self.on_resolved = on_resolved
         self.remote_loader = remote_loader
+        self.health_snapshot = health_snapshot
         self.busy = False
         self._decision_thread: threading.Thread | None = None
         self._hidden_for_decision = False
@@ -278,7 +282,11 @@ class WatchRecoveryReviewDialog:
         """
         self._preview_generation += 1
         self._upload_approval_available = False
+        self._repair_available = False
         self.approve_upload_button.state(["disabled"])
+        self.prior_button.state(["disabled"])
+        self.resume_button.state(["disabled"])
+        self.resume_button.configure(text=self.text("watch_recovery_resume_pending"))
         self.canvas.yview_moveto(0.0)
         snapshot = self.snapshot
         if snapshot is None:
@@ -296,9 +304,21 @@ class WatchRecoveryReviewDialog:
         self.status.set(sanitize_recovery_label(snapshot.error)
                         if snapshot.error else self.text("watch_recovery_pending"))
         prior_blocker = getattr(snapshot, "review_blocked_by_earlier_upload", False)
+        transport_active = getattr(snapshot, "transport_active", False)
+        if transport_active:
+            self.status.set(self.text("watch_recovery_transport_active"))
         safe_resume = self.safe_resume_available(snapshot)
         retained_resume = safe_resume and getattr(snapshot, "retained_stop", False)
-        if prior_blocker or "Earlier linked upload has an unknown result" in snapshot.error:
+        intent_pending = getattr(snapshot, "recovery_intent_pending", False)
+        if intent_pending:
+            self.status.set(self.text("watch_recovery_intent_pending"))
+            self.resume_button.configure(
+                text=self.text("watch_recovery_retry_saved_decision"),
+            )
+            visible_actions = [self.resume_button, self.cancel_button]
+            if not transport_active and self._repair_available:
+                self.resume_button.state(["!disabled"])
+        elif prior_blocker or "Earlier linked upload has an unknown result" in snapshot.error:
             marker = getattr(snapshot, "prior_blocker_marker", "")
             prior_path = getattr(snapshot, "prior_blocker_path", "")
             prior_hash = getattr(snapshot, "prior_blocker_sha256", "")
@@ -313,44 +333,47 @@ class WatchRecoveryReviewDialog:
             self.status.set(self.text("watch_recovery_pre_dispatch_block")
                             + "\n" + prior_details)
             visible_actions = [self.prior_button, self.cancel_button]
+            if not transport_active:
+                self.prior_button.state(["!disabled"])
         elif retained_resume:
             retained_status = self.text("watch_recovery_retained_stop")
             if snapshot.error:
                 retained_status += "\n" + sanitize_recovery_label(snapshot.error)
             self.status.set(retained_status)
             visible_actions = [self.resume_button, self.cancel_button]
+            if not transport_active:
+                self.resume_button.state(["!disabled"])
         elif safe_resume:
             pending_status = self.text("watch_recovery_resume_available")
             if snapshot.error:
                 pending_status += "\n" + sanitize_recovery_label(snapshot.error)
             self.status.set(pending_status)
             visible_actions = [self.resume_button, self.cancel_button]
+            if not transport_active:
+                self.resume_button.state(["!disabled"])
         else:
             visible_actions = [self.cancel_button]
             if snapshot.state == "uncertain":
                 visible_actions[0:0] = [
                     self.approve_upload_button, self.confirm_button,
                 ]
-            if (snapshot.state in {"uncertain", "blocked", "auth_required"}
-                    or snapshot.state == "retry_wait"
-                    and getattr(snapshot, "phase", "") == "source"):
-                visible_actions.insert(-1, self.skip_button)
+        if (WatchRecoveryCoordinator.can_skip_head(snapshot)
+                and self.skip_button not in visible_actions):
+            visible_actions.insert(-1, self.skip_button)
         self.write_details(snapshot)
         self.load_previews(snapshot)
         self.confirm_button.state(["disabled"])
         if snapshot.state != "uncertain" or prior_blocker:
-            if not prior_blocker and not safe_resume:
+            if not prior_blocker and not safe_resume and not intent_pending:
                 self.status.set(self.text("watch_recovery_receipt_unavailable"))
             self.confirm_button.state(["disabled"])
-        can_skip = (
-            snapshot.state in {"uncertain", "blocked", "auth_required"}
-            or snapshot.state == "retry_wait"
-            and getattr(snapshot, "phase", "") == "source"
-        ) and not prior_blocker
+        can_skip = WatchRecoveryCoordinator.can_skip_head(snapshot)
         if not can_skip:
             self.skip_button.state(["disabled"])
         else:
             self.skip_button.state(["!disabled"])
+        if transport_active:
+            self.status.set(self.text("watch_recovery_transport_active"))
         self.set_visible_actions(visible_actions)
 
     def target_label(self) -> str:
@@ -507,7 +530,26 @@ class WatchRecoveryReviewDialog:
                           if getattr(snapshot, "last_confirmed_at", 0.0)
                           else self.text("watch_recovery_none")),
             phase=getattr(snapshot, "phase", snapshot.state),
-            http_status=getattr(snapshot, "http_status", ""))
+            http_status=getattr(snapshot, "http_status", ""),
+            attempts=getattr(snapshot, "attempts", 0),
+            retry_at=(time.strftime("%Y-%m-%d %H:%M:%S",
+                                    time.localtime(snapshot.next_retry_at))
+                      if getattr(snapshot, "next_retry_at", 0.0)
+                      else self.text("watch_recovery_none")))
+        if self.health_snapshot is not None:
+            health = self.health_snapshot
+            status = self.text("watch_health_" + health.status)
+            reason = self.text("watch_health_reason_" + health.reason_id)
+            confirmed = (
+                time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(
+                    health.last_confirmed_upload_wall,
+                )) if health.last_confirmed_upload_wall is not None
+                else self.text("watch_recovery_none")
+            )
+            value += "\n" + self.text("watch_health_caption").format(
+                status=status, reason=reason, pending=health.pending_count,
+                confirmed=confirmed,
+            )
         self.details.configure(state="normal")
         self.details.delete("1.0", "end")
         self.details.insert("1.0", value)
@@ -538,6 +580,8 @@ class WatchRecoveryReviewDialog:
             remote_kind = "observation"
             local_state = "replaced"
             local_digest = ""
+            repair_available = False
+            transport_active = getattr(snapshot, "transport_active", False)
             try:
                 content, local_digest = read_recovery_preview(snapshot)
                 local = self.decode_preview(content)
@@ -553,22 +597,31 @@ class WatchRecoveryReviewDialog:
             except Exception:
                 local_state = "decode"
             receipt_probe = getattr(self.coordinator, "can_confirm_receipt", None)
-            if callable(receipt_probe) and snapshot.state == "uncertain":
+            if (not transport_active and callable(receipt_probe)
+                    and snapshot.state == "uncertain"):
                 try:
-                    gate = getattr(self.coordinator, "decision_gate", None)
-                    with (gate if gate is not None else nullcontext()):
-                        receipt_available = bool(receipt_probe(snapshot))
+                    receipt_available = bool(receipt_probe(snapshot))
                 except Exception:
                     receipt_available = False
             approval_probe = getattr(
                 self.coordinator, "can_approve_photo_upload", None,
             )
-            if (callable(approval_probe) and local_state == "loaded"
+            if (not transport_active and callable(approval_probe) and local_state == "loaded"
                     and snapshot.state == "uncertain"):
                 try:
                     upload_approval_available = bool(approval_probe(snapshot))
                 except Exception:
                     upload_approval_available = False
+            repair_probe = getattr(
+                self.coordinator, "can_repair_interrupted_decision", None,
+            )
+            if (not transport_active
+                    and getattr(snapshot, "recovery_intent_pending", False)
+                    and callable(repair_probe)):
+                try:
+                    repair_available = bool(repair_probe(snapshot))
+                except Exception:
+                    repair_available = False
             # Local review must remain usable when the comparison server is
             # slow or unavailable. Publish the validated source before network
             # evidence; the same generation fence protects both deliveries.
@@ -576,8 +629,8 @@ class WatchRecoveryReviewDialog:
                 "preview", (generation, snapshot_key, local, None,
                             receipt_available, "unavailable", "observation",
                             local_state, local_digest,
-                            upload_approval_available)))
-            if self.remote_loader is not None:
+                            upload_approval_available, repair_available)))
+            if self.remote_loader is not None and not transport_active:
                 try:
                     remote_result = self.remote_loader(snapshot)
                     if remote_result is None:
@@ -621,7 +674,7 @@ class WatchRecoveryReviewDialog:
         """
         return tuple(str(getattr(snapshot, field, "")) for field in (
             "item_id", "sequence", "source_path", "source_signature", "sha256",
-            "target_binding", "session_id", "state",
+            "target_binding", "session_id", "state", "recovery_intent_pending",
         ))
 
     def load_snapshot(self) -> None:
@@ -661,6 +714,7 @@ class WatchRecoveryReviewDialog:
         local_state: str,
         local_digest: str,
         upload_approval_available: bool = False,
+        repair_available: bool = False,
     ) -> None:
         """Create Tk image objects from worker-decoded Pillow images.
 
@@ -674,16 +728,32 @@ class WatchRecoveryReviewDialog:
             local_digest (str): Computed local source digest, never an upload receipt.
             upload_approval_available (bool): Worker-validated eligibility for
                 explicitly approving this exact photograph for normal upload.
+            repair_available (bool): Background owner validation that the exact
+                saved decision can be retried under current leases and target.
         Returns:
             None: Updates previews or precise unavailable labels.
         """
         if not self.window.winfo_exists():
             return
         self._receipt_available = receipt_available
+        self._repair_available = bool(
+            repair_available and self.snapshot is not None
+            and getattr(self.snapshot, "recovery_intent_pending", False)
+        )
+        transport_active = (
+            self.snapshot is not None
+            and getattr(self.snapshot, "transport_active", False)
+        )
+        intent_pending = (
+            self.snapshot is not None
+            and getattr(self.snapshot, "recovery_intent_pending", False)
+        )
         self._upload_approval_available = bool(
             upload_approval_available and local_state == "loaded"
             and self.snapshot is not None and self.snapshot.state == "uncertain"
             and not self.snapshot.review_blocked_by_earlier_upload
+            and not intent_pending
+            and not transport_active
         )
         self.show_image(self.local_image, local)
         self.local_var.set(self.local_var.get() + "\n" + self.text(
@@ -694,14 +764,22 @@ class WatchRecoveryReviewDialog:
                                 .format(digest=local_digest))
             self.details.configure(state="disabled")
         self.remote_preview_result(remote, remote_state, remote_kind)
-        if receipt_available and not self.busy:
+        if transport_active:
+            active_text = self.text("watch_recovery_transport_active")
+            self.remote_var.set(active_text)
+            self.status.set(active_text)
+        if (receipt_available and not self.busy and not transport_active
+                and not intent_pending):
             self.confirm_button.state(["!disabled"])
+        if self._repair_available and not self.busy:
+            self.resume_button.state(["!disabled"])
         if self.busy:
             return
         if self._upload_approval_available:
             self.approve_upload_button.state(["!disabled"])
             self.status.set(self.text("watch_recovery_approve_hint"))
-        elif (not receipt_available and self.snapshot is not None
+        elif (not intent_pending and not transport_active and not receipt_available
+              and self.snapshot is not None
               and not getattr(self.snapshot, "review_blocked_by_earlier_upload", False)
               and not self.safe_resume_available(self.snapshot)):
             self.status.set(self.text("watch_recovery_receipt_unavailable"))
@@ -752,8 +830,8 @@ class WatchRecoveryReviewDialog:
         """Apply one coalesced, head-bound durable decision.
 
         Args:
-            action (str): One of exact receipt confirmation, explicit skip,
-                photo approval for normal upload, safe resume or earlier review.
+            action (str): Exact receipt, explicit skip, photo approval, safe
+                resume, saved-intent repair, or earlier-blocker review.
         Returns:
             None: Shows success or rejection while preserving pending work.
         """
@@ -778,18 +856,29 @@ class WatchRecoveryReviewDialog:
             result: WatchRecoverySnapshot | None = None
             error = ""
             try:
-                gate = getattr(self.coordinator, "decision_gate", None)
-                with (gate if gate is not None else nullcontext()):
-                    if action == "upload":
-                        result = self.coordinator.approve_photo_upload(displayed)
-                    elif action == "receipt":
-                        result = self.coordinator.confirm_receipt(displayed)
-                    elif action == "skip":
-                        result = self.coordinator.skip_head(displayed)
-                    elif action == "resume":
-                        result = self.coordinator.resume_retained(displayed)
-                    else:
-                        result = self.coordinator.review_earlier_blocker(displayed)
+                if (action == "resume"
+                        and getattr(displayed, "recovery_intent_pending", False)):
+                    current = self.coordinator.snapshot()
+                    repair_probe = getattr(
+                        self.coordinator, "can_repair_interrupted_decision", None,
+                    )
+                    if (current is None
+                            or current.decision_token != displayed.decision_token
+                            or not callable(repair_probe)
+                            or not repair_probe(displayed)):
+                        raise ValueError("The saved recovery decision is not ready.")
+                    self.coordinator.repair_interrupted_decision()
+                    result = self.coordinator.snapshot()
+                elif action == "upload":
+                    result = self.coordinator.approve_photo_upload(displayed)
+                elif action == "receipt":
+                    result = self.coordinator.confirm_receipt(displayed)
+                elif action == "skip":
+                    result = self.coordinator.skip_head(displayed)
+                elif action == "resume":
+                    result = self.coordinator.resume_retained(displayed)
+                else:
+                    result = self.coordinator.review_earlier_blocker(displayed)
             except (ValueError, OSError, RuntimeError):
                 error = "rejected"
             except Exception:
@@ -825,7 +914,10 @@ class WatchRecoveryReviewDialog:
                 self._closed = True
                 self.window.destroy()
             return
-        if error:
+        if error and self.snapshot is not None and getattr(
+                self.snapshot, "recovery_intent_pending", False):
+            self.populate()
+        elif error:
             error_key = ("watch_recovery_decision_unexpected" if error == "unexpected"
                          else "watch_recovery_decision_failed")
             self.status.set(self.text(error_key))
@@ -843,31 +935,36 @@ class WatchRecoveryReviewDialog:
                     return
             self.status.set(self.text("watch_recovery_decision_saved"))
             self.populate()
-        if self.snapshot is not None and self.snapshot.state in {
+        if (self.snapshot is not None
+                and getattr(self.snapshot, "recovery_intent_pending", False)):
+            # populate() retains only the exact saved-intent repair action.
+            pass
+        elif self.snapshot is not None and self.snapshot.state in {
             "uncertain", "blocked", "auth_required", "retry_wait"
         }:
-            if getattr(self.snapshot, "review_blocked_by_earlier_upload", False):
+            transport_active = getattr(self.snapshot, "transport_active", False)
+            if (getattr(self.snapshot, "review_blocked_by_earlier_upload", False)
+                    and not transport_active):
                 self.prior_button.state(["!disabled"])
             else:
-                if (self._upload_approval_available
+                if (not getattr(self.snapshot, "transport_active", False)
+                        and self._upload_approval_available
                         and self.snapshot.state == "uncertain"):
                     self.approve_upload_button.state(["!disabled"])
-                if self._receipt_available and self.snapshot.state == "uncertain":
+                if (not getattr(self.snapshot, "transport_active", False)
+                        and self._receipt_available and self.snapshot.state == "uncertain"):
                     self.confirm_button.state(["!disabled"])
-                can_skip = (
-                    self.snapshot.state in {"uncertain", "blocked", "auth_required"}
-                    or self.snapshot.state == "retry_wait"
-                    and getattr(self.snapshot, "phase", "") == "source"
-                )
-                if can_skip:
-                    self.skip_button.state(["!disabled"])
-            if (getattr(self.snapshot, "retained_stop", False)
+            if (not getattr(self.snapshot, "transport_active", False)
+                    and getattr(self.snapshot, "retained_stop", False)
                     and self.snapshot.state == "retry_wait"
                     and getattr(self.snapshot, "phase", "") != "source"):
                 self.resume_button.state(["!disabled"])
         elif (self.snapshot is not None
               and self.safe_resume_available(self.snapshot)):
             self.resume_button.state(["!disabled"])
+        if (self.snapshot is not None
+                and WatchRecoveryCoordinator.can_skip_head(self.snapshot)):
+            self.skip_button.state(["!disabled"])
         self.cancel_button.configure(text=self.text("watch_recovery_cancel"))
         if self._hidden_for_decision:
             self._closed = True
@@ -901,6 +998,10 @@ class WatchRecoveryReviewDialog:
                 if (generation == self._preview_generation and self.snapshot is not None
                         and snapshot_key == self.snapshot_key(self.snapshot)):
                     self.local_var.set(self.text("watch_recovery_local_unavailable"))
+                    if getattr(self.snapshot, "transport_active", False):
+                        active_text = self.text("watch_recovery_transport_active")
+                        self.remote_var.set(active_text)
+                        self.status.set(active_text)
             elif kind == "decision":
                 self.decision_result(*payload)
             elif kind == "snapshot":

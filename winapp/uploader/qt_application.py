@@ -54,7 +54,10 @@ from .qt_shell import QtAppHeader
 from .qt_theme import ActionButton, apply_qt_theme, qt_icon
 from .qt_update import QtUpdater
 from .state_store import ActivityWriter, JobStateStore
-from .support_report import build_support_report, redact_support_text, save_support_report
+from .support_report import (
+    build_support_report, format_live_support_snapshot, redact_support_text,
+    save_support_report,
+)
 from .ui_layout import (
     HEADER_WORKSPACE_GAP, PHOTOS_TREE_WIDTH, SHELL_ICON_BUTTON_EDGE, SHELL_INSETS, SHELL_RAIL_GAP,
     UI_LAYOUT_SAVE_DELAY_MS, WATCHER_HEADER_METRIC_MIN_CELLS,
@@ -230,7 +233,6 @@ class QtWindow(QMainWindow):
         self._edit_focus: QWidget | None = None
         self._support_dialog: QDialog | None = None
         self._saved_reports_dialog: QDialog | None = None
-        self._support_copy = False
         self._support_preview: QPlainTextEdit | None = None
         self._support_status: QLabel | None = None
         self._lightbox_active = False
@@ -395,13 +397,17 @@ class QtWindow(QMainWindow):
                 )
                 self._game_presence.start()
             self.capture = QtCapture(
-                capture, profile / 'flights', self.other_writer_busy,
+                capture, profile / 'flights', self.capture_command_busy,
                 self._sanitize_worker, self.operator.selected_flight_directory,
                 recoverable_capture, presence=self._game_presence,
+                start_blocked=self.capture_start_busy,
+                start_block_reason=self.capture_start_blocker,
+                command_block_reason=self.capture_command_block_reason,
             )
             self.capture.activity.connect(self._watcher_event)
             self.capture.finished.connect(self.operator.refresh)
             self.capture.busy_changed.connect(self._capture_busy)
+            self.capture.import_admission_changed.connect(self._capture_busy)
             self.capture.watcher_activity_changed.connect(
                 lambda active: self._set_background_activity('watcher', active),
             )
@@ -411,6 +417,7 @@ class QtWindow(QMainWindow):
             self.capture.capture_actions_changed.connect(self._sync_import_capture_actions)
             self.capture.restart_ready.connect(self._restart_ready)
             self.capture.queue_waiting.connect(self.photos.set_upload_pipeline_waiting)
+            self._capture_busy(False)
             self.operator.configure_saved_report_actions(
                 upload=lambda: self.flight_reports.upload_selected(
                     *self.operator.saved_report_upload_selection(),
@@ -1274,17 +1281,17 @@ class QtWindow(QMainWindow):
             self.statusBar().showMessage(gettext('Configuration error'))
 
     def _request_key_revocation(self) -> None:
-        """Admit the original legacy key only while other operation owners are quiet.
+        """Admit the legacy key command against its actual writers and mode.
 
         Returns:
             None: Shows the confirmed Watcher command and its completion state.
         """
         self.show_page('settings')
-        if self.capture is None or self.other_writer_busy() or self.updater.busy() or self.ai.has_work():
+        if self.capture is None or self.updater.busy():
             self.statusBar().showMessage(gettext('Wait for the current operation to finish.'))
             return
         if self.capture.revoke_legacy(
-            lambda: self.updater.busy() or self.ai.has_work()
+            lambda: self.updater.busy()
             or not self.settings.ready_for_legacy_revocation(),
         ):
             self.show_page('watcher')
@@ -1443,12 +1450,15 @@ class QtWindow(QMainWindow):
         """
         exclusive = self.photos.busy() or self.updater.gate.active
         capture_owned = self.capture is not None and self.capture.busy()
+        capture_writer_owned = (
+            self.capture is not None and self.capture.blocks_import_admission()
+        )
         self.flight_reports.setEnabled(not exclusive)
         self.flight_reports.set_capture_busy(capture_owned)
         self.operator.refresh_flight_target()
         if self.import_flow is not None:
             self.import_flow.setEnabled(not exclusive)
-            self.import_flow.set_admission_locked(capture_owned)
+            self.import_flow.set_admission_locked(capture_writer_owned)
 
     def _sync_import_capture_actions(self) -> None:
         """Project live Finish, Progress, Review and safe cleanup into Import.
@@ -1507,7 +1517,7 @@ class QtWindow(QMainWindow):
         Returns:
             bool: True if an active operation must block this Photos action.
         """
-        return ((self.import_flow is not None and self.import_flow.busy())
+        return ((self.import_flow is not None and self.import_flow.blocks_capture())
                 or (self.capture is not None and self.capture.blocks_connection_action(
                     allow_linked_rename=allow_linked_rename,
                     allow_failed_cleanup=allow_failed_cleanup,
@@ -1682,12 +1692,83 @@ class QtWindow(QMainWindow):
         return self.photos.quick.quickWindow().rendererInterface().graphicsApi().name
 
     def copy_diagnostics(self) -> None:
-        """Collect and copy the same privacy-filtered local report as Tk.
+        """Copy the current cached owner and Watcher health snapshot.
 
         Returns:
-            None: The worker publishes a bounded report to the clipboard.
+            None: Copies immediately without config, log, network or owner I/O.
         """
-        self._request_support_report(copy=True)
+        QApplication.clipboard().setText(self._current_live_support_report())
+        self.statusBar().showMessage(gettext('Diagnostics copied.'))
+
+    def _current_live_support_report(self) -> str:
+        """Build an immediate privacy-filtered view from cached owner facts.
+
+        Returns:
+            str: Bounded live subsystem status without settings, log or I/O.
+        """
+        runtime = self._support_runtime_snapshot()
+        return build_support_report(
+            self._current_live_support_diagnostic(), {}, runtime,
+        )
+
+    def _support_runtime_snapshot(self) -> dict[str, str]:
+        """Collect only fixed process metadata already available in memory.
+
+        Returns:
+            dict[str, str]: Allowlisted runtime labels for the support report.
+        """
+        return {
+            'app_version': self.version,
+            'python_version': sys.version.split()[0],
+            'platform': f'{platform.system()} {platform.release()}',
+            'machine': platform.machine(),
+            'runtime': 'installed' if getattr(sys, 'frozen', False) else 'source',
+        }
+
+    def _current_live_support_diagnostic(self) -> str:
+        """Capture fixed owner states and the cached Watcher health projection.
+
+        Returns:
+            str: Current redacted-schema diagnostic text with no owner I/O.
+        """
+        capture = self.capture
+        health = (
+            capture.commands.watcher_health()
+            if capture is not None else None
+        )
+        import_flow = self.import_flow
+        settings = getattr(self, 'settings', None)
+        photos_busy = getattr(self.photos, 'busy', None)
+        states: dict[str, str] = {
+            'watcher': (
+                'active' if health is not None else
+                'unknown' if capture is not None else 'not_applicable'
+            ),
+            'import': (
+                'active' if import_flow is not None and import_flow.busy()
+                else 'idle' if import_flow is not None else 'not_applicable'
+            ),
+            'flight': 'active' if self.flight_reports.busy() else 'idle',
+            'photos': (
+                'active' if callable(photos_busy) and photos_busy() else
+                'idle' if callable(photos_busy) else 'unknown'
+            ),
+            'ai': 'active' if self.ai.has_work() else 'idle',
+            'settings': (
+                'active' if settings is not None and (
+                    settings.writes_storage()
+                    or settings.writes_connection_test()
+                ) else 'idle' if settings is not None else 'not_applicable'
+            ),
+            'updater': 'active' if self.updater.busy() else 'idle',
+        }
+        return '\n'.join((
+            f'WinApp: {self.version}',
+            f'GUI backend: effective=pyside6 requested={self.settings.requested}',
+            f'Qt: {qVersion()} ({QApplication.platformName()})',
+            f'Qt Quick API: {self.graphics_api()}',
+            format_live_support_snapshot(states, health),
+        ))
 
     def _open_log(self) -> None:
         """Open the existing local rotating log through the platform shell.
@@ -1739,30 +1820,20 @@ class QtWindow(QMainWindow):
         self._support_preview.setFocus()
         self._request_support_report()
 
-    def _request_support_report(self, *, copy: bool = False) -> None:
+    def _request_support_report(self) -> None:
         """Collect local support data without blocking the GUI event loop.
 
-        Args:
-            copy (bool): Publish directly to the clipboard after explicit copy.
         Returns:
             None: Starts the latest bounded local read with no network activity.
         """
-        self._support_copy = copy
-        diagnostic = '\n'.join((
-            f"WinApp: {self.version}",
-            f"GUI backend: effective=pyside6 requested={self.settings.requested}",
-            f"Qt: {qVersion()} ({QApplication.platformName()})",
-            f"Qt Quick API: {self.graphics_api()}",
-        ))
-        runtime = {
-            'app_version': self.version,
-            'python_version': sys.version.split()[0],
-            'platform': f'{platform.system()} {platform.release()}',
-            'machine': platform.machine(),
-            'runtime': 'installed' if getattr(sys, 'frozen', False) else 'source',
-        }
+        diagnostic = self._current_live_support_diagnostic()
+        runtime = self._support_runtime_snapshot()
         if self._support_status is not None:
             self._support_status.setText(gettext('Loading…'))
+        if self._support_preview is not None:
+            self._support_preview.setPlainText(
+                build_support_report(diagnostic, {}, runtime),
+            )
 
         def collect(cancelled: Event, publish: Callable[[str], None]) -> None:
             """Publish a redacted snapshot from the shared local report builder.
@@ -1791,11 +1862,8 @@ class QtWindow(QMainWindow):
         Args:
             report (str): Complete bounded text from the privacy-filtering owner.
         Returns:
-            None: Updates the report dialog and any explicit clipboard request.
+            None: Updates the visible report; copying remains an explicit action.
         """
-        if self._support_copy:
-            QApplication.clipboard().setText(report)
-            self.statusBar().showMessage(gettext('Diagnostics copied.'))
         if self._support_preview is not None and self._support_status is not None:
             self._support_preview.setPlainText(report)
             self._support_status.setText(gettext(
@@ -1943,6 +2011,80 @@ class QtWindow(QMainWindow):
         return ((self.import_flow is not None and self.import_flow.busy())
                 or (settings is not None and (settings.writes_storage() or settings.writes_connection_test()))
                 or self.flight_reports.busy() or self.photos.busy() or self.updater.gate.active)
+
+    def capture_start_busy(self) -> bool:
+        """Guard capture Start against an actual Import or update writer.
+
+        Returns:
+            bool: True while shared upload admission or updater ownership is held.
+        """
+        return ((self.import_flow is not None and self.import_flow.blocks_capture())
+                or self.updater.gate.active)
+
+    def capture_command_busy(self) -> bool:
+        """Guard capture mutations against owners of shared writes.
+
+        Returns:
+            bool: True while Import uploads, target mutations, Flight report
+                work, settings persistence or update owns a conflicting resource.
+                Import preflight, connection tests and independent AI work do
+                not own the Watcher upload or flight workspace writers.
+        """
+        settings = getattr(self, 'settings', None)
+        return (
+            (self.import_flow is not None and self.import_flow.blocks_capture())
+            or (settings is not None and settings.writes_storage())
+            or self.flight_reports.busy()
+            or self.photos.busy()
+            or self.updater.gate.active
+        )
+
+    def capture_command_block_reason(self) -> str | None:
+        """Name the live writer that currently blocks Watcher mutations.
+
+        Returns:
+            str | None: Localized next action for the exact active owner, or
+                None when no shared mutation fence is held.
+        """
+        if self.import_flow is not None and self.import_flow.blocks_capture():
+            return gettext(
+                'An Import upload is active. Wait for it to finish before retrying this Watcher action.',
+            )
+        settings = getattr(self, 'settings', None)
+        if settings is not None and settings.writes_storage():
+            return gettext(
+                'Settings are saving changes. Wait for storage to finish before retrying this Watcher action.',
+            )
+        if self.flight_reports.busy():
+            return gettext(
+                'A Flight report is being generated. Wait for it to finish before retrying this Watcher action.',
+            )
+        if self.photos.busy():
+            return gettext(
+                'A Photos operation is active. Wait for it to finish before retrying this Watcher action.',
+            )
+        if self.updater.gate.active:
+            return gettext(
+                'An update is in progress. Wait for it to finish before retrying this Watcher action.',
+            )
+        return None
+
+    def capture_start_blocker(self) -> str | None:
+        """Name the exact owner that currently blocks new capture admission.
+
+        Returns:
+            str | None: Localized Import or updater reason, or None when no
+                shared admission blocker remains.
+        """
+        if self.import_flow is not None and self.import_flow.blocks_capture():
+            return gettext(
+                'Wait for the active Import upload to finish before starting capture.',
+            )
+        if self.updater.gate.active:
+            return gettext(
+                'Wait for the update operation to finish before starting capture.',
+            )
+        return None
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """Release read activity and native objects during actual shutdown.

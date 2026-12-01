@@ -171,7 +171,7 @@ class WatcherDirtyPresentationTests(unittest.TestCase):
 
         self.assertEqual(
             [
-                mock.call(text="Starting Watcher…", state="disabled"),
+                mock.call(text="Cancel", state="normal"),
                 mock.call(text="▶  Start Watcher", state="normal"),
             ],
             app.watcher_action_button.configure.call_args_list,

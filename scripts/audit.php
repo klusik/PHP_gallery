@@ -245,6 +245,8 @@ if ($options['help']) {
       php scripts/audit.php --suite=winapp-partitioned-no-visual
       php scripts/audit.php --suite=winapp-visual-parity
       php scripts/audit.php --suite=winapp-simbrief-preview
+      php scripts/audit.php --suite=winapp-watcher-liveness
+      php scripts/audit.php --suite=winapp-watcher-capacity
       php scripts/audit.php --suite=gallery-request
       php scripts/audit.php --suite=thumbnail-batch-viewer
       php scripts/audit.php --suite=issue-362-c1-tree-http
@@ -281,6 +283,8 @@ if ($options['help']) {
       winapp-partitioned-no-visual  Hosted Qt ordinary inventory in nine processes.
       winapp-visual-parity  Exact visual class delegated by the split inventory report.
       winapp-simbrief-preview  Exact Qt Photos before-and-after SimBrief preview.
+      winapp-watcher-liveness  Exact Tk/Qt Watcher liveness and admission regressions.
+      winapp-watcher-capacity  Opt-in hosted Watcher journal scaling benchmark.
       thumbnail-batch-viewer  Owned exact-SHA Windows Tk thumbnail benchmark.
       issue-362-c1-tree-http Current-SHA disposable gallery tree diagnostics.
       issue-362-c1-photos-workspace Current-SHA Windows PhotosWorkspace diagnostics.
@@ -365,6 +369,8 @@ $knownSuites = [
     'winapp-partitioned-no-visual',
     'winapp-visual-parity',
     'winapp-simbrief-preview',
+    'winapp-watcher-liveness',
+    'winapp-watcher-capacity',
     'winapp-native',
     'mutation-contracts',
     'version-audit',
@@ -1713,8 +1719,8 @@ function audit_run_node_suite(
  * Run the selected Windows companion suite and validate its named outcome report.
  *
  * @param list<string>|null $python Python executable and option prefix, or null when no usable interpreter is configured.
- * @param 'winapp'|'winapp-native'|'winapp-simbrief-preview' $taskId Full discovery, native viewer diagnostic, or the exact SimBrief Photos preview.
- * @return array{id:'winapp'|'winapp-native'|'winapp-simbrief-preview',label:string,status:'PASS'|'FAIL'|'BLOCKED'|'SKIP',duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array{}|array{problems:list<string>}|array{report_file:?string,report_schema_valid:bool,successful:?bool,runtime:array{python_version:string,python_implementation:string,platform:string,executable:string,suite_settings:array{start_directory:string,pattern:string,runner:string,verbosity:int}}|null,tests:list<array{id:string,status:string,reason:?string,duration_seconds:float,subtests:list<array{id:string,status:string,reason:string}>}>,fixture_errors:list<array{phase:string,id:string,reason:string}>,fixture_skips:list<array{phase:string,id:string,reason:string}>,gaps:list<string>,process:array{exit_code:?int,timed_out:bool,duration_seconds:float},result_reason:?string,problems:list<string>}} Normalized task result with explicit missing prerequisites or the validated test report and process outcome.
+ * @param 'winapp'|'winapp-native'|'winapp-simbrief-preview'|'winapp-watcher-liveness'|'winapp-watcher-capacity' $taskId Full discovery, native viewer diagnostic, exact SimBrief preview, or exact Watcher liveness selection.
+ * @return array{id:'winapp'|'winapp-native'|'winapp-simbrief-preview'|'winapp-watcher-liveness'|'winapp-watcher-capacity',label:string,status:'PASS'|'FAIL'|'BLOCKED'|'SKIP',duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array{}|array{problems:list<string>}|array{report_file:?string,report_schema_valid:bool,successful:?bool,runtime:array{python_version:string,python_implementation:string,platform:string,executable:string,suite_settings:array{start_directory:string,pattern:string,runner:string,verbosity:int}}|null,tests:list<array{id:string,status:string,reason:?string,duration_seconds:float,subtests:list<array{id:string,status:string,reason:string}>}>,fixture_errors:list<array{phase:string,id:string,reason:string}>,fixture_skips:list<array{phase:string,id:string,reason:string}>,gaps:list<string>,process:array{exit_code:?int,timed_out:bool,duration_seconds:float},result_reason:?string,problems:list<string>}} Normalized task result with explicit missing prerequisites or the validated test report and process outcome.
  */
 function audit_run_winapp(?array $python, string $taskId = 'winapp'): array
 {
@@ -1723,9 +1729,16 @@ function audit_run_winapp(?array $python, string $taskId = 'winapp'): array
     $testDirectory = $root . '/winapp/tests';
     $label = audit_suite_console_label($taskId);
     $nativeOnly = $taskId === 'winapp-native';
-    $selectedTestIds = $taskId === 'winapp-simbrief-preview'
-        ? [\PhpGallery\Audit\AUDIT_WINAPP_SIMBRIEF_PREVIEW_TEST_ID]
-        : null;
+    $selectedTestIds = match ($taskId) {
+        'winapp-simbrief-preview' => [
+            \PhpGallery\Audit\AUDIT_WINAPP_SIMBRIEF_PREVIEW_TEST_ID,
+        ],
+        'winapp-watcher-liveness' =>
+            \PhpGallery\Audit\AUDIT_WINAPP_WATCHER_LIVENESS_TEST_IDS,
+        'winapp-watcher-capacity' =>
+            \PhpGallery\Audit\AUDIT_WINAPP_WATCHER_CAPACITY_TEST_IDS,
+        default => null,
+    };
     if (!is_dir($testDirectory)) {
         return task_result(
             $taskId,
@@ -1762,7 +1775,7 @@ function audit_run_winapp(?array $python, string $taskId = 'winapp'): array
     }
     $idsPath = null;
     if ($selectedTestIds !== null) {
-        $idsPath = $runDirectory . '/winapp-preview-ids.json';
+        $idsPath = $runDirectory . '/winapp-selected-ids.json';
         if (file_put_contents($idsPath, json_encode($selectedTestIds, JSON_THROW_ON_ERROR)) === false) {
             return task_result(
                 $taskId,
@@ -1770,7 +1783,7 @@ function audit_run_winapp(?array $python, string $taskId = 'winapp'): array
                 STATUS_BLOCKED,
                 microtime(true) - $started,
                 [],
-                'Could not retain the exact WinApp preview selection.',
+                'Could not retain the exact selected WinApp test identities.',
             );
         }
         $command[] = '--test-ids-file=' . $idsPath;
@@ -1855,7 +1868,7 @@ function audit_run_winapp(?array $python, string $taskId = 'winapp'): array
     if ($selectedTestIds !== null && $status === STATUS_PASS
         && $counts['passed'] !== count($selectedTestIds)) {
         $status = STATUS_FAIL;
-        $summary = 'The exact WinApp preview case did not pass.';
+        $summary = 'The exact selected WinApp cases did not all pass.';
         $evaluated['problems'][] = $summary;
     }
     return task_result(
@@ -3944,6 +3957,8 @@ function audit_suite_console_label(string $suiteId): string
         'winapp-partitioned-no-visual' => 'WinApp ordinary regression (nine partitions; visual class delegated)',
         'winapp-visual-parity' => 'WinApp delegated paired visual regression',
         'winapp-simbrief-preview' => 'WinApp SimBrief Photos preview',
+        'winapp-watcher-liveness' => 'WinApp Watcher liveness regressions',
+        'winapp-watcher-capacity' => 'WinApp Watcher journal capacity benchmark',
         'winapp-native' => 'WinApp native viewer diagnostic',
         'mutation-contracts' => 'Admin mutation contracts',
         'version-audit' => 'Runtime hardening audit',
@@ -4127,7 +4142,9 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
         'winapp-partitioned' => audit_run_winapp_partitioned($python),
         'winapp-partitioned-no-visual' => audit_run_winapp_partitioned($python, true),
         'winapp-visual-parity' => audit_run_winapp_visual_parity($python),
-        'winapp-simbrief-preview', 'winapp-native' => audit_run_winapp($python, $suiteId),
+        'winapp-simbrief-preview', 'winapp-watcher-liveness',
+        'winapp-watcher-capacity', 'winapp-native' =>
+            audit_run_winapp($python, $suiteId),
         'mutation-contracts' => audit_run_php_command(
             'mutation-contracts',
             'Admin mutation contracts',

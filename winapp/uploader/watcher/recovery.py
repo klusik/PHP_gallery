@@ -12,12 +12,12 @@
 """Coordinate explicit, head-only recovery decisions for a capture queue."""
 
 from dataclasses import dataclass
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from hashlib import sha256
 import os
 from pathlib import Path
 import re
-from typing import Callable, ContextManager, Literal
+from typing import Callable, ContextManager, Iterator, Literal
 import uuid
 
 from ..linked_upload import (LinkedTargetLease, UploadPipelineLease,
@@ -95,18 +95,25 @@ class WatchRecoverySnapshot:
     prior_blocker_sha256: str
     prior_blocker_target_binding: str
     error: str
+    transport_active: bool = False
+    attempts: int = 0
+    next_retry_at: float = 0.0
+    recovery_intent_pending: bool = False
 
     @property
-    def decision_token(self) -> tuple[str, int, str, str, str, str, str]:
+    def decision_token(
+        self,
+    ) -> tuple[str, int, str, str, str, str, str, int, float, bool]:
         """Return an opaque stable tuple for stale-view comparisons.
 
         Returns:
-            tuple[str, int, str, str, str, str, str]: Exact identity, evidence,
-                target and session fields.
+            tuple[str, int, str, str, str, str, str, int, float, bool]: Exact
+                identity, evidence, target/session, retry and pending-intent fields.
         """
         return (self.item_id, self.sequence, self.source_path,
                 self.source_signature, self.sha256, self.target_binding,
-                self.session_id)
+                self.session_id, self.attempts, self.next_retry_at,
+                self.recovery_intent_pending)
 
 
 def read_recovery_preview(snapshot: WatchRecoverySnapshot) -> tuple[bytes, str]:
@@ -163,6 +170,7 @@ class WatchRecoveryCoordinator:
         earlier_blocker_details: Callable[[WatchQueueItem], tuple[str, str, str]] | None = None,
         earlier_blocker_review: Callable[[WatchQueueItem, str], None] | None = None,
         decision_gate: ContextManager[object] | None = None,
+        decision_allowed: Callable[[], bool] | None = None,
     ) -> None:
         """Bind recovery to the existing queue and verified upload context.
 
@@ -183,6 +191,8 @@ class WatchRecoveryCoordinator:
                 Idempotent linked review of the exact earlier marker.
             decision_gate (ContextManager[object] | None): Shared worker context manager that
                 serializes review decisions against head processing.
+            decision_allowed (Callable[[], bool] | None): Lock-free owner check
+                refusing mutation after lease retirement starts.
 
         Returns:
             None: Retains callbacks and immutable target expectations.
@@ -199,50 +209,107 @@ class WatchRecoveryCoordinator:
         self.earlier_blocker_details = earlier_blocker_details
         self.earlier_blocker_review = earlier_blocker_review
         self.decision_gate = decision_gate
+        self.decision_allowed = decision_allowed
 
-    def snapshot(self) -> WatchRecoverySnapshot | None:
-        """Return current head and durable progress without changing queue state.
+    @staticmethod
+    def _skip_head_state_eligible(
+        state: str, phase: str, http_status: int | None,
+    ) -> bool:
+        """Share the exact state predicate between UI projection and writer.
+
+        Args:
+            state (str): Current durable head state.
+            phase (str): Current durable head phase.
+            http_status (int | None): HTTP response status, if dispatch occurred.
 
         Returns:
-            WatchRecoverySnapshot | None: Head review snapshot, or None if clear.
+            bool: Whether this state is eligible for explicit Skip.
         """
-        with self._decision_context(), self.store.lock:
-            if not self.store.data.get('session_id'):
-                raise ValueError('Recovery session identity is unavailable.')
-            items = self.store.items()
-            head = self.store.head()
-            if head is None:
-                return None
-            skipped = sum(item.disposition == 'skipped_by_user' for item in items)
-            acknowledged = sum(item.state == 'acknowledged' for item in items)
-            last_confirmed_item = next((item for item in reversed(items)
-                                        if item.state == 'acknowledged'), None)
-            last_confirmed = (str(last_confirmed_item.sequence)
-                              if last_confirmed_item else '')
-            prior_blocked = self._earlier_blocker(head)
-            blocker = (self.earlier_blocker_details(head)
-                       if prior_blocked and self.earlier_blocker_details
-                       else ('', '', ''))
-            return WatchRecoverySnapshot(
-                head.item_id, head.sequence, head.source.path, head.source.signature,
-                head.source.size, head.source.modified_ns,
-                head.sha256, head.state,
-                self.target_binding() if callable(self.target_binding) else self.target_binding,
-                str(self.store.data.get('session_id', '')),
-                sum(item.state not in ('acknowledged', 'skipped') for item in items),
-                acknowledged, skipped, last_confirmed,
-                last_confirmed_item.sequence if last_confirmed_item else 0,
-                float(last_confirmed_item.disposition_at)
-                if last_confirmed_item else 0.0,
-                f'{acknowledged} acknowledged, {skipped} skipped',
-                float(self.store.data.get('last_change_at', 0.0)),
-                head.phase, head.http_status, head.source.captured_at,
-                self.expected_mode, self.store.scope,
-                prior_blocked, self.store.data.get('retained_stop') is True,
-                blocker[0], blocker[1], blocker[2],
-                self.target_binding() if callable(self.target_binding) else self.target_binding,
-                head.reason or str(self.store.data.get('error', '')),
-            )
+        if state in ('uncertain', 'blocked', 'auth_required'):
+            return True
+        if state == 'stabilizing':
+            return phase == 'stability'
+        if state != 'retry_wait':
+            return False
+        if phase == 'source':
+            return True
+        return (phase in ('stability', 'preparation')
+                and http_status is None)
+
+    @staticmethod
+    def can_skip_head(snapshot: WatchRecoverySnapshot) -> bool:
+        """Project whether this exact snapshot may offer an explicit Skip.
+
+        Args:
+            snapshot (WatchRecoverySnapshot): Immutable head shown to the user.
+
+        Returns:
+            bool: True only for an unresolved pre-dispatch/local retry or an
+                established uncertain head with no stronger recovery fence.
+        """
+        if (snapshot.transport_active or snapshot.recovery_intent_pending
+                or snapshot.review_blocked_by_earlier_upload):
+            return False
+        return WatchRecoveryCoordinator._skip_head_state_eligible(
+            snapshot.state, snapshot.phase, snapshot.http_status,
+        )
+
+    def snapshot(self) -> WatchRecoverySnapshot | None:
+        """Return the last committed head projection without taking writer locks.
+
+        Returns:
+            WatchRecoverySnapshot | None: Committed review snapshot, or None if clear.
+        """
+        row = self.store.committed_snapshot()
+        if not row.get('session_id'):
+            raise ValueError('Recovery session identity is unavailable.')
+        raw_items = row.get('items')
+        if not isinstance(raw_items, list):
+            raise ValueError('Committed recovery queue is malformed.')
+        items = [self.store._item(raw) for raw in raw_items]
+        head = next((item for item in items
+                     if item.state not in ('acknowledged', 'skipped')), None)
+        if head is None:
+            return None
+        skipped = sum(item.disposition == 'skipped_by_user' for item in items)
+        acknowledged = sum(item.state == 'acknowledged' for item in items)
+        last_confirmed_item = next((item for item in reversed(items)
+                                    if item.state == 'acknowledged'), None)
+        last_confirmed = (str(last_confirmed_item.sequence)
+                          if last_confirmed_item else '')
+        prior_blocked = self._earlier_blocker(head)
+        blocker = ('', '', '')
+        if prior_blocked and self.earlier_blocker_details is not None:
+            try:
+                blocker = self.earlier_blocker_details(head)
+            except (OSError, ValueError, RuntimeError):
+                # A passive view can remain available while marker details are
+                # temporarily unreadable; no decision is authorized by omission.
+                pass
+        target_binding = self.store.binding
+        try:
+            transport_active = self.transport_active()
+        except Exception:  # noqa: BLE001
+            transport_active = True
+        return WatchRecoverySnapshot(
+            head.item_id, head.sequence, head.source.path, head.source.signature,
+            head.source.size, head.source.modified_ns,
+            head.sha256, head.state, target_binding,
+            str(row.get('session_id', '')),
+            sum(item.state not in ('acknowledged', 'skipped') for item in items),
+            acknowledged, skipped, last_confirmed,
+            last_confirmed_item.sequence if last_confirmed_item else 0,
+            float(last_confirmed_item.disposition_at) if last_confirmed_item else 0.0,
+            f'{acknowledged} acknowledged, {skipped} skipped',
+            float(row.get('last_change_at', 0.0)),
+            head.phase, head.http_status, head.source.captured_at,
+            self.expected_mode, self.store.scope,
+            prior_blocked, row.get('retained_stop') is True,
+            blocker[0], blocker[1], blocker[2], target_binding,
+            head.reason or str(row.get('error', '')), transport_active,
+            attempts=head.attempts, next_retry_at=head.next_retry_at,
+            recovery_intent_pending=row.get('recovery_intent') is not None,
+        )
 
     def confirm_receipt(self, snapshot: WatchRecoverySnapshot) -> WatchRecoverySnapshot | None:
         """Resolve the current item only when its exact old receipt is proven.
@@ -262,11 +329,30 @@ class WatchRecoveryCoordinator:
             with self.store.lock:
                 head = self._matching_head(snapshot)
                 if (head is None or head.state != 'uncertain' or not head.sha256
-                        or self._earlier_blocker(head)
-                        or not self.receipt_lookup(head)):
+                        or self._earlier_blocker(head)):
                     raise ValueError('No exact durable acknowledgement receipt exists.')
+            if not self.receipt_lookup(head):
+                raise ValueError('No exact durable acknowledgement receipt exists.')
+            self._validate(snapshot)
+            with self.store.lock:
+                head = self._matching_head(snapshot)
+                if (head is None or head.state != 'uncertain' or not head.sha256
+                        or self._earlier_blocker(head)):
+                    raise ValueError('Recovery snapshot changed during receipt verification.')
                 self._write_intent(head, 'confirmed_by_receipt')
-                self.linked_review(head, 'confirmed_by_receipt')
+            # The intent excludes producer admission until the linked owner
+            # completes its exact history update; no journal lock spans it.
+            self.linked_review(head, 'confirmed_by_receipt')
+            with self.store.lock:
+                self._validate_context()
+                current = self._matching_head(snapshot)
+                intent = self.store.data.get('recovery_intent')
+                if (current is None or intent != {
+                        'item_id': head.item_id, 'sequence': head.sequence,
+                        'signature': head.source.signature,
+                        'disposition': 'confirmed_by_receipt',
+                }):
+                    raise ValueError('Receipt decision changed before queue publication.')
                 self.store.record_recovery_disposition(head, 'confirmed_by_receipt')
             return self.snapshot()
 
@@ -284,9 +370,18 @@ class WatchRecoveryCoordinator:
                 self._validate(snapshot)
                 with self.store.lock:
                     head = self._matching_head(snapshot)
-                    return bool(head is not None and head.state == 'uncertain'
-                                and not self._earlier_blocker(head) and head.sha256
-                                and self.receipt_lookup(head))
+                    if (head is None or head.state != 'uncertain'
+                            or self._earlier_blocker(head) or not head.sha256):
+                        return False
+                if not self.receipt_lookup(head):
+                    return False
+                self._validate(snapshot)
+                with self.store.lock:
+                    current = self._matching_head(snapshot)
+                    return bool(current is not None
+                                and current.state == 'uncertain'
+                                and current.sha256
+                                and not self._earlier_blocker(current))
         except (OSError, ValueError, RuntimeError):
             return False
 
@@ -304,11 +399,21 @@ class WatchRecoveryCoordinator:
                 self._validate(snapshot)
                 with self.store.lock:
                     head = self._matching_head(snapshot)
-                    return bool(head is not None and head.state == 'uncertain'
-                                and head.sha256 and not self._earlier_blocker(head)
+                    if (head is None or head.state != 'uncertain' or not head.sha256
+                            or self._earlier_blocker(head)
+                            or self.store.data.get('recovery_intent') is not None
+                            or self.store.data.get('approved_upload') is not None):
+                        return False
+                if not self._source_matches(head):
+                    return False
+                self._validate(snapshot)
+                with self.store.lock:
+                    current = self._matching_head(snapshot)
+                    return bool(current is not None
+                                and current.state == 'uncertain' and current.sha256
+                                and not self._earlier_blocker(current)
                                 and self.store.data.get('recovery_intent') is None
-                                and self.store.data.get('approved_upload') is None
-                                and self._source_matches(head))
+                                and self.store.data.get('approved_upload') is None)
         except (OSError, ValueError, RuntimeError):
             return False
 
@@ -335,18 +440,31 @@ class WatchRecoveryCoordinator:
                 if (head is None or head.state != 'uncertain' or not head.sha256
                         or self._earlier_blocker(head)
                         or self.store.data.get('approved_upload') is not None
-                        or not self._source_matches(head)):
+                        or self.store.data.get('recovery_intent') is not None):
                     raise ValueError('The uncertain photo no longer matches this review.')
+            if not self._source_matches(head):
+                raise ValueError('The uncertain photo no longer matches this review.')
+            self._validate(snapshot)
+            with self.store.lock:
+                head = self._matching_head(snapshot)
+                if (head is None or head.state != 'uncertain' or not head.sha256
+                        or self._earlier_blocker(head)
+                        or self.store.data.get('approved_upload') is not None
+                        or self.store.data.get('recovery_intent') is not None):
+                    raise ValueError('Recovery snapshot changed during source verification.')
                 token = uuid.uuid4().hex
                 approved_at = self.store.clock()
                 intent = self._approval_record(head, snapshot, token, approved_at)
                 row = dict(self.store.data)
-                existing = row.get('recovery_intent')
-                if existing is not None and existing != intent:
-                    raise ValueError('Another recovery decision needs repair first.')
                 row['recovery_intent'] = intent
                 self.store._publish(row)
-                self.linked_review(head, 'approved_photo_upload')
+            self.linked_review(head, 'approved_photo_upload')
+            with self.store.lock:
+                self._validate_context()
+                current = self._matching_head(snapshot)
+                if (current is None
+                        or self.store.data.get('recovery_intent') != intent):
+                    raise ValueError('Photo approval changed before queue publication.')
                 self.store.approve_photo_upload(head, self._approval_entry(intent))
             return self.snapshot()
 
@@ -367,17 +485,24 @@ class WatchRecoveryCoordinator:
             self._validate(snapshot)
             with self.store.lock:
                 head = self._matching_head(snapshot)
-                skip_missing_source = (head is not None
-                                       and head.state == 'retry_wait'
-                                       and head.phase == 'source')
                 if (head is None
-                        or head.state not in ('uncertain', 'blocked', 'auth_required',
-                                              'retry_wait')
-                        or head.state == 'retry_wait' and not skip_missing_source
+                        or not self._skip_head_state_eligible(
+                            head.state, head.phase, head.http_status,
+                        )
                         or self._earlier_blocker(head)):
                     raise ValueError('The current head is not eligible for review.')
                 self._write_intent(head, 'skipped_by_user')
-                self.linked_review(head, 'skipped_by_user')
+            self.linked_review(head, 'skipped_by_user')
+            with self.store.lock:
+                self._validate_context()
+                current = self._matching_head(snapshot)
+                intent = self.store.data.get('recovery_intent')
+                if (current is None or intent != {
+                        'item_id': head.item_id, 'sequence': head.sequence,
+                        'signature': head.source.signature,
+                        'disposition': 'skipped_by_user',
+                }):
+                    raise ValueError('Skip decision changed before queue publication.')
                 self.store.record_recovery_disposition(head, 'skipped_by_user')
             return self.snapshot()
 
@@ -454,51 +579,139 @@ class WatchRecoveryCoordinator:
             OSError: Readback-verified queue publication cannot complete.
         """
         with self._decision_context():
+            self._validate_context()
             with self.store.lock:
                 if self.store.force_finished:
                     return
-                self._validate_context()
-                intent = self.store.data.get('recovery_intent')
-                if not isinstance(intent, dict):
+                raw_intent = self.store.data.get('recovery_intent')
+                if not isinstance(raw_intent, dict):
                     return
+                intent = dict(raw_intent)
                 head = self.store.head()
                 if head is None or (intent.get('item_id'), intent.get('sequence'),
                                     intent.get('signature')) != (
                         head.item_id, head.sequence, head.source.signature):
                     raise ValueError('Recovery intent does not match the current head.')
                 disposition = intent.get('disposition')
-                if disposition == 'approved_photo_upload':
-                    self._repair_approved_photo(head, intent)
-                    return
-                if disposition == 'continue_after_prior_review':
-                    repairable = (self._earlier_blocker(head)
-                                  or head.state == 'preparing' and head.phase == 'hash'
-                                  and head.reason == '')
-                    if (not repairable or self.earlier_blocker_review is None
-                            or self.earlier_blocker_details is None):
-                        raise ValueError('Earlier linked uncertainty cannot be repaired.')
-                    details = self.earlier_blocker_details(head)
-                    if (details != (intent.get('blocker_marker'), intent.get('blocker_path'),
-                                    intent.get('blocker_sha256'))
-                            or intent.get('session_id') != self.store.data.get('session_id')
-                            or intent.get('head_sha256') != head.sha256
-                            or intent.get('target_binding') != self.store.binding
-                            or intent.get('scope') != self.store.scope
-                            or intent.get('mode') != self.expected_mode):
-                        raise ValueError('Earlier blocker identity changed.')
-                    self.earlier_blocker_review(head, details[0])
-                    if self._earlier_blocker(head):
-                        self.store.update(head, state='preparing', phase='hash', reason='')
-                    self._clear_intent()
-                    return
-                if disposition not in ('confirmed_by_receipt', 'skipped_by_user'):
-                    raise ValueError('Recovery intent is malformed.')
-                if (disposition == 'confirmed_by_receipt'
-                        and (head.state != 'uncertain' or self._earlier_blocker(head)
-                             or not head.sha256 or not self.receipt_lookup(head))):
+            if disposition == 'approved_photo_upload':
+                self._repair_approved_photo(head, intent)
+                return
+            if disposition == 'continue_after_prior_review':
+                self._repair_prior_review(head, intent)
+                return
+            if disposition not in ('confirmed_by_receipt', 'skipped_by_user'):
+                raise ValueError('Recovery intent is malformed.')
+            if disposition == 'confirmed_by_receipt':
+                if (head.state != 'uncertain' or self._earlier_blocker(head)
+                        or not head.sha256 or not self.receipt_lookup(head)):
                     raise ValueError('Receipt evidence is no longer available.')
-                self.linked_review(head, disposition)
+            self.linked_review(head, disposition)
+            with self.store.lock:
+                self._validate_context()
+                current = self.store.head()
+                if (current is None or current.item_id != head.item_id
+                        or current.sequence != head.sequence
+                        or current.source.signature != head.source.signature
+                        or self.store.data.get('recovery_intent') != intent):
+                    raise ValueError('Recovery intent changed before queue publication.')
                 self.store.record_recovery_disposition(head, disposition)
+
+    def can_repair_interrupted_decision(
+        self, snapshot: WatchRecoverySnapshot,
+    ) -> bool:
+        """Check whether this exact live owner may retry saved intent repair.
+
+        Args:
+            snapshot (WatchRecoverySnapshot): Displayed immutable queue head.
+
+        Returns:
+            bool: True only for the same pending intent, exact session and idle
+                target/lease context. The check never publishes or clears state.
+        """
+        try:
+            with self._decision_context():
+                self._validate_context()
+                with self.store.lock:
+                    if self.store.force_finished:
+                        return False
+                    raw_intent = self.store.data.get('recovery_intent')
+                    head = self._matching_head(snapshot)
+                    if (not snapshot.recovery_intent_pending
+                            or not isinstance(raw_intent, dict)
+                            or raw_intent.get('disposition') not in (
+                                'approved_photo_upload', 'continue_after_prior_review',
+                                'confirmed_by_receipt', 'skipped_by_user',
+                            )
+                            or head is None
+                            or snapshot.session_id != str(
+                                self.store.data.get('session_id', '')
+                            )
+                            or (raw_intent.get('item_id'),
+                                raw_intent.get('sequence'),
+                                raw_intent.get('signature')) != (
+                                head.item_id, head.sequence,
+                                head.source.signature,
+                            )):
+                        return False
+                    if ('target_binding' in raw_intent
+                            and raw_intent.get('target_binding') != self.store.binding):
+                        return False
+                    if ('scope' in raw_intent
+                            and raw_intent.get('scope') != self.store.scope):
+                        return False
+                    if ('mode' in raw_intent
+                            and raw_intent.get('mode') != self.expected_mode):
+                        return False
+                    return True
+        except (OSError, ValueError, RuntimeError):
+            return False
+
+    def _repair_prior_review(
+        self, head: WatchQueueItem, intent: dict[str, JsonValue],
+    ) -> None:
+        """Repair an earlier-marker review without holding the queue lock on reads.
+
+        Args:
+            head (WatchQueueItem): Exact retained B head from the durable intent.
+            intent (dict[str, JsonValue]): Persisted cross-file review witness.
+
+        Returns:
+            None: Revalidates and clears the same intent after linked review.
+
+        Raises:
+            ValueError: The earlier marker, queue head or target changed.
+            OSError: Linked or queue publication could not be confirmed.
+        """
+        if self.earlier_blocker_review is None or self.earlier_blocker_details is None:
+            raise ValueError('Earlier linked uncertainty cannot be repaired.')
+        details = self.earlier_blocker_details(head)
+        with self.store.lock:
+            self._validate_context()
+            current = self.store.head()
+            if (current is None or current.item_id != head.item_id
+                    or current.sequence != head.sequence
+                    or current.source.signature != head.source.signature
+                    or self.store.data.get('recovery_intent') != intent
+                    or details != (intent.get('blocker_marker'), intent.get('blocker_path'),
+                                   intent.get('blocker_sha256'))
+                    or intent.get('session_id') != self.store.data.get('session_id')
+                    or intent.get('head_sha256') != head.sha256
+                    or intent.get('target_binding') != self.store.binding
+                    or intent.get('scope') != self.store.scope
+                    or intent.get('mode') != self.expected_mode):
+                raise ValueError('Earlier blocker identity changed.')
+        self.earlier_blocker_review(head, details[0])
+        with self.store.lock:
+            self._validate_context()
+            current = self.store.head()
+            if (current is None or current.item_id != head.item_id
+                    or current.sequence != head.sequence
+                    or current.source.signature != head.source.signature
+                    or self.store.data.get('recovery_intent') != intent):
+                raise ValueError('Earlier review intent changed before repair.')
+            if self._earlier_blocker(current):
+                self.store.update(current, state='preparing', phase='hash', reason='')
+            self._clear_intent()
 
     def review_earlier_blocker(
         self, snapshot: WatchRecoverySnapshot,
@@ -523,10 +736,15 @@ class WatchRecoveryCoordinator:
                         or self.earlier_blocker_review is None
                         or self.earlier_blocker_details is None):
                     raise ValueError('No reviewable earlier linked blocker exists.')
-                details = self.earlier_blocker_details(head)
-                if details != (snapshot.prior_blocker_marker, snapshot.prior_blocker_path,
-                               snapshot.prior_blocker_sha256):
-                    raise ValueError('Earlier blocker changed after snapshot.')
+            details = self.earlier_blocker_details(head)
+            self._validate(snapshot)
+            with self.store.lock:
+                head = self._matching_head(snapshot)
+                if (head is None or not self._earlier_blocker(head)
+                        or details != (snapshot.prior_blocker_marker,
+                                       snapshot.prior_blocker_path,
+                                       snapshot.prior_blocker_sha256)):
+                    raise ValueError('Earlier blocker changed during identity verification.')
                 row = dict(self.store.data)
                 row['recovery_intent'] = {
                     'item_id': head.item_id, 'sequence': head.sequence,
@@ -540,7 +758,19 @@ class WatchRecoveryCoordinator:
                     'scope': snapshot.scope, 'mode': snapshot.expected_mode,
                 }
                 self.store._publish(row)
-                self.earlier_blocker_review(head, details[0])
+            self.earlier_blocker_review(head, details[0])
+            with self.store.lock:
+                self._validate_context()
+                current = self._matching_head(snapshot)
+                intent = self.store.data.get('recovery_intent')
+                if (current is None or not isinstance(intent, dict)
+                        or (intent.get('item_id'), intent.get('sequence'),
+                            intent.get('signature'), intent.get('disposition'),
+                            intent.get('blocker_marker'), intent.get('blocker_path'),
+                            intent.get('blocker_sha256')) != (
+                            head.item_id, head.sequence, head.source.signature,
+                            'continue_after_prior_review', details[0], details[1], details[2])):
+                    raise ValueError('Earlier blocker decision changed before queue publication.')
                 self.store.update(head, state='preparing', phase='hash', reason='')
                 self._clear_intent()
             return self.snapshot()
@@ -649,30 +879,50 @@ class WatchRecoveryCoordinator:
                     head.source.size, self.store.binding, self.store.scope,
                     self.expected_mode)
                 or not isinstance(intent.get('approval_token'), str)
-                or not isinstance(intent.get('approved_at'), (float, int))
-                or not self._source_matches(head)):
+                or not isinstance(intent.get('approved_at'), (float, int))):
             raise ValueError('Approved photo intent no longer matches its source or target.')
+        if not self._source_matches(head):
+            raise ValueError('Approved photo intent no longer matches its source or target.')
+        with self.store.lock:
+            self._validate_context()
+            current = self.store.head()
+            if (current is None or current.item_id != head.item_id
+                    or current.sequence != head.sequence
+                    or current.source.signature != head.source.signature
+                    or self.store.data.get('recovery_intent') != intent):
+                raise ValueError('Approved photo intent changed during source verification.')
         self.linked_review(head, 'approved_photo_upload')
-        self.store.approve_photo_upload(head, self._approval_entry(intent))
+        with self.store.lock:
+            self._validate_context()
+            current = self.store.head()
+            if (current is None or current.item_id != head.item_id
+                    or current.sequence != head.sequence
+                    or current.source.signature != head.source.signature
+                    or self.store.data.get('recovery_intent') != intent):
+                raise ValueError('Approved photo intent changed before queue publication.')
+            self.store.approve_photo_upload(head, self._approval_entry(intent))
 
     def _earlier_blocker(self, head: WatchQueueItem) -> bool:
-        """Recognize only the existing exact never-dispatched B diagnostic.
+        """Recognize the exact durable prior-blocker state, including old rows.
 
         Args:
             head (WatchQueueItem): Current candidate requiring review.
 
         Returns:
-            bool: True for recovery phase and the known earlier-upload reason.
+            bool: True for a dedicated blocker state or exact legacy diagnostic.
         """
         new_marker = (head.state == 'blocked'
                       and head.phase == 'prior_upload_review'
                       and self.earlier_blocker_details is not None)
+        # Older journals used this exact phase/reason pair instead of the
+        # dedicated blocked phase. Attempts also count safe local retries, so
+        # they cannot prove whether a prior upload dispatch occurred.
         legacy_marker = (
             head.state == 'uncertain' and head.phase == 'recovery'
             and head.reason ==
             'Earlier linked upload has an unknown result; review required.'
         )
-        return (new_marker or legacy_marker) and head.attempts == 0
+        return new_marker or legacy_marker
 
     def _clear_intent(self) -> None:
         """Publish a queue revision without the completed recovery intent.
@@ -696,10 +946,12 @@ class WatchRecoveryCoordinator:
         head = self.store.head()
         if (head is None or (head.item_id, head.sequence, head.source.path,
                              head.source.signature, head.source.size,
-                             head.source.modified_ns, head.sha256, head.state) != (
+                             head.source.modified_ns, head.sha256, head.state,
+                             head.attempts, head.next_retry_at) != (
                 snapshot.item_id, snapshot.sequence, snapshot.source_path,
                 snapshot.source_signature, snapshot.source_size,
-                snapshot.source_mtime_ns, snapshot.sha256, snapshot.state)):
+                snapshot.source_mtime_ns, snapshot.sha256, snapshot.state,
+                snapshot.attempts, snapshot.next_retry_at)):
             return None
         return head
 
@@ -750,6 +1002,8 @@ class WatchRecoveryCoordinator:
                               else self.target_binding)
             if snapshot.target_binding != current_target:
                 raise ValueError('Recovery snapshot target is stale.')
+            if self.store.data.get('recovery_intent') is not None:
+                raise ValueError('A saved recovery decision still needs repair.')
             head = self._matching_head(snapshot)
             if (head is None or snapshot.session_id != str(
                     self.store.data.get('session_id', ''))
@@ -758,13 +1012,45 @@ class WatchRecoveryCoordinator:
                     or snapshot.prior_blocker_target_binding != current_target):
                 raise ValueError('Recovery snapshot is stale.')
 
-    def _decision_context(self) -> ContextManager[object]:
-        """Return the shared worker gate or a harmless standalone context.
+    @contextmanager
+    def _decision_context(self) -> Iterator[object]:
+        """Fail fast when a worker owns the mutation gate.
 
         Returns:
-            ContextManager[object]: Gate used by queue processing and decisions.
+            Iterator[object]: Exclusive decision context or standalone context.
+
+        Raises:
+            ValueError: Head processing currently owns the recovery gate.
         """
-        return self.decision_gate if self.decision_gate is not None else nullcontext()
+        gate = self.decision_gate
+        if self.decision_allowed is not None and not self.decision_allowed():
+            raise ValueError('Watcher recovery owner is retiring.')
+        if gate is None:
+            with nullcontext():
+                self.store.recovery_decision_active.set()
+                try:
+                    if self.decision_allowed is not None and not self.decision_allowed():
+                        raise ValueError('Watcher recovery owner is retiring.')
+                    yield None
+                finally:
+                    self.store.recovery_decision_active.clear()
+            return
+        acquire = getattr(gate, 'acquire', None)
+        release = getattr(gate, 'release', None)
+        if not callable(acquire) or not callable(release):
+            raise ValueError('Recovery decision gate cannot be acquired safely.')
+        if not acquire(blocking=False):
+            raise ValueError('Watcher head processing is active; retry this review action.')
+        try:
+            if self.decision_allowed is not None and not self.decision_allowed():
+                raise ValueError('Watcher recovery owner is retiring.')
+            self.store.recovery_decision_active.set()
+            try:
+                yield None
+            finally:
+                self.store.recovery_decision_active.clear()
+        finally:
+            release()
 
     def _validate_context(self) -> None:
         """Verify current target, mode, both required leases and idle transport.

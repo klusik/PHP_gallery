@@ -23,7 +23,7 @@ from uploader.models import ImportJob, JsonValue
 from uploader.mode_coordinator import GuiModeOwner, ModeConfigPort
 from uploader.state_store import JobStateStore
 
-SessionState = Literal["idle", "active", "working", "pending", "blocked"]
+SessionState = Literal["idle", "active", "working", "pending", "blocked", "unverified"]
 
 class RevocationTransport(Protocol):
     """Describe scoped revocation with a checkpoint before every HTTP attempt."""

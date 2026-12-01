@@ -55,6 +55,7 @@ class ForceFinishPayload(TypedDict):
     plan_sessions: list[str]
     operation_generation: int
     operation_trigger: str
+    result_key: object
 
 
 class ForceFinishEvent(TypedDict):
@@ -291,6 +292,10 @@ class WatchForceFinishTests(unittest.TestCase):
         app._force_finished_workers = set()
         app._force_finished_operations = set()
         app._force_finish_callbacks = {}
+        app._watch_publication_results_lock = threading.Lock()
+        app._watch_force_finish_results = {}
+        app._watch_force_finish_consumed = set()
+        app._watch_retained_stop_pending = {}
         app._force_finish_failure_type = ''
         app.api_key_revoke_running = True
         app.exiting = False
@@ -580,6 +585,26 @@ class WatchForceFinishTests(unittest.TestCase):
         ))
         self.assertTrue(retained_entered.wait(FORCE_FINISH_WAIT_SECONDS))
 
+        rejected_results: list[str] = []
+        self.assertFalse(self.main.WatcherApp.force_finish_flight(
+            app, rejected_results.append,
+        ))
+        self.assertEqual(['failed'], rejected_results)
+        self.assertFalse(worker._queue.force_finished)
+        self.assertTrue(source.exists())
+        worker._pipeline_lease._native.verify()
+        worker._linked_lease._native.verify()
+
+        retained_release.set()
+        retained_event = self.next_retained_stop_event(app.events)
+        callback = retained_event['payload']['on_persisted']
+        assert callback is not None
+        app.events.put(retained_event)
+        self.main.WatcherApp._drain_event_batch(app)
+        self.assertEqual([True], stop_results)
+        self.assertTrue(worker._queue.data['retained_stop'])
+        self.assertTrue(worker._transport_active.is_set())
+
         callback_results: list[str] = []
         self.assertTrue(self.main.WatcherApp.force_finish_flight(
             app, callback_results.append,
@@ -647,11 +672,6 @@ class WatchForceFinishTests(unittest.TestCase):
         self.assertFalse(replacement.cancel.is_set())
         app.root.destroy.assert_called_once_with()
 
-        retained_release.set()
-        retained_event = self.next_retained_stop_event(app.events)
-        callback = retained_event['payload']['on_persisted']
-        assert callback is not None
-        callback(not bool(retained_event['payload']['error']))
         self.assertEqual([True], stop_results)
         self.assertTrue(worker._queue.force_finished)
         release.set()

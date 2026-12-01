@@ -1355,6 +1355,62 @@ class LinkedUploadState(UploadState):
                                  separators=(',', ':')).encode('ascii')
             return entry['sha256'], hashlib.sha256(encoded).hexdigest()
 
+    def recovery_markers(self) -> tuple[tuple[str, str, str], ...]:
+        """Return every in-memory unreviewed marker in stable path order.
+
+        The caller uses this memory-only projection for passive recovery. It
+        grants no mutation authority; review still republishes against the
+        owner's last verified disk baseline while holding the existing lease.
+
+        Returns:
+            tuple[tuple[str, str, str], ...]: Rows of source path, SHA-256 and
+                exact marker digest, ordered lexically by source path.
+        """
+        committed = self._disk_baseline
+        failures = committed.get('failures') if isinstance(committed, dict) else None
+        if not isinstance(failures, dict):
+            return ()
+        markers: list[tuple[str, str, str]] = []
+        for path, entry in sorted(failures.items()):
+            if (not isinstance(path, str) or not isinstance(entry, dict)
+                    or entry.get('uncertain') is not True
+                    or entry.get('reviewed') is True
+                    or not isinstance(entry.get('sha256'), str)
+                    or re.fullmatch(r'[a-f0-9]{64}', entry['sha256']) is None):
+                continue
+            encoded = json.dumps([path, entry], ensure_ascii=True, sort_keys=True,
+                                 separators=(',', ':')).encode('ascii')
+            markers.append((path, entry['sha256'], hashlib.sha256(encoded).hexdigest()))
+        return tuple(markers)
+
+    def recovery_marker_status(
+        self, path: str, file_hash: str, marker: str,
+    ) -> bool | None:
+        """Verify one committed uncertainty marker and report its review state.
+
+        Args:
+            path (str): Exact source path recorded by the linked uploader.
+            file_hash (str): Exact SHA-256 stored for that source.
+            marker (str): Digest binding the complete uncertainty row.
+
+        Returns:
+            bool | None: Reviewed state for the exact committed marker, or None
+                when its path, hash, uncertainty or row digest no longer matches.
+        """
+        committed = self._disk_baseline
+        failures = committed.get('failures') if isinstance(committed, dict) else None
+        entry = failures.get(path) if isinstance(failures, dict) else None
+        if (not isinstance(entry, dict) or entry.get('uncertain') is not True
+                or entry.get('sha256') != file_hash):
+            return None
+        original = dict(entry)
+        reviewed = original.pop('reviewed', None) is True
+        encoded = json.dumps([path, original], ensure_ascii=True, sort_keys=True,
+                             separators=(',', ':')).encode('ascii')
+        if hashlib.sha256(encoded).hexdigest() != marker:
+            return None
+        return reviewed
+
     def review_uncertainty(self, marker: str) -> None:
         """Record review of one exact marker while retaining its unknown result.
 
@@ -1373,17 +1429,20 @@ class LinkedUploadState(UploadState):
             OSError: The scoped journal could not be written.
             RuntimeError: Publication could not be confirmed by readback.
         """
-        if self.recovery_marker()[1] != marker:
+        match = next((path for path, _file_hash, current in self.recovery_markers()
+                      if current == marker), None)
+        if match is None:
             raise ValueError('The uncertain upload changed during review.')
-        pending = [entry for entry in self.data['failures'].values()
-                   if entry.get('uncertain') is True
-                   and entry.get('reviewed') is not True]
-        if len(pending) != 1:
-            raise ValueError('The uncertain upload needs manual review.')
-        pending[0]['reviewed'] = True
+        failure = self.data['failures'][match]
+        previous = copy.deepcopy(failure)
+        failure['reviewed'] = True
         # save() rereads and compares the complete owned baseline under the
         # publication lock; a newer journal is not replaced by this review.
-        self.save()
+        try:
+            self.save()
+        except (OSError, ValueError, RuntimeError):
+            self.data['failures'][match] = previous
+            raise
 
     def has_uncertain_source(self, path: Path, file_hash: str) -> bool:
         """Exclude retained unknown paths and the same bytes at other paths.

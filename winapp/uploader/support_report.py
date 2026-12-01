@@ -5,6 +5,7 @@
 # Purpose: Build a local, bounded and privacy-filtered support report.
 # Responsibilities:
 #   - Format current diagnostics and allowlisted runtime/settings metadata.
+#   - Expose bounded cached owner health before optional local collection.
 #   - Include a bounded tail of an existing log without reading it whole.
 #   - Save a report atomically with restrictive local file permissions.
 # Author: Rudolf Klusal
@@ -21,6 +22,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
 from .diagnostics import redact_text
+from .watcher.health import WatchHealthSnapshot
 
 # Purpose: Bound log-tail bytes included in one report.
 # Type: int. Units: bytes. Scope: one support report log attachment.
@@ -49,6 +51,14 @@ _SETTINGS_KEYS = frozenset({
     "manual_thumbnail_mode", "manual_thumbnail_workers",
     "manual_upload_workers", "ai_worker_enabled", "ai_vision_backend",
 })
+_LIVE_STATE_VALUES = frozenset({
+    'active', 'idle', 'unknown', 'not_applicable',
+})
+_LIVE_OWNER_FIELDS = (
+    ('watcher', 'Watcher'), ('import', 'Import'), ('flight', 'Flight'),
+    ('photos', 'Photos'), ('ai', 'AI'), ('settings', 'Settings'),
+    ('updater', 'Updater'),
+)
 _RUNTIME_KEYS = frozenset({
     "app_version", "python_version", "platform", "machine", "runtime",
     "tk", "pillow",
@@ -128,6 +138,75 @@ def redact_support_text(value: str, secrets: Iterable[str] = ()) -> str:
     for index, url in enumerate(urls):
         result = result.replace(f"\x00SUPPORT_URL_{index}\x00", url)
     return result
+
+
+def format_live_support_snapshot(
+    owner_states: Mapping[str, str],
+    watcher_health: WatchHealthSnapshot | None,
+) -> str:
+    """Format only fixed cached owner and Watcher health fields.
+
+    Args:
+        owner_states (Mapping[str, str]): Fixed subsystem state labels; no
+            paths, settings, log excerpts, live owner objects or free text.
+        watcher_health (WatchHealthSnapshot | None): Current redacted projection
+            from worker-cached facts, or None when no live worker is available.
+
+    Returns:
+        str: A bounded, fixed-schema diagnostic excerpt safe to copy immediately.
+    """
+    lines = ['Cached live owners']
+    for key, label in _LIVE_OWNER_FIELDS:
+        state = owner_states.get(key)
+        safe_state = (
+            state if isinstance(state, str) and state in _LIVE_STATE_VALUES
+            else 'unknown'
+        )
+        lines.append(f'{label}: {safe_state}')
+    if watcher_health is None:
+        lines.append('Watcher health: not_applicable')
+        return '\n'.join(lines)
+    lines.append('Watcher health')
+    fields = (
+        ('status', watcher_health.status),
+        ('reason_id', watcher_health.reason_id),
+        ('blocking_owner', watcher_health.blocking_owner),
+        ('scope', watcher_health.scope),
+        ('transport_state', watcher_health.transport_state),
+        ('transport_phase', watcher_health.transport_phase or 'none'),
+        ('receipt_state', watcher_health.receipt_state),
+        ('lifecycle_phase', watcher_health.lifecycle_phase or 'none'),
+    )
+    for key, value in fields:
+        lines.append(f'{key}: {value}')
+    lines.append(f'pending_count: {watcher_health.pending_count}')
+    for key, value in (
+        ('last_successful_scan_wall', watcher_health.last_successful_scan_wall),
+        ('last_confirmed_upload_wall', watcher_health.last_confirmed_upload_wall),
+        ('last_terminal_disposition_wall', watcher_health.last_terminal_disposition_wall),
+        ('blocked_for_seconds', watcher_health.blocked_for_seconds),
+        ('no_progress_seconds', watcher_health.no_progress_seconds),
+        ('transport_phase_age_seconds', watcher_health.transport_phase_age_seconds),
+        ('lifecycle_age_seconds', watcher_health.lifecycle_age_seconds),
+    ):
+        if type(value) in (int, float) and math.isfinite(value) and value >= 0:
+            lines.append(f'{key}: {value:.1f}')
+    for lease in watcher_health.lease_details:
+        age = (
+            'unknown' if lease.elapsed_seconds is None else
+            f'{lease.elapsed_seconds:.1f}s'
+        )
+        stage = lease.stage or 'unknown'
+        lines.append(
+            f'{lease.role}_lease: {lease.reason} · {stage} · age={age}'
+        )
+    conditions = ', '.join(
+        condition.reason_id for condition in watcher_health.active_conditions
+    ) or 'none'
+    actions = ', '.join(watcher_health.available_actions) or 'none'
+    lines.append(f'active_conditions: {conditions}')
+    lines.append(f'available_actions: {actions}')
+    return '\n'.join(lines)
 
 
 def _redact_url(value: str) -> str:

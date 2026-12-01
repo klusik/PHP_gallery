@@ -434,10 +434,23 @@ class FinalizationWorker(threading.Thread):
             )
             with self._lock:
                 self.check_cancelled()
-                self.update("analyzing", advance=True)
+                phase = (
+                    "analyzing"
+                    if any(
+                        plan.reports_enabled and not plan.abandoned
+                        for plan in self.plans
+                    ) else "closing_session"
+                )
+                self.update(phase, advance=True)
             for plan in self.plans:
-                self.check_cancelled()
-                self.update("analyzing", plan.session_id)
+                phase = (
+                    "analyzing"
+                    if plan.reports_enabled and not plan.abandoned
+                    else "closing_session"
+                )
+                with self._lock:
+                    self.check_cancelled()
+                    self.update(phase, plan.session_id)
                 try:
                     self.finish_plan(plan)
                 except Exception as exc:
@@ -706,6 +719,8 @@ class FinalizationWorker(threading.Thread):
             "error": "",
         }
         self.save_local_result("analyzing")
+        # Publish analysis before touching telemetry so the UI and Force Finish
+        # admission reflect the owner that may still be reading local files.
         self.update("analyzing", plan.session_id)
         self.check_cancelled()
         analysis = analyze_session(directory)
@@ -800,7 +815,7 @@ class FinalizationWorker(threading.Thread):
         self.update("completed", str(len(editions)) + " PDF(s) acknowledged by " + self.target_gallery)
 
     def finish_plan(self, plan: SessionPlan) -> None:
-        """Analyze and acknowledge all required editions of a single flight.
+        """Analyze required editions or close a report-free flight plan.
 
         Args:
             plan (SessionPlan): Connection-bound pending session task manifest.
@@ -811,18 +826,34 @@ class FinalizationWorker(threading.Thread):
         Raises:
             RuntimeError: Required delivery capability is unavailable.
         """
+        if not plan.reports_enabled:
+            # Photo-only plans must not parse telemetry; preserve prior evidence.
+            with self._lock:
+                self.check_cancelled()
+                self.update("closing_session", plan.session_id)
+            plan.completed = True
+            plan.save()
+            self.update("closing_session", plan.session_id, advance=True)
+            return
+        if plan.abandoned:
+            # Explicit abandonment keeps sources and its existing reason intact.
+            with self._lock:
+                self.check_cancelled()
+                self.update("closing_session", plan.session_id)
+            plan.completed = True
+            if not plan.error:
+                plan.error = "Explicitly abandoned; local files retained."
+            plan.save()
+            self.update("closing_session", plan.session_id, advance=True)
+            return
+        self.update("analyzing", plan.session_id)
         analysis = analyze_session(plan.directory)
         self.update("analyzing", plan.session_id, advance=True)
-        if not plan.reports_enabled or not analysis.samples or plan.abandoned:
-            # No simulator/disabled recording is normal photograph-only use.
-            # Abandonment is an explicit GUI decision, never inferred from error.
-            if not analysis.samples:
-                plan.reports_enabled = False
+        if not analysis.samples:
+            # An enabled recorder with no samples is a verified no-report result.
+            plan.reports_enabled = False
             plan.completed = True
-            plan.error = (
-                "No telemetry; no flight PDF generated."
-                if not analysis.samples else ""
-            )
+            plan.error = "No telemetry; no flight PDF generated."
             plan.save()
             return
         # An explicitly finished airborne-start, diversion or partial recording

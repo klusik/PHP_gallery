@@ -1774,6 +1774,74 @@ class LinkingTransportTests(unittest.TestCase):
         self.assertTrue(slots.acquire(timeout=TEST_WORKER_WAIT_SECONDS))
         slots.release()
 
+    def test_transport_observer_reports_live_phase_and_completion_event(self) -> None:
+        """Publish the exact transport owner phase until its Event completes.
+
+        Returns:
+            None: The observer receives immutable phase facts and the same
+                completion witness used by transport failure handling.
+        """
+        worker_entered = threading.Event()
+        release_worker = threading.Event()
+        observations: list[linking_core.LinkingTransportObservation] = []
+        outcome: list[str] = []
+
+        def request_once(
+            control: linking_transport._LinkingTransportControl,
+        ) -> dict[str, JsonValue]:
+            """Hold one synthetic request in a fixed response-header phase.
+
+            Args:
+                control (_LinkingTransportControl): Actual admitted operation
+                    control that owns the completion event.
+
+            Returns:
+                dict[str, JsonValue]: Empty successful completion response.
+            """
+            control.set_transport_step('headers')
+            worker_entered.set()
+            if not release_worker.wait(TEST_WORKER_WAIT_SECONDS):
+                raise TimeoutError('Fixture release was not observed.')
+            return {}
+
+        def call_transport() -> None:
+            """Run the operation and retain one fixed terminal result.
+
+            Returns:
+                None: Appends success or a fixed failure marker.
+            """
+            try:
+                linking_transport._run_linking_transport(
+                    request_once, None, TEST_WORKER_WAIT_SECONDS,
+                    TEST_WORKER_WAIT_SECONDS,
+                    transport_observer=observations.append,
+                )
+            except linking.LinkingError:
+                outcome.append('error')
+            else:
+                outcome.append('success')
+
+        caller = threading.Thread(target=call_transport, daemon=True)
+        caller.start()
+        try:
+            self.assertTrue(observations)
+            self.assertEqual('slot', observations[0].step)
+            self.assertFalse(observations[0].transport_started)
+            self.assertTrue(worker_entered.wait(TEST_WORKER_WAIT_SECONDS))
+            live = observations[-1]
+            self.assertEqual('headers', live.step)
+            self.assertTrue(live.transport_started)
+            self.assertFalse(live.request_started)
+            self.assertFalse(live.operation_finished.is_set())
+        finally:
+            release_worker.set()
+            caller.join(TEST_WORKER_WAIT_SECONDS)
+
+        self.assertFalse(caller.is_alive())
+        self.assertEqual(['success'], outcome)
+        self.assertTrue(observations[-1].transport_started)
+        self.assertTrue(observations[-1].operation_finished.is_set())
+
     def test_cancel_while_waiting_does_not_create_worker_or_leak_slot(self) -> None:
         """Cancel bounded admission without spawning transport work.
 
@@ -5402,6 +5470,111 @@ class NativeMediaTransportTests(unittest.TestCase):
         self.assertEqual(1, context_factory.call_count)
         self.assertEqual([context, context], contexts)
         pool.discard(close=True)
+
+    def test_loopback_upload_lost_reply_keeps_one_ambiguous_dispatch(self) -> None:
+        """Keep a stored loopback request ambiguous when its reply is dropped.
+
+        Returns:
+            None: One complete body reaches the local endpoint, but no receipt
+                arrives and the client never retries the mutation.
+        """
+        body = b'--fixture-boundary\r\ncontent\r\n--fixture-boundary--\r\n'
+        received = threading.Event()
+        observations: list[linking_core.LinkingTransportObservation] = []
+
+        class LostReplyHandler(http.server.BaseHTTPRequestHandler):
+            """Read one complete upload body, then close without a receipt."""
+
+            def do_POST(self) -> None:
+                """Record the exact body and drop the response after storage.
+
+                Returns:
+                    None: Simulates a completed mutation with a lost reply.
+                """
+                length = int(self.headers['Content-Length'])
+                payload = self.rfile.read(length)
+                self.server.received_bodies.append(payload)
+                received.set()
+                self.close_connection = True
+
+            def log_message(
+                self, _format: str, *_args: str | int | float | None,
+            ) -> None:
+                """Keep request paths and headers out of fixture output.
+
+                Args:
+                    _format (str): Ignored standard-library log format.
+                    *_args (str | int | float | None): Ignored values for
+                        the format placeholders.
+
+                Returns:
+                    None: Suppresses standard-library access logging.
+                """
+                return
+
+        server = http.server.ThreadingHTTPServer(
+            ('127.0.0.1', 0), LostReplyHandler,
+        )
+        server.daemon_threads = True
+        server.received_bodies = []
+        serve_thread = threading.Thread(
+            target=server.serve_forever, name='LinkingLostReplyFixture',
+            daemon=True,
+        )
+        serve_thread.start()
+        native_getaddrinfo = socket.getaddrinfo
+
+        def resolve_fixture_host(
+            host: str | bytes, port: int | str | None,
+            family: int = 0, type: int = 0, proto: int = 0, flags: int = 0,
+        ) -> list[tuple[int, int, int, str, tuple[str, int]]]:
+            """Resolve only the expected local test host to its IPv4 listener.
+
+            Args:
+                host (str | bytes): Host requested by production transport.
+                port (int | str | None): Listener port selected by this fixture.
+                family (int): Requested address family.
+                type (int): Requested socket type.
+                proto (int): Requested protocol number.
+                flags (int): Native resolver flags.
+
+            Returns:
+                list[tuple[int, int, int, str, tuple[str, int]]]: Local-only
+                    address result for the transport's ordinary resolver path.
+
+            Raises:
+                AssertionError: The transport requests an unexpected endpoint.
+            """
+            if host != 'localhost' or port != server.server_port:
+                raise AssertionError('Unexpected lost-reply fixture endpoint.')
+            return native_getaddrinfo(
+                '127.0.0.1', port, family, type, proto, flags,
+            )
+
+        issuer = f'http://localhost:{server.server_port}/Galerie'
+        try:
+            with mock.patch.object(
+                socket, 'getaddrinfo', side_effect=resolve_fixture_host,
+            ):
+                with self.assertRaises(linking.LinkingResponseError) as raised:
+                    linking_transport._request_json(
+                        issuer, 'app_linking_upload', 'POST', body, 'fixture-token',
+                        multipart_boundary='fixtureboundary1234',
+                        content_length=len(body),
+                        transport_observer=observations.append,
+                    )
+            self.assertTrue(received.wait(TEST_WORKER_WAIT_SECONDS))
+            self.assertEqual([body], server.received_bodies)
+            self.assertTrue(raised.exception.request_started)
+            self.assertIsNotNone(raised.exception.operation_finished)
+            self.assertTrue(raised.exception.operation_finished.is_set())
+            self.assertEqual(1, len(server.received_bodies))
+            self.assertTrue(observations)
+            self.assertTrue(observations[-1].operation_finished.is_set())
+        finally:
+            server.shutdown()
+            server.server_close()
+            serve_thread.join(TEST_WORKER_WAIT_SECONDS)
 
     def test_stale_borrow_retries_once_before_response(self) -> None:
         """Retry a borrowed stale GET once while no response exists.

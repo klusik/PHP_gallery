@@ -987,6 +987,7 @@ class WatchedUploadLocationTests(unittest.TestCase):
         with mock.patch.object(watcher_worker, "msfs_running", return_value=False):
             self.assertEqual({}, watcher.sim_camera_metadata_fields(Path("game.png")))
         watcher.simconnect_client.current_location.assert_not_called()
+        watcher.simconnect_client.diagnostics_snapshot.assert_not_called()
         self.assertTrue(watcher.events.empty())
 
     @classmethod
@@ -1028,8 +1029,11 @@ class WatchedUploadLocationTests(unittest.TestCase):
         watcher.remote_inventory.refresh.return_value = True
         watcher.remote_inventory.last_error = None
         watcher.remote_inventory.has_hash.return_value = False
-        watcher.simconnect_client = mock.Mock()
-        watcher.simconnect_client.diagnostics_snapshot.return_value = {"result": "unavailable"}
+        watcher.simconnect_client = SIM.SimConnectLocationClient()
+        watcher.simconnect_client.current_location = mock.Mock()
+        watcher.simconnect_client.diagnostics_snapshot = mock.Mock(
+            return_value={"result": "unavailable"},
+        )
         watcher.simconnect_diagnostics = {}
         watcher.upload_watched_file = mock.Mock(return_value={"uploaded": 1, "scanned": 1})
         return watcher

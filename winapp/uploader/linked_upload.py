@@ -18,6 +18,7 @@ import re
 import secrets
 import stat
 import threading
+import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,7 +34,11 @@ from .linking import (
     LINKING_GALLERY_ID_MAX, LinkingError, LinkingSession, LinkedGallery,
     LinkedGalleryPage, UPLOAD_SCOPE, scope_base,
 )
-from .flight_jobs import WorkspaceLease
+from .linking.core import LinkingTransportObserver
+from .flight_jobs import (
+    LeaseDiagnostic, WorkspaceLease, WorkspaceLeaseError,
+    WorkspaceLeaseReason, WorkspaceLeaseStage,
+)
 from .models import JsonValue
 from .state_store import linked_upload_state_path
 
@@ -91,6 +96,38 @@ _LOCATION_FIELDS = frozenset({
 })
 
 
+class LinkedTargetLeaseError(LinkingError):
+    """Describe a failed linked-target lease while preserving its API type.
+
+    Args:
+        reason (WorkspaceLeaseReason): Fixed local cause without target IDs.
+        stage (WorkspaceLeaseStage): Acquisition step that established it.
+        message (str): Existing user-facing recovery guidance.
+
+    Returns:
+        None: Creates a LinkingError-compatible typed diagnostic.
+    """
+
+    def __init__(
+        self, reason: WorkspaceLeaseReason, stage: WorkspaceLeaseStage,
+        message: str,
+    ) -> None:
+        """Store safe lease facts while preserving the original exception.
+
+        Args:
+            reason (WorkspaceLeaseReason): Fixed failure category.
+            stage (WorkspaceLeaseStage): Local operation that failed.
+            message (str): Existing human-readable recovery text.
+
+        Returns:
+            None: Initializes a compatible linked lease error.
+        """
+        super().__init__(message)
+        self.reason = reason
+        self.stage = stage
+        self.held_since_monotonic: float | None = None
+
+
 class LinkedTargetLease:
     """Fence one linked target across processes and older uploader builds."""
 
@@ -110,6 +147,17 @@ class LinkedTargetLease:
         self._path: Path | None = None
         self._native: WorkspaceLease | None = None
         self._marker = b''
+        self._diagnostic: LeaseDiagnostic | None = None
+
+    @property
+    def diagnostic(self) -> LeaseDiagnostic | None:
+        """Return cached local ownership evidence without filesystem probes.
+
+        Returns:
+            LeaseDiagnostic | None: Verified native and compatibility-marker
+                ownership onset, or None when this object owns no target.
+        """
+        return self._diagnostic
 
     def acquire(self) -> None:
         """Acquire the native lock before creating or resuming its v2 marker.
@@ -134,11 +182,21 @@ class LinkedTargetLease:
             native = WorkspaceLease(
                 state.parent, lock_name=state.with_suffix('.owner.lock').name,
             )
+        except WorkspaceLeaseError as exc:
+            raise LinkedTargetLeaseError(
+                exc.reason, exc.stage,
+                'Linked gallery is busy or its local lock is unavailable.',
+            ) from exc
         except (OSError, RuntimeError) as exc:
-            raise LinkingError('Linked gallery is busy or its local lock is unavailable.') from exc
+            raise LinkedTargetLeaseError(
+                'unavailable', 'workspace_directory',
+                'Linked gallery is busy or its local lock is unavailable.',
+            ) from exc
         descriptor = None
         created = False
         marker = b''
+        failure_reason: WorkspaceLeaseReason = 'unverified'
+        failure_stage: WorkspaceLeaseStage = 'compatibility_marker'
         try:
             if native.handle is None:
                 raise OSError('Native gallery lock is unavailable.')
@@ -174,18 +232,32 @@ class LinkedTargetLease:
                     raise OSError('Incomplete linked lease write.')
                 os.fsync(descriptor)
             opened, named = os.fstat(descriptor), path.lstat()
-            if (not stat.S_ISREG(opened.st_mode) or not stat.S_ISREG(named.st_mode)
+            if (
+                    not stat.S_ISREG(opened.st_mode)
+                    or not stat.S_ISREG(named.st_mode)
                     or (os.name == 'nt' and (
                         getattr(named, 'st_file_attributes', 0)
                         & stat.FILE_ATTRIBUTE_REPARSE_POINT
                     ))
                     or opened.st_nlink != 1 or named.st_nlink != 1
-                    or opened.st_ino == 0 or opened.st_size != len(marker)
-                    or (opened.st_dev, opened.st_ino) != (named.st_dev, named.st_ino)):
+            ):
                 raise OSError('Linked gallery lock identity changed.')
-            native.verify()
+            if (opened.st_ino == 0 or opened.st_size != len(marker)
+                    or (opened.st_dev, opened.st_ino) != (named.st_dev, named.st_ino)):
+                failure_reason = 'identity_changed'
+                failure_stage = 'marker_identity'
+                raise OSError('Linked gallery lock identity changed.')
+            try:
+                native.verify()
+            except ValueError:
+                failure_reason = 'identity_changed'
+                failure_stage = 'marker_identity'
+                raise
             self._descriptor, self._path = descriptor, path
             self._native, self._marker = native, marker
+            self._diagnostic = LeaseDiagnostic(
+                'held', 'compatibility_marker', time.monotonic(),
+            )
         except (OSError, ValueError):
             if descriptor is not None:
                 try:
@@ -198,7 +270,8 @@ class LinkedTargetLease:
                 except OSError:
                     pass
             native.release()
-            raise LinkingError(
+            raise LinkedTargetLeaseError(
+                failure_reason, failure_stage,
                 'The gallery has an older or unverified lock. Close all '
                 'uploader processes, review the gallery and pending sources, '
                 'then archive only the matching linked-upload-state lock: '
@@ -212,6 +285,7 @@ class LinkedTargetLease:
             None: Other versions can proceed after safe, ordinary shutdown.
         """
         native, self._native = self._native, None
+        self._diagnostic = None
         try:
             if native is not None:
                 try:
@@ -223,6 +297,7 @@ class LinkedTargetLease:
         finally:
             if native is not None:
                 native.release()
+
 
     def _release_marker(self, *, allow_partial: bool = False) -> None:
         """Remove only the exact marker that this native lease held.
@@ -951,6 +1026,7 @@ class LinkedUploadTarget:
         thumbnails: tuple[LinkedThumbnail, ...] = (), client_upload_id: str = '',
         metadata: dict[str, str] | None = None,
         *, before_dispatch: Callable[[], None] | None = None,
+        transport_observer: LinkingTransportObserver | None = None,
     ) -> dict[str, JsonValue]:
         """Stream one image once to this gallery without automatic retry.
 
@@ -963,6 +1039,8 @@ class LinkedUploadTarget:
             metadata (dict[str, str] | None): Approved camera-location metadata.
             before_dispatch (Callable[[], None] | None): Durable queue callback
                 after preparation/authorization/connect, before HTTP dispatch.
+            transport_observer (LinkingTransportObserver | None): Optional
+                redacted live transport phase receiver for a Watcher upload.
 
         Returns:
             dict[str, JsonValue]: Server confirmation for this exact gallery.
@@ -977,13 +1055,23 @@ class LinkedUploadTarget:
             client_upload_id, metadata,
         )
         body.before_dispatch = before_dispatch
-        if self.watch_key is None:
+        if self.watch_key is None and transport_observer is None:
             return self.session.upload_multipart(
                 self.gallery_id, body, body.boundary, body.content_length,
             )
+        if self.watch_key is None:
+            return self.session.upload_multipart(
+                self.gallery_id, body, body.boundary, body.content_length,
+                transport_observer=transport_observer,
+            )
+        if transport_observer is None:
+            return self.session.upload_multipart(
+                self.gallery_id, body, body.boundary, body.content_length,
+                watch_key=self.watch_key,
+            )
         return self.session.upload_multipart(
             self.gallery_id, body, body.boundary, body.content_length,
-            watch_key=self.watch_key,
+            watch_key=self.watch_key, transport_observer=transport_observer,
         )
 
 

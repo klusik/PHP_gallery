@@ -517,6 +517,20 @@ class WatcherShellMixin:
             page.canvas.yview_moveto(min(1.0, target_offset / content_height))
             settings.picker.focus_set()
 
+            def confirm_picker_focus() -> None:
+                """Publish readiness only after Tk processes the focus change.
+
+                Returns:
+                    None: Logs the exact owned PID only when the picker is focused.
+                """
+                if self.root.focus_get() is settings.picker:
+                    logging.info(
+                        "Desktop backend picker focus ready; pid=%d",
+                        watcher_state.os.getpid(),
+                    )
+
+            self.root.after_idle(confirm_picker_focus)
+
         self.root.after_idle(focus_picker)
 
 
@@ -804,8 +818,15 @@ class WatcherShellMixin:
         Returns:
             None: Starts, finishes or continues the original pending queue.
         """
-        if (type(self).watcher_reset_blocked(self)
-                or getattr(self, "_watch_start_pending", False) is True):
+        if type(self).watcher_reset_blocked(self):
+            return
+        if getattr(self, "_watch_start_pending", False) is True:
+            self.cancel_watcher_start()
+            return
+        if getattr(self, '_watch_start_cleanup_owner', None) is not None:
+            self._show_watch_start_blocker(
+                gettext('Wait for the current Watcher operation to finish.'),
+            )
             return
         if not type(self)._watcher_connection_selected(self):
             self.connect_watcher()
@@ -835,7 +856,10 @@ class WatcherShellMixin:
             None: Synchronizes the primary action and the existing interruption
                 controls when their labels, enabled state or visibility change.
         """
-        action_button = self.watcher_action_button
+        review_sync = getattr(type(self), '_sync_watch_review_action', None)
+        if callable(review_sync):
+            review_sync(self)
+        action_button = getattr(self, 'watcher_action_button', None)
         if action_button is None:
             return
         interrupt_button = getattr(self, 'watch_recovery_action_button', None)
@@ -870,10 +894,10 @@ class WatcherShellMixin:
                 )
             return
         if getattr(self, "_watch_start_pending", False) is True:
-            pending_label = "Starting Watcher…"
+            pending_label = gettext("Cancel")
             _publish_watcher_value(
-                self, "watch_action", action_button, (pending_label, "disabled"),
-                lambda: action_button.configure(text=pending_label, state="disabled"),
+                self, "watch_action", action_button, (pending_label, "normal"),
+                lambda: action_button.configure(text=pending_label, state="normal"),
             )
             if interrupt_button is not None:
                 _publish_watcher_value(
@@ -894,6 +918,7 @@ class WatcherShellMixin:
             "pending": continue_text,
             "blocked": continue_text,
             "idle": "▶  Start Watcher",
+            "unverified": "▶  Start Watcher",
         }
         worker = self.worker
         capture_live = (
@@ -936,6 +961,38 @@ class WatcherShellMixin:
             _publish_watcher_value(
                 self, "watch_capture_visible", indicator, capturing,
                 indicator.grid if capturing else indicator.grid_remove,
+            )
+
+
+    def _sync_watch_review_action(self) -> None:
+        """Show passive Review only for a live worker with cached queued work.
+
+        Returns:
+            None: Uses the last Tk-published queue event and performs no journal
+                read or session-state lookup.
+        """
+        button = getattr(self, 'watch_review_action_button', None)
+        if button is None:
+            return
+        worker = getattr(self, 'worker', None)
+        snapshot = getattr(self, '_watch_queue_snapshot', {})
+        visible = bool(
+            worker is not None and worker.is_alive()
+            and getattr(worker, '_queue', None) is not None
+            and getattr(worker, 'recovery_coordinator', None) is not None
+            and getattr(self, '_watch_queue_snapshot_worker', None) is worker
+            and type(snapshot.get('queued_count')) is int
+            and snapshot.get('queued_count', 0) > 0
+        )
+        if visible:
+            _publish_watcher_value(
+                self, 'watch_review_visible', button, True,
+                lambda: button.pack(side='left', padx=(8, 0)),
+            )
+        else:
+            _publish_watcher_value(
+                self, 'watch_review_visible', button, False,
+                button.pack_forget,
             )
 
 
@@ -1427,12 +1484,17 @@ class WatcherShellMixin:
         return blockers
 
 
-    def background_work_active(self, *, include_watcher: bool = True) -> bool:
+    def background_work_active(
+        self, *, include_watcher: bool = True,
+        ignore_watcher_start: bool = False,
+    ) -> bool:
         """
         Return whether any background worker or long-running lifecycle operation is running.
 
         Args:
             include_watcher (bool): Count live capture as an independent blocker.
+            ignore_watcher_start (bool): Exclude the caller's own admitted
+                startup preparation from the broad activity result.
         Returns:
             bool: True when background work is active.
         """
@@ -1441,6 +1503,12 @@ class WatcherShellMixin:
             or self.semantic_ai_install_running
             or self.api_key_revoke_running
             or getattr(self, "_watcher_key_closing", False) is True
+            or (not ignore_watcher_start
+                and getattr(self, "_watch_start_pending", False) is True)
+            or getattr(self, '_watch_start_mode_work', None) is not None
+            or bool(getattr(self, '_watch_start_stale_results', {}))
+            or getattr(self, '_watch_start_cleanup_owner', None) is not None
+            or getattr(self, '_watcher_key_checking', False) is True
         )
 
 

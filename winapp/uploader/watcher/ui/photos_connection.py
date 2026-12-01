@@ -39,6 +39,8 @@ from uploader.linked_upload import linked_target_binding
 from uploader.linked_upload import verify_linked_upload_target
 from uploader.macos_mode import assert_local_macos_profile
 from uploader.mode_admission import LEGACY_UPLOAD_STATES
+from uploader.mode_admission import ModeView
+from uploader.mode_coordinator import ModeCoordinatorError
 from uploader.photos_workspace import PhotosWorkspace
 from uploader.state_store import UploadStateTooLargeError
 from uploader.ui_layout import UI_LAYOUT_SAVE_DELAY_MS
@@ -874,6 +876,97 @@ class PhotosConnectionMixin:
                 or record.gallery_id != target.gallery_id
                 or record.scope != target.session.approved_scope()):
             raise ValueError('Linked gallery mode needs verification before uploading.')
+        return target
+
+
+    def capture_linked_target_for_watcher_start(
+        self, expected_mode: ModeView | None,
+        expected_target: watcher_state.LinkedUploadTarget | None,
+        ui_language: str,
+    ) -> watcher_state.LinkedUploadTarget | None:
+        """Verify the click-time mode and linked workspace off the Tk thread.
+
+        Args:
+            expected_mode (ModeView | None): Lock-free mode projection captured
+                when the operator clicked Start; None is inconclusive.
+            expected_target (LinkedUploadTarget | None): Exact active target
+                object captured on Tk, or None for a legacy selection.
+            ui_language (str): Captured interface language for refusal text.
+        Returns:
+            LinkedUploadTarget | None: Exact active target or verified legacy
+                mode when the click-time mode is unchanged.
+        Raises:
+            ValueError: Mode, selected target, local workspace or linked grant
+                cannot be verified against the click-time projection.
+        """
+        if expected_mode is None:
+            raise ValueError(gettext(
+                'The upload connection could not be verified. Connect to a gallery '
+                'or choose the saved API-key connection.',
+            ))
+        try:
+            view = self.mode_owner.view()
+        except (AttributeError, ModeCoordinatorError):
+            raise ValueError(gettext(
+                'The upload connection could not be verified. Connect to a gallery '
+                'or choose the saved API-key connection.',
+            )) from None
+        if view is not expected_mode:
+            raise ValueError(gettext(
+                'The upload connection changed while Watcher was preparing. '
+                'Retry Start after reconnecting.',
+            ))
+        if view.state == 'first_setup':
+            raise ValueError(gettext(
+                'The upload connection could not be verified. Connect to a gallery '
+                'or choose the saved API-key connection.',
+            ))
+        if view.state in LEGACY_UPLOAD_STATES:
+            if (expected_target is not None
+                    or self.linking_manager.selected_upload_target() is not None):
+                raise ValueError(gettext(
+                    'The upload connection changed while Watcher was preparing. '
+                    'Retry Start after reconnecting.',
+                ))
+            return None
+        if view.state != 'linked_active':
+            raise ValueError(gettext(
+                'The upload connection could not be verified. Connect to a gallery '
+                'or choose the saved API-key connection.',
+            ))
+        target = self.linking_manager.selected_upload_target()
+        if target is None or target is not expected_target:
+            raise ValueError(
+                gettext(
+                    'Linked gallery access expired or changed. Reconnect before '
+                    'starting Watcher.',
+                ),
+            )
+        if not self.linked_workspace_ready():
+            raise ValueError(tr(ui_language, 'linking_upload_workspace'))
+        try:
+            current_view = self.mode_owner.view()
+        except (AttributeError, ModeCoordinatorError):
+            raise ValueError(gettext(
+                'The upload connection could not be verified. Connect to a gallery '
+                'or choose the saved API-key connection.',
+            )) from None
+        current_target = self.linking_manager.selected_upload_target()
+        if current_view is not expected_mode or current_target is not target:
+            raise ValueError(gettext(
+                'The upload connection changed while Watcher was preparing. '
+                'Retry Start after reconnecting.',
+            ))
+        record = current_view.record
+        if (record is None or record.mode != 'linked'
+                or record.issuer != target.issuer
+                or record.account_id != target.user_id
+                or record.gallery_id != target.gallery_id
+                or record.scope != target.session.approved_scope()):
+            raise ValueError(gettext(
+                'The upload connection could not be verified. Connect to a gallery '
+                'or choose the saved API-key connection.',
+            ))
         return target
 
 

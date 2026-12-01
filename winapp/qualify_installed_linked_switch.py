@@ -46,7 +46,7 @@ from uploader.credential_store import (
     WindowsCredentialStore, WindowsUploadModeStore,
 )
 from uploader.desktop_connection import persist_browser_upload_grant
-from uploader.gui_backend import load_gui_backend
+from uploader.gui_backend import load_gui_backend, save_gui_backend
 from uploader.linked_upload import (
     LinkedUploadTarget, linked_target_binding, verify_linked_upload_target,
 )
@@ -964,6 +964,8 @@ def qualify_installed_linked_switch(
         profile.mkdir(parents=True)
         local_profile = local_root / APP_PROFILE_NAME
         local_profile.mkdir(parents=True)
+        # The installed default is Qt; this linked round trip intentionally starts in Tk.
+        save_gui_backend(profile, "tkinter")
         watch_folder = work / "synthetic-watch-folder"
         watch_folder.mkdir()
         config_path = profile / "config.json"

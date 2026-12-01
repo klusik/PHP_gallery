@@ -12,14 +12,18 @@
 # License: MIT License (see LICENSE file in repository)
 """Check recovery wording and render the native Watcher recovery dialog."""
 
+import base64
 import hashlib
+import http.server
 import io
 import json
 import queue
 import os
+import socket
 import string
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -31,11 +35,17 @@ from pathlib import Path
 from typing import Callable
 import tkinter as tk
 from tkinter import ttk
-import threading
 from types import SimpleNamespace
 
 from PIL import Image, ImageGrab
 from uploader.watcher.recovery_ui import WatchRecoveryReviewDialog
+from uploader import linking as app_linking
+from uploader.linked_upload import LinkedUploadTarget, UploadPipelineLease
+from uploader.linking.core import LinkingError
+from uploader.watcher import state as watcher_state
+from uploader.watcher.ui import app as watcher_app
+from uploader.watcher.workers import watcher as watcher_worker
+from uploader.watcher.health import WatchHealthFacts, project_watch_health
 from uploader.flight_ui import FlightUI
 from uploader.flight_workflow import FlightProgress
 from uploader.watcher.queue import observe_watch_source
@@ -127,13 +137,15 @@ class Snapshot:
     last_confirmed_sequence: int
     last_confirmed_at: float
     phase: str
-    http_status: str
+    http_status: int | None
     review_blocked_by_earlier_upload: bool = False
     retained_stop: bool = False
     prior_blocker_marker: str = ""
     prior_blocker_path: str = ""
     prior_blocker_sha256: str = ""
     prior_blocker_target_binding: str = ""
+    transport_active: bool = False
+    recovery_intent_pending: bool = False
 
 
 class FakeCoordinator:
@@ -266,7 +278,7 @@ def make_snapshot(path: Path) -> Snapshot:
                     info.st_mtime_ns, hashlib.sha256(content).hexdigest(),
                     "uncertain", "target-021", "session-1", 81, 443, 0,
                     "item-443", "443 acknowledged", time.time(), "HTTP 503",
-                    observed.captured_at, 443, time.time(), "dispatching", "503")
+                    observed.captured_at, 443, time.time(), "dispatching", 503)
 
 
 class WatchRecoveryTranslationTests(unittest.TestCase):
@@ -405,6 +417,33 @@ class WatchRecoveryNativeUiTests(unittest.TestCase):
                 time.sleep(UI_POLL_INTERVAL_SECONDS)
             self.assertEqual(1, coordinator.skips)
             coordinator.skips = 0
+            skip_cases = (
+                (replace(coordinator.current, state="stabilizing",
+                         phase="stability", http_status=None), True),
+                (replace(coordinator.current, state="retry_wait",
+                         phase="stability", http_status=None), True),
+                (replace(coordinator.current, state="retry_wait",
+                         phase="preparation", http_status=None), True),
+                (replace(coordinator.current, state="retry_wait",
+                         phase="upload", http_status=429), False),
+                (replace(coordinator.current, state="uncertain",
+                         review_blocked_by_earlier_upload=True), False),
+                (replace(coordinator.current, state="uncertain",
+                         transport_active=True), False),
+                (replace(coordinator.current, state="uncertain",
+                         recovery_intent_pending=True), False),
+            )
+            for candidate, can_skip in skip_cases:
+                dialog.snapshot = candidate
+                dialog.populate()
+                self.assertEqual(
+                    can_skip, dialog.skip_button in dialog.visible_action_buttons,
+                )
+                self.assertEqual(
+                    can_skip, dialog.skip_button.instate(["!disabled"]),
+                )
+            dialog.snapshot = coordinator.current
+            dialog.populate()
             dialog.window.winfo_toplevel().geometry("390x560+30+30")
             root.update()
             deadline = time.time() + NARROW_RESIZE_WAIT_SECONDS
@@ -699,6 +738,401 @@ class WatchRecoveryNativeUiTests(unittest.TestCase):
             cleared_dialog.close()
             root.update()
         root.destroy()
+
+    def test_transport_active_keeps_local_review_and_disables_mutations(self) -> None:
+        """Keep passive evidence visible without waiting on a live transport.
+
+        Returns:
+            None: Local review remains available while every mutation stays
+                disabled and optional remote loading is deferred.
+        """
+        try:
+            root = tk.Tk()
+        except tk.TclError as exc:
+            if REQUIRE_TK:
+                self.fail(f"Required native Tk display is unavailable: {exc}")
+            self.skipTest(f"Tk display is unavailable: {exc}")
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "pending.png"
+            Image.new("RGB", (64, 48), "#22aacc").save(source)
+            snapshot = replace(make_snapshot(source), transport_active=True)
+            coordinator = FakeCoordinator(snapshot)
+            coordinator.can_confirm_receipt = mock.Mock(return_value=True)
+            health = project_watch_health(
+                WatchHealthFacts(
+                    pending_count=2, last_confirmed_upload_wall=1.0,
+                ), now_monotonic=20.0, now_wall=20.0,
+            )
+            remote_calls: list[Snapshot] = []
+
+            def remote_loader(item: Snapshot) -> tuple[bytes, str]:
+                """Count optional requests that must wait for transport idle.
+
+                Args:
+                    item (Snapshot): Current immutable recovery head.
+                Returns:
+                    tuple[bytes, str]: Synthetic comparison image and type.
+                """
+                remote_calls.append(item)
+                return b"", "observation"
+
+            dialog = WatchRecoveryReviewDialog(
+                root, coordinator, "en", "Gallery", remote_loader=remote_loader,
+                health_snapshot=health,
+            )
+            dialog.window.winfo_toplevel().geometry("740x520+30+30")
+            deadline = time.time() + UI_ASYNC_WAIT_SECONDS
+            while (dialog.local_var.get().find(
+                    recovery_text("en", "watch_recovery_local_loaded")) < 0
+                    and time.time() < deadline):
+                root.update()
+                time.sleep(UI_POLL_INTERVAL_SECONDS)
+            self.assertIn(
+                recovery_text("en", "watch_recovery_transport_active"),
+                dialog.status.get(),
+            )
+            self.assertEqual(
+                recovery_text("en", "watch_recovery_transport_active"),
+                dialog.remote_var.get(),
+            )
+            details = dialog.details.get("1.0", "end")
+            self.assertIn("Head attempts: 0", details)
+            self.assertIn(
+                "Saved retry deadline (wall time): "
+                + dialog.text("watch_recovery_none"), details,
+            )
+            self.assertTrue(dialog.approve_upload_button.instate(["disabled"]))
+            self.assertTrue(dialog.confirm_button.instate(["disabled"]))
+            self.assertTrue(dialog.skip_button.instate(["disabled"]))
+            self.assertEqual([], remote_calls)
+            self.assertIn(
+                recovery_text("en", "watch_health_caption").format(
+                    status=recovery_text("en", "watch_health_" + health.status),
+                    reason=recovery_text(
+                        "en", "watch_health_reason_" + health.reason_id,
+                    ),
+                    pending=health.pending_count,
+                    confirmed=time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(1.0)),
+                ), details,
+            )
+            self.capture(dialog, "transport-active-desktop.png")
+            dialog.window.winfo_toplevel().geometry("390x560+30+30")
+            root.update()
+            self.capture(dialog, "transport-active-narrow.png")
+            dialog.close()
+            root.destroy()
+
+    def test_real_transport_keeps_tk_activity_review_and_retained_source(self) -> None:
+        """Keep the real Tk owner visible through a held linked request.
+
+        Returns:
+            None: Activity and Review remain available while retained Stop is
+                read back, a second writer is refused, and one exact late
+                receipt is acknowledged without deleting its original.
+        """
+        request_entered = threading.Event()
+        response_release = threading.Event()
+        received_bodies: list[bytes] = []
+        response_body = json.dumps({
+            "ok": True, "gallery_id": 42, "uploaded": 1, "scanned": 0,
+            "image_ids": [73], "filenames": ["held-original.png"],
+            "upload_evidence": "fresh_insert_v1",
+        }).encode("utf-8")
+
+        class HeldUploadHandler(http.server.BaseHTTPRequestHandler):
+            """Hold the real linked request until the UI persists Stop."""
+
+            def do_POST(self) -> None:
+                """Record one complete request before returning its receipt.
+
+                Returns:
+                    None: Sends the exact positive response after release.
+                """
+                length = int(self.headers.get("Content-Length", "0"))
+                received_bodies.append(self.rfile.read(length))
+                request_entered.set()
+                if not response_release.wait(UI_ASYNC_WAIT_SECONDS):
+                    self.send_error(504)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(response_body)))
+                self.end_headers()
+                self.wfile.write(response_body)
+
+            def log_message(
+                self, format: str,
+                *_args: str | int | float | bytes | None,
+            ) -> None:
+                """Keep fixture request metadata out of native test output.
+
+                Args:
+                    format (str): Standard library access-log format.
+                    *_args (str | int | float | bytes | None): Values formatted
+                        into the standard-library access log.
+                Returns:
+                    None: Suppresses standard-library access logging.
+                """
+                return
+
+        try:
+            root = tk.Tk()
+        except tk.TclError as exc:
+            if REQUIRE_TK:
+                self.fail(f"Required native Tk display is unavailable: {exc}")
+            self.skipTest(f"Tk display is unavailable: {exc}")
+        root.destroy()
+
+        server = http.server.ThreadingHTTPServer(
+            ("127.0.0.1", 0), HeldUploadHandler,
+        )
+        server.daemon_threads = True
+        server_thread = threading.Thread(
+            target=server.serve_forever, name="TkHeldWatcherUploadFixture",
+            daemon=True,
+        )
+        server_thread.start()
+        temporary = tempfile.TemporaryDirectory(prefix="tk-held-watcher-")
+        profile = Path(temporary.name)
+        folder = profile / "screenshots"
+        folder.mkdir()
+        source = folder / "held-original.png"
+        Image.new("RGB", (2, 2), "#2288aa").save(source, format="PNG")
+        issuer = f"http://localhost:{server.server_port}/Galerie"
+        token = app_linking.TOKEN_PREFIX + base64.urlsafe_b64encode(
+            b"A" * 32,
+        ).rstrip(b"=").decode("ascii")
+        native_getaddrinfo = socket.getaddrinfo
+
+        def resolve_fixture_host(
+            host: str | bytes, port: str | int | None,
+            family: int = 0, type: int = 0, proto: int = 0, flags: int = 0,
+        ) -> list[tuple[int, int, int, str, tuple[str, int]]]:
+            """Resolve only the named fixture issuer to its IPv4 listener.
+
+            Args:
+                host (str | bytes): Requested issuer host.
+                port (str | int | None): Requested fixture port.
+                family (int): Requested address family.
+                type (int): Requested socket type.
+                proto (int): Requested protocol number.
+                flags (int): Native resolver flags.
+            Returns:
+                list[tuple[int, int, int, str, tuple[str, int]]]: The exact
+                    fixture listener address.
+            Raises:
+                AssertionError: A request targets another host or port.
+            """
+            if host != "localhost" or port != server.server_port:
+                raise AssertionError("Unexpected loopback fixture resolver target.")
+            return native_getaddrinfo(
+                "127.0.0.1", port, family, type, proto, flags,
+            )
+
+        store = watcher_state.ConfigStore(profile / "config.json")
+        config = watcher_state.WatcherConfig(
+            gallery_url=issuer, api_key="fixture-key",
+            watched_folder=str(folder), watch_recursive=False,
+            delete_uploaded_files=True, create_thumbnails=False,
+            attach_sim_camera_metadata=False, stable_seconds=0.0,
+        )
+        store.save(config)
+        session = app_linking.LinkingSession(
+            issuer, token,
+            time.monotonic() + 120, app_linking.UPLOAD_SCOPE,
+        )
+        target = LinkedUploadTarget(
+            session, issuer, 7, 42, "Held gallery",
+        )
+        app = None
+        worker = None
+        contender = UploadPipelineLease(profile)
+        profile_config_patch = mock.patch.object(
+            watcher_state, "CONFIG_DIR", profile,
+        )
+        profile_config_patch_started = False
+        resolver_patch = mock.patch.object(
+            socket, "getaddrinfo", side_effect=resolve_fixture_host,
+        )
+        try:
+            resolver_patch.start()
+            profile_config_patch.start()
+            profile_config_patch_started = True
+            with mock.patch.object(watcher_state, "STATE_PATH", profile / "state.json"), \
+                    mock.patch.object(watcher_app, "synchronize_startup"), \
+                    mock.patch.object(watcher_app.WatcherApp, "start_tray_icon"), \
+                    mock.patch.object(watcher_app.WatcherApp, "configure_window_icon"), \
+                    mock.patch.object(watcher_app.WatcherApp, "_initialize_gui_mode"), \
+                    mock.patch.object(watcher_app.GamePresence, "start"):
+                app = watcher_app.WatcherApp(config_store=store)
+            app.root.title("Held Watcher transport fixture")
+            app.root.geometry("900x650+10+10")
+            worker = watcher_worker.WatcherThread(
+                config, app.events, linked_target=target,
+            )
+            worker.configure_drain(profile / "capture-session", [])
+            worker._queue.reconcile([
+                observe_watch_source(source, time.time()),
+            ])
+            worker.stability = mock.Mock()
+            worker.stability.stable.return_value = True
+            worker.remote_inventory = mock.Mock()
+            worker.remote_inventory.refresh.return_value = True
+            worker.remote_inventory.has_hash.return_value = False
+            worker.remote_inventory.last_error = None
+            app.worker = worker
+            # Keep the application-owned lifecycle real while replacing only
+            # the native tray service boundary.
+            app.tray_icon = mock.Mock()
+            worker.start()
+
+            deadline = time.time() + UI_ASYNC_WAIT_SECONDS
+            while not request_entered.is_set() and time.time() < deadline:
+                app.root.update()
+                time.sleep(UI_POLL_INTERVAL_SECONDS)
+            head = worker._queue.head()
+            head_state = head.state if head is not None else "none"
+            self.assertTrue(
+                request_entered.is_set(),
+                f"phase={worker._diagnostic_phase}; "
+                f"head={head_state}; "
+                f"worker-error={'present' if worker.drain_error else 'none'}",
+            )
+            self.assertEqual(1, len(received_bodies))
+            self.assertTrue(source.exists())
+            app.hide_to_tray()
+            app.root.update()
+            self.assertTrue(app.window_hidden_to_tray)
+            self.assertTrue(worker.is_alive())
+            self.assertTrue(source.exists())
+            self.assertEqual(1, len(received_bodies))
+            app.restore_from_tray()
+            app.root.update()
+            self.assertFalse(app.window_hidden_to_tray)
+            self.assertIs(app.worker, worker)
+            self.assertTrue(worker.is_alive())
+            self.assertEqual(1, len(received_bodies))
+
+            app.select_tab('watcher')
+            app.root.update()
+            review_button = app.watch_review_action_button
+            deadline = time.time() + UI_ASYNC_WAIT_SECONDS
+            while (review_button.winfo_manager() != 'pack'
+                   and time.time() < deadline):
+                app.root.update()
+                time.sleep(UI_POLL_INTERVAL_SECONDS)
+            self.assertEqual('pack', review_button.winfo_manager())
+            self.assertTrue(review_button.winfo_ismapped())
+            self.assertEqual('normal', str(review_button.cget('state')))
+            review_button.invoke()
+            deadline = time.time() + UI_ASYNC_WAIT_SECONDS
+            while (getattr(app, "_watch_recovery_dialog", None) is None
+                   and time.time() < deadline):
+                app.root.update()
+                time.sleep(UI_POLL_INTERVAL_SECONDS)
+            dialog = app._watch_recovery_dialog
+            self.assertIsNotNone(dialog)
+            assert dialog is not None
+            deadline = time.time() + UI_ASYNC_WAIT_SECONDS
+            while dialog._snapshot_pending and time.time() < deadline:
+                app.root.update()
+                time.sleep(UI_POLL_INTERVAL_SECONDS)
+            self.assertIn(
+                recovery_text("en", "watch_recovery_transport_active"),
+                dialog.status.get(),
+            )
+            for button in (
+                dialog.confirm_button, dialog.approve_upload_button,
+                dialog.skip_button,
+            ):
+                self.assertTrue(button.instate(["disabled"]))
+
+            self.assertTrue(dialog.window.winfo_exists())
+            self.assertTrue(source.exists())
+            self.assertEqual(1, len(received_bodies))
+
+            dialog.cancel_button.invoke()
+            deadline = time.time() + UI_ASYNC_WAIT_SECONDS
+            while dialog.window.winfo_exists() and time.time() < deadline:
+                app.root.update()
+                time.sleep(UI_POLL_INTERVAL_SECONDS)
+            self.assertFalse(dialog.window.winfo_exists())
+            app.select_tab("activity")
+            app.root.update()
+            self.assertEqual(
+                app.tab_indices["activity"], app.notebook.index("current"),
+            )
+            self.assertTrue(source.exists())
+            self.assertEqual(1, len(received_bodies))
+            app.select_tab("watcher")
+            app.refresh_watcher_action()
+            app.root.update()
+            self.assertTrue(app.watch_recovery_action_button.winfo_ismapped())
+            self.assertTrue(app.watch_recovery_action_button.instate(["!disabled"]))
+            app.watch_recovery_action_button.invoke()
+            deadline = time.time() + UI_ASYNC_WAIT_SECONDS
+            while (not worker.lifecycle_snapshot().retained_stop_durable
+                   and time.time() < deadline):
+                app.root.update()
+                time.sleep(UI_POLL_INTERVAL_SECONDS)
+            self.assertTrue(worker.lifecycle_snapshot().retained_stop_durable)
+            self.assertTrue(worker.is_alive())
+            self.assertTrue(source.exists())
+            self.assertEqual(1, len(received_bodies))
+            with self.assertRaises(LinkingError):
+                contender.acquire()
+
+            response_release.set()
+            deadline = time.time() + UI_ASYNC_WAIT_SECONDS
+            while worker.is_alive() and time.time() < deadline:
+                app.root.update()
+                time.sleep(UI_POLL_INTERVAL_SECONDS)
+            self.assertFalse(worker.is_alive())
+            item = worker._queue.items()[0]
+            self.assertEqual("acknowledged", item.state)
+            self.assertTrue(worker._has_exact_saved_watch_receipt(item))
+            self.assertTrue(source.exists())
+            self.assertEqual(1, len(received_bodies))
+        finally:
+            response_release.set()
+            if worker is not None and worker.is_alive():
+                worker.stop()
+                worker.join(UI_ASYNC_WAIT_SECONDS)
+            if app is not None:
+                dialog = getattr(app, "_watch_recovery_dialog", None)
+                if dialog is not None:
+                    try:
+                        if dialog.window.winfo_exists():
+                            dialog.close()
+                    except tk.TclError:
+                        pass
+                try:
+                    app.simulator_presence.stop()
+                except (AttributeError, RuntimeError):
+                    pass
+                try:
+                    app.root.destroy()
+                except tk.TclError:
+                    pass
+                flight_lease = getattr(
+                    getattr(app, "flights", None), "lease", None,
+                )
+                if flight_lease is not None:
+                    flight_lease.release()
+            else:
+                try:
+                    root.destroy()
+                except tk.TclError:
+                    pass
+            contender.release()
+            if profile_config_patch_started:
+                profile_config_patch.stop()
+            resolver_patch.stop()
+            server.shutdown()
+            server.server_close()
+            server_thread.join(UI_ASYNC_WAIT_SECONDS)
+            temporary.cleanup()
 
     def test_force_finish_progress_action_desktop_and_narrow(self) -> None:
         """Render matching capture actions at desktop and narrow widths.
@@ -1121,7 +1555,10 @@ class WatchRecoveryNativeUiTests(unittest.TestCase):
                 phases: list[tuple[str, str]] = []
                 operation = SimpleNamespace(
                     wants_revoke=False,
-                    plans=[SimpleNamespace(directory=Path(directory), abandoned=False)],
+                    plans=[SimpleNamespace(
+                        directory=Path(directory), abandoned=False,
+                        reports_enabled=False,
+                    )],
                     update=lambda phase, detail="": phases.append((phase, detail)),
                 )
                 transport_active = threading.Event()
@@ -1188,7 +1625,10 @@ class WatchRecoveryNativeUiTests(unittest.TestCase):
             phases: list[tuple[str, str]] = []
             operation = SimpleNamespace(
                 wants_revoke=False,
-                plans=[SimpleNamespace(directory=Path(directory), abandoned=False)],
+                plans=[SimpleNamespace(
+                    directory=Path(directory), abandoned=False,
+                    reports_enabled=False,
+                )],
                 update=lambda phase, detail="": phases.append((phase, detail)),
             )
             host = SimpleNamespace(
@@ -1238,8 +1678,21 @@ class WatchRecoveryNativeUiTests(unittest.TestCase):
         target_heading = details_template.split(
             "{binding}", 1,
         )[0].rsplit("\n", 1)[-1]
+        attempts_retry_line = details_template.rsplit("\n", 1)[-1]
+        next_retry_at = getattr(dialog.snapshot, "next_retry_at", 0.0)
+        attempts = getattr(dialog.snapshot, "attempts", 0)
+        retry_at = (
+            time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(
+                next_retry_at,
+            )) if next_retry_at
+            else dialog.text("watch_recovery_none")
+        )
+        attempts_retry_heading = attempts_retry_line.format(
+            attempts=attempts, retry_at=retry_at,
+        )
         self.assertIn("SHA-256:", detail_text)
         self.assertIn(target_heading, detail_text)
+        self.assertIn(attempts_retry_heading, detail_text)
         self.assertIn(dialog.snapshot.target_binding, detail_text)
         self.assertIn(dialog.snapshot.sha256[:16], detail_text)
         self.assertIn("#444", dialog.local_var.get())

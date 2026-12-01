@@ -31,7 +31,7 @@ from uploader.localization import (
 )
 from uploader.macos_mode import MacUploadModeStore
 from uploader.media import detect_suffix_capabilities
-from uploader.mode_coordinator import GuiModeOwner
+from uploader.mode_coordinator import CoordinatedWork, GuiModeOwner
 from uploader.photos_workspace import PHOTOS_TREE_WIDTH
 from uploader.simconnect_time import UtcSyncManager
 from uploader.state_store import (
@@ -61,6 +61,7 @@ import time
 from uploader import http_transport
 from .. import runtime
 from .. import state as watcher_state
+from ..startup import WatcherStartPayload
 from ...flight_ui import FlightUI
 from ...linking.ui.manager import LinkingManager
 from ...ui_shell import initialize_shell
@@ -207,6 +208,15 @@ class WatcherApp(WatcherShellMixin, WatcherPageMixin, PhotosConnectionMixin, Set
             self._force_finished_workers: set[WatcherThread] = set()
             self._force_finished_operations: set[FinalizationWorker] = set()
             self._force_finish_callbacks: dict[int, list[Callable[[str], None]]] = {}
+            self._watch_publication_results_lock = threading.Lock()
+            self._watch_force_finish_results: dict[object, dict[str, object]] = {}
+            self._watch_force_finish_consumed: set[object] = set()
+            self._watch_retained_stop_pending: dict[
+                int, tuple[
+                    WatcherThread, list[Callable[[bool], None]],
+                    Callable[[bool], None],
+                ]
+            ] = {}
             self._force_finish_failure_type = ''
             self._watch_recovery_latest = ''
             self._watch_recovery_last_failure = ''
@@ -390,7 +400,9 @@ class WatcherApp(WatcherShellMixin, WatcherPageMixin, PhotosConnectionMixin, Set
             self.gallery_title_var = runtime.tk.StringVar(value="")
             self.watcher_activity_var = runtime.tk.StringVar(value="Watch: stopped")
             self.watch_queue_status_var = runtime.tk.StringVar(value='')
+            self._watcher_health_detail_var = runtime.tk.StringVar(value='')
             self._watch_queue_snapshot: Dict[str, JsonValue] = {}
+            self._watch_queue_snapshot_worker: Optional[WatcherThread] = None
             self._queue_recovery_pending = False
             self._queue_recovery_finish_requested = False
             self.watcher_header_count_var = runtime.tk.StringVar(value="–")
@@ -408,15 +420,32 @@ class WatcherApp(WatcherShellMixin, WatcherPageMixin, PhotosConnectionMixin, Set
             self.monitor_detail = "No background worker is active."
             self.log_tags_ready = False
             self.watcher_action_button: Optional["ttk.Button"] = None
+            self.watch_review_action_button: Optional["ttk.Button"] = None
             self.watch_recovery_action_button: Optional["ttk.Button"] = None
             self._contextual_watch_target: LinkedUploadTarget | None = None
             self._contextual_watch_is_flight = False
             self._watcher_key_closing = False
+            self._watcher_key_checking = False
+            self._watcher_key_check_generation = 0
             self._watcher_recording_pulse = False
             self._watcher_recording_after: Optional[str] = None
             self._watcher_recording_target: LinkedUploadTarget | None = None
             self._watcher_recording_active = False
             self._watch_start_pending = False
+            self._watch_start_generation = 0
+            self._watch_start_cancel: Optional[threading.Event] = None
+            self._watch_start_thread: Optional[threading.Thread] = None
+            self._watch_start_target: Optional[watcher_state.LinkedUploadTarget] = None
+            self._watch_start_completed_generation = -1
+            self._watch_start_result_lock = threading.Lock()
+            self._watch_start_result: Optional[WatcherStartPayload] = None
+            self._watch_start_mode_work: Optional[CoordinatedWork] = None
+            self._watch_start_cleanup_owner: object | None = None
+            self._watch_start_cleanup_result: Optional[dict[str, object]] = None
+            self._watch_start_stale_results: dict[int, WatcherStartPayload] = {}
+            self._watch_folder_open_generation = 0
+            self._watch_folder_open_thread: Optional[threading.Thread] = None
+            self._watch_folder_open_cancel: Optional[threading.Event] = None
             self.watch_start_progress: Optional[runtime.ttk.Progressbar] = None
             self.latest_activity_label: Optional["ttk.Label"] = None
 

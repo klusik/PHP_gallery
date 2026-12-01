@@ -17,13 +17,16 @@ from dataclasses import replace
 from pathlib import Path
 from uploader.ui_shell import messagebox
 from uploader.diagnostics import format_watch_recovery_diagnostic
-from uploader.watcher.capture_session import prepare_capture_recording
+from uploader.watcher.capture_session import (
+    prepare_capture_recording,
+    start_capture_recorder,
+)
 
 from uploader.flight_jobs import FlightPreferences, SessionPlan, connection_binding, pending_sessions
 from uploader.flight_recorder import FlightRecorder
 from uploader.localization import gettext
 from uploader.watcher.queue import WatchQueueStore
-from uploader.flight_simbrief import load_dispatch
+from uploader.flight_simbrief import DispatchPlan, load_dispatch
 
 from .ports import RetainedWatchCapture, SessionState
 
@@ -134,14 +137,16 @@ class LifecycleMixin:
             self.directory, self.binding() if binding is None else binding,
         )
 
-    def session_state(self) -> SessionState:
-        """Project the Watcher lifecycle from workers and the owned queue.
+    def session_state(self, *, inspect: bool = False) -> SessionState:
+        """Project cached Watcher lifecycle without blocking the GUI by default.
 
+        Args:
+            inspect (bool): Read pending session files when explicitly called by
+                a background owner; defaults to False for UI-safe projection.
         Returns:
             SessionState: Active capture, finishing work, interrupted work,
-                blocked recovery evidence or retained transport, or an idle
-                workspace. A force-finished transport remains blocked until its
-                lease releases; durable admissions read the queue again.
+                blocked recovery evidence or retained transport, an idle
+                workspace, or an unverified cold binding.
         """
         if self.busy() or self.host.api_key_revoke_running:
             return "working"
@@ -171,6 +176,8 @@ class LifecycleMixin:
         except ValueError:
             return "blocked"
         if self._recovery_state is None or self._recovery_state[0] != binding:
+            if not inspect:
+                return "unverified"
             try:
                 state: SessionState = "pending" if self.pending(binding=binding) else "idle"
             except (OSError, ValueError):
@@ -178,6 +185,19 @@ class LifecycleMixin:
                 state = "blocked"
             self._recovery_state = (binding, state)
         return self._recovery_state[1]
+
+    def remember_session_state(
+        self, binding: str, state: SessionState,
+    ) -> None:
+        """Cache an exact background-verified session state for UI projection.
+
+        Args:
+            binding (str): Exact upload target fingerprint inspected by owner.
+            state (SessionState): Verified idle, pending, or blocked result.
+        Returns:
+            None: Makes the verified result available without another file read.
+        """
+        self._recovery_state = (binding, state)
 
     def _consume_trigger_reason(self, fallback: str) -> str:
         """Consume one App-provided Finish trigger for worker diagnostics.
@@ -646,7 +666,90 @@ class LifecycleMixin:
         self._capture_recovery_restore_attempted = False
         self._capture_recovery_restore_pending = None
         self._capture_recovery_retry_at = None
-        self.recorder.start()
+        start_capture_recorder(
+            self.recorder,
+            lambda level, message: self.host.events.put((level, message)),
+            self.text("recorder_start_unavailable"),
+        )
+        self.dispatch = None
+        self.refresh_dispatch_status()
+        return directory
+
+    def capture_watcher_start_inputs(self) -> FlightPreferences:
+        """Capture the flight preference draft without performing I/O.
+
+        Returns:
+            FlightPreferences: Values read from the current Tk controls.
+        """
+        return FlightPreferences(
+            recording=self.record_var.get(),
+            reports=self.report_var.get(),
+            languages=tuple(
+                code for code, variable in self.language_vars.items()
+                if variable.get()
+            ),
+            ui_language=self.preferences.ui_language,
+        )
+
+    def prepare_watcher_start_session(
+        self, preferences: FlightPreferences, binding: str, gallery: str,
+        dll_path: str, dispatch: DispatchPlan | None, *, photos_only: bool = False,
+    ) -> tuple[FlightRecorder, SessionPlan]:
+        """Persist and prepare one flight session away from the Tk event loop.
+
+        Args:
+            preferences (FlightPreferences): Draft captured from Tk controls.
+            binding (str): Exact upload target binding for this session.
+            gallery (str): Non-secret gallery identity stored in its plan.
+            dll_path (str): Selected SimConnect library path.
+            dispatch (DispatchPlan | None): Current admitted flight plan.
+            photos_only (bool): Whether the contextual session omits reports.
+        Returns:
+            tuple[FlightRecorder, SessionPlan]: Idle recorder and durable plan.
+        Raises:
+            OSError: Preference or session publication failed.
+            ValueError: The selected report preferences cannot be saved.
+        """
+        preferences.save(self.directory)
+        return prepare_capture_recording(
+            self.directory, preferences, binding, gallery, dll_path,
+            lambda level, message: self.host.events.put((level, message)),
+            dispatch=dispatch, photos_only=photos_only, factory=FlightRecorder,
+        )
+
+    def accept_watcher_start_session(
+        self, preferences: FlightPreferences, dispatch: DispatchPlan | None,
+        recorder: FlightRecorder, plan: SessionPlan, *, start_recorder: bool = True,
+    ) -> Path:
+        """Install a background prepared session into the Tk-owned UI state.
+
+        Args:
+            preferences (FlightPreferences): Values durably saved by preparation.
+            dispatch (DispatchPlan | None): Exact dispatch attached to the plan.
+            recorder (FlightRecorder): Prepared idle recorder.
+            plan (SessionPlan): Exact durably published session plan.
+            start_recorder (bool): Start acquisition only after current admission
+                accepts the prepared session; defaults to True.
+        Returns:
+            Path: Session directory now owned by the FlightUI.
+        """
+        self.preferences = preferences
+        self.recorder = recorder
+        self.plan = plan
+        directory = plan.directory
+        self.active_dispatch = dispatch
+        self.active_dispatch_directory = directory
+        self._recovery_state = None
+        self._progress_generation += 1
+        self._capture_recovery_restore_attempted = False
+        self._capture_recovery_restore_pending = None
+        self._capture_recovery_retry_at = None
+        if start_recorder:
+            start_capture_recorder(
+                recorder,
+                lambda level, message: self.host.events.put((level, message)),
+                self.text("recorder_start_unavailable"),
+            )
         self.dispatch = None
         self.refresh_dispatch_status()
         return directory

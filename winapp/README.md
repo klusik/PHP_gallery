@@ -50,6 +50,8 @@ retained sessions, the next session's unresolved count and its first pending
 file. **Review pending uploads…** and the Photos action **Use for Watcher** also
 open this panel while recovery is pending. **Continue** first tries the
 original verified account and gallery.
+Qt keeps the prior blocker reason in a separate wrapped panel above the
+scrollable recovery details, including in a narrow window.
 If WinApp needs a new grant, reconnect that account with upload permission and
 continue the retained work there.
 
@@ -80,7 +82,14 @@ its intentional teardown. A process stopped outside WinApp may leave only its
 last recorded step.
 
 Finish persists its first cutoff and continues eligible local reconciliation.
+The cutoff write runs in the captured finalization worker so the window remains
+responsive while the journal is busy. Progress distinguishes the requested
+cutoff from its durable read-back; a failed write retains the queue for review.
 It completes only after all accepted items and a fresh final scan are durable.
+If Qt Force Finish publication fails, wait for the finalizer, recorder and
+Watcher owners to quiesce, then use **Close retained capture…** for that saved
+session. This provides a separate local-close recovery; retrying the same
+Force Finish attempt in-process is not supported.
 After restart, verified same-target screenshot Finish intent continues
 automatically; legacy Revoke still needs the existing renewed confirmation.
 Changed historical sources lacking original byte evidence and old multi-path
@@ -120,6 +129,13 @@ consumed before dispatch; another unclear result needs a new decision. The
 existing request must finish before the approved head proceeds. **Cancel / Keep
 pending** leaves this review undecided. **Continue** opens a waiting queue with
 the same verified target after restart.
+In addition to coordinator-approved Skip for an exact retained uncertain,
+blocked, or authorization-required head, Review offers Skip for a stabilizing
+head or local pre-dispatch source, stability, or preparation retry. It first
+revalidates the current session, head, source generation and target; a physical
+request, saved recovery intent, or earlier unresolved marker blocks Skip. A
+rate-limited head keeps its saved deadline and continues with the same head;
+Skip cannot bypass that wait.
 Local preview validation enables photo approval without waiting for an optional
 comparison preview from the server.
 After submitting a decision, **Hide (saving decision…)** hides its progress
@@ -139,6 +155,15 @@ The worker keeps ownership until the retained cutoff has been saved and read
 back. A failed save leaves processing paused under the same owner.
 Explicit recovery after that failure restarts reconciliation and the required
 final scan while preserving the session cutoff.
+The Tk status stays compact; hover it or open Review for the full localized
+health details. Tk and Qt report the blocking subsystem and current owner,
+blocker age separately from time without forward progress, physical transport
+as active, verified idle, unknown or not applicable, and receipt as confirmed,
+absent, unknown or not applicable. Details include a known retry deadline and safe actions for
+each affected scope. They use worker-cached facts and do not read the journal or
+wait on the blocked operation. A caller timeout never means the physical request
+finished or its upload succeeded; the owner remains retained until completion
+is observed.
 
 A previously force-finished session remains closed and retains originals,
 pending items, reports and unknown-upload evidence. Refresh and restart preserve
@@ -149,6 +174,42 @@ subject to exact receipt validation. Force finish does not revoke access or
 delete a retained source. Once the decision is saved, progress and normal Exit
 are available without waiting indefinitely for that request. Exiting terminates
 remaining process work; it does not establish the server-side outcome.
+
+If queue capacity refuses a source, the original stays outside the accepted
+FIFO and the scan does not claim a complete final result. A persistent compact
+profile record prevents a new session from treating that same or overlapping
+physical folder as historical content, even after the old queue is retired or
+the target changes. Finish or review the exact old session and preserve all
+accepted or uncertain originals. To continue with files verified never
+admitted, start Watcher on a separate empty folder, wait until its initial
+baseline is ready, and only then move those files into the watched folder; a
+pre-populated folder is excluded at startup. Authorized normal Import can also
+select only positively never-admitted files after the old writer's protection
+permits it. A different folder stays available; missing or unverifiable
+handoff evidence blocks new capture for review. If the persistent profile
+record cannot be confirmed, a session-local fallback keeps the original
+session open and ordinary close remains blocked until matching registry
+readback. If both overflow writes fail, the pre-armed active-root witness
+remains the overlap guard; keep the old session open for support review while
+accepted FIFO work remains eligible.
+Start preparation checks the folder and retained session state in a background
+owner. Cancel requests that owner to stop; it does not terminate an in-progress
+filesystem operation. A late or cancelled result cannot admit the Watcher.
+The folder-status display and **Open watched folder** action also keep directory
+checks off the UI thread; changing the selected folder makes an older open result
+stale. In Qt, **Cancel Watcher preparation** is available during read-only
+checks; once durable session publication begins, its owner stays supervised and
+the Qt cancellation window is closed. Tk can still cancel after its durable
+preparation receipt and before starting the physical worker. Manual and
+recoverable Import pass reviewed source paths to their worker, which revalidates
+each original before processing it.
+
+If a saved recovery decision was interrupted, Review keeps new Confirm, Approve
+and Skip actions unavailable. **Retry saved decision** appears only after the
+exact stored intent is verified and the transport is idle; it retries that
+intent without creating a new approval. When another live local owner blocks a
+command, the status names the owner and the next action. Independent reads do
+not reserve a Watcher writer slot.
 
 Finish waits for its own captured queues, required final scan and actual
 transport work. A different live Watcher with no work in that Finish is not a
@@ -467,6 +528,8 @@ separate flight-start action. Switching recording off during a session pauses
 acquisition; switching it back on resumes the same durable session with an
 explicit track discontinuity. Starting with recording off keeps a dormant
 recorder ready without opening SimConnect. Accepted photographs keep uploading.
+If a fresh flight recorder cannot start, its warning is shown and photo capture
+continues; without telemetry, no flight PDF is generated.
 Previously captured data remains available for the selected report policy.
 The simulator provider records aircraft telemetry, while per-photo camera
 coordinates remain
@@ -1444,7 +1507,9 @@ without defining another skin. Capture progress retains its nonmodal
 **Copy**, and **Save** actions. The report includes allowlisted settings and
 runtime facts, the current diagnostic snapshot, and up to the last 64 KiB of
 the existing application log. Qt runtime messages go to that same rotating
-log with their category and severity. Missing or unreadable log sections are labeled;
+log with their category and severity. The live owner snapshot uses fixed,
+worker-cached fields; optional settings and log collection stay on the report
+read lane. Missing or unreadable log sections are labeled;
 a truncated tail and any dropped partial first line are marked. The report
 builder performs no network access
 and filters credential-like values, URL query/fragment data, local paths,
@@ -1966,7 +2031,16 @@ may reverify the original saved connection after a Finish error. If access is
 unavailable, the queue stays paused with its originals, reports, receipts and
 uncertain-upload evidence. Continue can use an existing API-key profile
 without browser linking. A live request keeps its transport lease until it
-ends. Independent PDF operations keep their own controls.
+ends. Finish drains the exact photo queue and waits for the recorder only when
+its path matches a report-enabled, non-abandoned plan. Photo-only and abandoned
+plans complete without parsing telemetry. Finish stops UTC separately; a native
+UTC read that is already retiring has no photo or report write authority and
+does not hold that drain. Exit and update still
+observe the actual UTC owner. Independent PDF operations keep their own controls.
+Qt Import upload admission follows the live photo worker, a pending capture
+mutation, finalizer or credential cleanup. A flight recorder or UTC reader by
+itself does not hold that gate; broader capture ownership still protects exit
+and report actions.
 
 Metadata edits require a server advertising **gallery:edit** and a new browser
 approval; an old read, visibility or deletion grant gains no new permission.
@@ -2364,6 +2438,8 @@ upload…** for the same gallery; the confirmation defaults to **No**. Review
 preserves the uncertainty marker, original and ZIP. The same source path or
 bytes stay blocked after restart, while other eligible sources can continue in
 that gallery. A pending import retains its original target binding.
+Qt Review keeps the full decision blocker in its details and uses a separate
+short caption while the remote gallery comparison waits for the active upload.
 
 For a durable Watcher FIFO, use **Continue** in Watcher:
 the older history-only review does not advance `watch-drain.json`. Its explicit
@@ -2483,6 +2559,18 @@ stop, accepted photographs and reports finish, and Revoke additionally stops
 other authenticated producers before requesting server-side key revocation.
 Accepted manual imports are allowed to finish; other requests must settle before
 the revocation call. The UI shows active work and the current phase.
+
+Before the request, WinApp takes the profile-wide upload lease and pairs a strict
+read of accepted Import target bindings with the complete job history. It
+releases the accepted-work ledger lock before network I/O and keeps the upload
+lease through the request. Unfinished jobs bound to the saved key or to a
+different legacy endpoint fingerprint block revocation because endpoint aliases
+can share one key. Unbound jobs with dispatch evidence, orphaned bindings and
+unverifiable history also block. Unbound preflight-only previews and jobs with
+verified terminal receipts do not. Resolve the affected work in Import Activity
+and retry. Local key removal for **Abandon flight** uses the same profile lease
+and evidence check. These local leases coordinate cooperating WinApp processes
+using the same profile; they do not prove ownership on another computer.
 
 Unsaved URL/API-key edits must be saved or reverted before revocation. The
 request runs off the Tkinter UI thread. Revoke clears the local API key only
@@ -2837,7 +2925,13 @@ send IDs are attributed to their operation, and aircraft responses must match
 the active request and definition IDs. The USER selector passed to a request
 is not a requirement that the reply object ID be zero. No old location is reused
 for a
-later screenshot. SimConnect calls run in the watcher thread, not the UI thread.
+later screenshot. Optional screenshot reads run in one process-wide SimConnect
+owner, outside the UI thread. DLL discovery/loading, simulator process probing,
+the native read and diagnostic snapshot all run inside that owner. The caller
+waits at most 1.5 seconds; on timeout the photo proceeds without coordinates
+and without an old diagnostic snapshot. A timed-out native owner keeps its sole
+slot until the real call returns, so a later photo cannot start a competing
+read.
 
 Location is optional: a stopped simulator, unavailable DLL, failed dispatch or
 both providers failing leaves upload, thumbnails and confirmed-source deletion

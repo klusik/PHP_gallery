@@ -66,7 +66,11 @@ final class Http
      * @param ?string $referer Optional absolute HTTP(S) referrer used by request-context integration tests.
      * @param ?string $apiKey Fixture-only gallery upload key for the API header.
      * @param bool $jsonBody Whether to send fields as an inventory JSON body.
-     * @return array{status:int,body:string,headers:array<string,string>,json:scalar|array<array-key,mixed>|null} Real HTTP result; json is the associative decoded JSON tree with nested arrays recursively containing JSON scalars, arrays or null; null represents valid JSON null or failed/non-JSON decoding.
+     * @param bool $discardResponseBody Whether to abort after response headers,
+     *     simulating a lost reply after one owned legacy multipart upload commits.
+     * @return array{status:int,body:string,headers:array<string,string>,json:scalar|array<array-key,mixed>|null,transport_error?:int,response_discarded?:bool} Real HTTP result; null json represents valid JSON null, failed decoding or a discarded response.
+     * @throws \RuntimeException Route policy or expected lost-response evidence fails.
+     * @throws \JsonException Inventory JSON encoding fails.
      */
     public function request(
         string $route,
@@ -76,6 +80,7 @@ final class Http
         ?string $referer = null,
         ?string $apiKey = null,
         bool $jsonBody = false,
+        bool $discardResponseBody = false,
     ): array {
         $routeParts = parse_url($route);
         $originParts = parse_url($this->origin);
@@ -215,6 +220,27 @@ final class Http
                 && preg_match('/[\r\n\x00]/', $route) !== 1,
             'Workflow HTTP calls must target a supported same-origin application route.',
         );
+        check(
+            !$discardResponseBody
+                || ($path === '/api/upload' && $fields !== null
+                    && $method === 'GET' && !$jsonBody
+                    && isset($fields['image'])
+                    && $fields['image'] instanceof \CURLFile
+                    && is_string($fields['api_key'] ?? null)
+                    && preg_match('/^pgu_[a-f0-9]{64}$/D', $fields['api_key']) === 1
+                    && is_string($fields['gallery_id'] ?? null)
+                    && filter_var($fields['gallery_id'], FILTER_VALIDATE_INT, [
+                        'options' => ['min_range' => 1],
+                    ]) !== false
+                    && !array_key_exists('action', $fields)
+                    && count(array_filter(
+                        $fields,
+                        static fn(mixed $value): bool => (
+                            $value instanceof \CURLFile
+                        ),
+                    )) === 1),
+            'Only one owned multipart image upload can simulate a lost response.',
+        );
         if ($referer !== null) {
             $refererParts = parse_url($referer);
             check(
@@ -265,7 +291,11 @@ final class Http
                 : [],
         );
         $requestUrl = $absoluteRoute ? $route : $this->origin . $route;
-        curl_setopt_array($this->handle, [
+        $requestHandle = $discardResponseBody
+            ? curl_copy_handle($this->handle) : $this->handle;
+        check($requestHandle instanceof \CurlHandle,
+            'Could not isolate the lost-reply transport handle.');
+        curl_setopt_array($requestHandle, [
             CURLOPT_URL => $requestUrl,
             CURLOPT_HTTPHEADER => $requestHeaders,
             CURLOPT_HEADERFUNCTION => static function (
@@ -287,27 +317,53 @@ final class Http
                         $value instanceof \CURLFile
                     ),
                 )) > 0;
-            curl_setopt($this->handle, CURLOPT_POST, true);
+            curl_setopt($requestHandle, CURLOPT_POST, true);
             curl_setopt(
-                $this->handle,
+                $requestHandle,
                 CURLOPT_POSTFIELDS,
                 $jsonBody
                     ? json_encode($fields, JSON_THROW_ON_ERROR)
                     : ($multipart ? $fields : http_build_query($fields)),
             );
         } elseif ($method === 'HEAD') {
-            curl_setopt($this->handle, CURLOPT_NOBODY, true);
+            curl_setopt($requestHandle, CURLOPT_NOBODY, true);
         } else {
-            curl_setopt($this->handle, CURLOPT_HTTPGET, true);
+            curl_setopt($requestHandle, CURLOPT_HTTPGET, true);
+        }
+        if ($discardResponseBody) {
+            curl_setopt(
+                $requestHandle,
+                CURLOPT_WRITEFUNCTION,
+                static function (\CurlHandle $handle, string $chunk): int {
+                    // Returning zero closes the client read after headers;
+                    // the owning test proves commit with database readback.
+                    return 0;
+                },
+            );
         }
         try {
-            $body = curl_exec($this->handle);
+            $body = curl_exec($requestHandle);
+            $transportError = curl_errno($requestHandle);
+            $status = (int) curl_getinfo(
+                $requestHandle,
+                CURLINFO_RESPONSE_CODE,
+            );
+            if ($discardResponseBody) {
+                check($body === false && $transportError === CURLE_WRITE_ERROR
+                    && $status >= 200 && $status < 300,
+                    'Lost-reply upload must commit then fail while reading its response.');
+                return [
+                    'status' => $status,
+                    'body' => '',
+                    'headers' => $responseHeaders,
+                    'json' => null,
+                    'transport_error' => $transportError,
+                    'response_discarded' => true,
+                ];
+            }
             check(is_string($body), 'Isolated HTTP transport failed.');
             return [
-                'status' => (int) curl_getinfo(
-                    $this->handle,
-                    CURLINFO_RESPONSE_CODE,
-                ),
+                'status' => $status,
                 'body' => $body,
                 'headers' => $responseHeaders,
                 'json' => json_decode($body, true),
@@ -315,7 +371,10 @@ final class Http
         } finally {
             if ($method === 'HEAD') {
                 // Restore reusable handle semantics for the next request.
-                curl_setopt($this->handle, CURLOPT_NOBODY, false);
+                curl_setopt($requestHandle, CURLOPT_NOBODY, false);
+            }
+            if ($discardResponseBody) {
+                unset($requestHandle);
             }
         }
     }
@@ -410,7 +469,7 @@ final class Http
 /**
  * Verify the completion envelope returned by the application, without printing its contents.
  *
- * @param array{status:int,body:string,headers:array<string,string>,json:scalar|array<array-key,mixed>|null} $response Response envelope returned by the isolated HTTP client.
+ * @param array{status:int,body:string,headers:array<string,string>,json:scalar|array<array-key,mixed>|null,transport_error?:int,response_discarded?:bool} $response Response envelope returned by the isolated HTTP client.
  * @param string $label Safe operation label for assertion diagnostics.
  * @return array{ok:true,mutation:array<string,mixed>,contexts:array<string,mixed>,fallback:array<string,mixed>,message:mixed,...} Validated mutation completion payload.
  */

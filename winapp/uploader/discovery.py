@@ -36,6 +36,287 @@ from .watcher.queue import WatchSource, observe_watch_source
 from .models import ImportItem
 
 _DRIVE_PATH_RE = re.compile(r"^[A-Za-z]:")
+# Purpose: Identify Windows directories whose metadata may redirect traversal.
+# Type: int. Units: attribute bitmask. Scope: recursive Watcher discovery.
+# Consumers: _is_redirected_directory. Rationale: CPython versions without
+#   richer tag data still fail closed on unclassified reparse directories.
+_WINDOWS_REPARSE_POINT_ATTRIBUTE = 0x400
+# Purpose: Identify Win32 reparse tags that redirect the name-surrogate path.
+# Type: int. Units: tag bitmask. Scope: recursive Watcher discovery.
+# Consumers: _is_redirected_directory. Rationale: Provider metadata without
+#   the documented name-surrogate bit is not treated as a path redirect.
+_WINDOWS_NAME_SURROGATE_TAG_MASK = 0x20000000
+
+# Purpose: Bound local relative paths retained for an incomplete discovery scan.
+# Type: int. Units: failure details. Scope: one recursive Watcher scan.
+# Consumers: WatchDiscoveryResult.failure_details.
+# Rationale: Keep local diagnostics useful without retaining an unbounded set of
+# inaccessible names; category totals remain exact. Value: 32 details.
+WATCH_DISCOVERY_FAILURE_DETAIL_LIMIT = 32
+
+
+@dataclass(frozen=True)
+class WatchDiscoveryFailure:
+    """Describe one local subtree that could not be safely observed."""
+
+    relative_path: str
+    category: str
+
+
+@dataclass(frozen=True)
+class WatchDiscoveryResult:
+    """Return safe candidates and selected-root identity with scan completeness.
+
+    Attributes:
+        sources (Tuple[WatchSource, ...]): Safe observed image candidates.
+        complete (bool): Whether every in-scope directory was verified.
+        failure_counts (Dict[str, int]): Exact local failure categories.
+        failure_details (Tuple[WatchDiscoveryFailure, ...]): Bounded relative
+            diagnostics for incomplete subtrees.
+        root_identity (Optional[Tuple[int, int]]): Selected physical directory
+            identity observed and rechecked during this scan, or None if unreadable.
+    """
+
+    sources: Tuple[WatchSource, ...]
+    complete: bool
+    failure_counts: Dict[str, int]
+    failure_details: Tuple[WatchDiscoveryFailure, ...]
+    root_identity: Optional[Tuple[int, int]] = None
+
+
+@dataclass(frozen=True)
+class _DiscoveryDirectory:
+    """Retain one directory identity and the parent witness used to reach it."""
+
+    path: Path
+    identity: Tuple[int, int]
+    parent: Path | None
+    parent_identity: Tuple[int, int] | None
+
+
+def _directory_identity(
+    path: Path, *, follow_symlinks: bool = True,
+) -> Tuple[int, int]:
+    """Read a directory's stable device/inode witness for one scan pass.
+
+    Args:
+        path (Path): Directory being enumerated or revalidated.
+        follow_symlinks (bool): Follow only the user-selected root. Descendants
+            are opened with no-follow identity evidence.
+
+    Returns:
+        Tuple[int, int]: Device and file identity from the current directory.
+
+    Raises:
+        OSError: The directory identity cannot be read.
+    """
+    info = path.stat() if follow_symlinks else path.lstat()
+    if not stat.S_ISDIR(info.st_mode):
+        raise OSError('Capture directory changed type during discovery.')
+    return int(info.st_dev), int(info.st_ino)
+
+
+def _is_redirected_directory(path: Path) -> bool:
+    """Detect symlink/junction ancestors without rejecting cloud file entries.
+
+    Args:
+        path (Path): In-scope directory to validate.
+
+    Returns:
+        bool: True when path is a symlink or a known/name-surrogate reparse.
+
+    Raises:
+        OSError: Directory metadata cannot be read safely.
+    """
+    info = path.lstat()
+    if stat.S_ISLNK(info.st_mode):
+        return True
+    if hasattr(path, 'is_junction') and path.is_junction():
+        return True
+    attributes = int(getattr(info, 'st_file_attributes', 0) or 0)
+    if not attributes & _WINDOWS_REPARSE_POINT_ATTRIBUTE:
+        return False
+    reparse_tag = getattr(info, 'st_reparse_tag', None)
+    if type(reparse_tag) is not int or reparse_tag == 0:
+        return True
+    return bool(reparse_tag & _WINDOWS_NAME_SURROGATE_TAG_MASK)
+
+
+def discover_watch_sources_partial(
+    folder: Path, supported_suffixes: Set[str], recursive: bool = False,
+) -> WatchDiscoveryResult:
+    """Observe safe candidates while reporting every incomplete subtree.
+
+    Args:
+        folder (Path): Original absolute capture folder.
+        supported_suffixes (Set[str]): Approved lowercase image extensions.
+        recursive (bool): Whether ordinary subdirectories belong to the capture.
+
+    Returns:
+        WatchDiscoveryResult: Candidates admitted by durable observation order,
+            plus completeness and bounded local failure details.
+
+    Raises:
+        ValueError: A candidate path cannot be proven beneath the selected root.
+    """
+    root = folder.absolute()
+    result: List[WatchSource] = []
+    failure_counts: Dict[str, int] = {}
+    failure_details: List[WatchDiscoveryFailure] = []
+    try:
+        root_identity = _directory_identity(root)
+    except OSError:
+        return WatchDiscoveryResult(
+            (), False, {'directory_unreadable': 1},
+            (WatchDiscoveryFailure('.', 'directory_unreadable'),),
+        )
+    directories = [_DiscoveryDirectory(root, root_identity, None, None)]
+    directory_witnesses: Dict[Path, _DiscoveryDirectory] = {root: directories[0]}
+    changed_directories: Set[Path] = set()
+
+    def record_directory_change(path: Path) -> None:
+        """Record one unstable directory without double-counting its witness.
+
+        Args:
+            path (Path): Directory whose identity or ancestry changed.
+        Returns:
+            None: Counts one stable directory-change failure for this path.
+        """
+        if path not in changed_directories:
+            changed_directories.add(path)
+            record_failure(path, 'directory_changed')
+
+    def record_failure(path: Path, category: str) -> None:
+        """Count a scan failure and retain only a bounded local path sample.
+
+        Args:
+            path (Path): Failed directory or entry beneath the selected root.
+            category (str): Stable nonlocalized failure category.
+        Returns:
+            None: Updates this scan's failure projection.
+        """
+        failure_counts[category] = failure_counts.get(category, 0) + 1
+        if len(failure_details) >= WATCH_DISCOVERY_FAILURE_DETAIL_LIMIT:
+            return
+        try:
+            relative = str(path.relative_to(root))
+        except ValueError as error:
+            raise ValueError('Discovery failure escaped its selected root.') from error
+        failure_details.append(WatchDiscoveryFailure(relative, category))
+
+    observed_at = time.time()
+    while directories:
+        work = directories.pop()
+        directory = work.path
+        result_start = len(result)
+        children_start = len(directories)
+        try:
+            if (_directory_identity(
+                    directory, follow_symlinks=directory == root,
+            ) != work.identity
+                    or directory != root and _is_redirected_directory(directory)
+                    or work.parent is not None
+                    and (_directory_identity(
+                            work.parent, follow_symlinks=work.parent == root,
+                         ) != work.parent_identity
+                         or work.parent != root
+                         and _is_redirected_directory(work.parent))):
+                record_directory_change(directory)
+                continue
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    entry_path = Path(entry.path)
+                    try:
+                        if entry.is_symlink():
+                            # Symlink directories were excluded by the legacy
+                            # traversal policy and remain excluded here.
+                            if entry_path.suffix.lower() in supported_suffixes:
+                                record_failure(entry_path, 'reparse_source')
+                            continue
+                        if entry.is_dir(follow_symlinks=False):
+                            if recursive:
+                                entry_stat = entry_path.lstat()
+                                if (not stat.S_ISDIR(entry_stat.st_mode)
+                                        or _is_redirected_directory(entry_path)):
+                                    record_failure(entry_path, 'reparse_directory')
+                                    continue
+                                child_witness = _DiscoveryDirectory(
+                                    entry_path,
+                                    (int(entry_stat.st_dev), int(entry_stat.st_ino)),
+                                    directory, work.identity,
+                                )
+                                directories.append(child_witness)
+                                directory_witnesses[entry_path] = child_witness
+                        elif entry_path.suffix.lower() in supported_suffixes:
+                            try:
+                                result.append(observe_watch_source(entry_path, observed_at))
+                            except FileNotFoundError:
+                                # A vanished new event is recovered on a later scan.
+                                continue
+                            except (OSError, ValueError):
+                                record_failure(entry_path, 'source_unreadable')
+                    except OSError:
+                        record_failure(entry_path, 'entry_unreadable')
+        except (OSError, ValueError):
+            record_failure(directory, 'directory_unreadable')
+        try:
+            unchanged = (_directory_identity(
+                             directory, follow_symlinks=directory == root,
+                         ) == work.identity
+                         and (directory == root
+                              or not _is_redirected_directory(directory))
+                         and (work.parent is None
+                              or _directory_identity(
+                                  work.parent,
+                                  follow_symlinks=work.parent == root,
+                              ) == work.parent_identity
+                              and (work.parent == root
+                                   or not _is_redirected_directory(work.parent))))
+        except OSError:
+            unchanged = False
+        if not unchanged:
+            del result[result_start:]
+            del directories[children_start:]
+            record_directory_change(directory)
+
+    verified_directories: Dict[Path, Tuple[int, int]] = {}
+    # A parent inserts each child as it is scanned, so dict order is preorder.
+    for witness in directory_witnesses.values():
+        directory = witness.path
+        if witness.parent is not None and (
+                verified_directories.get(witness.parent)
+                != witness.parent_identity):
+            record_directory_change(directory)
+            continue
+        try:
+            identity = _directory_identity(
+                directory, follow_symlinks=directory == root,
+            )
+            redirected = directory != root and _is_redirected_directory(directory)
+        except OSError:
+            record_directory_change(directory)
+            continue
+        if identity != witness.identity or redirected:
+            record_directory_change(directory)
+            continue
+        verified_directories[directory] = identity
+
+    safe_sources: List[WatchSource] = []
+    for source in result:
+        source_path = Path(source.path)
+        if os.path.commonpath((str(root), source.path)) != str(root):
+            raise ValueError('Observed source escaped its selected root.')
+        if source_path.parent not in verified_directories:
+            continue
+        safe_sources.append(source)
+
+    return WatchDiscoveryResult(
+        tuple(safe_sources),
+        not failure_counts,
+        failure_counts,
+        tuple(failure_details),
+        root_identity,
+    )
 
 
 def discover_watch_sources(
@@ -54,29 +335,10 @@ def discover_watch_sources(
     Raises:
         OSError: A folder or image cannot be enumerated safely; completion must wait.
     """
-    observed_at = time.time()
-    result: List[WatchSource] = []
-    directories = [folder.absolute()]
-    while directories:
-        directory = directories.pop()
-        with os.scandir(directory) as entries:
-            for entry in entries:
-                if entry.is_dir(follow_symlinks=False):
-                    if recursive and not entry.is_symlink():
-                        # Directory junctions can escape the selected capture
-                        # or recurse forever. Cloud-backed ordinary folders
-                        # remain supported; a junction requires explicit review.
-                        if hasattr(entry, 'is_junction') and entry.is_junction():
-                            raise OSError('Capture subdirectory is redirected.')
-                        directories.append(Path(entry.path))
-                elif Path(entry.name).suffix.lower() in supported_suffixes:
-                    try:
-                        result.append(observe_watch_source(Path(entry.path), observed_at))
-                    except FileNotFoundError:
-                        # A vanished new event is recovered on the next scan;
-                        # previously accepted missing sources stay in the FIFO.
-                        continue
-    return result
+    result = discover_watch_sources_partial(folder, supported_suffixes, recursive)
+    if not result.complete:
+        raise OSError('Capture scan is incomplete; sources remain retained.')
+    return list(result.sources)
 
 
 class WatchDirectorySignal:
