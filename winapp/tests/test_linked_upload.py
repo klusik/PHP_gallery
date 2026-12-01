@@ -25,7 +25,8 @@ if str(WINAPP_DIR) not in sys.path:
 from uploader.linking import LinkingError, LinkingSession
 from uploader.flight_delivery import deliver_report, FlightDeliveryError
 from uploader.linked_upload import (
-    LinkedMultipart, LinkedTargetLease, LinkedUploadTarget, capture_linked_source,
+    LinkedMultipart, LinkedTargetLease, LinkedTargetLeaseError,
+    LinkedUploadTarget, capture_linked_source,
     delete_verified_linked_source, verify_linked_source,
 )
 
@@ -229,21 +230,35 @@ class LinkedUploadTests(unittest.TestCase):
             first = LinkedTargetLease(root, binding)
             second = LinkedTargetLease(root, binding)
             first.acquire()
-            with self.assertRaises(LinkingError):
+            self.assertEqual('held', first.diagnostic.reason)
+            self.assertIsNotNone(first.diagnostic.held_since_monotonic)
+            with self.assertRaises(LinkedTargetLeaseError) as caught:
                 second.acquire()
+            self.assertIsNone(caught.exception.held_since_monotonic)
             lock = root / 'linked-upload-state' / (binding + '.lock')
             try:
                 lock.unlink()
             except PermissionError:
+                # Windows may deny disposition while the acquiring lease owns
+                # the handle. Preserve the observed marker and prove native
+                # contention still clears cleanly through the normal owner.
+                marker = lock.read_bytes()
+                self.assertTrue(marker.endswith(b'\n'))
                 first.release()
-                self.skipTest('This filesystem disallows replacing an open lease.')
+                self.assertFalse(lock.exists())
+                second.acquire()
+                second.release()
+                self.assertIsNone(second.diagnostic)
+                return
             try:
                 lock.write_text('another owner', encoding='ascii')
             finally:
                 first.release()
+            self.assertIsNone(first.diagnostic)
             self.assertEqual('another owner', lock.read_text(encoding='ascii'))
-            with self.assertRaises(LinkingError):
+            with self.assertRaises(LinkedTargetLeaseError) as replaced:
                 second.acquire()
+            self.assertEqual('unverified', replaced.exception.reason)
 
     def test_older_lease_is_never_stolen(self) -> None:
         """Keep an older marker whose native ownership cannot be verified.
@@ -259,6 +274,8 @@ class LinkedUploadTests(unittest.TestCase):
             lock = state_dir / (binding + '.lock')
             marker = 'php-gallery-linked-lease-v1:' + 'c' * 32 + '\n'
             lock.write_bytes(marker.encode('ascii'))
-            with self.assertRaises(LinkingError):
+            with self.assertRaises(LinkedTargetLeaseError) as caught:
                 LinkedTargetLease(root, binding).acquire()
+            self.assertEqual('unverified', caught.exception.reason)
+            self.assertEqual('compatibility_marker', caught.exception.stage)
             self.assertEqual(marker, lock.read_text(encoding='ascii'))

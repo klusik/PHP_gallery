@@ -166,6 +166,15 @@ MAIN = load_main_module()
 class WatcherAppMock(mock.Mock):
     """Provide class-dispatched Watcher helpers on isolated application mocks."""
 
+    _watch_start_pending = False
+    _watch_start_dispatching = False
+    _watch_start_cleanup_owner = None
+    _watch_start_thread = None
+    _watch_start_result = None
+    _watch_start_mode_work = None
+    _watch_start_stale_results = None
+    _watcher_key_checking = False
+
     def watcher_reset_blocked(self) -> bool:
         """Use the production reset fence when Watcher methods receive this mock.
 
@@ -173,6 +182,25 @@ class WatcherAppMock(mock.Mock):
             bool: Whether the fixture host has a pending or invalid reset.
         """
         return MAIN.WatcherApp.watcher_reset_blocked(self)
+
+    def _watcher_start_owner_retained(self) -> bool:
+        """Use the production predicate for physically retained preparation.
+
+        Returns:
+            bool: Whether Watcher start work still owns physical resources.
+        """
+        return MAIN.WatcherApp._watcher_start_owner_retained(self)
+
+    def _show_watch_start_blocker(self, message: str) -> None:
+        """Route startup admission feedback through the production helper.
+
+        Args:
+            message (str): Localized reason the Watcher action is blocked.
+
+        Returns:
+            None: Shows the existing concise startup status.
+        """
+        MAIN.WatcherApp._show_watch_start_blocker(self, message)
 
     def _publish_connection_text(
         self, field: str, message: str, **fields: str,
@@ -2907,6 +2935,148 @@ class ConfigStateTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             launcher.run_once(MAIN.WatcherConfig())
 
+    def test_once_checks_retained_capture_scope_before_scanning(self) -> None:
+        """Apply the retained-root guard before the one-shot scanner can admit.
+
+        Returns:
+            None: Overlapping or unverifiable scopes stop safely; unrelated
+                scopes continue through the existing one-shot owner.
+        """
+        scenarios = (
+            ('overlap', True), ('unverifiable', OSError('private fixture path')),
+            ('unrelated', False),
+        )
+        for scenario, result in scenarios:
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                folder = root / 'photos'
+                folder.mkdir()
+                store = MAIN.ConfigStore(root / 'config.json')
+                config = store.load()
+                config.gallery_url = 'http://localhost:8888/Galerie'
+                config.api_key = 'pgu_fixture'
+                config.watched_folder = str(folder)
+                store.save(config)
+                vault = mock.MagicMock()
+                vault.transaction.return_value.__enter__.return_value.read.return_value = None
+                with (
+                    mock.patch.object(launcher, 'WindowsUploadModeStore', return_value=vault),
+                    mock.patch.object(launcher, 'setup_logging'),
+                    mock.patch.object(watcher_state, 'CONFIG_DIR', root / 'profile'),
+                    mock.patch.object(
+                        launcher, 'capacity_handoff_overlaps',
+                        side_effect=(result if isinstance(result, BaseException) else None),
+                        return_value=(result if type(result) is bool else None),
+                    ) as guard,
+                    mock.patch.object(launcher, 'WatcherThread') as worker,
+                    mock.patch.object(launcher.sys, 'stderr', io.StringIO()) as stderr,
+                ):
+                    worker.return_value._queue = None
+                    worker.return_value._pending_transport = None
+                    code = launcher.run_once(config, store)
+
+                guard.assert_called_once_with(
+                    root / 'profile', folder.absolute(), config.watch_recursive,
+                )
+                if scenario == 'unrelated':
+                    self.assertEqual(0, code)
+                    worker.return_value.scan_once.assert_called_once()
+                    self.assertNotIn(str(folder), stderr.getvalue())
+                else:
+                    self.assertEqual(1, code)
+                    worker.return_value.scan_once.assert_not_called()
+                    self.assertNotIn(str(folder), stderr.getvalue())
+                    self.assertNotIn('private fixture path', stderr.getvalue())
+
+    def test_once_reports_live_transport_and_keeps_mode_owner_until_completion(self) -> None:
+        """Observe held one-scan transport without releasing its admission fence.
+
+        Returns:
+            None: One bounded wait slice reports retention; a later physical
+                completion releases the same mode owner and preserves return code.
+        """
+        with tempfile.TemporaryDirectory() as directory:
+            store = MAIN.ConfigStore(Path(directory) / 'config.json')
+            config = store.load()
+            config.gallery_url = 'http://localhost:8888/Galerie'
+            config.api_key = 'pgu_fixture'
+            store.save(config)
+            vault = mock.MagicMock()
+            vault.transaction.return_value.__enter__.return_value.read.return_value = None
+            observed: list[ModeCoordinator] = []
+            wait_timeouts: list[float] = []
+
+            def coordinator_factory(
+                port: ModeConfigPort, owner: ModeVaultPort,
+            ) -> ModeCoordinator:
+                """Capture the real coordinator used for the once-mode scan.
+
+                Args:
+                    port (ModeConfigPort): ConfigStore transaction port.
+                    owner (ModeVaultPort): Synthetic vault transaction port.
+                Returns:
+                    ModeCoordinator: The exact coordinator used by run_once.
+                """
+                coordinator = ModeCoordinator(port, owner)
+                observed.append(coordinator)
+                return coordinator
+
+            pending = mock.Mock()
+
+            def wait_for_transport(timeout: float) -> bool:
+                """Model one timed observation followed by physical completion.
+
+                Args:
+                    timeout (float): Required bounded owner observation interval.
+                Returns:
+                    bool: False for the first observation, then physical completion.
+                """
+                wait_timeouts.append(timeout)
+                with self.assertRaises(ModeCoordinatorError):
+                    observed[0].refresh()
+                with self.assertRaises(RuntimeError):
+                    flight_jobs.WorkspaceLease(
+                        watcher_state.CONFIG_DIR,
+                        lock_name=launcher.WATCHER_ONCE_LOCK,
+                    )
+                competing_pipeline = linked_upload.UploadPipelineLease(
+                    watcher_state.CONFIG_DIR,
+                )
+                with self.assertRaises(linked_upload.LinkingError):
+                    competing_pipeline.acquire()
+                return len(wait_timeouts) > 1
+
+            pending.wait.side_effect = wait_for_transport
+            expected_diagnostic = (
+                '[watcher-recovery] stage=once; '
+                'reason=transport_still_active; '
+                'action=retaining_profile_and_upload_ownership'
+            )
+            with (
+                mock.patch.object(
+                    launcher, 'WindowsUploadModeStore', return_value=vault,
+                ),
+                mock.patch.object(
+                    launcher, 'ModeCoordinator', side_effect=coordinator_factory,
+                ),
+                mock.patch.object(launcher, 'setup_logging'),
+                mock.patch.object(
+                    watcher_state, 'CONFIG_DIR', Path(directory) / 'profile',
+                ),
+                mock.patch.object(launcher, 'WatcherThread') as worker,
+                mock.patch.object(launcher.logging, 'warning') as warning,
+            ):
+                worker.return_value._queue = None
+                worker.return_value._pending_transport = pending
+                self.assertEqual(0, launcher.run_once(config, store))
+
+            self.assertEqual(
+                [launcher.WATCHER_OWNER_WAIT_POLL_SECONDS] * 2,
+                wait_timeouts,
+            )
+            warning.assert_called_once_with(expected_diagnostic)
+            self.assertEqual('legacy_unmigrated', observed[0].refresh().state)
+
     def test_once_refuses_unavailable_or_first_setup_before_worker(self) -> None:
         """Treat missing config or a vault failure as no authority to scan.
 
@@ -4084,6 +4254,37 @@ class MediaJobLifecycleTests(unittest.TestCase):
 class IsolationAndCallbackTests(unittest.TestCase):
     """No-live-gallery isolation checks for optional integrations and tray bridge."""
 
+    def test_local_import_preflight_does_not_take_writer_pipeline_lease(self) -> None:
+        """Keep local discovery independent from profile-wide upload ownership.
+
+        Returns:
+            None: Local source review completes without reserving the writer lane.
+        """
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'photo.jpg'
+            with Image.new('RGB', (12, 8), 'blue') as image:
+                image.save(source)
+            events = queue.Queue()
+            config = MAIN.WatcherConfig()
+            store = MAIN.JobStateStore(root / 'upload_state.json')
+            with mock.patch.object(watcher_state, 'CONFIG_DIR', root), \
+                    mock.patch.object(watcher_state, 'STATE_PATH', root / 'upload_state.json'), \
+                    mock.patch.object(linked_upload.UploadPipelineLease, 'acquire') as acquire, \
+                    mock.patch.object(linked_upload.UploadPipelineLease, 'release') as release:
+                worker = preflight_owner.ImportPreflightThread(
+                    config, 'files', [source], None, None, False, False,
+                    events, store,
+                )
+                worker.run()
+
+            emitted = []
+            while not events.empty():
+                emitted.append(events.get_nowait())
+            self.assertIn('preflight_complete', [event['kind'] for event in emitted])
+            acquire.assert_not_called()
+            release.assert_not_called()
+
     def test_remote_confirmation_object_starts_empty(self) -> None:
         """Start remote inventory evidence without confirmed hashes.
 
@@ -4239,13 +4440,20 @@ class IsolationAndCallbackTests(unittest.TestCase):
         entered = threading.Event()
         release = threading.Event()
         failed = threading.Event()
+        retained_reported = threading.Event()
         job = {'job_id': 7, 'claim_token': 'fixture-claim', 'image': {}}
         config = MAIN.WatcherConfig(
             gallery_url='https://gallery.example', api_key='fixture-key',
             ai_worker_enabled=True,
         )
+        gui_owner = mock.Mock(spec=MAIN.GuiModeOwner)
+        gui_port = mock.Mock(spec=MAIN.ModeConfigPort)
+        mode_work = mock.Mock()
+        gui_owner.acquire.return_value = mode_work
         with mock.patch.object(ai_worker, 'ai_worker_id', return_value='fixture-worker'):
-            worker = ai_worker.AIAnalysisWorkerThread(config, queue.Queue())
+            worker = ai_worker.AIAnalysisWorkerThread(
+                config, queue.Queue(), (gui_owner, gui_port),
+            )
         heartbeat = MAIN.PeriodicAIHeartbeat(
             'https://gallery.example', 'fixture-key', 7, 'fixture-claim', 60,
             worker.current_progress, worker.emit,
@@ -4316,6 +4524,26 @@ class IsolationAndCallbackTests(unittest.TestCase):
             worker.stop()
             failed.set()
 
+        def observe_emit(level: str, message: str) -> None:
+            """Signal when bounded observation reports a retained heartbeat.
+
+            Args:
+                level (str): Worker event severity.
+                message (str): Worker event caption.
+
+            Returns:
+                None: Forwards the event and signals the exact warning.
+            """
+            if message == (
+                'AI heartbeat request is still active; worker and mode access '
+                'remain held.'
+            ):
+                retained_reported.set()
+                raise OSError('Synthetic event delivery failure.')
+            original_emit(level, message)
+
+        original_emit = worker.emit
+
         app = object.__new__(MAIN.WatcherApp)
         app.worker = app.manual_worker = app.preflight_worker = None
         app.ai_worker = worker
@@ -4326,19 +4554,26 @@ class IsolationAndCallbackTests(unittest.TestCase):
                 mock.patch.object(http_transport, 'post_json', side_effect=request), \
                 mock.patch.object(http_transport, 'post_binary_to_file', side_effect=fail_download), \
                 mock.patch.object(worker, 'report_failure', side_effect=report_failure), \
+                mock.patch.object(worker, 'emit', side_effect=observe_emit), \
                 mock.patch.object(ai_worker, 'enter_background_thread_mode'):
             worker.start()
             try:
                 self.assertTrue(failed.wait(TEST_HEARTBEAT_WAIT_SECONDS))
+                self.assertTrue(retained_reported.wait(TEST_HEARTBEAT_WAIT_SECONDS))
                 self.assertTrue(worker.is_alive())
                 self.assertTrue(heartbeat.is_alive())
                 self.assertTrue(app.background_work_active())
+                self.assertTrue(worker._heartbeat_request_retained.is_set())
+                gui_owner.acquire.assert_called_once_with('legacy', gui_port)
+                mode_work.close.assert_not_called()
             finally:
                 release.set()
                 worker.join(TEST_HEARTBEAT_WAIT_SECONDS)
             self.assertFalse(worker.is_alive())
             self.assertFalse(heartbeat.is_alive())
+            self.assertFalse(worker._heartbeat_request_retained.is_set())
             self.assertFalse(app.background_work_active())
+            mode_work.close.assert_called_once_with()
 
     def test_heartbeat_refusal_stops_parent_before_completion_request(self) -> None:
         """Propagate a terminal heartbeat refusal to the parent AI request.
@@ -4987,6 +5222,66 @@ class FlightDeliveryCoordinationTests(unittest.TestCase):
         app.api_key_var.set.assert_called_once_with("")
         app.flights.revoked.assert_not_called()
 
+    def test_fresh_owner_clears_legacy_key_only_after_explicit_local_action(self) -> None:
+        """Retain the saved credential across owner loss until local cleanup.
+
+        Returns:
+            None: A fresh owner sees the old exact key after restart; explicit
+                local cleanup persists its removal without a server-revoke claim.
+        """
+        with tempfile.TemporaryDirectory() as directory:
+            profile = Path(directory)
+            initial_store = MAIN.ConfigStore(profile / "config.json")
+            saved = initial_store.load()
+            saved.gallery_url = "https://restart-key.example.test/Galerie"
+            saved.api_key = "retained-legacy-key"
+            saved.watched_folder = "retained-folder"
+            saved.watch_recursive = True
+            initial_store.save(saved)
+
+            vault = mock.MagicMock()
+            vault.transaction.return_value.__enter__.return_value.read.return_value = None
+            store = MAIN.ConfigStore(profile / "config.json")
+            fresh_config = store.load()
+            owner = MAIN.GuiModeOwner(store.mode_port(fresh_config), lambda: vault)
+            owner.initialize()
+
+            self.assertEqual("legacy_unmigrated", owner.view().state)
+            self.assertEqual(
+                "retained-legacy-key", fresh_config.api_key,
+            )
+            app = WatcherAppMock()
+            app.config = fresh_config
+            app.config_store = store
+            app.mode_owner = owner
+            app.api_key_var = mock.Mock()
+            app.connection_status_var = mock.Mock()
+            app.connection_detail_var = mock.Mock()
+            app.gallery_label_var = mock.Mock()
+            app.gallery_title_var = mock.Mock()
+            app.refresh_connection_controls = mock.Mock()
+            app.flights.binding.return_value = flight_jobs.connection_binding(
+                MAIN.normalize_upload_url(fresh_config.gallery_url),
+                fresh_config.api_key,
+            )
+            app._save_owned_config.side_effect = (
+                lambda proposed, **options: MAIN.WatcherApp._save_owned_config(
+                    app, proposed, **options,
+                )
+            )
+
+            MAIN.WatcherApp.forget_flight_connection(
+                app, app.flights.binding.return_value,
+            )
+
+            reopened = MAIN.ConfigStore(profile / "config.json").load()
+            self.assertEqual("", reopened.api_key)
+            self.assertEqual("retained-folder", reopened.watched_folder)
+            self.assertTrue(reopened.watch_recursive)
+            self.assertEqual(fresh_config.gallery_url, reopened.gallery_url)
+            self.assertEqual("", app.config.api_key)
+            app.flights.revoked.assert_not_called()
+
     def test_abandon_event_routes_only_the_captured_binding_to_local_cleanup(self) -> None:
         """Deliver worker abandonment to Tk without asserting server revocation.
 
@@ -5340,10 +5635,10 @@ class FlightDeliveryCoordinationTests(unittest.TestCase):
                 if camera_metadata_enabled:
                     self.assertIn(
                         "[simconnect] Flight Simulator location metadata enabled. "
-                        "SimConnect.dll resolved",
+                        "Optional location reads have a bounded caller deadline.",
                         messages,
                     )
-                    worker.simconnect_client.dll_resolution_message.assert_called_once_with()
+                    worker.simconnect_client.dll_resolution_message.assert_not_called()
                 else:
                     self.assertIn(
                         "[simconnect] Flight Simulator location metadata disabled.",

@@ -61,6 +61,14 @@ class WatcherRestartFixture(SimpleNamespace):
         """
         return MAIN.WatcherApp.watcher_reset_blocked(self)
 
+    def _watcher_start_owner_retained(self) -> bool:
+        """Use the production predicate for physically retained preparation.
+
+        Returns:
+            bool: Whether Watcher startup work remains owned.
+        """
+        return MAIN.WatcherApp._watcher_start_owner_retained(self)
+
 
 class CatalogTests(unittest.TestCase):
     """Validate all application gettext calls and translations from source."""
@@ -205,7 +213,7 @@ class LocalizationTests(unittest.TestCase):
         for locale in LANGUAGE_NAMES:
             with self.subTest(locale=locale):
                 self.assertEqual(locale, configure_language(locale))
-                app = SimpleNamespace(
+                app = WatcherRestartFixture(
                     root=mock.Mock(), _save_ui_layout_now=mock.Mock(),
                     updates=SimpleNamespace(
                         busy=True, gate=SimpleNamespace(active=False),

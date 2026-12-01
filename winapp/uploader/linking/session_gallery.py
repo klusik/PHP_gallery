@@ -37,6 +37,7 @@ from .core import (
     LINKING_MAX_TOKEN_LIFETIME_SECONDS,
     LINKING_RECOVERY_MAX_FILE_BYTES,
     LINKING_USERNAME_MAX_CHARS,
+    LinkingTransportObserver,
     LinkingError,
     LinkingGrantRejected,
     LinkingResponseError,
@@ -747,6 +748,7 @@ class LinkingSessionGalleryMixin:
     def upload_multipart(
         self, gallery_id: int, body: Iterable[bytes], boundary: str,
         content_length: int, *, watch_key: str | None = None,
+        transport_observer: LinkingTransportObserver | None = None,
     ) -> dict[str, JsonValue]:
         """Send one explicitly selected gallery's upload without retrying it.
 
@@ -756,6 +758,8 @@ class LinkingSessionGalleryMixin:
             boundary (str): Generated ASCII multipart delimiter.
             content_length (int): Exact complete request body size in bytes.
             watch_key (str | None): Supplemental key for a contextual capture.
+            transport_observer (LinkingTransportObserver | None): Optional
+                redacted live transport phase receiver for a Watcher upload.
 
         Returns:
             dict[str, JsonValue]: Server acknowledgement for exactly one image.
@@ -767,11 +771,31 @@ class LinkingSessionGalleryMixin:
         if (type(gallery_id) is not int or gallery_id <= 0
                 or gallery_id > LINKING_GALLERY_ID_MAX):
             raise LinkingError('Invalid gallery upload request.')
-        watch_options = {'watch_key': watch_key} if watch_key is not None else {}
-        data = self._request(
-            'app_linking_upload', body=body, multipart_boundary=boundary,
-            content_length=content_length, **watch_options,
-        )
+        request = self._request
+        if transport_observer is None:
+            if watch_key is None:
+                data = request(
+                    'app_linking_upload', body=body,
+                    multipart_boundary=boundary, content_length=content_length,
+                )
+            else:
+                data = request(
+                    'app_linking_upload', body=body,
+                    multipart_boundary=boundary, content_length=content_length,
+                    watch_key=watch_key,
+                )
+        elif watch_key is None:
+            data = request(
+                'app_linking_upload', body=body,
+                multipart_boundary=boundary, content_length=content_length,
+                transport_observer=transport_observer,
+            )
+        else:
+            data = request(
+                'app_linking_upload', body=body,
+                multipart_boundary=boundary, content_length=content_length,
+                watch_key=watch_key, transport_observer=transport_observer,
+            )
         image_ids, filenames = data.get('image_ids'), data.get('filenames')
         if (data.get('ok') is not True or type(data.get('gallery_id')) is not int
                 or data['gallery_id'] != gallery_id

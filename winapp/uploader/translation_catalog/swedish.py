@@ -11,6 +11,7 @@
 """Localized labels for the SV Windows companion interface."""
 
 LABELS = {
+        "recorder_start_unavailable": "Flygningens inspelare kunde inte starta; fotograferingen fortsätter.",
         "saved_reports": "Sparade flygningar och PDF",
         "report_catalog_entry": "Flygning eller galleri",
         "report_gallery_session": "Gallerisession",
@@ -109,6 +110,7 @@ LABELS = {
         "phase_preparing": "Förbereder avslut…",
         "finish_preparing_detail": "Stoppar inspelningen och kontrollerar väntande bilder. Det kan ta en stund.",
         "phase_draining": "Slutför accepterade uppladdningar",
+        "phase_closing_session": "Sparar flygavslut",
         "phase_analyzing": "Analyserar flygningen",
         "phase_generating": "Skapar rapport",
         "phase_uploading": "Laddar upp rapport",

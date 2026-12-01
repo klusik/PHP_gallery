@@ -12,6 +12,13 @@ from typing import Dict, Optional
 
 from uploader.watcher import runtime
 from uploader.watcher import state as watcher_state
+from uploader.watcher.health import (
+    WatchHealthFacts, WatchHealthSnapshot, project_watch_health,
+)
+from uploader.translation_catalog.watcher_translation_catalog import (
+    format_watch_health_caption,
+    format_watch_health_detail,
+)
 from uploader.localization import gettext, gettext_noop
 from ..event_policy import (
     WATCHER_EVENT_BATCH_BUDGET_MS,
@@ -189,7 +196,61 @@ class EventDeliveryMixin:
         if worker is None or worker._queue is None:
             return {}
         journal = worker._queue
-        with journal.lock:
+        facts = worker.health_snapshot()
+        health = project_watch_health(
+            facts, now_monotonic=watcher_state.time.monotonic(),
+            now_wall=watcher_state.time.time(),
+        )
+        if not journal.lock.acquire(blocking=False):
+            cached = getattr(self, '_watch_queue_snapshot', {})
+            if not isinstance(cached, dict):
+                cached = {}
+            return {
+                'worker_id': id(worker),
+                'flight_session_id': (
+                    worker.drain_manifest.parent.name
+                    if worker.drain_manifest is not None else ''
+                ),
+                'queue_session_id': str(cached.get('session_id', '')),
+                'target_binding': str(cached.get('target_binding', '')),
+                'intent': str(cached.get('intent', 'unknown')),
+                'cutoff': cached.get('cutoff', 0.0),
+                'force_finished': cached.get('force_finished') is True,
+                'force_finished_at': cached.get('force_finished_at', 0.0),
+                'completed': cached.get('completed') is True,
+                'pending_count': health.pending_count,
+                'acknowledged_count': int(cached.get('acknowledged_count', 0) or 0),
+                'skipped_count': int(cached.get('skipped_count', 0) or 0),
+                'head_id': str(cached.get('head_id', '')),
+                'head_sequence': int(cached.get('head_sequence', 0) or 0),
+                'head_state': str(cached.get('state', health.reason_id)),
+                'head_file': watcher_state.Path(
+                    str(cached.get('head_file', '')),
+                ).name,
+                'last_scan': health.last_successful_scan_wall or 0.0,
+                'last_scan_generation': int(cached.get('last_scan_generation', 0) or 0),
+                'last_progress': health.last_terminal_disposition_wall or 0.0,
+                'last_failure': str(cached.get('last_failure', '')),
+                'retry_at': health.retry_at_wall or 0.0,
+                'producer_running': worker._producer_thread is not None
+                and worker._producer_thread.is_alive(),
+                'worker_running': worker.is_alive(),
+                'dispatch_active': health.physical_transport_active is not False,
+                'active_item_id': str(cached.get('active_item_id', '')),
+                'active_item_sequence': int(cached.get('active_item_sequence', 0) or 0),
+                'force_finish_pending': worker._force_finish_requested.is_set(),
+                'force_finish_publishing': worker._force_finish_publishing.is_set(),
+                'consumer_phase': health.consumer_phase or 'unknown',
+                'reason': str(cached.get('reason', '')),
+                'health_status': health.status,
+                'health_reason_id': health.reason_id,
+                'health_blocking_owner': health.blocking_owner,
+                'health_scope': health.scope,
+                'health_blocked_for_seconds': health.blocked_for_seconds,
+                'health_expected_deadline': health.expected_deadline_wall,
+                **type(self)._watch_health_diagnostic_fields(health),
+            }
+        try:
             items = journal.items()
             head = journal.head()
             active = worker._active_queue_item
@@ -242,7 +303,57 @@ class EventDeliveryMixin:
                 'force_finish_publishing': worker._force_finish_publishing.is_set(),
                 'consumer_phase': worker._diagnostic_phase,
                 'reason': head.reason if head is not None else journal.data.get('error', ''),
+                'health_status': health.status,
+                'health_reason_id': health.reason_id,
+                'health_blocking_owner': health.blocking_owner,
+                'health_scope': health.scope,
+                'health_blocked_for_seconds': health.blocked_for_seconds,
+                'health_expected_deadline': health.expected_deadline_wall,
+                **type(self)._watch_health_diagnostic_fields(health),
             }
+        finally:
+            journal.lock.release()
+
+    @staticmethod
+    def _watch_health_diagnostic_fields(
+        health: WatchHealthSnapshot,
+    ) -> Dict[str, JsonValue]:
+        """Project cached transport and simultaneous health owners safely.
+
+        Args:
+            health (WatchHealthSnapshot): Fixed-schema cached health projection.
+
+        Returns:
+            Dict[str, JsonValue]: Paths-free phase, age, receipt, conditions and
+                scoped action identifiers for the local support report.
+        """
+        transport_age = next((
+            condition.elapsed_seconds
+            for condition in health.active_conditions
+            if condition.owner == 'transport'
+        ), None)
+        return {
+            'health_transport_state': health.transport_state,
+            'health_transport_phase': health.transport_phase or 'unknown',
+            'health_transport_phase_age_seconds': transport_age,
+            'health_transport_request_started': health.transport_request_started,
+            'health_receipt_state': health.receipt_state,
+            'health_lifecycle_phase': health.lifecycle_phase or 'none',
+            'health_lifecycle_age_seconds': health.lifecycle_age_seconds,
+            'health_no_progress_seconds': health.no_progress_seconds,
+            'health_active_conditions': [
+                {
+                    'owner': condition.owner,
+                    'phase': condition.phase or 'unknown',
+                    'reason': condition.reason_id,
+                    'scope': condition.scope,
+                    'elapsed_seconds': condition.elapsed_seconds,
+                    'actions': list(condition.actions),
+                }
+                for condition in health.active_conditions
+            ],
+            'health_available_actions': list(health.available_actions),
+        }
 
 
     def diagnostic_snapshot(self) -> str:
@@ -742,6 +853,7 @@ class EventDeliveryMixin:
                 self.refresh_contextual_watcher_copy()
                 self.refresh_activity_monitor_state()
                 self.refresh_revoke_button_state()
+                self._refresh_watcher_health_caption()
         finally:
             elapsed_ms = (watcher_state.time.perf_counter() - batch_started) * 1000.0
             self._event_drain_last_ms = elapsed_ms
@@ -762,6 +874,135 @@ class EventDeliveryMixin:
                         or (worker is not None and worker.is_alive())):
                     delay_ms = min(delay_ms, IMPORT_PRESENTATION_INTERVAL_MS)
                 self._schedule_event_drain(delay_ms)
+
+    def _refresh_watcher_health_caption(self) -> None:
+        """Show new stalled or blocked health from the cached live worker.
+
+        Returns:
+            None: Updates the existing queue status for stalls and supervised
+                lifecycle/discovery states without queue or network I/O.
+        """
+        worker = getattr(self, 'worker', None)
+        health_detail = ''
+        if worker is None or not worker.is_alive():
+            health_caption = ''
+        else:
+            provider = getattr(worker, 'health_snapshot', None)
+            if not callable(provider):
+                return
+            facts = provider()
+            if not isinstance(facts, WatchHealthFacts):
+                return
+            health = project_watch_health(
+                facts,
+                now_monotonic=watcher_state.time.monotonic(),
+                now_wall=watcher_state.time.time(),
+            )
+            health_detail = format_watch_health_detail(
+                health, self.flights.ui_language.get(),
+            )
+            health_caption = ''
+            if (health.status in {'stalled', 'blocked'}
+                    or any(
+                        condition.reason_id != 'consumer_working'
+                        for condition in health.active_conditions
+                    )
+                    or health.reason_id in {
+                        'lifecycle_wait', 'producer_failed',
+                    }):
+                health_caption = format_watch_health_caption(
+                    health, self.flights.ui_language.get(),
+                )
+        detail_var = getattr(self, '_watcher_health_detail_var', None)
+        if detail_var is not None:
+            current_detail = detail_var.get()
+            if current_detail != health_detail:
+                detail_var.set(health_detail)
+        previous_caption = getattr(self, '_watch_health_caption', None)
+        self._watch_health_caption = health_caption
+        base = getattr(self, '_watch_queue_status_base', '')
+        status_var = getattr(self, 'watch_queue_status_var', None)
+        if status_var is not None:
+            display = base + (' · ' + health_caption if health_caption else '')
+            needs_update = (
+                previous_caption != health_caption
+                or getattr(self, '_watch_health_status_var', None) is not status_var
+            )
+            getter = getattr(status_var, 'get', None)
+            if callable(getter) and getter() != display:
+                needs_update = True
+            if needs_update:
+                status_var.set(display)
+                self._watch_health_status_var = status_var
+
+    def _watch_health_detail_caption(
+        self, health: WatchHealthSnapshot,
+    ) -> str:
+        """Localize live lifecycle and incomplete-discovery evidence.
+
+        Args:
+            health (WatchHealthSnapshot): Pure projection with monotonic ages,
+                exact phase, publication result, and next safe action.
+
+        Returns:
+            str: Concise translated phase/action/deadline detail without paths.
+        """
+        return format_watch_health_detail(
+            health, self.flights.ui_language.get(),
+        )
+
+
+    def _take_watcher_publication_fallback(self) -> dict[str, object] | None:
+        """Recover a terminal Watcher publication result if its wake was lost.
+
+        Returns:
+            dict[str, object] | None: One exact retained-stop worker result or
+                Force Finish operation result, without reading a journal.
+        """
+        startup_lock = getattr(self, '_watch_start_result_lock', None)
+        if startup_lock is not None:
+            with startup_lock:
+                startup_result = getattr(self, '_watch_start_result', None)
+                if startup_result is not None:
+                    return {
+                        'kind': 'watch_start_prepared',
+                        'payload': startup_result,
+                    }
+                cleanup_result = getattr(
+                    self, '_watch_start_cleanup_result', None,
+                )
+                if cleanup_result is not None:
+                    return cleanup_result
+        result_lock = getattr(self, '_watch_publication_results_lock', None)
+        result_rows = getattr(self, '_watch_force_finish_results', None)
+        if result_lock is not None and result_rows:
+            with result_lock:
+                if result_rows:
+                    result_key = next(iter(result_rows))
+                    return result_rows.pop(result_key)
+        for worker, callbacks, notify_callbacks in tuple(
+                getattr(self, '_watch_retained_stop_pending', {}).values()):
+            status = worker.lifecycle_snapshot()
+            if not status.retained_stop_requested:
+                continue
+            if status.retained_stop_publishing:
+                continue
+            failed = bool(status.retained_stop_error)
+            return {
+                'kind': 'watch_stop_retained',
+                'payload': {
+                    'worker': worker,
+                    'on_persisted': notify_callbacks,
+                    'error': (
+                        recovery_text(
+                            self.flights.ui_language.get(),
+                            'watch_stop_not_persisted',
+                        ) if failed else ''
+                    ),
+                    'error_type': status.retained_stop_error,
+                },
+            }
+        return None
 
 
     def _drain_event_batch(self) -> bool:
@@ -785,7 +1026,9 @@ class EventDeliveryMixin:
             try:
                 event = self.events.get_nowait()
             except queue.Empty:
-                break
+                event = self._take_watcher_publication_fallback()
+                if event is None:
+                    break
             processed_events += 1
             self._event_drain_last_count += 1
             self._event_drain_total_count += 1
@@ -793,10 +1036,83 @@ class EventDeliveryMixin:
             if isinstance(event, dict):
                 kind = str(event.get("kind", "") or "")
                 payload = event.get("payload", {}) if isinstance(event.get("payload", {}), dict) else {}
+                if kind == 'watch_start_prepared':
+                    self.finish_watcher_start(payload)
+                    continue
+                if kind == 'photos_watch_key_state_checked':
+                    generation = payload.get('generation')
+                    target = payload.get('target')
+                    binding = payload.get('binding')
+                    state = payload.get('state')
+                    if generation == getattr(
+                            self, '_watcher_key_check_generation', -1):
+                        self._watcher_key_checking = False
+                        if (target is self._contextual_watch_target
+                                and isinstance(binding, str)
+                                and state in ('idle', 'pending', 'blocked')):
+                            try:
+                                current_binding = self.flights.binding()
+                            except (ValueError, watcher_state.ModeCoordinatorError):
+                                current_binding = None
+                            if current_binding == binding:
+                                current_state = self.flights.session_state()
+                                if current_state == 'unverified':
+                                    self.flights.remember_session_state(binding, state)
+                                    if state == 'idle':
+                                        self.release_contextual_watcher()
+                                    elif state == 'blocked':
+                                        self.write_log(
+                                            'Watcher access stays open because local capture state could not be verified.',
+                                            'warning',
+                                        )
+                    continue
+                if kind == 'watch_start_lease_cleanup':
+                    cleanup_lock = getattr(self, '_watch_start_result_lock', None)
+                    if cleanup_lock is not None:
+                        with cleanup_lock:
+                            if self._watch_start_cleanup_result is event:
+                                self._watch_start_cleanup_result = None
+                    owner = getattr(self, '_watch_start_cleanup_owner', None)
+                    worker = payload.get('worker')
+                    generation = payload.get('generation')
+                    if (isinstance(owner, dict) and owner.get('worker') is worker
+                            and owner.get('generation') == generation):
+                        error = str(payload.get('error', '') or '')
+                        if error:
+                            owner['error'] = error
+                            self.write_log(
+                                'Watcher linked lease cleanup failed; the owner remains retained: '
+                                + error, 'error',
+                            )
+                            self.status_var.set(gettext(
+                                'Wait for the current Watcher operation to finish.',
+                            ))
+                        else:
+                            self._watch_start_cleanup_owner = None
+                            if self.worker is worker:
+                                self.worker = None
+                            target = payload.get('target')
+                            if isinstance(target, watcher_state.LinkedUploadTarget):
+                                self.linking_manager.discard_photos_watcher_target(target)
+                                if self._contextual_watch_target is target:
+                                    self._contextual_watch_target = None
+                                    self._contextual_watch_is_flight = False
+                            if self._watch_start_target is target:
+                                self._watch_start_target = None
+                        self.refresh_watcher_action()
+                    continue
                 if kind == 'watch_folder_inspection_complete':
                     language = self.flights.ui_language.get()
                     error_message = str(payload.get('error', '') or '')
-                    if error_message:
+                    if error_message == 'missing':
+                        runtime.messagebox.showwarning(
+                            recovery_text(language, 'watch_inspection_title'),
+                            recovery_text(
+                                language, 'watch_inspection_missing',
+                            ).format(folder=payload.get('folder', '')),
+                            parent=self.root,
+                        )
+                    elif error_message:
                         runtime.messagebox.showwarning(
                             recovery_text(language, 'watch_inspection_title'),
                             recovery_text(
@@ -815,12 +1131,65 @@ class EventDeliveryMixin:
                             ),
                         )
                     continue
-                if kind == 'watch_stop_retained':
-                    if payload.get('worker') is not self.worker:
+                if kind == 'watch_folder_open_complete':
+                    generation = payload.get('generation')
+                    result_owner = payload.get('owner')
+                    if result_owner is getattr(
+                            self, '_watch_folder_open_thread', None):
+                        self._watch_folder_open_thread = None
+                        self._watch_folder_open_cancel = None
+                    if generation != getattr(
+                            self, '_watch_folder_open_generation', -1):
                         continue
+                    if payload.get('cancelled') is True:
+                        continue
+                    if payload.get('missing') is True:
+                        runtime.messagebox.showwarning(
+                            gettext('Watch folder'),
+                            gettext('Choose an existing folder first.'),
+                            parent=self.root,
+                        )
+                    elif payload.get('error'):
+                        self.status_var.set(gettext('Configuration error'))
+                        self.write_log(
+                            'Could not open watched folder; '
+                            + str(payload.get('error')), 'warning',
+                        )
+                    continue
+                if kind == 'watch_stop_retained':
+                    retained_worker = payload.get('worker')
                     callback = payload.get('on_persisted')
                     if callable(callback):
-                        callback(not bool(payload.get('error')))
+                        if not isinstance(retained_worker, WatcherThread):
+                            continue
+                        retained_key = id(retained_worker)
+                        pending_rows = getattr(
+                            self, '_watch_retained_stop_pending', {},
+                        )
+                        pending = pending_rows.get(retained_key)
+                        if (pending is None or pending[0] is not retained_worker
+                                or pending[2] is not callback):
+                            continue
+                        pending_rows.pop(retained_key, None)
+                    if payload.get('worker') is not self.worker:
+                        continue
+                    callbacks = payload.get('retained_callbacks', [])
+                    callback = payload.get('on_persisted')
+                    if callable(callback):
+                        callbacks = [*callbacks, callback]
+                    for callback in callbacks:
+                        if not callable(callback):
+                            continue
+                        try:
+                            callback(not bool(payload.get('error')))
+                        except Exception:  # noqa: BLE001
+                            try:
+                                self.write_log(
+                                    'Retained Stop UI notification failed after publication.',
+                                    'error',
+                                )
+                            except Exception:  # noqa: BLE001
+                                pass
                     if payload.get('error'):
                         self._force_finish_failure_type = str(
                             payload.get('error_type', 'PersistenceError'),
@@ -853,6 +1222,26 @@ class EventDeliveryMixin:
                     self.refresh_watcher_action()
                     continue
                 if kind == 'watch_force_finished':
+                    result_key = payload.get('result_key')
+                    if result_key is not None:
+                        consumed = getattr(
+                            self, '_watch_force_finish_consumed', None,
+                        )
+                        if consumed is None:
+                            consumed = set()
+                            self._watch_force_finish_consumed = consumed
+                        if result_key in consumed:
+                            continue
+                        consumed.add(result_key)
+                        result_lock = getattr(
+                            self, '_watch_publication_results_lock', None,
+                        )
+                        result_rows = getattr(
+                            self, '_watch_force_finish_results', None,
+                        )
+                        if result_lock is not None and result_rows is not None:
+                            with result_lock:
+                                result_rows.pop(result_key, None)
                     worker = payload.get('worker')
                     workers = payload.get('workers', [])
                     operation = payload.get('operation')
@@ -1308,6 +1697,8 @@ class EventDeliveryMixin:
                         self._watch_queue_snapshot = {
                             key: value for key, value in payload.items() if key != 'worker'
                         }
+                        self._watch_queue_snapshot_worker = self.worker
+                        self._sync_watch_review_action()
                         state = str(payload.get('state', 'idle'))
                         count = int(payload.get('queued_count', self._watcher_queued_count or 0))
                         filename = str(payload.get('head_file', ''))
@@ -1315,7 +1706,7 @@ class EventDeliveryMixin:
                         acknowledgements = int(payload.get('acknowledged_count', 0) or 0)
                         skipped = int(payload.get('skipped_count', 0) or 0)
                         progress_at = float(payload.get('last_progress', 0) or 0)
-                        self.watch_queue_status_var.set(
+                        self._watch_queue_status_base = (
                             f'{count} · #{payload.get("head_sequence", 0)} {filename} · '
                             + watch_queue_state_caption(state)
                             + (' · ' + watcher_state.time.strftime('%H:%M:%S', watcher_state.time.localtime(retry_at))
@@ -1328,6 +1719,13 @@ class EventDeliveryMixin:
                             + (' · ' + gettext('See Support diagnostics for details.')
                                if payload.get('reason') else '')
                         )
+                        status_var = getattr(self, 'watch_queue_status_var', None)
+                        if status_var is not None:
+                            status_var.set(
+                                self._watch_queue_status_base
+                                + (' · ' + self._watch_health_caption
+                                   if getattr(self, '_watch_health_caption', '') else '')
+                            )
                         if payload.get('last_scan'):
                             self._watcher_last_scan_at = float(payload['last_scan'])
                         workspace = getattr(self, 'photos_workspace', None)

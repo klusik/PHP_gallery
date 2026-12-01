@@ -504,8 +504,6 @@ class ImportActivityMixin:
                 raise ValueError('Save the current settings before starting import preflight.')
             config = watcher_state.capture_worker_config(config)
             config_port = self.config_store.mode_port(config)
-            if linked_target is not None and self.worker and self.worker.is_alive():
-                raise ValueError('Stop the linked watcher before starting import preflight.')
         except ValueError as exc:
             runtime.messagebox.showerror(gettext("Invalid settings"), str(exc))
             return
@@ -1301,7 +1299,7 @@ class ImportActivityMixin:
         self.current_job = job
         self._import_detail_request = None
         self.manual_plan = ImportPlan(job=job)
-        self.manual_paths = [watcher_state.Path(item.path) for item in job.items if watcher_state.Path(item.path).is_file()]
+        self.manual_paths = [watcher_state.Path(item.path) for item in job.items]
         self.manual_folder = None
         self.manual_zip = watcher_state.Path(job.source_zip) if job.source_zip else None
         self.manual_selection_var.set(gettext("Recovered import: ") + job.source_label)

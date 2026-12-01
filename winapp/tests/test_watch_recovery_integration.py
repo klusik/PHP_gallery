@@ -17,6 +17,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -26,14 +27,32 @@ WINAPP_DIR = Path(__file__).resolve().parents[1]
 if str(WINAPP_DIR) not in sys.path:
     sys.path.insert(0, str(WINAPP_DIR))
 
-from test_flight_watch_drain import load_main_module
+from test_flight_watch_drain import PREPARATION_WAIT_SECONDS, load_main_module
 from uploader.linking import LinkingResponseError
+from uploader.linking.core import (
+    UPLOAD_RETRY_AFTER_MAX_SECONDS, validated_retry_after,
+)
 from uploader.watcher.capture_session import CaptureReview, inspect_watch_folder
 from uploader.models import JsonValue
 from uploader.linked_upload import UploadPipelineLease
-from uploader.watcher.queue import WatchQueueItem, observe_watch_source
+from uploader.watcher.recovery_ui import WatchRecoveryReviewDialog
+from uploader.watcher.queue import (
+    WATCH_QUEUE_RETRY_SECONDS, WatchQueueItem, observe_watch_source,
+)
 from uploader.watcher import state as watcher_state
 from uploader.watcher.workers import watcher as watcher_worker
+
+# Purpose: Keep retry-after restart times independent of the host wall clock.
+# Type: float. Units: Unix seconds. Scope: synthetic retry integration case.
+# Consumers: WatchRecoveryIntegrationTests.test_retry_after_validation_survives_queue_restart.
+# Rationale: A fixed epoch makes persisted absolute deadlines directly comparable.
+RETRY_AFTER_RESTART_EPOCH = 2_000_000_000.0
+
+# Purpose: Represent one valid server-provided retry delay in the restart fixture.
+# Type: str. Units: Retry-After delta-seconds. Scope: synthetic HTTP evidence.
+# Consumers: WatchRecoveryIntegrationTests.test_retry_after_validation_survives_queue_restart.
+# Rationale: Verify a valid hint remains honored beside the absurd-hint fallback.
+VALID_RETRY_AFTER_HEADER = '60'
 
 
 class WatchRecoveryIntegrationTests(unittest.TestCase):
@@ -165,6 +184,42 @@ class WatchRecoveryIntegrationTests(unittest.TestCase):
         path.write_bytes(content)
         return path
 
+    def prepare_interrupted_approval(
+        self, session_name: str,
+    ) -> tuple[watcher_worker.WatcherThread, Path]:
+        """Persist an approval intent and lose its queue disposition reply.
+
+        Args:
+            session_name (str): Isolated durable queue directory name.
+
+        Returns:
+            tuple[WatcherThread, Path]: Real worker and exact approved source
+                with linked-history review already durably archived.
+        """
+        source = self.add_source(
+            f'{session_name}.png', b'interrupted approval source bytes',
+        )
+        digest = self.main.sha256_file(source)
+        self.state.mark_uncertain(source, digest)
+        worker = self.make_worker(session_name)
+        worker._queue.reconcile([observe_watch_source(source, 100.0)])
+        head = worker._queue.head()
+        assert head is not None
+        worker._queue.update(
+            head, state='uncertain', phase='upload', sha256=digest,
+        )
+        snapshot = worker.recovery_coordinator.snapshot()
+        assert snapshot is not None
+        with mock.patch.object(
+            worker._queue, 'approve_photo_upload',
+            side_effect=OSError('synthetic lost queue approval reply'),
+        ):
+            with self.assertRaises(OSError):
+                worker.recovery_coordinator.approve_photo_upload(snapshot)
+        self.assertIn('recovery_intent', worker._queue.data)
+        self.assertEqual(1, len(self.state.data['reviewed_upload_attempts']))
+        return worker, source
+
     def test_remote_observation_requires_current_capture_and_never_confirms_head(self) -> None:
         """Exercise preview reads through the real linked queue and capture port.
 
@@ -227,6 +282,210 @@ class WatchRecoveryIntegrationTests(unittest.TestCase):
         self.assertIsNone(read(port, review, threading.Event()))
         self.assertEqual(before, journal.path.read_bytes())
         self.assertTrue(source.exists())
+
+    def test_passive_recovery_snapshot_does_not_wait_for_consumer_gate(self) -> None:
+        """Read the durable head while a consumer owns its recovery gate.
+
+        Returns:
+            None: A passive snapshot completes without acquiring mutation
+                authority or waiting for the synthetic consumer owner.
+        """
+        worker = self.make_worker('passive-snapshot-held-gate')
+        source = self.add_source('held-gate.png', b'held consumer source')
+        worker._queue.reconcile([observe_watch_source(source, 1.0)])
+        before = worker._queue.path.read_bytes()
+        gate = worker._recovery_gate
+        gate.acquire()
+        snapshot_ready = threading.Event()
+        snapshot_result: list[object] = []
+
+        def read_snapshot() -> None:
+            """Capture the real coordinator's read-only head projection.
+
+            Returns:
+                None: Records either the snapshot or the exception for the
+                    bounded owning-thread assertion.
+            """
+            try:
+                snapshot_result.append(worker.recovery_coordinator.snapshot())
+            except Exception as exc:
+                snapshot_result.append(exc)
+            finally:
+                snapshot_ready.set()
+
+        reader = threading.Thread(target=read_snapshot, daemon=True)
+        try:
+            reader.start()
+            self.assertTrue(
+                snapshot_ready.wait(PREPARATION_WAIT_SECONDS),
+                'Passive recovery snapshot waited for the consumer gate.',
+            )
+            self.assertFalse(isinstance(snapshot_result[0], Exception))
+            self.assertIsNotNone(snapshot_result[0])
+            self.assertEqual(before, worker._queue.path.read_bytes())
+        finally:
+            gate.release()
+            reader.join(1.0)
+            self.assertFalse(reader.is_alive(), 'Snapshot fixture thread did not exit.')
+
+    def test_lifecycle_wait_projection_does_not_take_journal_lock(self) -> None:
+        """Publish live wait state while another owner holds the journal lock.
+
+        Returns:
+            None: Lock-free lifecycle facts and UI telemetry remain readable
+                without entering durable queue persistence.
+        """
+        worker = self.make_worker('lifecycle-projection-held-journal')
+        worker.emit_queue_snapshot()
+        while not worker.events.empty():
+            worker.events.get_nowait()
+        journal = worker._queue
+        journal.lock.acquire()
+        projection_ready = threading.Event()
+        projection_errors: list[BaseException] = []
+
+        def publish_wait() -> None:
+            """Update the real worker's supervised wait from another thread.
+
+            Returns:
+                None: Captures unexpected fixture failure and signals completion.
+            """
+            try:
+                worker._set_lifecycle_wait('physical_transport_exit')
+            except BaseException as exc:
+                projection_errors.append(exc)
+            finally:
+                projection_ready.set()
+
+        publisher = threading.Thread(target=publish_wait, daemon=True)
+        try:
+            publisher.start()
+            self.assertTrue(
+                projection_ready.wait(PREPARATION_WAIT_SECONDS),
+                'Lifecycle telemetry waited for the durable journal lock.',
+            )
+            self.assertEqual([], projection_errors)
+            facts = worker.lifecycle_snapshot()
+            self.assertTrue(worker.health_snapshot().lifecycle_wait)
+            self.assertFalse(facts.physical_transport_active)
+            event = worker.events.get_nowait()
+            self.assertEqual('watch_queue', event['kind'])
+            self.assertEqual(
+                'physical_transport_exit',
+                event['payload']['lifecycle_wait'],
+            )
+        finally:
+            journal.lock.release()
+            publisher.join(PREPARATION_WAIT_SECONDS)
+            self.assertFalse(publisher.is_alive(), 'Lifecycle publisher did not exit.')
+
+    def test_recovery_snapshot_carries_exact_attempts_and_saved_retry_deadline(self) -> None:
+        """Expose exact durable retry evidence and reject stale attempt counts.
+
+        Returns:
+            None: Passive recovery presents queue-owned attempts/deadline, while
+                a later attempt change invalidates the displayed decision witness.
+        """
+        source = self.add_source('attempt-evidence.png', b'uncertain original')
+        digest = self.main.sha256_file(source)
+        self.state.mark_uncertain(source, digest)
+        worker = self.make_worker('attempt-evidence-session')
+        worker._queue.reconcile([observe_watch_source(source, 100.0)])
+        head = worker._queue.head()
+        assert head is not None
+        retry_deadline = time.time() + 120.0
+        head = worker._queue.update(
+            head, state='uncertain', phase='upload', sha256=digest,
+            attempts=2, next_retry_at=retry_deadline,
+        )
+        snapshot = worker.recovery_coordinator.snapshot()
+        assert snapshot is not None
+        self.assertEqual(head.attempts, snapshot.attempts)
+        self.assertEqual(head.next_retry_at, snapshot.next_retry_at)
+        self.assertTrue(worker.recovery_coordinator.can_approve_photo_upload(snapshot))
+        worker._queue.update(head, attempts=3)
+        self.assertFalse(worker.recovery_coordinator.can_approve_photo_upload(snapshot))
+
+    def test_held_source_read_keeps_journal_available_and_rejects_stale_head(self) -> None:
+        """Keep producer journal access during recovery's slow source check.
+
+        Returns:
+            None: A producer can durably append while local verification is
+                held, and the old recovery view cannot authorize the changed head.
+        """
+        worker = self.make_worker('held-recovery-source-read')
+        source = self.add_source('uncertain-held.png', b'uncertain original')
+        journal = worker._queue
+        journal.reconcile([observe_watch_source(source, 1.0)])
+        head = journal.head()
+        assert head is not None
+        digest = self.main.sha256_file(source)
+        head = journal.update(
+            head, state='uncertain', phase='upload', sha256=digest,
+            reason='Synthetic unknown upload outcome.',
+        )
+        coordinator = worker.recovery_coordinator
+        snapshot = coordinator.snapshot()
+        assert snapshot is not None
+        read_entered = threading.Event()
+        release_read = threading.Event()
+        result: list[bool] = []
+
+        def hold_source_verification(_head: WatchQueueItem) -> bool:
+            """Hold only the slow local source predicate under test.
+
+            Args:
+                _head (WatchQueueItem): Exact uncertain FIFO head being reviewed.
+
+            Returns:
+                bool: True after the fixture releases the local read.
+
+            Raises:
+                TimeoutError: Fixture owner did not release the read in time.
+            """
+            read_entered.set()
+            if not release_read.wait(PREPARATION_WAIT_SECONDS):
+                raise TimeoutError('Held source verification was not released.')
+            return True
+
+        coordinator._source_matches = hold_source_verification
+
+        def inspect_approval() -> None:
+            """Record the recovery probe result after the held read resumes.
+
+            Returns:
+                None: Stores the exact boolean result for the test thread.
+            """
+            result.append(coordinator.can_approve_photo_upload(snapshot))
+
+        reviewer = threading.Thread(target=inspect_approval, daemon=True)
+        try:
+            reviewer.start()
+            self.assertTrue(
+                read_entered.wait(PREPARATION_WAIT_SECONDS),
+                'Recovery did not reach the held source verification.',
+            )
+            tail = self.add_source('producer-tail.png', b'producer tail')
+            added = journal.reconcile([
+                observe_watch_source(source, 1.0),
+                observe_watch_source(tail, 2.0),
+            ])
+            self.assertEqual(1, added)
+            self.assertEqual(2, journal.items()[-1].sequence)
+            current = journal.head()
+            assert current is not None
+            journal.update(
+                current, state='blocked', phase='source',
+                reason='Synthetic source boundary changed during review.',
+            )
+        finally:
+            release_read.set()
+            reviewer.join(PREPARATION_WAIT_SECONDS)
+
+        self.assertFalse(reviewer.is_alive(), 'Recovery probe did not finish.')
+        self.assertEqual([False], result)
+        self.assertEqual('blocked', journal.head().state)
+        self.assertEqual(2, journal.items()[-1].sequence)
 
     def test_503_after_sequence_443_keeps_all_later_sources_in_original_order(self) -> None:
         """Replay 81 pending originals through the real linked Watcher consumer.
@@ -333,7 +592,6 @@ class WatchRecoveryIntegrationTests(unittest.TestCase):
         """
         prior = self.add_source('prior-a.png', b'prior unknown original')
         prior_hash = self.main.sha256_file(prior)
-        self.state.mark_uncertain(prior, prior_hash)
         current = self.add_source('current-b.png', b'never dispatched original')
         later = self.add_source('later-c.png', b'next fifo original')
         worker = self.make_worker('same-session')
@@ -344,6 +602,7 @@ class WatchRecoveryIntegrationTests(unittest.TestCase):
         original_head = worker._queue.head()
         assert original_head is not None
         dispatches: list[str] = []
+        dispatch_witnesses: list[tuple[str, int, str, str]] = []
 
         def transfer(
             url: str, path: Path, metadata: dict[str, str],
@@ -363,6 +622,11 @@ class WatchRecoveryIntegrationTests(unittest.TestCase):
             """
             worker._mark_watch_dispatch()
             dispatches.append(path.name)
+            current_head = worker._queue.head()
+            assert current_head is not None
+            dispatch_witnesses.append((
+                current_head.item_id, current_head.sequence, str(path), file_hash,
+            ))
             return {
                 'ok': True, 'success': True, 'gallery_id': 11,
                 'uploaded': 1, 'scanned': 1, 'image_ids': [32],
@@ -370,13 +634,30 @@ class WatchRecoveryIntegrationTests(unittest.TestCase):
             }
 
         worker.upload_watched_file = transfer
+        worker.remote_inventory.refresh.side_effect = [False, True]
+        worker.remote_inventory.last_error = None
+        worker._consume_head(self.folder, 'https://gallery.example.test')
+        retried = worker._queue.head()
+        assert retried is not None
+        self.assertEqual(original_head.item_id, retried.item_id)
+        self.assertEqual(original_head.sequence, retried.sequence)
+        self.assertEqual('retry_wait', retried.state)
+        self.assertEqual('inventory', retried.phase)
+        self.assertEqual(1, retried.attempts)
+        self.assertEqual([], dispatches)
+
+        # An older request becomes uncertain while B is safely waiting after
+        # a pre-dispatch inventory failure. B has no durable dispatch witness.
+        self.state.mark_uncertain(prior, prior_hash)
+        worker._queue.update(retried, next_retry_at=0.0)
         worker._consume_head(self.folder, 'https://gallery.example.test')
         blocked = worker._queue.head()
         assert blocked is not None
-        self.assertEqual([], dispatches)
         self.assertEqual(original_head.item_id, blocked.item_id)
+        self.assertEqual(original_head.sequence, blocked.sequence)
         self.assertEqual('blocked', blocked.state)
         self.assertEqual('prior_upload_review', blocked.phase)
+        self.assertEqual(1, blocked.attempts)
         self.assertEqual('same-session', worker._queue.data['session_id'])
 
         snapshot = worker.recovery_coordinator.snapshot()
@@ -391,10 +672,203 @@ class WatchRecoveryIntegrationTests(unittest.TestCase):
 
         worker._consume_head(self.folder, 'https://gallery.example.test')
         self.assertEqual(['current-b.png'], dispatches)
+        self.assertEqual([(original_head.item_id, original_head.sequence,
+                           str(current), blocked.sha256)], dispatch_witnesses)
         self.assertEqual('acknowledged', worker._queue.items()[0].state)
         self.assertEqual('later-c.png', Path(worker._queue.head().source.path).name)
         self.assertTrue(current.exists())
         self.assertEqual('same-session', worker._queue.data['session_id'])
+
+    def test_prior_unknown_marker_is_reviewed_by_fresh_owner_after_restart(self) -> None:
+        """Inspect and review the exact prior-upload marker after owner restart.
+
+        Returns:
+            None: Restart remains read-only until one exact explicit review;
+                the later source and earlier original remain untouched.
+        """
+        prior = self.add_source('restart-prior-a.png', b'prior uncertain original')
+        prior_hash = self.main.sha256_file(prior)
+        self.state.mark_uncertain(prior, prior_hash)
+        current = self.add_source('restart-current-b.png', b'not yet dispatched')
+        session_directory = self.root / 'restart-review-session'
+        first = self.make_worker(session_directory.name)
+        first._queue.reconcile([observe_watch_source(current, 200.0)])
+        first.upload_watched_file = mock.Mock()
+        first._consume_head(self.folder, 'https://gallery.example.test')
+        before = first._queue.path.read_bytes()
+        first_view = first.recovery_coordinator.snapshot()
+        assert first_view is not None
+        self.assertTrue(first_view.review_blocked_by_earlier_upload)
+        self.assertEqual(str(prior), first_view.prior_blocker_path)
+        self.assertEqual(prior_hash, first_view.prior_blocker_sha256)
+        self.assertEqual(before, first._queue.path.read_bytes())
+        first.upload_watched_file.assert_not_called()
+
+        first._linked_lease.release()
+        first._pipeline_lease.release()
+        self.state = watcher_state.LinkedUploadState(self.target)
+        restarted = self.main.WatcherThread(
+            self.main.WatcherConfig(
+                gallery_url='https://gallery.example.test', api_key='',
+                watched_folder=str(self.folder), delete_uploaded_files=False,
+                attach_sim_camera_metadata=False, stable_seconds=0.0,
+            ), queue.Queue(), self.target,
+        )
+        self.addCleanup(restarted._linked_lease.release)
+        restarted.configure_drain(session_directory, [], resume=True)
+        restart_pipeline = UploadPipelineLease(self.profile)
+        restart_pipeline.acquire()
+        self.addCleanup(restart_pipeline.release)
+        restarted._pipeline_lease = restart_pipeline
+        restarted._initialize_recovery_coordinator(restart_pipeline)
+        restarted.upload_watched_file = mock.Mock()
+
+        restarted_view = restarted.recovery_coordinator.snapshot()
+        assert restarted_view is not None
+        self.assertEqual(first_view.session_id, restarted_view.session_id)
+        self.assertTrue(restarted_view.review_blocked_by_earlier_upload)
+        self.assertEqual(str(prior), restarted_view.prior_blocker_path)
+        self.assertEqual(prior_hash, restarted_view.prior_blocker_sha256)
+        self.assertEqual(before, restarted._queue.path.read_bytes())
+        self.assertTrue(prior.exists())
+        self.assertTrue(current.exists())
+        restarted.upload_watched_file.assert_not_called()
+
+        restarted.recovery_coordinator.review_earlier_blocker(restarted_view)
+        saved = watcher_state.LinkedUploadState(self.target)
+        self.assertTrue(saved.data['failures'][str(prior)]['reviewed'])
+        self.assertTrue(prior.exists())
+        self.assertTrue(current.exists())
+        self.assertEqual('preparing', restarted._queue.head().state)
+        restarted.upload_watched_file.assert_not_called()
+
+    def test_retry_after_validation_survives_queue_restart(self) -> None:
+        """Keep valid server delay and safely default an absurd hint across restart.
+
+        Returns:
+            None: The exact head and durable deadline survive an owner restart;
+                malformed evidence cannot create an unbounded retry wait.
+        """
+        epoch = RETRY_AFTER_RESTART_EPOCH
+        scenarios = (
+            ('valid', VALID_RETRY_AFTER_HEADER, int(VALID_RETRY_AFTER_HEADER)),
+            ('absurd', str(UPLOAD_RETRY_AFTER_MAX_SECONDS + 1), None),
+        )
+        for label, header, expected_delay in scenarios:
+            with self.subTest(hint=label):
+                self.folder = self.root / f'retry-{label}-photos'
+                self.folder.mkdir()
+                source = self.add_source(f'retry-{label}.png', b'retry fixture original')
+                session_directory = self.root / f'retry-{label}-session'
+                worker = self.make_worker(session_directory.name)
+                worker._queue.clock = lambda: epoch
+                worker._queue.reconcile([observe_watch_source(source, epoch)])
+                original = worker._queue.head()
+                assert original is not None
+                accepted_delay = validated_retry_after([header], epoch)
+                self.assertEqual(expected_delay, accepted_delay)
+                failure = LinkingResponseError(
+                    'linking', 'app_linking_upload', 429, 'json', 'http_status',
+                    retry_after_seconds=accepted_delay, definitely_rejected=True,
+                )
+                worker._handle_watch_failure(original, failure, 'upload')
+                waiting = worker._queue.head()
+                assert waiting is not None
+                delay = (expected_delay if expected_delay is not None
+                         else WATCH_QUEUE_RETRY_SECONDS[0])
+                self.assertEqual(epoch + delay, waiting.next_retry_at)
+                self.assertEqual(original.item_id, waiting.item_id)
+                self.assertEqual('retry_wait', waiting.state)
+
+                worker._linked_lease.release()
+                worker._pipeline_lease.release()
+                restarted = self.main.WatcherThread(
+                    self.main.WatcherConfig(
+                        gallery_url='https://gallery.example.test', api_key='',
+                        watched_folder=str(self.folder), delete_uploaded_files=False,
+                        attach_sim_camera_metadata=False, stable_seconds=0.0,
+                    ), queue.Queue(), self.target,
+                )
+                self.addCleanup(restarted._linked_lease.release)
+                restarted.configure_drain(
+                    session_directory, [], resume=True,
+                )
+                restart_pipeline = UploadPipelineLease(self.profile)
+                restart_pipeline.acquire()
+                self.addCleanup(restart_pipeline.release)
+                restarted._pipeline_lease = restart_pipeline
+                restarted._initialize_recovery_coordinator(restart_pipeline)
+                restored = restarted._queue.head()
+                assert restored is not None
+                self.assertEqual(original.item_id, restored.item_id)
+                self.assertEqual('retry_wait', restored.state)
+                self.assertEqual(epoch + delay, restored.next_retry_at)
+                self.assertTrue(source.exists())
+                restarted._linked_lease.release()
+                restart_pipeline.release()
+
+    def test_multiple_unknown_markers_review_distinctly_and_keep_source_blocked(self) -> None:
+        """Review each persisted unknown row without authorizing its bytes.
+
+        Returns:
+            None: Distinct stable witnesses are reviewed one at a time, while
+                both unknown rows and their same-path source exclusion remain.
+        """
+        first_source = self.add_source('prior-a.png', b'unknown first original')
+        second_source = self.add_source('prior-b.png', b'unknown second original')
+        first_hash = self.main.sha256_file(first_source)
+        second_hash = self.main.sha256_file(second_source)
+        self.state.mark_uncertain(first_source, first_hash)
+        # Seed a second schema-valid row as an interrupted historical journal
+        # can contain several unknown writes even though new writes serialize.
+        self.state.data['failures'][str(second_source)] = {
+            'sha256': second_hash, 'uncertain': True,
+            'last_error': 'Upload result unknown during prior session.',
+            'last_failed_at': 101.0,
+        }
+        self.state.save()
+        worker = self.make_worker('multiple-unknown-session')
+        worker._queue.reconcile([observe_watch_source(first_source, 100.0)])
+        worker.upload_watched_file = mock.Mock()
+
+        worker._consume_head(self.folder, 'https://gallery.example.test')
+        first_head = worker._queue.head()
+        assert first_head is not None
+        self.assertEqual('blocked', first_head.state)
+        self.assertEqual('prior_upload_review', first_head.phase)
+        first_view = worker.recovery_coordinator.snapshot()
+        assert first_view is not None
+        self.assertEqual(str(first_source), first_view.prior_blocker_path)
+        self.assertEqual(first_hash, first_view.prior_blocker_sha256)
+        first_marker = first_view.prior_blocker_marker
+
+        worker.recovery_coordinator.review_earlier_blocker(first_view)
+        self.assertTrue(self.state.data['failures'][str(first_source)]['reviewed'])
+        self.assertTrue(self.state.data['failures'][str(second_source)]['uncertain'])
+        self.assertTrue(first_source.exists())
+        self.assertTrue(second_source.exists())
+
+        worker._consume_head(self.folder, 'https://gallery.example.test')
+        second_view = worker.recovery_coordinator.snapshot()
+        assert second_view is not None
+        self.assertEqual('blocked', second_view.state)
+        self.assertTrue(second_view.review_blocked_by_earlier_upload)
+        self.assertEqual(str(second_source), second_view.prior_blocker_path)
+        self.assertEqual(second_hash, second_view.prior_blocker_sha256)
+        self.assertNotEqual(first_marker, second_view.prior_blocker_marker)
+
+        worker.recovery_coordinator.review_earlier_blocker(second_view)
+        worker._consume_head(self.folder, 'https://gallery.example.test')
+        current = worker._queue.head()
+        assert current is not None
+        self.assertEqual('uncertain', current.state)
+        self.assertEqual('recovery', current.phase)
+        self.assertTrue(self.state.has_uncertain_source(first_source, first_hash))
+        self.assertTrue(self.state.data['failures'][str(first_source)]['uncertain'])
+        self.assertTrue(self.state.data['failures'][str(second_source)]['uncertain'])
+        worker.upload_watched_file.assert_not_called()
+        self.assertTrue(first_source.exists())
+        self.assertTrue(second_source.exists())
 
     def test_exact_receipt_mismatch_and_live_transport_refuse_confirmation(self) -> None:
         """Require matching queue ID/hash and idle owned transport for receipt ACK.
@@ -612,6 +1086,161 @@ class WatchRecoveryIntegrationTests(unittest.TestCase):
         self.assertTrue(worker._queue.approved_upload_matches(
             worker._queue.head(), 'linked',
         ))
+
+    def test_interrupted_approval_retains_intent_when_source_changed(self) -> None:
+        """Keep an unreconstructable approval after its source generation changes.
+
+        Returns:
+            None: Repair rejects changed bytes and retains the durable intent,
+                source, and linked review history without authorizing upload.
+        """
+        worker, source = self.prepare_interrupted_approval(
+            'stale-source-approval',
+        )
+        source.write_bytes(b'replaced after the lost queue reply')
+        with self.assertRaisesRegex(ValueError, 'no longer matches its source'):
+            worker.recovery_coordinator.repair_interrupted_decision()
+        self.assertIn('recovery_intent', worker._queue.data)
+        self.assertIsNone(worker._queue.data['approved_upload'])
+        self.assertTrue(source.exists())
+        self.assertEqual(1, len(self.state.data['reviewed_upload_attempts']))
+
+    def test_interrupted_approval_retains_intent_when_target_changes(self) -> None:
+        """Keep approval repair blocked after current target identity changes.
+
+        Returns:
+            None: Target mismatch leaves the recovery intent and original file
+                intact and publishes no queue approval.
+        """
+        worker, source = self.prepare_interrupted_approval(
+            'stale-target-approval',
+        )
+        worker.recovery_coordinator.target_binding = lambda: 'c' * 64
+        with self.assertRaisesRegex(ValueError, 'context is not exclusively'):
+            worker.recovery_coordinator.repair_interrupted_decision()
+        self.assertIn('recovery_intent', worker._queue.data)
+        self.assertIsNone(worker._queue.data['approved_upload'])
+        self.assertTrue(source.exists())
+        self.assertEqual(1, len(self.state.data['reviewed_upload_attempts']))
+
+    def test_unresolved_intent_shows_retained_status_without_impossible_actions(self) -> None:
+        """Keep a failed repair visible while hiding decisions it cannot accept.
+
+        Returns:
+            None: The exact intent, source and queue remain unchanged; Review
+                offers only exact repair retry and its non-destructive Close.
+        """
+        worker, source = self.prepare_interrupted_approval(
+            'unresolved-intent-review',
+        )
+        snapshot = worker.recovery_coordinator.snapshot()
+        assert snapshot is not None
+        self.assertTrue(snapshot.recovery_intent_pending)
+        self.assertFalse(worker.recovery_coordinator.can_confirm_receipt(snapshot))
+        self.assertFalse(worker.recovery_coordinator.can_approve_photo_upload(snapshot))
+        before = worker._queue.path.read_bytes()
+        with self.assertRaisesRegex(ValueError, 'saved recovery decision'):
+            worker.recovery_coordinator.skip_head(snapshot)
+        self.assertEqual(before, worker._queue.path.read_bytes())
+        self.assertTrue(source.exists())
+
+        dialog = WatchRecoveryReviewDialog.__new__(WatchRecoveryReviewDialog)
+        dialog.language = 'en'
+        dialog._target_label = 'Synthetic gallery'
+        dialog._preview_generation = 0
+        dialog._upload_approval_available = False
+        dialog.busy = False
+        dialog.snapshot = snapshot
+        dialog._snapshot_pending = False
+        dialog.approve_upload_button = mock.Mock()
+        dialog.prior_button = mock.Mock()
+        dialog.resume_button = mock.Mock()
+        dialog.confirm_button = mock.Mock()
+        dialog.skip_button = mock.Mock()
+        dialog.cancel_button = mock.Mock()
+        dialog.canvas = mock.Mock()
+        dialog.local_image = mock.Mock()
+        dialog.local_var = mock.Mock()
+        dialog.local_var.get.return_value = ''
+        dialog.status = mock.Mock()
+        dialog.coordinator = worker.recovery_coordinator
+        dialog.write_details = mock.Mock()
+        dialog.load_previews = mock.Mock()
+        dialog.set_visible_actions = mock.Mock()
+        dialog.show_image = mock.Mock()
+        dialog.remote_preview_result = mock.Mock()
+        dialog.window = mock.Mock()
+        dialog.window.winfo_exists.return_value = True
+
+        dialog.populate()
+
+        dialog.set_visible_actions.assert_called_once_with([
+            dialog.resume_button, dialog.cancel_button,
+        ])
+        self.assertEqual(
+            dialog.text('watch_recovery_intent_pending'),
+            dialog.status.set.call_args.args[0],
+        )
+        dialog.resume_button.configure.assert_any_call(
+            text=dialog.text('watch_recovery_retry_saved_decision'),
+        )
+        self.assertIn(mock.call(['disabled']), dialog.resume_button.state.call_args_list)
+        self.assertIn(mock.call(['disabled']), dialog.approve_upload_button.state.call_args_list)
+        self.assertIn(mock.call(['disabled']), dialog.confirm_button.state.call_args_list)
+        self.assertIn(mock.call(['disabled']), dialog.skip_button.state.call_args_list)
+        dialog.preview_result(
+            None, None, False, 'unavailable', 'observation', 'loaded', '',
+            repair_available=True,
+        )
+        self.assertIn(mock.call(['!disabled']), dialog.resume_button.state.call_args_list)
+
+        dialog.coordinator = worker.recovery_coordinator
+        dialog.action_buttons = [dialog.resume_button, dialog.cancel_button]
+        dialog._messages = queue.Queue()
+        dialog.busy = False
+        dialog.decide('resume')
+        dialog._decision_thread.join(PREPARATION_WAIT_SECONDS)
+        self.assertFalse(dialog._decision_thread.is_alive())
+        kind, payload = dialog._messages.get_nowait()
+        self.assertEqual('decision', kind)
+        self.assertEqual('', payload[2])
+        self.assertFalse(payload[1].recovery_intent_pending)
+        self.assertNotIn('recovery_intent', worker._queue.data)
+        self.assertTrue(worker._queue.approved_upload_matches(
+            worker._queue.head(), 'linked',
+        ))
+
+        worker._linked_lease.release()
+        worker._pipeline_lease.release()
+        self.folder = self.root / 'stale-intent-photos'
+        self.folder.mkdir()
+        previous_target = self.target
+        self.target = SimpleNamespace(
+            binding=lambda: 'c' * 64,
+            issuer=previous_target.issuer,
+            user_id=previous_target.user_id,
+            gallery_id=previous_target.gallery_id,
+            title=previous_target.title,
+            watch_key=previous_target.watch_key,
+            session=previous_target.session,
+        )
+        self.state = watcher_state.LinkedUploadState(self.target)
+        self.state.save()
+        stale_worker, stale_source = self.prepare_interrupted_approval(
+            'stale-intent-owner',
+        )
+        stale_snapshot = stale_worker.recovery_coordinator.snapshot()
+        assert stale_snapshot is not None
+        stale_worker.recovery_coordinator.target_binding = lambda: 'd' * 64
+        stale_before = stale_worker._queue.path.read_bytes()
+        self.assertFalse(stale_worker.recovery_coordinator.can_repair_interrupted_decision(
+            stale_snapshot,
+        ))
+        with self.assertRaisesRegex(ValueError, 'context is not exclusively'):
+            stale_worker.recovery_coordinator.repair_interrupted_decision()
+        self.assertEqual(stale_before, stale_worker._queue.path.read_bytes())
+        self.assertIn('recovery_intent', stale_worker._queue.data)
+        self.assertTrue(stale_source.exists())
 
     def test_unwritten_linked_approval_repairs_only_after_fresh_state_load(self) -> None:
         """Do not publish queue approval from an unpersisted in-memory archive.

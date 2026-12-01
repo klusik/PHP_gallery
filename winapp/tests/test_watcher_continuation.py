@@ -38,6 +38,8 @@ from uploader.flight_jobs import (
     read_document,
 )
 from uploader import http_transport
+import uploader.flight_workflow as flight_workflow_module
+from uploader.flight_data import FlightAnalysis
 from uploader.watcher.workers import common as watch_common, watcher as watcher_workers
 from uploader.watcher import state as watcher_state
 from uploader.watcher import configuration as watcher_configuration
@@ -51,6 +53,7 @@ from uploader.linking import (
 )
 from uploader.flight_ui import FlightUI
 from uploader.flight_workflow import FinalizationWorker
+from uploader.models import JsonValue
 import uploader.flight_ui as FLIGHT_UI_MODULE
 from uploader.self_update import UpdateDiagnostic
 from uploader.linked_upload import LinkedUploadTarget, linked_target_binding
@@ -66,6 +69,7 @@ from uploader.update_ui import (
 )
 from uploader.flight_recorder import FlightRecorder
 from uploader.mode_coordinator import GuiModeOwner
+from uploader.mode_admission import ModeView
 from uploader.watcher import queue as watch_queue
 from uploader.watcher import runtime as watcher_runtime
 from uploader.watcher.capture_session import CaptureStatus
@@ -132,6 +136,14 @@ class WatcherRestartFixture(SimpleNamespace):
             bool: Whether real Watcher reset state blocks a restart.
         """
         return MAIN.WatcherApp.watcher_reset_blocked(self)
+
+    def _watcher_start_owner_retained(self) -> bool:
+        """Use the production predicate for physically retained preparation.
+
+        Returns:
+            bool: Whether Watcher startup work remains owned.
+        """
+        return MAIN.WatcherApp._watcher_start_owner_retained(self)
 
     def _watcher_connection_selected(self) -> bool:
         """Delegate destination selection to the production Watcher predicate.
@@ -230,6 +242,42 @@ def wait_for_event_kind(
 
 class WatcherContinuationTests(unittest.TestCase):
     """Keep update resume bound to one durable session and confirmed nonce."""
+
+    def test_recovery_review_poll_times_out_without_releasing_live_owner(self) -> None:
+        """Bound passive readiness observation and preserve worker ownership.
+
+        Returns:
+            None: An expired current-generation poll logs an explicit retry,
+                while stale-generation callbacks neither log nor reschedule.
+        """
+        worker = SimpleNamespace(
+            recovery_coordinator=None,
+            is_alive=lambda: True,
+            stop_event=threading.Event(),
+        )
+        app = MAIN.WatcherApp.__new__(MAIN.WatcherApp)
+        app.worker = SimpleNamespace()
+        app.exiting = False
+        app.root = mock.Mock()
+        app.write_log = mock.Mock()
+        expired_deadline = time.monotonic() - TEST_EVENT_WAIT_SECONDS
+
+        MAIN.WatcherApp._open_recovery_when_ready(
+            app, worker, expired_deadline,
+        )
+        app.root.after.assert_not_called()
+        app.write_log.assert_not_called()
+
+        app.worker = worker
+        MAIN.WatcherApp._open_recovery_when_ready(
+            app, worker, expired_deadline,
+        )
+        app.root.after.assert_not_called()
+        app.write_log.assert_called_once()
+        self.assertEqual('warning', app.write_log.call_args.args[1])
+        self.assertIn('retry observation', app.write_log.call_args.args[0])
+        self.assertTrue(worker.is_alive())
+        self.assertFalse(worker.stop_event.is_set())
 
     def setUp(self) -> None:
         """Create one real lease, plan, checkpoint and retained photo queue.
@@ -2578,13 +2626,169 @@ class WatcherContinuationTests(unittest.TestCase):
         journal.record_error('historical discovery failure')
         journal.record_error('')
 
+        app = MAIN.WatcherApp.__new__(MAIN.WatcherApp)
+        app.worker = worker
         snapshot = MAIN.WatcherApp._watch_diagnostic_snapshot(
-            SimpleNamespace(worker=worker),
+            app,
         )
 
         self.assertEqual('current head reason', snapshot['reason'])
         self.assertIn('historical discovery failure', snapshot['last_failure'])
         self.assertEqual(retry_at, snapshot['retry_at'])
+
+    def test_watch_diagnostic_uses_cached_health_while_journal_lock_is_held(self) -> None:
+        """Keep support diagnostics responsive during a blocked journal write.
+
+        Returns:
+            None: Cached worker facts retain diagnostic identity and add machine
+                health while the journal owner keeps its lock.
+        """
+        worker, _events, _dispatched = self.make_watcher()
+        journal = worker._queue
+        if journal is None:
+            raise AssertionError('Watcher fixture did not restore its queue.')
+        acquired = threading.Event()
+        release = threading.Event()
+
+        def hold_journal() -> None:
+            """Hold the real journal lock until the assertion completes.
+
+            Returns:
+                None: Models a slow journal flush owned by another thread.
+            """
+            journal.lock.acquire()
+            acquired.set()
+            release.wait(TEST_QUEUE_RETRY_DELAY_SECONDS)
+            journal.lock.release()
+
+        holder = threading.Thread(target=hold_journal, daemon=True)
+        holder.start()
+        self.assertTrue(acquired.wait(TEST_QUEUE_RETRY_DELAY_SECONDS))
+        try:
+            app = MAIN.WatcherApp.__new__(MAIN.WatcherApp)
+            app.worker = worker
+            app._watch_queue_snapshot = {
+                'head_id': 'cached-head', 'head_sequence': 7,
+                'head_file': 'cached.png', 'queued_count': 1,
+                'state': 'uploading', 'dispatch_active': True,
+                'target_binding': self.binding,
+            }
+            snapshot = MAIN.WatcherApp._watch_diagnostic_snapshot(app)
+            self.assertEqual('cached-head', snapshot['head_id'])
+            self.assertEqual(7, snapshot['head_sequence'])
+            self.assertFalse(snapshot['worker_running'])
+            self.assertIn('health_status', snapshot)
+            self.assertIn('health_reason_id', snapshot)
+            self.assertIn('health_transport_state', snapshot)
+            self.assertIn('health_transport_phase', snapshot)
+            self.assertIn('health_transport_phase_age_seconds', snapshot)
+            self.assertIn('health_receipt_state', snapshot)
+            self.assertIn('health_active_conditions', snapshot)
+            self.assertIn('health_available_actions', snapshot)
+        finally:
+            release.set()
+            holder.join(TEST_QUEUE_RETRY_DELAY_SECONDS)
+
+    def test_lifecycle_result_fallback_recovers_lost_publication_wake(self) -> None:
+        """Recover exact-cohort terminal result after a missing queue wake.
+
+        Returns:
+        None: Force Finish retains its exact cohort, and Stop retries consume
+            only their own callback after a duplicate wake is ignored.
+        """
+        app = MAIN.WatcherApp.__new__(MAIN.WatcherApp)
+        app._watch_publication_results_lock = threading.Lock()
+        operation = object()
+        cohort = (object(), object())
+        exact_event = {
+            'kind': 'watch_force_finished',
+            'payload': {
+                'operation': operation,
+                'workers': list(cohort),
+                'result_key': id(operation),
+            },
+        }
+        app._watch_force_finish_results = {id(operation): exact_event}
+        app._watch_retained_stop_pending = {}
+
+        recovered = MAIN.WatcherApp._take_watcher_publication_fallback(app)
+
+        self.assertIs(exact_event, recovered)
+        self.assertIs(operation, recovered['payload']['operation'])
+        self.assertEqual(list(cohort), recovered['payload']['workers'])
+        self.assertEqual({}, app._watch_force_finish_results)
+
+        stop_worker, events, _dispatched = self.make_watcher()
+        app.worker = stop_worker
+        app.events = events
+        app.exiting = False
+        app.flights = SimpleNamespace(
+            ui_language=SimpleNamespace(get=lambda: 'en'),
+        )
+        app.status_var = mock.Mock()
+        app.write_log = mock.Mock()
+        app.refresh_watcher_action = mock.Mock()
+        app._event_drain_total_count = 0
+        app._event_drain_last_count = 0
+        first_result: list[bool] = []
+        first_notify = mock.Mock(
+            side_effect=lambda persisted: first_result.append(persisted),
+        )
+        first_callbacks: list[Callable[[bool], None]] = []
+        app._watch_retained_stop_pending = {
+            id(stop_worker): (stop_worker, first_callbacks, first_notify),
+        }
+        failed_event = {
+            'kind': 'watch_stop_retained',
+            'payload': {
+                'worker': stop_worker, 'error': 'retention failed',
+                'error_type': 'OSError', 'on_persisted': first_notify,
+            },
+        }
+        events.put(failed_event)
+        MAIN.WatcherApp._drain_event_batch(app)
+        self.assertEqual([False], first_result)
+        self.assertNotIn(id(stop_worker), app._watch_retained_stop_pending)
+
+        retry_result: list[bool] = []
+        retry_notify = mock.Mock(
+            side_effect=lambda persisted: retry_result.append(persisted),
+        )
+        retry_callbacks: list[Callable[[bool], None]] = []
+        app._watch_retained_stop_pending[id(stop_worker)] = (
+            stop_worker, retry_callbacks, retry_notify,
+        )
+        stop_worker._retained_stop_publishing.set()
+        stop_worker._retained_stop_publication_done.clear()
+        events.put(failed_event)
+        events.put(failed_event)
+
+        MAIN.WatcherApp._drain_event_batch(app)
+
+        self.assertEqual([False], first_result)
+        self.assertEqual([], retry_result)
+        self.assertIs(
+            retry_notify,
+            app._watch_retained_stop_pending[id(stop_worker)][2],
+        )
+
+        stop_worker._retained_stop_cutoff = time.time()
+        stop_worker._retained_stop_durable = True
+        stop_worker._retained_stop_publication_error = ''
+        stop_worker._retained_stop_publishing.clear()
+        stop_worker._retained_stop_publication_done.set()
+        retry_event = MAIN.WatcherApp._take_watcher_publication_fallback(app)
+        self.assertIsNotNone(retry_event)
+        self.assertIs(retry_notify, retry_event['payload']['on_persisted'])
+        events.put(retry_event)
+        MAIN.WatcherApp._drain_event_batch(app)
+
+        self.assertEqual([True], retry_result)
+        self.assertNotIn(id(stop_worker), app._watch_retained_stop_pending)
+        events.put(retry_event)
+        MAIN.WatcherApp._drain_event_batch(app)
+        self.assertEqual([False], first_result)
+        self.assertEqual([True], retry_result)
 
 
 class WatcherFactoryResetTests(unittest.TestCase):
@@ -2836,6 +3040,43 @@ class WatcherFactoryResetTests(unittest.TestCase):
 class DesktopCaptureRevocationTests(unittest.TestCase):
     """Exercise the shared Qt capture backend's authenticated key cleanup."""
 
+    def test_mode_presentation_cache_does_not_wait_for_settings_lock(self) -> None:
+        """Keep display reads responsive during a serialized Settings write.
+
+        Returns:
+            None: The immutable cached view is readable while the verified
+                command view remains under its existing owner lock.
+        """
+        owner = object.__new__(GuiModeOwner)
+        owner._lock = threading.Lock()
+        cached = ModeView(state='legacy', record=None)
+        owner._view = cached
+        locked = threading.Event()
+        release_lock = threading.Event()
+
+        def hold_settings_lock() -> None:
+            """Hold the owner lock as a slow configuration write would.
+
+            Returns:
+                None: Signals the test before waiting for fixture release.
+            """
+            with owner._lock:
+                locked.set()
+                release_lock.wait()
+
+        writer = threading.Thread(target=hold_settings_lock, daemon=True)
+        started = False
+        try:
+            writer.start()
+            started = True
+            self.assertTrue(locked.wait(TEST_EVENT_WAIT_SECONDS))
+            self.assertIs(cached, owner.presentation_view())
+        finally:
+            release_lock.set()
+            if started:
+                writer.join(TEST_EVENT_WAIT_SECONDS)
+        self.assertFalse(writer.is_alive())
+
     def test_snapshot_marks_only_the_real_initial_scan_as_watcher_starting(self) -> None:
         """Expose the existing worker's initial scan without confusing recovery.
 
@@ -2848,8 +3089,9 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
             store = watcher_state.ConfigStore(profile / 'config.json')
             config = store.load()
             mode = mock.MagicMock(spec=GuiModeOwner)
-            mode.view.return_value.state = 'legacy'
-            mode.view.return_value.record = None
+            mode.presentation_view.return_value = ModeView(
+                state='legacy', record=None,
+            )
             with mock.patch.object(watcher_state, 'CONFIG_DIR', profile):
                 capture = watcher_desktop.DesktopCapture(
                     store, lambda: config, mode, lambda: None,
@@ -2863,6 +3105,7 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
                 )
                 capture.worker = worker
                 self.assertTrue(capture.snapshot().watcher_starting)
+                mode.view.assert_not_called()
                 worker.initial_captured = True
                 self.assertFalse(capture.snapshot().watcher_starting)
                 worker.initial_captured = False
@@ -2894,21 +3137,85 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
                 mode.acquire.return_value = ticket
                 mode.save.side_effect = lambda save, **_options: save()
                 positive = {'ok': True, 'action': 'revoke'}
+                recorder_entered = threading.Event()
+                utc_entered = threading.Event()
+                optional_release = threading.Event()
+                revoke_entered = threading.Event()
+
+                def hold_optional_owner(entered: threading.Event) -> None:
+                    """Hold an optional local reader until the test releases it.
+
+                    Args:
+                        entered (threading.Event): Signals physical owner entry.
+                    Returns:
+                        None: Waits for the explicit cleanup event.
+                    """
+                    entered.set()
+                    if not optional_release.wait(TEST_EVENT_WAIT_SECONDS):
+                        raise TimeoutError('Held optional owner was not released.')
+
+                def revoke_while_optional_owners_live(
+                    upload_url: str, api_key: str, *,
+                    before_request: Callable[[], None] | None = None,
+                ) -> dict[str, JsonValue]:
+                    """Record exact revoke dispatch while local readers remain held.
+
+                    Args:
+                        upload_url (str): Captured API endpoint.
+                        api_key (str): Captured credential used by the finalizer.
+                        before_request (Callable[[], None] | None): Captured ticket
+                            checkpoint required immediately before dispatch.
+                    Returns:
+                        dict[str, JsonValue]: Positive exact-key revoke response.
+                    """
+                    if before_request is not None:
+                        before_request()
+                    if not (recorder_thread.is_alive() and utc_thread.is_alive()):
+                        raise AssertionError('Optional owners ended before revoke dispatch.')
+                    revoke_entered.set()
+                    return positive
+
+                recorder_thread = threading.Thread(
+                    target=hold_optional_owner, args=(recorder_entered,), daemon=True,
+                )
+                utc_thread = threading.Thread(
+                    target=hold_optional_owner, args=(utc_entered,), daemon=True,
+                )
+                recorder_thread.start()
+                utc_thread.start()
+                self.assertTrue(recorder_entered.wait(TEST_EVENT_WAIT_SECONDS))
+                self.assertTrue(utc_entered.wait(TEST_EVENT_WAIT_SECONDS))
                 with (
                     mock.patch.object(watcher_state, 'CONFIG_DIR', profile),
                     mock.patch.object(watcher_state, 'STATE_PATH', profile / 'state.json'),
-                    mock.patch.object(watcher_desktop, 'revoke_upload_key', return_value=positive) as revoke,
+                    mock.patch.object(
+                        watcher_desktop, 'revoke_upload_key',
+                        side_effect=revoke_while_optional_owners_live,
+                    ) as revoke,
                 ):
                     desktop = watcher_configuration.DesktopConfiguration(store, config, mode)
                     capture = watcher_desktop.DesktopCapture(
                         store, desktop.current, mode, desktop.active,
                         persist_revoked_config=desktop.persist_revoked_config,
                     )
+                    capture.recorder = SimpleNamespace(
+                        is_alive=recorder_thread.is_alive, stop=mock.Mock(),
+                        pause_event=threading.Event(), stop_event=threading.Event(),
+                        telemetry_snapshot=lambda: None,
+                        diagnostics_snapshot=lambda: {'sample_count': 0},
+                    )
+                    capture.utc = SimpleNamespace(
+                        is_alive=utc_thread.is_alive, stop=mock.Mock(),
+                        status=lambda: '',
+                    )
                     try:
                         capture.revoke_legacy()
                         operation = capture.finalizer
                         self.assertIsNotNone(operation)
                         assert operation is not None
+                        self.assertTrue(revoke_entered.wait(TEST_EVENT_WAIT_SECONDS))
+                        self.assertTrue(recorder_thread.is_alive())
+                        self.assertTrue(utc_thread.is_alive())
                         operation.join(TEST_WORKER_JOIN_SECONDS)
                         self.assertFalse(operation.is_alive())
                         mode.acquire.assert_called_once()
@@ -2935,6 +3242,9 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
                             )
                             ticket.close.assert_called_once()
                     finally:
+                        optional_release.set()
+                        recorder_thread.join(TEST_EVENT_WAIT_SECONDS)
+                        utc_thread.join(TEST_EVENT_WAIT_SECONDS)
                         if capture.lease is not None:
                             capture.lease.release()
 
@@ -2961,8 +3271,8 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
                 http_transport.normalize_upload_url(config.gallery_url), config.api_key,
             )
             plan = SessionPlan(
-                directory=session, binding=binding, languages=(),
-                reports_enabled=False,
+                directory=session, binding=binding, languages=('en',),
+                reports_enabled=True,
             )
             plan.save()
             screenshots = profile / 'screenshots'
@@ -3091,9 +3401,31 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
                 _producer_stop=threading.Event(),
                 _producer_wake=threading.Event(),
                 _diagnostic_phase='upload',
+                _set_diagnostic_phase=mock.Mock(),
                 _transport_active=threading.Event(),
                 _pending_transport=None,
                 stop=mock.Mock(),
+                _lease_release_started=False,
+            )
+            active_worker._force_finish_durable = False
+            active_worker._force_finish_publication_error = ''
+            active_worker._force_finish_operation_id = 0
+            active_worker._set_lifecycle_phase = mock.Mock()
+            active_worker._publish_lifecycle_projection_safely = mock.Mock()
+            active_worker.begin_force_finish_publication = (
+                watcher_workers.WatcherThread.begin_force_finish_publication.__get__(
+                    active_worker, watcher_workers.WatcherThread,
+                )
+            )
+            active_worker.mark_force_finish_durable = (
+                watcher_workers.WatcherThread.mark_force_finish_durable.__get__(
+                    active_worker, watcher_workers.WatcherThread,
+                )
+            )
+            active_worker.complete_force_finish_publication = (
+                watcher_workers.WatcherThread.complete_force_finish_publication.__get__(
+                    active_worker, watcher_workers.WatcherThread,
+                )
             )
             active_worker._force_finish_publication_done.set()
             active_worker._transport_active.set()
@@ -3219,13 +3551,27 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
                 _force_finish_publication_done=threading.Event(),
                 _force_finish_requested=threading.Event(),
                 _force_stop_requested=threading.Event(),
+                mark_force_finish_durable=mock.Mock(),
+                complete_force_finish_publication=mock.Mock(),
                 _keep_sources_after_stop=False,
                 _producer_stop=threading.Event(),
                 _producer_wake=threading.Event(),
                 _diagnostic_phase='upload',
+                _set_diagnostic_phase=mock.Mock(),
                 _transport_active=threading.Event(),
                 _pending_transport=None,
                 stop=mock.Mock(),
+                _lease_release_started=False,
+            )
+            active_worker._force_finish_durable = False
+            active_worker._force_finish_publication_error = ''
+            active_worker._force_finish_operation_id = 0
+            active_worker._set_lifecycle_phase = mock.Mock()
+            active_worker._publish_lifecycle_projection_safely = mock.Mock()
+            active_worker.begin_force_finish_publication = (
+                watcher_workers.WatcherThread.begin_force_finish_publication.__get__(
+                    active_worker, watcher_workers.WatcherThread,
+                )
             )
             active_worker._force_finish_publication_done.set()
             active_worker._transport_active.set()
@@ -3266,6 +3612,21 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
                     mode.view.return_value = SimpleNamespace(
                         state='linked_active', record=mode_record,
                     )
+                    active_worker._lease_release_started = True
+                    with self.assertRaisesRegex(RuntimeError, 'lease release'):
+                        capture.force_finish()
+                    self.assertFalse(operation.cancel.is_set())
+                    self.assertFalse(active_worker._force_finish_requested.is_set())
+                    self.assertEqual(0, active_worker._force_finish_operation_id)
+                    self.assertFalse(active_worker._force_finish_publishing.is_set())
+                    self.assertFalse(active_worker._producer_stop.is_set())
+                    self.assertEqual(
+                        0.0, getattr(operation, '_force_finish_cutoff', 0.0),
+                    )
+                    self.assertEqual(plan_before, (session / 'completion.json').read_bytes())
+                    self.assertEqual(queue_before, (session / 'watch-drain.json').read_bytes())
+
+                    active_worker._lease_release_started = False
                     self.assertTrue(capture.force_finish())
                     operation.join(TEST_WORKER_JOIN_SECONDS)
                     self.assertFalse(operation.is_alive())
@@ -3280,6 +3641,8 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
                         session / 'watch-drain.json',
                     )
                     self.assertTrue(saved_queue['force_finished'])
+                    active_worker.mark_force_finish_durable.assert_called_once_with()
+                    active_worker.complete_force_finish_publication.assert_called_once_with('')
                     self.assertEqual([str(original)], saved_queue['pending'])
                     self.assertEqual(
                         b'linked source retained after Force Finish', original.read_bytes(),
@@ -3290,10 +3653,10 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
                     target_lease.release()
 
     def test_force_finish_refuses_after_finalizer_enters_report_analysis(self) -> None:
-        """Do not cancel a report once its finalizer has left the drain barrier.
+        """Do not cancel analysis once its finalizer has left the drain barrier.
 
         Returns:
-            None: The report callback completes after refusal and the accepted
+            None: Analysis completes after refusal and the accepted
                 source, queue journal and plan remain unchanged by Force Finish.
         """
         with tempfile.TemporaryDirectory() as folder:
@@ -3330,8 +3693,8 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
                 http_transport.normalize_upload_url(config.gallery_url), config.api_key,
             )
             plan = SessionPlan(
-                directory=session, binding=binding, languages=(),
-                reports_enabled=False,
+                directory=session, binding=binding, languages=('en',),
+                reports_enabled=True,
             )
             plan.save()
             journal = watch_queue.WatchQueueStore(
@@ -3341,8 +3704,8 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
             journal.reconcile([
                 watch_queue.observe_watch_source(original, time.time()),
             ])
-            report_entered = threading.Event()
-            release_report = threading.Event()
+            analysis_entered = threading.Event()
+            release_analysis = threading.Event()
 
             def wait_for_workers(
                 _cancelled: threading.Event, _deadline: float,
@@ -3360,22 +3723,20 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
             operation = FinalizationWorker(
                 [plan], '', '', wait_for_workers, lambda: None, False,
             )
-            finish_plan = operation.finish_plan
+            analyze_session = flight_workflow_module.analyze_session
 
-            def hold_report(plan_row: SessionPlan) -> None:
-                """Hold genuine finalizer ownership inside report analysis.
+            def hold_analysis(directory: Path) -> FlightAnalysis:
+                """Hold genuine finalizer ownership inside telemetry analysis.
 
                 Args:
-                    plan_row (SessionPlan): Exact flight whose report is advancing.
+                    directory (Path): Exact flight folder being analyzed.
                 Returns:
-                    None: Completes the existing report analysis after refusal.
+                    FlightAnalysis: Real analysis after the Event is released.
                 """
-                report_entered.set()
-                if not release_report.wait(TEST_EVENT_WAIT_SECONDS):
-                    raise TimeoutError('Fixture report owner was not released.')
-                finish_plan(plan_row)
-
-            operation.finish_plan = hold_report
+                analysis_entered.set()
+                if not release_analysis.wait(TEST_EVENT_WAIT_SECONDS):
+                    raise TimeoutError('Fixture analysis owner was not released.')
+                return analyze_session(directory)
             mode = mock.MagicMock(spec=GuiModeOwner)
             mode.view.return_value.state = 'legacy'
             active_worker = SimpleNamespace(
@@ -3396,9 +3757,21 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
                 _producer_stop=threading.Event(),
                 _producer_wake=threading.Event(),
                 _diagnostic_phase='upload',
+                _set_diagnostic_phase=mock.Mock(),
                 _transport_active=threading.Event(),
                 _pending_transport=None,
                 stop=mock.Mock(),
+                _lease_release_started=False,
+            )
+            active_worker._force_finish_durable = False
+            active_worker._force_finish_publication_error = ''
+            active_worker._force_finish_operation_id = 0
+            active_worker._set_lifecycle_phase = mock.Mock()
+            active_worker._publish_lifecycle_projection_safely = mock.Mock()
+            active_worker.begin_force_finish_publication = (
+                watcher_workers.WatcherThread.begin_force_finish_publication.__get__(
+                    active_worker, watcher_workers.WatcherThread,
+                )
             )
             active_worker._force_finish_publication_done.set()
             active_worker._transport_active.set()
@@ -3413,34 +3786,44 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
                 capture.worker = active_worker
                 capture.finalizer = operation
                 try:
-                    operation.start()
-                    self.assertTrue(report_entered.wait(TEST_EVENT_WAIT_SECONDS))
-                    self.assertEqual('analyzing', operation.snapshot().phase)
-                    queue_before = (session / 'watch-drain.json').read_bytes()
-                    plan_before = (session / 'completion.json').read_bytes()
-                    with self.assertRaisesRegex(
-                        RuntimeError, 'available only during the capture drain',
+                    with mock.patch.object(
+                        flight_workflow_module, 'analyze_session', hold_analysis,
                     ):
-                        capture.force_finish()
-                    self.assertFalse(operation.cancel.is_set())
-                    self.assertFalse(active_worker._force_finish_requested.is_set())
-                    self.assertFalse(active_worker._force_finish_publishing.is_set())
-                    active_worker.stop.assert_not_called()
-                    self.assertEqual(queue_before, (session / 'watch-drain.json').read_bytes())
-                    self.assertEqual(plan_before, (session / 'completion.json').read_bytes())
-                    self.assertEqual(
-                        b'report ownership remains with finalizer', original.read_bytes(),
-                    )
-                    release_report.set()
-                    operation.join(TEST_WORKER_JOIN_SECONDS)
-                    self.assertFalse(operation.is_alive())
-                    self.assertEqual('completed', operation.snapshot().phase)
-                    self.assertFalse(operation.cancel.is_set())
-                    self.assertEqual(
-                        b'report ownership remains with finalizer', original.read_bytes(),
-                    )
+                        operation.start()
+                        self.assertTrue(
+                            analysis_entered.wait(TEST_EVENT_WAIT_SECONDS),
+                        )
+                        self.assertEqual('analyzing', operation.snapshot().phase)
+                        queue_before = (session / 'watch-drain.json').read_bytes()
+                        plan_before = (session / 'completion.json').read_bytes()
+                        with self.assertRaisesRegex(
+                            RuntimeError, 'available only during the capture drain',
+                        ):
+                            capture.force_finish()
+                        self.assertFalse(operation.cancel.is_set())
+                        self.assertFalse(active_worker._force_finish_requested.is_set())
+                        self.assertFalse(active_worker._force_finish_publishing.is_set())
+                        self.assertFalse(active_worker._producer_stop.is_set())
+                        self.assertEqual(0, active_worker._force_finish_operation_id)
+                        self.assertEqual(
+                            0.0, getattr(operation, '_force_finish_cutoff', 0.0),
+                        )
+                        active_worker.stop.assert_not_called()
+                        self.assertEqual(queue_before, (session / 'watch-drain.json').read_bytes())
+                        self.assertEqual(plan_before, (session / 'completion.json').read_bytes())
+                        self.assertEqual(
+                            b'report ownership remains with finalizer', original.read_bytes(),
+                        )
+                        release_analysis.set()
+                        operation.join(TEST_WORKER_JOIN_SECONDS)
+                        self.assertFalse(operation.is_alive())
+                        self.assertEqual('completed', operation.snapshot().phase)
+                        self.assertFalse(operation.cancel.is_set())
+                        self.assertEqual(
+                            b'report ownership remains with finalizer', original.read_bytes(),
+                        )
                 finally:
-                    release_report.set()
+                    release_analysis.set()
                     if operation.is_alive():
                         operation.join(TEST_WORKER_JOIN_SECONDS)
                     if capture.lease is not None:

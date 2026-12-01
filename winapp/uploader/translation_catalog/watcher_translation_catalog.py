@@ -9,6 +9,11 @@
 # License: MIT License (see LICENSE file in repository)
 """Localized Watcher recovery text and stable queue labels."""
 
+import math
+import time
+
+from uploader.watcher.health import WatchHealthSnapshot
+
 _WATCH_QUEUE_REFRESH_LABELS = {
     'en': 'Refresh queue / safely resume processing',
     'cs': 'Obnovit frontu / bezpečně znovu spustit zpracování',
@@ -33,6 +38,11 @@ _WATCH_RECOVERY_LABELS = {
            "watch_recovery_confirm_close": "Close the next retained capture locally? This removes it from the queue and retains its screenshots, reports, and upload history.",
            "watch_recovery_closed": "Capture closed locally. Screenshots, reports, and upload history were retained.",
            "watch_recovery_close_failed": "The local close could not be confirmed. Try again after other work stops, or open Help → Support diagnostics…",
+           "legacy_revoke_import_pending": "Accepted Import work for this saved key is unfinished. Complete or resolve it in Import Activity, then retry.",
+           "legacy_revoke_import_alias": "An unfinished Import may use this API key through another gallery address. Resolve it in Import Activity before revoking.",
+           "legacy_revoke_import_unbound": "Import history shows upload activity without a saved target. Review Import Activity before revoking this key.",
+           "legacy_revoke_import_unverified": "Import history could not be verified. Review Import Activity before revoking this key.",
+           "legacy_revoke_pipeline_busy": "Another upload is using this profile. Wait for it to finish, then retry.",
            "watch_recovery_resume_failed": "Watcher could not resume the saved work. Review the retained capture or open Help → Support diagnostics…",
            "watch_recovery_reconnect_failed": "Could not verify the original upload gallery. Reconnect the original account with upload access or close the retained capture locally.",
            "watch_recovery_title": "Review pending upload",
@@ -51,10 +61,137 @@ _WATCH_RECOVERY_LABELS = {
            "force_finish_unavailable": "Waiting for the local capture owner; originals remain protected.",
            "automatic_finish_no_work": "No eligible captured work remains for automatic Finish.",
            "watch_stop_transport_active": "Stop is saved; the current request still owns its transport. Work remains guarded.",
-           "watch_recovery_transport_active": "Review is available once the active upload request ends.",
+           "watch_recovery_transport_active": "Review is open. Decisions are disabled until the active upload request ends.",
+           "watch_review_remote_wait": "Gallery comparison waits for the upload to finish.",
+           "watch_recovery_command_busy": "Review is open. Decisions are disabled while another desktop action is running.",
+           "watch_health_caption": "Watcher health: {status} · {reason} · Pending: {pending} · Last confirmed upload: {confirmed}",
+           "watch_health_healthy": "Healthy",
+           "watch_health_waiting": "Waiting",
+           "watch_health_stalled": "No progress",
+           "watch_health_blocked": "Blocked",
+           "watch_health_reason_healthy_idle": "No queued work",
+           "watch_health_reason_producer_failed": "Folder scan failed",
+           "watch_health_reason_discovery_incomplete": "Folder discovery is incomplete",
+           "watch_health_reason_discovery_capacity_refused": "Queue capacity refused a source",
+           "watch_health_reason_discovery_journal_unavailable": "Queue storage blocked discovery",
+           "watch_health_reason_journal_unavailable": "Queue storage is unavailable",
+           "watch_health_reason_lifecycle_wait": "Waiting for safe shutdown",
+           "watch_health_reason_retained_stop": "Queue retained after Stop",
+           "watch_health_reason_transport_active": "Upload request is still active",
+           "watch_health_reason_transport_state_unknown": "Upload completion is not yet known",
+           "watch_health_reason_rate_limited": "Server asked WinApp to wait",
+           "watch_health_reason_retry_scheduled": "Next retry is scheduled",
+           "watch_health_reason_uncertain_head": "Upload result is unknown; review this head",
+           "watch_health_reason_authorization_required": "Reconnect to the same gallery",
+           "watch_health_reason_blocked_head": "Current queue head is blocked",
+           "watch_health_reason_consumer_working": "Upload queue is making progress",
+           "watch_health_reason_consumer_no_progress": "Upload queue has stopped making progress",
+           "watch_health_reason_producer_no_progress": "Folder scan has stopped making progress",
+           "watch_health_reason_pipeline_held": "Upload pipeline is held by another owner",
+           "watch_health_reason_lease_contended": "Another process owns this local lease",
+           "watch_health_reason_lease_unavailable": "Local lease storage is unavailable",
+           "watch_health_reason_lease_identity_changed": "Local lease identity changed",
+           "watch_health_reason_lease_unverified": "Local lease ownership could not be verified",
+           "watch_health_phase_retained_stop_publication": "Saving retained Stop",
+           "watch_health_phase_force_finish_publication": "Saving Force Finish",
+           "watch_health_phase_producer_exit": "Waiting for folder scan to stop",
+           "watch_health_phase_physical_transport_completion": "Waiting for original transport to end",
+           "watch_health_phase_physical_transport_exit": "Waiting for original transport to exit",
+           "watch_health_phase_recovery_decision_exit": "Waiting for recovery decision owner to exit",
+           "watch_health_phase_ownership_cleanup": "Releasing owned resources",
+           "watch_health_phase_discovery": "Folder discovery",
+           "watch_health_phase_unknown": "Phase unknown",
+           "watch_health_phase_slot": "Transport slot",
+           "watch_health_phase_dns": "DNS lookup",
+           "watch_health_phase_connect": "TCP connection",
+           "watch_health_phase_tls": "TLS handshake",
+           "watch_health_phase_request": "HTTP request",
+           "watch_health_phase_headers": "Response headers",
+           "watch_health_phase_body": "Response body",
+           "watch_health_dispatch_not_started": "HTTP dispatch not started",
+           "watch_health_dispatch_may_have_started": "HTTP request may have been sent",
+           "watch_health_dispatch_unknown": "HTTP dispatch state unknown",
+           "watch_health_lifecycle_detail": "{phase} · {owner} · {age} · {outcome} · next: {action} · {deadline}",
+           "watch_health_owner_none": "owner unknown",
+           "watch_health_owner_producer": "folder scan",
+           "watch_health_owner_journal": "queue storage",
+           "watch_health_owner_consumer": "queue worker",
+           "watch_health_owner_transport": "original upload request",
+           "watch_health_owner_lifecycle": "lifecycle worker",
+           "watch_health_owner_pipeline": "upload pipeline",
+           "watch_health_owner_target": "linked target lease",
+           "watch_health_discovery_detail": "{reason} · checkpoint {age} · next: {action}",
+           "watch_health_inline_caption": "{status} · {reason} · {owner} · next: {action}",
+           "watch_health_metrics": "Blocker age: {blocker_age} · No progress: {progress} · Transport: {transport} · Receipt: {receipt} · Last confirmed: {confirmed}",
+           "watch_health_condition": "{scope} · {owner}: {reason} · {phase} · {age} · next: {action} · {deadline}",
+           "watch_health_retry_detail": "Next retry: {deadline}",
+           "watch_health_scope_none": "No scope",
+           "watch_health_scope_item": "Item",
+           "watch_health_scope_queue": "Queue",
+           "watch_health_scope_profile": "Profile",
+           "watch_health_scope_target": "Target",
+           "watch_health_lease_detail": "{owner} lease: {state} · {stage} · {age}",
+           "watch_health_lease_owner_profile": "Profile-wide",
+           "watch_health_lease_owner_target": "Linked target",
+           "watch_health_lease_state_held": "held by this Watcher",
+           "watch_health_lease_state_contended": "contended",
+           "watch_health_lease_state_unavailable": "unavailable",
+           "watch_health_lease_state_identity_changed": "identity changed",
+           "watch_health_lease_state_unverified": "unverified",
+           "watch_health_lease_state_unknown": "unknown",
+           "watch_health_lease_state_not_applicable": "not applicable",
+           "watch_health_lease_stage_unknown": "stage unknown",
+           "watch_health_lease_stage_workspace_directory": "workspace directory",
+           "watch_health_lease_stage_lock_open": "lock open",
+           "watch_health_lease_stage_native_lock": "native lock",
+           "watch_health_lease_stage_workspace_verify": "workspace verification",
+           "watch_health_lease_stage_compatibility_marker": "compatibility marker",
+           "watch_health_lease_stage_marker_identity": "marker identity",
+           "watch_health_scope_app": "Application",
+           "watch_health_phase_other": "phase {phase}",
+           "watch_health_transport_active": "active",
+           "watch_health_transport_idle": "idle",
+           "watch_health_transport_unknown": "unknown",
+           "watch_health_transport_not_applicable": "not applicable",
+           "watch_health_receipt_confirmed": "confirmed",
+           "watch_health_receipt_none": "no receipt",
+           "watch_health_receipt_unknown": "unknown",
+           "watch_health_receipt_not_applicable": "not applicable",
+           "watch_health_elapsed_seconds": "{seconds} s elapsed",
+           "watch_health_elapsed_unknown": "elapsed time unavailable",
+           "watch_health_deadline_unknown": "no deadline is set",
+           "watch_health_deadline_unavailable": "deadline unavailable",
+           "watch_health_deadline_at": "deadline {timestamp}",
+           "watch_health_outcome_requested": "requested",
+           "watch_health_outcome_publishing": "saving; not yet confirmed",
+           "watch_health_outcome_durable": "saved and confirmed",
+           "watch_health_outcome_failed": "publication failed",
+           "watch_health_discovery_reason_scan_incomplete": "scan incomplete; some sources may remain unadmitted",
+           "watch_health_discovery_reason_capacity_refused": "admission limit reached; source retained",
+           "watch_health_discovery_reason_journal_unavailable": "queue publication needs review",
+           "watch_health_discovery_reason_unknown": "discovery incomplete",
+           "watch_health_action_inspect_lifecycle": "Inspect lifecycle status",
+           "watch_health_action_review_queue": "Review queue storage",
+           "watch_health_action_retain_queue": "Keep pending photos",
+           "watch_health_action_review_retained_queue": "Review retained work",
+           "watch_health_action_inspect_transport": "Inspect upload transport",
+           "watch_health_action_review_receipt": "Review upload receipt",
+           "watch_health_action_reconnect_same_target": "Reconnect to the same gallery",
+           "watch_health_action_review_head": "Review the queue head",
+           "watch_health_action_wait_until_retry": "Wait until the scheduled retry",
+           "watch_health_action_inspect_blocker": "Inspect the current blocker",
+           "watch_health_action_retry_if_safe": "Retry only if safe",
+           "watch_health_action_inspect_status": "Inspect current status",
+           "watch_health_action_wait_for_pipeline": "Wait for the upload pipeline",
+           "watch_health_action_review_retained_queue": "Review retained work",
+           "watch_health_action_inspect_sources": "Inspect source folder",
+           "watch_health_action_retry_discovery": "Retry folder scan",
+           "watch_health_action_none": "Inspect status",
            "watch_recovery_loading": "Reading pending queue and exact target evidence…",
            "watch_recovery_snapshot_failed": "Pending queue could not be read. No recovery decision is available.",
            "watch_recovery_decision_unexpected": "Recovery decision could not be completed. The item remains pending.",
+           "watch_recovery_intent_pending": "A saved recovery decision is still unresolved. Keep this session and its original files. Retry the saved decision only when the exact target and storage evidence are available.",
+           "watch_recovery_retry_saved_decision": "Retry saved decision",
            "watch_recovery_decision_processing": "Saving the selected recovery decision…",
            "watch_recovery_hide_processing": "Hide (saving decision…)",
            "watch_recovery_wake_failed": "The decision was saved, but Watcher could not be woken. Review the pending queue.",
@@ -80,7 +217,7 @@ _WATCH_RECOVERY_LABELS = {
            "watch_recovery_prior_identity": "Earlier retained item {marker}: {name}\nSHA-256: {digest}… · target: {target}",
            "watch_recovery_clear": "No pending upload requires review.",
            "watch_recovery_receipt_unavailable": "Receipt-only confirmation is unavailable for this state.",
-           "watch_recovery_file_details": "Local capture: {modified} · Size: {size} bytes\nSHA-256: {digest}…\nVerified target: {binding}\nLast confirmed queue sequence: {confirmed} · {confirmed_at}\nLast progress: {progress} · {progress_at}\nHead phase: {phase} · HTTP {http_status}",
+           "watch_recovery_file_details": "Local capture: {modified} · Size: {size} bytes\nSHA-256: {digest}…\nVerified target: {binding}\nLast confirmed queue sequence: {confirmed} · {confirmed_at}\nLast progress: {progress} · {progress_at}\nHead phase: {phase} · HTTP {http_status}\nHead attempts: {attempts} · Saved retry deadline (wall time): {retry_at}",
            "watch_recovery_none": "none",
            "watch_recovery_source_missing": "Exact retained source unavailable: {error}",
            "watch_recovery_source_missing_short": "Local preview unavailable",
@@ -114,6 +251,11 @@ _WATCH_RECOVERY_LABELS = {
            "watch_recovery_confirm_close": "Uzavřít další uloženou relaci místně? Relace se vyřadí z fronty a její snímky, reporty i historie uploadu se zachovají.",
            "watch_recovery_closed": "Relace byla místně uzavřena. Snímky, reporty i historie uploadu zůstaly zachované.",
            "watch_recovery_close_failed": "Místní uzavření se nepodařilo potvrdit. Zkuste to po skončení ostatních úloh nebo otevřete Nápověda → Diagnostika pro podporu…",
+           "legacy_revoke_import_pending": "Nedokončený Import může používat uložený klíč. Dokončete nebo vyřešte jeho soubory v Aktivitě Importu a zkuste to znovu.",
+           "legacy_revoke_import_alias": "Nedokončený Import může používat tento klíč přes jinou adresu galerie. Před revokací jej vyřešte v Aktivitě Importu.",
+           "legacy_revoke_import_unbound": "Historie Importu obsahuje nahrávání bez uloženého cíle. Před revokací klíče zkontrolujte Aktivitu Importu.",
+           "legacy_revoke_import_unverified": "Historii Importu nelze ověřit. Před revokací klíče zkontrolujte Aktivitu Importu.",
+           "legacy_revoke_pipeline_busy": "Tento profil právě používá jiné nahrávání. Počkejte na jeho dokončení a zkuste to znovu.",
            "watch_recovery_resume_failed": "Sledovátko nemohlo pokračovat v uložené práci. Zkontrolujte uloženou relaci nebo otevřete Nápověda → Diagnostika pro podporu…",
            "watch_recovery_reconnect_failed": "Původní cílovou galerii se nepodařilo ověřit. Znovu propojte původní účet s oprávněním k uploadu nebo relaci místně uzavřete.",
            "watch_recovery_title": "Zkontrolovat čekající nahrání",
@@ -132,10 +274,137 @@ _WATCH_RECOVERY_LABELS = {
            "force_finish_unavailable": "Čeká se na vlastníka lokálního snímání; originály zůstávají chráněné.",
            "automatic_finish_no_work": "Pro automatické dokončení nezbývá žádná způsobilá zachycená práce.",
            "watch_stop_transport_active": "Zastavení je uloženo; aktuální požadavek stále vlastní přenos. Práce zůstává chráněná.",
-           "watch_recovery_transport_active": "Kontrola bude dostupná po skončení aktuálního požadavku na nahrání.",
+           "watch_recovery_transport_active": "Kontrola je otevřená. Rozhodnutí jsou vypnutá do skončení aktuálního požadavku na nahrání.",
+           "watch_review_remote_wait": "Porovnání s galerií počká na dokončení nahrávání.",
+           "watch_recovery_command_busy": "Kontrola je otevřená. Rozhodnutí jsou vypnutá, dokud běží jiná akce aplikace.",
+           "watch_health_caption": "Stav Sledovátka: {status} · {reason} · Čeká: {pending} · Poslední potvrzené nahrání: {confirmed}",
+           "watch_health_healthy": "V pořádku",
+           "watch_health_waiting": "Čeká",
+           "watch_health_stalled": "Bez pokroku",
+           "watch_health_blocked": "Blokováno",
+           "watch_health_reason_healthy_idle": "Fronta je prázdná",
+           "watch_health_reason_producer_failed": "Skenování složky selhalo",
+           "watch_health_reason_discovery_incomplete": "Prohledání složky není úplné",
+           "watch_health_reason_discovery_capacity_refused": "Kapacita fronty odmítla zdroj",
+           "watch_health_reason_discovery_journal_unavailable": "Úložiště fronty blokuje prohledání",
+           "watch_health_reason_journal_unavailable": "Úložiště fronty není dostupné",
+           "watch_health_reason_lifecycle_wait": "Čeká se na bezpečné ukončení",
+           "watch_health_reason_retained_stop": "Fronta zůstává zachována po zastavení",
+           "watch_health_reason_transport_active": "Požadavek na upload stále běží",
+           "watch_health_reason_transport_state_unknown": "Dokončení uploadu zatím není známé",
+           "watch_health_reason_rate_limited": "Server požaduje vyčkání",
+           "watch_health_reason_retry_scheduled": "Další pokus je naplánován",
+           "watch_health_reason_uncertain_head": "Výsledek uploadu není znám; zkontrolujte tuto položku",
+           "watch_health_reason_authorization_required": "Znovu se připojte ke stejné galerii",
+           "watch_health_reason_blocked_head": "Aktuální hlava fronty je blokována",
+           "watch_health_reason_consumer_working": "Fronta uploadu pokračuje",
+           "watch_health_reason_consumer_no_progress": "Fronta uploadu nepokračuje",
+           "watch_health_reason_producer_no_progress": "Skenování složky nepokračuje",
+           "watch_health_reason_pipeline_held": "Upload pipeline drží jiný vlastník",
+           "watch_health_reason_lease_contended": "Místní zámek vlastní jiný proces",
+           "watch_health_reason_lease_unavailable": "Úložiště místního zámku není dostupné",
+           "watch_health_reason_lease_identity_changed": "Identita místního zámku se změnila",
+           "watch_health_reason_lease_unverified": "Vlastnictví místního zámku nelze ověřit",
+           "watch_health_phase_retained_stop_publication": "Ukládá se zachované zastavení",
+           "watch_health_phase_force_finish_publication": "Ukládá se Force Finish",
+           "watch_health_phase_producer_exit": "Čeká se na ukončení skenování složky",
+           "watch_health_phase_physical_transport_completion": "Čeká se na ukončení původního přenosu",
+           "watch_health_phase_physical_transport_exit": "Čeká se na ukončení původního přenosu",
+           "watch_health_phase_recovery_decision_exit": "Čeká se na ukončení vlastníka rozhodnutí o obnově",
+           "watch_health_phase_ownership_cleanup": "Uvolňují se vlastněné prostředky",
+           "watch_health_phase_discovery": "Prohledávání složky",
+           "watch_health_phase_unknown": "Neznámá fáze",
+           "watch_health_phase_slot": "Transportní slot",
+           "watch_health_phase_dns": "Vyhledávání DNS",
+           "watch_health_phase_connect": "TCP připojení",
+           "watch_health_phase_tls": "TLS handshake",
+           "watch_health_phase_request": "HTTP požadavek",
+           "watch_health_phase_headers": "Hlavičky odpovědi",
+           "watch_health_phase_body": "Tělo odpovědi",
+           "watch_health_dispatch_not_started": "Odeslání HTTP požadavku nezačalo",
+           "watch_health_dispatch_may_have_started": "HTTP požadavek mohl být odeslán",
+           "watch_health_dispatch_unknown": "Stav odeslání HTTP požadavku není známý",
+           "watch_health_lifecycle_detail": "{phase} · {owner} · {age} · {outcome} · dále: {action} · {deadline}",
+           "watch_health_owner_none": "vlastník není znám",
+           "watch_health_owner_producer": "skenování složky",
+           "watch_health_owner_journal": "úložiště fronty",
+           "watch_health_owner_consumer": "zpracování fronty",
+           "watch_health_owner_transport": "původní požadavek na upload",
+           "watch_health_owner_lifecycle": "proces životního cyklu",
+           "watch_health_owner_pipeline": "upload pipeline",
+           "watch_health_owner_target": "zámek cílové galerie",
+           "watch_health_discovery_detail": "{reason} · kontrola {age} · dále: {action}",
+           "watch_health_inline_caption": "{status} · {reason} · {owner} · dále: {action}",
+           "watch_health_metrics": "Stáří blokátoru: {blocker_age} · Bez pokroku: {progress} · Přenos: {transport} · Potvrzení: {receipt} · Poslední potvrzené nahrání: {confirmed}",
+           "watch_health_condition": "{scope} · {owner}: {reason} · {phase} · {age} · dále: {action} · {deadline}",
+           "watch_health_retry_detail": "Další pokus: {deadline}",
+           "watch_health_scope_none": "Bez rozsahu",
+           "watch_health_scope_item": "Položka",
+           "watch_health_scope_queue": "Fronta",
+           "watch_health_scope_profile": "Profil",
+           "watch_health_scope_target": "Cíl",
+           "watch_health_lease_detail": "Zámek {owner}: {state} · {stage} · {age}",
+           "watch_health_lease_owner_profile": "Celý profil",
+           "watch_health_lease_owner_target": "Cílová galerie",
+           "watch_health_lease_state_held": "drží tento Watcher",
+           "watch_health_lease_state_contended": "obsazený jiným vlastníkem",
+           "watch_health_lease_state_unavailable": "nedostupný",
+           "watch_health_lease_state_identity_changed": "identita změněna",
+           "watch_health_lease_state_unverified": "neověřený",
+           "watch_health_lease_state_unknown": "neznámý",
+           "watch_health_lease_state_not_applicable": "nepoužije se",
+           "watch_health_lease_stage_unknown": "fáze není známa",
+           "watch_health_lease_stage_workspace_directory": "adresář pracovního prostoru",
+           "watch_health_lease_stage_lock_open": "otevření zámku",
+           "watch_health_lease_stage_native_lock": "zámek systému",
+           "watch_health_lease_stage_workspace_verify": "ověření pracovního prostoru",
+           "watch_health_lease_stage_compatibility_marker": "značka kompatibility",
+           "watch_health_lease_stage_marker_identity": "identita značky",
+           "watch_health_scope_app": "Aplikace",
+           "watch_health_phase_other": "fáze {phase}",
+           "watch_health_transport_active": "aktivní",
+           "watch_health_transport_idle": "nečinný",
+           "watch_health_transport_unknown": "neznámý",
+           "watch_health_transport_not_applicable": "nepoužije se",
+           "watch_health_receipt_confirmed": "potvrzeno",
+           "watch_health_receipt_none": "bez potvrzení",
+           "watch_health_receipt_unknown": "neznámé",
+           "watch_health_receipt_not_applicable": "nepoužije se",
+           "watch_health_elapsed_seconds": "uplynulo {seconds} s",
+           "watch_health_elapsed_unknown": "doba není známa",
+           "watch_health_deadline_unknown": "termín není stanoven",
+           "watch_health_deadline_unavailable": "termín není možné zobrazit",
+           "watch_health_deadline_at": "termín {timestamp}",
+           "watch_health_outcome_requested": "vyžádáno",
+           "watch_health_outcome_publishing": "ukládá se; zatím nepotvrzeno",
+           "watch_health_outcome_durable": "uloženo a ověřeno",
+           "watch_health_outcome_failed": "zápis selhal",
+           "watch_health_discovery_reason_scan_incomplete": "sken není úplný; některé zdroje nemusely být přijaty",
+           "watch_health_discovery_reason_capacity_refused": "limit přijetí dosažen; zdroj zůstává zachován",
+           "watch_health_discovery_reason_journal_unavailable": "úložiště fronty vyžaduje kontrolu",
+           "watch_health_discovery_reason_unknown": "sken není úplný",
+           "watch_health_action_inspect_lifecycle": "Zkontrolovat stav operace",
+           "watch_health_action_review_queue": "Zkontrolovat úložiště fronty",
+           "watch_health_action_retain_queue": "Ponechat čekající fotografie",
+           "watch_health_action_review_retained_queue": "Zkontrolovat zachovanou práci",
+           "watch_health_action_inspect_transport": "Zkontrolovat přenos uploadu",
+           "watch_health_action_review_receipt": "Zkontrolovat potvrzení uploadu",
+           "watch_health_action_reconnect_same_target": "Znovu se připojit ke stejné galerii",
+           "watch_health_action_review_head": "Zkontrolovat hlavu fronty",
+           "watch_health_action_wait_until_retry": "Počkat na naplánovaný pokus",
+           "watch_health_action_inspect_blocker": "Zkontrolovat aktuální blokaci",
+           "watch_health_action_retry_if_safe": "Opakovat jen pokud je to bezpečné",
+           "watch_health_action_inspect_status": "Zkontrolovat aktuální stav",
+           "watch_health_action_wait_for_pipeline": "Počkat na upload pipeline",
+           "watch_health_action_review_retained_queue": "Zkontrolovat zachovanou práci",
+           "watch_health_action_inspect_sources": "Zkontrolovat zdrojovou složku",
+           "watch_health_action_retry_discovery": "Opakovat sken složky",
+           "watch_health_action_none": "Zkontrolovat stav",
            "watch_recovery_loading": "Načítá se čekající fronta a přesný cíl…",
            "watch_recovery_snapshot_failed": "Čekající frontu nelze načíst. Rozhodnutí o obnově nejsou dostupná.",
            "watch_recovery_decision_unexpected": "Rozhodnutí o obnově se nepodařilo dokončit. Položka zůstává ve frontě.",
+           "watch_recovery_intent_pending": "Uložené rozhodnutí o obnově stále není vyřešeno. Ponechte tuto relaci i původní soubory. Zopakujte rozhodnutí až po zpřístupnění přesného cíle a úložiště.",
+           "watch_recovery_retry_saved_decision": "Zopakovat uložené rozhodnutí",
            "watch_recovery_decision_processing": "Ukládá se zvolené rozhodnutí o obnově…",
            "watch_recovery_hide_processing": "Skrýt (ukládá se rozhodnutí…)",
            "watch_recovery_wake_failed": "Rozhodnutí je uloženo, ale Sledovátko se nepodařilo probudit. Zkontrolujte čekající frontu.",
@@ -161,7 +430,7 @@ _WATCH_RECOVERY_LABELS = {
            "watch_recovery_prior_identity": "Dřívější ponechaná položka {marker}: {name}\nSHA-256: {digest}… · cíl: {target}",
            "watch_recovery_clear": "Žádné čekající nahrání nevyžaduje kontrolu.",
            "watch_recovery_receipt_unavailable": "Potvrzení dokladem není pro tento stav dostupné.",
-           "watch_recovery_file_details": "Místní pořízení: {modified} · Velikost: {size} bajtů\nSHA-256: {digest}…\nOvěřený cíl: {binding}\nPoslední potvrzená sekvence: {confirmed} · {confirmed_at}\nPoslední postup: {progress} · {progress_at}\nFáze hlavy: {phase} · HTTP {http_status}",
+           "watch_recovery_file_details": "Místní pořízení: {modified} · Velikost: {size} bajtů\nSHA-256: {digest}…\nOvěřený cíl: {binding}\nPoslední potvrzená sekvence: {confirmed} · {confirmed_at}\nPoslední postup: {progress} · {progress_at}\nFáze hlavy: {phase} · HTTP {http_status}\nPokusy hlavy: {attempts} · Uložený termín dalšího pokusu (podle hodin): {retry_at}",
            "watch_recovery_none": "žádný",
            "watch_recovery_source_missing": "Přesný zdroj není dostupný: {error}",
            "watch_recovery_source_missing_short": "Náhled místního souboru není dostupný",
@@ -195,6 +464,11 @@ _WATCH_RECOVERY_LABELS = {
            "watch_recovery_confirm_close": "Nächste gespeicherte Aufnahme lokal schließen? Sie wird aus der Warteschlange entfernt. Bildschirmfotos, Berichte und der Upload-Verlauf bleiben erhalten.",
            "watch_recovery_closed": "Aufnahme lokal geschlossen. Bildschirmfotos, Berichte und der Upload-Verlauf wurden aufbewahrt.",
            "watch_recovery_close_failed": "Das lokale Schließen konnte nicht bestätigt werden. Warten Sie auf andere laufende Aufgaben oder öffnen Sie Hilfe → Supportdiagnose…",
+           "legacy_revoke_import_pending": "Ein nicht abgeschlossener Import kann diesen gespeicherten Schlüssel verwenden. Schließen oder klären Sie ihn in der Importaktivität und versuchen Sie es erneut.",
+           "legacy_revoke_import_alias": "Ein nicht abgeschlossener Import kann diesen API-Schlüssel über eine andere Galerieadresse verwenden. Klären Sie ihn vor dem Widerruf in der Importaktivität.",
+           "legacy_revoke_import_unbound": "Die Importhistorie enthält Upload-Aktivität ohne gespeichertes Ziel. Prüfen Sie die Importaktivität vor dem Widerruf.",
+           "legacy_revoke_import_unverified": "Die Importhistorie konnte nicht verifiziert werden. Prüfen Sie die Importaktivität vor dem Widerruf.",
+           "legacy_revoke_pipeline_busy": "Ein anderer Upload verwendet dieses Profil. Warten Sie auf dessen Abschluss und versuchen Sie es erneut.",
            "watch_recovery_resume_failed": "Die Ordnerüberwachung konnte die gespeicherten Vorgänge nicht fortsetzen. Prüfen Sie die gespeicherte Aufnahme oder öffnen Sie Hilfe → Supportdiagnose…",
            "watch_recovery_reconnect_failed": "Die ursprüngliche Upload-Galerie konnte nicht verifiziert werden. Verbinden Sie das ursprüngliche Konto mit Upload-Berechtigung erneut oder schließen Sie die gespeicherte Aufnahme lokal.",
            "watch_recovery_title": "Ausstehenden Upload prüfen",
@@ -213,10 +487,137 @@ _WATCH_RECOVERY_LABELS = {
            "force_finish_unavailable": "Warten auf den lokalen Aufnahmebesitzer; Originale bleiben geschützt.",
            "automatic_finish_no_work": "Für den automatischen Abschluss sind keine geeigneten erfassten Aufgaben mehr vorhanden.",
            "watch_stop_transport_active": "Stopp gespeichert; die aktuelle Anfrage besitzt weiterhin den Transport. Arbeit bleibt geschützt.",
-           "watch_recovery_transport_active": "Die Prüfung ist verfügbar, sobald der laufende Upload endet.",
+           "watch_recovery_transport_active": "Die Prüfung ist geöffnet. Entscheidungen sind deaktiviert, bis die laufende Upload-Anfrage endet.",
+           "watch_review_remote_wait": "Der Galerievergleich wartet, bis der Upload beendet ist.",
+           "watch_recovery_command_busy": "Die Prüfung ist geöffnet. Entscheidungen sind deaktiviert, solange eine andere Desktop-Aktion läuft.",
+           "watch_health_caption": "Watcher-Status: {status} · {reason} · Ausstehend: {pending} · Letzter bestätigter Upload: {confirmed}",
+           "watch_health_healthy": "In Ordnung",
+           "watch_health_waiting": "Wartet",
+           "watch_health_stalled": "Kein Fortschritt",
+           "watch_health_blocked": "Blockiert",
+           "watch_health_reason_healthy_idle": "Keine ausstehenden Uploads",
+           "watch_health_reason_producer_failed": "Ordnerscan fehlgeschlagen",
+           "watch_health_reason_discovery_incomplete": "Ordnerdurchsuchung ist unvollständig",
+           "watch_health_reason_discovery_capacity_refused": "Warteschlangenkapazität hat eine Quelle abgelehnt",
+           "watch_health_reason_discovery_journal_unavailable": "Warteschlangenspeicher blockiert die Durchsuchung",
+           "watch_health_reason_journal_unavailable": "Warteschlangenspeicher nicht verfügbar",
+           "watch_health_reason_lifecycle_wait": "Warten auf sicheres Beenden",
+           "watch_health_reason_retained_stop": "Warteschlange nach Stopp beibehalten",
+           "watch_health_reason_transport_active": "Upload-Anfrage läuft noch",
+           "watch_health_reason_transport_state_unknown": "Upload-Abschluss noch unbekannt",
+           "watch_health_reason_rate_limited": "Server verlangt eine Wartezeit",
+           "watch_health_reason_retry_scheduled": "Nächster Versuch ist geplant",
+           "watch_health_reason_uncertain_head": "Upload-Ergebnis unbekannt; diesen Eintrag prüfen",
+           "watch_health_reason_authorization_required": "Mit derselben Galerie erneut verbinden",
+           "watch_health_reason_blocked_head": "Aktueller Warteschlangenkopf ist blockiert",
+           "watch_health_reason_consumer_working": "Upload-Warteschlange macht Fortschritte",
+           "watch_health_reason_consumer_no_progress": "Upload-Warteschlange macht keine Fortschritte",
+           "watch_health_reason_producer_no_progress": "Ordnerscan macht keine Fortschritte",
+           "watch_health_reason_pipeline_held": "Upload-Pipeline wird von anderem Besitzer gehalten",
+           "watch_health_reason_lease_contended": "Ein anderer Prozess hält diese lokale Sperre",
+           "watch_health_reason_lease_unavailable": "Lokaler Sperrspeicher ist nicht verfügbar",
+           "watch_health_reason_lease_identity_changed": "Identität der lokalen Sperre wurde geändert",
+           "watch_health_reason_lease_unverified": "Lokaler Sperrbesitz konnte nicht verifiziert werden",
+           "watch_health_phase_retained_stop_publication": "Gespeicherter Stopp wird gesichert",
+           "watch_health_phase_force_finish_publication": "Force Finish wird gesichert",
+           "watch_health_phase_producer_exit": "Warten, bis der Ordnerscan endet",
+           "watch_health_phase_physical_transport_completion": "Warten, bis der ursprüngliche Transport endet",
+           "watch_health_phase_physical_transport_exit": "Warten, bis der ursprüngliche Transport beendet ist",
+           "watch_health_phase_recovery_decision_exit": "Warten, bis der Besitzer der Wiederherstellungsentscheidung beendet ist",
+           "watch_health_phase_ownership_cleanup": "Eigene Ressourcen werden freigegeben",
+           "watch_health_phase_discovery": "Ordner wird durchsucht",
+           "watch_health_phase_unknown": "Phase unbekannt",
+           "watch_health_phase_slot": "Transportslot",
+           "watch_health_phase_dns": "DNS-Auflösung",
+           "watch_health_phase_connect": "TCP-Verbindung",
+           "watch_health_phase_tls": "TLS-Handshake",
+           "watch_health_phase_request": "HTTP-Anfrage",
+           "watch_health_phase_headers": "Antwortheader",
+           "watch_health_phase_body": "Antwortinhalt",
+           "watch_health_dispatch_not_started": "HTTP-Anfrage noch nicht gesendet",
+           "watch_health_dispatch_may_have_started": "HTTP-Anfrage könnte gesendet worden sein",
+           "watch_health_dispatch_unknown": "HTTP-Versandstatus unbekannt",
+           "watch_health_lifecycle_detail": "{phase} · {owner} · {age} · {outcome} · Weiter: {action} · {deadline}",
+           "watch_health_owner_none": "Besitzer unbekannt",
+           "watch_health_owner_producer": "Ordnerscan",
+           "watch_health_owner_journal": "Warteschlangenspeicher",
+           "watch_health_owner_consumer": "Warteschlangenverarbeitung",
+           "watch_health_owner_transport": "ursprüngliche Upload-Anfrage",
+           "watch_health_owner_lifecycle": "Lebenszyklusprozess",
+           "watch_health_owner_pipeline": "Upload-Pipeline",
+           "watch_health_owner_target": "Sperre des verknüpften Ziels",
+           "watch_health_discovery_detail": "{reason} · Prüfpunkt {age} · Weiter: {action}",
+           "watch_health_inline_caption": "{status} · {reason} · {owner} · Weiter: {action}",
+           "watch_health_metrics": "Blockeralter: {blocker_age} · Kein Fortschritt: {progress} · Transport: {transport} · Empfangsbestätigung: {receipt} · Letzter bestätigter Upload: {confirmed}",
+           "watch_health_condition": "{scope} · {owner}: {reason} · {phase} · {age} · Weiter: {action} · {deadline}",
+           "watch_health_retry_detail": "Nächster Versuch: {deadline}",
+           "watch_health_scope_none": "Kein Bereich",
+           "watch_health_scope_item": "Eintrag",
+           "watch_health_scope_queue": "Warteschlange",
+           "watch_health_scope_profile": "Profil",
+           "watch_health_scope_target": "Ziel",
+           "watch_health_lease_detail": "Sperre {owner}: {state} · {stage} · {age}",
+           "watch_health_lease_owner_profile": "Gesamtes Profil",
+           "watch_health_lease_owner_target": "Verknüpftes Ziel",
+           "watch_health_lease_state_held": "von diesem Watcher gehalten",
+           "watch_health_lease_state_contended": "durch anderen Besitzer belegt",
+           "watch_health_lease_state_unavailable": "nicht verfügbar",
+           "watch_health_lease_state_identity_changed": "Identität geändert",
+           "watch_health_lease_state_unverified": "nicht verifiziert",
+           "watch_health_lease_state_unknown": "unbekannt",
+           "watch_health_lease_state_not_applicable": "nicht zutreffend",
+           "watch_health_lease_stage_unknown": "Phase unbekannt",
+           "watch_health_lease_stage_workspace_directory": "Arbeitsverzeichnis",
+           "watch_health_lease_stage_lock_open": "Sperre öffnen",
+           "watch_health_lease_stage_native_lock": "native Sperre",
+           "watch_health_lease_stage_workspace_verify": "Arbeitsbereich verifizieren",
+           "watch_health_lease_stage_compatibility_marker": "Kompatibilitätsmarker",
+           "watch_health_lease_stage_marker_identity": "Markeridentität",
+           "watch_health_scope_app": "Anwendung",
+           "watch_health_phase_other": "Phase {phase}",
+           "watch_health_transport_active": "aktiv",
+           "watch_health_transport_idle": "inaktiv",
+           "watch_health_transport_unknown": "unbekannt",
+           "watch_health_transport_not_applicable": "nicht zutreffend",
+           "watch_health_receipt_confirmed": "bestätigt",
+           "watch_health_receipt_none": "keine Bestätigung",
+           "watch_health_receipt_unknown": "unbekannt",
+           "watch_health_receipt_not_applicable": "nicht zutreffend",
+           "watch_health_elapsed_seconds": "{seconds} s vergangen",
+           "watch_health_elapsed_unknown": "Dauer unbekannt",
+           "watch_health_deadline_unknown": "keine Frist festgelegt",
+           "watch_health_deadline_unavailable": "Frist nicht darstellbar",
+           "watch_health_deadline_at": "Frist {timestamp}",
+           "watch_health_outcome_requested": "angefordert",
+           "watch_health_outcome_publishing": "wird gespeichert; noch unbestätigt",
+           "watch_health_outcome_durable": "gespeichert und bestätigt",
+           "watch_health_outcome_failed": "Speichern fehlgeschlagen",
+           "watch_health_discovery_reason_scan_incomplete": "Scan unvollständig; einige Quellen wurden möglicherweise nicht aufgenommen",
+           "watch_health_discovery_reason_capacity_refused": "Aufnahmegrenze erreicht; Quelle bleibt erhalten",
+           "watch_health_discovery_reason_journal_unavailable": "Warteschlangenspeicher muss geprüft werden",
+           "watch_health_discovery_reason_unknown": "Scan unvollständig",
+           "watch_health_action_inspect_lifecycle": "Lebenszyklusstatus prüfen",
+           "watch_health_action_review_queue": "Warteschlangenspeicher prüfen",
+           "watch_health_action_retain_queue": "Ausstehende Fotos behalten",
+           "watch_health_action_review_retained_queue": "Beibehaltene Arbeit prüfen",
+           "watch_health_action_inspect_transport": "Upload-Transport prüfen",
+           "watch_health_action_review_receipt": "Upload-Bestätigung prüfen",
+           "watch_health_action_reconnect_same_target": "Erneut mit derselben Galerie verbinden",
+           "watch_health_action_review_head": "Warteschlangenkopf prüfen",
+           "watch_health_action_wait_until_retry": "Bis zum geplanten Versuch warten",
+           "watch_health_action_inspect_blocker": "Aktuelle Blockierung prüfen",
+           "watch_health_action_retry_if_safe": "Nur bei Sicherheit erneut versuchen",
+           "watch_health_action_inspect_status": "Aktuellen Status prüfen",
+           "watch_health_action_wait_for_pipeline": "Auf Upload-Pipeline warten",
+           "watch_health_action_review_retained_queue": "Beibehaltene Arbeit prüfen",
+           "watch_health_action_inspect_sources": "Quellordner prüfen",
+           "watch_health_action_retry_discovery": "Ordnerscan wiederholen",
+           "watch_health_action_none": "Status prüfen",
            "watch_recovery_loading": "Ausstehende Warteschlange und genaues Ziel werden gelesen…",
            "watch_recovery_snapshot_failed": "Ausstehende Warteschlange konnte nicht gelesen werden. Keine Wiederherstellungsentscheidung verfügbar.",
            "watch_recovery_decision_unexpected": "Die Wiederherstellungsentscheidung konnte nicht abgeschlossen werden. Der Eintrag bleibt ausstehend.",
+           "watch_recovery_intent_pending": "Eine gespeicherte Wiederherstellungsentscheidung ist noch ungeklärt. Behalten Sie diese Sitzung und die Originaldateien. Wiederholen Sie die Entscheidung erst, wenn das genaue Ziel und der Speicherzugriff verfügbar sind.",
+           "watch_recovery_retry_saved_decision": "Gespeicherte Entscheidung wiederholen",
            "watch_recovery_decision_processing": "Die ausgewählte Wiederherstellungsentscheidung wird gespeichert…",
            "watch_recovery_hide_processing": "Ausblenden (Entscheidung wird gespeichert…)",
            "watch_recovery_wake_failed": "Die Entscheidung wurde gespeichert, aber die Ordnerüberwachung konnte nicht fortgesetzt werden. Prüfen Sie die Warteschlange.",
@@ -242,7 +643,7 @@ _WATCH_RECOVERY_LABELS = {
            "watch_recovery_prior_identity": "Früherer zurückbehaltener Eintrag {marker}: {name}\nSHA-256: {digest}… · Ziel: {target}",
            "watch_recovery_clear": "Kein ausstehender Upload muss geprüft werden.",
            "watch_recovery_receipt_unavailable": "Belegbestätigung ist für diesen Status nicht verfügbar.",
-           "watch_recovery_file_details": "Lokale Aufnahme: {modified} · Größe: {size} Bytes\nSHA-256: {digest}…\nVerifiziertes Ziel: {binding}\nLetzte bestätigte Warteschlangensequenz: {confirmed} · {confirmed_at}\nLetzter Fortschritt: {progress} · {progress_at}\nKopfphase: {phase} · HTTP {http_status}",
+           "watch_recovery_file_details": "Lokale Aufnahme: {modified} · Größe: {size} Bytes\nSHA-256: {digest}…\nVerifiziertes Ziel: {binding}\nLetzte bestätigte Warteschlangensequenz: {confirmed} · {confirmed_at}\nLetzter Fortschritt: {progress} · {progress_at}\nKopfphase: {phase} · HTTP {http_status}\nKopfversuche: {attempts} · Gespeicherter nächster Versuch (Wanduhr): {retry_at}",
            "watch_recovery_none": "keiner",
            "watch_recovery_source_missing": "Exakte lokale Quelle nicht verfügbar: {error}",
            "watch_recovery_source_missing_short": "Lokale Vorschau nicht verfügbar",
@@ -276,6 +677,11 @@ _WATCH_RECOVERY_LABELS = {
            "watch_recovery_confirm_close": "Stäng nästa sparade inspelning lokalt? Den tas bort från kön och skärmbilder, rapporter och uppladdningshistorik bevaras.",
            "watch_recovery_closed": "Inspelningen har stängts lokalt. Skärmbilder, rapporter och uppladdningshistorik har bevarats.",
            "watch_recovery_close_failed": "Den lokala stängningen kunde inte bekräftas. Försök igen när övrigt arbete har stoppats eller öppna Hjälp → Supportdiagnostik…",
+           "legacy_revoke_import_pending": "En ofärdig Import kan använda den sparade nyckeln. Slutför eller lös dess filer i Importaktivitet och försök igen.",
+           "legacy_revoke_import_alias": "En ofärdig Import kan använda API-nyckeln via en annan galleriadress. Lös den i Importaktivitet innan du återkallar nyckeln.",
+           "legacy_revoke_import_unbound": "Importhistoriken visar uppladdningsaktivitet utan sparat mål. Granska Importaktivitet innan nyckeln återkallas.",
+           "legacy_revoke_import_unverified": "Importhistoriken kunde inte verifieras. Granska Importaktivitet innan nyckeln återkallas.",
+           "legacy_revoke_pipeline_busy": "En annan uppladdning använder profilen. Vänta tills den är klar och försök igen.",
            "watch_recovery_resume_failed": "Mappbevakningen kunde inte fortsätta med det sparade arbetet. Granska den sparade inspelningen eller öppna Hjälp → Supportdiagnostik…",
            "watch_recovery_reconnect_failed": "Det ursprungliga uppladdningsgalleriet kunde inte verifieras. Återanslut det ursprungliga kontot med uppladdningsbehörighet eller stäng den sparade inspelningen lokalt.",
            "watch_recovery_title": "Granska väntande uppladdning",
@@ -294,10 +700,137 @@ _WATCH_RECOVERY_LABELS = {
            "force_finish_unavailable": "Väntar på den lokala inspelningsägaren; originalen är skyddade.",
            "automatic_finish_no_work": "Det finns inget kvalificerat fångat arbete kvar för automatiskt slutförande.",
            "watch_stop_transport_active": "Stoppet är sparat; den aktuella begäran äger fortfarande transporten. Arbetet är skyddat.",
-           "watch_recovery_transport_active": "Granskning är tillgänglig när den pågående uppladdningen har avslutats.",
+           "watch_recovery_transport_active": "Granskningen är öppen. Beslut är inaktiverade tills den aktiva uppladdningen har avslutats.",
+           "watch_review_remote_wait": "Jämförelsen med galleriet väntar tills uppladdningen är klar.",
+           "watch_recovery_command_busy": "Granskningen är öppen. Beslut är inaktiverade medan en annan skrivbordsåtgärd pågår.",
+           "watch_health_caption": "Watcher-status: {status} · {reason} · Väntande: {pending} · Senast bekräftad uppladdning: {confirmed}",
+           "watch_health_healthy": "Fungerar",
+           "watch_health_waiting": "Väntar",
+           "watch_health_stalled": "Inga framsteg",
+           "watch_health_blocked": "Blockerad",
+           "watch_health_reason_healthy_idle": "Inga väntande uppladdningar",
+           "watch_health_reason_producer_failed": "Mappskanningen misslyckades",
+           "watch_health_reason_discovery_incomplete": "Genomsökningen av mappen är ofullständig",
+           "watch_health_reason_discovery_capacity_refused": "Kökapaciteten avvisade en källa",
+           "watch_health_reason_discovery_journal_unavailable": "Kölagringen blockerar genomsökningen",
+           "watch_health_reason_journal_unavailable": "Kölager är inte tillgängligt",
+           "watch_health_reason_lifecycle_wait": "Väntar på säker avslutning",
+           "watch_health_reason_retained_stop": "Kön behålls efter stopp",
+           "watch_health_reason_transport_active": "Uppladdningsbegäran pågår fortfarande",
+           "watch_health_reason_transport_state_unknown": "Uppladdningens slutförande är ännu okänt",
+           "watch_health_reason_rate_limited": "Servern ber WinApp att vänta",
+           "watch_health_reason_retry_scheduled": "Nästa försök är schemalagt",
+           "watch_health_reason_uncertain_head": "Uppladdningsresultatet är okänt; granska köns första post",
+           "watch_health_reason_authorization_required": "Återanslut till samma galleri",
+           "watch_health_reason_blocked_head": "Köns aktuella första post är blockerad",
+           "watch_health_reason_consumer_working": "Uppladdningskön gör framsteg",
+           "watch_health_reason_consumer_no_progress": "Uppladdningskön gör inga framsteg",
+           "watch_health_reason_producer_no_progress": "Mappskanningen gör inga framsteg",
+           "watch_health_reason_pipeline_held": "Uppladdningsflödet hålls av en annan ägare",
+           "watch_health_reason_lease_contended": "En annan process äger det lokala låset",
+           "watch_health_reason_lease_unavailable": "Det lokala låsets lagring är inte tillgänglig",
+           "watch_health_reason_lease_identity_changed": "Det lokala låsets identitet har ändrats",
+           "watch_health_reason_lease_unverified": "Det lokala låsets ägarskap kunde inte verifieras",
+           "watch_health_phase_retained_stop_publication": "Sparar stopp med bevarad kö",
+           "watch_health_phase_force_finish_publication": "Sparar Force Finish",
+           "watch_health_phase_producer_exit": "Väntar på att mappskanningen avslutas",
+           "watch_health_phase_physical_transport_completion": "Väntar på att den ursprungliga överföringen avslutas",
+           "watch_health_phase_physical_transport_exit": "Väntar på att den ursprungliga överföringen avslutas",
+           "watch_health_phase_recovery_decision_exit": "Väntar på att ägaren för återställningsbeslutet avslutas",
+           "watch_health_phase_ownership_cleanup": "Frigör ägda resurser",
+           "watch_health_phase_discovery": "Söker igenom mappen",
+           "watch_health_phase_unknown": "Fas okänd",
+           "watch_health_phase_slot": "Transportplats",
+           "watch_health_phase_dns": "DNS-sökning",
+           "watch_health_phase_connect": "TCP-anslutning",
+           "watch_health_phase_tls": "TLS-handskakning",
+           "watch_health_phase_request": "HTTP-begäran",
+           "watch_health_phase_headers": "Svarshuvuden",
+           "watch_health_phase_body": "Svarsinnehåll",
+           "watch_health_dispatch_not_started": "HTTP-begäran har inte skickats",
+           "watch_health_dispatch_may_have_started": "HTTP-begäran kan ha skickats",
+           "watch_health_dispatch_unknown": "HTTP-begärans sändningsstatus är okänd",
+           "watch_health_lifecycle_detail": "{phase} · {owner} · {age} · {outcome} · nästa: {action} · {deadline}",
+           "watch_health_owner_none": "ägare okänd",
+           "watch_health_owner_producer": "mappsökning",
+           "watch_health_owner_journal": "kölagring",
+           "watch_health_owner_consumer": "köarbetare",
+           "watch_health_owner_transport": "ursprunglig uppladdningsbegäran",
+           "watch_health_owner_lifecycle": "livscykelprocess",
+           "watch_health_owner_pipeline": "uppladdningsflöde",
+           "watch_health_owner_target": "lås för länkad målgrupp",
+           "watch_health_discovery_detail": "{reason} · kontrollpunkt {age} · nästa: {action}",
+           "watch_health_inline_caption": "{status} · {reason} · {owner} · nästa: {action}",
+           "watch_health_metrics": "Blockerålder: {blocker_age} · Inga framsteg: {progress} · Transport: {transport} · Kvitto: {receipt} · Senast bekräftade uppladdning: {confirmed}",
+           "watch_health_condition": "{scope} · {owner}: {reason} · {phase} · {age} · nästa: {action} · {deadline}",
+           "watch_health_retry_detail": "Nästa försök: {deadline}",
+           "watch_health_scope_none": "Ingen omfattning",
+           "watch_health_scope_item": "Objekt",
+           "watch_health_scope_queue": "Kö",
+           "watch_health_scope_profile": "Profil",
+           "watch_health_scope_target": "Mål",
+           "watch_health_lease_detail": "Lås {owner}: {state} · {stage} · {age}",
+           "watch_health_lease_owner_profile": "Hela profilen",
+           "watch_health_lease_owner_target": "Länkad målgrupp",
+           "watch_health_lease_state_held": "hålls av denna Watcher",
+           "watch_health_lease_state_contended": "upptaget av en annan ägare",
+           "watch_health_lease_state_unavailable": "inte tillgängligt",
+           "watch_health_lease_state_identity_changed": "identiteten har ändrats",
+           "watch_health_lease_state_unverified": "overifierat",
+           "watch_health_lease_state_unknown": "okänt",
+           "watch_health_lease_state_not_applicable": "inte tillämpligt",
+           "watch_health_lease_stage_unknown": "fas okänd",
+           "watch_health_lease_stage_workspace_directory": "arbetskatalog",
+           "watch_health_lease_stage_lock_open": "öppna lås",
+           "watch_health_lease_stage_native_lock": "inbyggt lås",
+           "watch_health_lease_stage_workspace_verify": "verifiera arbetsyta",
+           "watch_health_lease_stage_compatibility_marker": "kompatibilitetsmarkör",
+           "watch_health_lease_stage_marker_identity": "marköridentitet",
+           "watch_health_scope_app": "Program",
+           "watch_health_phase_other": "fas {phase}",
+           "watch_health_transport_active": "aktiv",
+           "watch_health_transport_idle": "inaktiv",
+           "watch_health_transport_unknown": "okänd",
+           "watch_health_transport_not_applicable": "inte tillämpligt",
+           "watch_health_receipt_confirmed": "bekräftat",
+           "watch_health_receipt_none": "inget kvitto",
+           "watch_health_receipt_unknown": "okänt",
+           "watch_health_receipt_not_applicable": "inte tillämpligt",
+           "watch_health_elapsed_seconds": "{seconds} s har gått",
+           "watch_health_elapsed_unknown": "tidsåtgång okänd",
+           "watch_health_deadline_unknown": "ingen tidsfrist är angiven",
+           "watch_health_deadline_unavailable": "tidsfristen kan inte visas",
+           "watch_health_deadline_at": "tidsfrist {timestamp}",
+           "watch_health_outcome_requested": "begärd",
+           "watch_health_outcome_publishing": "sparas; ännu inte bekräftad",
+           "watch_health_outcome_durable": "sparad och bekräftad",
+           "watch_health_outcome_failed": "publiceringen misslyckades",
+           "watch_health_discovery_reason_scan_incomplete": "skanningen är ofullständig; vissa källor kan saknas",
+           "watch_health_discovery_reason_capacity_refused": "inläggningsgränsen nådd; källan behålls",
+           "watch_health_discovery_reason_journal_unavailable": "kölager behöver granskas",
+           "watch_health_discovery_reason_unknown": "upptäckten är ofullständig",
+           "watch_health_action_inspect_lifecycle": "Granska livscykelstatus",
+           "watch_health_action_review_queue": "Granska kölagring",
+           "watch_health_action_retain_queue": "Behåll väntande bilder",
+           "watch_health_action_review_retained_queue": "Granska bevarat arbete",
+           "watch_health_action_inspect_transport": "Granska uppladdningstransport",
+           "watch_health_action_review_receipt": "Granska uppladdningskvitto",
+           "watch_health_action_reconnect_same_target": "Återanslut till samma galleri",
+           "watch_health_action_review_head": "Granska köhuvudet",
+           "watch_health_action_wait_until_retry": "Vänta till nästa planerade försök",
+           "watch_health_action_inspect_blocker": "Granska aktuell blockering",
+           "watch_health_action_retry_if_safe": "Försök igen endast om det är säkert",
+           "watch_health_action_inspect_status": "Granska aktuell status",
+           "watch_health_action_wait_for_pipeline": "Vänta på uppladdningsflödet",
+           "watch_health_action_review_retained_queue": "Granska bevarat arbete",
+           "watch_health_action_inspect_sources": "Granska källmappen",
+           "watch_health_action_retry_discovery": "Försök skanna mappen igen",
+           "watch_health_action_none": "Granska status",
            "watch_recovery_loading": "Läser väntande kö och exakt mål…",
            "watch_recovery_snapshot_failed": "Den väntande kön kunde inte läsas. Inget återställningsbeslut är tillgängligt.",
            "watch_recovery_decision_unexpected": "Återställningsbeslutet kunde inte slutföras. Objektet är fortfarande väntande.",
+           "watch_recovery_intent_pending": "Ett sparat återställningsbeslut är fortfarande olöst. Behåll sessionen och originalfilerna. Försök igen först när exakt mål och lagringsåtkomst är tillgängliga.",
+           "watch_recovery_retry_saved_decision": "Försök med sparat beslut igen",
            "watch_recovery_decision_processing": "Det valda återställningsbeslutet sparas…",
            "watch_recovery_hide_processing": "Dölj (beslutet sparas…)",
            "watch_recovery_wake_failed": "Beslutet sparades, men mappbevakningen kunde inte återupptas. Granska kön.",
@@ -323,7 +856,7 @@ _WATCH_RECOVERY_LABELS = {
            "watch_recovery_prior_identity": "Tidigare kvarhållet objekt {marker}: {name}\nSHA-256: {digest}… · mål: {target}",
            "watch_recovery_clear": "Ingen väntande uppladdning behöver granskas.",
            "watch_recovery_receipt_unavailable": "Kvitto kan inte bekräftas för det här läget.",
-           "watch_recovery_file_details": "Lokal bild: {modified} · Storlek: {size} byte\nSHA-256: {digest}…\nVerifierat mål: {binding}\nSenast bekräftade kösekvens: {confirmed} · {confirmed_at}\nSenaste förlopp: {progress} · {progress_at}\nKöfashuvud: {phase} · HTTP {http_status}",
+           "watch_recovery_file_details": "Lokal bild: {modified} · Storlek: {size} byte\nSHA-256: {digest}…\nVerifierat mål: {binding}\nSenast bekräftade kösekvens: {confirmed} · {confirmed_at}\nSenaste förlopp: {progress} · {progress_at}\nKöfashuvud: {phase} · HTTP {http_status}\nFörsök för huvudet: {attempts} · Sparad nästa försökstid (väggklocka): {retry_at}",
            "watch_recovery_none": "ingen",
            "watch_recovery_source_missing": "Den exakta lokala källan saknas: {error}",
            "watch_recovery_source_missing_short": "Lokal förhandsvisning saknas",
@@ -356,3 +889,192 @@ def recovery_text(language: str, key: str) -> str:
     """
     selected = _WATCH_RECOVERY_LABELS.get(language.lower(), _WATCH_RECOVERY_LABELS["en"])
     return selected.get(key, _WATCH_RECOVERY_LABELS["en"].get(key, key))
+
+
+def _format_watch_health_deadline(
+    language: str, deadline_wall: float | None,
+) -> str:
+    """Format a cached deadline without letting display limits break the UI.
+
+    Args:
+        language (str): Requested locale code.
+        deadline_wall (float | None): Cached Unix timestamp, if known.
+
+    Returns:
+        str: Localized deadline, unavailable or unknown caption.
+    """
+    if deadline_wall is None:
+        return recovery_text(language, 'watch_health_deadline_unknown')
+    if not math.isfinite(deadline_wall):
+        return recovery_text(language, 'watch_health_deadline_unavailable')
+    try:
+        timestamp = time.strftime('%H:%M:%S', time.localtime(deadline_wall))
+    except (OSError, OverflowError, ValueError):
+        return recovery_text(language, 'watch_health_deadline_unavailable')
+    return recovery_text(language, 'watch_health_deadline_at').format(
+        timestamp=timestamp,
+    )
+
+
+def format_watch_health_caption(
+    health: WatchHealthSnapshot, language: str,
+) -> str:
+    """Format the short inline health label for Tk and Qt callers.
+
+    Args:
+        health (WatchHealthSnapshot): Cached owner health projection.
+        language (str): Requested locale code.
+
+    Returns:
+        str: Localized status, reason, primary owner and safe next action.
+    """
+    status = recovery_text(language, 'watch_health_' + health.status)
+    reason = recovery_text(language, 'watch_health_reason_' + health.reason_id)
+    owner = recovery_text(language, 'watch_health_owner_' + health.blocking_owner)
+    action = recovery_text(
+        language, 'watch_health_action_' + (health.next_action or 'none'),
+    )
+    if action.startswith('watch_health_'):
+        action = recovery_text(language, 'watch_health_action_none')
+    return recovery_text(language, 'watch_health_inline_caption').format(
+        status=status, reason=reason, owner=owner, action=action,
+    )
+
+
+def format_watch_health_detail(
+    health: WatchHealthSnapshot, language: str,
+) -> str:
+    """Format cached lifecycle, retry and incomplete-discovery evidence.
+
+    Args:
+        health (WatchHealthSnapshot): Side-effect-free liveness projection.
+        language (str): Requested locale code.
+
+    Returns:
+        str: Localized bounded phase, physical owner, deadline and next action.
+    """
+    details: list[str] = []
+    elapsed_label = recovery_text(
+        language, 'watch_health_elapsed_unknown',
+    )
+    blocker_age = (
+        elapsed_label if health.blocker_age_seconds is None else
+        recovery_text(language, 'watch_health_elapsed_seconds').format(
+            seconds=int(health.blocker_age_seconds),
+        )
+    )
+    progress = (
+        elapsed_label if health.no_progress_seconds is None else
+        recovery_text(language, 'watch_health_elapsed_seconds').format(
+            seconds=int(health.no_progress_seconds),
+        )
+    )
+    transport = recovery_text(
+        language, 'watch_health_transport_' + health.transport_state,
+    )
+    receipt = recovery_text(
+        language, 'watch_health_receipt_' + health.receipt_state,
+    )
+    confirmed = (
+        recovery_text(language, 'watch_recovery_none')
+        if health.last_confirmed_upload_wall is None else
+        time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(
+            health.last_confirmed_upload_wall,
+        ))
+    )
+    details.append(recovery_text(
+        language, 'watch_health_metrics',
+    ).format(
+        blocker_age=blocker_age, progress=progress,
+        transport=transport, receipt=receipt, confirmed=confirmed,
+    ))
+    for condition in health.active_conditions:
+        phase = (
+            recovery_text(language, 'watch_health_phase_' + condition.phase)
+            if condition.phase is not None else
+            recovery_text(language, 'watch_health_reason_' + condition.reason_id)
+        )
+        if phase.startswith('watch_health_'):
+            phase = recovery_text(
+                language, 'watch_health_phase_other',
+            ).format(phase=condition.phase or condition.reason_id)
+        if condition.owner == 'transport':
+            dispatch_key = (
+                'watch_health_dispatch_unknown'
+                if health.transport_request_started is None else
+                'watch_health_dispatch_may_have_started'
+                if health.transport_request_started else
+                'watch_health_dispatch_not_started'
+            )
+            dispatch_state = recovery_text(language, dispatch_key)
+            if not dispatch_state.startswith('watch_health_'):
+                phase += ' · ' + dispatch_state
+        if condition.owner == 'lifecycle':
+            outcome_key = (
+                'watch_health_outcome_failed' if health.lifecycle_failed else
+                'watch_health_outcome_durable'
+                if health.lifecycle_durable is True else
+                'watch_health_outcome_publishing'
+                if health.lifecycle_phase in {
+                    'retained_stop_publication', 'force_finish_publication',
+                } else 'watch_health_waiting'
+            )
+            phase += ' · ' + recovery_text(language, outcome_key)
+        owner = recovery_text(language, 'watch_health_owner_' + condition.owner)
+        reason = recovery_text(
+            language, 'watch_health_reason_' + condition.reason_id,
+        )
+        age = (
+            elapsed_label if condition.elapsed_seconds is None else
+            recovery_text(language, 'watch_health_elapsed_seconds').format(
+                seconds=int(condition.elapsed_seconds),
+            )
+        )
+        action_labels = [
+            recovery_text(language, 'watch_health_action_' + action_id)
+            for action_id in condition.actions
+        ]
+        action = ' / '.join(action_labels) or recovery_text(
+            language, 'watch_health_action_none',
+        )
+        deadline = _format_watch_health_deadline(
+            language, condition.deadline_wall,
+        )
+        details.append(recovery_text(
+            language, 'watch_health_condition',
+        ).format(
+                 scope=recovery_text(
+                     language, 'watch_health_scope_' + condition.scope,
+                 ),
+                 owner=owner, reason=reason, phase=phase, age=age, action=action,
+                 deadline=deadline))
+    for lease in health.lease_details:
+        owner = recovery_text(
+            language, 'watch_health_lease_owner_' + lease.role,
+        )
+        state = recovery_text(
+            language, 'watch_health_lease_state_' + lease.reason,
+        )
+        stage = recovery_text(
+            language, 'watch_health_lease_stage_' + (
+                lease.stage or 'unknown'
+            ),
+        )
+        age = (
+            elapsed_label if lease.elapsed_seconds is None else
+            recovery_text(language, 'watch_health_elapsed_seconds').format(
+                seconds=int(lease.elapsed_seconds),
+            )
+        )
+        details.append(recovery_text(
+            language, 'watch_health_lease_detail',
+        ).format(owner=owner, state=state, stage=stage, age=age))
+    if (health.retry_at_wall is not None
+            and not any(condition.deadline_wall == health.retry_at_wall
+                        for condition in health.active_conditions)):
+        details.append(recovery_text(
+            language, 'watch_health_retry_detail',
+        ).format(deadline=_format_watch_health_deadline(
+            language, health.retry_at_wall,
+        )))
+    return ' · '.join(details)

@@ -20,12 +20,15 @@ import tempfile
 import threading
 import time
 import uuid
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Dict, Iterable, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Literal, Optional, Tuple
 
 from ... import http_transport
 from ...http_transport import UploadPreparationError
-from ...discovery import WatchDirectorySignal, discover_watch_sources
+from ...discovery import (
+    WatchDirectorySignal, discover_watch_sources, discover_watch_sources_partial,
+)
 from ...flight_jobs import connection_binding, read_document
 from ...http_transport import GalleryKeyRedirectError
 from ...linking import (
@@ -33,7 +36,11 @@ from ...linking import (
     LinkingRefreshRejected,
     LinkingResponseError,
 )
-from ...localization import gettext_noop
+from ...linking.core import (
+    LinkingTransportObservation,
+    LinkingTransportObserver,
+)
+from ...localization import gettext, gettext_noop
 from ...mode_admission import LEGACY_UPLOAD_STATES
 from ...mode_coordinator import (
     CoordinatedWork,
@@ -41,11 +48,15 @@ from ...mode_coordinator import (
     ModeConfigPort,
     ModeCoordinatorError,
 )
-from ...simconnect_location import SimConnectCameraClient
+from ...simconnect_location import (
+    SIMCONNECT_NOT_RUNNING_MESSAGE,
+    SimConnectCameraClient,
+)
 from ...windows_game_processes import msfs_running
 from ...watcher.queue import (
     WATCH_QUEUE_RECONCILE_SECONDS,
     WATCH_QUEUE_STABILITY_MIN_SECONDS,
+    QueueAdmissionCapacityError,
     WatchQueueItem,
     WatchQueueStore,
     WatchRecoveryError,
@@ -57,8 +68,17 @@ from ...watcher.recovery import (
     WatchRecoveryRemote,
     WatchRecoverySnapshot,
 )
+from ...watcher.health import WatchHealthFacts, WatchHealthLeaseFact
+from ...watcher.profile import (
+    arm_active_capture_scope,
+    capacity_handoff_overlaps,
+    record_capacity_handoff,
+    record_unverified_capacity_handoff,
+    release_completed_active_capture_scope,
+)
 from ...linked_upload import (
     LinkedTargetLease,
+    LinkedTargetLeaseError,
     LinkedThumbnail,
     LinkedUploadTarget,
     UploadPipelineLease,
@@ -80,14 +100,27 @@ WATCH_RECOVERY_PREVIEW_PAGE_LIMIT = 32
 WATCH_RECOVERY_PREVIEW_TIME_LIMIT_SECONDS = 15.0
 
 from .. import runtime, state as watcher_state
-from ..capture_session import CaptureEvents
+from ..capture_session import (
+    CaptureEvent, CaptureEvents, offer_capture_observation,
+    publish_capture_control,
+)
 from . import common as watch_common, thumbnails
+
+ForceFinishAdmission = Literal[
+    'admitted', 'worker_unavailable', 'finalizer_unavailable',
+]
 
 # Poll the separate update-pause signal without changing Stop's cutoff fence.
 # Type: float. Units: seconds. Scope: one watcher scan-interval wait.
 # Consumers: WatcherThread._run_owned. Rationale: bounded responsiveness while
 # keeping update pause independent from drain_event and stop_event.
 WATCHER_UPDATE_PAUSE_POLL_SECONDS = 0.1
+# Purpose: Publish ownership diagnostics while a producer or request is still live.
+# Type: float. Units: seconds. Scope: one retained Watcher worker wait.
+# Consumers: WatcherThread._run_owned, WatcherThread._record_failure.
+# Rationale: A quarter second keeps observation responsive without busy polling;
+# the worker retains its leases until the physical owner actually ends.
+WATCHER_OWNER_WAIT_POLL_SECONDS = 0.25
 # Require the host to durably consume a one-use update checkpoint before a
 # resumed watcher may begin its first scan or dispatch.
 # Type: float; Units: seconds; Scope: one prepared Watcher continuation.
@@ -99,6 +132,35 @@ WATCHER_CONTINUATION_ADMISSION_TIMEOUT_SECONDS = 15.0
 # Consumers: WatcherThread._validate_continuation_path. Rationale: older Python
 # builds do not expose the stat module constant, so retain the documented ABI bit.
 WATCHER_REPARSE_POINT_ATTRIBUTE = getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0x0400)
+
+
+@dataclass(frozen=True)
+class WatcherLifecycleSnapshot:
+    """Expose publication and physical-owner state without journal access.
+
+    Fields distinguish requested intent, durable readback, live transport and
+    worker teardown. Error strings contain only fixed phase names or exception
+    class names and never include paths, credentials or server response text.
+    """
+
+    retained_stop_requested: bool
+    retained_stop_publishing: bool
+    retained_stop_durable: bool
+    retained_stop_error: str
+    force_finish_requested: bool
+    force_finish_publishing: bool
+    force_finish_durable: bool
+    force_finish_error: str
+    physical_transport_active: bool | None
+    worker_active: bool
+    lease_release_started: bool
+    lifecycle_phase: str | None = None
+    lifecycle_started_monotonic: float | None = None
+    lifecycle_failed: bool = False
+    lifecycle_durable: bool | None = None
+    discovery_incomplete: bool = False
+    discovery_reason: str | None = None
+    discovery_checkpoint_monotonic: float | None = None
 
 
 
@@ -114,7 +176,7 @@ class WatcherThread(threading.Thread):
     """
 
     def __init__(
-        self, config: watcher_state.WatcherConfig, events: "queue.Queue[Tuple[str, str]]",
+        self, config: watcher_state.WatcherConfig, events: CaptureEvents,
         linked_target: Optional[LinkedUploadTarget] = None,
         once_work: Optional[CoordinatedWork] = None,
         gui_admission: Optional[Tuple[GuiModeOwner, ModeConfigPort]] = None,
@@ -127,8 +189,8 @@ class WatcherThread(threading.Thread):
         Args:
             config (WatcherConfig): Runtime configuration captured when the
                 worker starts.
-            events (queue.Queue[Tuple[str, str]]): Thread-safe queue used to
-                send status messages to the GUI.
+            events (CaptureEvents): Thread-safe FIFO used to deliver lossless
+                control callbacks and replaceable presentation observations.
             linked_target (Optional[LinkedUploadTarget]): Captured delegated
                 destination, or None for the existing API-key workflow.
             once_work (Optional[CoordinatedWork]): Admitted once-mode work to
@@ -176,6 +238,7 @@ class WatcherThread(threading.Thread):
         self.drain_error = ""
         self._continuation_gate: threading.Event | None = None
         self._diagnostic_phase = 'startup'
+        self._diagnostic_phase_started_monotonic: float | None = time.monotonic()
         self._initialize_queue_runtime()
         self.simconnect_client = SimConnectCameraClient(config.simconnect_dll_path, event_sink=self.emit)
         # Publish a complete snapshot by assignment; the UI never probes SimConnect.
@@ -194,9 +257,54 @@ class WatcherThread(threading.Thread):
         self._consumer_wake = threading.Event()
         self._scan_lock = threading.Lock()
         self._producer_error = ''
+        self._discovery_incomplete = False
+        self._discovery_failure_counts: Dict[str, int] = {}
+        self._queue_persistence_error = ''
+        self._ownership_cleanup_error = ''
+        self._profile_lease_failure: WatchHealthLeaseFact | None = None
+        self._target_lease_failure: WatchHealthLeaseFact | None = None
+        self._queue_projection_lock = threading.Lock()
+        self._latest_queue_projection: Dict[str, Any] | None = None
+        self._queue_projection_sequence = 0
+        self._published_queue_projection_sequence = 0
+        self._presentation_event_drop_warned = False
+        self._capacity_warning_emitted = False
+        self._retry_monotonic_deadlines: dict[str, float] = {}
+        self._producer_heartbeat_monotonic: float | None = None
+        self._producer_started_monotonic: float | None = None
+        self._producer_phase: str | None = None
+        self._last_successful_scan_monotonic: float | None = None
+        self._last_successful_scan_wall: float | None = None
+        self._last_complete_scan_evidence: tuple[
+            tuple[int, int], int, float,
+        ] | None = None
+        self._last_admitted_wall: float | None = None
+        self._consumer_heartbeat_monotonic: float | None = None
+        self._last_receipt_monotonic: float | None = None
+        self._last_receipt_wall: float | None = None
+        self._last_receipt_sequence = 0
+        self._last_terminal_monotonic: float | None = None
+        self._last_terminal_wall: float | None = None
+        self._last_terminal_sequence = 0
+        self._first_pending_monotonic: float | None = None
+        self._health_head_item_id = ''
+        self._pipeline_held = False
+        self._lifecycle_wait = ''
+        self._lifecycle_phase: str | None = None
+        self._lifecycle_started_monotonic: float | None = None
+        self._lifecycle_failed = False
+        self._lifecycle_durable: bool | None = None
+        self._discovery_reason: str | None = None
+        self._discovery_checkpoint_monotonic: float | None = None
+        self._discovery_started_monotonic: float | None = None
+        self._health_facts = WatchHealthFacts()
         self._refresh_pending = False
         self._pending_transport: threading.Event | None = None
         self._transport_active = threading.Event()
+        self._linking_transport_generation = 0
+        self._linking_transport_observation: tuple[
+            int, LinkingTransportObservation,
+        ] | None = None
         self._active_queue_item: WatchQueueItem | None = None
         self._watch_dispatch_started = False
         self._dispatch_observer: Optional[Callable[[], None]] = None
@@ -204,6 +312,10 @@ class WatcherThread(threading.Thread):
         self._last_upload_payload: Dict[str, JsonValue] = {}
         self._client_thumbnail_preference = True
         self._initial_hash_attempted: Set[str] = set()
+        self._initial_fingerprint_lock = threading.Lock()
+        self._initial_fingerprint_ready = threading.Event()
+        self._initial_fingerprint_result: tuple[WatchSource | None, str | None] | None = None
+        self._initial_fingerprint_thread: threading.Thread | None = None
         self._expected_source_hashes: Dict[str, str] = {}
         self._queue_directory_override: Optional[Path] = None
         self._recovery_review_only = False
@@ -219,9 +331,14 @@ class WatcherThread(threading.Thread):
         self._retained_stop_publication_done = threading.Event()
         self._retained_stop_publication_done.set()
         self._retained_stop_cutoff = 0.0
+        self._retained_stop_publication_error = ''
+        self._force_finish_publication_error = ''
+        self._retained_stop_durable = False
+        self._force_finish_durable = False
         self._keep_sources_after_stop = False
-        self._recovery_gate = threading.RLock()
+        self._recovery_gate = threading.Lock()
         self._force_finish_lease_lock = threading.RLock()
+        self._lease_release_started = False
         self._pipeline_lease: UploadPipelineLease | None = None
         self.recovery_coordinator: WatchRecoveryCoordinator | None = None
 
@@ -423,7 +540,14 @@ class WatcherThread(threading.Thread):
         if self.linked_target is not None:
             if self._linked_lease is None:
                 raise ValueError('Linked upload lease is unavailable.')
-            self._linked_lease.acquire()
+            try:
+                self._linked_lease.acquire()
+            except LinkedTargetLeaseError as exc:
+                self._target_lease_failure = WatchHealthLeaseFact(
+                    "target", exc.reason, exc.stage,
+                    observed_monotonic=time.monotonic(),
+                )
+                raise
             try:
                 state = watcher_state.LinkedUploadState(self.linked_target)
                 if resume and not state.preexisting:
@@ -449,13 +573,31 @@ class WatcherThread(threading.Thread):
             scope=(self.linked_target.session.approved_scope()
                    if self.linked_target is not None else ''),
         )
-        if resume:
-            self._queue.restore()
-        else:
-            observations = (None if initial is None else [
-                observe_watch_source(path, time.time()) for path in initial
-            ])
-            self._queue.initialize(observations)
+        try:
+            if resume:
+                self._queue.restore()
+            else:
+                # Persist only an empty shell first. An explicit initial list
+                # is not made authoritative until source-scope protection reads
+                # back, so an arm failure cannot swallow it as baseline history.
+                self._queue.initialize(None)
+            if self.drain_manifest.parent.parent == watcher_state.CONFIG_DIR / 'flights':
+                # Arm after the empty journal is durable but before the worker
+                # can establish the first baseline or accept a source.
+                arm_active_capture_scope(
+                    watcher_state.CONFIG_DIR, directory, binding,
+                    self._queue.scope, folder, recursive,
+                    str(self._queue.data.get('session_id', '')),
+                )
+            if not resume and initial is not None:
+                observations = [
+                    observe_watch_source(path, time.time()) for path in initial
+                ]
+                self._queue.capture_initial(observations)
+        except Exception:
+            if self._linked_lease is not None:
+                self._linked_lease.release()
+            raise
         self._admission_lock = self._queue.lock
         self.initial_paths = {Path(value) for value in self._queue.data['initial']}
         self.initial_captured = self._queue.data['initial_captured'] is True
@@ -465,6 +607,12 @@ class WatcherThread(threading.Thread):
         if self.drain_only:
             self.drain_event.set()
             self.drain_started_monotonic = time.monotonic()
+        if self._queue.force_finished or self._queue.data.get('retained_stop') is True:
+            self._retained_stop_durable = (
+                self._queue.data.get('retained_stop') is True
+            )
+            self._force_finish_durable = self._queue.force_finished
+            self._set_lifecycle_phase(None, durable=True)
         self.persist_drain()
 
     def persist_drain(self) -> None:
@@ -501,6 +649,13 @@ class WatcherThread(threading.Thread):
             raise ValueError('Only the oldest accepted photograph can be acknowledged.')
         journal.update(item, state='acknowledged', reason='', next_retry_at=0.0,
                        disposition=disposition)
+        self._last_terminal_monotonic = time.monotonic()
+        self._last_terminal_wall = time.time()
+        self._last_terminal_sequence = item.sequence
+        if disposition in ('uploaded', 'confirmed_by_receipt'):
+            self._last_receipt_monotonic = self._last_terminal_monotonic
+            self._last_receipt_wall = self._last_terminal_wall
+            self._last_receipt_sequence = item.sequence
         self.persist_drain()
         self.emit_queue_snapshot()
         self._producer_wake.set()
@@ -516,10 +671,15 @@ class WatcherThread(threading.Thread):
         journal = getattr(self, '_queue', None)
         if journal is None:
             return
+        projection_sequence = 0
         with journal.lock:
-            self.persist_drain()
             items = journal.items()
-            head = journal.head()
+            self.accepted_paths = {
+                Path(item.source.path) for item in items
+                if item.state not in ('acknowledged', 'skipped')
+            }
+            head = next((item for item in items
+                         if item.state not in ('acknowledged', 'skipped')), None)
             detail = {
                 'worker': self, 'queued_count': len(self.accepted_paths),
                 'acknowledged_count': sum(
@@ -547,15 +707,34 @@ class WatcherThread(threading.Thread):
                 'head_sequence': head.sequence if head is not None else 0,
                 'head_file': Path(head.source.path).name if head is not None else '',
                 'head_phase': head.phase if head is not None else '',
-                'state': ('blocked' if self._producer_error
+                'state': ('blocked' if self._queue_persistence_error
+                          or self._ownership_cleanup_error
                           or journal.data.get('order_verified') is not True
                           else head.state if head is not None else 'idle'),
-                'reason': (self._producer_error or str(journal.data.get('error') or '')
+                'reason': (self._ownership_cleanup_error
+                           or self._queue_persistence_error or self._producer_error
+                           or str(journal.data.get('error') or '')
                            or (head.reason if head is not None else '')),
+                'producer_error': self._producer_error,
+                'discovery_incomplete': self._discovery_incomplete,
+                'discovery_failure_counts': dict(self._discovery_failure_counts),
+                'discovery_reason': self._discovery_reason,
+                'discovery_checkpoint_monotonic': self._discovery_checkpoint_monotonic,
+                'queue_persistence_error': self._queue_persistence_error,
+                'ownership_cleanup_error': self._ownership_cleanup_error,
+                'ownership_cleanup_error': self._ownership_cleanup_error,
                 'retry_at': head.next_retry_at if head is not None else 0.0,
                 'last_scan': journal.last_scan_at,
                 'last_progress': journal.data['last_change_at'],
                 'last_failure': journal.data['last_failure'],
+                'consumer_heartbeat_monotonic': self._consumer_heartbeat_monotonic,
+                'producer_heartbeat_monotonic': self._producer_heartbeat_monotonic,
+                'last_successful_scan_monotonic': self._last_successful_scan_monotonic,
+                'last_successful_scan_wall': self._last_successful_scan_wall,
+                'last_receipt_monotonic': self._last_receipt_monotonic,
+                'last_receipt_wall': self._last_receipt_wall,
+                'last_terminal_monotonic': self._last_terminal_monotonic,
+                'last_terminal_wall': self._last_terminal_wall,
                 'producer_running': bool(self._producer_thread is not None
                                          and self._producer_thread.is_alive()),
                 'dispatch_active': bool(
@@ -572,9 +751,562 @@ class WatcherThread(threading.Thread):
                     if self._active_queue_item is not None else 0
                 ),
                 'force_finish_pending': self._force_finish_requested.is_set(),
+                'retained_stop_publication_error': self._retained_stop_publication_error,
+                'force_finish_publication_error': self._force_finish_publication_error,
                 'consumer_phase': self._diagnostic_phase,
+                'lifecycle_wait': self._lifecycle_wait,
+                'transport_physical_active': self._physical_transport_state(),
             }
-        self.events.put({'kind': 'watch_queue', 'payload': detail})
+            terminal = [item for item in items
+                        if item.state in ('acknowledged', 'skipped')]
+            receipts = [item for item in items if item.state == 'acknowledged'
+                        and item.disposition in ('uploaded', 'confirmed_by_receipt')]
+            latest_terminal = max(terminal, key=lambda item: item.disposition_at,
+                                  default=None)
+            latest_receipt = max(receipts, key=lambda item: item.disposition_at,
+                                 default=None)
+            if head is None:
+                self._health_head_item_id = ''
+                self._first_pending_monotonic = None
+            elif head.item_id != self._health_head_item_id:
+                self._health_head_item_id = head.item_id
+                self._first_pending_monotonic = time.monotonic()
+            detail.update({
+                'last_terminal_sequence': (
+                    latest_terminal.sequence if latest_terminal is not None else 0
+                ),
+                'last_terminal_disposition': (
+                    latest_terminal.disposition if latest_terminal is not None else ''
+                ),
+                'last_terminal_persisted_wall': (
+                    latest_terminal.disposition_at if latest_terminal is not None else 0.0
+                ),
+                'last_receipt_sequence': (
+                    latest_receipt.sequence if latest_receipt is not None else 0
+                ),
+                'last_receipt_disposition': (
+                    latest_receipt.disposition if latest_receipt is not None else ''
+                ),
+                'last_receipt_persisted_wall': (
+                    latest_receipt.disposition_at if latest_receipt is not None else 0.0
+                ),
+            })
+            self._health_facts = WatchHealthFacts(
+                producer_phase=self._producer_phase,
+                producer_started_monotonic=self._producer_started_monotonic,
+                producer_heartbeat_monotonic=self._producer_heartbeat_monotonic,
+                last_successful_scan_wall=self._last_successful_scan_wall,
+                last_successful_scan_monotonic=self._last_successful_scan_monotonic,
+                last_admitted_wall=self._last_admitted_wall,
+                last_confirmed_upload_wall=(
+                    self._last_receipt_wall if self._last_receipt_wall is not None
+                    else latest_receipt.disposition_at if latest_receipt is not None else None
+                ),
+                last_confirmed_upload_monotonic=(
+                    self._last_receipt_monotonic
+                    if latest_receipt is not None
+                    and latest_receipt.sequence == self._last_receipt_sequence else None
+                ),
+                last_terminal_disposition_wall=(
+                    latest_terminal.disposition_at if latest_terminal is not None else None
+                ),
+                last_terminal_disposition_monotonic=(
+                    self._last_terminal_monotonic
+                    if latest_terminal is not None
+                    and latest_terminal.sequence == self._last_terminal_sequence else None
+                ),
+                first_pending_monotonic=self._first_pending_monotonic,
+                consumer_phase=self._diagnostic_phase,
+                consumer_phase_started_monotonic=(
+                    self._diagnostic_phase_started_monotonic
+                ),
+                consumer_heartbeat_monotonic=self._consumer_heartbeat_monotonic,
+                head_state=head.state if head is not None else 'idle',
+                pending_count=sum(
+                    item.state not in ('acknowledged', 'skipped') for item in items
+                ),
+                retry_at_wall=head.next_retry_at if head is not None else None,
+                retry_monotonic_deadline=(
+                    self._retry_monotonic_deadlines.get(head.item_id)
+                    if head is not None else None
+                ),
+                http_status=head.http_status if head is not None else None,
+                physical_transport_active=self._health_physical_transport_state(),
+                transport_phase=self._health_facts.transport_phase,
+                transport_phase_started_monotonic=(
+                    self._health_facts.transport_phase_started_monotonic
+                ),
+                transport_request_started=(
+                    self._health_facts.transport_request_started
+                ),
+                receipt_state=(
+                    'unknown' if self._queue_persistence_error else
+                    'confirmed' if latest_receipt is not None else 'none'
+                ),
+                producer_failure=bool(self._producer_error),
+                journal_failure=bool(self._queue_persistence_error),
+                lifecycle_wait=bool(self._lifecycle_wait),
+                pipeline_held=(self._pipeline_held
+                               if self._pipeline_lease is not None else None),
+                capture_active=bool(
+                    not self.stop_event.is_set() and not self.drain_event.is_set()
+                    and journal.data.get('retained_stop') is not True
+                ),
+                finish_active=self.drain_event.is_set(),
+                retained_stop=journal.data.get('retained_stop') is True,
+            )
+            self._queue_projection_sequence += 1
+            projection_sequence = self._queue_projection_sequence
+        with self._queue_projection_lock:
+            if projection_sequence < self._published_queue_projection_sequence:
+                return
+            self._published_queue_projection_sequence = projection_sequence
+            lifecycle = self.lifecycle_snapshot()
+            detail.update({
+                'consumer_phase': self._diagnostic_phase,
+                'lifecycle_wait': self._lifecycle_wait,
+                'dispatch_active': bool(
+                    self._transport_active.is_set()
+                    or self._pending_transport is not None
+                    and not self._pending_transport.is_set()
+                ),
+                'transport_physical_active': self._physical_transport_state(),
+                'force_finish_pending': self._force_finish_requested.is_set(),
+                'retained_stop_publication_error': self._retained_stop_publication_error,
+                'force_finish_publication_error': self._force_finish_publication_error,
+                'ownership_cleanup_error': self._ownership_cleanup_error,
+                'retained_stop_requested': lifecycle.retained_stop_requested,
+                'retained_stop_publishing': lifecycle.retained_stop_publishing,
+                'retained_stop_durable': lifecycle.retained_stop_durable,
+                'retained_stop_error': lifecycle.retained_stop_error,
+                'force_finish_requested': lifecycle.force_finish_requested,
+                'force_finish_publishing': lifecycle.force_finish_publishing,
+                'force_finish_durable': lifecycle.force_finish_durable,
+                'force_finish_error': lifecycle.force_finish_error,
+                'worker_active': lifecycle.worker_active,
+                'lease_release_started': lifecycle.lease_release_started,
+                'lifecycle_phase': lifecycle.lifecycle_phase,
+                'lifecycle_started_monotonic': lifecycle.lifecycle_started_monotonic,
+                'lifecycle_failed': lifecycle.lifecycle_failed,
+                'lifecycle_durable': lifecycle.lifecycle_durable,
+                'discovery_incomplete': lifecycle.discovery_incomplete,
+                'discovery_reason': lifecycle.discovery_reason,
+                'discovery_checkpoint_monotonic': (
+                    lifecycle.discovery_checkpoint_monotonic
+                ),
+            })
+            if lifecycle.retained_stop_durable:
+                detail['retained_stop'] = True
+                detail['finish_intent'] = True
+                detail['cutoff'] = self._retained_stop_cutoff
+                detail['intent'] = 'finish'
+            if lifecycle.retained_stop_error or lifecycle.force_finish_error:
+                detail['state'] = 'blocked'
+                detail['reason'] = (
+                    'Watcher publication failed; error type='
+                    + (lifecycle.retained_stop_error or lifecycle.force_finish_error)
+                )
+            if self._ownership_cleanup_error:
+                detail['state'] = 'blocked'
+                detail['reason'] = self._ownership_cleanup_error
+            self._latest_queue_projection = dict(detail)
+            self._publish_observation({'kind': 'watch_queue', 'payload': detail})
+
+    def health_snapshot(self) -> WatchHealthFacts:
+        """Return cached redacted worker facts without queue or filesystem access.
+
+        Returns:
+            WatchHealthFacts: Immutable heartbeat, scan, disposition, head,
+                producer, transport, lease and lifecycle facts from the latest
+                projection. Lease diagnostics are immutable memory reads only.
+        """
+        observation = getattr(self, '_linking_transport_observation', None)
+        current_observation = (
+            observation[1]
+            if observation is not None
+            and observation[0] == getattr(self, '_linking_transport_generation', 0)
+            else None
+        )
+        observation_active = (
+            current_observation is not None
+            and not current_observation.operation_finished.is_set()
+        )
+        pipeline_diagnostic = (
+            self._pipeline_lease.diagnostic
+            if self._pipeline_lease is not None else None
+        )
+        profile_lease = self._profile_lease_failure or (
+            WatchHealthLeaseFact(
+                "profile", pipeline_diagnostic.reason,
+                pipeline_diagnostic.stage,
+                pipeline_diagnostic.held_since_monotonic,
+            )
+            if pipeline_diagnostic is not None else
+            WatchHealthLeaseFact("profile", "unknown", None)
+        )
+        target_diagnostic = (
+            self._linked_lease.diagnostic
+            if self._linked_lease is not None else None
+        )
+        target_lease = (
+            self._target_lease_failure
+            if self._target_lease_failure is not None else
+            WatchHealthLeaseFact("target", "not_applicable", None)
+            if self.linked_target is None else
+            WatchHealthLeaseFact(
+                "target", target_diagnostic.reason, target_diagnostic.stage,
+                target_diagnostic.held_since_monotonic,
+            )
+            if target_diagnostic is not None else
+            WatchHealthLeaseFact("target", "unknown", None)
+        )
+        return replace(
+            self._health_facts,
+            producer_phase=self._producer_phase,
+            producer_heartbeat_monotonic=self._producer_heartbeat_monotonic,
+            consumer_phase=self._diagnostic_phase,
+            consumer_phase_started_monotonic=(
+                self._diagnostic_phase_started_monotonic
+            ),
+            consumer_heartbeat_monotonic=self._consumer_heartbeat_monotonic,
+            producer_failure=bool(self._producer_error),
+            journal_failure=bool(self._queue_persistence_error),
+            lifecycle_wait=bool(self._lifecycle_wait),
+            capture_active=bool(not self.stop_event.is_set()
+                                and not self.drain_event.is_set()
+                                and not self._health_facts.retained_stop),
+            finish_active=self.drain_event.is_set(),
+            retained_stop=self._health_facts.retained_stop,
+            physical_transport_active=(
+                current_observation.transport_started
+                and not current_observation.operation_finished.is_set()
+                if current_observation is not None else
+                self._health_physical_transport_state()
+            ),
+            transport_phase=(
+                current_observation.step if observation_active else None
+            ),
+            transport_phase_started_monotonic=(
+                current_observation.step_started_monotonic
+                if observation_active else None
+            ),
+            transport_request_started=(
+                current_observation.request_started
+                if observation_active else None
+            ),
+            lifecycle_phase=self._lifecycle_phase,
+            lifecycle_started_monotonic=self._lifecycle_started_monotonic,
+            lifecycle_failed=self._lifecycle_failed,
+            lifecycle_durable=self._lifecycle_durable,
+            discovery_incomplete=self._discovery_incomplete,
+            discovery_reason=self._discovery_reason,
+            discovery_checkpoint_monotonic=self._discovery_checkpoint_monotonic,
+            discovery_started_monotonic=self._discovery_started_monotonic,
+            pipeline_held=(self._pipeline_held
+                           if self._pipeline_lease is not None else None),
+            lease_facts=(profile_lease, target_lease),
+        )
+
+    def _observe_linking_transport(
+        self, generation: int, observation: LinkingTransportObservation,
+    ) -> None:
+        """Cache exact linked transport phase and its completion witness.
+
+        Args:
+            observation (LinkingTransportObservation): Redacted phase and exact
+                completion Event from one linked upload transport owner.
+            generation (int): Watcher-local request generation which rejects
+                observations arriving after a later request has begun.
+
+        Returns:
+            None: Updates immutable health facts without I/O or shared locks.
+        """
+        if generation != getattr(self, '_linking_transport_generation', 0):
+            return
+        self._linking_transport_observation = (generation, observation)
+
+    def _new_linking_transport_observer(self) -> LinkingTransportObserver:
+        """Start one passive linked-transport observation generation.
+
+        Returns:
+            LinkingTransportObserver: Callback that caches only observations
+                belonging to the exact upload generation it was created for.
+        """
+        self._linking_transport_generation = getattr(
+            self, '_linking_transport_generation', 0,
+        ) + 1
+        generation = self._linking_transport_generation
+        self._linking_transport_observation = None
+
+        def observe(observation: LinkingTransportObservation) -> None:
+            """Retain one matching transport snapshot without touching owners.
+
+            Args:
+                observation (LinkingTransportObservation): Fixed step and
+                    actual operation completion witness.
+
+            Returns:
+                None: Ignores stale generations and stores no request data.
+            """
+            self._observe_linking_transport(generation, observation)
+
+        return observe
+
+    def lifecycle_snapshot(self) -> WatcherLifecycleSnapshot:
+        """Read publication and owner state without the queue or journal lock.
+
+        Returns:
+            WatcherLifecycleSnapshot: Requested and durable retained-stop and
+                Force Finish state, publication errors, physical transport,
+                worker liveness and lease-release admission.
+        """
+        return WatcherLifecycleSnapshot(
+            retained_stop_requested=bool(self._retained_stop_cutoff),
+            retained_stop_publishing=self._retained_stop_publishing.is_set(),
+            retained_stop_durable=self._retained_stop_durable,
+            retained_stop_error=self._retained_stop_publication_error,
+            force_finish_requested=self._force_finish_requested.is_set(),
+            force_finish_publishing=self._force_finish_publishing.is_set(),
+            force_finish_durable=self._force_finish_durable,
+            force_finish_error=self._force_finish_publication_error,
+            physical_transport_active=self._physical_transport_state(),
+            worker_active=self.is_alive(),
+            lease_release_started=self._lease_release_started,
+            lifecycle_phase=self._lifecycle_phase,
+            lifecycle_started_monotonic=self._lifecycle_started_monotonic,
+            lifecycle_failed=self._lifecycle_failed,
+            lifecycle_durable=self._lifecycle_durable,
+            discovery_incomplete=self._discovery_incomplete,
+            discovery_reason=self._discovery_reason,
+            discovery_checkpoint_monotonic=self._discovery_checkpoint_monotonic,
+        )
+
+    def _physical_transport_state(self) -> bool | None:
+        """Report event-proven physical completion without guessing from age.
+
+        Returns:
+            bool | None: True for an unfinished completion event, False when
+                idle, or None while dispatch is active without its own witness.
+        """
+        pending = self._pending_transport
+        if pending is not None and not pending.is_set():
+            return True
+        if self._transport_active.is_set():
+            return None
+        return False
+
+    def _health_physical_transport_state(self) -> bool | None:
+        """Report network completion separately from caller receipt processing.
+
+        Returns:
+            bool | None: Event-proven transport activity/completion, or unknown
+                while a dispatch caller has no transport completion witness.
+        """
+        observation = getattr(self, '_linking_transport_observation', None)
+        if (observation is not None
+                and observation[0] == getattr(self, '_linking_transport_generation', 0)):
+            if not observation[1].transport_started:
+                return False
+            return not observation[1].operation_finished.is_set()
+        pending = self._pending_transport
+        if pending is not None:
+            return not pending.is_set()
+        if self._transport_active.is_set():
+            return None
+        return False
+
+    def _set_lifecycle_wait(self, owner: str) -> None:
+        """Publish a supervised owner wait without releasing its lease.
+
+        Args:
+            owner (str): Stable local owner phase, or empty after completion.
+
+        Returns:
+            None: Updates cached health and the existing queue projection.
+        """
+        if self._lifecycle_wait == owner:
+            return
+        self._lifecycle_wait = owner
+        if owner:
+            self._set_diagnostic_phase('shutdown_wait')
+            lifecycle_owner = {
+                'retained_stop_publication': 'retained_stop_publication',
+                'force_finish_publication': 'force_finish_publication',
+                'producer_exit': 'producer_exit',
+                'physical_transport_exit': 'physical_transport_completion',
+                'physical_transport_completion': 'physical_transport_completion',
+                'recovery_decision_exit': 'recovery_decision_exit',
+            }.get(owner)
+            if lifecycle_owner is not None:
+                self._set_lifecycle_phase(lifecycle_owner)
+        elif self._lifecycle_phase in {
+                'producer_exit', 'physical_transport_completion',
+                'recovery_decision_exit', 'ownership_cleanup',
+        } and not self._lifecycle_failed:
+            self._set_lifecycle_phase(None)
+        self._health_facts = replace(
+            self._health_facts, lifecycle_wait=bool(owner),
+            consumer_phase=self._diagnostic_phase,
+        )
+        self._publish_lifecycle_projection_safely()
+
+    def _set_lifecycle_phase(
+        self, phase: str | None, *, failed: bool = False,
+        durable: bool | None = None,
+    ) -> None:
+        """Update cached lifecycle owner facts without reading durable state.
+
+        Args:
+            phase (str | None): Stable lifecycle owner or None after completion.
+            failed (bool): Whether the current publication or cleanup failed.
+            durable (bool | None): Durable readback result when applicable.
+
+        Returns:
+            None: Resets the monotonic onset only when the owner changes.
+        """
+        if phase != self._lifecycle_phase:
+            self._lifecycle_phase = phase
+            self._lifecycle_started_monotonic = (
+                time.monotonic() if phase is not None else None
+            )
+        self._lifecycle_failed = failed
+        self._lifecycle_durable = durable
+        self._health_facts = replace(
+            self._health_facts,
+            lifecycle_phase=phase,
+            lifecycle_started_monotonic=self._lifecycle_started_monotonic,
+            lifecycle_failed=failed,
+            lifecycle_durable=durable,
+        )
+
+    def _set_discovery_state(
+        self, incomplete: bool, reason: str | None = None,
+    ) -> None:
+        """Cache redacted discovery health and its in-process checkpoint.
+
+        Args:
+            incomplete (bool): Whether the latest reconciliation is incomplete.
+            reason (str | None): Stable reason ID, never a path or exception text.
+
+        Returns:
+            None: Updates lock-free health facts from worker-owned memory.
+        """
+        was_incomplete = self._discovery_incomplete
+        self._discovery_incomplete = incomplete
+        self._discovery_reason = reason if incomplete else None
+        self._discovery_checkpoint_monotonic = (
+            time.monotonic() if incomplete else None
+        )
+        if incomplete and not was_incomplete:
+            self._discovery_started_monotonic = time.monotonic()
+        elif not incomplete:
+            self._discovery_started_monotonic = None
+        if incomplete and self._lifecycle_phase is None:
+            self._set_lifecycle_phase('discovery')
+        elif not incomplete and self._lifecycle_phase == 'discovery':
+            self._set_lifecycle_phase(None)
+        self._health_facts = replace(
+            self._health_facts,
+            discovery_incomplete=incomplete,
+            discovery_reason=reason if incomplete else None,
+            discovery_checkpoint_monotonic=(
+                self._discovery_checkpoint_monotonic
+            ),
+            discovery_started_monotonic=self._discovery_started_monotonic,
+        )
+
+    def _set_diagnostic_phase(self, phase: str) -> None:
+        """Record the onset of a new consumer phase for independent age display.
+
+        Args:
+            phase (str): Stable non-secret consumer owner phase.
+
+        Returns:
+            None: Keeps phase onset separate from heartbeat/progress timestamps.
+        """
+        if phase != self._diagnostic_phase:
+            self._diagnostic_phase = phase
+            self._diagnostic_phase_started_monotonic = time.monotonic()
+            self._health_facts = replace(
+                self._health_facts,
+                consumer_phase=phase,
+                consumer_phase_started_monotonic=(
+                    self._diagnostic_phase_started_monotonic
+                ),
+            )
+
+    def _publish_lifecycle_projection_safely(self) -> None:
+        """Keep optional lifecycle telemetry from interrupting owner signals.
+
+        Returns:
+            None: Logs projection failure while preserving in-memory status.
+        """
+        try:
+            self._publish_lifecycle_projection()
+        except Exception:  # noqa: BLE001
+            logging.warning('Watcher lifecycle telemetry could not be published.')
+
+    def _publish_lifecycle_projection(self) -> None:
+        """Publish lifecycle state from memory without entering the journal lock.
+
+        Returns:
+            None: Refreshes replaceable UI telemetry while durable writers may
+                still own the queue journal.
+        """
+        with self._queue_projection_lock:
+            latest = self._latest_queue_projection
+            detail = dict(latest) if latest is not None else None
+            if detail is None:
+                return
+            lifecycle = self.lifecycle_snapshot()
+            detail.update({
+                'consumer_phase': self._diagnostic_phase,
+                'lifecycle_wait': self._lifecycle_wait,
+                'dispatch_active': bool(
+                    self._transport_active.is_set()
+                    or self._pending_transport is not None
+                    and not self._pending_transport.is_set()
+                ),
+                'transport_physical_active': self._physical_transport_state(),
+                'force_finish_pending': self._force_finish_requested.is_set(),
+                'retained_stop_publication_error': self._retained_stop_publication_error,
+                'force_finish_publication_error': self._force_finish_publication_error,
+                'ownership_cleanup_error': self._ownership_cleanup_error,
+                'retained_stop_requested': lifecycle.retained_stop_requested,
+                'retained_stop_publishing': lifecycle.retained_stop_publishing,
+                'retained_stop_durable': lifecycle.retained_stop_durable,
+                'retained_stop_error': lifecycle.retained_stop_error,
+                'force_finish_requested': lifecycle.force_finish_requested,
+                'force_finish_publishing': lifecycle.force_finish_publishing,
+                'force_finish_durable': lifecycle.force_finish_durable,
+                'force_finish_error': lifecycle.force_finish_error,
+                'worker_active': lifecycle.worker_active,
+                'lease_release_started': lifecycle.lease_release_started,
+                'lifecycle_phase': lifecycle.lifecycle_phase,
+                'lifecycle_started_monotonic': lifecycle.lifecycle_started_monotonic,
+                'lifecycle_failed': lifecycle.lifecycle_failed,
+                'lifecycle_durable': lifecycle.lifecycle_durable,
+                'discovery_incomplete': lifecycle.discovery_incomplete,
+                'discovery_reason': lifecycle.discovery_reason,
+                'discovery_checkpoint_monotonic': (
+                    lifecycle.discovery_checkpoint_monotonic
+                ),
+            })
+            if lifecycle.retained_stop_durable:
+                detail['retained_stop'] = True
+                detail['finish_intent'] = True
+                detail['cutoff'] = self._retained_stop_cutoff
+                detail['intent'] = 'finish'
+            if lifecycle.retained_stop_error or lifecycle.force_finish_error:
+                detail['state'] = 'blocked'
+                detail['reason'] = (
+                    'Watcher publication failed; error type='
+                    + (lifecycle.retained_stop_error or lifecycle.force_finish_error)
+                )
+            if self._ownership_cleanup_error:
+                detail['state'] = 'blocked'
+                detail['reason'] = self._ownership_cleanup_error
+            self._publish_observation({'kind': 'watch_queue', 'payload': detail})
 
     def request_drain(self) -> None:
         """Persist one user Finish cutoff while allowing active acknowledgement.
@@ -621,16 +1353,28 @@ class WatcherThread(threading.Thread):
         Returns:
             float: First operator cutoff, reused on publication retry.
         """
-        if not self._retained_stop_cutoff:
-            self._retained_stop_cutoff = time.time()
-        self._recovery_review_only = True
-        self._force_stop_requested.set()
-        self._retained_stop_publishing.set()
-        self._retained_stop_publication_done.clear()
-        self._keep_sources_after_stop = True
-        self._producer_stop.set()
-        self._producer_wake.set()
-        return self._retained_stop_cutoff
+        with self._force_finish_lease_lock:
+            if (self._lease_release_started or not self.is_alive()
+                    or self._pipeline_lease is None
+                    or self._force_finish_publishing.is_set()
+                    or self._retained_stop_publishing.is_set()):
+                raise RuntimeError('Watcher ownership is already retiring.')
+            if not self._retained_stop_cutoff:
+                self._retained_stop_cutoff = time.time()
+            self._recovery_review_only = True
+            self._force_stop_requested.set()
+            self._retained_stop_publication_error = ''
+            self._set_lifecycle_phase(
+                'retained_stop_publication', durable=None,
+            )
+            self._retained_stop_publishing.set()
+            self._retained_stop_publication_done.clear()
+            self._keep_sources_after_stop = True
+            self._producer_stop.set()
+            self._producer_wake.set()
+            cutoff = self._retained_stop_cutoff
+        self._publish_lifecycle_projection_safely()
+        return cutoff
 
     def publish_retained_stop(self, cutoff: float) -> None:
         """Persist the cutoff and request stop while keeping live HTTP ownership.
@@ -640,14 +1384,175 @@ class WatcherThread(threading.Thread):
         Returns:
             None: Stops this worker only after durable queue retention.
         """
+        error = ''
         try:
             if self._queue is None:
                 raise RuntimeError('Watcher has no durable capture journal.')
             self._queue.stop_and_retain(cutoff)
+            if self._queue.data.get('retained_stop') is not True:
+                raise OSError('Retained Stop marker did not read back.')
             self.stop()
+        except Exception as exc:
+            error = type(exc).__name__
+            raise
         finally:
+            self.complete_retained_stop_publication(error)
+
+    def start_retained_stop_publication(
+        self, on_persisted: Optional[Callable[[bool], None]] = None,
+    ) -> bool:
+        """Admit and supervise durable Stop publication off the UI lane.
+
+        Args:
+            on_persisted (Callable[[bool], None] | None): Optional UI-owned
+                callback carried in the terminal control event.
+
+        Returns:
+            bool: True when the publisher thread started; False when admission
+                or thread startup failed and the terminal result is queryable.
+        """
+        try:
+            cutoff = self.begin_retained_stop()
+        except RuntimeError:
+            if on_persisted is not None:
+                on_persisted(False)
+            return False
+
+        def publish() -> None:
+            """Persist the admitted cutoff and report its verified outcome.
+
+            Returns:
+                None: Publishes one terminal UI control after durable readback.
+            """
+            error = ''
+            error_type = ''
+            try:
+                self.publish_retained_stop(cutoff)
+            except Exception as exc:  # noqa: BLE001
+                error = 'Pending uploads could not be retained safely.'
+                error_type = type(exc).__name__
+            publish_capture_control(self.events, {
+                'kind': 'watch_stop_retained',
+                'payload': {
+                    'worker': self, 'error': error, 'error_type': error_type,
+                    'on_persisted': on_persisted,
+                },
+            })
+
+        publisher = threading.Thread(
+            target=publish, name='PHPGalleryRetainWatcherStop', daemon=True,
+        )
+        try:
+            publisher.start()
+        except Exception:  # noqa: BLE001
+            if publisher.ident is not None or publisher.is_alive():
+                # Some native/mock start failures arrive after the real thread
+                # began; that thread remains the publication owner.
+                return True
+            self.complete_retained_stop_publication('publisher_start_failed')
+            if on_persisted is not None:
+                on_persisted(False)
+            return False
+        return True
+
+    def complete_retained_stop_publication(self, error: str = '') -> None:
+        """Publish a retained-stop worker's durable result to live observers.
+
+        Args:
+            error (str): Safe publication error type or empty on success.
+
+        Returns:
+            None: Marks publication terminal without claiming cutoff success.
+        """
+        with self._force_finish_lease_lock:
+            self._retained_stop_publication_error = error
+            if not error and self._queue is not None:
+                self._retained_stop_durable = (
+                    self._queue.data.get('retained_stop') is True
+                )
+                if self._retained_stop_durable:
+                    self._health_facts = replace(
+                        self._health_facts, retained_stop=True,
+                        finish_active=True, capture_active=False,
+                    )
+            if error:
+                self._set_diagnostic_phase('retained_stop_failed')
+            self._set_lifecycle_phase(
+                'retained_stop_publication' if error else None,
+                failed=bool(error),
+                durable=self._retained_stop_durable if not error else False,
+            )
             self._retained_stop_publishing.clear()
             self._retained_stop_publication_done.set()
+        self._publish_lifecycle_projection_safely()
+
+    def complete_force_finish_publication(self, error: str = '') -> None:
+        """Publish Force Finish completion or failure independently of callbacks.
+
+        Args:
+            error (str): Safe publication error type or empty on success.
+
+        Returns:
+            None: Makes the result queryable before releasing its admission fence.
+        """
+        with self._force_finish_lease_lock:
+            self._force_finish_publication_error = error
+            if error:
+                self._set_diagnostic_phase('force_finish_failed')
+            self._set_lifecycle_phase(
+                'force_finish_publication' if error else None,
+                failed=bool(error),
+                durable=self._force_finish_durable if not error else False,
+            )
+            self._force_finish_publishing.clear()
+            self._force_finish_publication_done.set()
+        self._publish_lifecycle_projection_safely()
+
+    def mark_force_finish_durable(self) -> None:
+        """Record successful Force Finish readback in the lock-free view.
+
+        Returns:
+            None: Marks this session durable after its journal confirms the write.
+        """
+        self._force_finish_durable = True
+        self._set_lifecycle_phase(None, durable=True)
+        self._publish_lifecycle_projection_safely()
+
+    def begin_force_finish_publication(
+        self, operation_id: int, admit_finalizer: Callable[[], bool],
+    ) -> ForceFinishAdmission:
+        """Admit one publisher before this worker's owned leases are retired.
+
+        Args:
+            operation_id (int): Identity of the exact captured finalizer.
+            admit_finalizer (Callable[[], bool]): Short finalizer admission
+                callback; it only takes the finalizer state lock and sets its
+                cancellation fence.
+
+        Returns:
+            ForceFinishAdmission: Admission outcome. Finalizer refusal leaves
+                all Watcher publication and stop state unchanged.
+        """
+        with self._force_finish_lease_lock:
+            if (self._force_finish_publishing.is_set()
+                    or self._retained_stop_publishing.is_set()
+                    or self.is_alive() and self._lease_release_started):
+                return 'worker_unavailable'
+            if not admit_finalizer():
+                return 'finalizer_unavailable'
+            self._force_finish_publication_error = ''
+            self._force_finish_publishing.set()
+            self._force_finish_publication_done.clear()
+            self._force_finish_operation_id = operation_id
+            self._force_finish_requested.set()
+            self._force_stop_requested.set()
+            self._keep_sources_after_stop = True
+            self._producer_stop.set()
+            self._producer_wake.set()
+            self._set_diagnostic_phase('force_finish_persisting')
+            self._set_lifecycle_phase('force_finish_publication', durable=None)
+        self._publish_lifecycle_projection_safely()
+        return 'admitted'
 
     def apply_recovery_decision(self) -> None:
         """Wake only the current owner after the shared coordinator saves a decision.
@@ -657,6 +1562,24 @@ class WatcherThread(threading.Thread):
         """
         if self._queue is None or not self.is_alive() or self.stop_event.is_set():
             return
+        terminal = [item for item in self._queue.items()
+                    if item.state in ('acknowledged', 'skipped')]
+        latest_terminal = max(terminal, key=lambda item: item.disposition_at,
+                              default=None)
+        if (latest_terminal is not None
+                and latest_terminal.sequence != self._last_terminal_sequence):
+            self._last_terminal_sequence = latest_terminal.sequence
+            self._last_terminal_wall = latest_terminal.disposition_at
+            self._last_terminal_monotonic = time.monotonic()
+        receipts = [item for item in terminal if item.state == 'acknowledged'
+                    and item.disposition in ('uploaded', 'confirmed_by_receipt')]
+        latest_receipt = max(receipts, key=lambda item: item.disposition_at,
+                             default=None)
+        if (latest_receipt is not None
+                and latest_receipt.sequence != self._last_receipt_sequence):
+            self._last_receipt_sequence = latest_receipt.sequence
+            self._last_receipt_wall = latest_receipt.disposition_at
+            self._last_receipt_monotonic = time.monotonic()
         resume_stopped_producer = self._force_stop_requested.is_set()
         self._recovery_review_only = bool(
             self._queue.data.get('retained_stop') is True
@@ -673,13 +1596,13 @@ class WatcherThread(threading.Thread):
             self._consumer_wake.set()
 
     def _reconcile_watch_queue(self, folder: Path) -> int:
-        """Persist a complete local scan independently of every network wait.
+        """Persist safe observations and carry complete-scan proof separately.
 
         Args:
             folder (Path): Original captured source directory.
 
         Returns:
-            int: Newly accepted source generations in this successful scan.
+            int: Newly accepted generations from this complete or partial scan.
 
         Raises:
             OSError: Local discovery or durable publication fails.
@@ -691,7 +1614,24 @@ class WatcherThread(threading.Thread):
             recursive = getattr(self, '_watch_recursive_override', None)
             if recursive is None:
                 recursive = self.config.watch_recursive
-            observations = discover_watch_sources(folder, watcher_state.SUPPORTED_SUFFIXES, recursive)
+            try:
+                discovery = discover_watch_sources_partial(
+                    folder, watcher_state.SUPPORTED_SUFFIXES, recursive,
+                )
+                observations = list(discovery.sources)
+                scan_complete = discovery.complete
+            except (OSError, ValueError, RuntimeError):
+                self._producer_error = (
+                    'Local discovery is incomplete; accepted queue work remains eligible.'
+                )
+                self._set_discovery_state(True, 'scan_incomplete')
+                self._discovery_failure_counts = {'scan_failed': 1}
+                raise
+            self._set_discovery_state(
+                not scan_complete,
+                'scan_incomplete' if not scan_complete else None,
+            )
+            self._discovery_failure_counts = dict(discovery.failure_counts)
             if self._force_stop_requested.is_set():
                 return 0
             if self._queue is None:
@@ -711,13 +1651,104 @@ class WatcherThread(threading.Thread):
                 else:
                     self._queue.initialize([])
                 self._admission_lock = self._queue.lock
-            added = self._queue.reconcile(observations)
-            self._queue.record_error('')
-            self._producer_error = ''
-            self.persist_drain()
+            try:
+                added = self._queue.reconcile(
+                    observations, scan_complete=scan_complete,
+                )
+                reconciliation_deferred = self._queue.reconciliation_deferred
+                if reconciliation_deferred:
+                    scan_complete = False
+                if scan_complete:
+                    self._queue.record_error('')
+                self.persist_drain()
+            except QueueAdmissionCapacityError:
+                try:
+                    record_capacity_handoff(
+                        watcher_state.CONFIG_DIR, self._queue.path.parent,
+                        self._queue.binding, self._queue.scope,
+                        self._queue.folder, self._queue.recursive,
+                        str(self._queue.data.get('session_id', '')),
+                    )
+                except (OSError, ValueError, RuntimeError):
+                    try:
+                        record_unverified_capacity_handoff(
+                            watcher_state.CONFIG_DIR, self._queue.path.parent,
+                            self._queue.binding, self._queue.scope,
+                            self._queue.folder, self._queue.recursive,
+                            str(self._queue.data.get('session_id', '')),
+                        )
+                    except (OSError, ValueError, RuntimeError):
+                        self._producer_error = gettext(
+                            'Both capacity handoff records failed. Keep this exact session '
+                            'open and its original photos for review; the durable active-folder '
+                            'protection still blocks overlapping Watcher starts. Use ordinary '
+                            'Import only for photos confirmed absent from this session’s '
+                            'accepted FIFO.'
+                        )
+                    else:
+                        self._producer_error = gettext(
+                            'The profile capacity registry could not be saved, but this '
+                            'session’s safety record was retained. Keep this exact session '
+                            'open until registry confirmation. Use ordinary Import only for '
+                            'photos confirmed absent from its accepted FIFO.'
+                        )
+                else:
+                    self._producer_error = gettext(
+                        'Watcher reached its safe capture capacity. Keep the original photos '
+                        'and review this exact session. Use ordinary Import only for photos '
+                        'confirmed absent from its accepted FIFO. To continue with Watcher, '
+                        'start in a separate empty folder, wait for the initial scan to finish, '
+                        'then add only those confirmed never-admitted originals.'
+                    )
+                self._set_discovery_state(True, 'capacity_refused')
+                self.emit_queue_snapshot()
+                raise
+            except (OSError, ValueError, RuntimeError):
+                self._queue_persistence_error = (
+                    'Queue publication is unconfirmed; accepted work is paused.'
+                )
+                self._set_discovery_state(True, 'journal_unavailable')
+                self.emit('error', self._queue_persistence_error)
+                self.emit_queue_snapshot()
+                raise
+            if reconciliation_deferred:
+                self._producer_error = (
+                    'Reconciliation is deferred while recovery is active; '
+                    'the complete scan will be retried.'
+                )
+                self._set_discovery_state(True, 'scan_incomplete')
+                self._discovery_failure_counts = {'recovery_decision_active': 1}
+            if scan_complete and discovery.root_identity is not None:
+                self._last_complete_scan_evidence = (
+                    discovery.root_identity, self._queue.scan_generation,
+                    self._queue.last_scan_at,
+                )
+            else:
+                self._last_complete_scan_evidence = None
+            if self._queue.capacity_warning and not self._capacity_warning_emitted:
+                self._capacity_warning_emitted = True
+                self.emit('warning', gettext_noop(
+                    'Capture history is nearing its safe capacity. Finish or review retained work.'
+                ))
+            self._queue_persistence_error = ''
+            if scan_complete:
+                self._producer_error = ''
+                self._set_discovery_state(False)
+                self._discovery_failure_counts = {}
+                self._last_successful_scan_monotonic = time.monotonic()
+                self._last_successful_scan_wall = time.time()
+            elif not reconciliation_deferred:
+                self._producer_error = (
+                    'Recursive discovery is incomplete; uncovered sources will be retried.'
+                )
+                self._set_discovery_state(True, 'scan_incomplete')
+                self._discovery_failure_counts = dict(discovery.failure_counts)
+            if added:
+                self._last_admitted_wall = time.time()
             if self._refresh_pending:
                 self._refresh_pending = False
-                self.emit('info', f'Queue refresh completed: accepted={added}; '
+                refresh_state = 'complete' if scan_complete else 'incomplete'
+                self.emit('info', f'Queue refresh {refresh_state}: accepted={added}; '
                           f'pending={len(self.accepted_paths)}. Active transport retained.')
             self.emit_queue_snapshot()
             self._consumer_wake.set()
@@ -739,26 +1770,29 @@ class WatcherThread(threading.Thread):
             # support through reconciliation; no event is its sole evidence.
             signal = None
         next_scan = 0.0
+        self._producer_started_monotonic = time.monotonic()
+        self._producer_phase = 'starting'
         try:
             while not self._producer_stop.is_set():
+                self._producer_heartbeat_monotonic = time.monotonic()
                 requested = self._producer_wake.is_set()
                 if (requested or signal is not None and signal.changed()
                         or time.monotonic() >= next_scan):
+                    self._producer_phase = 'scanning'
                     self._producer_wake.clear()
                     try:
                         self._reconcile_watch_queue(folder)
                     except (OSError, ValueError, RuntimeError):
                         previous_error = self._producer_error
-                        self._producer_error = (
-                            'Local queue discovery or persistence failed; sources retained.'
-                        )
+                        if not self._queue_persistence_error:
+                            self._producer_error = (
+                                'Local queue discovery failed; accepted work remains eligible.'
+                            )
                         if previous_error != self._producer_error:
                             self.emit('error', self._producer_error)
-                        self.events.put({'kind': 'watch_queue', 'payload': {
-                            'worker': self, 'reason': self._producer_error,
-                            'state': 'blocked', 'producer_running': True,
-                        }})
+                        self.emit_queue_snapshot()
                     next_scan = time.monotonic() + WATCH_QUEUE_RECONCILE_SECONDS
+                self._producer_phase = 'waiting'
                 self._producer_wake.wait(WATCHER_UPDATE_PAUSE_POLL_SECONDS)
         except Exception:  # noqa: BLE001
             self._producer_error = 'Capture producer stopped; automatic recovery is pending.'
@@ -797,9 +1831,26 @@ class WatcherThread(threading.Thread):
         Returns:
             None: Send a message to the UI queue and the persistent log file.
         """
-        self.events.put((level, message))
         log_method = getattr(logging, level if level in {"debug", "info", "warning", "error"} else "info")
         log_method(message)
+        self._publish_observation((level, message))
+
+    def _publish_observation(self, event: CaptureEvent) -> None:
+        """Publish replaceable UI telemetry without holding the worker on Qt.
+
+        Args:
+            event (CaptureEvent): Status text or a current queue projection.
+        Returns:
+            None: Drops only presentation data when the bounded desktop queue
+                is full; durable queue and health facts remain authoritative.
+        """
+        if offer_capture_observation(self.events, event):
+            return
+        if not self._presentation_event_drop_warned:
+            self._presentation_event_drop_warned = True
+            logging.warning(
+                'Watcher UI event mailbox filled; presentation events are being dropped.'
+            )
 
     def _initialize_recovery_coordinator(
         self, pipeline: UploadPipelineLease,
@@ -863,7 +1914,12 @@ class WatcherThread(threading.Thread):
                 return
             if disposition == 'confirmed_by_receipt' and not receipt_lookup(item):
                 raise ValueError('Exact durable upload receipt is unavailable.')
-            _, marker = state.recovery_marker()
+            marker_row = next((row for row in state.recovery_markers()
+                               if row[0] == item.source.path
+                               and row[1] == item.sha256), None)
+            if marker_row is None:
+                raise ValueError('Linked upload marker changed during review.')
+            marker = marker_row[2]
             state.review_uncertainty(marker)
 
         def earlier_blocker_details(
@@ -885,29 +1941,17 @@ class WatcherThread(threading.Thread):
                 prior_path = intent.get('blocker_path')
                 prior_hash = intent.get('blocker_sha256')
                 prior_marker = intent.get('blocker_marker')
-                failure = state.data['failures'].get(prior_path)
                 if (isinstance(prior_path, str) and isinstance(prior_hash, str)
                         and isinstance(prior_marker, str)
-                        and isinstance(failure, dict)
-                        and failure.get('uncertain') is True
-                        and failure.get('sha256') == prior_hash):
-                    original = dict(failure)
-                    original.pop('reviewed', None)
-                    encoded = json.dumps(
-                        [prior_path, original], ensure_ascii=True, sort_keys=True,
-                        separators=(',', ':'),
-                    ).encode('ascii')
-                    if hashlib.sha256(encoded).hexdigest() == prior_marker:
-                        return prior_marker, prior_path, prior_hash
-            marker_hash, marker = state.recovery_marker()
-            entry = next(((path, value) for path, value in state.data['failures'].items()
-                          if isinstance(value, dict)
-                          and value.get('uncertain') is True
-                          and value.get('reviewed') is not True
-                          and value.get('sha256') == marker_hash), None)
-            if entry is None:
+                        and state.recovery_marker_status(
+                            prior_path, prior_hash, prior_marker,
+                        ) is not None):
+                    return prior_marker, prior_path, prior_hash
+            marker_row = next(iter(state.recovery_markers()), None)
+            if marker_row is None:
                 raise ValueError('Earlier linked upload identity is unavailable.')
-            return marker, entry[0], marker_hash
+            prior_path, marker_hash, marker = marker_row
+            return marker, prior_path, marker_hash
 
         def earlier_blocker_review(item: WatchQueueItem, marker: str) -> None:
             """Review the existing older linked uncertainty under its lease.
@@ -932,23 +1976,11 @@ class WatcherThread(threading.Thread):
                 raise ValueError('Earlier linked review identity is unavailable.')
             if expected_marker != marker:
                 raise ValueError('Earlier linked review marker changed.')
-            failure = state.data['failures'].get(prior_path)
-            if (not isinstance(failure, dict) or failure.get('uncertain') is not True
-                    or failure.get('sha256') != prior_hash):
+            reviewed = state.recovery_marker_status(prior_path, prior_hash, marker)
+            if reviewed is None:
                 raise ValueError('Earlier linked upload marker changed.')
-            if failure.get('reviewed') is True:
-                reviewed_entry = dict(failure)
-                reviewed_entry.pop('reviewed', None)
-                encoded = json.dumps(
-                    [prior_path, reviewed_entry], ensure_ascii=True, sort_keys=True,
-                    separators=(',', ':'),
-                ).encode('ascii')
-                if hashlib.sha256(encoded).hexdigest() != marker:
-                    raise ValueError('Earlier linked upload marker changed.')
+            if reviewed:
                 return
-            _, current_marker = state.recovery_marker()
-            if current_marker != marker:
-                raise ValueError('Earlier linked upload marker changed.')
             state.review_uncertainty(marker)
 
         mode = 'linked' if self.linked_target is not None else 'legacy'
@@ -979,6 +2011,8 @@ class WatcherThread(threading.Thread):
             Returns:
                 str: Exact admitted binding, or unavailable when config changed.
             """
+            if self._lease_release_started:
+                return 'unavailable'
             if self._once_work is not None:
                 try:
                     self._once_work.checkpoint()
@@ -988,12 +2022,12 @@ class WatcherThread(threading.Thread):
 
         self.recovery_coordinator = WatchRecoveryCoordinator(
             journal, pipeline, self._linked_lease, receipt_lookup,
-            lambda: (self._pending_transport is not None
-                     and not self._pending_transport.is_set()),
+            lambda: self._physical_transport_state() is not False,
             current_binding, current_mode, linked_review,
             earlier_blocker_details=earlier_blocker_details,
             earlier_blocker_review=earlier_blocker_review,
             decision_gate=self._recovery_gate,
+            decision_allowed=lambda: not self._lease_release_started,
         )
         self._watch_mode_reader = current_mode
         self._watch_binding_reader = current_binding
@@ -1125,7 +2159,15 @@ class WatcherThread(threading.Thread):
         pipeline = UploadPipelineLease(watcher_state.CONFIG_DIR)
         self._pipeline_lease = pipeline
         try:
-            pipeline.acquire()
+            try:
+                pipeline.acquire()
+            except LinkedTargetLeaseError as exc:
+                self._profile_lease_failure = WatchHealthLeaseFact(
+                    "profile", exc.reason, exc.stage,
+                    observed_monotonic=time.monotonic(),
+                )
+                raise
+            self._pipeline_held = True
             gui_admission = getattr(self, '_gui_admission', None)
             if gui_admission is not None:
                 owner, port = gui_admission
@@ -1153,26 +2195,78 @@ class WatcherThread(threading.Thread):
             finally:
                 self.emit('error', self.drain_error)
         finally:
-            self._retained_stop_publication_done.wait()
             while True:
+                if not self._retained_stop_publication_done.wait(
+                        WATCHER_OWNER_WAIT_POLL_SECONDS):
+                    self._set_lifecycle_wait('retained_stop_publication')
+                    continue
+                self._set_lifecycle_wait('')
+                wait_force_finish = False
+                release_admitted = False
                 with self._force_finish_lease_lock:
-                    if self._force_finish_publication_done.is_set():
-                        pipeline.release()
-                        self._pipeline_lease = None
+                    if (not self._retained_stop_publication_done.is_set()
+                            or not self._force_finish_publication_done.is_set()):
+                        wait_force_finish = True
+                    else:
+                        self._lease_release_started = True
+                        release_admitted = True
+                if wait_force_finish:
+                    if not self._force_finish_publication_done.wait(
+                            WATCHER_OWNER_WAIT_POLL_SECONDS):
+                        self._set_lifecycle_wait('force_finish_publication')
+                    continue
+                if release_admitted:
+                    while not self._recovery_gate.acquire(
+                            timeout=WATCHER_OWNER_WAIT_POLL_SECONDS):
+                        self._set_lifecycle_wait('recovery_decision_exit')
+                    self._recovery_gate.release()
+                    self._set_lifecycle_wait('')
+                    self._set_lifecycle_phase('ownership_cleanup')
+                    release_errors = []
+                    if gui_work is not None:
                         try:
-                            if gui_work is not None:
-                                gui_work.close()
-                        finally:
-                            try:
-                                if self._linked_lease is not None:
-                                    self._linked_lease.release()
-                            finally:
-                                self.events.put({
-                                    "kind": "watcher_start_finished",
-                                    "payload": {"worker": self},
-                                })
-                        break
-                self._force_finish_publication_done.wait()
+                            gui_work.close()
+                        except Exception as exc:  # noqa: BLE001
+                            release_errors.append(('mode', type(exc).__name__))
+                        else:
+                            self._once_work = None
+                    try:
+                        pipeline.release()
+                    except Exception as exc:  # noqa: BLE001
+                        release_errors.append(('pipeline', type(exc).__name__))
+                    else:
+                        self._pipeline_held = False
+                        self._pipeline_lease = None
+                    if self._linked_lease is not None:
+                        try:
+                            self._linked_lease.release()
+                        except Exception as exc:  # noqa: BLE001
+                            release_errors.append(('target', type(exc).__name__))
+                        else:
+                            self._linked_lease = None
+                    if release_errors:
+                        self._ownership_cleanup_error = (
+                            'Watcher ownership cleanup needs recovery: '
+                            + ', '.join(f'{owner}={error}'
+                                        for owner, error in release_errors)
+                        )
+                        self._set_diagnostic_phase('ownership_cleanup_failed')
+                        self._health_facts = replace(
+                            self._health_facts, lifecycle_wait=True,
+                            consumer_phase=self._diagnostic_phase,
+                        )
+                        self._set_lifecycle_phase(
+                            'ownership_cleanup', failed=True,
+                        )
+                    else:
+                        self._set_lifecycle_phase(None)
+                    publish_capture_control(self.events, {
+                        "kind": "watcher_start_finished",
+                        "payload": {"worker": self},
+                    })
+                    break
+            if self._queue_persistence_error or self._ownership_cleanup_error:
+                self._publish_lifecycle_projection_safely()
 
     def _unexpected_error_summary(self, error: BaseException) -> str:
         """Describe an unexpected worker error without its sensitive message.
@@ -1185,8 +2279,10 @@ class WatcherThread(threading.Thread):
         """
         phase = getattr(self, '_diagnostic_phase', 'worker')
         if phase not in {
-            'startup', 'initial_scan', 'scan', 'candidate', 'inventory',
-            'upload', 'acknowledgement', 'worker',
+            'startup', 'continuation_admission', 'initial_scan', 'scan',
+            'candidate', 'initial_fingerprint', 'inventory', 'upload',
+            'acknowledgement', 'shutdown_wait', 'completed', 'stopped',
+            'force_finished', 'worker',
         }:
             phase = 'worker'
         error_type = type(error).__name__
@@ -1196,20 +2292,23 @@ class WatcherThread(threading.Thread):
         current = error.__traceback__
         while current is not None:
             code = current.tb_frame.f_code
-            source_path = Path(code.co_filename).as_posix().lower()
-            legacy_source = Path(code.co_filename).name == 'gallery_watch_upload.pyw'
+            source_path = Path(code.co_filename).as_posix().casefold()
+            legacy_label = 'winapp/gallery_watch_upload.pyw'
+            legacy_source = (
+                source_path == legacy_label
+                or source_path.endswith('/' + legacy_label)
+            )
+            worker_label = 'winapp/uploader/watcher/workers/watcher.py'
             worker_source = (
-                source_path == 'uploader/watcher/workers/watcher.py'
-                or source_path.endswith('/uploader/watcher/workers/watcher.py')
+                source_path == worker_label
+                or source_path.endswith('/' + worker_label)
             )
             if ((legacy_source or worker_source)
                     and current.tb_frame.f_locals.get('self') is self):
                 function = code.co_name
                 if re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,63}', function):
-                    source = (
-                        f'gallery_watch_upload.pyw:WatcherThread.{function}:'
-                        f'{current.tb_lineno}'
-                    )
+                    label = worker_label if worker_source else 'gallery_watch_upload.pyw'
+                    source = f'{label}:WatcherThread.{function}:{current.tb_lineno}'
             current = current.tb_next
         return (
             f'Watcher failed phase={phase} error_type={error_type} '
@@ -1227,6 +2326,20 @@ class WatcherThread(threading.Thread):
                   or Path(self.config.watched_folder))
         if self._queue is not None and self._queue.data.get('initial_captured') is True:
             self._queue.restore()
+            self._retained_stop_durable = (
+                self._queue.data.get('retained_stop') is True
+            )
+            self._force_finish_durable = self._queue.force_finished
+            self._set_lifecycle_phase(
+                None,
+                durable=(True if self._retained_stop_durable
+                         or self._force_finish_durable else None),
+            )
+            if self._retained_stop_durable:
+                self._health_facts = replace(
+                    self._health_facts, retained_stop=True,
+                    finish_active=True, capture_active=False,
+                )
             self.drain_requested_at = float(self._queue.data['cutoff'])
             self.drain_only = self.drain_requested_at > 0
             if self.drain_only:
@@ -1236,7 +2349,7 @@ class WatcherThread(threading.Thread):
             self._force_stop_requested.set()
             self._producer_stop.set()
             self.stop_event.set()
-            self._diagnostic_phase = 'force_finished'
+            self._set_diagnostic_phase('force_finished')
             self.emit_queue_snapshot()
             self.emit('warning', gettext_noop('Watcher session was explicitly force-finished; pending sources remain retained.'))
             return
@@ -1251,12 +2364,13 @@ class WatcherThread(threading.Thread):
                     and self.recovery_coordinator is not None
                     and self.recovery_coordinator.resume_pending_at_start()
                 )
-        self._diagnostic_phase = 'startup'
+        self._set_diagnostic_phase('startup')
         recursive_override = getattr(self, '_watch_recursive_override', None)
         recursive = (self.config.watch_recursive if recursive_override is None
                      else recursive_override)
         if self.linked_target is not None and self.state is None:
             self.drain_error = 'Linked upload recovery state is unavailable.'
+            self.persist_drain()
             self.emit('error', self.drain_error)
             return
         upload_url = (self.linked_target.issuer if self.linked_target is not None
@@ -1268,12 +2382,43 @@ class WatcherThread(threading.Thread):
             self.emit("error", self.drain_error)
             return
         if not self.initial_captured:
+            try:
+                if capacity_handoff_overlaps(
+                    watcher_state.CONFIG_DIR, folder.absolute(), recursive,
+                    active_session_id=(
+                        str(self._queue.data.get('session_id', ''))
+                        if self._queue is not None else None
+                    ),
+                    binding=(self._queue.binding if self._queue is not None else ''),
+                    scope=(self._queue.scope if self._queue is not None else ''),
+                ):
+                    self.drain_error = gettext(
+                        'This folder overlaps an earlier Watcher capture. Review that exact '
+                        'session first. Use ordinary Import only for photos confirmed absent '
+                        'from its accepted FIFO, or start Watcher in a separate empty folder, '
+                        'wait for its initial scan to finish, then add only those photos. '
+                        'Keep the original session and photos for review.'
+                    )
+                    self.stop_event.set()
+                    self.persist_drain()
+                    self.emit('error', self.drain_error)
+                    return
+            except (OSError, ValueError, RuntimeError):
+                self.drain_error = gettext(
+                    'Earlier capture handoff could not be verified. Review retained '
+                    'capture history before starting another session.'
+                )
+                self.stop_event.set()
+                self.persist_drain()
+                self.emit('error', self.drain_error)
+                return
             if self._update_pause_requested():
                 self.persist_drain()
                 return
             try:
-                self._diagnostic_phase = 'initial_scan'
+                self._set_diagnostic_phase('initial_scan')
                 observations = discover_watch_sources(folder, watcher_state.SUPPORTED_SUFFIXES, recursive)
+                self._set_discovery_state(False)
                 existing = {Path(value.path) for value in observations}
                 with self._admission_lock:
                     self._queue.capture_initial(observations)
@@ -1285,19 +2430,20 @@ class WatcherThread(threading.Thread):
                         self.drain_only = True
                     self.persist_drain()
             except (OSError, ValueError, RuntimeError):
+                self._set_discovery_state(True, 'scan_incomplete')
                 self.drain_error = "Could not read the screenshot folder. Check access and retry."
                 self.stop_event.set()
                 self.persist_drain()
                 self.emit("error", self.drain_error)
                 return
         if not self.drain_only and not self.stop_event.is_set():
-            self.events.put({
+            publish_capture_control(self.events, {
                 "kind": "watcher_start_ready",
                 "payload": {"worker": self, "ignored": len(self.initial_paths)},
             })
         gate = getattr(self, '_continuation_gate', None)
         if gate is not None:
-            self._diagnostic_phase = 'continuation_admission'
+            self._set_diagnostic_phase('continuation_admission')
             ready = getattr(self, '_continuation_ready', None)
             if ready is not None:
                 ready.set()
@@ -1340,7 +2486,7 @@ class WatcherThread(threading.Thread):
             self.emit(
                 "info",
                 "[simconnect] Flight Simulator location metadata enabled. "
-                + self.simconnect_client.dll_resolution_message(),
+                "Optional location reads have a bounded caller deadline.",
             )
         else:
             self.emit(
@@ -1360,47 +2506,84 @@ class WatcherThread(threading.Thread):
         try:
             while (not self.stop_event.is_set()
                    and not self._update_pause_requested()):
-                self._diagnostic_phase = 'scan'
+                self._consumer_heartbeat_monotonic = time.monotonic()
+                self._set_diagnostic_phase('scan')
                 self._ensure_capture_producer(folder)
                 try:
-                    if self._producer_error and (
+                    if self._queue_persistence_error and (
                             self._pending_transport is None or self._pending_transport.is_set()):
                         # The same owner may recover a failed fsync/readback;
                         # reloading preserves original admission and unknowns.
                         self._queue.restore()
+                        self._queue_persistence_error = ''
                         self._producer_wake.set()
-                    if not self._producer_error:
+                    if not self._queue_persistence_error:
                         self.scan_once(folder, upload_url)
                         if self._queue.head() is None and not self.drain_event.is_set():
                             self._warm_initial_fingerprint()
                 except (ModeCoordinatorError, GalleryKeyRedirectError):
                     raise
                 except (OSError, ValueError, RuntimeError):
-                    if not self._producer_error:
+                    if not self._queue_persistence_error:
                         self.emit('error', gettext_noop('Queue persistence needs recovery; sources retained.'))
-                    self._producer_error = 'Queue persistence needs recovery; sources retained.'
+                    self._queue_persistence_error = 'Queue persistence needs recovery; sources retained.'
                 try:
-                    if (self.drain_event.is_set() and not self._producer_error
-                            and self._queue.complete(max(
-                                WATCH_QUEUE_STABILITY_MIN_SECONDS, self.config.stable_seconds,
-                            ))):
-                        break
+                    # Preserve producer scan-lock -> journal-lock order at Finish.
+                    if (self.drain_event.is_set()
+                            and self._scan_lock.acquire(blocking=False)):
+                        try:
+                            if (not self._producer_error
+                                    and not self._queue_persistence_error
+                                    and not self._discovery_incomplete
+                                    and self._queue.complete(max(
+                                        WATCH_QUEUE_STABILITY_MIN_SECONDS,
+                                        self.config.stable_seconds,
+                                    ))):
+                                scan_evidence = getattr(
+                                    self, '_last_complete_scan_evidence', None,
+                                )
+                                if (scan_evidence is not None
+                                        and self.drain_manifest is not None
+                                        and self.drain_manifest.parent
+                                        == self._queue.path.parent):
+                                    try:
+                                        release_completed_active_capture_scope(
+                                            watcher_state.CONFIG_DIR,
+                                            self._queue, scan_evidence,
+                                        )
+                                    except (OSError, RuntimeError, ValueError):
+                                        # Keep the marker; next matching Start
+                                        # verifies it outside the profile lock.
+                                        pass
+                                break
+                        finally:
+                            self._scan_lock.release()
                 except (OSError, ValueError):
-                    self._producer_error = 'Final queue acknowledgement could not be persisted.'
-                    self.emit('error', self._producer_error)
+                    self._queue_persistence_error = (
+                        'Final queue acknowledgement could not be persisted.'
+                    )
+                    self.emit('error', self._queue_persistence_error)
                 self._consumer_wake.wait(WATCH_QUEUE_RECONCILE_SECONDS)
                 self._consumer_wake.clear()
         finally:
             self._producer_stop.set()
             self._producer_wake.set()
-            self._producer_thread.join()
+            producer = self._producer_thread
+            while producer is not None and producer.is_alive():
+                producer.join(timeout=WATCHER_OWNER_WAIT_POLL_SECONDS)
+                if producer.is_alive():
+                    self._set_lifecycle_wait('producer_exit')
             # A caller deadline does not attest termination of DNS/socket work.
             # Keep this worker's leases until the actual admitted request ends.
             pending = self._pending_transport
-            if pending is not None:
-                pending.wait()
+            while pending is not None and not pending.wait(
+                    WATCHER_OWNER_WAIT_POLL_SECONDS):
+                self._set_lifecycle_wait('physical_transport_exit')
+            self._set_lifecycle_wait('')
         self.persist_drain()
-        self._diagnostic_phase = 'completed' if self._queue.data['completed'] else 'stopped'
+        self._set_diagnostic_phase(
+            'completed' if self._queue.data['completed'] else 'stopped'
+        )
         self.emit_queue_snapshot()
         self.emit('info', gettext_noop('Watcher stopped; pending photographs are retained.'))
 
@@ -1421,7 +2604,11 @@ class WatcherThread(threading.Thread):
             GalleryKeyRedirectError: A credential-bearing redirect is unsafe.
         """
         if self._producer_thread is None:
-            self._reconcile_watch_queue(folder)
+            try:
+                self._reconcile_watch_queue(folder)
+            except (OSError, ValueError, RuntimeError):
+                if self._queue_persistence_error:
+                    return
         while not self.stop_event.is_set() and not self._update_pause_requested():
             before = self._queue.head()
             if before is None:
@@ -1470,6 +2657,7 @@ class WatcherThread(threading.Thread):
         journal = self._queue
         if journal is None or journal.data.get('order_verified') is not True:
             self.drain_error = 'Legacy queue has no provable FIFO order; review required.'
+            self.persist_drain()
             self.emit_queue_snapshot()
             return
         if self._force_finish_requested.is_set() or journal.force_finished:
@@ -1500,15 +2688,19 @@ class WatcherThread(threading.Thread):
             item = journal.update(item, state='observed', reason='')
         if item.state == 'blocked':
             return
-        if time.time() < item.next_retry_at:
+        monotonic_deadline = self._retry_monotonic_deadlines.get(item.item_id)
+        if (time.time() < item.next_retry_at
+                or monotonic_deadline is not None
+                and time.monotonic() < monotonic_deadline):
             return
+        self._retry_monotonic_deadlines.pop(item.item_id, None)
         if self.stop_event.is_set() or self._update_pause_requested():
             return
         self._active_queue_item = item
         self._watch_dispatch_started = False
         acknowledged = False
         try:
-            self._diagnostic_phase = 'candidate'
+            self._set_diagnostic_phase('candidate')
             if not path.is_file():
                 journal.defer(item, 'Oldest photograph is missing; restore its source.', 'source')
                 return
@@ -1580,7 +2772,7 @@ class WatcherThread(threading.Thread):
                 self.emit('info', f'Skipped confirmed bytes on this target: {path.name}')
                 return
             if not item.inventory_ready:
-                self._diagnostic_phase = 'inventory'
+                self._set_diagnostic_phase('inventory')
                 item = journal.update(item, state='inventory', phase='inventory')
                 self._active_queue_item = item
                 ready = self.remote_inventory.refresh(
@@ -1599,7 +2791,7 @@ class WatcherThread(threading.Thread):
                 item = journal.update(item, inventory_ready=True, state='preparing',
                                       phase='preparation', reason='')
                 self._active_queue_item = item
-            self._diagnostic_phase = 'upload'
+            self._set_diagnostic_phase('upload')
             self.emit('info', f'Uploading {path.name} '
                       f'[item={item.item_id}; seq={item.sequence}]')
             metadata = self.sim_camera_metadata_fields(path)
@@ -1610,7 +2802,7 @@ class WatcherThread(threading.Thread):
             self._last_upload_payload = payload
             if self._once_work is not None:
                 self._once_work.checkpoint()
-            self._diagnostic_phase = 'acknowledgement'
+            self._set_diagnostic_phase('acknowledgement')
             if self.linked_target is not None:
                 self.state.mark_uploaded(path, file_hash, size, {
                     **payload, 'queue_item_id': item.item_id,
@@ -1645,15 +2837,23 @@ class WatcherThread(threading.Thread):
             self.emit_queue_snapshot()
 
     def _warm_initial_fingerprint(self) -> None:
-        """Hash one historical exclusion only while the upload consumer is idle.
+        """Schedule or merge one optional historical fingerprint while idle.
 
-        Discovery remains independent while this optional local read runs. No
-        old image enters a transfer pipeline. Unknown original bytes require
-        review if that same path later changes; they never authorize reupload.
+        The daemon helper owns only stat/hash/stat. The FIFO consumer never
+        waits for it and alone may persist a completed exact-signature result.
+        Unknown original bytes require review if that same path later changes;
+        they never authorize reupload.
 
         Returns:
-            None: Retains one unchanged baseline digest or leaves it explicitly unknown.
+            None: Merges a completed verified result or starts one bounded owner.
         """
+        self._merge_initial_fingerprint_result()
+        thread = self._initial_fingerprint_thread
+        if thread is not None:
+            if thread.is_alive():
+                return
+            self._merge_initial_fingerprint_result()
+            self._initial_fingerprint_thread = None
         for raw in self._queue.data.get('initial_sources', []):
             value = raw['path']
             if (value in self._initial_hash_attempted
@@ -1661,17 +2861,66 @@ class WatcherThread(threading.Thread):
                 continue
             self._initial_hash_attempted.add(value)
             path = Path(value)
+            expected_signature = raw['signature']
+            self._set_diagnostic_phase('initial_fingerprint')
+            self._initial_fingerprint_ready.clear()
+            self._initial_fingerprint_result = None
+            thread = threading.Thread(
+                target=self._read_initial_fingerprint,
+                args=(path, expected_signature),
+                name='WatcherInitialFingerprint', daemon=True,
+            )
+            self._initial_fingerprint_thread = thread
             try:
-                self._diagnostic_phase = 'initial_fingerprint'
-                before = observe_watch_source(path, time.time())
-                if before.signature != raw['signature']:
-                    return
-                digest = http_transport.sha256_file(path)
-                if observe_watch_source(path, time.time()).signature == before.signature:
-                    self._queue.remember_initial_hash(before, digest)
-            except (OSError, ValueError):
-                pass  # Optional baseline evidence never accepts or drops a photograph.
+                thread.start()
+            except RuntimeError:
+                self._initial_fingerprint_thread = None
+                self._set_diagnostic_phase('scan')
             return
+
+    def _read_initial_fingerprint(self, path: Path, expected_signature: str) -> None:
+        """Read one historical source without owning journal publication.
+
+        Args:
+            path (Path): Original source path from the committed startup boundary.
+            expected_signature (str): Exact original source generation signature.
+
+        Returns:
+            None: Publishes only a detached source/hash result for the consumer.
+        """
+        result: tuple[WatchSource | None, str | None] = (None, None)
+        try:
+            before = observe_watch_source(path, time.time())
+            if before.signature == expected_signature:
+                digest = http_transport.sha256_file(path)
+                after = observe_watch_source(path, time.time())
+                if after.signature == before.signature:
+                    result = (before, digest)
+        except (OSError, ValueError, RuntimeError):
+            pass  # Optional baseline evidence never accepts or drops a photograph.
+        finally:
+            with self._initial_fingerprint_lock:
+                self._initial_fingerprint_result = result
+                self._initial_fingerprint_ready.set()
+
+    def _merge_initial_fingerprint_result(self) -> None:
+        """Persist a completed helper result under the original queue owner.
+
+        Returns:
+            None: Stores only an exact path/signature pair still present in the
+                current verified startup exclusion set.
+        """
+        if not self._initial_fingerprint_ready.is_set():
+            return
+        with self._initial_fingerprint_lock:
+            result = self._initial_fingerprint_result
+            self._initial_fingerprint_result = None
+            self._initial_fingerprint_ready.clear()
+        if result is None:
+            return
+        source, digest = result
+        if source is not None and digest is not None and self._queue is not None:
+            self._queue.remember_initial_hash(source, digest)
 
     def _mark_watch_dispatch(self) -> None:
         """Write ahead immediately before the prepared head's HTTP dispatch.
@@ -1690,6 +2939,9 @@ class WatcherThread(threading.Thread):
             raise UploadPreparationError(
                 'Stop was requested before this upload began.'
             )
+        if (self._pending_transport is not None
+                and self._pending_transport.is_set()):
+            self._pending_transport = None
         approval = None
         mode_reader = getattr(self, '_watch_mode_reader', None)
         binding_reader = getattr(self, '_watch_binding_reader', None)
@@ -1760,7 +3012,9 @@ class WatcherThread(threading.Thread):
                                reason='Waiting for the original transport owner to finish.')
                 self.emit_queue_snapshot()
                 # Only the consumer waits; discovery keeps journaling new photos.
-                finished.wait()
+                while not finished.wait(WATCHER_OWNER_WAIT_POLL_SECONDS):
+                    self._set_lifecycle_wait('physical_transport_completion')
+                self._set_lifecycle_wait('')
             if self.linked_target is not None and self._watch_dispatch_started:
                 self.state.release_rejected_attempt(Path(item.source.path), item.sha256)
             if (isinstance(failure, LinkingRefreshRejected)
@@ -1776,11 +3030,18 @@ class WatcherThread(threading.Thread):
                 journal.update(current, state='blocked', phase=phase, http_status=status,
                                reason='Server refused this photograph; review required.' + diagnosis)
             else:
-                journal.defer(current,
-                              ('Rate limit; waiting to retry the same photograph.' if status == 429
-                               else 'Temporary failure; retrying the same photograph automatically.')
-                              + diagnosis,
-                              phase, status, retry_after)
+                deferred = journal.defer(
+                    current,
+                    ('Rate limit; waiting to retry the same photograph.' if status == 429
+                     else 'Temporary failure; retrying the same photograph automatically.')
+                    + diagnosis,
+                    phase, status, retry_after,
+                )
+                if status == 429:
+                    remaining = max(0.0, deferred.next_retry_at - time.time())
+                    self._retry_monotonic_deadlines[item.item_id] = (
+                        time.monotonic() + remaining
+                    )
         state = journal.head()
         self.emit('warning', f'Upload queue: item={state.item_id}; seq={state.sequence}; '
                   f'phase={phase}; http={status}; state={state.state}; '
@@ -1831,8 +3092,19 @@ class WatcherThread(threading.Thread):
             if (not create_server_thumbnails or not self._client_thumbnail_preference
                     or not runtime.local_thumbnail_supported()
                     or path.suffix.lower() not in local_suffixes):
+                if isinstance(self.linked_target, LinkedUploadTarget):
+                    return self.linked_target.upload(
+                        path, create_server_thumbnails, file_hash,
+                        metadata=metadata_fields,
+                        before_dispatch=self._mark_watch_dispatch,
+                        transport_observer=(
+                            self._new_linking_transport_observer()
+                        ),
+                    )
                 return self.linked_target.upload(
-                    path, create_server_thumbnails, file_hash, metadata=metadata_fields, before_dispatch=self._mark_watch_dispatch,
+                    path, create_server_thumbnails, file_hash,
+                    metadata=metadata_fields,
+                    before_dispatch=self._mark_watch_dispatch,
                 )
             client_upload_id = uuid.uuid4().hex
             with tempfile.TemporaryDirectory(
@@ -1848,6 +3120,15 @@ class WatcherThread(threading.Thread):
                 )
                 if self._once_work is not None:
                     self._once_work.checkpoint()
+                if isinstance(self.linked_target, LinkedUploadTarget):
+                    return self.linked_target.upload(
+                        path, False, file_hash, converted, client_upload_id,
+                        metadata_fields,
+                        before_dispatch=self._mark_watch_dispatch,
+                        transport_observer=(
+                            self._new_linking_transport_observer()
+                        ),
+                    )
                 return self.linked_target.upload(
                     path, False, file_hash, converted, client_upload_id, metadata_fields,
                     before_dispatch=self._mark_watch_dispatch,
@@ -1931,14 +3212,24 @@ class WatcherThread(threading.Thread):
             Dict[str, str]: Multipart form fields, or an empty dictionary when
                 unavailable.
         """
-        if not self.config.attach_sim_camera_metadata or not msfs_running():
+        if not self.config.attach_sim_camera_metadata:
             return {}
 
         try:
-            location, message = self.simconnect_client.current_location()
-            self.simconnect_diagnostics = self.simconnect_client.diagnostics_snapshot()
+            location, message, diagnostics = (
+                self.simconnect_client.current_location_snapshot(msfs_running)
+            )
+            if diagnostics is not None:
+                self.simconnect_diagnostics = diagnostics
+            else:
+                self.simconnect_diagnostics = {
+                    "last_result": "unavailable",
+                    "reason": message,
+                    "connection": "unknown",
+                }
             if location is None:
-                self.emit("warning", f"[simconnect] Simulator location unavailable for {path.name}: {message} Upload will continue without simulator location.")
+                if message != SIMCONNECT_NOT_RUNNING_MESSAGE:
+                    self.emit("warning", f"[simconnect] Simulator location unavailable for {path.name}: {message} Upload will continue without simulator location.")
                 return {}
 
             fields = location.upload_fields()
@@ -2005,7 +3296,8 @@ def watch_recovery_owner_held(worker: WatcherThread) -> bool:
     pipeline = getattr(worker, '_pipeline_lease', None)
     linked = getattr(worker, '_linked_lease', None)
     return bool(
-        pipeline is not None and pipeline._native is not None
+        not getattr(worker, '_lease_release_started', False)
+        and pipeline is not None and pipeline._native is not None
         and (linked is None or linked._native is not None)
     )
 

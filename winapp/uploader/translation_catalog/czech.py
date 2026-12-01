@@ -11,6 +11,7 @@
 """Localized labels for the CS Windows companion interface."""
 
 LABELS = {
+        "recorder_start_unavailable": "Letový záznamník se nepodařilo spustit; pořizování fotografií bude pokračovat.",
         "saved_reports": "Uložené lety a PDF",
         "report_catalog_entry": "Let nebo galerie",
         "report_gallery_session": "Relace galerie",
@@ -109,6 +110,7 @@ LABELS = {
         "phase_preparing": "Připravuje se dokončení…",
         "finish_preparing_detail": "Zastavuje se záznam a kontrolují se čekající snímky. Může to chvíli trvat.",
         "phase_draining": "Dokončují se přijaté přenosy",
+        "phase_closing_session": "Ukládá se dokončení letu",
         "phase_analyzing": "Analýza letu",
         "phase_generating": "Vytváření zprávy",
         "phase_uploading": "Nahrávání zprávy",

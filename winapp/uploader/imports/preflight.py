@@ -28,7 +28,7 @@ from ..discovery import (
 )
 from ..flight_jobs import connection_binding
 from ..mode_coordinator import GuiModeOwner, ModeConfigPort
-from ..linked_upload import LinkedTargetLease, LinkedUploadTarget, UploadPipelineLease
+from ..linked_upload import LinkedUploadTarget
 from ..localization import gettext_noop
 from ..media import capability_notes, detect_suffix_capabilities, probe_file
 from ..models import ImportItem, ImportJob, ImportPlan, LINKED_UPLOAD_UNCERTAIN_REASON
@@ -39,11 +39,12 @@ from ..http_transport import sha256_file
 
 class ImportPreflightThread(threading.Thread):
     """
-    Background discovery and duplicate/capability preflight for manual imports.
+    Background local source and capability preflight for manual imports.
 
     The thread performs potentially expensive ZIP inspection, hashing, decoder
-    probes, and remote inventory checks without blocking Tkinter. It never
-    uploads image content. The user must explicitly start the prepared job.
+    probes, and local recovery-history checks without blocking the interface.
+    It never uploads image content or requests remote inventory. The user must
+    explicitly start the prepared job, which revalidates under writer leases.
     """
 
     def __init__(
@@ -94,10 +95,7 @@ class ImportPreflightThread(threading.Thread):
         self.job_store = job_store
         self.linked_target = linked_target
         self._gui_admission = gui_admission
-        self._gui_work: Optional[CoordinatedWork] = None
         self._preflight_owner = object()
-        self._linked_lease = (LinkedTargetLease(watcher_state.CONFIG_DIR, linked_target.binding())
-                              if linked_target is not None else None)
         self.stop_event = threading.Event()
 
     def stop(self) -> None:
@@ -133,33 +131,24 @@ class ImportPreflightThread(threading.Thread):
 
         Returns:
             None: Saves the plan and emits connection metadata or a warning;
-                no source media is uploaded.
+                no source media is uploaded. Local mode admission closes before
+                enumeration and hashing because they consume no upload authority.
         """
-        pipeline = UploadPipelineLease(watcher_state.CONFIG_DIR)
         try:
-            pipeline.acquire()
             if self._gui_admission is not None:
                 owner, port = self._gui_admission
-                kind = 'linked' if self.linked_target is not None else 'legacy'
-                self._gui_work = owner.acquire(kind, port)
-            if self._linked_lease is not None:
-                self._linked_lease.acquire()
+                local_admission = owner.acquire('local', port)
+                local_admission.close()
             self._run_owned()
         except (OSError, ValueError, RuntimeError) as exc:
             self.emit('preflight_failed', {'message': str(exc)})
-        finally:
-            pipeline.release()
-            if self._gui_work is not None:
-                self._gui_work.close()
-            if self._linked_lease is not None:
-                self._linked_lease.release()
 
     def _run_owned(self) -> None:
-        """Inspect sources while holding the target lease.
+        """Inspect and hash local sources under mode admission only.
 
         Returns:
-            None: Emits a plan excluding retained unknown sources, or a
-                diagnostic when the gallery still needs review.
+            None: Emits a local plan or a diagnostic when linked history needs
+                review before upload admission.
         """
         upload_url = (self.linked_target.issuer if self.linked_target is not None
                       else http_transport.normalize_upload_url(self.config.gallery_url))
@@ -178,21 +167,6 @@ class ImportPreflightThread(threading.Thread):
             source_label = str(self.source_zip or "")
         job = ImportJob.create(self.source_kind, source_label, target_label)
         self.emit("preflight_started", {"job_id": job.id, "source_label": source_label})
-
-        try:
-            linked_state = (watcher_state.LinkedUploadState(self.linked_target)
-                            if self.linked_target is not None else None)
-        except (OSError, ValueError):
-            self.emit('preflight_failed', {
-                'message': gettext_noop('Linked gallery recovery state is unavailable.'),
-                'job_id': job.id,
-            })
-            return
-        if linked_state is not None and linked_state.has_unresolved_upload():
-            self.emit('preflight_failed', {
-                'message': LINKED_UPLOAD_UNCERTAIN_REASON, 'job_id': job.id,
-            })
-            return
 
         limits = ArchiveLimits(
             max_entries=self.config.archive_max_entries,
@@ -251,11 +225,7 @@ class ImportPreflightThread(threading.Thread):
         discovery.items.sort(key=chronological_source)
         generic_capabilities = detect_suffix_capabilities(watcher_state.SUPPORTED_SUFFIXES, runtime.Image)
         notes = capability_notes(generic_capabilities)
-        valid_items: List[ImportItem] = []
-        local_duplicates = 0
-        retained_unknown = 0
-        candidates: List[Dict[str, Any]] = []
-        item_by_hash: Dict[str, List[ImportItem]] = {}
+        hashed_items: List[ImportItem] = []
         total = max(1, len(discovery.items))
         for index, item in enumerate(discovery.items, start=1):
             if self.stop_event.is_set():
@@ -277,6 +247,36 @@ class ImportPreflightThread(threading.Thread):
                 discovery.unsupported[bucket] = discovery.unsupported.get(bucket, 0) + 1
                 discovery.warnings.append(f"{item.source_label}: cannot be read: {exc}")
                 continue
+            hashed_items.append(item)
+
+        try:
+            linked_state = (watcher_state.LinkedUploadState(self.linked_target)
+                            if self.linked_target is not None else None)
+        except (OSError, ValueError):
+            self.emit('preflight_failed', {
+                'message': gettext_noop('Linked gallery recovery state is unavailable.'),
+                'job_id': job.id,
+                'staging_dir': discovery.staging_dir,
+            })
+            return
+        if linked_state is not None and linked_state.has_unresolved_upload():
+            self.emit('preflight_failed', {
+                'message': LINKED_UPLOAD_UNCERTAIN_REASON,
+                'job_id': job.id,
+                'staging_dir': discovery.staging_dir,
+            })
+            return
+
+        valid_items: List[ImportItem] = []
+        retained_unknown = 0
+        for item in hashed_items:
+            if self.stop_event.is_set():
+                self.emit("preflight_cancelled", {
+                    "job_id": job.id,
+                    "staging_dir": discovery.staging_dir,
+                })
+                return
+            path = Path(item.path)
             if (linked_state is not None
                     and linked_state.has_uncertain_source(path, item.sha256)):
                 # Keep this outside the newly accepted job. Marking an
@@ -298,9 +298,6 @@ class ImportPreflightThread(threading.Thread):
                 item.local_decode = "local"
 
             item.transition("queued")
-            candidate = http_transport.inventory_candidate(path, item.sha256, item.size)
-            candidates.append(candidate)
-            item_by_hash.setdefault(item.sha256, []).append(item)
             valid_items.append(item)
 
         job.items = valid_items
@@ -308,7 +305,6 @@ class ImportPreflightThread(threading.Thread):
         job.skipped = (sum(discovery.unsupported.values())
                        + len(discovery.unsafe_entries) + retained_unknown)
 
-        remote_duplicates = 0
         gallery_label = target_label
         # This preview is deliberately local: checking B before A has a durable
         # disposition would start B's transfer workflow. The shared FIFO
@@ -321,8 +317,8 @@ class ImportPreflightThread(threading.Thread):
             job=job,
             unsupported=discovery.unsupported,
             unsafe_entries=discovery.unsafe_entries,
-            duplicate_local=local_duplicates,
-            duplicate_remote=remote_duplicates,
+            duplicate_local=0,
+            duplicate_remote=0,
             capability_notes=notes,
             warnings=discovery.warnings,
         )

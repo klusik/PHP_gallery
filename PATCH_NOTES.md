@@ -1,5 +1,95 @@
 # Patch notes
 
+## Version 1.8.8
+
+PHP Gallery 1.8.8 includes WinApp 2.0.8, which makes Watcher capture and
+recovery more observable while preserving accepted photos, upload order, and
+the existing authorization and receipt checks.
+
+### Highlights
+
+#### Watcher progress and recovery
+
+- Kept new photo discovery moving independently from a slow upload. Watcher
+  records accepted photos in order and continues only from the oldest
+  unresolved item.
+- Made the current blocker, queue head, elapsed time without progress, and
+  next retry visible in Tk and Qt. Review remains available during an active
+  request, while decisions that could conflict with that request stay
+  unavailable until its owner finishes.
+- Added explicit retry and review actions for eligible retained work. An
+  unclear upload result stays marked as uncertain. The worker keeps ownership
+  after a caller timeout, and Review keeps later decisions tied to that item.
+- Kept the original photo and queue history available when a decision,
+  receipt, or durable journal update cannot be verified.
+  [Issue #455](https://github.com/klusik/PHP_gallery/issues/455)
+
+#### Capture startup and capacity
+
+- Moved slow Watcher folder and profile preparation away from the Tk and Qt
+  event loops. Cancellation before durable session publication stops the
+  prepared start. After publication, the existing owner handles the result.
+- Prevented a new capture from silently treating an overlapping retained
+  photo folder as old content. For positively never-admitted overflow photos,
+  operators can use Import after reviewing the old session, or start Watcher
+  on a separate empty folder, wait for its initial baseline, and then add the
+  retained photos. [Issue #455](https://github.com/klusik/PHP_gallery/issues/455)
+
+### Technical Details
+
+#### Windows companion
+
+- Updated `winapp/uploader/discovery.py` and
+  `winapp/uploader/watcher/workers/watcher.py` to separate discovery,
+  reconciliation, and FIFO consumption while retaining durable sequence and
+  source-generation checks.
+- Updated `winapp/uploader/watcher/profile.py`,
+  `winapp/uploader/watcher/queue.py`, and
+  `winapp/uploader/linked_upload.py` to retain exact profile, target, and
+  physical-request ownership through durable decisions and cleanup. The
+  existing journal format, queue limits, and Gallery authorization rules
+  remain in use.
+- Updated the Tk and Qt Watcher review and status paths to show cached owner
+  facts, blocker age, retry state, and safe available actions without doing
+  journal or network work in the GUI callback.
+- Kept the capacity handoff tied to the exact watched root and old session.
+  A capacity refusal retains accepted FIFO work and does not change the queue
+  limit.
+
+#### Tests
+
+- Added deterministic Tk and Qt coverage for held transport, blocked and
+  partial discovery, startup cancellation, durable queue failures, recovery
+  decisions, and retained source bytes.
+- Added a focused journal-scale diagnostic covering real PNG metadata
+  discovery, verified journal loading, durable publication/readback,
+  reconciliation, consumer wait, a synthetic Tk event-loop probe, and memory
+  observations. The discovery probe does not decode images or make network
+  requests.
+- Added a disposable Gallery integration case that discards a successful
+  upload response and verifies the committed photo through authenticated
+  inventory and stored bytes without replaying the upload.
+- Updated `docs/UPLOADER_QUEUE.md`, `docs/WATCHER_LIVENESS.md`, the WinApp
+  guide, and all four manual editions with the recovery and capacity
+  procedures. [PR #456](https://github.com/klusik/PHP_gallery/pull/456)
+
+### User Impact
+
+#### Gallery website
+
+- The user-facing changes in this release are specific to WinApp. The companion
+  uses Gallery authorization, duplicate checks, and verified upload receipts.
+
+#### For WinApp operators
+
+- Watcher status now distinguishes a waiting retry, incomplete discovery,
+  active transport, and an uncertain result. Operators can inspect retained
+  work while a request is still owned by its worker, then use only the
+  actions safe for that exact state.
+- If capacity is reached, accepted work and original photos remain available
+  for review. The localized guidance explains how to continue with
+  positively never-admitted photos without baselining them away.
+
 ## Version 1.8.7
 
 PHP Gallery 1.8.7 includes WinApp 2.0.7, which makes connecting a website,

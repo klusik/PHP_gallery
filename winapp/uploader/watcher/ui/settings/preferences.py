@@ -719,11 +719,18 @@ class WatcherPreferencesMixin:
             gallery_folder=folder, gui_admission=worker._gui_admission,
         )
 
-    def connection_change_allowed(self, config: WatcherConfig) -> bool:
+    def connection_change_allowed(
+        self, config: WatcherConfig, *, show_feedback: bool = True,
+        ignore_watcher_start: bool = False,
+    ) -> bool:
         """Preserve captured connection ownership while accepted work is pending.
 
         Args:
             config (WatcherConfig): Proposed saved settings from current UI fields.
+            show_feedback (bool): Whether to show refusal feedback immediately;
+                background admission passes False and reports on the Tk thread.
+            ignore_watcher_start (bool): Exclude the current startup owner from
+                broad activity fences; defaults to False.
 
         Returns:
             bool: True for the same connection or an idle resolved connection.
@@ -750,14 +757,17 @@ class WatcherPreferencesMixin:
                     unresolved = True
         except (OSError, ValueError, RuntimeError):
             unresolved = True
-        if self.background_work_active() or unresolved or self.flights.is_alive():
-            runtime.messagebox.showwarning(
-                gettext("Connection"),
-                gettext(
-                    "Finish or explicitly resolve current work before replacing "
-                    "its gallery connection."
-                ),
-            )
+        if (self.background_work_active(
+                ignore_watcher_start=ignore_watcher_start,
+            ) or unresolved or self.flights.is_alive()):
+            if show_feedback:
+                runtime.messagebox.showwarning(
+                    gettext("Connection"),
+                    gettext(
+                        "Finish or explicitly resolve current work before replacing "
+                        "its gallery connection."
+                    ),
+                )
             return False
         return True
 

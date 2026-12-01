@@ -12,8 +12,10 @@
 
 import json
 import socket
+import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from email.message import Message
 from email.utils import formatdate
@@ -26,7 +28,32 @@ if str(WINAPP_DIR) not in sys.path:
 
 from uploader import linking as linking
 from uploader.linking import transport as linking_transport
-from uploader.linked_upload import UploadPipelineLease
+from uploader.linked_upload import LinkedTargetLease, UploadPipelineLease
+
+# Purpose: Bound readiness and teardown for the independent lease owner.
+# Type: float. Units: seconds. Scope: one cross-process lease regression.
+# Consumers: test_subprocess_owns_profile_and_target_until_release.
+# Rationale: A stuck child must fail this fixture without hanging the hosted job.
+CROSS_PROCESS_LEASE_TIMEOUT_SECONDS = 8.0
+
+_CROSS_PROCESS_LEASE_CHILD = """
+import sys
+from pathlib import Path
+from uploader.linked_upload import LinkedTargetLease, UploadPipelineLease
+
+profile = Path(sys.argv[1])
+binding = sys.argv[2]
+pipeline = UploadPipelineLease(profile)
+target = LinkedTargetLease(profile, binding)
+pipeline.acquire()
+try:
+    target.acquire()
+    print('READY', flush=True)
+    sys.stdin.readline()
+finally:
+    target.release()
+    pipeline.release()
+"""
 
 
 class UploadTransportRecoveryTests(unittest.TestCase):
@@ -130,3 +157,71 @@ class UploadTransportRecoveryTests(unittest.TestCase):
                 first.release()
             second.acquire()
             second.release()
+
+    def test_subprocess_owns_profile_and_target_until_release(self) -> None:
+        """Prove profile and target OS locks span an independently held process.
+
+        Returns:
+            None: Both same-profile writer fences refuse contenders until the
+                child confirms acquisition and receives explicit release.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            profile = Path(temporary)
+            binding = 'd' * 64
+            child = subprocess.Popen(
+                [
+                    sys.executable, '-c', _CROSS_PROCESS_LEASE_CHILD,
+                    str(profile), binding,
+                ],
+                cwd=WINAPP_DIR, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, text=True, bufsize=1,
+            )
+            ready = threading.Event()
+            child_lines: list[str] = []
+
+            def read_ready_signal() -> None:
+                """Read the child's bounded acquisition signal off-thread.
+
+                Returns:
+                    None: Signals EOF or the first complete child status line.
+                """
+                assert child.stdout is not None
+                child_lines.append(child.stdout.readline().strip())
+                ready.set()
+
+            reader = threading.Thread(target=read_ready_signal, daemon=True)
+            reader.start()
+            try:
+                self.assertTrue(ready.wait(CROSS_PROCESS_LEASE_TIMEOUT_SECONDS))
+                self.assertEqual(['READY'], child_lines)
+                with self.assertRaises(linking.LinkingError):
+                    UploadPipelineLease(profile).acquire()
+                with self.assertRaises(linking.LinkingError):
+                    LinkedTargetLease(profile, binding).acquire()
+            finally:
+                if child.poll() is None and child.stdin is not None:
+                    child.stdin.write('release\n')
+                    child.stdin.flush()
+                try:
+                    child.wait(timeout=CROSS_PROCESS_LEASE_TIMEOUT_SECONDS)
+                except subprocess.TimeoutExpired:
+                    child.kill()
+                    child.wait(timeout=CROSS_PROCESS_LEASE_TIMEOUT_SECONDS)
+                reader.join(CROSS_PROCESS_LEASE_TIMEOUT_SECONDS)
+                if child.stdin is not None:
+                    child.stdin.close()
+                if child.stdout is not None:
+                    child.stdout.close()
+                if child.stderr is not None:
+                    child.stderr.close()
+
+            self.assertFalse(reader.is_alive())
+            self.assertEqual(0, child.returncode)
+            pipeline = UploadPipelineLease(profile)
+            target = LinkedTargetLease(profile, binding)
+            pipeline.acquire()
+            try:
+                target.acquire()
+            finally:
+                target.release()
+                pipeline.release()

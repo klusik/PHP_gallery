@@ -66,8 +66,8 @@
 
 % Utgåvemetadata finns här så att en utgåveuppdatering kräver en enda
 % versionsändring.
-\newcommand{\version}{1.8.7}
-\newcommand{\manualdate}{30~november~2026}
+\newcommand{\version}{1.8.8}
+\newcommand{\manualdate}{1~december~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -1926,13 +1926,37 @@ säkert. Upprepade klick slås samman. En aktiv begäran behåller ägaren tills
 den verkligen avslutats. FIFO, mål/scope, retry-tid, osäkerhet och Finish-gräns
 bevaras. Finish sparar första gränsen, väntar på tillåtna ofärdiga källor
 och kräver en ny slutlig scan efter sista bekräftelsen. Fotokön får vänta
-längre än fem minuter. Verifierat foto-Finish för samma mål fortsätter efter
+längre än fem minuter. Den passiva granskningen läser den senast bekräftade
+köbilden utan att vänta på långsamma skrivningar. Beslut avvisas direkt när en
+writer eller en oavslutad/okänd transport äger ändringslåset; den ursprungliga
+ägaren behåller sina leases tills requesten faktiskt avslutas. Efter ett
+429-svar från servern skyddas väntan också av en monoton livefrist vid sidan av den beständiga;
+\ui{Hoppa över foto} kan inte kringgå den. Förutom befintligt uttryckligt Skip för ett exakt
+sparat osäkert, blockerat eller obehörigt huvud erbjuder Review Skip för ett
+stabiliserande huvud eller lokal fördispatch-retry av källa, stabilitet eller
+förberedelse. Session, huvud, källgeneration och mål kontrolleras på nytt; en
+aktiv request, sparat återställningsbeslut eller tidigare olöst markör spärrar
+Skip. Ett rate-limit-huvud behåller sin frist och fortsätter med samma huvud.
+Verifierat foto-Finish för samma mål fortsätter efter
 omstart; äldre API-nycklar kräver fortsatt separat ny bekräftelse före
 återkallning. Nya länkade flygsessioner bifogar PDF-rapporter till den ursprungliga galleriet
 via kontots aktiva uppladdningsbehörighet. Varje språkversion kräver ett
 bekräftat kontrollsumme-kvitto före slutförande. Fel bevarar lokala PDF-filer
 för nytt försök; äldre servrar behöver uppdateras. Redan avslutade eller
 uttryckligen lokala rapporter laddas inte upp i efterhand.
+
+Om köns kapacitet avvisar en källa stannar originalet utanför den accepterade
+FIFO-kön; skanningen kan inte bekräfta ett fullständigt slutresultat. Ett
+beständigt profilregister skyddar samma eller överlappande fysiska mapp även
+efter den gamla kön och vid byte av mål. Slutför eller granska den exakta gamla
+sessionen och bevara alla accepterade eller osäkra original. För filer som
+bevisligen aldrig accepterats startar du Watcher i en annan tom mapp, väntar
+tills den inledande gränsen är klar och flyttar först därefter in filerna; en
+redan fylld mapp utesluts vid start. Auktoriserad vanlig Import kan välja endast
+filer som bevisligen aldrig accepterats när den gamla skrivarens skydd tillåter
+det. Om profilregistret inte kan bekräftas håller en sessionsreserv den gamla
+sessionen öppen tills registret har lästs tillbaka. Om båda överlämningsskrivningarna
+misslyckas finns det förberedda aktiva mappbeviset kvar som överlappningsskydd.
 
 Slutförande, flyginställningar, sparade rapporter och uppladdningsåterställning
 visas som overlays i huvudfönstret. Åtgärder förblir synliga utan förstoring;
@@ -1950,9 +1974,13 @@ bevaras.
 Med \ui{Fortsätt} återupptas den ursprungliga kön med den sparade API-nyckeln
 eller den godkända webbplatsanslutningen. Om åtkomsten saknas förblir kön
 pausad med original, rapporter och uppladdningshistorik. Start Watcher skapar en ny
-insamlingsgräns. Normalt Finish väntar på egna köer och slutskanningen,
-inte på en orelaterad inaktiv Watcher, och upprepar inget tomt automatiskt
-avslut. Diagnostiken skiljer insamlingssessionen från worker-kön.
+insamlingsgräns. Normalt Finish väntar på egna köer och slutskanningen. Den
+väntar på inspelaren endast för rapporter i samma aktiva session; foto-only och
+övergivna sessioner avslutas utan att telemetrin läses. En orelaterad inaktiv
+Watcher eller en avslutande UTC-läsare blockerar inte Finish. Diagnostiken
+skiljer insamlingssessionen från worker-kön.
+Om en ny flyginspelare inte kan starta fortsätter fotograferingen med en varning;
+utan telemetri skapas ingen flyg-PDF.
 
 Ett osäkert huvud visar \ui{Åtgärd krävs}. \ui{Återuppta} i Watcher kan öppna
 en valfri bevisgranskning för exakt sparad källa och mål.
@@ -2797,11 +2825,44 @@ Under slutförandet öppnar \ui{Show progress} förloppet. \ui{Avbryt} pausar
 uppladdningarna och behåller kön. \ui{Fortsätt} laddar vidare till samma
 galleri. WinApp öppnar vid behov webbplatsanslutningen.
 När den aktuella Watcher-posten kräver ett beslut visas
-\ui{Fortsätt efter granskning…} i~Qt när den pågående begäran avslutats.
+\ui{Fortsätt efter granskning…} i~Qt även medan den pågående begäran äger transporten.
 Förloppet visar orsaken till ett känt hinder och anger tydligt när
 uppladdningsresultatet är okänt. Den lokala förhandsvisningen och åtgärderna
 finns medan jämförelsebilden laddas. Jämförelsebilden bekräftar inte
 uppladdningen.
+Granskningen öppnas även medan uppladdningsbegäran fortfarande är fysiskt aktiv;
+beslut som ändrar kön är inaktiverade tills den avslutas. I~Watcher-statusen
+eller den öppna granskningen kan cachad hälsa och senaste bekräftade uppladdning visas.
+Tk-statusen är kort; hovra över den eller öppna granskningen för fullständiga
+lokaliserade hälsodetaljer. Tk och Qt visar det blockerade delsystemet och ägaren,
+skiljer blockerarens ålder från tiden utan framsteg, anger transport som aktiv,
+verifierat inaktiv, okänd eller inte tillämplig och kvitto som bekräftat, saknat,
+okänt eller inte tillämpligt. Detaljerna anger en känd säker tid för nästa försök och åtgärder
+begränsade till respektive omfattning. De använder cachade fakta från arbetaren,
+läser inte journalen och väntar inte på den blockerade operationen. En timeout för
+anroparen betyder inte att den fysiska begäran är klar eller att uppladdningen
+lyckades; begäran behåller sitt ägarskap tills avslut har observerats.
+Om kökapaciteten avvisar en källa stannar originalet utanför den accepterade
+FIFO-kön och skanningen kan inte bekräfta ett fullständigt slutresultat. En liten
+profilägd markör blockerar en ny bevakning i samma eller överlappande fysiska
+mapp, även efter att den gamla kön tagits bort eller målet bytts. Slutför eller
+granska den gamla sessionen och flytta kvarvarande original till en separat mapp.
+En annan mapp är fortfarande tillgänglig. Om registerposten inte kan bekräftas
+håller en markör i den gamla sessionen vanlig stängning blockerad tills den har
+lästs tillbaka.
+Startförberedelsen kontrollerar mapp och sparad session i en bakgrundsägare.
+Avbryt ber ägaren att stoppa, men avslutar inte en filsystemoperation som redan
+kör. Ett sent eller avbrutet resultat kan inte starta Watcher.
+Mappstatus och \ui{Open watched folder} kontrollerar också katalogen utanför
+gränssnittstråden; ett ändrat mappval gör äldre resultat inaktuella.
+\ui{Cancel Watcher preparation} kan användas under kontroller utan skrivning.
+I Qt stängs avbrytningsfönstret när den beständiga publiceringen av sessionen
+börjar, medan ägaren fortsätter att övervakas. Tk kan fortfarande avbryta efter
+bekräftad beständig förberedelse men innan den fysiska arbetaren startar.
+Manuell och återupptagen Import lämnar granskade sökvägar till arbetaren, som
+kontrollerar varje original igen före bearbetningen.
+Medan begäran pågår visar en separat kort text att jämförelsen med galleriet
+väntar; hela beslutsorsaken finns kvar i granskningsdetaljerna.
 \ui{Photo is OK — upload} betyder att du
 har kontrollerat den visade källan och bekräftar att den är rätt och inte en
 dubblett. Åtgärden släpper endast samma FIFO-huvud till den vanliga
@@ -2899,6 +2960,16 @@ Skärmbilder, rapporter och uppladdningshistorik bevaras. Använd
 \ui{Help > Support diagnostics…} om det lokala tillståndet inte kan verifieras.
 Rapporten visar det senaste återställningssteget och det senaste felet med
 tillgänglig HTTP-status.
+Kopian behåller den aktuella ägar- och hälsobilden från arbetarnas cache även
+medan lokala inställningar och loggavsnitt fortfarande läses in.
+
+Om sparandet av ett återställningsbeslut avbröts förblir nya Bekräfta-,
+Godkänn- och Hoppa över-åtgärder otillgängliga. \ui{Försök med sparat beslut igen}
+visas först när den exakta sparade avsikten har verifierats och
+överföringen är inaktiv. Åtgärden upprepar endast det beslutet och skapar inget
+nytt godkännande. Om en annan aktiv lokal ägare blockerar kommandot anger
+statusen ägaren och nästa säkra åtgärd. Oberoende läsningar reserverar inte
+Watchers skrivåtkomst.
 
 På fliken Watcher stoppar \ui{Watcher factory reset…} inspelningen och
 återställer standardinställningarna efter bekräftelse. Uppladdningsmål,
@@ -3222,6 +3293,12 @@ skapar fyra språkversioner utan bekräftelse, slutför accepterat arbete och
 obligatorisk leverans och behåller anslutningen. Detta gäller
 även när automatisk PDF-skapning är av.
 
+Finish håller fönstret responsivt medan den fångade Watcher-gränsen sparas i
+bakgrunden. Förloppet skiljer mellan begäran och bestyrkt beständig avläsning;
+vid skrivfel behålls kön för granskning. När rapporter är aktiverade väntar
+analysen på den aktiva registrarens verifierade avslutande metadatakontroll.
+Fotoregistrering utan rapporter kräver inte denna rapportkontroll.
+
 Valda språk skapas samtidigt i separata processer, en per språk (för närvarande
 högst fyra). Flyganalys och kartbakgrunder förbereds en gång; huvudappen laddar
 upp först när hela uppsättningen lyckats. Fel bevarar färdiga PDF-filer för
@@ -3283,6 +3360,10 @@ Qt~erbjuder samma Börja- eller Återanslut-åtgärd i Watcher och Import när
 insamlingen är inaktiv. Dialogen Börja använder sparade anslutningsvärden och
 sparar bara URL och API-nyckel; Avbryt och andra osparade Settings-värden lämnas
 oförändrade.
+Importuppladdning väntar bara på en aktiv Watcher-fototråd, en pågående
+inspelningsändring, slutförande eller rensning av inloggningsuppgifter. En
+flygskrivare eller UTC-läsare ensam blockerar inte Import; den bredare
+inspelningsstatusen skyddar fortfarande avslut och rapportåtgärder.
 SimBriefs ladda/ta bort-knapp,
 inställningsikon och status visas bara vid upptäckt flygning; dold vy behåller
 den laddade planen. Annars använder Watcher, Import och förloppet
@@ -3410,6 +3491,16 @@ Förloppet visar fas och förfluten tid; återstående tid visas bara när den k
 mätas. Fel bevarar uppgifter och lokala filer för återhämtning; uttryckligt
 lokalt slutförande finns som val. Efter omstart återställs arbetet, men inte
 samtycket till återkallelse; en ny bekräftelse krävs. Ingen tom rapport skapas.
+Före slutlig återkallelse av en sparad nyckel och~lokalt övergivande som rensar
+nyckeln tar WinApp profilens gemensamma uppladdningslås och~granskar Import-jobb
+och bindningshistorik tillsammans. Ofärdiga importer för nyckeln eller en
+endpoint-alias blockerar ändringen; en annan äldre endpoint-fingerprint bevisar
+inte att nyckeln skiljer sig. Obundna jobb med uppladdningshistorik,
+föräldralösa bindningar och~overifierbar historik blockerar också. En obunden
+förhandsgranskning utan sändning och~strikt bekräftad slutförd Import-historik
+blockerar inte. Lös arbetet i Import Activity och~försök igen. Ledger-låset
+släpps före serveråterkallelsen; profilens uppladdningslås hålls under hela
+begäran.
 
 Den galleriavgränsade nyckeln annonserar den valfria funktionen
 \texttt{flight\_reports\_v1}. JSON-åtgärden
@@ -5159,7 +5250,9 @@ interna sökbara metadata med vald lokal bakände och modellgeneration och skick
 tillbaka resultatet till den befintliga adressen för uppladdningsautomatisering.
 Arbetaren är åtskild från mänskliga bildtexter. Vid stopp väntar den tills en
 pågående heartbeat-begäran verkligen har avslutats; blockerat HTTP eller DNS
-kan förlänga väntan utöver socketens tidsgräns. Galleriets åtgärd \ui{Tvinga
+kan förlänga väntan utöver socketens tidsgräns. En fördröjd statusvarning
+avbryter inte begäran; AI-arbetaren behåller sin lägesägare tills den avslutas.
+Galleriets åtgärd \ui{Tvinga
 omgenerering av AI-metadata} rensar lagrade genererade rader och gammalt
 kötillstånd för den gallerigrenen och köar nytt arbete; den tunga analysen körs
 fortfarande på Windows-arbetaren.
@@ -10891,13 +10984,29 @@ Windows och sparar skärmbilder före och efter inläsning av en testplan.
 Den valda processens logg skriver hela felspårningen direkt efter det avslutande
 FAIL/ERROR-inlägget, så att orsaken bevaras om en senare timeout hindrar den
 slutliga JSON-rapporten.
+Den valfria sviten \codeword{winapp-watcher-capacity} mäter syntetiska journaler
+med 1 000 till 19 900 poster, beständig skrivning, reconciliation, consumerns
+väntan på lås, Tk-händelseloop och minne. Den använder inget nätverk; Tk-mätningen
+visar inte hela programmets rendering.
+Efter en kapacitetsvägran blockerar ett beständigt profilregister nya starter
+med samma eller överlappande inspelningsmapp, även vid byte av mål. Bevara den
+exakta gamla sessionen samt accepterade och osäkra original. För foton som
+bevisligen aldrig accepterats startar du Watcher i en annan tom mapp, väntar
+tills dess inledande gräns är klar och flyttar först därefter in fotona; en
+förifylld mapp utesluts vid start. Auktoriserad vanlig Import får välja endast
+foton som bevisligen aldrig accepterats när skyddet för den gamla skrivaren
+tillåter det.
 
 Det manuella arbetsflödet \ui{WinApp diagnostics} körs på valt feature-SHA.
 Profilen \codeword{gallery} kontrollerar galleriet i Windows, med valfria
 Qt-skärmbilder före och efter ändringen samt uppgraderingar av installerade
 versioner. På Linux och Windows testar \codeword{ui-regression} det inbyggda
 gränssnittet. \codeword{watcher-recovery} testar Watcher-återställning med
-separata källkodskontroller. \codeword{browser-diagnostics} kör endast det
+separata källkodskontroller. I Windows kör alternativet
+\codeword{watcher_liveness} endast de exakt valda inbyggda Tk/Qt-regressionerna
+i stället för de fullständiga recovery-partitionerna; saknade verktyg eller
+överhoppade tester gör att resultatet inte godkänns.
+\codeword{browser-diagnostics} kör endast det
 centrala kommandot \codeword{php scripts/audit.php --suite=browser-map} och
 sparar rapporter och skärmbilder. Varje profil har en egen samtidighetsgrupp
 per gren. Integrationskvalificering kräver hela FULL-matrisen.

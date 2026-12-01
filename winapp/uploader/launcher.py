@@ -67,10 +67,15 @@ from .models import ImportJob, RECOVERABLE_ITEM_STATES
 from .watcher import runtime, state as watcher_state
 from .watcher.configuration import DesktopConfiguration
 from .watcher.desktop import DesktopCapture
-from .watcher.profile import WATCHER_ONCE_LOCK, WatcherProfile
+from .watcher.profile import (
+    WATCHER_ONCE_LOCK, WatcherProfile, capacity_handoff_overlaps,
+)
 from .watcher.state import LOG_PATH, capture_worker_config
 from .watcher.ui.app import WatcherApp
-from .watcher.workers.watcher import WatcherThread
+from .watcher.workers.watcher import (
+    WATCHER_OWNER_WAIT_POLL_SECONDS,
+    WatcherThread,
+)
 from .windows_file_identity import assert_local_windows_profile
 from .windows_startup import ACTIVATION_POLL_MS, WindowsInstance, synchronize_startup
 
@@ -242,6 +247,9 @@ def run_once(config: watcher_state.WatcherConfig, config_store: watcher_state.Co
     This is mostly useful for testing and scheduled execution. Note that the
     live watcher behavior of ignoring pre-existing files is not applied here
     unless initial_paths is explicitly populated before calling scan_once().
+    A request that outlives the scan caller is observed in bounded slices with
+    one fixed retention diagnostic; the profile and upload leases stay held until
+    the physical request completes, with no synthetic timeout or cancellation.
 
     Args:
         config (WatcherConfig): Configuration to use for the scan.
@@ -283,10 +291,39 @@ def run_once(config: watcher_state.WatcherConfig, config_store: watcher_state.Co
             pipeline = UploadPipelineLease(watcher_state.CONFIG_DIR)
             pipeline.acquire()
             try:
+                try:
+                    retained_scope = capacity_handoff_overlaps(
+                        watcher_state.CONFIG_DIR, folder.absolute(),
+                        config.watch_recursive,
+                    )
+                except (OSError, RuntimeError, ValueError):
+                    print(gettext(
+                        'Earlier capture handoff could not be verified. '
+                        'Review retained capture history before starting another session.'
+                    ), file=sys.stderr)
+                    return 1
+                if retained_scope:
+                    print(gettext(
+                        'This folder overlaps an earlier Watcher capture. Review that exact '
+                        'session first. Use ordinary Import only for photos confirmed absent '
+                        'from its accepted FIFO, or start Watcher in a separate empty folder, '
+                        'wait for its initial scan to finish, then add only those photos. '
+                        'Keep the original session and photos for review.'
+                    ), file=sys.stderr)
+                    return 1
                 worker.scan_once(folder, upload_url)
             finally:
-                if worker._pending_transport is not None:
-                    worker._pending_transport.wait()
+                pending = worker._pending_transport
+                if pending is not None:
+                    reported_wait = False
+                    while not pending.wait(WATCHER_OWNER_WAIT_POLL_SECONDS):
+                        if not reported_wait:
+                            logging.warning(
+                                '[watcher-recovery] stage=once; '
+                                'reason=transport_still_active; '
+                                'action=retaining_profile_and_upload_ownership',
+                            )
+                            reported_wait = True
                 pipeline.release()
 
             while not events.empty():

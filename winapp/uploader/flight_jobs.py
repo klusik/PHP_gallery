@@ -11,6 +11,7 @@
 # License: MIT License (see LICENSE file in repository)
 """Durable flight task plans, preferences and exclusive workspace ownership."""
 
+import errno
 import hashlib
 import json
 import os
@@ -75,6 +76,10 @@ REPORT_FLIGHT_NUMBER_CHARS = 16
 # Refuse oversized accepted-import evidence instead of inferring an empty queue.
 # Type: int; Units: bytes; Scope: strict read-only import binding admission.
 IMPORT_BINDINGS_MAX_BYTES = 16 * 1024 * 1024
+LegacyRevokeBlocker = Literal[
+    "accepted_import_pending", "legacy_alias_pending",
+    "unbound_dispatch_history", "import_history_unverifiable",
+]
 
 # Purpose: Bound the non-secret, one-use update continuation document.
 # Type: int. Units: bytes. Scope: one flight workspace's update checkpoint.
@@ -779,6 +784,61 @@ def saved_flights(root: Path) -> list[SavedFlight]:
     return sorted(result, key=lambda row: row.started_utc, reverse=True)
 
 
+WorkspaceLeaseReason = Literal[
+    'held', 'contended', 'unavailable', 'identity_changed', 'unverified',
+]
+WorkspaceLeaseStage = Literal[
+    'workspace_directory', 'lock_open', 'native_lock', 'workspace_verify',
+    'compatibility_marker', 'marker_identity',
+]
+
+
+@dataclass(frozen=True)
+class LeaseDiagnostic:
+    """Describe one local lease fact without owner identifiers.
+
+    Attributes:
+        reason (WorkspaceLeaseReason): Fixed owner state or failure category.
+        stage (WorkspaceLeaseStage): Exact local acquisition stage.
+        held_since_monotonic (float | None): In-process acquisition onset only
+            while this object owns its verified lease.
+    """
+
+    reason: WorkspaceLeaseReason
+    stage: WorkspaceLeaseStage
+    held_since_monotonic: float | None = None
+
+
+class WorkspaceLeaseError(RuntimeError):
+    """Report one typed workspace acquisition failure without changing catches.
+
+    Args:
+        reason (WorkspaceLeaseReason): Fixed cause; never an inferred remote PID.
+        stage (WorkspaceLeaseStage): Local operation that established the cause.
+        message (str): Existing-compatible fixed user-facing explanation.
+    Returns:
+        None: Creates a RuntimeError-compatible lease diagnostic.
+    """
+
+    def __init__(
+        self, reason: WorkspaceLeaseReason, stage: WorkspaceLeaseStage,
+        message: str,
+    ) -> None:
+        """Store the safe reason and acquisition stage.
+
+        Args:
+            reason (WorkspaceLeaseReason): Fixed cause.
+            stage (WorkspaceLeaseStage): Local operation that failed.
+            message (str): Existing-compatible fixed user-facing explanation.
+        Returns:
+            None: Initializes a RuntimeError-compatible diagnostic.
+        """
+        super().__init__(message)
+        self.reason = reason
+        self.stage = stage
+        self.held_since_monotonic: float | None = None
+
+
 class WorkspaceLease:
     """Prevent two uploader instances from owning the same local workspace."""
 
@@ -802,11 +862,13 @@ class WorkspaceLease:
             RuntimeError: Another uploader owns the workspace, or its
                 native identity/lock file cannot be established safely.
         """
-        root.mkdir(parents=True, exist_ok=True)
+        self._diagnostic: LeaseDiagnostic | None = None
+        stage: WorkspaceLeaseStage = 'workspace_directory'
         self.root = root
         self.handle: IO[bytes] | None = None
         self.directory: WindowsDirectoryAnchor | None = None
         try:
+            root.mkdir(parents=True, exist_ok=True)
             if Path(lock_name).name != lock_name or lock_name in ("", ".", ".."):
                 raise ValueError("Workspace lock filename is invalid.")
             self.lock_path = root / lock_name
@@ -821,6 +883,7 @@ class WorkspaceLease:
             if os.name == "nt":
                 self.directory = WindowsDirectoryAnchor(root)
                 self.directory.verify()
+            stage = 'lock_open'
             flags = (
                 os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0)
                 | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
@@ -831,28 +894,57 @@ class WorkspaceLease:
             except BaseException:
                 os.close(descriptor)
                 raise
+            stage = 'workspace_verify'
             self.verify()
-            # A second Windows process cannot read the first owner's locked
-            # byte. Treat the read refusal as a busy workspace, not an
-            # unhandled PermissionError before the ownership error boundary.
+            # Seed the byte without reading a byte that another Windows owner
+            # may have locked. fstat is on our already-open descriptor.
             self.handle.seek(0)
-            if not self.handle.read(1):
+            if os.fstat(self.handle.fileno()).st_size == 0:
                 self.handle.write(b"0")
                 self.handle.flush()
             self.handle.seek(0)
+            stage = 'native_lock'
             if os.name == "nt":
                 msvcrt.locking(self.handle.fileno(), msvcrt.LK_NBLCK, 1)
             else:
                 fcntl.flock(
                     self.handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB,
                 )
+            stage = 'workspace_verify'
             self.verify()
+            self._diagnostic = LeaseDiagnostic(
+                'held', 'native_lock', time.monotonic(),
+            )
         except (OSError, ValueError) as exc:
             self.release()
-            raise RuntimeError(
+            reason: WorkspaceLeaseReason
+            if stage == 'native_lock':
+                reason = (
+                    'contended' if isinstance(exc, OSError)
+                    and _is_native_lock_contention(exc) else 'unavailable'
+                )
+            elif stage == 'workspace_verify' and isinstance(exc, ValueError):
+                reason = 'identity_changed'
+            elif stage in ('workspace_directory', 'lock_open') and isinstance(
+                    exc, OSError):
+                reason = 'unavailable'
+            else:
+                reason = 'unverified'
+            raise WorkspaceLeaseError(
+                reason, stage,
                 "Another uploader owns flight work or its native identity "
                 "is unavailable; finish it there first."
             ) from exc
+
+    @property
+    def diagnostic(self) -> LeaseDiagnostic | None:
+        """Return the cached lease fact without probing filesystem state.
+
+        Returns:
+            LeaseDiagnostic | None: Verified in-process ownership onset, or
+                None when this object does not own its workspace lease.
+        """
+        return self._diagnostic
 
     def verify(self) -> None:
         """Check that the workspace and named lock still match the open lease.
@@ -884,10 +976,25 @@ class WorkspaceLease:
                 self.handle.close()
         finally:
             self.handle = None
+            self._diagnostic = None
             if self.directory is not None:
                 directory = self.directory
                 self.directory = None
                 directory.close()
+
+
+def _is_native_lock_contention(error: OSError) -> bool:
+    """Recognize only native lock API errors that prove local contention.
+
+    Args:
+        error (OSError): Error raised by the OS lock primitive itself.
+
+    Returns:
+        bool: Whether its platform error code denotes an occupied lock.
+    """
+    if os.name == 'nt':
+        return error.errno in (errno.EACCES, errno.EDEADLK)
+    return error.errno in (errno.EACCES, errno.EAGAIN)
 
 
 class WatcherContinuationError(ValueError):
@@ -1237,6 +1344,74 @@ class ImportBindings:
             ValueError: Existing admission state is malformed.
         """
         return read_import_binding_entries(self.path, IMPORT_BINDINGS_MAX_BYTES)
+
+    def legacy_revoke_blockers(
+        self, store: JobStateStore, current_binding: str,
+    ) -> tuple[LegacyRevokeBlocker, ...]:
+        """Inspect accepted Import history before revoking a legacy API key.
+
+        Endpoint aliases can produce different fingerprints while retaining
+        the same API key. Therefore every unfinished bound job with another
+        fingerprint remains a conservative blocker. Only strictly unbound
+        jobs with no dispatch evidence are treated as preview-only.
+
+        Args:
+            store (JobStateStore): Profile upload state paired with this ledger.
+            current_binding (str): Captured non-secret endpoint/key fingerprint.
+
+        Returns:
+            tuple[LegacyRevokeBlocker, ...]: Stable blocker categories; an empty
+                tuple means no accepted or uncertain Import can still dispatch.
+        """
+        if (not isinstance(store, JobStateStore)
+                or not isinstance(current_binding, str)
+                or re.fullmatch(r"[0-9a-f]{64}", current_binding) is None):
+            return ("import_history_unverifiable",)
+        try:
+            with accepted_work_owner(store.path.parent):
+                if not store.path.parent.samefile(self.path.parent.parent):
+                    return ("import_history_unverifiable",)
+                entries = self.entries()
+                jobs = store.inspect_jobs_for_target_change()
+        except (OSError, RuntimeError, ValueError):
+            return ("import_history_unverifiable",)
+
+        indexed = {job.id: job for job in jobs}
+        if any(job_id not in indexed for job_id in entries):
+            return ("import_history_unverifiable",)
+        blockers: set[LegacyRevokeBlocker] = set()
+        completed_states = {
+            "confirmed", "skipped_duplicate", "skipped_unsupported",
+        }
+        for job in jobs:
+            binding = entries.get(job.id)
+            counts = job.counts()
+            has_uncertain_reason = any(
+                "uncertain" in item.reason.lower()
+                or "unconfirmed" in item.reason.lower()
+                for item in job.items
+            )
+            terminal_success = (
+                job.finished_at > 0
+                and not (counts["active"] or counts["failed"] or counts["cancelled"])
+                and all(item.state in completed_states for item in job.items)
+                and all(
+                    item.state != "confirmed" or bool(item.server_result)
+                    for item in job.items
+                )
+                and not has_uncertain_reason
+            )
+            if terminal_success:
+                continue
+            if binding is None:
+                if job.has_dispatch_evidence():
+                    blockers.add("unbound_dispatch_history")
+                continue
+            blockers.add(
+                "accepted_import_pending" if binding == current_binding
+                else "legacy_alias_pending"
+            )
+        return tuple(sorted(blockers))
 
     def admit_job(
         self, store: JobStateStore, job: ImportJob, binding: str,

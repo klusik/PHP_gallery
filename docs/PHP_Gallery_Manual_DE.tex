@@ -68,8 +68,8 @@
 
 % Ausgabenmetadaten stehen hier, damit eine Versionsaktualisierung nur eine
 % Versionsänderung benötigt.
-\newcommand{\version}{1.8.7}
-\newcommand{\manualdate}{30.~November~2026}
+\newcommand{\version}{1.8.8}
+\newcommand{\manualdate}{1.~Dezember~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -2070,7 +2070,20 @@ Request behält seinen Eigentümer bis zum tatsächlichen Ende. FIFO, Ziel/Scope
 Retry-Termin, Unsicherheit und Finish-Grenze bleiben erhalten. Finish speichert
 die erste Grenze, wartet auf zulässige unfertige Quellen und verlangt einen
 neuen Abschluss-Scan nach letzter Bestätigung. Fotowarteschlangen können länger als fünf
-Minuten warten. Verifiziertes Foto-Finish desselben Ziels wird nach Neustart
+Minuten warten. Die passive Prüfung liest die letzte bestätigte
+Warteschlangenprojektion, ohne auf langsame Schreibvorgänge zu warten. Entscheidungen werden
+sofort abgelehnt, wenn ein Writer oder ein unfertiger/unbekannter Transport die
+Änderungssperre hält; der ursprüngliche Eigentümer behält seine Leases bis zum
+tatsächlichen Request-Ende. Nach einem Server-429 schützt zusätzlich eine
+monotone Live-Frist neben der dauerhaften Frist; \ui{Foto überspringen} kann
+sie nicht umgehen. Zusätzlich zum bestehenden ausdrücklichen Skip für einen
+exakten gespeicherten unsicheren, blockierten oder nicht autorisierten Kopf
+bietet Review Skip für einen stabilisierenden Kopf oder lokale Vorab-Wiederholung
+von Quelle, Stabilität oder Vorbereitung. Sitzung, Kopf, Quellgeneration und Ziel
+werden erneut geprüft; ein aktiver Request, eine gespeicherte Wiederherstellungs-
+entscheidung oder ein früherer ungelöster Marker sperrt Skip. Ein Kopf mit
+Ratenlimit behält seine Frist und wird mit demselben Kopf fortgesetzt.
+Verifiziertes Foto-Finish desselben Ziels wird nach Neustart
 fortgesetzt; Legacy-Schlüsselwiderruf verlangt weiterhin gesonderte neue
 Bestätigung. Neue verknüpfte Flugsitzungen hängen PDF-Berichte über die aktive
 Upload-Berechtigung des Kontos an die ursprüngliche Galerie an.
@@ -2078,6 +2091,21 @@ Jede Sprachversion benötigt vor Abschluss einen bestätigten Prüfsummenbeleg.
 Fehler erhalten lokale PDFs für einen neuen Versuch; ältere Server benötigen
 ein Update. Bereits abgeschlossene oder ausdrücklich lokale Berichte werden
 nicht nachträglich hochgeladen.
+
+Wenn die Warteschlangenkapazität eine Quelle ablehnt, bleibt das Original
+außerhalb der angenommenen FIFO; der Scan bestätigt keinen vollständigen
+Abschluss. Ein dauerhaftes Profilregister schützt denselben oder überlappenden
+physischen Ordner auch nach dem Ende der alten Warteschlange und bei einem
+Zielwechsel. Beenden oder prüfen Sie die exakte alte Sitzung und bewahren Sie
+alle angenommenen oder ungewissen Originale. Für nachweislich nie angenommene
+Dateien starten Sie Watcher in einem anderen leeren Ordner, warten auf die
+bereite Anfangsgrenze und verschieben die Dateien erst danach hinein; ein schon
+gefüllter Ordner wird beim Start ausgeschlossen. Der autorisierte normale Import
+kann nur nachweislich nie angenommene Dateien auswählen, sobald der Schutz des
+alten Schreibers dies erlaubt. Kann das Profilregister nicht bestätigt werden,
+hält ein Sitzungs-Fallback die alte Sitzung bis zum Register-Readback offen.
+Bei zwei fehlgeschlagenen Übergabeschreibvorgängen bleibt der vorab gesetzte
+Aktivordner-Beleg als Überlappungsschutz bestehen.
 
 Abschluss, Flugeinstellungen, gespeicherte Berichte und Upload-Wiederherstellung
 erscheinen als Overlays im Hauptfenster. Aktionen bleiben ohne Vergrößern
@@ -2099,9 +2127,13 @@ API-Schlüssel oder der genehmigten Website-Verbindung fortgesetzt. Ist der
 Zugriff nicht verfügbar, bleibt die Warteschlange samt Originalen, Berichten
 und Upload-Verlauf pausiert.
 Start Watcher erzeugt eine neue Aufnahmegrenze. Normales Finish wartet auf
-eigene Warteschlangen und den Abschluss-Scan, nicht auf einen fremden inaktiven
-Watcher, und wiederholt keinen leeren automatischen Abschluss. Die Diagnose
+eigene Warteschlangen und den Abschluss-Scan. Auf den Recorder wartet es nur
+bei aktiven Berichten derselben Sitzung; Foto-only- und aufgegebene Sitzungen
+werden ohne Telemetrieanalyse abgeschlossen. Ein fremder inaktiver Watcher
+oder ein auslaufender UTC-Leser hält den Abschluss nicht auf. Die Diagnose
 unterscheidet Aufnahmesitzung und Worker-Warteschlange.
+Kann ein neuer Flugrekorder nicht starten, wird die Fotoaufnahme mit einem Hinweis
+fortgesetzt; ohne Telemetrie wird kein Flug-PDF erstellt.
 
 Ein ungewisser Kopf zeigt \ui{Aktion erforderlich}. \ui{Fortsetzen} im
 Watcher kann eine optionale Belegprüfung für die exakte gespeicherte Quelle
@@ -2113,6 +2145,9 @@ speichert eine ausdrückliche Entscheidung, behält Original und ungewisse
 Historie und lässt den nächsten FIFO-Eintrag zu. Übersprungene Fotos zählen
 getrennt von erfolgreichen Uploads. Abbrechen lässt den Eintrag offen.
 Jeder spätere ungewisse Kopf braucht seine eigene Entscheidung.
+Während die Anfrage läuft, meldet eine kurze separate Beschriftung, dass der
+Galerievergleich wartet; die vollständige Entscheidungssperre bleibt in den
+Prüfdetails sichtbar.
 Nach dem Absenden blendet \ui{Ausblenden (Entscheidung wird gespeichert)}
 nur den Fortschritt aus; die bereits genehmigte dauerhafte Speicherung läuft weiter.
 In einem niedrigen Fenster lassen sich die Nachweise scrollen;
@@ -3026,11 +3061,44 @@ Beim Abschluss öffnet \ui{Show progress} den Fortschritt. \ui{Unterbrechen}
 pausiert die Uploads und behält die Warteschlange. \ui{Fortsetzen} lädt weiter
 in dieselbe Galerie hoch. WinApp öffnet bei Bedarf die Website-Verbindung.
 Erfordert der aktuelle Watcher-Eintrag eine Entscheidung, bietet der
-Qt-Fortschritt \ui{Nach Prüfung fortsetzen…} an, sobald die laufende Anfrage
-endet. Er zeigt den Grund einer bekannten Sperre und kennzeichnet ein
+Qt-Fortschritt \ui{Nach Prüfung fortsetzen…} auch während die laufende Anfrage
+noch ihren Transport besitzt. Er zeigt den Grund einer bekannten Sperre und kennzeichnet ein
 unbekanntes Upload-Ergebnis ausdrücklich. Lokale Vorschau und Entscheidungen
 sind verfügbar, während das Vergleichsbild lädt. Das Vergleichsbild allein
 bestätigt keinen Upload.
+Die Prüfung öffnet sich auch, während die Upload-Anfrage physisch aktiv ist;
+warteschlangenändernde Entscheidungen bleiben bis zu ihrem Ende deaktiviert.
+Der Tk-Status bleibt kurz; die vollständigen lokalisierten Gesundheitsdetails
+erscheinen beim Überfahren des Status oder in der Prüfung. Tk und Qt nennen das
+blockierte Subsystem und den Besitzer, unterscheiden Blockeralter von der Zeit
+ohne Fortschritt, kennzeichnen den Transport als aktiv, nachweislich inaktiv,
+unbekannt oder nicht zutreffend und die Bestätigung als vorhanden, fehlend,
+unbekannt oder nicht zutreffend. Details nennen einen bekannten sicheren Wiederholungszeitpunkt und
+auf den jeweiligen Bereich begrenzte Aktionen. Sie verwenden gespeicherte
+Worker-Fakten, lesen nicht das Journal und warten nicht auf den blockierten
+Vorgang. Ein Caller-Timeout bedeutet weder, dass der physische Request beendet
+ist, noch, dass der Upload erfolgreich war; der Request behält seine Ressourcen
+bis zur beobachteten Beendigung.
+Lehnt die Warteschlangenkapazität eine Quelle ab, bleibt das Original außerhalb
+der angenommenen FIFO und der Scan kann keinen vollständigen Abschluss bestätigen.
+Ein kleines Profilmerkmal blockiert neue Aufnahmen im selben oder überlappenden
+physischen Ordner, auch nach Stilllegung der alten Warteschlange oder einem
+Galeriewechsel. Schließen oder prüfen Sie die alte Sitzung und verschieben Sie
+verbleibende Originale in einen separaten Ordner. Ein anderer Ordner bleibt
+verfügbar. Kann der Registry-Eintrag nicht bestätigt werden, hält ein Merkmal in
+der alten Sitzung die gewöhnliche Schließung bis zum bestätigten Readback offen.
+Die Startvorbereitung prüft Ordner und gespeicherte Sitzung in einem
+Hintergrund-Owner. Abbrechen fordert diesen Owner zum Stoppen auf, beendet aber
+keinen bereits laufenden Dateisystemvorgang. Ein verspätetes oder abgebrochenes
+Ergebnis kann den Watcher nicht starten.
+Die Ordnerstatusanzeige und \ui{Open watched folder} prüfen den Ordner ebenfalls
+außerhalb der Oberfläche; eine geänderte Auswahl macht ältere Ergebnisse
+ungültig. \ui{Cancel Watcher preparation} ist während Prüfungen ohne Schreibzugriff
+in Qt verfügbar; sobald die dauerhafte Veröffentlichung der Sitzung beginnt,
+bleibt der Owner überwacht und das Qt-Abbruchfenster wird geschlossen. Tk kann
+nach der bestätigten dauerhaften Vorbereitung und vor dem Start des physischen
+Workers weiterhin abbrechen. Manueller und wiederhergestellter Import übergeben
+geprüfte Pfade an den Worker, der jedes Original vor der Verarbeitung erneut prüft.
 \ui{Photo is OK — upload} bedeutet, dass Sie
 die angezeigte Quelle geprüft haben und bestätigen, dass sie korrekt und kein
 Duplikat ist. Die Freigabe lässt nur denselben FIFO-Kopf den normalen Uploadweg
@@ -3137,6 +3205,17 @@ lässt sich die inaktive, verifizierte Sitzung nach Bestätigung über
 und Upload-Verlauf bleiben erhalten. Bei nicht überprüfbarem lokalem Zustand
 hilft \ui{Help > Support diagnostics…}. Der Bericht enthält den letzten
 Wiederherstellungsschritt und den letzten Fehler mit verfügbarem HTTP-Status.
+Die Kopie enthält den aktuellen Besitzer- und Gesundheitsstatus aus dem
+Worker-Cache, auch wenn lokale Einstellungen und Protokollteile noch laden.
+
+Wurde das Speichern einer Wiederherstellungsentscheidung unterbrochen,
+bleiben neue Bestätigen-, Freigeben- und Überspringen-Aktionen gesperrt.
+\ui{Gespeicherte Entscheidung wiederholen} erscheint erst, wenn die genaue
+gespeicherte Absicht geprüft und der Transport inaktiv ist. Die Aktion
+wiederholt nur diese Entscheidung und erstellt keine neue Freigabe. Blockiert
+ein anderer lokaler Besitzer einen Befehl, nennt der Status diesen Besitzer
+und den nächsten sicheren Schritt. Unabhängige Lesevorgänge belegen keinen
+Watcher-Schreibplatz.
 
 Im Watcher-Tab stoppt \ui{Watcher factory reset…} nach Bestätigung die
 Aufnahme und stellt die Standardeinstellungen wieder her. Upload-Ziel,
@@ -3480,6 +3559,13 @@ Sprachfassungen,
 erledigt angenommene Arbeit und erforderliche Übertragung und behält die
 Verbindung. Dies gilt auch bei ausgeschalteter PDF-Automatik.
 
+Finish hält das Fenster bedienbar, während der genaue Watcher-Cutoff im
+Hintergrund gespeichert wird. Der Fortschritt unterscheidet Anfrage und
+dauerhaften Rücklesebeleg; bei einem Speicherfehler bleibt die Warteschlange
+zur Prüfung erhalten. Bei aktivierten Berichten wartet die Analyse auf den
+bestätigten terminalen Metadatencheckpoint des laufenden Recorders.
+Fotos-only-Aufnahmen benötigen keinen Berichtscheckpoint.
+
 Gewählte Sprachen werden gleichzeitig in getrennten Prozessen erzeugt, ein
 Prozess je~Sprache (derzeit höchstens vier). Fluganalyse und Kartenhintergründe
 werden einmal vorbereitet; die~Hauptanwendung lädt erst nach Erfolg aller
@@ -3548,6 +3634,10 @@ Qt~bietet dieselbe Aktion Beginnen oder Galerie erneut verbinden in Watcher
 und Import. Der Begin-Dialog verwendet die gespeicherte Verbindung und speichert
 nur URL und API-Schlüssel; Abbrechen und andere ungespeicherte Settings-Werte
 bleiben unverändert.
+Import-Uploads warten nur auf einen aktiven Watcher-Fotoworker, eine Änderung an
+einer laufenden Aufzeichnung, den Abschluss oder die Bereinigung von
+Zugangsdaten. Ein Flugrekorder oder UTC-Leser allein sperrt Import nicht; die
+umfassendere Aufnahmebelegung schützt weiterhin Beenden und Berichte.
 SimBriefs Laden/Entfernen-Aktion, Einstellungssymbol und Status erscheinen nur
 bei erkanntem Flug; Ausblenden behält den geladenen Plan. Außerhalb eines Flugs
 verwenden Watcher, Import und Fortschritt \ui{Spiel aufgeben} samt passender
@@ -3679,6 +3769,17 @@ Messbarkeit. Fehler bewahren Aufgaben und lokale Dateien zur Wiederherstellung;
 eine ausdrücklich lokale Erledigung ist möglich. Nach einem Neustart wird die
 Arbeit wiederhergestellt, aber die Widerrufszustimmung nicht; sie muss erneut
 bestätigt werden. Ohne gültigen Flug entsteht kein leerer Bericht.
+Vor dem abschließenden Widerruf eines gespeicherten Schlüssels und~beim lokalen
+Verlassen, das den Schlüssel löscht, erwirbt WinApp die gemeinsame Upload-Sperre
+des Profils und~prüft angenommene Import- und Bindungsprotokolle gemeinsam.
+Unfertige Imports für diesen Schlüssel oder einen Endpoint-Alias blockieren
+die Änderung; ein abweichender alter Endpoint-Fingerprint beweist keinen
+anderen Schlüssel. Ungebundene Jobs mit Upload-Nachweis, verwaiste Bindungen
+und~nicht prüfbare Historie blockieren ebenfalls. Eine ungebundene reine
+Vorprüfung und~nachweislich abgeschlossene Import-Historie blockieren nicht.
+Klären Sie die Arbeit in Import Activity und~versuchen Sie es erneut. Die
+Protokollsperre wird vor dem Serverwiderruf freigegeben; die Profil-Uploadsperre
+bleibt während der Anfrage bestehen.
 
 Der galeriegebundene Schlüssel kündigt die optionale Fähigkeit
 \texttt{flight\_reports\_v1} an. Die JSON-Aktion
@@ -5569,8 +5670,9 @@ Analyseauftrag, lädt nur die übernommene Ressource herunter, erzeugt interne
 durchsuchbare Metadaten mit der ausgewählten lokalen Backend-/Modellgeneration
 und liefert das Ergebnis an den bestehenden Uploadautomatisierungsendpunkt
 zurück. Dieser Arbeitsprozess ist von menschlichen Bildunterschriften getrennt.
-Beim Stoppen wird das tatsächliche Ende einer laufenden Heartbeat-Anfrage
-abgewartet; blockiertes HTTP oder DNS kann länger als das Socket-Timeout dauern.
+Beim Stoppen behält der KI-Arbeitsprozess seinen Modusbesitz für den Heartbeat,
+bis die Anfrage tatsächlich endet; eine verspätete Statusmeldung bricht sie
+nicht ab. Blockiertes HTTP oder DNS kann länger als das Socket-Timeout dauern.
 Die galeriebezogene Aktion \ui{Neuerzeugung von KI-Metadaten erzwingen} löscht
 gespeicherte erzeugte Zeilen und den alten Warteschlangenzustand für diesen
 Galeriezweig und stellt neue Arbeit ein; die aufwendige Analyse läuft weiterhin
@@ -11601,6 +11703,18 @@ Windows aus und speichert Aufnahmen vor und nach dem Laden eines Testplans.
 Das ausgewählte Prozessprotokoll gibt den vollständigen Fehler-Traceback direkt
 nach dem FAIL/ERROR-Endeintrag aus; so bleibt der Grund erhalten, wenn ein
 späteres Timeout den abschließenden JSON-Bericht verhindert.
+Die optionale Suite \codeword{winapp-watcher-capacity} misst synthetische
+Journale mit 1.000 bis 19.900 Einträgen, dauerhafte Schreibvorgänge,
+Reconciliation, Consumer-Sperrwartezeit, Tk-Ereignisschleife und Speicher.
+Sie verwendet kein Netzwerk; die Tk-Messung bildet nicht die gesamte Anwendung ab.
+Nach einer Kapazitätsablehnung blockiert ein dauerhaftes Profilregister neue
+Starts mit demselben oder einem überlappenden Aufnahmeordner, auch bei einem
+Zielwechsel. Bewahren Sie die exakte alte Sitzung sowie angenommene und ungewisse
+Originale. Für nachweislich nie angenommene Fotos starten Sie Watcher in einem
+anderen leeren Ordner, warten auf die bereite Anfangsgrenze und verschieben die
+Fotos erst danach hinein; vorgefüllte Ordner werden beim Start ausgeschlossen.
+Der autorisierte normale Import darf nur nachweislich nie angenommene Fotos
+auswählen, sobald der Schutz des alten Schreibers dies erlaubt.
 
 Der manuelle Workflow \ui{WinApp diagnostics} läuft auf der gewählten
 Feature-SHA. Das Profil \codeword{gallery} prüft die Galerie unter Windows und
@@ -11608,7 +11722,10 @@ bietet optional Qt-Screenshots vor und nach der Änderung sowie Upgrades
 installierter Versionen. Unter Linux und Windows prüft
 \codeword{ui-regression} die native Oberfläche. \codeword{watcher-recovery}
 prüft die Wiederherstellung des Watchers und führt getrennte Quellcodeprüfungen
-aus. \codeword{browser-diagnostics} führt nur den zentralen Befehl
+aus. Unter Windows führt die Option \codeword{watcher_liveness} statt der
+vollständigen Recovery-Partitionen nur die exakt ausgewählten nativen Tk/Qt-
+Regressionen aus; fehlende Toolkits oder übersprungene Tests verhindern PASS.
+\codeword{browser-diagnostics} führt nur den zentralen Befehl
 \codeword{php scripts/audit.php --suite=browser-map} aus und speichert
 Berichte sowie Screenshots. Jedes Profil hat je Branch eine eigene Gruppe für
 die Nebenläufigkeit. Die Integrationsqualifikation erfordert die vollständige

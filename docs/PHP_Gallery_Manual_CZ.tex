@@ -65,8 +65,8 @@
 
 % Metadata vydání jsou zde, takže aktualizace vydání vyžaduje jedinou úpravu
 % verze.
-\newcommand{\version}{1.8.7}
-\newcommand{\manualdate}{30.~listopadu~2026}
+\newcommand{\version}{1.8.8}
+\newcommand{\manualdate}{1.~prosince~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -1863,6 +1863,17 @@ až do skutečného konce. FIFO, cíl/scope, retry termín, uncertain a~cutoff
 zůstávají závazné. Finish trvale uloží první cutoff, počká na způsobilé
 rozpracované soubory a~vyžaduje nový závěrečný scan po posledním
 acknowledgement. Fotografická fronta může čekat déle než pět minut.
+Pasivní kontrola čte poslední potvrzený obraz fronty a~nečeká na pomalý zápis.
+Rozhodnutí se odmítne bez čekání, pokud writer nebo nedokončený či neznámý
+transport drží zámek změn; původní vlastník ponechá své leases až do skutečného
+konce requestu. Po serverovém 429 chrání živé čekání také monotonic deadline
+vedle trvalého termínu a~\ui{Přeskočit fotografii} jej nemůže obejít.
+Vedle stávajícího výslovného přeskočení přesné zachované nejisté, blokované nebo
+neautorizované hlavy nabízí kontrola Skip také pro nestabilní generaci nebo
+místní předodesílací opakování zdroje, stability či přípravy. Znovu ověří
+stejnou session, hlavu, generaci zdroje a~cíl; odmítne je při aktivním requestu,
+uloženém rozhodnutí obnovy nebo starší nejisté značce. Hlava s~limitem zachová
+uložený termín a~pokračuje stejným retry; přeskočení čekání neobejde.
 Po restartu pokračuje ověřený Finish stejného cíle automaticky;
 odvolání legacy klíče zachovává samostatné nové potvrzení.
 Nové lety v~propojeném režimu přikládají PDF rozbory do původní upload galerie
@@ -1888,9 +1899,13 @@ Volba \ui{Pokračovat} obnoví původní frontu s~uloženým API klíčem nebo
 schváleným připojením k~webu. Pokud přístup není k~dispozici, fronta zůstane
 pozastavená s~originály, reporty a~historií uploadu. Start Watcher vytvoří
 novou hranici capture.
-Běžný Finish čeká na~vlastní fronty a~závěrečný scan, nikoli na~cizí idle
-Watcher, a~neopakuje prázdné automatické dokončování. Diagnostika rozlišuje
+Běžný Finish čeká na~vlastní fronty a~závěrečný scan. Na~záznamník čeká jen
+u~aktivních reportů stejné relace; photo-only a~opuštěné relace dokončí bez
+čtení telemetrie. Nečeká na~cizí idle Watcher ani na~dobíhající UTC čtení
+a~neopakuje prázdné automatické dokončování. Diagnostika rozlišuje
 relaci capture od~fronty pracovníka.
+Pokud se nový letový záznamník nespustí, pořizování fotografií pokračuje s~upozorněním;
+bez telemetrie se letové PDF nevytvoří.
 
 Nejistá hlava ukazuje \ui{Vyžaduje pozornost}. \ui{Pokračovat} ve Watcheru
 může otevřít dobrovolnou kontrolu dokladů konkrétní zachované generace a~cíle.
@@ -1901,6 +1916,19 @@ shodný obrázek, pořadové číslo galerie ani hash nejsou upload receipt.
 i~nejistou historii a~pustí další FIFO položku. Přeskočené položky se
 počítají odděleně od úspěšných uploadů. Zrušení nechá položku čekat.
 Každá další nejistá hlava vyžaduje samostatné rozhodnutí.
+Kontrola se otevře i během fyzicky aktivního požadavku na upload; rozhodnutí
+měnící frontu zůstanou vypnutá do jeho dokončení. Ve stavu Watcheru nebo
+v otevřené kontrole lze zobrazit uložený stav a čas posledního potvrzeného uploadu.
+Řádek stavu Tk zůstává stručný; úplné lokalizované podrobnosti se zobrazí po
+najetí na stav nebo v kontrole. Tk i Qt rozlišují blokovaný subsystém a vlastníka,
+stáří blokace od času bez pokroku, přenos jako aktivní, ověřeně nečinný, neznámý
+nebo nepoužitelný a potvrzení jako potvrzené, chybějící, neznámé nebo nepoužitelné. Podrobnosti
+uvádějí známý termín bezpečného retry a akce omezené na rozsah každého vlastníka.
+Vycházejí z faktů uložených workerem; nečtou journal ani nečekají na blokovanou
+operaci. Timeout volajícího neznamená dokončení fyzického požadavku ani úspěšný
+upload; vlastnictví zůstává požadavku až do potvrzeného dokončení.
+Dokud požadavek běží, samostatný stručný popisek říká, že vzdálené porovnání
+čeká; celý důvod blokování rozhodnutí zůstává v podrobnostech kontroly.
 Po odeslání rozhodnutí volba \ui{Skrýt (ukládání rozhodnutí)} pouze skryje
 průběh; již potvrzený trvalý zápis normálně doběhne.
 V~nízkém okně lze důkazy posouvat; rozhodovací a~zavírací ovládání zůstává
@@ -1914,6 +1942,23 @@ Starší nejasný upload může zablokovat i~první fotku nové session ještě
 před odesláním. Nové nalinkování ani smazání místních souborů historii
 nevymaže. Kontrola rozlišuje starší nejistou operaci od aktuální
 neodeslané fotky; review starší operace nepotvrzuje upload nové.
+Odmítne-li kapacita fronty zdroj, originál zůstane mimo přijatou FIFO a scan
+nemůže potvrdit úplný závěrečný výsledek. Malý profilový záznam blokuje novou
+capture ve stejné nebo překrývající se fyzické složce, i po odstranění staré
+fronty nebo změně cíle. Dokončete či zkontrolujte přesně původní session a
+zachovejte všechny přijaté nebo nejisté originály. Chcete-li pokračovat se
+soubory prokazatelně nepřijatými do fronty, spusťte Watcher v jiné prázdné
+složce, počkejte na připravenou úvodní hranici a až poté do ní tyto soubory
+přesuňte; předvyplněná složka se při spuštění vyloučí. Autorizovaný běžný Import
+může také vybrat jen prokazatelně nepřijaté soubory, jakmile to dovolí ochrana
+původního zapisujícího vlastníka. Jiná složka zůstává dostupná. Trvalý profilový
+záznam přežije odstranění fronty. Pokud nelze potvrdit jeho zápis, záložní
+záznam v původní session brání běžnému uzavření do načtení registru. Selžou-li
+oba zápisy odmítnuté dávky, překryv stále hlídá předem zapsaný záznam aktivní
+složky.
+Příprava spuštění kontroluje složku a zachovanou session na pozadí. Zrušení
+požádá vlastníka o zastavení, ale neukončí již běžící operaci souborového
+systému. Pozdní ani zrušený výsledek nemůže spustit Watcher.
 \ui{Prohlédnout složku (jen čtení)} ukazuje samostatná zjištění ze
 souborového systému, nemění frontu, startup exclusions, cutoff ani živý stav.
 Zavřením průběhu se~vrátíte k~pracovní ploše. \ui{Přerušit}
@@ -2775,6 +2820,13 @@ ověření galerie zachová stejný záměr pro omezené opakování; neplatný 
 změna identity či scope a~odvolané oprávnění nadále brání spuštění. Stop nebo
 odpojení zruší i~čekající opakování a~pozdní výsledky. Diagnostika uvede fázi
 a~pevný bezpečný důvod bez klíčů, obsahu checkpointu a~soukromých cest.
+Zobrazení stavu složky i~\ui{Open watched folder} kontrolují adresář mimo GUI;
+změna výběru zneplatní starší výsledek. \ui{Cancel Watcher preparation} lze
+použít v~Qt během kontrol bez zápisu; po zahájení trvalého zápisu relace zůstává
+její vlastník pod dohledem a~okno zrušení v~Qt se zavře. Tk může stále zrušit
+spuštění po potvrzení trvalé přípravy a~před startem fyzického pracovníka.
+Ruční i~obnovený Import předává schválené cesty pracovníkovi, který před
+zpracováním znovu ověří každý originál.
 Je nutné bezpečně uložené propojení galerie nebo nezměněný uložený API klíč.
 Vypršelé, odvolané nebo neuložené dočasné propojení vyžaduje běžné připojení;
 nejisté přenosy a~násilné ukončení ponechávají výslovnou obnovu.
@@ -2787,6 +2839,15 @@ volbou \ui{Close retained capture…}. Snímky, reporty i~historie uploadu
 se zachovají. U~neověřitelného místního stavu použijte
 \ui{Help > Support diagnostics…}. Výpis uvádí poslední krok obnovy
 i~poslední chybu včetně dostupného stavu HTTP.
+Kopírování používá aktuální snímek vlastníka a~zdraví z~mezipaměti workeru,
+i~když se místní nastavení a~části logu ještě načítají.
+
+Pokud se přerušilo ukládání rozhodnutí o obnově, Review znepřístupní nová
+potvrzení, schválení i~přeskočení. Akce \ui{Zopakovat uložené rozhodnutí}
+se zobrazí až po ověření přesného uloženého záměru a~ukončení přenosu;
+opakuje pouze toto rozhodnutí a~nevytváří nové schválení. Když příkaz blokuje
+jiný aktivní místní vlastník, stav uvede jeho název a~další bezpečný krok.
+Nezávislé čtení nezabírá zapisovací vlastnictví Watcheru.
 
 V~kartě Watcher volba \ui{Watcher factory reset…} po potvrzení zastaví
 sledování a~obnoví výchozí nastavení. Zapomene cílovou galerii, složku,
@@ -3100,6 +3161,12 @@ bez potvrzování vytvoří čtyři jazykové verze, dokončí přijatou práci 
 doručení a~ponechá připojení připravené. Funguje i~při vypnuté automatické
 tvorbě.
 
+Finish ponechává okno použitelné, zatímco se na pozadí ukládá cutoff přesně
+zachycené fronty Watcheru. Průběh rozlišuje požadavek a~ověřený trvalý zápis;
+při chybě zůstane fronta k~revizi. Při zapnutých reportech analýza čeká na
+ověřený závěrečný checkpoint metadat běžícího recorderu. Záznam pouze fotografií
+na checkpoint reportu nečeká.
+
 Vybrané jazyky se~generují současně v~samostatných procesech, jeden na~jazyk
 (nyní nejvýše čtyři). Analýza letu i~mapové podklady se~připraví jednou;
 hlavní aplikace nahraje PDF až~po~úspěšném dokončení celé sady. Při chybě
@@ -3160,6 +3227,9 @@ zachová vlastní ovládání.
 Qt~nabízí stejné nečinné akce Zahájit nebo Znovu propojit ve~Watcheru a~Importu.
 Dialog Zahájit vychází z~uložených údajů připojení a~ukládá pouze URL a~API klíč;
 Zrušit ani jiné neuložené hodnoty Nastavení se~tím nezmění.
+Nahrávání z~Importu čeká jen na~aktivní přenos fotografií ve~Watcheru, změnu
+záznamu, dokončování nebo úklid přihlašovacích údajů. Samotný letový záznamník ani čtení
+UTC Import nezablokuje; širší vlastnictví záznamu dál chrání ukončení a~reporty.
 Tlačítko načtení/odebrání SimBriefu, jeho nastavení a~stav jsou viditelné pouze
 při detekovaném letu; skrytí zachová načtený plán. Mimo let používají Watcher,
 Import i~průběh \ui{Opustit hru} včetně odpovídajícího potvrzení a~stavu.
@@ -3282,6 +3352,15 @@ uplynulý čas; zbývající dobu pouze tehdy, lze-li ji měřit. Chyby zachovaj
 a místní soubory pro obnovu; dostupné je výslovné dokončení pouze místně. Po
 restartu se práce obnoví, ale souhlas se zrušením klíče se neobnoví; je nutné
 nové potvrzení. Prázdná zpráva nevznikne.
+Před závěrečným zrušením uloženého klíče i~místním opuštěním, které jej maže,
+WinApp získá společnou profilovou uploadovou pojistku a~společně zkontroluje
+ledgery přijatých Importů a~jejich vazeb. Nedokončené Importy tohoto klíče
+nebo endpointového aliasu blokují změnu; odlišný fingerprint starého endpointu
+nedokazuje jiný klíč. Blokují také nevázané Importy se~známkami odeslání,
+osiřelé vazby a~neověřitelná historie. Náhled bez odeslání a~prokazatelně
+dokončená historie Importu neblokují. Vyřešte práci v~Aktivitě Importu a~akci
+opakujte. Zámek ledgerů se~před serverovou revokací uvolní; profilová uploadová
+pojistka zůstává po~celou dobu požadavku.
 
 Klíč omezený na galerii oznamuje volitelnou schopnost
 \texttt{flight\_reports\_v1}. JSON akce
@@ -4993,8 +5072,9 @@ s~nízkou prioritou. Převezme jednu ověřenou analytickou úlohu, stáhne pouz
 převzatý podklad, vytvoří interní prohledávatelná metadata pomocí vybrané
 generace místního backendu a~modelu a~vrátí výsledek do stávajícího koncového
 bodu automatizace nahrávání. Tento pracovní proces je oddělený od lidských
-popisků. Při zastavení čeká na skutečné dokončení právě probíhajícího heartbeat
-požadavku; blokované HTTP nebo DNS mohou čekání prodloužit nad časový limit socketu.
+popisků. Při zastavení si pracovní proces AI ponechá vlastníka režimu až do
+skutečného dokončení heartbeat požadavku; opožděná informace o stavu jej
+nezruší. Blokované HTTP nebo DNS mohou čekání prodloužit nad limit socketu.
 Akce \ui{Vynutit opětovné generování metadat AI} na úrovni galerie
 vymaže uložené generované řádky a~starý stav fronty pro danou větev a~zařadí
 novou práci; náročná analýza nadále probíhá v~pracovním procesu Windows.
@@ -10571,13 +10651,28 @@ galerie a~uloží snímky před načtením a~po~načtení testovacího plánu.
 Log vybraného procesu ihned za~koncovým záznamem FAIL/ERROR vypíše celý
 traceback, takže při pozdějším vypršení limitu zůstane zachován důvod před
 dokončením závěrečného JSON reportu.
+Volitelná sada \codeword{winapp-watcher-capacity} měří syntetické žurnály od
+1~000 do~19~900 položek včetně trvalého zápisu, reconciliation, čekání
+consumeru na~zámek, Tk event loop a~paměti. Nepoužívá síť; měření Tk není
+vykreslení celé aplikace.
+Po~odmítnutí kvůli kapacitě uloží profil trvalý záznam, který brání nové relaci
+se~stejnou nebo překrývající se složkou, i~při změně cíle. Zachovejte původní
+session a~její přijaté či nejisté originály. Chcete-li pokračovat s~fotografiemi
+prokazatelně nepřijatými do~fronty, spusťte Watcher v~jiné prázdné složce,
+počkejte na~připravenou úvodní hranici a~teprve potom do~ní fotografie přesuňte;
+předvyplněná složka se~při spuštění vyloučí. Autorizovaný běžný Import může
+vybrat jen prokazatelně nepřijaté fotografie, až to dovolí ochrana původního
+zapisujícího vlastníka.
 
 Ruční workflow \ui{WinApp diagnostics} běží na~vybraném feature SHA. Profil
 \codeword{gallery} ověří galerii na~Windows a~volitelně pořídí snímky Qt před
 změnou a~po~ní nebo otestuje upgrade instalované aplikace. Na~Linuxu
 i~Windows profil \codeword{ui-regression} ověří nativní UI a~profil
 \codeword{watcher-recovery} otestuje obnovu Watcheru včetně samostatné kontroly
-zdrojů. Profil \codeword{browser-diagnostics} spustí pouze centrální
+zdrojů. Na~Windows lze volbou \codeword{watcher_liveness} spustit místo
+úplných recovery partition pouze přesně vybrané nativní regresní testy Tk/Qt;
+chybějící toolkit nebo přeskočený test kvalifikaci zablokuje.
+Profil \codeword{browser-diagnostics} spustí pouze centrální
 \codeword{php scripts/audit.php --suite=browser-map} a~uchová reporty
 i~screenshoty. Každý profil má na~větvi vlastní concurrency group.
 Kvalifikace integrace vyžaduje úplnou matici FULL.

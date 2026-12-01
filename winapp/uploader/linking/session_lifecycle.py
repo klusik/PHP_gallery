@@ -32,6 +32,7 @@ from .core import (
     LinkingReconnectRequired,
     LinkingRefreshRejected,
     LinkingResponseError,
+    LinkingTransportObserver,
     ROLLING_SCOPE_SUFFIX,
     TOKEN_PREFIX,
     UPLOAD_SCOPE,
@@ -328,6 +329,7 @@ class LinkingSessionLifecycleMixin:
         gallery_id: int | None = None,
         watch_key: str | None = None,
         tree_revision: str | None = None,
+        transport_observer: LinkingTransportObserver | None = None,
     ) -> dict[str, JsonValue]:
         """Serialize one authenticated operation without retrying it.
 
@@ -342,6 +344,8 @@ class LinkingSessionLifecycleMixin:
             gallery_id (int | None): Exact selected gallery ID for detail or deletion.
             watch_key (str | None): Supplemental key for capture traffic only.
             tree_revision (str | None): Optional exact tree-v1 revision.
+            transport_observer (LinkingTransportObserver | None): Optional
+                redacted live transport phase receiver for one Watcher upload.
 
         Returns:
             dict[str, JsonValue]: Strict decoded server response object.
@@ -366,9 +370,14 @@ class LinkingSessionLifecycleMixin:
             try:
                 if route != 'app_linking_revoke':
                     self._renew_if_expired(gallery_cancel)
+                observer_options = (
+                    {'transport_observer': transport_observer}
+                    if transport_observer is not None else {}
+                )
                 return self._request_owned(
                     route, after_id, body, multipart_boundary, content_length,
                     gallery_cancel, gallery_id, watch_key, tree_revision,
+                    **observer_options,
                 )
             finally:
                 self._request_gate.release()
@@ -383,6 +392,7 @@ class LinkingSessionLifecycleMixin:
         multipart_boundary: str | None, content_length: int | None,
         gallery_cancel: threading.Event | None, gallery_id: int | None,
         watch_key: str | None, tree_revision: str | None,
+        transport_observer: LinkingTransportObserver | None = None,
     ) -> dict[str, JsonValue]:
         """Perform one authenticated operation while holding session admission.
 
@@ -397,6 +407,8 @@ class LinkingSessionLifecycleMixin:
             gallery_id (int | None): Selected gallery ID for detail or deletion.
             watch_key (str | None): Supplemental key for capture traffic only.
             tree_revision (str | None): Optional exact complete-tree revision.
+            transport_observer (LinkingTransportObserver | None): Optional
+                redacted live transport phase receiver for one Watcher upload.
 
         Returns:
             dict[str, JsonValue]: Strict decoded server response object.
@@ -455,12 +467,17 @@ class LinkingSessionLifecycleMixin:
                     cancelled=self._cancelled, gallery_id=gallery_id,
                 )
             elif route == 'app_linking_upload':
+                observer_options = (
+                    {'transport_observer': transport_observer}
+                    if transport_observer is not None else {}
+                )
                 data = _request_json(
                     self._issuer, route, 'POST', body, token,
                     cancelled=self._cancelled,
                     multipart_boundary=multipart_boundary,
                     content_length=content_length,
                     **watch_options,
+                    **observer_options,
                 )
             elif route == 'app_linking_gallery_tree':
                 data = _request_json(

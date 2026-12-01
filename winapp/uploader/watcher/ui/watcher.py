@@ -8,6 +8,8 @@
 # License: MIT License (see LICENSE file in repository)
 """Watcher watcher behavior owner."""
 
+from contextlib import ExitStack
+
 from uploader.watcher import runtime
 from uploader.watcher import state as watcher_state
 from uploader.localization import gettext, gettext_noop
@@ -34,6 +36,7 @@ from uploader.flight_jobs import FlightPreferences
 from uploader.flight_jobs import SessionPlan
 from uploader.flight_jobs import WatcherContinuation
 from uploader.flight_jobs import WorkspaceLease
+from uploader.flight_jobs import connection_binding
 from uploader.flight_jobs import read_document
 from uploader.flight_report_translations import recovery_text
 from uploader.linked_upload import UploadPipelineLease
@@ -44,16 +47,21 @@ from uploader.ui_theme import Button
 from uploader.ui_theme import GalleryIdentityLabel
 from uploader.ui_theme import GlassCard
 from uploader.ui_theme import METRIC_ICON_SIZE
+from uploader.ui_theme import attach_inline_tooltip
 from uploader.ui_theme import create_smooth_icon
 from uploader.ui_theme import icon_button
 from uploader.watcher.queue import WatchQueueStore
 from uploader.watcher.queue import WatchRecoveryError
 from uploader.watcher.recovery_ui import WatchRecoveryReviewDialog
+from uploader.watcher.health import project_watch_health
 from uploader.watcher.workers.watcher import WatcherThread
 from uploader.watcher.workers.watcher import watch_recovery_owner_held
+from uploader.watcher.workers.watcher import WATCHER_CONTINUATION_ADMISSION_TIMEOUT_SECONDS
 from uploader.watcher.profile import WATCHER_ONCE_LOCK
 from uploader.watcher.profile import WATCHER_PREFERENCE_TYPES
 from uploader.watcher.profile import WatcherProfile
+from uploader.watcher.profile import capacity_handoff_overlaps
+from uploader.watcher.startup import WatcherStartPayload
 from uploader.watcher.profile import discard_capture_queues
 from uploader.watcher.profile import discard_once_queues
 import logging
@@ -212,10 +220,20 @@ class WatcherPageMixin:
             ),
             command=self.dry_run_watch_folder,
         ).pack(side='left', padx=(8, 0))
-        runtime.ttk.Label(
+        self.watch_review_action_button = Button(
+            actions,
+            text=self.flights.text('review_pending_uploads'),
+            command=lambda: self.open_watch_recovery_review(live_only=True),
+        )
+        self.watch_review_action_button.pack_forget()
+        queue_status_label = runtime.ttk.Label(
             card, textvariable=self.watch_queue_status_var, style='Muted.TLabel',
             wraplength=WATCH_QUEUE_STATUS_WRAP_PIXELS, justify='left',
-        ).grid(row=6, column=0, sticky='w', pady=(4, 0))
+        )
+        queue_status_label.grid(row=6, column=0, sticky='w', pady=(4, 0))
+        attach_inline_tooltip(
+            queue_status_label, self._watcher_health_detail_var, card,
+        )
         self.watch_recovery_action_button = Button(
             actions, text=recovery_text(self.flights.ui_language.get(), 'force_stop_watch'),
             command=self.flights.force_stop_watch,
@@ -389,6 +407,10 @@ class WatcherPageMixin:
         """
         if self._watcher_reset_running or self.exiting:
             return
+        if getattr(self, '_watch_start_pending', False) is True:
+            self.cancel_watcher_start()
+            self.status_var.set(gettext('Wait for the current Watcher operation to finish.'))
+            return
         if not runtime.messagebox.askyesno(
             gettext('Watcher factory reset'),
             gettext(
@@ -410,7 +432,13 @@ class WatcherPageMixin:
         Returns:
             None: Starts release of Watcher writers or logs why intent failed.
         """
-        if self._watcher_reset_running or self.exiting:
+        if (self._watcher_reset_running or self.exiting
+                or getattr(self, '_watch_start_pending', False) is True
+                or getattr(self, '_watch_start_mode_work', None) is not None
+                or bool(getattr(self, '_watch_start_stale_results', {}))):
+            self.status_var.set(gettext(
+                'Wait for the current Watcher operation to finish.',
+            ))
             return
         if self.updates.blocked():
             self.write_log(format_watch_recovery_diagnostic(
@@ -767,6 +795,12 @@ class WatcherPageMixin:
         Returns:
             None: Shows the selected path or a concise empty-state label.
         """
+        self._watch_folder_open_generation = (
+            getattr(self, '_watch_folder_open_generation', 0) + 1
+        )
+        cancel = getattr(self, '_watch_folder_open_cancel', None)
+        if cancel is not None:
+            cancel.set()
         folder = self.watched_folder_var.get().strip()
         self.watch_folder_display_var.set(folder or gettext("No folder selected"))
 
@@ -872,16 +906,15 @@ class WatcherPageMixin:
                 progress.grid_remove()
         button = getattr(self, "watcher_action_button", None)
         if button is not None:
-            caption = gettext("Starting Watcher…") if active else "▶  Start Watcher"
-            state = "disabled" if active else "normal"
+            caption = gettext("Cancel") if active else "▶  Start Watcher"
+            state = "normal"
             _publish_watcher_value(
                 self, "watch_action", button, (caption, state),
                 lambda: button.configure(text=caption, state=state),
             )
         self.refresh_watcher_header()
         if active:
-            # Paint the phase before synchronous local ownership checks. The
-            # potentially long folder scan itself runs on the watcher thread.
+            # Paint cancellable preparation before starting its background owner.
             self.root.update_idletasks()
 
 
@@ -897,6 +930,20 @@ class WatcherPageMixin:
         self._set_watch_start_activity(False, message)
 
 
+    def _show_watch_start_blocker(self, message: str) -> None:
+        """Show a refused-start reason without clearing another owner's activity.
+
+        Args:
+            message (str): Localized reason the Watcher cannot start yet.
+
+        Returns:
+            None: Keeps existing startup admission and activity flags intact.
+        """
+        status = getattr(self, 'status_var', None)
+        if status is not None:
+            status.set(message)
+
+
     def open_gallery_watcher(
         self, session: LinkingSession, gallery: LinkedGallery,
     ) -> None:
@@ -910,16 +957,36 @@ class WatcherPageMixin:
             None: Requests temporary Watcher authority without changing tabs;
                 retained captures open their recovery view with visible status.
         """
-        if (type(self).watcher_reset_blocked(self) or self.updates.blocked()
-                or getattr(self, "_watch_start_pending", False) is True):
+        if type(self).watcher_reset_blocked(self):
+            type(self)._show_watch_start_blocker(
+                self, gettext('Wait for the current Watcher operation to finish.'),
+            )
             return
+        if self.updates.blocked():
+            type(self)._show_watch_start_blocker(
+                self, gettext(
+                    'Wait for the update operation to finish before starting capture.',
+                ),
+            )
+            return
+        if getattr(self, "_watch_start_pending", False) is True:
+            type(self)._show_watch_start_blocker(
+                self, gettext('Wait for the current Watcher operation to finish.'),
+            )
+            return
+        self._watch_start_generation = getattr(self, '_watch_start_generation', 0) + 1
+        generation = self._watch_start_generation
+        cancel = watcher_state.threading.Event()
+        self._watch_start_cancel = cancel
         self._set_watch_start_activity(True, "Checking the Watcher connection…")
         state = self.flights.session_state()
         if state == "working":
+            self._watch_start_cancel = None
             self._set_watch_start_activity(False)
             self.flights.show_progress()
             return
         if state in ("pending", "blocked"):
+            self._watch_start_cancel = None
             self.write_log(format_watch_recovery_diagnostic(
                 'photos_watcher', 'retained_capture_pending' if state == 'pending'
                 else 'local_capture_state_unverified',
@@ -929,31 +996,31 @@ class WatcherPageMixin:
             )
             self.flights.show_recovery()
             return
-        if state != "idle":
+        if state == "active":
+            self._watch_start_cancel = None
+            self._set_watch_start_activity(
+                False, gettext('Wait for the current Watcher operation to finish.'),
+            )
+            return
+        if state not in ("idle", "unverified"):
+            self._watch_start_cancel = None
             self._set_watch_start_activity(False)
             return
         if self._contextual_watch_target is not None:
+            self._watch_start_cancel = None
             self._set_watch_start_activity(False)
             self.release_contextual_watcher()
             self.status_var.set(gettext("Closing previous Watcher access. Try again when it finishes."))
             return
         folder = self.watched_folder_var.get().strip()
-        try:
-            ready = bool(folder) and watcher_state.Path(folder).is_dir()
-        except OSError:
-            ready = False
-        if not ready:
+        if not folder:
             self.browse_folder()
             folder = self.watched_folder_var.get().strip()
-            try:
-                if not folder or not watcher_state.Path(folder).is_dir():
-                    self._set_watch_start_activity(False)
-                    return
-            except OSError:
+            if not folder:
+                self._watch_start_cancel = None
                 self._set_watch_start_activity(False)
                 return
         self.status_var.set(gettext("Preparing the Watcher connection…"))
-        generation = getattr(self, '_update_resume_generation', 0)
 
         def allowed() -> bool:
             """Identify the same capture request after asynchronous approval.
@@ -961,14 +1028,31 @@ class WatcherPageMixin:
             Returns:
                 bool: False if a reset or another capture action invalidated it.
             """
-            return (
-                not type(self).watcher_reset_blocked(self)
-                and getattr(self, '_update_resume_generation', 0) == generation
-            )
+            return (not cancel.is_set()
+                    and not type(self).watcher_reset_blocked(self)
+                    and getattr(self, '_watch_start_generation', 0) == generation)
+
+        def failed(message: str) -> None:
+            """End the same Photos start or cancellation request on Tk.
+
+            Args:
+                message (str): Generic safe refusal from the link owner.
+            Returns:
+                None: Clears only the still-current startup request.
+            """
+            if generation != getattr(self, '_watch_start_generation', 0):
+                return
+            self._watch_start_cancel = None
+            if cancel.is_set():
+                self._set_watch_start_activity(
+                    False, gettext('Watcher start cancelled.'),
+                )
+            else:
+                self._watch_start_failed(message)
 
         self.linking_manager.start_photos_watcher(
             session, gallery, self._start_contextual_watcher,
-            lambda message: self._watch_start_failed(message) if allowed() else None,
+            failed,
             still_requested=allowed,
         )
 
@@ -996,9 +1080,52 @@ class WatcherPageMixin:
             None: Starts bounded cleanup or preserves unfinished capture authority.
         """
         target = getattr(self, "_contextual_watch_target", None)
-        if (not isinstance(target, watcher_state.LinkedUploadTarget) or target.watch_key is None
-                or self._watcher_key_closing
-                or self.flights.session_state() != "idle"):
+        if (not isinstance(target, watcher_state.LinkedUploadTarget)
+                or target.watch_key is None or self._watcher_key_closing):
+            return
+        state = self.flights.session_state()
+        if state == 'unverified':
+            if getattr(self, '_watcher_key_checking', False):
+                return
+            try:
+                binding = self.flights.binding()
+                if binding != target.binding():
+                    return
+            except (ValueError, watcher_state.ModeCoordinatorError):
+                return
+            self._watcher_key_check_generation = (
+                getattr(self, '_watcher_key_check_generation', 0) + 1
+            )
+            generation = self._watcher_key_check_generation
+            self._watcher_key_checking = True
+
+            def verify_idle() -> None:
+                """Verify exact target has no retained capture before revoke.
+
+                Returns:
+                    None: Queues pending, idle or blocked evidence for Tk.
+                """
+                try:
+                    plans = self.flights.pending(binding=binding)
+                    verified_state = 'pending' if plans else 'idle'
+                except (OSError, ValueError, watcher_state.ModeCoordinatorError):
+                    verified_state = 'blocked'
+                self.events.put({
+                    'kind': 'photos_watch_key_state_checked',
+                    'payload': {
+                        'target': target, 'binding': binding,
+                        'state': verified_state, 'generation': generation,
+                    },
+                })
+
+            try:
+                watcher_state.threading.Thread(
+                    target=verify_idle, name='PhotosWatcherKeyState', daemon=True,
+                ).start()
+            except RuntimeError:
+                self._watcher_key_checking = False
+            return
+        if state != 'idle':
             return
         key = target.watch_key
         self._watcher_key_closing = True
@@ -1036,25 +1163,45 @@ class WatcherPageMixin:
         Returns:
             None: Accepts startup once; REC waits for the initial folder boundary.
         """
-        if (type(self).watcher_reset_blocked(self)
-                or getattr(self, '_ordinary_restart_closing', False) is True):
+        if type(self).watcher_reset_blocked(self):
+            type(self)._show_watch_start_blocker(
+                self, gettext('Wait for the current Watcher operation to finish.'),
+            )
+            return
+        if getattr(self, '_ordinary_restart_closing', False) is True:
+            type(self)._show_watch_start_blocker(
+                self, gettext('Wait for the Watcher restart checkpoint to finish.'),
+            )
             return
         if getattr(self, "updates", None) is not None and self.updates.blocked():
+            type(self)._show_watch_start_blocker(
+                self, gettext('Wait for the update operation to finish before starting capture.'),
+            )
             return
-        if (getattr(self, "_watch_start_pending", False) is True
+        if (getattr(self, '_watch_start_pending', False) is True
                 and contextual_target is None):
+            type(self)._show_watch_start_blocker(
+                self, gettext('Wait for the current Watcher operation to finish.'),
+            )
+            return
+        if getattr(self, '_watch_start_cleanup_owner', None) is not None:
+            type(self)._show_watch_start_blocker(
+                self, gettext('Wait for the current Watcher operation to finish.'),
+            )
             return
         if self.worker is not None and self.worker.is_alive():
-            self.write_log("Watcher is already running.")
-            return
-        if contextual_target is None and not type(self)._watcher_connection_selected(self):
-            self.connect_watcher()
+            type(self)._show_watch_start_blocker(
+                self, gettext('Wait for the current Watcher operation to finish.'),
+            )
             return
         self._set_watch_start_activity(True, "Checking the Watcher settings…")
+        self._watch_start_dispatching = True
         try:
             type(self)._start_watcher(self, contextual_target=contextual_target)
         finally:
-            if self.worker is None or not self.worker.is_alive():
+            self._watch_start_dispatching = False
+            if ((self.worker is None or not self.worker.is_alive())
+                    and getattr(self, '_watch_start_thread', None) is None):
                 self._set_watch_start_activity(False)
 
 
@@ -1071,107 +1218,624 @@ class WatcherPageMixin:
         Returns:
             None: Starts watching and admits UTC work only when selected.
         """
-        if (type(self).watcher_reset_blocked(self)
-                or getattr(self, '_ordinary_restart_closing', False) is True):
+        if type(self).watcher_reset_blocked(self):
+            type(self)._show_watch_start_blocker(
+                self, gettext('Wait for the current Watcher operation to finish.'),
+            )
+            return
+        if getattr(self, '_ordinary_restart_closing', False) is True:
+            type(self)._show_watch_start_blocker(
+                self, gettext('Wait for the Watcher restart checkpoint to finish.'),
+            )
             return
         if getattr(self, "updates", None) is not None and self.updates.blocked():
+            type(self)._show_watch_start_blocker(
+                self, gettext('Wait for the update operation to finish before starting capture.'),
+            )
+            return
+        if (getattr(self, '_watch_start_pending', False) is True
+                and getattr(self, '_watch_start_dispatching', False) is not True
+                and contextual_target is None):
+            type(self)._show_watch_start_blocker(
+                self, gettext('Wait for the current Watcher operation to finish.'),
+            )
+            return
+        if getattr(self, '_watch_start_cleanup_owner', None) is not None:
+            type(self)._show_watch_start_blocker(
+                self, gettext('Wait for the current Watcher operation to finish.'),
+            )
             return
         if self.api_key_revoke_running:
             self.flights.show_progress()
             return
         if self.worker and self.worker.is_alive():
-            self.write_log("Watcher is already running.")
+            type(self)._show_watch_start_blocker(
+                self, gettext('Wait for the current Watcher operation to finish.'),
+            )
+            return
+        previous_worker = self.worker
+        if (previous_worker is not None
+                and getattr(previous_worker, '_linked_lease', None) is not None):
+            self._watch_start_failed(
+                gettext(
+                    "The previous Watcher target cleanup is incomplete. "
+                    "Review Watcher status before retrying."
+                ),
+            )
             return
 
         selected = self.watched_folder_var.get().strip()
-        folder = watcher_state.Path(selected)
-        try:
-            has_folder = bool(selected) and folder.is_dir()
-        except OSError:
-            has_folder = False
-        if not has_folder:
+        if not selected:
             runtime.messagebox.showinfo(
                 gettext("Watch folder"), gettext("Choose a folder to watch before starting."),
                 parent=self.root,
             )
             return
-        if not self.flights.can_start():
-            return
 
         try:
-            linked_target = self.capture_linked_target()
-            if contextual_target is not None:
-                if (linked_target is None or contextual_target.watch_key is None
-                        or linked_target.session is not contextual_target.session
-                        or linked_target.binding() != contextual_target.binding()):
-                    raise ValueError('The Watcher gallery changed before capture.')
-                linked_target = contextual_target
-            elif isinstance(getattr(self, "_contextual_watch_target", None),
-                            watcher_state.LinkedUploadTarget):
-                self.release_contextual_watcher()
-                return
-            isolated = isinstance(getattr(self, '_watcher_profile', None), WatcherProfile)
-            config = (self.current_watcher_config()
-                      if linked_target is not None or isolated else self.current_config())
-            if linked_target is not None and (
-                (self.manual_worker and self.manual_worker.is_alive())
-                or (self.preflight_worker and self.preflight_worker.is_alive())
-            ):
-                raise ValueError('Wait for the linked import or preflight to finish first.')
-            if not self.connection_change_allowed(config):
-                return
-            if isolated:
-                type(self)._save_watcher_preferences(self, config)
-                if contextual_target is not None:
-                    type(self)._remember_watcher_connection(self, contextual_target.binding())
-                config = type(self)._saved_watcher_config(self)
-            else:
-                config = self._save_owned_config(config)
-                self.config = config
+            watcher_config = self.current_watcher_config()
+            legacy_config: watcher_state.WatcherConfig | None
+            legacy_config_error = ''
+            try:
+                legacy_config = self.current_config()
+            except ValueError as exc:
+                legacy_config = None
+                legacy_config_error = str(exc)
+            preferences = self.flights.capture_watcher_start_inputs()
+            dispatch = self.flights.dispatch
+            ui_language = self.flights.ui_language.get()
+            simbrief_available = (
+                self.simbrief_available() if contextual_target is not None else False
+            )
+            profile_snapshot = getattr(self, '_watcher_profile', None)
+            base_config = watcher_state.replace(self.config)
+            mode_owner = self.mode_owner
+            config_store = self.config_store
+            presentation_view = getattr(mode_owner, 'presentation_view', None)
+            expected_mode = presentation_view() if callable(presentation_view) else None
+            expected_target = getattr(
+                self.linking_manager, '_active_upload_target', None,
+            )
         except Exception as exc:  # noqa: BLE001
             runtime.messagebox.showerror(gettext("Configuration error"), str(exc))
             return
 
-        if (linked_target is None
-                and (not watcher_state.normalize_upload_url(config.gallery_url) or not config.api_key.strip())):
-            runtime.messagebox.showerror(gettext("Connection"), gettext("Gallery URL and API key are required before starting the watcher."))
-            return
-
-        self._set_watch_start_activity(True, "Reading existing screenshots…")
-        self.watch_ignored_var.set(gettext("Ignored at startup: checking existing files…"))
-        self.watch_last_scan_var.set(gettext("Last scan: preparing"))
-        self.utc_sync.stop()
-        try:
-            captured = watcher_state.capture_worker_config(config)
-            config_port = self.config_store.mode_port(
-                watcher_state.capture_worker_config(self.config) if isolated else captured,
-            )
-            self.worker = WatcherThread(
-                captured, self.events, linked_target,
-                gui_admission=(self.mode_owner, config_port),
-            )
-            contextual_flight = contextual_target is not None and self.simbrief_available()
-            directory = (
-                self.flights.start_session(photos_only=True)
-                if contextual_target is not None and not contextual_flight
-                else self.flights.start_session()
-            )
-            self.worker.configure_drain(directory, None)
-            self.worker.start()
-        except (OSError, ValueError, RuntimeError) as exc:
-            if self.worker is not None and self.worker._linked_lease is not None:
-                self.worker._linked_lease.release()
-            self.flights.stop()
-            self._watch_start_failed("Watcher could not prepare its local queue. Check the error and retry.")
-            runtime.messagebox.showerror(gettext("Watcher state"), str(exc))
-            self.worker = None
-            return
+        self._watch_start_generation = getattr(self, '_watch_start_generation', 0) + 1
+        generation = self._watch_start_generation
+        cancel = watcher_state.threading.Event()
+        self._watch_start_cancel = cancel
+        self._watch_start_target = contextual_target
         if contextual_target is not None:
             self._contextual_watch_target = contextual_target
-            self._contextual_watch_is_flight = contextual_flight
+            self._contextual_watch_is_flight = simbrief_available
+        self._set_watch_start_activity(True, gettext("Preparing the Watcher connection…"))
+        self.watch_ignored_var.set(gettext("Ignored at startup: checking existing files…"))
+        self.watch_last_scan_var.set(gettext("Last scan: preparing"))
+
+        def prepare() -> None:
+            """Prepare durable startup inputs without touching Tk controls.
+
+            Returns:
+                None: Queues one exact generation result for Tk admission.
+            """
+            payload: WatcherStartPayload = {
+                'generation': generation, 'cancelled': False, 'worker': None,
+                'binding': '',
+                'config': None, 'config_port': None, 'profile': None,
+                'preferences': preferences, 'dispatch': None, 'recorder': None,
+                'plan': None, 'contextual_flight': False, 'error': '',
+                'error_kind': '', 'queue_ready': False,
+                'mode_work': None,
+                'contextual_target': contextual_target,
+                'lease_released': False, 'lease_cleanup_error': '',
+            }
+            mode_work = None
+            worker: WatcherThread | None = None
+
+            def retire_prestart_lease() -> None:
+                """Release only this unstarted worker's acquired target lease.
+
+                Returns:
+                    None: Records release success or a retained cleanup error.
+                """
+                if not isinstance(worker, WatcherThread):
+                    return
+                lease = getattr(worker, '_linked_lease', None)
+                if (lease is None or worker.ident is not None
+                        or payload['lease_released']):
+                    return
+                try:
+                    lease.release()
+                    worker._linked_lease = None
+                    payload['lease_released'] = True
+                except Exception as exc:  # noqa: BLE001
+                    payload['lease_cleanup_error'] = str(exc)
+                    payload['error_kind'] = 'lease_cleanup'
+
+            try:
+                linked_target = self.capture_linked_target_for_watcher_start(
+                    expected_mode, expected_target, ui_language,
+                )
+                if cancel.is_set():
+                    payload['cancelled'] = True
+                    return
+                if contextual_target is not None:
+                    if (linked_target is None
+                            or contextual_target.watch_key is None
+                            or linked_target.session is not contextual_target.session
+                            or linked_target.issuer != contextual_target.issuer
+                            or linked_target.user_id != contextual_target.user_id
+                            or linked_target.gallery_id != contextual_target.gallery_id
+                            or linked_target.binding() != contextual_target.binding()
+                            or linked_target.session.approved_scope()
+                            != contextual_target.session.approved_scope()):
+                        raise ValueError(gettext(
+                            'The upload connection changed while Watcher was preparing. '
+                            'Retry Start after reconnecting.',
+                        ))
+                    linked_target = contextual_target
+                elif isinstance(
+                    getattr(self, '_contextual_watch_target', None),
+                    watcher_state.LinkedUploadTarget,
+                ):
+                    payload['error_kind'] = 'contextual_target_closing'
+                    raise ValueError('Close the previous Photos Watcher access before retrying.')
+
+                isolated = isinstance(profile_snapshot, WatcherProfile)
+                old_binding = self.flights.binding()
+                if (linked_target is not None
+                        and old_binding != linked_target.binding()):
+                    raise ValueError('The linked Watcher target changed before capture.')
+                if (contextual_target is None and isolated and (
+                    not profile_snapshot.binding
+                    or old_binding != profile_snapshot.binding
+                )):
+                    payload['binding'] = old_binding
+                    payload['error_kind'] = 'profile_binding_unselected'
+                    return
+                if linked_target is not None or isolated:
+                    prepared_config = watcher_config
+                else:
+                    if legacy_config is None:
+                        raise ValueError(legacy_config_error)
+                    prepared_config = legacy_config
+                target_binding = (
+                    linked_target.binding() if linked_target is not None
+                    else connection_binding(
+                        watcher_state.normalize_upload_url(prepared_config.gallery_url),
+                        prepared_config.api_key,
+                    )
+                )
+                payload['binding'] = target_binding
+                gallery = (
+                    linked_target.issuer + ' #' + str(linked_target.gallery_id)
+                    if linked_target is not None
+                    else watcher_state.normalize_upload_url(prepared_config.gallery_url)
+                )
+                photos_only = contextual_target is not None and not simbrief_available
+                if (linked_target is None
+                        and (not watcher_state.normalize_upload_url(prepared_config.gallery_url)
+                             or not prepared_config.api_key.strip())):
+                    payload['error_kind'] = 'connection'
+                    raise ValueError(
+                        gettext(
+                            'Gallery URL and API key are required before starting the watcher.',
+                        ),
+                    )
+                if (linked_target is not None and self.manual_worker
+                        and self.manual_worker.is_alive()):
+                    raise ValueError('Wait for the linked import to finish first.')
+                folder = watcher_state.Path(selected)
+                if not folder.is_dir():
+                    payload['error_kind'] = 'folder'
+                    raise ValueError('Choose an existing folder to watch.')
+                if cancel.is_set():
+                    payload['cancelled'] = True
+                    return
+                if self.flights.load_error or self.flights.lease is None:
+                    payload['error_kind'] = 'flight_workspace'
+                    raise ValueError(self.flights.load_error or 'Flight workspace unavailable.')
+                if self.flights.pending(binding=old_binding):
+                    payload['error_kind'] = 'pending_flight'
+                    raise ValueError('Review the pending flight session before starting Watcher.')
+                if capacity_handoff_overlaps(
+                    watcher_state.CONFIG_DIR, folder,
+                    prepared_config.watch_recursive,
+                ):
+                    payload['error_kind'] = 'capacity_overlap'
+                    raise ValueError(gettext(
+                        'This folder overlaps an earlier Watcher capture. Review that exact '
+                        'session first. Use ordinary Import only for photos confirmed absent '
+                        'from its accepted FIFO, or start Watcher in a separate empty folder, '
+                        'wait for its initial scan to finish, then add only those photos. '
+                        'Keep the original session and photos for review.',
+                    ))
+                if not self.connection_change_allowed(
+                    prepared_config, show_feedback=False,
+                    ignore_watcher_start=True,
+                ):
+                    payload['error_kind'] = 'connection_busy'
+                    raise ValueError(
+                        'Finish or explicitly resolve current work before replacing its gallery connection.',
+                    )
+                if cancel.is_set():
+                    payload['cancelled'] = True
+                    return
+                profile = profile_snapshot
+                if isinstance(profile, WatcherProfile):
+                    config_values = prepared_config.to_dict()
+                    profile_changes = {
+                        'preferences': {
+                            key: config_values[key] for key in WATCHER_PREFERENCE_TYPES
+                        },
+                    }
+                    if contextual_target is not None:
+                        profile_changes['binding'] = contextual_target.binding()
+                    proposed = watcher_state.replace(profile, **profile_changes)
+                    if proposed != profile:
+                        lease = self.flights.lease
+                        if lease is None:
+                            raise OSError('Watcher profile is unavailable.')
+                        proposed.save(lease)
+                    payload['profile'] = proposed
+                    prepared_config = watcher_state.replace(
+                        base_config, **proposed.preferences,
+                    )
+                elif prepared_config.to_dict() != base_config.to_dict():
+                    def save_config() -> watcher_state._ConfigModePort:
+                        """Persist the captured config through mode ownership.
+
+                        Returns:
+                            _ConfigModePort: Port bound to the exact saved values.
+                        """
+                        config_store.save(prepared_config)
+                        return config_store.mode_port(prepared_config)
+
+                    mode_owner.save(save_config)
+                payload['config'] = prepared_config
+                if cancel.is_set():
+                    payload['cancelled'] = True
+                    return
+                captured = watcher_state.capture_worker_config(prepared_config)
+                config_port = config_store.mode_port(
+                    watcher_state.capture_worker_config(base_config)
+                    if isinstance(profile, WatcherProfile) else captured,
+                )
+                payload['config_port'] = config_port
+                kind = 'linked' if linked_target is not None else 'legacy'
+                mode_work = mode_owner.acquire(kind, config_port)
+                flight_dispatch = dispatch
+                payload['dispatch'] = flight_dispatch
+                recorder, plan = self.flights.prepare_watcher_start_session(
+                    preferences, target_binding, gallery,
+                    prepared_config.simconnect_dll_path,
+                    flight_dispatch, photos_only=photos_only,
+                )
+                payload['recorder'] = recorder
+                payload['plan'] = plan
+                payload['contextual_flight'] = (
+                    contextual_target is not None and not photos_only
+                )
+                worker = WatcherThread(
+                    captured, self.events, linked_target,
+                    gui_admission=(mode_owner, config_port),
+                )
+                payload['worker'] = worker
+                worker.configure_drain(plan.directory, None)
+                payload['queue_ready'] = True
+                payload['cancelled'] = cancel.is_set()
+                if payload['cancelled']:
+                    retire_prestart_lease()
+            except Exception as exc:  # noqa: BLE001
+                if (expected_mode is not None
+                        and expected_mode.state == 'first_setup'):
+                    payload['error_kind'] = 'profile_binding_unselected'
+                else:
+                    payload['error'] = str(exc)
+                retire_prestart_lease()
+            finally:
+                if mode_work is not None:
+                    try:
+                        mode_work.close()
+                    except (OSError, RuntimeError) as exc:
+                        payload['error'] = str(exc)
+                        payload['error_kind'] = 'mode_release'
+                        payload['mode_work'] = mode_work
+                with self._watch_start_result_lock:
+                    self._watch_start_result = payload
+                self.events.put({
+                    'kind': 'watch_start_prepared', 'payload': payload,
+                })
+
+        start_thread = watcher_state.threading.Thread(
+            target=prepare, name='PHPGalleryWatcherStartPreparation', daemon=True,
+        )
+        self._watch_start_thread = start_thread
+        try:
+            start_thread.start()
+        except RuntimeError as exc:
+            if start_thread.ident is not None:
+                self.cancel_watcher_start()
+                self.write_log(
+                    'Watcher preparation start reported an error after its owner entered; '
+                    'the operation remains supervised.', 'warning',
+                )
+                self.status_var.set(gettext(
+                    'Cancellation requested. Waiting for the current local operation to finish.',
+                ))
+                return
+            self._watch_start_thread = None
+            self._watch_start_cancel = None
+            if contextual_target is not None:
+                self.linking_manager.discard_photos_watcher_target(contextual_target)
+                self._contextual_watch_target = None
+                self._watch_start_target = None
+            self._set_watch_start_activity(False, gettext('Watcher could not start preparation.'))
+            runtime.messagebox.showerror(gettext('Watcher state'), str(exc))
+
+
+    def cancel_watcher_start(self) -> None:
+        """Request cancellation and retain the startup owner until it settles.
+
+        Returns:
+            None: Signals only the current preparation; physical file owners
+                remain supervised until their terminal event is delivered.
+        """
+        cancel = getattr(self, '_watch_start_cancel', None)
+        if cancel is None:
+            if getattr(self, '_watch_start_cleanup_owner', None) is not None:
+                self.status_var.set(gettext(
+                    'Wait for the current Watcher operation to finish.',
+                ))
+            return
+        cancel.set()
+        cancel_linking = getattr(
+            self.linking_manager, 'cancel_photos_watcher_start', None,
+        )
+        if callable(cancel_linking):
+            cancel_linking()
+        self.status_var.set(gettext(
+            'Cancellation requested. Waiting for the current local operation to finish.',
+        ))
+        self.refresh_watcher_header()
+
+
+    def _schedule_unstarted_watcher_cleanup(
+        self, worker: WatcherThread, generation: int,
+        target: watcher_state.LinkedUploadTarget | None,
+    ) -> None:
+        """Release an acquired linked lease off Tk for a truly unstarted worker.
+
+        Args:
+            worker (WatcherThread): Prepared owner whose thread never entered.
+            generation (int): Startup generation retaining this cleanup owner.
+            target (LinkedUploadTarget | None): Exact temporary target to discard
+                only after its lease release is confirmed.
+        Returns:
+            None: Retains a cleanup owner until a terminal event is applied.
+        """
+        if worker.ident is not None:
+            return
+        lease = getattr(worker, '_linked_lease', None)
+        if lease is None:
+            if target is not None:
+                self.linking_manager.discard_photos_watcher_target(target)
+            return
+        owner = {'worker': worker, 'generation': generation, 'target': target}
+        self._watch_start_cleanup_owner = owner
+        self.worker = worker
+        self.status_var.set(gettext(
+            'Wait for the current Watcher operation to finish.',
+        ))
+
+        def release() -> None:
+            """Release the exact lease without blocking Tk shutdown controls.
+
+            Returns:
+                None: Queues confirmed release or retained failure evidence.
+            """
+            error = ''
+            try:
+                lease.release()
+                worker._linked_lease = None
+            except Exception as exc:  # noqa: BLE001
+                error = str(exc)
+            result = {
+                'kind': 'watch_start_lease_cleanup',
+                'payload': {
+                    'worker': worker, 'generation': generation,
+                    'target': target, 'error': error,
+                },
+            }
+            with self._watch_start_result_lock:
+                self._watch_start_cleanup_result = result
+            self.events.put(result)
+
+        thread = watcher_state.threading.Thread(
+            target=release, name='PHPGalleryWatcherLeaseCleanup', daemon=True,
+        )
+        owner['thread'] = thread
+        try:
+            thread.start()
+        except RuntimeError as exc:
+            if thread.ident is not None:
+                self.write_log(
+                    'Watcher lease cleanup start raised after entering its owner; '
+                    'the lease remains supervised.', 'warning',
+                )
+            else:
+                owner['error'] = str(exc)
+                self.write_log(
+                    'Watcher lease cleanup could not start; its owner remains retained.',
+                    'error',
+                )
+        self.refresh_watcher_action()
+
+
+    def finish_watcher_start(self, payload: WatcherStartPayload) -> None:
+        """Apply one completed background startup preparation on the Tk thread.
+
+        Args:
+            payload (WatcherStartPayload): Prepared generation, captured worker,
+                profile, Flight references, and a bounded error state.
+        Returns:
+            None: Admits only the current generation and retains physical owners.
+        """
+        generation = payload['generation']
+        with self._watch_start_result_lock:
+            if self._watch_start_result is payload:
+                self._watch_start_result = None
+        if generation <= getattr(self, '_watch_start_completed_generation', -1):
+            return
+        if generation != getattr(self, '_watch_start_generation', -1):
+            self._watch_start_stale_results[generation] = payload
+            self.write_log(
+                'A stale Watcher startup result remains retained for recovery.',
+                'warning',
+            )
+            return
+        self._watch_start_completed_generation = generation
+        self._watch_start_thread = None
+        cancel = self._watch_start_cancel
+        cancelled = payload['cancelled'] or bool(cancel and cancel.is_set())
+        self._watch_start_cancel = None
+        profile = payload.get('profile')
+        if isinstance(profile, WatcherProfile):
+            self._watcher_profile = profile
+        config = payload.get('config')
+        if isinstance(config, watcher_state.WatcherConfig):
+            self.config = config
+        recorder = payload['recorder']
+        plan = payload['plan']
+        preferences = payload['preferences']
+        dispatch = payload['dispatch']
+        error = payload['error']
+        error_kind = payload['error_kind']
+        mode_work = payload['mode_work']
+        if (isinstance(recorder, watcher_state.threading.Thread)
+                and isinstance(plan, SessionPlan)
+                and isinstance(preferences, FlightPreferences)):
+            self.flights.accept_watcher_start_session(
+                preferences, dispatch, recorder, plan,
+                start_recorder=(
+                    payload.get('queue_ready') is True
+                    and not cancelled
+                    and not error
+                ),
+            )
+        worker = payload.get('worker')
+        if mode_work is not None:
+            self._watch_start_mode_work = mode_work
+        if (isinstance(worker, WatcherThread) and worker.ident is None
+                and getattr(worker, '_linked_lease', None) is not None
+                and (cancelled or payload.get('queue_ready') is not True or error)):
+            self._schedule_unstarted_watcher_cleanup(
+                worker, generation, getattr(self, '_watch_start_target', None),
+            )
+            self._set_watch_start_activity(False)
+            self.write_log(
+                payload.get('lease_cleanup_error') or error
+                or 'Cancelled Watcher preparation retained its linked lease for cleanup.',
+                'warning',
+            )
+            return
+        if (not isinstance(worker, WatcherThread)
+                or payload.get('queue_ready') is not True or error):
+            binding = payload.get('binding')
+            if isinstance(plan, SessionPlan) and isinstance(binding, str):
+                self.flights.remember_session_state(binding, 'pending')
+            if isinstance(worker, WatcherThread) and worker.ident is None:
+                if mode_work is not None:
+                    self.worker = worker
+            self._set_watch_start_activity(False)
+            if error_kind == 'pending_flight':
+                self.write_log(error, 'warning')
+                self.flights.show_recovery()
+            elif error_kind == 'folder':
+                runtime.messagebox.showinfo(
+                    gettext('Watch folder'), gettext('Choose a folder to watch before starting.'),
+                    parent=self.root,
+                )
+            elif error_kind == 'capacity_overlap':
+                self._watch_start_failed(error)
+                runtime.messagebox.showwarning(
+                    gettext('Watch folder'), error, parent=self.root,
+                )
+            elif error_kind == 'contextual_target_closing':
+                self.release_contextual_watcher()
+                self.status_var.set(gettext(
+                    'Closing previous Watcher access. Try again when it finishes.',
+                ))
+            elif error:
+                self._watch_start_failed(error)
+                runtime.messagebox.showerror(gettext('Watcher state'), error)
+            elif cancelled:
+                self.status_var.set(gettext('Watcher preparation cancelled.'))
+            target = getattr(self, '_watch_start_target', None)
+            if isinstance(target, watcher_state.LinkedUploadTarget):
+                self.linking_manager.discard_photos_watcher_target(target)
+                self._watch_start_target = None
+            self.refresh_watcher_action()
+            if error_kind == 'profile_binding_unselected' and not cancelled:
+                self.connect_watcher()
+            return
+
+        if cancelled:
+            binding = payload.get('binding')
+            if isinstance(binding, str):
+                self.flights.remember_session_state(binding, 'pending')
+            self._set_watch_start_activity(False, gettext(
+                'Watcher start cancelled. The prepared session remains available for review.',
+            ))
+            target = getattr(self, '_watch_start_target', None)
+            if isinstance(target, watcher_state.LinkedUploadTarget):
+                self.linking_manager.discard_photos_watcher_target(target)
+                self._watch_start_target = None
+            self.refresh_watcher_action()
+            return
+
+        config_port = payload.get('config_port')
+        if config_port is None:
+            self._set_watch_start_activity(False)
+            self._watch_start_failed(gettext('Watcher configuration could not be verified.'))
+            return
+        captured_target = getattr(self, '_watch_start_target', None)
+        if isinstance(captured_target, watcher_state.LinkedUploadTarget):
+            self._contextual_watch_target = captured_target
+            self._contextual_watch_is_flight = payload.get('contextual_flight') is True
+        self._watch_start_target = None
+        self.worker = worker
+        late_start_warning = ''
+        try:
+            worker.start()
+        except (OSError, RuntimeError) as exc:
+            worker_live = worker.is_alive()
+            worker_was_started = worker.ident is not None
+            if worker_was_started:
+                message = gettext(
+                    'Watcher stopped after a startup error. Review its final status '
+                    'before retrying.'
+                )
+                if worker_live:
+                    message = gettext(
+                        'Watcher is still running after a startup error. Its current '
+                        'work is retained; check its status before retrying.'
+                    )
+                late_start_warning = message
+                self.write_log(message, 'warning')
+            else:
+                self._schedule_unstarted_watcher_cleanup(
+                    worker, generation, captured_target,
+                )
+                self._watch_start_failed(
+                    'Watcher could not prepare its local queue. Check the error and retry.',
+                )
+                runtime.messagebox.showerror(gettext('Watcher state'), str(exc))
+                return
+        self._set_watch_start_activity(
+            False, late_start_warning or gettext('Watcher preparation started.'),
+        )
         self.refresh_utc_sync()
-        self.watcher_activity_var.set("Watch: starting")
-        self.write_log("Watcher preparation started.", "system")
         self.refresh_activity_monitor_state()
         self.refresh_revoke_button_state()
 
@@ -1182,6 +1846,9 @@ class WatcherPageMixin:
         Returns:
             None: Routes ordinary and contextual captures through shared drain.
         """
+        if getattr(self, '_watch_start_pending', False) is True:
+            self.cancel_watcher_start()
+            return
         if (type(self).watcher_reset_blocked(self)
                 or getattr(self, '_ordinary_restart_closing', False) is True):
             return
@@ -1444,8 +2111,14 @@ class WatcherPageMixin:
             None: Applies this action only after lifecycle admission succeeds.
         """
         if getattr(self, '_ordinary_restart_closing', False) is True:
+            self.manual_status_var.set(gettext(
+                'Wait for the Watcher restart checkpoint to finish.',
+            ))
             return
         if getattr(self, "updates", None) is not None and self.updates.blocked():
+            self.manual_status_var.set(gettext(
+                'An update operation is still in progress.',
+            ))
             return
         if self.api_key_revoke_running:
             runtime.messagebox.showwarning(gettext("Connection"), gettext("Wait for API-key revocation to finish before starting manual import."))
@@ -1458,6 +2131,9 @@ class WatcherPageMixin:
             return
         pending_detail = getattr(self, "_import_detail_request", None)
         if pending_detail is not None:
+            self.manual_status_var.set(gettext(
+                'Import details are still loading. Wait for them to finish before starting the upload.',
+            ))
             return
         if self.current_job is None:
             runtime.messagebox.showwarning(gettext("Import"), gettext("Choose a source and complete preflight first."))
@@ -1481,7 +2157,7 @@ class WatcherPageMixin:
         paths = [
             watcher_state.Path(item.path)
             for item in self.current_job.items
-            if item.state in RECOVERABLE_ITEM_STATES and watcher_state.Path(item.path).is_file()
+            if item.state in RECOVERABLE_ITEM_STATES
         ]
         if not paths:
             runtime.messagebox.showinfo(gettext("Import"), gettext("This job has no queued or recoverable files to upload."))
@@ -1908,15 +2584,6 @@ class WatcherPageMixin:
             return
         selected = self.watched_folder_var.get().strip()
         folder = watcher_state.Path(selected)
-        if not selected or not folder.is_dir():
-            runtime.messagebox.showwarning(
-                recovery_text(self.flights.ui_language.get(), 'watch_inspection_title'),
-                recovery_text(
-                    self.flights.ui_language.get(), 'watch_inspection_missing',
-                ).format(folder=selected),
-            )
-            return
-
         recursive = bool(self.watch_recursive_var.get())
 
         def inspect() -> None:
@@ -1926,35 +2593,44 @@ class WatcherPageMixin:
                 None: Publishes findings or a bounded inspection error.
             """
             try:
-                result = discover_folder(folder, watcher_state.SUPPORTED_SUFFIXES, recursive)
-                self.events.put({
-                    'kind': 'watch_folder_inspection_complete',
-                    'payload': {
-                        'folder': str(folder), 'supported': len(result.items),
-                        'unsupported': sum(result.unsupported.values()),
-                        'error': '',
-                    },
-                })
+                if not selected or not folder.is_dir():
+                    error = 'missing'
+                    supported = 0
+                    unsupported = 0
+                else:
+                    result = discover_folder(
+                        folder, watcher_state.SUPPORTED_SUFFIXES, recursive,
+                    )
+                    error = ''
+                    supported = len(result.items)
+                    unsupported = sum(result.unsupported.values())
             except (OSError, ValueError, RuntimeError):
-                self.events.put({
-                    'kind': 'watch_folder_inspection_complete',
-                    'payload': {
-                        'folder': str(folder), 'supported': 0,
-                        'unsupported': 0,
-                        'error': 'failed',
-                    },
-                })
+                error = 'failed'
+                supported = 0
+                unsupported = 0
+            self.events.put({
+                'kind': 'watch_folder_inspection_complete',
+                'payload': {
+                    'folder': selected, 'supported': supported,
+                    'unsupported': unsupported, 'error': error,
+                },
+            })
 
         watcher_state.threading.Thread(
             target=inspect, name='PHPGalleryFolderInspection', daemon=True,
         ).start()
 
 
-    def open_watch_recovery_review(self) -> None:
+    def open_watch_recovery_review(self, live_only: bool = False) -> None:
         """Open recovery for the worker that still owns the exact session.
+
+        Args:
+            live_only (bool): Restrict this action to the current live worker,
+                without attempting to restore a retained session.
 
         Returns:
             None: Presents an immutable queue head only when its leases are held.
+                The live-only action never falls back to retained-session lookup.
         """
         worker = self.worker
         coordinator = (getattr(worker, 'recovery_coordinator', None)
@@ -1962,6 +2638,11 @@ class WatcherPageMixin:
         if worker is not None and not self._watch_recovery_owner_held(worker):
             # run() releases both leases before a dead worker can be reviewed.
             coordinator = None
+        if live_only and (
+                worker is None or not worker.is_alive()
+                or getattr(worker, '_queue', None) is None
+                or coordinator is None):
+            return
         if coordinator is None:
             if worker is not None and worker.is_alive():
                 self.root.after(
@@ -2000,23 +2681,45 @@ class WatcherPageMixin:
         self._show_watch_recovery_dialog(worker, coordinator)
 
 
-    def _open_recovery_when_ready(self, worker: WatcherThread) -> None:
+    def _open_recovery_when_ready(
+        self, worker: WatcherThread, deadline: float | None = None,
+    ) -> None:
         """Wait for restored worker ownership before presenting its review.
 
         Args:
             worker (WatcherThread): Exact resumed session requiring review.
+            deadline (float | None): Monotonic deadline shared across polls.
 
         Returns:
-            None: Opens review only after the worker has its shared lease.
+            None: Opens review only with live ownership; timeout leaves the
+                worker untouched and asks the user to retry observation.
         """
         if self.worker is not worker or self.exiting:
             return
+        if deadline is None:
+            deadline = (
+                watcher_state.time.monotonic()
+                + WATCHER_CONTINUATION_ADMISSION_TIMEOUT_SECONDS
+            )
         coordinator = worker.recovery_coordinator
         if coordinator is None or not self._watch_recovery_owner_held(worker):
             if worker.is_alive():
-                self.root.after(
-                    WATCHER_EVENT_IDLE_POLL_MS,
-                    lambda: self._open_recovery_when_ready(worker),
+                if watcher_state.time.monotonic() < deadline:
+                    self.root.after(
+                        WATCHER_EVENT_IDLE_POLL_MS,
+                        lambda: self._open_recovery_when_ready(worker, deadline),
+                    )
+                else:
+                    self.write_log(
+                        'Watcher review is still waiting for its live owner. '
+                        'Use Review pending uploads again to retry observation.',
+                        'warning',
+                    )
+            else:
+                self.write_log(
+                    'Watcher review owner finished before it became available. '
+                    'Use Review pending uploads again to restore the saved session.',
+                    'warning',
                 )
             return
         self._show_watch_recovery_dialog(worker, coordinator)
@@ -2052,10 +2755,16 @@ class WatcherPageMixin:
         if target is not None:
             target_label = str(target.title)
         language = self.flights.ui_language.get()
+        facts = worker.health_snapshot()
+        health_snapshot = project_watch_health(
+            facts, now_monotonic=watcher_state.time.monotonic(),
+            now_wall=watcher_state.time.time(),
+        )
         self._watch_recovery_dialog = WatchRecoveryReviewDialog(
             self.root, coordinator, language, target_label,
             on_resolved=lambda: self._watch_recovery_resolved(worker),
             remote_loader=worker.load_watch_recovery_remote,
+            health_snapshot=health_snapshot,
         )
 
 
@@ -2106,44 +2815,68 @@ class WatcherPageMixin:
             if on_persisted is not None:
                 on_persisted(False)
             return False
-        if worker._retained_stop_publishing.is_set():
+        if not hasattr(self, '_watch_retained_stop_pending'):
+            self._watch_retained_stop_pending = {}
+        worker_key = id(worker)
+        pending = self._watch_retained_stop_pending.get(worker_key)
+        if pending is not None:
+            callbacks = pending[1]
+            notify_callbacks = pending[2]
+        else:
+            callbacks = []
+
+            def notify_callbacks(persisted: bool) -> None:
+                """Notify every caller sharing this one admitted publication.
+
+                Args:
+                    persisted (bool): Whether the retained cutoff passed readback.
+
+                Returns:
+                    None: Isolates each optional UI callback from the owner result.
+                """
+                for callback in tuple(callbacks):
+                    try:
+                        callback(persisted)
+                    except Exception:  # noqa: BLE001
+                        try:
+                            self.write_log(
+                                'Retained Stop UI notification failed after publication.',
+                                'error',
+                            )
+                        except Exception:  # noqa: BLE001
+                            pass
+
+            self._watch_retained_stop_pending[worker_key] = (
+                worker, callbacks, notify_callbacks,
+            )
+        if on_persisted is not None:
+            callbacks.append(on_persisted)
+
+        if (worker._retained_stop_publishing.is_set()
+                or worker._retained_stop_publication_done.is_set()
+                and pending is not None):
             return True
-        cutoff = worker.begin_retained_stop()
+        lifecycle = worker.lifecycle_snapshot()
+        if lifecycle.retained_stop_durable:
+            pending = self._watch_retained_stop_pending.get(worker_key)
+            if pending is not None and pending[2] is notify_callbacks:
+                self._watch_retained_stop_pending.pop(worker_key, None)
+            notify_callbacks(True)
+            return True
         self._set_watcher_recording(False)
         self.status_var.set(recovery_text(
             self.flights.ui_language.get(), 'watch_stop_stopping',
         ))
-
-        def persist_stop() -> None:
-            """Persist retained cutoff without blocking Tk or releasing transport.
-
-            Returns:
-                None: Reports durable retention outcome to the UI event owner.
-            """
-            try:
-                worker.publish_retained_stop(cutoff)
-                payload = {'worker': worker, 'error': ''}
-            except Exception:  # noqa: BLE001
-                payload = {
-                    'worker': worker,
-                    'error': 'Pending uploads could not be retained safely.',
-                }
-            payload['on_persisted'] = on_persisted
-            self.events.put({
-                'kind': 'watch_stop_retained', 'payload': payload,
-            })
-
-        try:
-            watcher_state.threading.Thread(
-                target=persist_stop, name='PHPGalleryRetainWatcherStop', daemon=True,
-            ).start()
-        except RuntimeError:
-            worker._retained_stop_publishing.clear()
-            worker._retained_stop_publication_done.set()
-            if on_persisted is not None:
-                on_persisted(False)
-            return False
-        return True
+        started = worker.start_retained_stop_publication(notify_callbacks)
+        if not started:
+            pending = self._watch_retained_stop_pending.get(worker_key)
+            if pending is not None and pending[2] is notify_callbacks:
+                self._watch_retained_stop_pending.pop(worker_key, None)
+        if not started and on_persisted is None:
+            self.status_var.set(recovery_text(
+                self.flights.ui_language.get(), 'watch_stop_not_persisted',
+            ))
+        return started
 
 
     def force_finish_flight(
@@ -2197,31 +2930,42 @@ class WatcherPageMixin:
             worker for worker in capture_workers
             if worker.drain_manifest is not None and worker._queue is not None
         ]
-        publishing_workers = [
-            worker for worker in capture_workers
-            if worker._force_finish_publishing.is_set()
-        ]
         callbacks = self._force_finish_callbacks.setdefault(id(operation), [])
-        if publishing_workers:
-            if all(worker._force_finish_operation_id == id(operation)
-                   for worker in publishing_workers):
+        admission_failed = False
+        with ExitStack() as stack:
+            for worker in sorted(capture_workers, key=id):
+                stack.enter_context(worker._force_finish_lease_lock)
+            publishing_workers = [
+                worker for worker in capture_workers
+                if worker._force_finish_publishing.is_set()
+            ]
+            if publishing_workers:
+                if all(worker._force_finish_operation_id == id(operation)
+                       for worker in publishing_workers):
+                    callbacks.append(on_result)
+                    return True
+                self._force_finish_callbacks.pop(id(operation), None)
+                admission_failed = True
+            elif any(worker._retained_stop_publishing.is_set()
+                     or worker.is_alive() and worker._lease_release_started
+                     for worker in capture_workers):
+                self._force_finish_callbacks.pop(id(operation), None)
+                admission_failed = True
+            else:
                 callbacks.append(on_result)
-                return True
-            self._force_finish_callbacks.pop(id(operation), None)
+                for worker in capture_workers:
+                    worker._force_finish_publishing.set()
+                    worker._force_finish_publication_done.clear()
+                    worker._force_finish_operation_id = id(operation)
+                    worker._force_finish_requested.set()
+                    worker._force_stop_requested.set()
+                    worker._keep_sources_after_stop = True
+                    worker._producer_stop.set()
+                    worker._producer_wake.set()
+                    worker._diagnostic_phase = 'force_finish_persisting'
+        if admission_failed:
             on_result('failed')
             return False
-        callbacks.append(on_result)
-        for worker in capture_workers:
-            with worker._force_finish_lease_lock:
-                worker._force_finish_publishing.set()
-                worker._force_finish_publication_done.clear()
-                worker._force_finish_operation_id = id(operation)
-                worker._force_finish_requested.set()
-                worker._force_stop_requested.set()
-                worker._keep_sources_after_stop = True
-                worker._producer_stop.set()
-                worker._producer_wake.set()
-                worker._diagnostic_phase = 'force_finish_persisting'
         if capture_workers:
             self._set_watcher_recording(False)
         self._queue_recovery_finish_requested = False
@@ -2309,6 +3053,8 @@ class WatcherPageMixin:
                     if (not store.force_finished
                             and store.data.get('completed') is not True):
                         raise OSError('Force-finished queue marker did not read back.')
+                    if store.force_finished:
+                        worker.mark_force_finish_durable()
                     handled_queues.add(manifest.parent.resolve())
                 for plan in plan_rows:
                     manifest = plan.directory / 'watch-drain.json'
@@ -2329,6 +3075,8 @@ class WatcherPageMixin:
                         if (not store.force_finished
                                 and store.data.get('completed') is not True):
                             raise OSError('Force-finished queue marker did not read back.')
+                        if owner is not None and store.force_finished:
+                            owner.mark_force_finish_durable()
                         handled_queues.add(queue_path)
                 for directory in {
                     worker.drain_manifest.parent.resolve()
@@ -2370,9 +3118,9 @@ class WatcherPageMixin:
                         error = 'Force Finish could not release its recovery fence safely.'
                         error_type = type(exc).__name__
                 for worker in capture_workers:
-                    with worker._force_finish_lease_lock:
-                        worker._force_finish_publishing.clear()
-                        worker._force_finish_publication_done.set()
+                    worker.complete_force_finish_publication(
+                        error_type if error else '',
+                    )
             pending = any(
                 worker._transport_active.is_set()
                 or worker._pending_transport is not None
@@ -2383,7 +3131,8 @@ class WatcherPageMixin:
                 for worker in capture_workers:
                     worker._diagnostic_phase = 'force_finished'
                     worker.stop()
-            self.events.put({
+            result_key = object()
+            terminal_event = {
                 'kind': 'watch_force_finished',
                 'payload': {
                     'worker': capture_workers[0] if capture_workers else None,
@@ -2398,8 +3147,12 @@ class WatcherPageMixin:
                     'operation_trigger': getattr(
                         operation, 'trigger_reason', 'unknown',
                     ),
+                    'result_key': result_key,
                 },
-            })
+            }
+            with self._watch_publication_results_lock:
+                self._watch_force_finish_results[result_key] = terminal_event
+            self.events.put(terminal_event)
 
         try:
             watcher_state.threading.Thread(
@@ -2408,9 +3161,7 @@ class WatcherPageMixin:
             ).start()
         except RuntimeError:
             for worker in capture_workers:
-                with worker._force_finish_lease_lock:
-                    worker._force_finish_publishing.clear()
-                    worker._force_finish_publication_done.set()
+                worker.complete_force_finish_publication('publisher_start_failed')
             failed_callbacks = self._force_finish_callbacks.pop(
                 id(operation), [],
             )

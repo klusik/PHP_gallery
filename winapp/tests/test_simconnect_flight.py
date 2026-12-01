@@ -10,6 +10,7 @@
 # License: MIT License (see LICENSE file in repository)
 """Deterministic persistent SimConnect flight-provider regression tests."""
 import ctypes
+import threading
 from typing import Callable, TypeAlias
 from pathlib import Path
 import sys
@@ -22,12 +23,21 @@ if str(WINAPP_DIR) not in sys.path:
 
 from uploader import simconnect_flight as flight
 from uploader.simconnect_location import (
+    SIMCONNECT_OPTIONAL_READ_CALLER_TIMEOUT_SECONDS,
     SIMCONNECT_RECV_ID_OPEN,
     SIMCONNECT_RECV_ID_QUIT,
+    SimCameraLocation,
+    SimConnectLocationClient,
     _SimConnectRecv,
     _SimConnectRecvOpen,
 )
+from uploader.models import JsonValue
 
+# Purpose: Let a released synthetic native owner reach its diagnostic tail.
+# Type: float. Units: seconds. Scope: isolated SimConnect owner fixture cleanup.
+# Consumers: stalled optional read regression.
+# Rationale: Provides scheduler margin after the bounded caller deadline.
+SIMCONNECT_FIXTURE_CLEANUP_SECONDS = 3.0
 
 
 # Type: TypeAlias. Units: not applicable. Scope: fake SimConnect exports.
@@ -387,6 +397,85 @@ class FakeFlightDLL:
 
 class SimConnectFlightTests(unittest.TestCase):
     """Exercise native handshakes, frames and state events without MSFS."""
+
+    def test_stalled_optional_read_keeps_single_physical_owner(self) -> None:
+        """Bound callers while retaining ownership of a blocked native call.
+
+        Returns:
+            None: A timed-out caller receives no coordinates and a concurrent
+                caller cannot start a second physical SimConnect read.
+        """
+        client = SimConnectLocationClient()
+        native_entered = threading.Event()
+        release_native = threading.Event()
+        diagnostics_finished = threading.Event()
+        calls = 0
+
+        def held_read() -> tuple[None, str]:
+            """Model an uninterruptible native call.
+
+            Returns:
+                tuple[None, str]: No usable coordinates after release.
+            """
+            nonlocal calls
+            calls += 1
+            native_entered.set()
+            release_native.wait()
+            return None, "released"
+
+        def completed_diagnostics() -> dict[str, str]:
+            """Mark that the physical operation reached its final stage.
+
+            Returns:
+                dict[str, str]: Empty diagnostics for the synthetic client.
+            """
+            diagnostics_finished.set()
+            return {}
+
+        client.current_location = held_read
+        client.diagnostics_snapshot = completed_diagnostics
+        result: list[
+            tuple[SimCameraLocation | None, str, dict[str, JsonValue] | None]
+        ] = []
+
+        def invoke() -> None:
+            """Invoke the bounded owner and retain its caller result.
+
+            Returns:
+                None: Appends one complete result tuple.
+            """
+            result.append(client.current_location_snapshot(lambda: True))
+
+        caller = threading.Thread(target=invoke, daemon=True)
+        caller_started = False
+        try:
+            caller.start()
+            caller_started = True
+            self.assertTrue(
+                native_entered.wait(SIMCONNECT_FIXTURE_CLEANUP_SECONDS),
+                "Optional read owner did not enter its held operation.",
+            )
+            caller.join(
+                SIMCONNECT_OPTIONAL_READ_CALLER_TIMEOUT_SECONDS
+                + SIMCONNECT_FIXTURE_CLEANUP_SECONDS,
+            )
+            self.assertFalse(caller.is_alive(), "Optional caller exceeded its deadline.")
+            self.assertEqual(1, len(result))
+            self.assertIsNone(result[0][0])
+            self.assertIsNone(result[0][2])
+
+            busy_result = client.current_location_snapshot(lambda: True)
+            self.assertIsNone(busy_result[0])
+            self.assertIsNone(busy_result[2])
+            self.assertEqual(1, calls)
+        finally:
+            release_native.set()
+            if caller_started:
+                caller.join(SIMCONNECT_FIXTURE_CLEANUP_SECONDS)
+
+        self.assertTrue(
+            diagnostics_finished.wait(SIMCONNECT_FIXTURE_CLEANUP_SECONDS)
+        )
 
     def test_core_rejection_identifies_variable_units_and_sdk_packet(self) -> None:
         """Reproduce the deployed invalid-clock failure through native dispatch.

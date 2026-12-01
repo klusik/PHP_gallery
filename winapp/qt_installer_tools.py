@@ -338,13 +338,30 @@ def choose_installed_backend(pid: int, profile: Path, backend: GuiBackend, log: 
     Returns:
         None: The actual Settings control persisted the choice and accepted restart.
     Raises:
-        RuntimeError: The Settings picker did not save the requested backend.
+        RuntimeError: The actual Tk picker never took focus, or the selected
+            backend and its restart prompt were not durably observed.
     """
     prior_backend = 'tkinter' if backend == 'pyside6' else 'pyside6'
     prompt = 'Desktop restart confirmation ready; backend=' + prior_backend
-    previous_prompts = log.read_text(encoding='utf-8', errors='replace').count(prompt)
+    contents = log.read_text(encoding='utf-8', errors='replace')
+    previous_prompts = contents.count(prompt)
+    focus_ready = re.compile(
+        rf'Desktop backend picker focus ready; pid={pid}$', re.MULTILINE,
+    )
+    previous_focus = len(focus_ready.findall(contents))
+    deadline = time.monotonic() + INSTALLED_SMOKE_SECONDS
     send_installed_keys(pid, (_VK_CONTROL, _VK_SHIFT, _VK_B))
     if backend == 'pyside6':
+        # The shortcut schedules scrolling and focus through Tk's idle queue.
+        # Wait for the owned window to confirm the actual control focus before
+        # sending selection keys, rather than assuming input settling proves it.
+        while time.monotonic() < deadline:
+            contents = log.read_text(encoding='utf-8', errors='replace')
+            if len(focus_ready.findall(contents)) > previous_focus:
+                break
+            time.sleep(GUI_STARTUP_POLL_SECONDS)
+        else:
+            raise RuntimeError('The installed Tk Settings picker did not receive focus.')
         # Tk's read-only ttk Combobox opens its list on Down. A second Down
         # selects the adjacent already-rendered choice, which Return commits.
         send_installed_keys(pid, (_VK_DOWN,))
@@ -353,7 +370,6 @@ def choose_installed_backend(pid: int, profile: Path, backend: GuiBackend, log: 
     else:
         # QComboBox activates the previous item on Up when the list is closed.
         send_installed_keys(pid, (_VK_UP,))
-    deadline = time.monotonic() + INSTALLED_SMOKE_SECONDS
     while time.monotonic() < deadline:
         if ((profile / GUI_BACKEND_FILE).is_file() and load_gui_backend(profile) == backend
                 and log.read_text(encoding='utf-8', errors='replace').count(prompt) > previous_prompts):

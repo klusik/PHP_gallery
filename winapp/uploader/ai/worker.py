@@ -32,6 +32,12 @@ from .. import watcher
 from .image_analysis import AIImageAnalyzer
 from .heartbeat import PeriodicAIHeartbeat
 
+# Purpose: Recheck physical AI heartbeat completion without hiding a live owner.
+# Type: float. Units: seconds. Scope: one heartbeat teardown observation.
+# Consumers: AIAnalysisWorkerThread.process_job. Rationale: One-second joins
+# keep the worker observable while retaining its mode lease until HTTP returns.
+AI_HEARTBEAT_TEARDOWN_POLL_SECONDS = 1.0
+
 def extension_for_content_type(content_type: str, fallback_name: str) -> str:
     """
     Return a safe filename suffix for a downloaded AI job asset.
@@ -130,6 +136,7 @@ class AIAnalysisWorkerThread(threading.Thread):
         self._gui_admission = gui_admission
         self._gui_work: Optional[CoordinatedWork] = None
         self._terminal_refused = threading.Event()
+        self._heartbeat_request_retained = threading.Event()
         self.stop_event = threading.Event()
         self.worker_id = ai_worker_id()
         self.progress_lock = threading.Lock()
@@ -354,9 +361,27 @@ class AIAnalysisWorkerThread(threading.Thread):
         finally:
             heartbeat.stop()
             if heartbeat_started:
-                # The parent stays active until the last heartbeat request exits.
-                # Network and DNS delays can extend this wait beyond socket timeouts.
-                heartbeat.join()
+                # A join timeout observes the caller deadline only; it does not
+                # cancel the physical request or release this worker's mode lease.
+                heartbeat.join(AI_HEARTBEAT_TEARDOWN_POLL_SECONDS)
+                if heartbeat.is_alive():
+                    self._heartbeat_request_retained.set()
+                    try:
+                        self.emit(
+                            'warning',
+                            gettext_noop(
+                                'AI heartbeat request is still active; worker '
+                                'and mode access remain held.',
+                            ),
+                        )
+                    except Exception:  # noqa: BLE001
+                        logging.warning(
+                            'Could not publish retained AI heartbeat state.',
+                            exc_info=True,
+                        )
+                while heartbeat.is_alive():
+                    heartbeat.join(AI_HEARTBEAT_TEARDOWN_POLL_SECONDS)
+                self._heartbeat_request_retained.clear()
             shutil.rmtree(temp_dir, ignore_errors=True)
 
     def report_failure(self, upload_url: str, api_key: str, job_id: int, claim_token: str, filename: str, exc: Exception) -> None:

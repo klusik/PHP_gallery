@@ -28,7 +28,11 @@ from pathlib import Path
 from typing import Callable
 
 from ..models import JsonValue
-from ..state_store import atomic_write_json, accepted_work_owner
+from ..state_store import (
+    accepted_work_owner,
+    atomic_write_json,
+    encode_json_payload,
+)
 
 # Purpose: Bound complete queue reads, including retained acknowledgements.
 # Type: int. Units: bytes. Scope: one session journal.
@@ -41,6 +45,25 @@ WATCH_QUEUE_MAX_BYTES = 32 * 1024 * 1024
 # Consumers: WatchQueueStore.reconcile.
 # Rationale: 20000 covers extended captures; exhaustion blocks visibly on disk.
 WATCH_QUEUE_MAX_ITEMS = 20000
+
+# Purpose: Keep admission below the complete-journal hard ceiling so the current
+#   head can still publish its next durable disposition.
+# Type: int. Units: bytes. Scope: new source admission to one queue journal.
+# Consumers: WatchQueueStore.reconcile.
+# Rationale: 64 KiB covers ordinary head transitions and their readback metadata;
+# the existing 32 MiB ceiling remains authoritative for every publication.
+WATCH_QUEUE_ACK_RESERVE_BYTES = 64 * 1024
+
+# Purpose: Warn before a long-running journal reaches its byte or generation cap.
+# Type: int. Units: bytes and source generations. Scope: one queue journal.
+# Consumers: WatchQueueStore.capacity_warning and WatcherThread.
+# Rationale: 24 MiB and 15000 entries are 75% of the corresponding hard bounds.
+WATCH_QUEUE_WARNING_BYTES = 24 * 1024 * 1024
+WATCH_QUEUE_WARNING_ITEMS = 15000
+
+
+class QueueAdmissionCapacityError(ValueError):
+    """Identify an admission refusal while preserving existing journal work."""
 
 # Purpose: Reconcile missed filesystem notifications throughout network waits.
 # Type: float. Units: seconds. Scope: each active local producer.
@@ -230,10 +253,13 @@ class WatchQueueStore:
         self.allowed_paths = allowed_paths
         self.scope = scope
         self.lock = threading.RLock()
+        self.recovery_decision_active = threading.Event()
+        self.reconciliation_deferred = False
         self.data: dict[str, JsonValue] = {}
         self._disk_baseline: dict[str, JsonValue] | None = None
         self.last_scan_at = 0.0
         self.scan_generation = 0
+        self._capacity_warning = False
 
     @staticmethod
     def read_journal(path: Path) -> dict[str, JsonValue]:
@@ -273,7 +299,8 @@ class WatchQueueStore:
             OSError: Durable publication or readback fails.
             ValueError: The document is oversized or publication is unconfirmed.
         """
-        if len(json.dumps(row).encode('utf-8')) > WATCH_QUEUE_MAX_BYTES:
+        serialized_size = len(encode_json_payload(row).encode('utf-8'))
+        if serialized_size > WATCH_QUEUE_MAX_BYTES:
             raise ValueError('Capture journal is full; source photographs retained.')
         with accepted_work_owner(self.path.parent):
             current = self.read_journal(self.path) if self.path.exists() else None
@@ -284,6 +311,39 @@ class WatchQueueStore:
                 raise ValueError('Capture journal publication could not be confirmed.')
             self.data = row
             self._disk_baseline = copy.deepcopy(row)
+            self._capacity_warning = (
+                serialized_size >= WATCH_QUEUE_WARNING_BYTES
+                or len(row.get('items', [])) >= WATCH_QUEUE_WARNING_ITEMS
+            )
+
+    @property
+    def capacity_warning(self) -> bool:
+        """Report whether verified history has entered its documented warning band.
+
+        Returns:
+            bool: True at either 75% warning threshold, before admission reserve.
+        """
+        return self._capacity_warning
+
+    def committed_snapshot(self) -> dict[str, JsonValue]:
+        """Return the last readback-confirmed journal projection.
+
+        This projection is replaced only after exact publication/readback or a
+        verified read-only restore. It lets passive recovery avoid waiting for
+        the producer/consumer lock or an in-progress filesystem publication.
+
+        Returns:
+            dict[str, JsonValue]: Read-only published queue document.
+
+        Raises:
+            ValueError: No verified queue projection has been loaded.
+        """
+        committed = self._disk_baseline
+        if committed is None:
+            raise ValueError('Committed capture queue snapshot is unavailable.')
+        # `_disk_baseline` is detached from mutable live rows at publication and
+        # is never modified in place; callers must treat it as read-only.
+        return committed
 
     def _new_document(self, initial: list[WatchSource] | None) -> dict[str, JsonValue]:
         """Build new session data without replacing an existing recovery file.
@@ -606,9 +666,16 @@ class WatchQueueStore:
                 raise ValueError('Completed capture lacks its final queue barrier.')
             if read_only:
                 self.data = row
+                self._disk_baseline = copy.deepcopy(row)
+                row_size = len(encode_json_payload(row).encode('utf-8'))
+                self._capacity_warning = (
+                    row_size >= WATCH_QUEUE_WARNING_BYTES
+                    or len(row.get('items', [])) >= WATCH_QUEUE_WARNING_ITEMS
+                )
             else:
                 self._publish(row)
             self.scan_generation = int(row.get('scan_generation', 0))
+            self.last_scan_at = float(row.get('last_scan_at', 0.0))
 
     def _allows_source(self, value: str) -> bool:
         """Verify lexical containment without following mutable filesystem redirects.
@@ -1037,25 +1104,39 @@ class WatchQueueStore:
             self._publish(row)
             return approval
 
-    def reconcile(self, observations: list[WatchSource]) -> int:
-        """Durably append a local discovery batch without renumbering older items.
+    def reconcile(
+        self, observations: list[WatchSource], *, scan_complete: bool = True,
+    ) -> int:
+        """Durably append candidates without mistaking a partial scan for absence.
 
         Args:
-            observations (list[WatchSource]): Complete successful local scan;
-                each source carries identity and an explicit chronological clock.
+            observations (list[WatchSource]): Safe observed candidates; each
+                source carries identity and an explicit chronological clock.
+            scan_complete (bool): Whether the scan covered every in-scope subtree.
+                False admits exact candidates but withholds freshness evidence.
 
         Returns:
-            int: Newly appended generations; changes to unfinished writers retain position.
+            int: Newly appended generations; partial candidates receive durable
+                admission order, while only complete scans advance freshness.
 
         Raises:
             OSError: Publication fails; no new acceptance is reported.
-            ValueError: The journal is full or source admission cannot be verified.
+            QueueAdmissionCapacityError: Item or byte admission capacity prevents
+                a new source generation from entering the FIFO.
+            ValueError: Journal ownership or source admission cannot be verified.
         """
         with self.lock:
+            self.reconciliation_deferred = False
             row = copy.deepcopy(self.data)
             if row.get('force_finished') is True:
                 return 0
             if row.get('recovery_intent') is not None:
+                if self.recovery_decision_active.is_set():
+                    # An in-process decision owns this verified intent. Preserve
+                    # observations for its next scan without reporting journal
+                    # corruption or freshness from this skipped admission.
+                    self.reconciliation_deferred = True
+                    return 0
                 raise ValueError('An interrupted recovery decision must be repaired first.')
             if row.get('completed') is True:
                 return 0
@@ -1107,7 +1188,10 @@ class WatchQueueStore:
                         # A changed path generation is appended behind the
                         # explicitly approved bytes; it cannot inherit approval.
                         if len(row['items']) >= WATCH_QUEUE_MAX_ITEMS:
-                            raise ValueError('Capture queue is full; source photographs retained.')
+                            raise QueueAdmissionCapacityError(
+                                'Capture queue item capacity reached; '
+                                'unaccepted sources retained.'
+                            )
                         raw = asdict(WatchQueueItem(
                             uuid.uuid4().hex, row['next_sequence'], source,
                         ))
@@ -1127,7 +1211,10 @@ class WatchQueueStore:
                     changed = True
                     continue
                 if len(row['items']) >= WATCH_QUEUE_MAX_ITEMS:
-                    raise ValueError('Capture queue is full; source photographs retained.')
+                    raise QueueAdmissionCapacityError(
+                        'Capture queue item capacity reached; '
+                        'unaccepted sources retained.'
+                    )
                 raw = asdict(WatchQueueItem(
                     uuid.uuid4().hex, row['next_sequence'], source,
                 ))
@@ -1136,22 +1223,39 @@ class WatchQueueStore:
                 row['next_sequence'] += 1
                 added += 1
             now = self.clock()
-            self.last_scan_at = now
-            self.scan_generation += 1
+            next_scan_generation = self.scan_generation + int(scan_complete)
             if not added and not changed:
                 # Heartbeat observations need no full-file fsync every second.
                 # Admission, transitions and the final barrier remain durable.
+                if scan_complete:
+                    self.last_scan_at = now
+                    self.scan_generation = next_scan_generation
                 return 0
             row['pending'] = [raw['source']['path'] for raw in row['items']
                               if raw['state'] not in ('acknowledged', 'skipped')]
             row.pop('recovery_intent', None)
-            row['last_scan_at'] = now
+            # A partial scan may persist candidates, but it must also persist
+            # the last proven complete scan pair rather than an older disk row.
+            row['last_scan_at'] = self.last_scan_at
             row['scan_generation'] = self.scan_generation
+            if scan_complete:
+                row['last_scan_at'] = now
+                row['scan_generation'] = next_scan_generation
             row['checkpoint'] = now
             if added or changed:
                 row['last_change_at'] = now
-                row['last_change_scan_generation'] = self.scan_generation
+                row['last_change_scan_generation'] = (
+                    next_scan_generation if scan_complete else self.scan_generation
+                )
+            if (added and len(encode_json_payload(row).encode('utf-8'))
+                    > WATCH_QUEUE_MAX_BYTES - WATCH_QUEUE_ACK_RESERVE_BYTES):
+                raise QueueAdmissionCapacityError(
+                    'Capture journal admission reserve reached; new sources retained.'
+                )
             self._publish(row)
+            if scan_complete:
+                self.last_scan_at = now
+                self.scan_generation = next_scan_generation
             return added
 
     def update(self, item: WatchQueueItem, **changes: JsonValue) -> WatchQueueItem:

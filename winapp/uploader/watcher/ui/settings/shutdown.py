@@ -23,6 +23,24 @@ import webbrowser
 class WatcherShutdownMixin:
     """Own this focused Watcher UI lifecycle responsibility."""
 
+    def _watcher_start_owner_retained(self) -> bool:
+        """Check whether Watcher startup still owns physical preparation.
+
+        Returns:
+            bool: True while preparation, an undelivered terminal result, a
+                mode lease, or stale startup cleanup remains supervised.
+        """
+        thread = getattr(self, '_watch_start_thread', None)
+        return bool(
+            getattr(self, '_watch_start_pending', False)
+            or thread is not None
+            or getattr(self, '_watch_start_result', None) is not None
+            or getattr(self, '_watch_start_mode_work', None) is not None
+            or getattr(self, '_watch_start_cleanup_owner', None) is not None
+            or getattr(self, '_watcher_key_checking', False) is True
+            or getattr(self, '_watch_start_stale_results', None)
+        )
+
     def close(self, *, for_update: bool = False, restart: bool = False) -> None:
         """Coordinate shutdown while preserving update and import state.
 
@@ -44,6 +62,18 @@ class WatcherShutdownMixin:
                 Records the process ID and reason before intentional teardown.
         """
         self._save_ui_layout_now()
+        if type(self)._watcher_start_owner_retained(self):
+            self.cancel_watcher_start()
+            self.status_var.set(gettext(
+                'Cancellation requested. Waiting for the current local operation to finish.',
+            ))
+            if restart or for_update:
+                runtime.messagebox.showwarning(
+                    gettext('Watcher is still running'),
+                    gettext('Wait for the current Watcher operation to finish.'),
+                    parent=self.root,
+                )
+            return
         if for_update:
             if (getattr(self, '_update_checkpoint_ready', False) is not True
                     or any(worker is not None and worker.is_alive()
@@ -388,16 +418,81 @@ class WatcherShutdownMixin:
         self.open_local_path(watcher_state.LOG_PATH)
 
     def open_watched_folder(self) -> None:
-        """Open the currently configured watch folder in the platform shell.
+        """Open the selected watch folder without probing it on the Tk thread.
 
         Returns:
-            None: Opens an existing folder or shows a selection warning.
+            None: A supervised worker opens or reports the selected folder.
         """
-        folder = watcher_state.Path(self.watched_folder_var.get().strip())
-        if not folder.is_dir():
-            runtime.messagebox.showwarning(gettext("Watch folder"), gettext("Choose an existing folder first."))
+        selected = self.watched_folder_var.get().strip()
+        if not selected:
+            runtime.messagebox.showwarning(
+                gettext("Watch folder"),
+                gettext("Choose an existing folder first."),
+                parent=self.root,
+            )
             return
-        self.open_local_path(folder)
+        owner = getattr(self, '_watch_folder_open_thread', None)
+        if owner is not None:
+            self.status_var.set(gettext(
+                'Wait for the current Watcher operation to finish.',
+            ))
+            return
+        folder = watcher_state.Path(selected)
+        self._watch_folder_open_generation = (
+            getattr(self, '_watch_folder_open_generation', 0) + 1
+        )
+        generation = self._watch_folder_open_generation
+        cancel = watcher_state.threading.Event()
+        self._watch_folder_open_cancel = cancel
+
+        def open_folder() -> None:
+            """Validate and open the captured path away from Tk.
+
+            Returns:
+                None: Queues one generation-tagged result for GUI presentation.
+            """
+            error = ''
+            missing = False
+            try:
+                if not folder.is_dir():
+                    missing = True
+                elif not cancel.is_set():
+                    if hasattr(watcher_state.os, 'startfile'):
+                        watcher_state.os.startfile(str(folder))  # type: ignore[attr-defined]
+                    else:
+                        address = folder.resolve().as_uri()
+                        if not cancel.is_set():
+                            webbrowser.open(address)
+            except Exception as exc:  # noqa: BLE001
+                error = type(exc).__name__
+            self.events.put({
+                'kind': 'watch_folder_open_complete',
+                'payload': {
+                    'generation': generation, 'owner': owner,
+                    'missing': missing, 'error': error,
+                    'cancelled': cancel.is_set(),
+                },
+            })
+
+        owner = watcher_state.threading.Thread(
+            target=open_folder, name='PHPGalleryOpenWatchFolder', daemon=True,
+        )
+        self._watch_folder_open_thread = owner
+        try:
+            owner.start()
+        except RuntimeError as exc:
+            if owner.ident is None and not owner.is_alive():
+                self._watch_folder_open_thread = None
+                self._watch_folder_open_cancel = None
+                self.status_var.set(gettext('Configuration error'))
+            else:
+                self.status_var.set(gettext(
+                    'Wait for the current Watcher operation to finish.',
+                ))
+            self.write_log(
+                'Could not open watched folder; error=' + type(exc).__name__,
+                'warning',
+            )
 
     def open_activity_tab(self) -> None:
         """Restore the main window and show durable Activity history.

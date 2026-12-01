@@ -33,6 +33,7 @@ return [
         'audit_runner_test.php',
         'gallery_http_compare_cookie_test.php',
         'gallery_workflow_safety_test.php',
+        'gallery_workflow_integration_test.php',
         'feature_policy_core_test.php',
         'feature_policy_adapters_test.php',
         'feature_policy_admin_test.php',

@@ -149,6 +149,53 @@ def write_session(
 class FlightAnalysisReplayTests(unittest.TestCase):
     """Verify full-resolution event extraction independently from chart sampling."""
 
+    def test_terminal_checkpoint_reverification_detects_metadata_change(self) -> None:
+        """Refuse analysis if the exact terminal metadata later changes.
+
+        Returns:
+            None: Reverification accepts its own checkpoint and rejects mutation.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            recorder = FlightRecorder(
+                Path(temporary), 'gallery #12', '',
+                lambda _level, _message: None,
+            )
+            recorder.directory.mkdir(parents=True)
+            recorder._checkpoint(ended=True)
+            recorder.completed = True
+            self.assertTrue(recorder.verify_terminal_checkpoint())
+            (recorder.directory / 'session.json').write_text(
+                json.dumps({'recording_ended': True, 'sample_count': 9}),
+                encoding='utf-8',
+            )
+            self.assertFalse(recorder.verify_terminal_checkpoint())
+
+    def test_terminal_checkpoint_readback_gates_analysis(self) -> None:
+        """Refuse recorder analysis when terminal metadata is unverified.
+
+        Returns:
+            None: A failed checkpoint readback remains nonterminal even after
+                the native worker has stopped.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            recorder = FlightRecorder(
+                Path(temporary), 'gallery #12', '',
+                lambda _level, _message: None,
+            )
+            recorder.directory.mkdir(parents=True)
+            with patch.object(
+                Path, 'read_text', side_effect=OSError('fixture readback failure'),
+            ):
+                with self.assertRaises(OSError):
+                    recorder._checkpoint(ended=True)
+            self.assertFalse(recorder._terminal_checkpoint_verified)
+            self.assertFalse(recorder.completed)
+
+            recorder.run = lambda: None
+            recorder.start()
+            with self.assertRaises(OSError):
+                recorder.finalize()
+
     def test_resume_restores_same_session_and_appends_after_elapsed_gap(self) -> None:
         """Continue the existing durable recorder identity and sample stream.
 

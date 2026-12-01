@@ -43,6 +43,12 @@ from ..watcher.workers import thumbnails
 from ..watcher.workers.watcher import WatcherThread, WATCHER_UPDATE_PAUSE_POLL_SECONDS
 from .policy import WATCHER_IMPORT_TREE_ROW_LIMIT
 
+# Purpose: Observe the shared transport owner without releasing its pipeline lease.
+# Type: float. Units: seconds. Scope: one Import FIFO worker's transport wait.
+# Consumers: ManualUploadThread.consume_upload_fifo.
+# Rationale: A quarter second keeps the waiting worker supervised without busy polling.
+IMPORT_TRANSPORT_OWNER_WAIT_POLL_SECONDS = 0.25
+
 class ManualUploadThread(threading.Thread):
     """
     Background worker for manual bulk uploads.
@@ -430,11 +436,31 @@ class ManualUploadThread(threading.Thread):
         except (OSError, ValueError, RuntimeError) as exc:
             self.emit('error', f'Import cannot acquire safe recovery state: {exc}')
         finally:
-            pipeline.release()
-            if self._gui_work is not None:
-                self._gui_work.close()
+            cleanup_errors = []
             if self._linked_lease is not None:
-                self._linked_lease.release()
+                try:
+                    self._linked_lease.release()
+                except Exception as exc:  # noqa: BLE001
+                    cleanup_errors.append(('target', type(exc).__name__))
+            if self._gui_work is not None:
+                try:
+                    self._gui_work.close()
+                except Exception as exc:  # noqa: BLE001
+                    cleanup_errors.append(('mode', type(exc).__name__))
+            try:
+                pipeline.release()
+            except Exception as exc:  # noqa: BLE001
+                cleanup_errors.append(('pipeline', type(exc).__name__))
+            if cleanup_errors:
+                completed = False
+                try:
+                    self.emit(
+                        'error', 'Import ownership cleanup needs recovery: '
+                        + ', '.join(f'{owner}={error}'
+                                    for owner, error in cleanup_errors),
+                    )
+                except Exception:  # noqa: BLE001
+                    logging.exception('Import ownership cleanup report was lost.')
             if self.import_job_id:
                 last_saved = self._progress_snapshot
                 self.emit_structured("job_completed", {
@@ -667,8 +693,15 @@ class ManualUploadThread(threading.Thread):
                     break
                 self.stop_event.wait(WATCHER_UPDATE_PAUSE_POLL_SECONDS)
         finally:
-            if consumer._pending_transport is not None:
-                consumer._pending_transport.wait()
+            pending = consumer._pending_transport
+            if pending is not None:
+                reported_wait = False
+                while not pending.wait(IMPORT_TRANSPORT_OWNER_WAIT_POLL_SECONDS):
+                    if not reported_wait:
+                        reported_wait = True
+                        self.emit('warning', gettext_noop(
+                            'Import is waiting for its original upload transport to finish; writer ownership is retained.'
+                        ))
             self._fifo_consumer = None
 
     def preload_remote_inventory(self, upload_url: str) -> None:

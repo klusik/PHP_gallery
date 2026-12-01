@@ -26,7 +26,13 @@ from uploader.support_report import (
     SUPPORT_LOG_TAIL_MAX_BYTES,
     SUPPORT_REPORT_MAX_CHARS,
     build_support_report,
+    format_live_support_snapshot,
     save_support_report,
+)
+from uploader.watcher.health import (
+    WatchHealthFacts,
+    WatchHealthLeaseFact,
+    project_watch_health,
 )
 
 
@@ -98,6 +104,48 @@ class SupportReportTests(unittest.TestCase):
             self.assertNotIn(secret, report)
         self.assertIn("https://example.test/path?[REDACTED]", report)
         self.assertIn("https://example.test/api?[REDACTED]", report)
+
+    def test_live_snapshot_uses_only_fixed_cached_owner_fields(self) -> None:
+        """Keep the immediately available snapshot scalar and redacted.
+
+        Returns:
+            None: Unknown text, paths and objects cannot enter diagnostic output.
+        """
+        health = project_watch_health(
+            WatchHealthFacts(
+                pending_count=2, first_pending_monotonic=150.0,
+                physical_transport_active=True, transport_phase='tls',
+                transport_phase_started_monotonic=196.5,
+                last_successful_scan_wall=8_000.0,
+                last_confirmed_upload_wall=9_000.0,
+                last_terminal_disposition_wall=9_500.0,
+                lease_facts=(
+                    WatchHealthLeaseFact(
+                        "profile", "held", "native_lock",
+                        held_since_monotonic=198.0,
+                    ),
+                    WatchHealthLeaseFact("target", "unknown", None),
+                ),
+            ),
+            now_monotonic=200.0, now_wall=10_000.0,
+        )
+        report = format_live_support_snapshot({
+            'watcher': 'active', 'import': 'idle', 'flight': 'active',
+            'photos': 'C:/Users/alice/private', 'ai': 'unknown', 'settings': 'idle',
+            'updater': 'not_applicable',
+        }, health)
+        self.assertIn('Watcher: active', report)
+        self.assertIn('transport_phase: tls', report)
+        self.assertIn('receipt_state: unknown', report)
+        self.assertIn('transport_phase_age_seconds: 3.5', report)
+        self.assertIn('active_conditions: transport_active', report)
+        self.assertIn('Photos: unknown', report)
+        self.assertIn('last_successful_scan_wall: 8000.0', report)
+        self.assertIn('last_confirmed_upload_wall: 9000.0', report)
+        self.assertIn('last_terminal_disposition_wall: 9500.0', report)
+        self.assertIn('profile_lease: held · native_lock · age=2.0s', report)
+        self.assertIn('target_lease: unknown · unknown · age=unknown', report)
+        self.assertNotIn('C:/Users/alice/private', report)
 
     def test_jwt_and_percent_encoded_query_values_are_removed(self) -> None:
         """Remove JWT fields and encoded values from query and fragment text.

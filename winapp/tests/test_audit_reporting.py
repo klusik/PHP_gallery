@@ -14,6 +14,7 @@
 import copy
 import io
 import json
+import os
 import sys
 import unittest
 from tempfile import TemporaryDirectory
@@ -32,6 +33,7 @@ from scripts.audit_winapp_partitioned import (
     merge_reports, partition_nonvisual_test_ids, partition_test_ids,
 )
 from scripts.audit_winapp_partitioned import validate_child_report
+from winapp.tests.native_qt_fixture import NativeQtTestCase
 
 
 class AuditReportingTests(unittest.TestCase):
@@ -66,6 +68,41 @@ class AuditReportingTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     discover_selected_suite(ids)
 
+    def test_selected_discovery_reports_module_import_failures(self) -> None:
+        """Retain loader diagnostics when selected modules cannot be imported.
+
+        Returns:
+            None: The exact missing selected identity and bounded discovery error
+                reach the adapter report instead of a generic discovery message.
+        """
+        loader = unittest.defaultTestLoader
+        prior_errors = list(loader.errors)
+        loader.errors.clear()
+        selected_id = 'test_alpha.Example.test_missing'
+
+        def discover_with_import_error(
+            start_dir: str, *, pattern: str,
+        ) -> unittest.TestSuite:
+            """Model standard loader evidence for a selected-module import error.
+
+            Args:
+                start_dir (str): Test directory passed to standard discovery.
+                pattern (str): Selected module filename pattern.
+            Returns:
+                unittest.TestSuite: Empty suite representing the failed import.
+            """
+            loader.errors.append('Traceback: selected module import failed')
+            return unittest.TestSuite()
+
+        try:
+            with mock.patch.object(loader, 'discover', side_effect=discover_with_import_error):
+                with self.assertRaises(ValueError) as raised:
+                    discover_selected_suite([selected_id])
+        finally:
+            loader.errors[:] = prior_errors
+        self.assertIn(selected_id, str(raised.exception))
+        self.assertIn('selected module import failed', str(raised.exception))
+
     def test_selected_cli_keeps_subset_reporting_and_skips_full_child_discovery(self) -> None:
         """Exercise selected-child report publication without unrelated discovery.
 
@@ -79,13 +116,56 @@ class AuditReportingTests(unittest.TestCase):
             output = Path(directory) / 'report.json'
             selection = Path(directory) / 'ids.json'
             selection.write_text(json.dumps([case.id()]), encoding='utf-8')
+            observed_selection_paths: list[str | None] = []
+            original_report_suite = reporting.report_suite
+
+            def observe_report_selection(
+                suite: unittest.TestSuite,
+                stream: io.TextIOBase,
+                *,
+                native_only: bool = False,
+                partition_child: bool = False,
+            ) -> AuditReport:
+                """Record the exact selected-ID witness during suite execution.
+
+                Args:
+                    suite (unittest.TestSuite): Selected suite to report.
+                    stream (io.TextIOBase): Report progress stream.
+                    native_only (bool): Whether the suite is a native diagnostic.
+                    partition_child (bool): Whether exact subset progress is enabled.
+
+                Returns:
+                    AuditReport: Original structured report for this suite.
+                """
+                observed_selection_paths.append(
+                    os.environ.get(reporting.SELECTED_TEST_IDS_FILE_ENV),
+                )
+                return original_report_suite(
+                    suite, stream, native_only=native_only,
+                    partition_child=partition_child,
+                )
+
             with (
                 mock.patch.object(reporting, 'discover_selected_suite',
                                   return_value=unittest.TestSuite([case])) as selected,
                 mock.patch.object(reporting, 'discover_canonical_suite') as complete,
+                mock.patch.object(
+                    reporting, 'report_suite', side_effect=observe_report_selection,
+                ),
                 mock.patch.object(reporting.sys, 'stderr', io.StringIO()),
+                mock.patch.dict(
+                    reporting.os.environ,
+                    {reporting.SELECTED_TEST_IDS_FILE_ENV: 'prior-selection'},
+                ),
             ):
                 self.assertEqual(0, main([str(output), '--test-ids-file=' + str(selection)]))
+                self.assertEqual(
+                    [str(selection.resolve())], observed_selection_paths,
+                )
+                self.assertEqual(
+                    'prior-selection',
+                    os.environ[reporting.SELECTED_TEST_IDS_FILE_ENV],
+                )
             selected.assert_called_once_with([case.id()])
             complete.assert_not_called()
             report = json.loads(output.read_text(encoding='utf-8'))
@@ -93,6 +173,56 @@ class AuditReportingTests(unittest.TestCase):
             self.assertEqual([case.id()], [row['id'] for row in report['tests']])
             self.assertEqual('selected-id-subset',
                              report['runtime']['suite_settings']['partition_selection'])
+
+    def test_native_qt_delegation_keeps_exact_selected_class_ids(self) -> None:
+        """Limit nested Qt execution to validated selected IDs from the class.
+
+        Returns:
+            None: Requested cases remain in canonical order and unrelated IDs
+                are excluded without coercing identity values.
+        """
+        class_prefix = (
+            f'{NativeQtTestCase.__module__}.{NativeQtTestCase.__qualname__}.'
+        )
+        first_id = class_prefix + 'test_first'
+        second_id = class_prefix + 'test_second'
+        other_id = 'test_other.OtherTests.test_unrelated'
+        with TemporaryDirectory() as directory:
+            selection = Path(directory) / 'ids.json'
+            selection.write_text(
+                json.dumps([second_id, other_id]), encoding='utf-8',
+            )
+            with mock.patch.dict(
+                os.environ,
+                {reporting.SELECTED_TEST_IDS_FILE_ENV: str(selection)},
+            ):
+                selected = NativeQtTestCase._selected_native_ids(
+                    [first_id, second_id],
+                )
+        self.assertEqual([second_id], selected)
+
+    def test_native_qt_delegation_rejects_noncanonical_class_identity(self) -> None:
+        """Reject selected Qt IDs that do not exist in canonical discovery.
+
+        Returns:
+            None: A typo or forged class identity cannot broaden child execution.
+        """
+        class_prefix = (
+            f'{NativeQtTestCase.__module__}.{NativeQtTestCase.__qualname__}.'
+        )
+        with TemporaryDirectory() as directory:
+            selection = Path(directory) / 'ids.json'
+            selection.write_text(
+                json.dumps([class_prefix + 'test_missing']), encoding='utf-8',
+            )
+            with mock.patch.dict(
+                os.environ,
+                {reporting.SELECTED_TEST_IDS_FILE_ENV: str(selection)},
+            ):
+                with self.assertRaises(AssertionError):
+                    NativeQtTestCase._selected_native_ids(
+                        [class_prefix + 'test_known'],
+                    )
 
     def test_selected_child_progress_is_flushed_without_changing_reports(self) -> None:
         """Emit per-test progress only for selected child execution.

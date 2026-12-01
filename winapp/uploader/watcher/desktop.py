@@ -12,7 +12,7 @@
 
 from dataclasses import replace
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Literal
 from uploader import update_helper
 from uploader.config import (
     BYTES_PER_GIB,
@@ -46,6 +46,7 @@ from uploader.flight_jobs import (
 from uploader.flight_navdata import remember_plan
 from uploader.flight_recorder import FlightRecorder
 from uploader.flight_report_translations import (
+    legacy_revoke_blocker_key,
     recovery_text,
     tr,
 )
@@ -67,12 +68,15 @@ from uploader.http_transport import (
     revoke_upload_key,
 )
 from uploader.linked_upload import (
+    LinkingError,
     LinkedUploadTarget,
+    UploadPipelineLease,
     linked_target_binding,
     verify_linked_upload_target,
 )
 from uploader.localization import (
     current_language,
+    gettext,
     gettext_noop,
 )
 from uploader.mode_admission import LEGACY_UPLOAD_STATES
@@ -91,6 +95,7 @@ from uploader.state_store import (
 )
 from uploader.upload_mode import ModeRecord
 from uploader.watcher.capture_session import (
+    CaptureEventMailbox,
     CaptureDecision,
     CaptureReview,
     CaptureStatus,
@@ -98,8 +103,10 @@ from uploader.watcher.capture_session import (
     WatchFolderInspection,
     inspect_retained_queue,
     inspect_watch_folder,
+    offer_capture_observation,
     persist_retained_capture_closure,
     prepare_capture_recording,
+    start_capture_recorder,
     verify_unfrozen_capture,
     watcher_interrupt_available,
 )
@@ -108,6 +115,7 @@ from uploader.watcher.profile import (
     WATCHER_PREFERENCE_TYPES,
     WatcherProfile,
     _local_entry,
+    capacity_handoff_overlaps,
     discard_capture_queues,
     discard_once_queues,
 )
@@ -116,6 +124,7 @@ from uploader.watcher.recovery import (
     WatchRecoveryRemote,
     read_recovery_preview,
 )
+from uploader.watcher.health import WatchHealthSnapshot, project_watch_health
 from uploader.watcher.state import (
     AI_DETECTION_RANGE,
     AI_WORKER_MAX_LEASE_SECONDS,
@@ -142,13 +151,12 @@ from uploader.watcher.state import (
 )
 from uploader.watcher.workers.watcher import (
     WATCHER_CONTINUATION_ADMISSION_TIMEOUT_SECONDS,
-    WatcherThread,
+    WatcherLifecycleSnapshot, WatcherThread,
 )
 from uploader.windows_game_processes import msfs_running
 from uploader.windows_startup import synchronize_startup
 import logging
 import math
-import queue
 import sqlite3
 import threading
 import time
@@ -163,8 +171,26 @@ from .configuration import DesktopConfiguration
 # Purpose: Bound unconsumed Watcher events while the desktop is repainting.
 # Type: int. Units: events. Scope: one Qt capture owner.
 # Consumers: DesktopCapture.events. Rationale: Four ordinary event batches
-# give the producer room to complete a scan while preserving ordered results.
+# absorb short GUI delays; observations use latest-value storage, leaving
+# critical callbacks in their reserved FIFO slots.
 CAPTURE_EVENT_CAPACITY = WATCHER_EVENT_BATCH_LIMIT * 4
+# Purpose: Keep a bounded set of lossless desktop lifecycle callbacks available.
+# Type: int. Units: events. Scope: current Qt Watcher capture mailbox.
+# Consumers: create_capture_event_mailbox. Rationale: One live Watcher can have
+#   at most a few ready, terminal and revocation callbacks awaiting GUI polling.
+CAPTURE_EVENT_CONTROL_RESERVE = 16
+
+
+def create_capture_event_mailbox() -> CaptureEventMailbox:
+    """Create the production bounded FIFO shared by Qt and its Watcher worker.
+
+    Returns:
+        CaptureEventMailbox: Queue-compatible delivery with sixteen slots
+            reserved for ordered control and terminal callbacks.
+    """
+    return CaptureEventMailbox(
+        CAPTURE_EVENT_CAPACITY, CAPTURE_EVENT_CONTROL_RESERVE,
+    )
 
 # Purpose: Observe the durable photo and recorder drain on its worker thread.
 # Type: float. Units: seconds. Scope: one Qt finalization barrier.
@@ -210,7 +236,7 @@ class DesktopCapture:
         self.persist_revoked_config = persist_revoked_config
         self.persist_abandoned_config = persist_abandoned_config
         self.persist_watcher_config = persist_watcher_config
-        self.events: CaptureEvents = queue.Queue(maxsize=CAPTURE_EVENT_CAPACITY)
+        self.events: CaptureEventMailbox = create_capture_event_mailbox()
         self.root = watcher_state.CONFIG_DIR / 'flights'
         self.lease: WorkspaceLease | None = None
         self.worker: WatcherThread | None = None
@@ -222,6 +248,9 @@ class DesktopCapture:
         self.capture_closed = False
         self.more_retained = False
         self._worker_transition = threading.Lock()
+        self._start_cancel_lock = threading.Lock()
+        self._start_cancel: threading.Event | None = None
+        self._start_cancel_available = False
         self.restart_record: WatcherContinuation | None = None
         self.restart_saved = False
         self.restart_ordinary = True
@@ -254,9 +283,13 @@ class DesktopCapture:
         if context is not None and context.watch_key is not None:
             secrets.append(context.watch_key)
         message = redact_text(message, secrets, redact_paths=False)
-        self.events.put((level, message))
         logging.log(logging.WARNING if level == 'warning' else
                     logging.ERROR if level == 'error' else logging.INFO, message)
+        if not offer_capture_observation(self.events, (level, message)):
+            if self.events.dropped_observations == 1:
+                logging.warning(
+                    'Qt event mailbox is full; replaceable presentation messages were dropped.'
+                )
 
     def _connection(
         self,
@@ -309,23 +342,129 @@ class DesktopCapture:
         self.lease.verify()
         return self.lease
 
+    def cancel_start(self) -> Literal['accepted', 'not_ready', 'too_late']:
+        """Cancel startup only before durable capture preparation begins.
+
+        Returns:
+            Literal['accepted', 'not_ready', 'too_late']: Whether the current
+                read-only owner accepted cancellation, has not registered yet,
+                or crossed the durable publication boundary.
+        """
+        with self._start_cancel_lock:
+            cancelled = self._start_cancel
+            if cancelled is None or not self._start_cancel_available:
+                if self._start_cancel is None:
+                    return 'not_ready'
+                return 'too_late'
+            cancelled.set()
+            return 'accepted'
+
     def start(self) -> None:
         """Start one durable capture after validating the connection and preferences.
 
         Returns:
             None: Owns the recorder, photo worker and optional UTC worker.
+        Raises:
+            RuntimeError: Another start owns preparation or the operator
+                cancelled before durable session publication.
+        """
+        cancelled = threading.Event()
+        with self._start_cancel_lock:
+            if self._start_cancel is not None:
+                raise RuntimeError(gettext(
+                    'Wait for the current Watcher operation to finish.',
+                ))
+            self._start_cancel = cancelled
+            self._start_cancel_available = True
+        try:
+            self._start_capture(cancelled)
+        finally:
+            with self._start_cancel_lock:
+                if self._start_cancel is cancelled:
+                    self._start_cancel = None
+                    self._start_cancel_available = False
+
+    def _check_start_cancel(self, cancelled: threading.Event) -> None:
+        """Stop read-only startup before any durable plan or worker exists.
+
+        Args:
+            cancelled (threading.Event): Exact generation's operator request.
+        Returns:
+            None: Continues only while the same preparation remains admitted.
+        Raises:
+            RuntimeError: The operator withdrew this pre-publication request.
+        """
+        if cancelled.is_set():
+            raise RuntimeError(gettext(
+                'Watcher startup cancelled before a session was prepared.',
+            ))
+
+    def _close_start_cancel_window(self, cancelled: threading.Event) -> None:
+        """Atomically close cancellation before durable session publication.
+
+        Args:
+            cancelled (threading.Event): Exact generation's cancellation request.
+        Returns:
+            None: Later cancellation requests are refused without releasing owners.
+        Raises:
+            RuntimeError: Cancellation won before the durable boundary.
+        """
+        with self._start_cancel_lock:
+            self._check_start_cancel(cancelled)
+            self._start_cancel_available = False
+
+    def _start_capture(self, cancelled: threading.Event) -> None:
+        """Validate read-only startup inputs, then publish and start capture.
+
+        Args:
+            cancelled (threading.Event): Current generation's cancellation token.
+        Returns:
+            None: Owns the recorder, photo worker and optional UTC worker.
+        Raises:
+            RuntimeError: Capture is already active or startup was cancelled.
+            ValueError: Saved state, source folder or target cannot be verified.
         """
         if self.snapshot().alive or self._context_cleanup_failed:
             raise RuntimeError('Wait for the current operation to finish.')
         self._workspace()
+        self._check_start_cancel(cancelled)
         config, port, target, binding = self._connection()
-        if pending_sessions(self.root, binding):
+        self._check_start_cancel(cancelled)
+        pending = pending_sessions(self.root, binding)
+        self._check_start_cancel(cancelled)
+        if pending:
             raise ValueError('Review pending upload')
-        if not config.watched_folder or not Path(config.watched_folder).is_dir():
+        if not config.watched_folder:
             raise ValueError('Choose a folder to watch before starting.')
+        folder = Path(config.watched_folder)
+        folder_exists = folder.is_dir()
+        self._check_start_cancel(cancelled)
+        if not folder_exists:
+            raise ValueError('Choose a folder to watch before starting.')
+        try:
+            capacity_overlap = capacity_handoff_overlaps(
+                self.root, folder.absolute(),
+                config.watch_recursive,
+            )
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise ValueError(gettext(
+                'Earlier capture handoff could not be verified. Review retained '
+                'capture history before starting another session.',
+            )) from exc
+        if capacity_overlap:
+            raise ValueError(gettext(
+                'This folder overlaps an earlier Watcher capture. Review that exact '
+                'session first. Use ordinary Import only for photos confirmed absent '
+                'from its accepted FIFO, or start Watcher in a separate empty folder, '
+                'wait for its initial scan to finish, then add only those photos. '
+                'Keep the original session and photos for review.',
+            ))
+        self._check_start_cancel(cancelled)
         preferences = FlightPreferences.load(self.root)
+        self._check_start_cancel(cancelled)
         kind = 'linked' if target is not None else 'legacy'
         with self.owner.acquire(kind, port):
+            self._close_start_cancel_window(cancelled)
             worker = WatcherThread(config, self.events, target, gui_admission=(self.owner, port))
             recorder, plan = prepare_capture_recording(
                 self.root, preferences, binding, (
@@ -339,7 +478,10 @@ class DesktopCapture:
                 self.recorder, self.worker, self.finalizer = recorder, worker, None
                 self.capture_closed = False
                 self.reset_completed = False
-                recorder.start()
+                start_capture_recorder(
+                    recorder, self.emit,
+                    tr(current_language(), 'recorder_start_unavailable'),
+                )
                 worker.start()
                 self.active_dispatch, self.dispatch = self.dispatch, None
             except Exception:
@@ -522,12 +664,7 @@ class DesktopCapture:
         plans = pending_sessions(self.root, binding)
         if not plans and not revoke:
             raise ValueError('No unambiguous pending Watcher session is available.')
-        if revoke and JobStateStore(watcher_state.STATE_PATH).recoverable_jobs():
-            raise ValueError('Resolve accepted Import work before revoking the API key.')
-        if not plans and any(
-            active is not None and active.is_alive()
-            for active in (worker, self.recorder, self.utc)
-        ):
+        if not plans and worker is not None and worker.is_alive():
             raise ValueError('The active Watcher session could not be verified.')
         plan = plans[0] if plans else None
         if plan is not None and worker is not None and worker.is_alive():
@@ -570,17 +707,55 @@ class DesktopCapture:
                     or operation._gui_work.kind != 'legacy_revoke'
                     or not operation.wants_revoke or not operation.server_request_sent):
                 raise RuntimeError('Revocation ownership is unavailable.')
-            response = revoke_upload_key(
-                operation.upload_url, operation.api_key,
-                before_request=operation._gui_work.checkpoint,
-            )
-            if response.get('ok') is not True or response.get('action') != 'revoke':
-                raise RuntimeError('Server revocation is unconfirmed.')
-            operation.confirm_server_revocation()
-            self._revocation_operation = operation
-            self.events.put({
-                'kind': 'api_key_revoked', 'payload': {'operation': operation},
-            })
+            pipeline = UploadPipelineLease(watcher_state.CONFIG_DIR)
+            try:
+                try:
+                    pipeline.acquire()
+                except LinkingError as exc:
+                    raise RuntimeError(
+                        tr(current_language(), 'legacy_revoke_pipeline_busy'),
+                    ) from exc
+
+                def checkpoint_request() -> None:
+                    """Recheck the exact saved key and admitted revoke ticket.
+
+                    Returns:
+                        None: The captured URL, key and owner remain current.
+
+                    Raises:
+                        RuntimeError: Saved credentials or operation authority changed.
+                    """
+                    current = self.saved()
+                    if (current._snapshot_token is not operation.config_generation
+                            or current.api_key.strip() != operation.api_key
+                            or normalize_upload_url(current.gallery_url)
+                            != operation.upload_url):
+                        raise RuntimeError(
+                            'Captured revocation configuration changed.',
+                        )
+                    operation._gui_work.checkpoint()
+
+                checkpoint_request()
+                blockers = ImportBindings(self.root).legacy_revoke_blockers(
+                    JobStateStore(watcher_state.STATE_PATH),
+                    connection_binding(operation.upload_url, operation.api_key),
+                )
+                blocker_key = legacy_revoke_blocker_key(blockers)
+                if blocker_key:
+                    raise RuntimeError(tr(current_language(), blocker_key))
+                response = revoke_upload_key(
+                    operation.upload_url, operation.api_key,
+                    before_request=checkpoint_request,
+                )
+                if response.get('ok') is not True or response.get('action') != 'revoke':
+                    raise RuntimeError('Server revocation is unconfirmed.')
+                operation.confirm_server_revocation()
+                self._revocation_operation = operation
+                self.events.put({
+                    'kind': 'api_key_revoked', 'payload': {'operation': operation},
+                })
+            finally:
+                pipeline.release()
 
         def wait_for_capture(
             cancelled: threading.Event, deadline: float,
@@ -606,10 +781,7 @@ class DesktopCapture:
                 return
             if cancelled.is_set():
                 raise InterruptedError('API-key revocation was cancelled.')
-            while any(
-                active is not None and active.is_alive()
-                for active in (self.worker, self.recorder, self.utc)
-            ):
+            while self.worker is not None and self.worker.is_alive():
                 if cancelled.is_set():
                     raise InterruptedError('API-key revocation was cancelled.')
                 if time.monotonic() >= deadline:
@@ -717,8 +889,6 @@ class DesktopCapture:
             key = config.api_key.strip()
             if not url or not key:
                 raise ValueError('A saved API-key connection is required.')
-            if JobStateStore(watcher_state.STATE_PATH).recoverable_jobs():
-                raise ValueError('Resolve accepted Import work before abandoning this flight.')
             binding = connection_binding(url, key)
         lease = self._workspace()
         plans = pending_sessions(self.root, binding)
@@ -839,7 +1009,35 @@ class DesktopCapture:
                     or normalize_upload_url(current.gallery_url)
                     != normalize_upload_url(config.gallery_url)):
                 raise ValueError('Saved connection changed after flight abandonment.')
-            cleared = self.persist_abandoned_config(replace(current, api_key=''), binding)
+            pipeline = UploadPipelineLease(watcher_state.CONFIG_DIR)
+            try:
+                pipeline.acquire()
+            except LinkingError:
+                self.emit(
+                    'error', tr(current_language(), 'legacy_revoke_pipeline_busy'),
+                )
+                return False
+            try:
+                current = self.saved()
+                if (current._snapshot_token is not config._snapshot_token
+                        or current.api_key.strip() != config.api_key.strip()
+                        or normalize_upload_url(current.gallery_url)
+                        != normalize_upload_url(config.gallery_url)):
+                    raise ValueError(
+                        'Saved connection changed after flight abandonment.',
+                    )
+                blockers = ImportBindings(self.root).legacy_revoke_blockers(
+                    JobStateStore(watcher_state.STATE_PATH), binding,
+                )
+                blocker_key = legacy_revoke_blocker_key(blockers)
+                if blocker_key:
+                    self.emit('error', tr(current_language(), blocker_key))
+                    return False
+                cleared = self.persist_abandoned_config(
+                    replace(current, api_key=''), binding,
+                )
+            finally:
+                pipeline.release()
             if cleared.api_key != '':
                 raise RuntimeError('Saved API-key cleanup could not be verified.')
         except Exception:
@@ -893,10 +1091,19 @@ class DesktopCapture:
             cancelled (threading.Event): Finalizer's explicit cancellation gate.
             deadline (float): Existing monotonic graceful drain deadline.
         Returns:
-            None: Recorder and UTC stopped and the original photo queue is done.
+            None: Recorder and the original photo queue reached their drain
+                boundary. UTC synchronization is independently stopped but is
+                not a photo/report writer.
         """
-        while ((self.recorder is not None and self.recorder.is_alive())
-               or self.utc.is_alive() or (worker is not None and worker.is_alive())):
+        recorder = self.recorder
+        report_recorder_required = (
+            plan.reports_enabled and not plan.abandoned
+            and recorder is not None
+            and Path(recorder.directory) == plan.directory
+        )
+        while ((recorder is not None and report_recorder_required
+                and recorder.is_alive())
+               or (worker is not None and worker.is_alive())):
             if cancelled.is_set():
                 raise InterruptedError('Pending work is retained.')
             if worker is not None and worker._queue is not None:
@@ -908,6 +1115,14 @@ class DesktopCapture:
             if time.monotonic() >= deadline:
                 raise TimeoutError('Pending work is retained.')
             cancelled.wait(CAPTURE_DRAIN_POLL_SECONDS)
+        if report_recorder_required and recorder is not None:
+            verify_checkpoint = getattr(
+                recorder, 'verify_terminal_checkpoint', None,
+            )
+            if not callable(verify_checkpoint) or not verify_checkpoint():
+                raise RuntimeError(
+                    'Flight recorder checkpoint is not terminal; reports are retained.'
+                )
         path = plan.directory / 'watch-drain.json'
         if not path.exists() and worker is None:
             return
@@ -921,19 +1136,36 @@ class DesktopCapture:
         """Retain the current queue and stop the recorder and UTC acquisition.
 
         Returns:
-            None: Leaves live HTTP under the original worker until it exits.
+            None: Admits cutoff publication off this command lane and leaves
+                live HTTP under the original worker until it exits.
         """
         if self.finalizer is not None and self.finalizer.is_alive():
             self.finalizer.cancel.set()
+        publisher_started = True
         with self._worker_transition:
             worker = self.worker
             if worker is not None and worker.is_alive():
                 if not watcher_worker.watch_recovery_owner_held(worker):
                     raise RuntimeError('Wait for the current operation to finish.')
-                worker.publish_retained_stop(worker.begin_retained_stop())
+                publisher_started = worker.start_retained_stop_publication()
         self.utc.stop()
         if self.recorder is not None:
             self.recorder.stop()
+        if not publisher_started:
+            self.emit(
+                'warning',
+                gettext_noop('Pending uploads could not be retained safely.'),
+            )
+
+    def lifecycle_snapshot(self) -> WatcherLifecycleSnapshot | None:
+        """Read the current Watcher owner state without touching its journal.
+
+        Returns:
+            WatcherLifecycleSnapshot | None: Current publication, transport
+                and lease-release state, or None without a Watcher worker.
+        """
+        worker = self.worker
+        return worker.lifecycle_snapshot() if worker is not None else None
 
     def force_finish(self) -> bool:
         """Terminalize the admitted Finish cohort while its writer keeps ownership.
@@ -980,14 +1212,13 @@ class DesktopCapture:
                 or any(path != lease.root.resolve() / plan.session_id
                        for path, plan in plans.items())):
             raise ValueError('Force Finish pending-work identity changed.')
-        cutoff = float(getattr(operation, '_force_finish_cutoff', 0.0) or 0.0)
-        if cutoff <= 0:
-            cutoff = time.time()
-            operation._force_finish_cutoff = cutoff
+        cutoff = 0.0
         queue_store = None
         active_path = None
         pipeline = None
         target_lease = None
+        admitted_worker = None
+        publication_error = ''
         with self._worker_transition:
             worker = self.worker
             live_worker = worker if worker is not None and worker.is_alive() else None
@@ -995,39 +1226,68 @@ class DesktopCapture:
                 if not operation.cancel_drain_for_terminal_retention():
                     raise RuntimeError('Force Finish is available only during the capture drain.')
             else:
-                with live_worker._force_finish_lease_lock:
-                    manifest = live_worker.drain_manifest
-                    active_path = manifest.parent.resolve() if manifest is not None else None
-                    queue_store = live_worker._queue
-                    if (active_path not in plans or queue_store is None
-                            or queue_store.binding != binding
-                            or live_worker._retained_stop_publishing.is_set()
-                            or live_worker._force_finish_publishing.is_set()):
-                        raise ValueError('Force Finish worker ownership changed.')
-                    pipeline = live_worker._pipeline_lease
-                    native_pipeline = getattr(pipeline, '_native', None)
-                    if native_pipeline is None:
-                        raise RuntimeError('The live upload pipeline lease is unavailable.')
-                    native_pipeline.verify()
-                    target_lease = live_worker._linked_lease
-                    native_target = getattr(target_lease, '_native', None)
-                    if linked and (native_target is None or target_lease._binding != binding):
-                        raise RuntimeError('The live linked-target lease is unavailable.')
-                    if native_target is not None:
-                        native_target.verify()
-                    if not operation.cancel_drain_for_terminal_retention():
-                        raise RuntimeError('Force Finish is available only during the capture drain.')
-                    live_worker._force_finish_publishing.set()
-                    live_worker._force_finish_publication_done.clear()
-                    live_worker._force_finish_operation_id = id(operation)
-                    live_worker._force_finish_requested.set()
-                    live_worker._force_stop_requested.set()
-                    live_worker._keep_sources_after_stop = True
-                    live_worker._producer_stop.set()
-                    live_worker._producer_wake.set()
-                    live_worker._diagnostic_phase = 'force_finish_persisting'
+                manifest = live_worker.drain_manifest
+                active_path = manifest.parent.resolve() if manifest is not None else None
+                queue_store = live_worker._queue
+                if (active_path not in plans or queue_store is None
+                        or queue_store.binding != binding):
+                    raise ValueError('Force Finish worker ownership changed.')
+                pipeline = live_worker._pipeline_lease
+                target_lease = live_worker._linked_lease
+                if linked and (
+                    target_lease is None or target_lease._binding != binding
+                ):
+                    raise RuntimeError('The live linked-target lease is unavailable.')
+                admission = live_worker.begin_force_finish_publication(
+                    id(operation), operation.cancel_drain_for_terminal_retention,
+                )
+                if admission == 'worker_unavailable':
+                    raise RuntimeError(
+                        'Watcher lease release or another publication already started.'
+                    )
+                if admission == 'finalizer_unavailable':
+                    raise RuntimeError('Force Finish is available only during the capture drain.')
+                admitted_worker = live_worker
+            cutoff = float(getattr(operation, '_force_finish_cutoff', 0.0) or 0.0)
+            if cutoff <= 0:
+                cutoff = time.time()
+            operation._force_finish_cutoff = cutoff
         try:
             self.utc.stop()
+            if live_worker is not None:
+                native_pipeline = getattr(pipeline, '_native', None)
+                if native_pipeline is None:
+                    raise RuntimeError('The live upload pipeline lease is unavailable.')
+                native_pipeline.verify()
+                native_target = getattr(target_lease, '_native', None)
+                if linked and native_target is None:
+                    raise RuntimeError('The live linked-target lease is unavailable.')
+                if native_target is not None:
+                    native_target.verify()
+            if live_worker is not None and queue_store is not None:
+                lease.verify()
+                queue_store.force_finish(cutoff)
+                manifest = live_worker.drain_manifest
+                if manifest is None:
+                    raise OSError('Force-finished queue manifest is unavailable.')
+                queue_row = WatchQueueStore.read_journal(manifest)
+                force_finished = queue_row.get('force_finished') is True
+                already_completed = (
+                    queue_row.get('completed') is True
+                    and queue_row.get('pending') == []
+                    and not force_finished
+                )
+                force_finish_readback = (
+                    force_finished
+                    and queue_row.get('force_finished_at') == cutoff
+                    and queue_row.get('completed') is False
+                )
+                if (queue_row.get('binding') != binding
+                        or queue_row.get('frozen') is not True
+                        or not queue_row.get('cutoff')
+                        or not (already_completed or force_finish_readback)):
+                    raise OSError('Force-finished queue marker did not read back.')
+                live_worker.mark_force_finish_durable()
             recorder = self.recorder
             if recorder is not None and recorder.is_alive():
                 recorder.stop()
@@ -1036,22 +1296,18 @@ class DesktopCapture:
                     raise TimeoutError('Flight recorder still owns the captured plan.')
             for path, plan in plans.items():
                 if path == active_path and queue_store is not None:
-                    lease.verify()
-                    queue_store.force_finish(cutoff)
-                    if (not queue_store.force_finished
-                            and queue_store.data.get('completed') is not True):
-                        raise OSError('Force-finished queue marker did not read back.')
                     plan.persist_abandoned(lease)
                 else:
                     persist_retained_capture_closure(
                         watcher_state.CONFIG_DIR, lease, plan, linked, cutoff, lambda _step: None,
                         active_pipeline=pipeline, active_target=target_lease,
                     )
+        except Exception as exc:
+            publication_error = type(exc).__name__
+            raise
         finally:
-            if live_worker is not None:
-                with live_worker._force_finish_lease_lock:
-                    live_worker._force_finish_publishing.clear()
-                    live_worker._force_finish_publication_done.set()
+            if admitted_worker is not None:
+                admitted_worker.complete_force_finish_publication(publication_error)
         self.capture_closed = True
         self.more_retained = False
         self._context_cleanup_due = True
@@ -1407,12 +1663,45 @@ class DesktopCapture:
             preview, _digest = read_recovery_preview(snapshot)
         except (OSError, ValueError):
             preview = None
+        transport_active = getattr(snapshot, 'transport_active', False)
+        can_repair = (
+            not transport_active
+            and getattr(snapshot, 'recovery_intent_pending', False)
+            and owner.can_repair_interrupted_decision(snapshot)
+        )
         target = worker.linked_target
         return CaptureReview(
-            snapshot, owner.can_confirm_receipt(snapshot),
-            preview is not None and owner.can_approve_photo_upload(snapshot), preview,
+            snapshot,
+            not transport_active and owner.can_confirm_receipt(snapshot),
+            not transport_active and preview is not None
+            and owner.can_approve_photo_upload(snapshot), preview,
             target.title if target is not None else '',
+            can_repair,
         )
+
+    def watcher_health(self) -> WatchHealthSnapshot | None:
+        """Project the current worker's cached liveness facts without I/O.
+
+        Returns:
+            WatchHealthSnapshot | None: Current bounded health view, or None
+                when there is no live Watcher worker.
+        """
+        worker = self.worker
+        if worker is None or not worker.is_alive():
+            return None
+        return project_watch_health(
+            worker.health_snapshot(), now_monotonic=time.monotonic(),
+            now_wall=time.time(),
+        )
+
+    def watcher_worker_identity(self) -> int | None:
+        """Return the current live Watcher identity without touching its queue.
+
+        Returns:
+            int | None: Current worker identity, or None after worker retirement.
+        """
+        worker = self.worker
+        return id(worker) if worker is not None and worker.is_alive() else None
 
     def review_remote(
         self, review: CaptureReview, cancelled: threading.Event,
@@ -1893,11 +2182,11 @@ class DesktopCapture:
             self.emit('warning', gettext_noop('Watcher access could not be closed. Retry.'))
 
     def decide(self, review: CaptureReview, decision: CaptureDecision) -> None:
-        """Apply one confirmed action to the exact coordinator-owned head.
+        """Apply one confirmed disposition or exact saved-intent retry.
 
         Args:
             review (CaptureReview): Latest displayed immutable decision witness.
-            decision (CaptureDecision): Operator-confirmed disposition or resume.
+            decision (CaptureDecision): Operator-confirmed action for this view.
         Returns:
             None: Lets the original consumer observe the resulting durable state.
         """
@@ -1918,15 +2207,27 @@ class DesktopCapture:
             owner.review_earlier_blocker(witness)
         elif decision == 'continue':
             owner.resume_retained(witness)
+        elif decision == 'repair':
+            current = owner.snapshot()
+            if (not review.can_repair or current is None
+                    or current.decision_token != witness.decision_token
+                    or not owner.can_repair_interrupted_decision(witness)):
+                raise ValueError('The saved recovery decision is not ready to retry.')
+            owner.repair_interrupted_decision()
         else:
             raise ValueError('Unknown Watcher review decision.')
         worker.apply_recovery_decision()
 
     def snapshot(self) -> CaptureStatus:
-        """Read current worker, terminal and sensor state without I/O.
+        """Read worker, terminal and sensor state for the current repaint.
+
+        Cached mode presentation stays on the last verified generation while
+        a Settings write is in progress.
+        Command admission and mutations continue to use the owner's verified
+        ``view()`` path.
 
         Returns:
-            CaptureStatus: Stable display values for the current repaint only.
+            CaptureStatus: Display values for the current repaint only.
         """
         worker, recorder, finalizer = self.worker, self.recorder, self.finalizer
         watching = worker is not None and worker.is_alive()
@@ -1958,13 +2259,15 @@ class DesktopCapture:
             self._abandon_config is not None
             or self._linked_abandon_session_path is not None
         )
-        try:
-            mode = self.owner.view()
-            legacy_mode = mode.state in LEGACY_UPLOAD_STATES
-            linked_mode = mode.record is not None and mode.record.mode == 'linked'
-        except ModeCoordinatorError:
-            legacy_mode = False
-            linked_mode = False
+        presentation_reader = getattr(self.owner, 'presentation_view', None)
+        mode = presentation_reader() if callable(presentation_reader) else None
+        legacy_mode = (
+            isinstance(mode, ModeView) and mode.state in LEGACY_UPLOAD_STATES
+        )
+        linked_mode = (
+            isinstance(mode, ModeView) and mode.record is not None
+            and mode.record.mode == 'linked'
+        )
         return CaptureStatus(
             phase=phase, alive=bool(watching or recording or self.utc.is_alive() or closing_access
                                     or (finalizer is not None and finalizer.is_alive())

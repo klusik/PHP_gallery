@@ -401,6 +401,8 @@ try {
         $probeHash = hash('sha256', $probeBytes);
         $probeImageId = 0;
         $storedProbePath = null;
+        $lostReplyHash = null;
+        $lostReplySourcePath = $directory . '/legacy-api-lost-reply.jpg';
         try {
             $beforeProbe = countRows($pdo, 'images');
             // Adding one makes this positive target differ from the key's scope.
@@ -501,6 +503,100 @@ try {
                 && ($matched['remote_relative_path'] ?? null) === $stored['relative_path']
                 && ($matched['matched_by'] ?? null) === 'checksum_sha256',
                 'Legacy inventory must find the actual indexed uploaded image.');
+
+            // This distinct real upload deliberately aborts the client read
+            // after a successful status line. Do not retry the mutating request.
+            $lostReplyBytes = $sampleBytes . 'lost-reply-'
+                . bin2hex(random_bytes(GALLERY_WORKFLOW_UPLOAD_PROBE_RANDOM_BYTES));
+            check(file_put_contents($lostReplySourcePath, $lostReplyBytes)
+                === strlen($lostReplyBytes),
+                'Cannot prepare the owned lost-reply upload source.');
+            $lostReplyHash = hash('sha256', $lostReplyBytes);
+            $beforeLostReply = countRows($pdo, 'images');
+            $lostReplyClient = new Http($origin);
+            $lostReply = $lostReplyClient->request(
+                '/api/upload',
+                [
+                    'api_key' => $legacyKey,
+                    'gallery_id' => (string) $seed['root_id'],
+                    'image' => new CURLFile(
+                        $lostReplySourcePath,
+                        'image/jpeg',
+                        'legacy-api-lost-reply.jpg',
+                    ),
+                    'create_thumbnails' => '0',
+                ],
+                discardResponseBody: true,
+            );
+            unset($lostReplyClient);
+            check($lostReply['response_discarded'] === true
+                && $lostReply['transport_error'] === CURLE_WRITE_ERROR
+                && $lostReply['status'] === 200
+                && $lostReply['body'] === '' && $lostReply['json'] === null,
+                'The committed upload response must be lost at the client read boundary.');
+
+            $lostRows = $pdo->prepare(
+                'SELECT * FROM images WHERE gallery_id = ? AND checksum_sha256 = ?',
+            );
+            $lostRows->execute([(int) $seed['root_id'], $lostReplyHash]);
+            $lostMatches = $lostRows->fetchAll(PDO::FETCH_ASSOC);
+            check(count($lostMatches) === 1,
+                'Lost reply must leave exactly one checksum-matched database row.');
+            $lostStored = $lostMatches[0];
+            $lostRootPath = realpath($directory . '/galleries/'
+                . $rootGallery['folder_path']);
+            $lostStoredPath = is_string($lostRootPath)
+                ? realpath($lostRootPath . '/' . $lostStored['relative_path']) : false;
+            check(is_string($lostRootPath) && is_string($lostStoredPath)
+                && str_starts_with(
+                    $lostStoredPath,
+                    $lostRootPath . DIRECTORY_SEPARATOR,
+                )
+                && hash_equals($lostReplyHash,
+                    (string) hash_file('sha256', $lostStoredPath))
+                && hash_equals($lostReplyHash,
+                    (string) ($lostStored['checksum_sha256'] ?? '')),
+                'Lost-reply database and physical original must retain exact bytes.');
+            check(countRows($pdo, 'images') === $beforeLostReply + 1,
+                'Lost reply must commit one image without replay.');
+
+            $lostInventory = $anonymous->request(
+                '/api/upload',
+                [
+                    'action' => 'inventory',
+                    'files' => [[
+                        'client_id' => 'legacy-lost-reply',
+                        'filename' => 'legacy-api-lost-reply.jpg',
+                        'size' => strlen($lostReplyBytes),
+                        'sha256' => $lostReplyHash,
+                    ]],
+                ],
+                apiKey: $legacyKey,
+                jsonBody: true,
+            );
+            $lostInventoryPayload = $lostInventory['json'];
+            $lostExisting = is_array($lostInventoryPayload)
+                && is_array($lostInventoryPayload['existing'] ?? null)
+                ? $lostInventoryPayload['existing'] : [];
+            $lostInventoryMatch = $lostExisting[0] ?? null;
+            check($lostInventory['status'] === 200
+                && is_array($lostInventoryPayload)
+                && ($lostInventoryPayload['checked'] ?? null) === 1
+                && ($lostInventoryPayload['matched'] ?? null) === 1
+                && count($lostExisting) === 1
+                && is_array($lostInventoryMatch)
+                && ($lostInventoryMatch['client_id'] ?? null)
+                    === 'legacy-lost-reply'
+                && ($lostInventoryMatch['sha256'] ?? null) === $lostReplyHash
+                && ($lostInventoryMatch['matched_by'] ?? null)
+                    === 'checksum_sha256'
+                && ($lostInventoryMatch['remote_relative_path'] ?? null)
+                    === $lostStored['relative_path']
+                && (int) ($lostInventoryMatch['remote_image_id'] ?? 0)
+                    === (int) $lostStored['id']
+                && countRows($pdo, 'images') === $beforeLostReply + 1,
+                'Passive inventory must find one committed original without replay.');
+            echo "PASS legacy upload lost reply recovered by passive inventory\n";
         } finally {
             if (is_string($storedProbePath)) {
                 @unlink($storedProbePath);
@@ -512,6 +608,35 @@ try {
                 $removeProbe->execute([$probeImageId, (int) $seed['root_id']]);
             }
             @unlink($probePath);
+            if (is_string($lostReplyHash)) {
+                $lostRows = $pdo->prepare(
+                    'SELECT id, relative_path FROM images '
+                    . 'WHERE gallery_id = ? AND checksum_sha256 = ?',
+                );
+                $lostRows->execute([(int) $seed['root_id'], $lostReplyHash]);
+                foreach ($lostRows->fetchAll(PDO::FETCH_ASSOC) as $lostRow) {
+                    $galleryRow = row($pdo, 'SELECT * FROM galleries WHERE id = ?',
+                        [(int) $seed['root_id']]);
+                    $ownedRoot = realpath($directory . '/galleries/'
+                        . $galleryRow['folder_path']);
+                    $ownedPath = is_string($ownedRoot)
+                        ? realpath($ownedRoot . '/' . $lostRow['relative_path']) : false;
+                    if (is_string($ownedRoot) && is_string($ownedPath)
+                        && str_starts_with(
+                            $ownedPath,
+                            $ownedRoot . DIRECTORY_SEPARATOR,
+                        )) {
+                        @unlink($ownedPath);
+                    }
+                    $removeLost = $pdo->prepare(
+                        'DELETE FROM images WHERE id = ? AND gallery_id = ?',
+                    );
+                    $removeLost->execute([
+                        (int) $lostRow['id'], (int) $seed['root_id'],
+                    ]);
+                }
+            }
+            @unlink($lostReplySourcePath);
         }
         clearstatcache(true, (string) $storedProbePath);
         check(countRows($pdo, 'images') === $beforeProbe

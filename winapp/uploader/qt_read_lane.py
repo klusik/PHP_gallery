@@ -11,8 +11,9 @@
 """Deliver bounded, generation-owned data to Qt views."""
 
 from dataclasses import dataclass
+import logging
 from queue import Empty, Full, Queue
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from typing import Callable, Generic, TypeVar
 
 from PySide6.QtCore import QObject, Qt, Signal, Slot
@@ -72,10 +73,13 @@ class QtReadLane(QObject, Generic[ReadValue]):
         self._finish = finish
         self._dispose = dispose
         self._events: Queue[_ReadEvent[ReadValue]] = Queue(maxsize=RESULT_LIMIT)
+        self._terminal_lock = Lock()
+        self._terminal_event: _ReadEvent[ReadValue] | None = None
         self._closed = Event()
         self._cancelled = Event()
         self._generation = 0
         self._active = False
+        self._presentation_failure = ''
         self._pending: Callable[[Event, Callable[[ReadValue], None]], None] | None = None
         self.wake.connect(self._deliver, Qt.ConnectionType.QueuedConnection)
 
@@ -86,6 +90,18 @@ class QtReadLane(QObject, Generic[ReadValue]):
             bool: True while a live or replacement command still owns the lane.
         """
         return self._active or self._pending is not None
+
+    def observe(self) -> None:
+        """Deliver one buffered event during the owner's existing Qt poll.
+
+        Returns:
+            None: Provides bounded wake-loss recovery without retiring a live
+                worker before its ordered terminal event arrives.
+        """
+        with self._terminal_lock:
+            terminal_available = self._terminal_event is not None
+        if terminal_available or not self._events.empty():
+            self._deliver()
 
     def submit(
         self, task: Callable[[Event, Callable[[ReadValue], None]], None],
@@ -113,6 +129,7 @@ class QtReadLane(QObject, Generic[ReadValue]):
         self._generation += 1
         self._cancelled.set()
         self._pending = None
+        self._presentation_failure = ''
 
     def close(self) -> None:
         """Withdraw the view while any cancelled read winds down independently.
@@ -122,13 +139,18 @@ class QtReadLane(QObject, Generic[ReadValue]):
         """
         self._closed.set()
         self.cancel()
+        with self._terminal_lock:
+            self._terminal_event = None
         while True:
             try:
                 event = self._events.get_nowait()
             except Empty:
                 break
             if event.value is not None and self._dispose is not None:
-                self._dispose(event.value)
+                try:
+                    self._dispose(event.value)
+                except Exception as error:
+                    self._log_lifecycle_failure(error)
 
     def _start_pending(self) -> None:
         """Run the latest pending task after the prior terminal event.
@@ -146,13 +168,24 @@ class QtReadLane(QObject, Generic[ReadValue]):
             target=self._run, args=(self._generation, self._cancelled, task),
             daemon=True, name="PHPGalleryQtRead",
         )
-        thread.start()
+        try:
+            thread.start()
+        except Exception as error:
+            if thread.is_alive():
+                return
+            self._active = False
+            if not self._closed.is_set():
+                try:
+                    self._finish(type(error).__name__)
+                except Exception as finish_error:
+                    self._log_lifecycle_failure(finish_error)
+            self._start_pending()
 
     def _run(
         self, generation: int, cancelled: Event,
         task: Callable[[Event, Callable[[ReadValue], None]], None],
     ) -> None:
-        """Execute a read and enqueue its terminal event after data delivery.
+        """Execute a read and publish terminal state after its data events.
 
         Args:
             generation (int): Exact view request identity.
@@ -160,7 +193,8 @@ class QtReadLane(QObject, Generic[ReadValue]):
             task (Callable[[Event, Callable[[ReadValue], None]], None]): Read
                 command producing worker-owned results.
         Returns:
-            None: Transfers current data and one ordered completion event.
+            None: Transfers data into the bounded queue and stores one ordered
+                terminal record outside that full-capacity data queue.
         """
         failure = ""
         try:
@@ -169,20 +203,27 @@ class QtReadLane(QObject, Generic[ReadValue]):
             ))
         except ReadCancelled:
             pass
-        except Exception as error:
+        except BaseException as error:  # noqa: BLE001
             failure = type(error).__name__
-        try:
-            self._publish(_ReadEvent(generation, None, True, failure), None)
-        except ReadCancelled:
-            pass
+        finally:
+            terminal = _ReadEvent(generation, None, True, failure)
+            with self._terminal_lock:
+                if not self._closed.is_set():
+                    self._terminal_event = terminal
+            if not self._closed.is_set():
+                try:
+                    self._emit_wake()
+                except RuntimeError:
+                    # The owner's bounded poll can consume the terminal record.
+                    pass
 
     def _publish(self, event: _ReadEvent[ReadValue], cancelled: Event | None) -> None:
-        """Backpressure the worker until the GUI admits an event.
+        """Backpressure the worker until the GUI admits one data event.
 
         Args:
-            event (_ReadEvent[ReadValue]): One immutable result or completion.
+            event (_ReadEvent[ReadValue]): One immutable nonterminal result.
             cancelled (Event | None): Optional cancellation for data events.
-                A live lane's terminal event retains priority after cancellation.
+                Data cancellation fence; terminal state has a separate slot.
         Returns:
             None: A queued wake targets the receiver's Qt thread.
         Raises:
@@ -195,7 +236,7 @@ class QtReadLane(QObject, Generic[ReadValue]):
                 continue
             if not self._closed.is_set():
                 try:
-                    self.wake.emit()
+                    self._emit_wake()
                 except RuntimeError as error:
                     raise ReadCancelled from error
             return
@@ -203,22 +244,63 @@ class QtReadLane(QObject, Generic[ReadValue]):
 
     @Slot()
     def _deliver(self) -> None:
-        """Deliver one current result and advance cancelled or completed work.
+        """Deliver one current result or its ordered terminal record.
 
         Returns:
             None: GUI callbacks run only on the owning event-loop thread.
         """
+        with self._terminal_lock:
+            terminal = self._terminal_event
         try:
             event = self._events.get_nowait()
         except Empty:
-            return
+            if terminal is None:
+                return
+            with self._terminal_lock:
+                if self._terminal_event is not terminal:
+                    return
+                self._terminal_event = None
+            event = terminal
         if event.terminal:
             self._active = False
-            if event.generation == self._generation and not self._closed.is_set():
-                self._finish(event.failure)
-            self._start_pending()
+            try:
+                if event.generation == self._generation and not self._closed.is_set():
+                    failure = event.failure or self._presentation_failure
+                    self._presentation_failure = ''
+                    self._finish(failure)
+            except Exception as error:
+                self._log_lifecycle_failure(error)
+            finally:
+                self._start_pending()
         elif (event.generation == self._generation and event.value is not None
                 and not self._closed.is_set()):
-            self._receive(event.value)
+            try:
+                self._receive(event.value)
+            except Exception as error:
+                self._presentation_failure = 'presentation_' + type(error).__name__
+                self._log_lifecycle_failure(error)
         elif event.value is not None and self._dispose is not None:
-            self._dispose(event.value)
+            try:
+                self._dispose(event.value)
+            except Exception as error:
+                self._log_lifecycle_failure(error)
+
+    def _log_lifecycle_failure(self, error: Exception) -> None:
+        """Record a callback failure without changing lane ownership.
+
+        Args:
+            error (Exception): Exception raised by a GUI lifecycle callback.
+        Returns:
+            None: Writes a sanitized class name to the application log.
+        """
+        logging.getLogger(__name__).error(
+            'Qt read lane callback failed: %s', type(error).__name__,
+        )
+
+    def _emit_wake(self) -> None:
+        """Queue one delivery wake through a patchable Python method.
+
+        Returns:
+            None: The Qt signal schedules delivery in the owning event loop.
+        """
+        self.wake.emit()

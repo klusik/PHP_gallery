@@ -118,6 +118,8 @@ class LinkingPollingMixin:
                     payload.verified.session.close()
                 elif isinstance(payload, _PhotosWatchStart):
                     self._discard_photos_watch_key(payload.target)
+                elif kind == 'photos_watch_cancelled' and callable(payload):
+                    payload('')
                 continue
             if kind == 'restart_website_link' and isinstance(payload, str):
                 if self._worker is not None and self._worker.is_alive():
@@ -164,6 +166,8 @@ class LinkingPollingMixin:
                         message = gettext('Could not start the linked Watcher. Check the Watcher settings and try again.')
                     self._status.set(message)
                     payload.failure(message)
+            elif kind == 'photos_watch_cancelled' and callable(payload):
+                payload('')
             elif kind == 'photos_watch_failed' and callable(payload):
                 message = gettext('Could not verify the gallery or prepare Watcher access. Check the connection and try again.')
                 self._status.set(message)

@@ -1093,6 +1093,10 @@ class WatcherUpdateMixin:
             raise RuntimeError('The Watcher factory reset is pending.')
         if getattr(self, '_ordinary_restart_closing', False) is True:
             raise RuntimeError('The Watcher is already preparing to close.')
+        if type(self)._watcher_start_owner_retained(self):
+            raise RuntimeError(
+                'Watcher startup preparation must finish before updating.',
+            )
         if (self.flights.busy() or self.api_key_revoke_running
                 or any(worker is not None and worker.is_alive() for worker in (
                     self.manual_worker, self.ai_worker,

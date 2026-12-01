@@ -11,6 +11,7 @@
 """Localized labels for the EN Windows companion interface."""
 
 LABELS = {
+        "recorder_start_unavailable": "The flight recorder could not start; photo capture will continue.",
         "saved_reports": "Saved flights and PDFs",
         "report_catalog_entry": "Flight or gallery",
         "report_gallery_session": "Gallery session",
@@ -109,6 +110,7 @@ LABELS = {
         "phase_preparing": "Preparing to finish…",
         "finish_preparing_detail": "Stopping capture and checking pending screenshots. This may take a moment.",
         "phase_draining": "Finishing accepted uploads",
+        "phase_closing_session": "Saving flight completion",
         "phase_analyzing": "Analyzing flight",
         "phase_generating": "Creating report",
         "phase_uploading": "Uploading report",

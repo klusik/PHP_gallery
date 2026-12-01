@@ -35,6 +35,13 @@ from typing import NotRequired, TextIO, TypedDict
 # keeping its measured runtime outside the ordinary 480-second run.
 VISUAL_PARITY_CLASS_ID = "test_gui_visual_parity.VisualParityTests"
 
+# Purpose: Pass the validated selected-ID input to nested native fixture owners.
+# Scope: One audit_winapp_report process and its delegated fixture children.
+# Consumers: native_qt_fixture.NativeQtTestCase.
+# Rationale: A path keeps broad partitions below Windows environment size limits
+# and passes the exact already-validated IDs without an extra identity registry.
+SELECTED_TEST_IDS_FILE_ENV = "PHP_GALLERY_AUDIT_SELECTED_TEST_IDS_FILE"
+
 
 class SubtestReport(TypedDict):
     """Describe one reported subtest outcome and its concrete execution detail."""
@@ -568,7 +575,8 @@ def discover_selected_suite(test_ids: list[str]) -> unittest.TestSuite:
         unittest.TestSuite: Exactly the requested cases in canonical module/test
             order. The parent still discovers and proves the complete inventory.
     Raises:
-        ValueError: IDs are empty, duplicated, unsafe or absent from their module.
+        ValueError: IDs are empty, duplicated, unsafe or absent from their module,
+            or standard discovery cannot import one of their selected modules.
     """
     if (not test_ids or not all(isinstance(value, str) for value in test_ids)
             or len(test_ids) != len(set(test_ids))):
@@ -578,17 +586,34 @@ def discover_selected_suite(test_ids: list[str]) -> unittest.TestSuite:
         raise ValueError('Selected tests must belong to local test_ modules.')
     test_directory = _test_directory()
     suite = unittest.TestSuite()
+    discovery_errors: list[str] = []
     for module in modules:
         # Keep standard discovery and its module/class fixture handling, but do
         # not instantiate every unrelated test in each bounded child process.
-        suite.addTests(unittest.defaultTestLoader.discover(
+        loader = unittest.defaultTestLoader
+        previous_error_count = len(loader.errors)
+        suite.addTests(loader.discover(
             str(test_directory), pattern=module + '.py',
         ))
+        discovery_errors.extend(
+            f'{module}: {error}'
+            for error in loader.errors[previous_error_count:]
+        )
     cases = flatten_suite(suite)
     selected = set(test_ids)
     by_id = {test.id(): test for test in cases}
-    if not selected.issubset(by_id):
-        raise ValueError('Selected test identities are absent from their modules.')
+    missing_ids = sorted(selected.difference(by_id))
+    if missing_ids:
+        details = (
+            '\nStandard unittest discovery errors:\n'
+            + '\n'.join(discovery_errors)
+            if discovery_errors else ''
+        )
+        raise ValueError(
+            'Selected test identities are absent from their modules: '
+            + ', '.join(missing_ids)
+            + details
+        )
     return unittest.TestSuite(test for test in cases if test.id() in selected)
 
 
@@ -648,9 +673,13 @@ def main(arguments: list[str]) -> int:
     output_path = Path(output_value).expanduser().resolve()
     if output_path.exists():
         return 2
+    requested_ids_path: Path | None = None
     try:
         if ids_value is not None:
-            requested = json.loads(Path(ids_value).read_text(encoding='utf-8'))
+            requested_ids_path = Path(ids_value).expanduser().resolve(strict=True)
+            requested = json.loads(
+                requested_ids_path.read_text(encoding='utf-8'),
+            )
             if (not isinstance(requested, list)
                     or not all(isinstance(test_id, str) for test_id in requested)
                     or len(requested) != len(set(requested))):
@@ -658,10 +687,21 @@ def main(arguments: list[str]) -> int:
             suite = discover_selected_suite(requested)
         else:
             suite = discover_canonical_suite(native_only=native_only)
-        report = report_suite(
-            suite, sys.stderr, native_only=native_only,
-            partition_child=ids_value is not None,
-        )
+        prior_selection_path = os.environ.get(SELECTED_TEST_IDS_FILE_ENV)
+        if requested_ids_path is None:
+            os.environ.pop(SELECTED_TEST_IDS_FILE_ENV, None)
+        else:
+            os.environ[SELECTED_TEST_IDS_FILE_ENV] = str(requested_ids_path)
+        try:
+            report = report_suite(
+                suite, sys.stderr, native_only=native_only,
+                partition_child=ids_value is not None,
+            )
+        finally:
+            if prior_selection_path is None:
+                os.environ.pop(SELECTED_TEST_IDS_FILE_ENV, None)
+            else:
+                os.environ[SELECTED_TEST_IDS_FILE_ENV] = prior_selection_path
         write_complete_report(output_path, report)
     except Exception as error:
         print(f"WinApp report adapter failed: {type(error).__name__}: {error}", file=sys.stderr)

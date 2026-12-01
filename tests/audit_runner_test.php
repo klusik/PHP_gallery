@@ -1773,6 +1773,56 @@ audit_test_assert(
         && array_column($visualChildResult['tests'], 'id') === [$delegatedVisualId],
     'The delegated visual suite must pass only for the exact selected child ID list.',
 );
+$livenessIds = \PhpGallery\Audit\AUDIT_WINAPP_WATCHER_LIVENESS_TEST_IDS;
+$livenessTemplate = $winappReport['tests'][0];
+$livenessReport = $winappReport;
+$livenessReport['tests'] = array_map(
+    static fn(string $id): array => array_replace(
+        $livenessTemplate, ['id' => $id],
+    ),
+    $livenessIds,
+);
+$livenessReport['counts'] = array_fill_keys(
+    array_keys($livenessReport['counts']), 0,
+);
+$livenessReport['counts']['total'] = count($livenessIds);
+$livenessReport['counts']['passed'] = count($livenessIds);
+$livenessReport['runtime']['suite_settings']['partition_selection'] =
+    'selected-id-subset';
+$livenessResult = audit_evaluate_winapp_report(
+    json_encode($livenessReport),
+    ['exit_code' => 0, 'timed_out' => false, 'duration_seconds' => 1.0],
+    false,
+    false,
+    false,
+    $livenessIds,
+);
+audit_test_assert(
+    $livenessResult['status'] === 'PASS'
+        && array_column($livenessResult['tests'], 'id') === $livenessIds,
+    'Watcher liveness must accept only the centrally declared exact selection.',
+);
+$skippedLivenessReport = $livenessReport;
+$skippedLivenessReport['tests'][0]['status'] = 'SKIP';
+$skippedLivenessReport['tests'][0]['reason'] = 'Native dependency unavailable.';
+$skippedLivenessReport['counts']['passed']--;
+$skippedLivenessReport['counts']['skipped']++;
+$skippedLivenessResult = audit_evaluate_winapp_report(
+    json_encode($skippedLivenessReport),
+    ['exit_code' => 0, 'timed_out' => false, 'duration_seconds' => 1.0],
+    false,
+    false,
+    false,
+    $livenessIds,
+);
+audit_test_assert(
+    $skippedLivenessResult['status'] === 'FAIL'
+        && $skippedLivenessResult['valid']
+        && $skippedLivenessResult['successful'] === true
+        && $skippedLivenessResult['counts']['skipped'] === 1
+        && $skippedLivenessResult['tests'][0]['status'] === 'SKIP',
+    'A native skip must remain valid evidence and fail focused liveness qualification.',
+);
 $partitionCorruptions = [
     'null child success' => static function (array &$report): void {
         $report['partition_processes'][0]['report_successful'] = null;

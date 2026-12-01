@@ -11,11 +11,14 @@
 # License: MIT License (see LICENSE file in repository)
 """Exercise queue state through durable transitions rather than source-string checks."""
 
+import copy
+import errno
 import hashlib
 import json
 import os
 import subprocess
 import sys
+import stat
 import tempfile
 import threading
 import time
@@ -23,6 +26,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Iterator
 from unittest import mock
 
 WINAPP_DIR = Path(__file__).resolve().parents[1]
@@ -30,7 +34,23 @@ if str(WINAPP_DIR) not in sys.path:
     sys.path.insert(0, str(WINAPP_DIR))
 
 from uploader.watcher.queue import WatchQueueStore, WatchSource, observe_watch_source
+from uploader.watcher import queue as watcher_queue
+from uploader.watcher import profile as watcher_profile
+from uploader import discovery as watch_discovery
 from uploader import state_store
+from uploader.flight_jobs import SessionPlan, WorkspaceLease
+from uploader.watcher.capture_session import persist_retained_capture_closure
+from uploader.watcher.profile import (
+    WATCHER_ACTIVE_CAPTURE_DIRECTORY,
+    WATCHER_CAPACITY_HANDOFF_DIRECTORY,
+    _capacity_scope_overlaps,
+    arm_active_capture_scope,
+    capacity_handoff_overlaps,
+    record_capacity_handoff,
+    record_unverified_capacity_handoff,
+    release_completed_active_capture_scope,
+    require_capacity_handoff_resolved,
+)
 
 # Purpose: Bound fixture threads without awaiting any production retry interval.
 # Type: float. Units: seconds. Scope: concurrent local admission regression.
@@ -55,6 +75,17 @@ QUEUE_CHILD_POLL_INTERVAL_SECONDS = 0.02
 # Consumers: WatchQueueTests.test_child_termination_restores_uncertain_head.
 # Rationale: Five seconds is ample for a killed local Python process to exit.
 QUEUE_CHILD_REAP_TIMEOUT_SECONDS = 5.0
+
+# Purpose: Model a known non-name-surrogate Windows cloud reparse directory.
+# Type: int. Units: Win32 reparse tag. Scope: synthetic discovery policy fixture.
+# Consumers: test_reparse_tag_detection_keeps_provider_and_rejects_redirects.
+# Rationale: Provider metadata without the name-surrogate bit is not a path redirect.
+WINDOWS_CLOUD_REPARSE_TAG_FIXTURE = 0x9000001A
+# Purpose: Model a Windows name-surrogate directory tag.
+# Type: int. Units: Win32 reparse tag. Scope: synthetic discovery policy fixture.
+# Consumers: test_reparse_tag_detection_keeps_provider_and_rejects_redirects.
+# Rationale: The documented name-surrogate bit marks namespace redirection.
+WINDOWS_NAME_SURROGATE_TAG_FIXTURE = 0xA000000C
 
 
 class WatchQueueTests(unittest.TestCase):
@@ -106,6 +137,621 @@ class WatchQueueTests(unittest.TestCase):
         return replace(observe_watch_source(path, self.now),
                        captured_at=captured, born_at=captured)
 
+    def test_capacity_handoff_survives_queue_retirement_and_blocks_overlapping_scope(self) -> None:
+        """Keep overflow sources discoverable after their old journal is closed.
+
+        Returns:
+            None: Same/overlapping scan roots block a new baseline while an
+                independent sibling folder remains available.
+        """
+        profile = self.root / 'profile'
+        flights = profile / 'flights'
+        old_session = flights / 'capture-old'
+        old_session.mkdir(parents=True)
+        nested = self.folder / 'nested'
+        nested.mkdir()
+        sibling = self.root / 'other'
+        sibling.mkdir()
+        old_queue = WatchQueueStore(
+            old_session / 'watch-drain.json', 'a' * 64, self.folder, True,
+        )
+        old_queue.initialize([])
+        record_capacity_handoff(
+            profile, old_session, 'a' * 64, 'approved:gallery',
+            self.folder, True, 'capture-old',
+        )
+
+        # Journal retirement must not erase the bounded refusal witness.
+        handoffs = profile / WATCHER_CAPACITY_HANDOFF_DIRECTORY
+        handoff_marker = next(handoffs.glob('*.json'))
+        (old_session / 'watch-drain.json').write_text('{}', encoding='utf-8')
+        (old_session / 'watch-drain.json').unlink()
+        self.assertTrue(capacity_handoff_overlaps(profile, self.folder, False))
+        self.assertTrue(capacity_handoff_overlaps(profile, nested, False))
+        self.assertTrue(capacity_handoff_overlaps(profile, self.root, True))
+        self.assertFalse(capacity_handoff_overlaps(profile, sibling, False))
+        self.assertTrue(handoff_marker.is_file())
+        root_identity = self.folder.stat()
+        self.assertTrue(_capacity_scope_overlaps(
+            str(self.folder), int(root_identity.st_dev), int(root_identity.st_ino),
+            False, False, str(sibling),
+            (int(root_identity.st_dev), int(root_identity.st_ino)),
+        ))
+
+    def test_unreadable_capacity_handoff_fails_closed(self) -> None:
+        """Prevent a new baseline from ignoring malformed retained evidence.
+
+        Returns:
+            None: An invalid marker blocks startup for conservative review.
+        """
+        profile = self.root / 'profile'
+        session = profile / 'flights' / 'capture-old'
+        session.mkdir(parents=True)
+        handoffs = profile / WATCHER_CAPACITY_HANDOFF_DIRECTORY
+        handoffs.mkdir(parents=True)
+        marker = handoffs / 'invalid.json'
+        marker.write_text('{broken', encoding='utf-8')
+        with self.assertRaisesRegex(OSError, 'needs review'):
+            capacity_handoff_overlaps(profile, self.folder, False)
+
+    def test_session_fallback_blocks_closure_until_registry_readback(self) -> None:
+        """Keep the old plan open when its profile registry write first fails.
+
+        Returns:
+            None: The exact-session fallback blocks overlapping starts and
+                closure until profile registry evidence is durably confirmed.
+        """
+        profile = self.root / 'profile'
+        session = profile / 'flights' / 'capture-old'
+        session.mkdir(parents=True)
+        SessionPlan(session, 'a' * 64, (), False).save()
+        queue = WatchQueueStore(
+            session / 'watch-drain.json', 'a' * 64, self.folder, False,
+        )
+        queue.initialize([])
+
+        record_unverified_capacity_handoff(
+            profile, session, 'a' * 64, '', self.folder, False, 'capture-old',
+        )
+        self.assertTrue(capacity_handoff_overlaps(profile, self.folder, False))
+
+    def test_active_capture_scope_blocks_overlap_until_exact_clean_cutoff(self) -> None:
+        """Keep a new baseline from absorbing sources during an active capture.
+
+        Returns:
+            None: Exact session continuation is allowed; only verified clean
+                unforced completion releases the overlapping-folder guard.
+        """
+        profile = self.root / 'profile'
+        session_id = 'capture-active'
+        session = profile / 'flights' / session_id
+        session.mkdir(parents=True)
+        plan = SessionPlan(session, 'a' * 64, (), False)
+        plan.save()
+        journal = WatchQueueStore(
+            session / 'watch-drain.json', 'a' * 64, self.folder, False,
+        )
+        journal.initialize(None)
+        arm_active_capture_scope(
+            profile, session, 'a' * 64, '', self.folder, False, session_id,
+        )
+
+        self.assertTrue((profile / WATCHER_ACTIVE_CAPTURE_DIRECTORY).is_dir())
+        self.assertTrue(capacity_handoff_overlaps(profile, self.folder, False))
+        self.assertFalse(capacity_handoff_overlaps(
+            profile, self.folder, False, active_session_id=session_id,
+            binding='a' * 64,
+        ))
+        separate = self.root / 'separate'
+        separate.mkdir()
+        self.assertFalse(capacity_handoff_overlaps(profile, separate, False))
+
+        # Model the completed startup boundary before asking the queue to
+        # prove a final post-cutoff scan for active-marker retirement.
+        journal.capture_initial([])
+        cutoff = time.time() - 2
+        journal.finish(cutoff)
+        journal.reconcile([], scan_complete=True)
+        self.assertTrue(journal.complete(0))
+        root_info = self.folder.stat()
+        scan_evidence = (
+            (int(root_info.st_dev), int(root_info.st_ino)),
+            journal.scan_generation, journal.last_scan_at,
+        )
+        self.assertTrue(release_completed_active_capture_scope(
+            profile, journal, scan_evidence,
+        ))
+        self.assertFalse(capacity_handoff_overlaps(profile, self.folder, False))
+
+    def test_force_finished_active_capture_witness_is_not_released(self) -> None:
+        """Retain the root guard when an operator force-finishes a queue.
+
+        Returns:
+            None: Force-finished evidence never satisfies clean-cutoff release.
+        """
+        profile = self.root / 'profile'
+        session_id = 'capture-forced'
+        session = profile / 'flights' / session_id
+        session.mkdir(parents=True)
+        SessionPlan(session, 'a' * 64, (), False).save()
+        journal = WatchQueueStore(
+            session / 'watch-drain.json', 'a' * 64, self.folder, False,
+        )
+        journal.initialize(None)
+        arm_active_capture_scope(
+            profile, session, 'a' * 64, '', self.folder, False, session_id,
+        )
+        journal.reconcile([], scan_complete=True)
+        journal.force_finish(time.time())
+        root_info = self.folder.stat()
+        self.assertFalse(release_completed_active_capture_scope(
+            profile, journal, (
+                (int(root_info.st_dev), int(root_info.st_ino)),
+                journal.scan_generation, journal.last_scan_at,
+            ),
+        ))
+        self.assertTrue(capacity_handoff_overlaps(profile, self.folder, False))
+
+    def test_pristine_prearmed_shell_closure_releases_only_exact_active_scope(self) -> None:
+        """Recover a crash before first scan without weakening real resume.
+
+        Returns:
+            None: Exact empty-shell Force closure retires its pre-arm marker;
+                no source baseline is created or accepted.
+        """
+        profile = self.root / 'profile'
+        session_id = 'capture-pristine-shell'
+        session = profile / 'flights' / session_id
+        session.mkdir(parents=True)
+        plan = SessionPlan(session, 'a' * 64, (), False)
+        plan.save()
+        journal = WatchQueueStore(
+            session / 'watch-drain.json', 'a' * 64, self.folder, False,
+        )
+        journal.initialize(None)
+        arm_active_capture_scope(
+            profile, session, 'a' * 64, '', self.folder, False, session_id,
+        )
+        lease = WorkspaceLease(profile / 'flights')
+        try:
+            persist_retained_capture_closure(
+                profile, lease, plan, False, time.time(), lambda _stage: None,
+            )
+        finally:
+            lease.release()
+        self.assertTrue(SessionPlan.load(session, check_queue=False).abandoned)
+        self.assertFalse((
+            profile / WATCHER_ACTIVE_CAPTURE_DIRECTORY / f'{session_id}.json'
+        ).exists())
+        self.assertFalse(capacity_handoff_overlaps(profile, self.folder, False))
+
+    def test_unrelated_active_root_is_not_probed_during_start_guard(self) -> None:
+        """Keep unrelated active providers off the shared profile-lock path.
+
+        Returns:
+            None: Cached exact scope metadata proves disjointness without reading
+                the old source root or its journal.
+        """
+        profile = self.root / 'profile'
+        session_id = 'capture-unrelated'
+        session = profile / 'flights' / session_id
+        session.mkdir(parents=True)
+        SessionPlan(session, 'a' * 64, (), False).save()
+        journal = WatchQueueStore(
+            session / 'watch-drain.json', 'a' * 64, self.folder, False,
+        )
+        journal.initialize(None)
+        arm_active_capture_scope(
+            profile, session, 'a' * 64, '', self.folder, False, session_id,
+        )
+        separate = self.root / 'separate'
+        separate.mkdir()
+        with mock.patch.object(
+            watcher_profile, '_active_capture_is_clean',
+            side_effect=AssertionError('unrelated source root was inspected'),
+        ) as probe:
+            self.assertFalse(capacity_handoff_overlaps(profile, separate, False))
+        probe.assert_not_called()
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows path spelling contract.')
+    def test_active_scope_completion_preserves_journal_path_spelling(self) -> None:
+        """Restore the journal with its exact Windows lexical folder spelling.
+
+        Returns:
+            None: Active witness comparison normalizes aliases while queue restore
+                keeps the journal's original slash and case representation.
+        """
+        profile = self.root / 'profile'
+        session_id = 'capture-path-spelling'
+        session = profile / 'flights' / session_id
+        session.mkdir(parents=True)
+        SessionPlan(session, 'a' * 64, (), False).save()
+        alternate_folder = Path(str(self.folder).upper().replace('/', '\\'))
+        journal = WatchQueueStore(
+            session / 'watch-drain.json', 'a' * 64, alternate_folder, False,
+        )
+        journal.initialize(None)
+        arm_active_capture_scope(
+            profile, session, 'a' * 64, '', alternate_folder, False, session_id,
+        )
+        journal.capture_initial([])
+        journal.finish(time.time() - 2)
+        journal.reconcile([], scan_complete=True)
+        self.assertTrue(journal.complete(0))
+        root_info = alternate_folder.stat()
+        self.assertTrue(release_completed_active_capture_scope(
+            profile, journal, (
+                (int(root_info.st_dev), int(root_info.st_ino)),
+                journal.scan_generation, journal.last_scan_at,
+            ),
+        ))
+        # A verified complete cutoff retires the active scope and does not
+        # leave the session-local unverified-capacity fallback behind.
+        require_capacity_handoff_resolved(session)
+
+        record_capacity_handoff(
+            profile, session, 'a' * 64, '', self.folder, False, session_id,
+        )
+        require_capacity_handoff_resolved(session)
+        self.assertTrue(capacity_handoff_overlaps(profile, self.folder, False))
+
+    def test_partial_discovery_keeps_safe_candidates_and_reports_incomplete_subtree(self) -> None:
+        """Keep safe siblings while withholding a complete-scan claim.
+
+        Returns:
+            None: Accessible files are returned and the unreadable subtree is counted.
+        """
+        blocked = self.folder / 'blocked'
+        safe = self.folder / 'safe'
+        blocked.mkdir()
+        safe.mkdir()
+        (blocked / 'hidden.png').write_bytes(b'not observed')
+        (safe / 'visible.png').write_bytes(b'admitted candidate')
+        real_scandir = watch_discovery.os.scandir
+
+        def selective_scandir(
+            path: str | os.PathLike[str],
+        ) -> Iterator[os.DirEntry[str]]:
+            """Fail only the synthetic inaccessible subtree.
+
+            Args:
+                path (str | os.PathLike[str]): Directory requested by discovery.
+            Returns:
+                Iterator[os.DirEntry[str]]: Native entries for accessible directories.
+            Raises:
+                PermissionError: The fixture's blocked directory is inaccessible.
+            """
+            if Path(path) == blocked:
+                raise PermissionError('fixture permission refusal')
+            return real_scandir(path)
+
+        with mock.patch.object(watch_discovery.os, 'scandir', side_effect=selective_scandir):
+            result = watch_discovery.discover_watch_sources_partial(
+                self.folder, {'.png'}, recursive=True,
+            )
+        self.assertFalse(result.complete)
+        self.assertEqual([str(safe / 'visible.png')], [source.path for source in result.sources])
+        self.assertEqual({'directory_unreadable': 1}, result.failure_counts)
+        self.assertEqual(('blocked',), tuple(detail.relative_path for detail in result.failure_details))
+
+    def test_complete_discovery_carries_verified_selected_root_identity(self) -> None:
+        """Expose the exact selected root witness from a complete scan.
+
+        Returns:
+            None: A complete discovery result carries the physical identity
+                needed by clean photo-cutoff retirement without another stat.
+        """
+        (self.folder / 'source.png').write_bytes(b'complete source')
+        result = watch_discovery.discover_watch_sources_partial(
+            self.folder, {'.png'}, recursive=False,
+        )
+        root_info = self.folder.stat()
+        self.assertTrue(result.complete)
+        self.assertEqual(
+            (int(root_info.st_dev), int(root_info.st_ino)), result.root_identity,
+        )
+
+    def test_partial_discovery_rechecks_ancestor_identity_before_admitting_descendants(self) -> None:
+        """Reject a stale nested candidate after its grandparent changes.
+
+        Returns:
+            None: One changed ancestor withholds its descendants while independent
+                root and sibling sources remain safe candidates.
+        """
+        late = self.folder / 'z-late-sibling'
+        branch = self.folder / 'a-branch'
+        nested = branch / 'nested'
+        late.mkdir()
+        nested.mkdir(parents=True)
+        root_source = self.folder / 'root.png'
+        nested_source = nested / 'deep.png'
+        late_source = late / 'safe.png'
+        root_source.write_bytes(b'root candidate')
+        nested_source.write_bytes(b'nested candidate')
+        late_source.write_bytes(b'sibling candidate')
+        real_identity = watch_discovery._directory_identity
+        real_observe = watch_discovery.observe_watch_source
+        nested_observed = False
+        ancestor_changed = False
+
+        def shifted_identity(
+            path: Path, *, follow_symlinks: bool = True,
+        ) -> tuple[int, int]:
+            """Return a new witness for the already scanned grandparent.
+
+            Args:
+                path (Path): Directory identity requested by discovery.
+                follow_symlinks (bool): Whether the chosen root may be followed.
+            Returns:
+                tuple[int, int]: Original identity, or a synthetic replacement.
+            """
+            nonlocal ancestor_changed
+            identity = real_identity(path, follow_symlinks=follow_symlinks)
+            if path == branch and nested_observed:
+                if not ancestor_changed:
+                    # Preserve the existing post-enumeration parent witness;
+                    # only the later final ancestry pass sees the replacement.
+                    ancestor_changed = True
+                    return identity
+                return identity[0], identity[1] + 1
+            return identity
+
+        def change_ancestor_after_sibling(
+            path: Path, observed_at: float,
+        ) -> WatchSource:
+            """Change the ancestor witness after nested traversal has completed.
+
+            Args:
+                path (Path): Source path being observed.
+                observed_at (float): Scan's common observation timestamp.
+            Returns:
+                WatchSource: Exact observed source metadata.
+            """
+            nonlocal nested_observed
+            source = real_observe(path, observed_at)
+            if path == nested_source:
+                nested_observed = True
+            return source
+
+        with mock.patch.object(
+            watch_discovery, '_directory_identity', side_effect=shifted_identity,
+        ), mock.patch.object(
+            watch_discovery, 'observe_watch_source',
+            side_effect=change_ancestor_after_sibling,
+        ):
+            result = watch_discovery.discover_watch_sources_partial(
+                self.folder, {'.png'}, recursive=True,
+            )
+
+        self.assertFalse(result.complete)
+        self.assertTrue(nested_observed)
+        self.assertTrue(ancestor_changed)
+        self.assertEqual(
+            {str(root_source), str(late_source)},
+            {source.path for source in result.sources},
+        )
+        self.assertIn('directory_changed', result.failure_counts)
+        self.assertNotIn(str(nested_source), {source.path for source in result.sources})
+
+    def test_reparse_tag_detection_keeps_provider_and_rejects_redirects(self) -> None:
+        """Use name-surrogate evidence without excluding provider metadata.
+
+        Returns:
+            None: Known provider reparse directories remain ordinary traversal;
+                name-surrogate and unclassified reparse tags fail closed.
+        """
+        path = self.folder / 'tagged'
+
+        def metadata(tag: int | None, mode: int = stat.S_IFDIR) -> SimpleNamespace:
+            """Create no-follow metadata for one synthetic reparse directory.
+
+            Args:
+                tag (int | None): Reparse tag exposed by Windows metadata.
+                mode (int): POSIX file type bits used by path classification.
+            Returns:
+                SimpleNamespace: Metadata shape consumed by lstat policy.
+            """
+            result = SimpleNamespace(
+                st_mode=mode,
+                st_file_attributes=watch_discovery._WINDOWS_REPARSE_POINT_ATTRIBUTE,
+            )
+            if tag is not None:
+                result.st_reparse_tag = tag
+            return result
+
+        with mock.patch.object(Path, 'is_junction', return_value=False, create=True):
+            with mock.patch.object(Path, 'lstat', return_value=metadata(
+                    WINDOWS_CLOUD_REPARSE_TAG_FIXTURE,
+            )):
+                self.assertFalse(watch_discovery._is_redirected_directory(path))
+            with mock.patch.object(Path, 'lstat', return_value=metadata(
+                    WINDOWS_NAME_SURROGATE_TAG_FIXTURE,
+            )):
+                self.assertTrue(watch_discovery._is_redirected_directory(path))
+            with mock.patch.object(Path, 'lstat', return_value=metadata(None)):
+                self.assertTrue(watch_discovery._is_redirected_directory(path))
+            with mock.patch.object(Path, 'lstat', return_value=metadata(
+                    None, stat.S_IFLNK,
+            )):
+                self.assertTrue(watch_discovery._is_redirected_directory(path))
+
+    def test_partial_discovery_reports_unavailable_root_as_incomplete(self) -> None:
+        """Classify a root sharing failure without claiming empty-folder proof.
+
+        Returns:
+            None: A transient root access failure yields no candidates and a
+                stable incomplete reason for retry and Finish withholding.
+        """
+        photo = self.folder / 'unobserved.png'
+        photo.write_bytes(b'root share fixture')
+        real_scandir = watch_discovery.os.scandir
+
+        def unavailable_root(path: str | os.PathLike[str]) -> Iterator[os.DirEntry[str]]:
+            """Refuse root enumeration while preserving unrelated scanner use.
+
+            Args:
+                path (str | os.PathLike[str]): Path passed to os.scandir.
+
+            Returns:
+                Iterator[os.DirEntry[str]]: Native entries outside this fixture root.
+
+            Raises:
+                PermissionError: The synthetic network root is unavailable.
+            """
+            if Path(path) == self.folder:
+                raise PermissionError('fixture network root unavailable')
+            return real_scandir(path)
+
+        with mock.patch.object(
+            watch_discovery.os, 'scandir', side_effect=unavailable_root,
+        ):
+            result = watch_discovery.discover_watch_sources_partial(
+                self.folder, {'.png'}, recursive=True,
+            )
+        self.assertFalse(result.complete)
+        self.assertEqual((), result.sources)
+        self.assertEqual({'directory_unreadable': 1}, result.failure_counts)
+        self.assertEqual(
+            'directory_unreadable', result.failure_details[0].category,
+        )
+
+    def test_strict_discovery_refuses_an_incomplete_initial_boundary(self) -> None:
+        """Keep startup exclusion capture all-or-error on subtree failures.
+
+        Returns:
+            None: A partial baseline cannot be returned to capture_initial.
+        """
+        blocked = self.folder / 'blocked'
+        blocked.mkdir()
+        real_scandir = watch_discovery.os.scandir
+
+        def selective_scandir(
+            path: str | os.PathLike[str],
+        ) -> Iterator[os.DirEntry[str]]:
+            """Fail the initial traversal at one nested directory.
+
+            Args:
+                path (str | os.PathLike[str]): Directory requested by discovery.
+            Returns:
+                Iterator[os.DirEntry[str]]: Native entries for the selected root.
+            Raises:
+                PermissionError: The nested initial boundary is unknown.
+            """
+            if Path(path) == blocked:
+                raise PermissionError('fixture initial boundary refusal')
+            return real_scandir(path)
+
+        with mock.patch.object(watch_discovery.os, 'scandir', side_effect=selective_scandir):
+            with self.assertRaisesRegex(OSError, 'scan is incomplete'):
+                watch_discovery.discover_watch_sources(
+                    self.folder, {'.png'}, recursive=True,
+                )
+
+    def test_recursive_discovery_refuses_a_directory_redirect_before_descent(self) -> None:
+        """Never return candidates found through a redirected subtree.
+
+        Returns:
+            None: A redirected child remains incomplete and is not enumerated.
+        """
+        redirected = self.folder / 'redirected'
+        redirected.mkdir()
+        (redirected / 'outside.png').write_bytes(b'outside selected boundary')
+        original_check = watch_discovery._is_redirected_directory
+        original_scandir = watch_discovery.os.scandir
+        enumerated: list[Path] = []
+
+        def redirected_child(path: Path) -> bool:
+            """Mark one nested directory as a synthetic junction witness.
+
+            Args:
+                path (Path): Directory whose redirect evidence is inspected.
+            Returns:
+                bool: Whether the path is the synthetic redirected subtree.
+            """
+            return path == redirected or original_check(path)
+
+        def track_scandir(path: str | os.PathLike[str]) -> Iterator[os.DirEntry[str]]:
+            """Record each directory enumeration made by the scanner.
+
+            Args:
+                path (str | os.PathLike[str]): Directory passed to scandir.
+
+            Returns:
+                Iterator[os.DirEntry[str]]: Entries for an allowed directory.
+            """
+            enumerated.append(Path(path))
+            return original_scandir(path)
+
+        with mock.patch.object(
+            watch_discovery, '_is_redirected_directory', side_effect=redirected_child,
+        ), mock.patch.object(
+            watch_discovery.os, 'scandir', side_effect=track_scandir,
+        ):
+            result = watch_discovery.discover_watch_sources_partial(
+                self.folder, {'.png'}, recursive=True,
+            )
+            with self.assertRaisesRegex(OSError, 'scan is incomplete'):
+                watch_discovery.discover_watch_sources(
+                    self.folder, {'.png'}, recursive=True,
+                )
+        self.assertFalse(result.complete)
+        self.assertEqual((), result.sources)
+        self.assertEqual(1, result.failure_counts['reparse_directory'])
+        self.assertNotIn(redirected, enumerated)
+
+    def test_partial_queue_admission_withholds_final_scan_barrier(self) -> None:
+        """Admit observed bytes without advancing scan freshness or Finish.
+
+        Returns:
+            None: Only a later complete scan may satisfy the completion barrier.
+        """
+        self.journal.reconcile([], scan_complete=True)
+        self.journal.reconcile([], scan_complete=True)
+        self.journal.finish(1000.0)
+        source = self.source('partial.png', 950.0)
+        previous_generation = self.journal.scan_generation
+        previous_scan_at = self.journal.last_scan_at
+        self.assertEqual(1, self.journal.reconcile([source], scan_complete=False))
+        self.assertEqual(previous_generation, self.journal.scan_generation)
+        self.assertEqual(previous_scan_at, self.journal.last_scan_at)
+        self.assertEqual(previous_generation,
+                         self.journal.data['last_change_scan_generation'])
+        recovered = self.store()
+        recovered.restore()
+        self.assertEqual(previous_generation, recovered.scan_generation)
+        self.assertEqual(previous_scan_at, recovered.last_scan_at)
+        self.assertEqual(previous_scan_at, recovered.data['last_scan_at'])
+        head = recovered.head()
+        assert head is not None
+        recovered.update(head, state='acknowledged', sha256='a' * 64)
+        self.assertFalse(recovered.complete(0.0))
+        self.now = 1001.0
+        self.assertEqual(0, recovered.reconcile([source], scan_complete=True))
+        self.assertTrue(recovered.complete(0.0))
+
+    def test_active_recovery_intent_defers_scan_without_false_freshness(self) -> None:
+        """Do not report a scan complete when an active intent defers admission.
+
+        Returns:
+            None: In-process recovery retains the journal byte-for-byte and
+                leaves complete-scan time/generation for a later reconciliation.
+        """
+        source = self.source('deferred.png', 1.0)
+        baseline_bytes = self.journal.path.read_bytes()
+        baseline_scan_at = self.journal.last_scan_at
+        baseline_generation = self.journal.scan_generation
+        self.journal.data['recovery_intent'] = {'synthetic_owner': True}
+        self.journal.recovery_decision_active.set()
+        try:
+            self.assertEqual(0, self.journal.reconcile([source]))
+            self.assertTrue(self.journal.reconciliation_deferred)
+            self.assertEqual(baseline_scan_at, self.journal.last_scan_at)
+            self.assertEqual(baseline_generation, self.journal.scan_generation)
+            self.assertEqual(baseline_bytes, self.journal.path.read_bytes())
+        finally:
+            self.journal.recovery_decision_active.clear()
+            self.journal.data.pop('recovery_intent', None)
+
     def test_order_survives_rescan_metadata_change_and_restart(self) -> None:
         """Persist arrival order independently of filename prefixes and mutable mtime.
 
@@ -125,6 +771,77 @@ class WatchQueueTests(unittest.TestCase):
                          [(item.item_id, item.sequence) for item in recovered.items()])
         self.assertEqual('observed', recovered.head().state)
         self.assertEqual('', recovered.head().sha256)
+
+    def test_admission_reserve_keeps_room_to_acknowledge_existing_head(self) -> None:
+        """Reject new bytes at the reserve while allowing the current head to finish.
+
+        Returns:
+            None: Near-limit history warns, retains the unadmitted source, and
+                still publishes the existing head's terminal receipt state.
+        """
+        source = self.source('near-limit.png', 1.0)
+        later_source = self.source('later-near-limit.png', 2.0)
+        max_bytes = 8192
+        reserve_bytes = 1024
+        with mock.patch.object(watcher_queue, 'WATCH_QUEUE_MAX_BYTES', max_bytes), \
+                mock.patch.object(watcher_queue, 'WATCH_QUEUE_ACK_RESERVE_BYTES',
+                                  reserve_bytes), \
+                mock.patch.object(watcher_queue, 'WATCH_QUEUE_WARNING_BYTES', 4096):
+            self.journal.reconcile([source])
+            row = copy.deepcopy(self.journal.data)
+            empty_size = len(json.dumps(
+                row, indent=2, ensure_ascii=False,
+            ).encode('utf-8'))
+            row['last_failure'] = 'x' * (
+                max_bytes - reserve_bytes - empty_size - 100
+            )
+            self.journal._publish(row)
+            self.assertTrue(self.journal.capacity_warning)
+            before = self.journal.path.read_bytes()
+            scan_generation = self.journal.scan_generation
+            with self.assertRaisesRegex(ValueError, 'admission reserve'):
+                self.journal.reconcile([
+                    source,
+                    later_source,
+                ])
+            self.assertEqual(before, self.journal.path.read_bytes())
+            self.assertEqual(scan_generation, self.journal.scan_generation)
+            self.assertEqual('near-limit.png', Path(
+                self.journal.head().source.path,
+            ).name)
+            self.assertEqual(b'image', Path(source.path).read_bytes())
+            self.assertEqual(b'image', Path(later_source.path).read_bytes())
+
+            # Exact durable transitions prove the existing head can still cross
+            # dispatch and acknowledgment inside the protected reserve.
+            head = self.journal.head()
+            assert head is not None
+            head = self.journal.update(head, state='preparing', sha256='a' * 64)
+            head = self.journal.update(head, state='dispatching', phase='upload')
+            self.journal.update(
+                head, state='acknowledged', disposition='uploaded', reason='',
+            )
+            self.assertEqual('acknowledged', self.journal.items()[0].state)
+
+    def test_hard_limit_uses_exact_pretty_utf8_journal_bytes(self) -> None:
+        """Count the actual atomic JSON representation at the hard ceiling.
+
+        Returns:
+            None: Compact JSON cannot pass a row whose persisted UTF-8 form is
+                over the configured byte limit.
+        """
+        row = copy.deepcopy(self.journal.data)
+        compact_size = len(json.dumps(row).encode('utf-8'))
+        persisted_size = len(json.dumps(
+            row, indent=2, ensure_ascii=False,
+        ).encode('utf-8'))
+        self.assertGreater(persisted_size, compact_size)
+        before = self.journal.path.read_bytes()
+        with mock.patch.object(
+                watcher_queue, 'WATCH_QUEUE_MAX_BYTES', compact_size + 1):
+            with self.assertRaisesRegex(ValueError, 'journal is full'):
+                self.journal._publish(row)
+        self.assertEqual(before, self.journal.path.read_bytes())
 
     def test_steam_clock_ignores_game_prefix(self) -> None:
         """Recognize the embedded timestamp before using a deterministic name tie.
@@ -454,16 +1171,65 @@ sys.stdin.buffer.read(1)
         """Retain the last confirmed journal when durable admission cannot be written.
 
         Returns:
-            None: No in-memory acceptance, counter advance or source deletion occurs.
+            None: File-stage fsync and replace faults preserve the verified FIFO,
+                clean staging files and permit one exact retry by a fresh owner.
         """
-        observed = self.source('a.png', self.now)
+        previous = self.source('previous.png', self.now - 1, b'previous')
+        self.journal.reconcile([previous])
+        confirmed_head = self.journal.head()
+        self.assertIsNotNone(confirmed_head)
+        assert confirmed_head is not None
+        self.assertEqual(1, confirmed_head.sequence)
+
+        observed = self.source('a.png', self.now, b'fsync retry')
         before = self.journal.path.read_bytes()
-        with mock.patch('uploader.watcher.queue.atomic_write_json', side_effect=OSError('disk full')):
+        with mock.patch.object(
+            state_store.os, 'fsync',
+            side_effect=OSError(errno.ENOSPC, 'disk full'),
+        ):
             with self.assertRaises(OSError):
                 self.journal.reconcile([observed])
-        self.assertIsNone(self.journal.head())
+        confirmed_head = self.journal.head()
+        self.assertIsNotNone(confirmed_head)
+        assert confirmed_head is not None
+        self.assertEqual(1, confirmed_head.sequence)
+        self.assertEqual(1, len(self.journal.items()))
         self.assertEqual(before, self.journal.path.read_bytes())
         self.assertTrue(Path(observed.path).exists())
+        self.assertEqual([], list(self.journal.path.parent.glob(
+            self.journal.path.name + '.*.tmp',
+        )))
+
+        retry = self.store()
+        retry.restore()
+        retry.reconcile([previous, observed])
+        self.assertEqual(2, len(retry.items()))
+        self.assertEqual([1, 2], [item.sequence for item in retry.items()])
+        self.assertEqual(observed.path, retry.items()[-1].source.path)
+
+        replacement = self.source('replace-retry.png', self.now + 1, b'replace retry')
+        before_replace_failure = retry.path.read_bytes()
+        with mock.patch.object(
+            Path, 'replace',
+            side_effect=PermissionError(errno.EACCES, 'replacement is blocked'),
+        ) as replace_failure:
+            with self.assertRaises(PermissionError):
+                retry.reconcile([previous, observed, replacement])
+        replace_failure.assert_called_once()
+        self.assertEqual(before_replace_failure, retry.path.read_bytes())
+        self.assertEqual([1, 2], [item.sequence for item in retry.items()])
+        self.assertTrue(Path(replacement.path).exists())
+        self.assertEqual([], list(retry.path.parent.glob(
+            retry.path.name + '.*.tmp',
+        )))
+
+        recovered = self.store()
+        recovered.restore()
+        recovered.reconcile([previous, observed, replacement])
+        self.assertEqual([1, 2, 3], [item.sequence for item in recovered.items()])
+        self.assertEqual(1, sum(
+            item.source.path == replacement.path for item in recovered.items()
+        ))
 
     def test_required_fsync_failure_refuses_publication(self) -> None:
         """Do not turn fsync failure into a successful accepted-work write.
@@ -477,6 +1243,31 @@ sys.stdin.buffer.read(1)
             with self.assertRaises(OSError):
                 state_store.atomic_write_json(target, {'state': 'new'}, require_sync=True)
         self.assertEqual({'state': 'original'}, json.loads(target.read_text()))
+
+    def test_lost_readback_after_replace_keeps_call_unconfirmed(self) -> None:
+        """Refuse to report admission when the replaced journal cannot be verified.
+
+        Returns:
+            None: The in-memory owner and caller retain the unconfirmed result,
+                while a later owner can inspect the actual complete on-disk row.
+        """
+        observed = self.source('readback-unknown.png', self.now)
+        baseline = WatchQueueStore.read_journal(self.journal.path)
+        before = self.journal.path.read_bytes()
+        mismatched_readback = dict(baseline)
+        mismatched_readback['checkpoint'] = baseline['checkpoint'] + 1
+        with mock.patch.object(
+            WatchQueueStore, 'read_journal',
+            side_effect=[baseline, mismatched_readback],
+        ):
+            with self.assertRaisesRegex(ValueError, 'could not be confirmed'):
+                self.journal.reconcile([observed])
+        self.assertIsNone(self.journal.head())
+        self.assertTrue(Path(observed.path).exists())
+        self.assertNotEqual(before, self.journal.path.read_bytes())
+        persisted = WatchQueueStore.read_journal(self.journal.path)
+        self.assertEqual(observed.path, persisted['items'][0]['source']['path'])
+        self.assertEqual(1, persisted['items'][0]['sequence'])
 
     def test_stale_owner_cannot_overwrite_finish(self) -> None:
         """Refuse an old Force preparation after another owner saved Finish.

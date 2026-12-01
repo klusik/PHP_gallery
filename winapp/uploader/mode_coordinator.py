@@ -998,6 +998,20 @@ class GuiModeOwner:
                 raise ModeCoordinatorError('Upload mode is unavailable.')
             return current
 
+    def presentation_view(self) -> ModeView | None:
+        """Return the latest immutable mode cache for display-only projection.
+
+        This read is deliberately lock-free and may be stale while a Settings
+        write is in progress. It carries no authority for commands, admission,
+        credential selection or persistence; those paths must call ``view()``
+        and retain its exact evidence checks.
+
+        Returns:
+            ModeView | None: Last immutable owner-issued presentation value, or
+                None before a verified value has been published.
+        """
+        return self._view
+
     def publish(self, record: ModeRecord) -> ModeView:
         """Publish an explicitly authorized selection via the existing owners.
 

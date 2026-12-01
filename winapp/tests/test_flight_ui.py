@@ -32,6 +32,7 @@ from uploader.flight_jobs import (
     ImportBindings, ReportFileDetails,
 )
 from uploader.flight_report_translations import tr
+from uploader.linked_upload import UploadPipelineLease
 from uploader.flight_simbrief import DispatchPlan, load_dispatch
 from uploader.game_context import GameContext
 from uploader.models import ImportItem, ImportJob
@@ -46,6 +47,108 @@ EVENT_WAIT_SECONDS = 3.0
 
 class FlightUITests(unittest.TestCase):
     """Exercise adapter behavior through unbound methods and fake app hosts."""
+
+    def test_analysis_wait_requires_live_recorder_terminal_checkpoint(self) -> None:
+        """Keep Tk report analysis behind the exact recorder readback proof.
+
+        Returns:
+            None: Failed recorder proof blocks reports and photo-only work skips it.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            recorder = Mock()
+            recorder.directory = directory
+            recorder.is_alive.return_value = False
+            recorder.verify_terminal_checkpoint.return_value = False
+            plan = SessionPlan(directory, "b" * 64, ("en",), True)
+            operation = SimpleNamespace(plans=[plan], wants_revoke=False)
+            state = SimpleNamespace(
+                operation=operation, recorder=recorder, resume_workers=[],
+                host=SimpleNamespace(worker=None, utc_sync=None),
+                import_bindings=SimpleNamespace(entries=lambda: {}),
+            )
+            with self.assertRaisesRegex(RuntimeError, "checkpoint is not terminal"):
+                flight_ui_progress.ProgressMixin.wait_for_workers(
+                    state, threading.Event(), time.monotonic() + EVENT_WAIT_SECONDS,
+                )
+            recorder.verify_terminal_checkpoint.assert_called_once_with()
+            plan.reports_enabled = False
+            flight_ui_progress.ProgressMixin.wait_for_workers(
+                state, threading.Event(), time.monotonic() + EVENT_WAIT_SECONDS,
+            )
+            recorder.verify_terminal_checkpoint.assert_called_once_with()
+
+    def test_photo_only_finalization_skips_telemetry_analysis(self) -> None:
+        """Complete no-report plans without opening retained telemetry.
+
+        Returns:
+            None: Photo-only and abandoned plans complete durably while their
+                original files and prior error evidence remain untouched.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            cases = (
+                ("photos-only", False, False, "retained earlier error"),
+                ("abandoned", True, True, "Explicitly abandoned; local files retained."),
+            )
+            with patch.object(
+                flight_workflow, "analyze_session",
+                side_effect=AssertionError("No-report plans must skip analysis."),
+            ) as analyze:
+                for name, reports_enabled, abandoned, error in cases:
+                    with self.subTest(name=name):
+                        directory = Path(temporary) / name
+                        directory.mkdir()
+                        source = directory / "telemetry.json"
+                        source.write_text("retained source", encoding="utf-8")
+                        plan = SessionPlan(
+                            directory, "b" * 64, ("en",), reports_enabled,
+                            abandoned=abandoned, error=error,
+                        )
+                        worker = flight_workflow.FinalizationWorker(
+                            [plan], "", "", Mock(), Mock(), False,
+                        )
+                        if name == "photos-only":
+                            entered = threading.Event()
+                            release = threading.Event()
+                            original_save = SessionPlan.save
+
+                            def held_save(plan_row: SessionPlan) -> None:
+                                """Hold the durable completion write for phase proof.
+
+                                Args:
+                                    plan_row (SessionPlan): Exact plan being saved.
+                                Returns:
+                                    None: Persists after the test releases this owner.
+                                """
+                                entered.set()
+                                if not release.wait(EVENT_WAIT_SECONDS):
+                                    raise TimeoutError(
+                                        "Held photo-only plan save was not released."
+                                    )
+                                original_save(plan_row)
+
+                            with patch.object(SessionPlan, "save", held_save):
+                                thread = threading.Thread(
+                                    target=worker.finish_plan, args=(plan,), daemon=True,
+                                )
+                                thread.start()
+                                try:
+                                    self.assertTrue(entered.wait(EVENT_WAIT_SECONDS))
+                                    self.assertEqual(
+                                        "closing_session",
+                                        worker.snapshot().phase,
+                                    )
+                                finally:
+                                    release.set()
+                                    thread.join(EVENT_WAIT_SECONDS)
+                                self.assertFalse(thread.is_alive())
+                        else:
+                            worker.finish_plan(plan)
+                        saved = SessionPlan.load(directory)
+                        self.assertTrue(saved.completed)
+                        self.assertEqual(error, saved.error)
+                        self.assertTrue(source.is_file())
+                analyze.assert_not_called()
 
     def _host(self) -> SimpleNamespace:
         """Create an app-shaped host with workers but no native Tk objects.
@@ -377,7 +480,9 @@ class FlightUITests(unittest.TestCase):
             ui = self._ui(self._host())
             binding = ui.binding()
             ui.import_bindings = ImportBindings(Path(temporary) / "flights")
-            ui.job_store = JobStateStore(Path(temporary) / "upload_state.json")
+            job_store = JobStateStore(Path(temporary) / "upload_state.json")
+            ui.job_store = job_store
+            ui.host.job_store = job_store
             same_job = ImportJob.create("files", "same", "Gallery")
             other_job = ImportJob.create("files", "other", "Gallery")
             same_job.items = [ImportItem(
@@ -386,17 +491,26 @@ class FlightUITests(unittest.TestCase):
             other_job.items = [ImportItem(
                 "other-item", "/unused/other.jpg", "other.jpg",
             )]
-            ui.job_store.save_job(same_job)
-            ui.job_store.save_job(other_job)
-            ui.import_bindings.bind(same_job.id, binding)
-            same_job = ui.job_store.get_job(same_job.id)
+            other = connection_binding("https://other.test/api", "other")
+            job_store.save_job(same_job)
+            job_store.save_job(other_job)
+            ui.import_bindings.admit_job(job_store, same_job, binding)
+            ui.import_bindings.admit_job(job_store, other_job, other)
+            other_job = job_store.get_job(other_job.id)
+            assert other_job is not None
+            other_job.items[0].transition("skipped_duplicate")
+            # Type: float; Units: Unix seconds; Scope: terminal fixture history.
+            # Consumers: legacy revoke blocker checks. Rationale: represent a
+            # persisted successful historical Import on another endpoint.
+            other_job.finished_at = 2.0
+            job_store.save_job(other_job)
+            same_job = job_store.get_job(same_job.id)
+            assert same_job is not None
             same_job.items[0].transition("confirmed")
             same_job.items[0].server_result = {"uploaded": 1, "scanned": 0}
             same_job.started_at = 1.0
             same_job.finished_at = 2.0
-            ui.job_store.save_job(same_job)
-            other = connection_binding("https://other.test/api", "other")
-            ui.import_bindings.bind(other_job.id, other)
+            job_store.save_job(same_job)
             worker = flight_workflow.FinalizationWorker(
                 [], ui.host.config.gallery_url, ui.host.config.api_key,
                 Mock(), Mock(), False, forget=Mock(),
@@ -408,6 +522,11 @@ class FlightUITests(unittest.TestCase):
             ui.host.forget_flight_connection.side_effect = OSError("disk full")
             ui.forgotten(binding)
             self.assertEqual("error", worker.snapshot().phase)
+            self.assertEqual("disk full", worker.snapshot().error)
+            self.assertEqual(
+                [(binding,)],
+                [call.args for call in ui.host.forget_flight_connection.call_args_list],
+            )
             self.assertEqual({
                 same_job.id: binding, other_job.id: other,
             }, ui.import_bindings.entries())
@@ -416,6 +535,10 @@ class FlightUITests(unittest.TestCase):
             ui.host.forget_flight_connection.side_effect = None
             ui.forgotten(binding)
             self.assertEqual("completed", worker.snapshot().phase)
+            self.assertEqual(
+                [(binding,), (binding,)],
+                [call.args for call in ui.host.forget_flight_connection.call_args_list],
+            )
             self.assertEqual(worker.snapshot().total, worker.snapshot().done)
 
     def test_keep_local_retains_linked_mode_key_without_revoke_intent(self) -> None:
@@ -1102,7 +1225,12 @@ class FlightUITests(unittest.TestCase):
             flight_ui.atomic_write_json(manifest, {
                 'schema_version': 1, 'frozen': True, 'pending': [str(source)],
             })
-            self.assertEqual('pending', ui.session_state())
+            pending_read = ui.pending
+            ui.pending = Mock(wraps=pending_read)
+            self.assertEqual('unverified', ui.session_state())
+            ui.pending.assert_not_called()
+            self.assertEqual('pending', ui.session_state(inspect=True))
+            ui.pending.assert_called_once_with(binding='d' * 64)
             with (
                 patch.object(flight_ui.messagebox, 'askyesno', return_value=True),
                 patch.object(flight_workflow.FinalizationWorker, 'start',
@@ -1111,7 +1239,7 @@ class FlightUITests(unittest.TestCase):
                 ui.abandon()
             self.assertEqual('completed', ui.operation.snapshot().phase)
             ui.tick()
-            self.assertEqual('idle', ui.session_state())
+            self.assertEqual('idle', ui.session_state(inspect=True))
             self.assertTrue(SessionPlan.load(directory).abandoned)
             self.assertEqual([str(source)], flight_ui.read_document(manifest)['pending'])
             self.assertEqual(b'original', source.read_bytes())
@@ -1142,6 +1270,16 @@ class FlightUITests(unittest.TestCase):
         ui = self._ui(host)
         watcher = Mock()
         watcher.is_alive.return_value = True
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        plan = SessionPlan(
+            Path(temporary.name) / "flight", ui.binding(), ("en",), False,
+        )
+        plan.directory.mkdir()
+        manifest = plan.directory / "watch-drain.json"
+        manifest.write_text("{}", encoding="utf-8")
+        watcher.drain_manifest = manifest
+        ui.pending.return_value = [plan]
         host.worker = watcher
         host.utc_sync.is_alive.return_value = True
         host.manual_worker = Mock()
@@ -1157,6 +1295,37 @@ class FlightUITests(unittest.TestCase):
             flight_ui_progress, "FinalizationWorker", return_value=operation
         ) as worker_factory:
             flight_ui.FlightUI.begin(ui, revoke=False)
+            self.assertFalse(watcher.request_drain.called)
+            cutoff_wait = worker_factory.call_args.args[3]
+            cutoff_arrived = threading.Event()
+            release_cutoff = threading.Event()
+            drain_thread_ids: list[int] = []
+
+            def hold_cutoff_on_worker_thread() -> None:
+                """Hold the exact durable cutoff until the fixture releases it.
+
+                Returns:
+                    None: The caller observes a held journal operation.
+                """
+                drain_thread_ids.append(threading.get_ident())
+                cutoff_arrived.set()
+                release_cutoff.wait(EVENT_WAIT_SECONDS)
+
+            watcher.request_drain.side_effect = hold_cutoff_on_worker_thread
+            with patch.object(
+                flight_ui_progress, "read_document",
+                return_value={"cutoff": 1.0, "frozen": True},
+            ):
+                cutoff_thread = threading.Thread(
+                    target=cutoff_wait,
+                    args=(threading.Event(), time.monotonic() + EVENT_WAIT_SECONDS),
+                )
+                cutoff_thread.start()
+                self.assertTrue(cutoff_arrived.wait(EVENT_WAIT_SECONDS))
+                self.assertNotEqual(threading.get_ident(), drain_thread_ids[0])
+                release_cutoff.set()
+                cutoff_thread.join(EVENT_WAIT_SECONDS)
+                self.assertFalse(cutoff_thread.is_alive())
         host.utc_sync.stop.assert_called_once()
         ui.stop.assert_called_once()
         watcher.request_drain.assert_called_once()
@@ -1166,7 +1335,7 @@ class FlightUITests(unittest.TestCase):
         host.manual_worker.resume.assert_not_called()
         self.assertFalse(worker_factory.call_args.args[-1])
         operation.start.assert_called_once()
-        ui.wait_for_workers.assert_not_called()
+        ui.wait_for_workers.assert_called_once()
         ui.submit_revoke.assert_not_called()
 
 
@@ -1217,6 +1386,13 @@ class FlightUITests(unittest.TestCase):
         """
         host = self._host()
         ui = self._ui(host)
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        profile = Path(temporary.name)
+        host.job_store = JobStateStore(profile / "upload_state.json")
+        ui.import_bindings = ImportBindings(profile / "flights")
+        config_generation = object()
+        host.config._snapshot_token = config_generation
         work = Mock()
         work.kind = "legacy_revoke"
         owner = Mock()
@@ -1240,7 +1416,9 @@ class FlightUITests(unittest.TestCase):
             """
             self.assertEqual(host.config.gallery_url, upload_url)
             self.assertEqual(host.config.api_key, api_key)
+            self.assertEqual(1, work.checkpoint.call_count)
             before_request()
+            self.assertEqual(2, work.checkpoint.call_count)
             return {"ok": True, "action": "revoke"}
 
         ui.revoke_transport.side_effect = confirm_request
@@ -1248,13 +1426,14 @@ class FlightUITests(unittest.TestCase):
             [], host.config.gallery_url, host.config.api_key,
             Mock(), ui.submit_revoke, True,
             gui_admission=(owner, object()), require_gui_admission=True,
+            config_generation=config_generation,
         )
         ui.operation = worker
         worker.start()
         worker.join(EVENT_WAIT_SECONDS)
         self.assertFalse(worker.is_alive())
         ui.revoke_transport.assert_called_once()
-        work.checkpoint.assert_called_once_with()
+        self.assertEqual(2, work.checkpoint.call_count)
         work.close.assert_not_called()
         event = host.events.get_nowait()
         self.assertEqual("api_key_revoked", event["kind"])
@@ -1282,6 +1461,13 @@ class FlightUITests(unittest.TestCase):
         """
         host = self._host()
         ui = self._ui(host)
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        profile = Path(temporary.name)
+        host.job_store = JobStateStore(profile / "upload_state.json")
+        ui.import_bindings = ImportBindings(profile / "flights")
+        config_generation = object()
+        host.config._snapshot_token = config_generation
         work = Mock()
         work.kind = "legacy_revoke"
         owner = Mock()
@@ -1294,6 +1480,7 @@ class FlightUITests(unittest.TestCase):
             [], host.config.gallery_url, host.config.api_key,
             Mock(), ui.submit_revoke, True,
             gui_admission=(owner, object()), require_gui_admission=True,
+            config_generation=config_generation,
         )
         ui.operation = worker
         worker.start()
@@ -1303,6 +1490,47 @@ class FlightUITests(unittest.TestCase):
         self.assertFalse(worker.server_revocation_confirmed)
         work.close.assert_called_once_with()
         self.assertTrue(host.events.empty())
+        self.assertEqual("test-key", host.config.api_key)
+
+    def test_legacy_revoke_refuses_while_profile_upload_owner_is_held(self) -> None:
+        """Keep remote revocation behind the shared physical upload lease.
+
+        Returns:
+            None: A concurrent Import or Watcher owner prevents the HTTP request
+                and leaves the operation's captured key unrevoked.
+        """
+        host = self._host()
+        ui = self._ui(host)
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        profile = Path(temporary.name)
+        host.job_store = JobStateStore(profile / "upload_state.json")
+        ui.import_bindings = ImportBindings(profile / "flights")
+        config_generation = object()
+        host.config._snapshot_token = config_generation
+        pipeline = UploadPipelineLease(profile)
+        pipeline.acquire()
+        self.addCleanup(pipeline.release)
+        work = Mock()
+        work.kind = "legacy_revoke"
+        owner = Mock()
+        owner.acquire.return_value = work
+        ui.submit_revoke = flight_ui.FlightUI.submit_revoke.__get__(
+            ui, flight_ui.FlightUI,
+        )
+        worker = flight_workflow.FinalizationWorker(
+            [], host.config.gallery_url, host.config.api_key,
+            Mock(), ui.submit_revoke, True,
+            gui_admission=(owner, object()), require_gui_admission=True,
+            config_generation=config_generation,
+        )
+        ui.operation = worker
+        worker.start()
+        worker.join(EVENT_WAIT_SECONDS)
+        self.assertFalse(worker.is_alive())
+        ui.revoke_transport.assert_not_called()
+        self.assertEqual("error", worker.snapshot().phase)
+        self.assertIn("Another upload is using this profile", worker.snapshot().error)
         self.assertEqual("test-key", host.config.api_key)
 
         foreign_work = Mock()
@@ -1654,6 +1882,69 @@ class FlightUITests(unittest.TestCase):
             )
             ui.host.worker.is_alive.assert_not_called()
 
+    def test_photo_only_finish_does_not_wait_for_retired_recorder_or_utc(self) -> None:
+        """Keep unrelated recorder and UTC owners out of a photo-only drain.
+
+        Returns:
+            None: Finish returns while both exact physical owners remain held,
+                then the fixture releases and joins those owners explicitly.
+        """
+        recorder_entered = threading.Event()
+        utc_entered = threading.Event()
+        release = threading.Event()
+
+        def hold_physical_owner(entered: threading.Event) -> None:
+            """Hold one independent native reader until the fixture releases it.
+
+            Args:
+                entered (threading.Event): Signals this owner's physical entry.
+            Returns:
+                None: Signals entry and waits for explicit cleanup release.
+            """
+            entered.set()
+            if not release.wait(EVENT_WAIT_SECONDS):
+                raise TimeoutError("Held independent owner was not released.")
+
+        recorder = threading.Thread(
+            target=hold_physical_owner, args=(recorder_entered,), daemon=True,
+        )
+        recorder.directory = Path("photo-only-session")
+        utc = threading.Thread(
+            target=hold_physical_owner, args=(utc_entered,), daemon=True,
+        )
+        recorder.start()
+        utc.start()
+        try:
+            self.assertTrue(recorder_entered.wait(EVENT_WAIT_SECONDS))
+            self.assertTrue(utc_entered.wait(EVENT_WAIT_SECONDS))
+            ui = self._ui(self._host())
+            plan = SessionPlan(
+                Path("photo-only-session"), "b" * 64, (), False,
+            )
+            ui.operation = SimpleNamespace(
+                wants_revoke=False, plans=[plan], update=Mock(),
+            )
+            ui.recorder = recorder
+            ui.host.utc_sync = utc
+            flight_ui_progress.ProgressMixin.wait_for_workers(
+                ui, threading.Event(), time.monotonic(),
+            )
+            self.assertTrue(recorder.is_alive())
+            self.assertTrue(utc.is_alive())
+            report_plan = SessionPlan(
+                Path("photo-only-session"), "b" * 64, ("en",), True,
+            )
+            ui.operation.plans = [report_plan]
+            with self.assertRaises(TimeoutError):
+                flight_ui_progress.ProgressMixin.wait_for_workers(
+                    ui, threading.Event(), time.monotonic(),
+                )
+            self.assertTrue(recorder.is_alive())
+        finally:
+            release.set()
+            recorder.join(EVENT_WAIT_SECONDS)
+            utc.join(EVENT_WAIT_SECONDS)
+
     def test_empty_exact_watcher_waits_for_cutoff_scan_completion(self) -> None:
         """Keep an exact captured Watcher blocked until scan completion persists.
 
@@ -1710,6 +2001,7 @@ class FlightUITests(unittest.TestCase):
                 if not force_finished:
                     ui.host.worker._force_finish_requested.set()
                 self.assertEqual(expected, flight_ui.FlightUI.session_state(ui))
+                ui.pending.assert_not_called()
 
             ui = self._ui(self._host())
             ui.directory = Path(temporary) / "completed"
@@ -1720,7 +2012,13 @@ class FlightUITests(unittest.TestCase):
                 _transport_active=threading.Event(),
                 _pending_transport=None,
             )
-            self.assertEqual("idle", flight_ui.FlightUI.session_state(ui))
+            ui.pending = Mock(return_value=[])
+            self.assertEqual("unverified", flight_ui.FlightUI.session_state(ui))
+            ui.pending.assert_not_called()
+            self.assertEqual("idle", flight_ui.FlightUI.session_state(
+                ui, inspect=True,
+            ))
+            ui.pending.assert_called_once_with(binding=ui.binding())
 
     def test_late_revoke_join_runs_a_second_final_wait(self) -> None:
         """Recheck auth workers when Revoke joins an already draining Stop.
@@ -1734,8 +2032,8 @@ class FlightUITests(unittest.TestCase):
             plan = SessionPlan(
                 directory=directory,
                 binding=connection_binding("https://gallery.test/api", "test-key"),
-                languages=(),
-                reports_enabled=False,
+                languages=("en",),
+                reports_enabled=True,
             )
             host = self._host()
             ui = self._ui(host)

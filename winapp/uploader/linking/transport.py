@@ -54,6 +54,8 @@ from .core import (
     LinkingResponseError,
     LinkingRevisionUnsupported,
     LinkingThumbnailProofChanged,
+    LinkingTransportObserver,
+    LinkingTransportObservation,
     MEDIA_CONNECTION_IDLE_SECONDS,
     MediaReadTimings,
     UPLOAD_PRESTORE_REFUSALS,
@@ -78,6 +80,7 @@ class _LinkingTransportControl:
     def __init__(
         self, deadline: float, cancelled: threading.Event | None,
         inactivity_timeout: float = LINKING_SOCKET_TIMEOUT_SECONDS,
+        observer: LinkingTransportObserver | None = None,
     ) -> None:
         """Prepare a deadline and optional caller cancellation signal.
 
@@ -85,6 +88,8 @@ class _LinkingTransportControl:
             deadline (float): Absolute monotonic request deadline.
             cancelled (threading.Event | None): Caller-owned cancellation event.
             inactivity_timeout (float): Maximum inactive socket seconds.
+            observer (LinkingTransportObserver | None): Optional redacted phase
+                receiver owned by a local Watcher operation.
 
         Returns:
             None: Creates control state without starting network activity.
@@ -101,7 +106,10 @@ class _LinkingTransportControl:
         ] | None = None
         self.server_header_ms: float | None = None
         self.request_started = False
+        self.transport_started = False
         self._transport_step: _LinkingTransportStep = 'unknown'
+        self._transport_step_started_monotonic = time.monotonic()
+        self._observer = observer
         self.operation_finished = threading.Event()
 
     @property
@@ -131,6 +139,59 @@ class _LinkingTransportControl:
             raise ValueError('Invalid linking transport step.')
         with self._lock:
             self._transport_step = step
+            self._transport_step_started_monotonic = time.monotonic()
+        self._notify_observer()
+
+    def mark_request_started(self) -> None:
+        """Record that HTTP dispatch may have begun and notify the observer.
+
+        Returns:
+            None: Updates one conservative dispatch fact without request data.
+        """
+        with self._lock:
+            self.request_started = True
+        self._notify_observer()
+
+    def mark_transport_started(self) -> None:
+        """Record entry into the admitted transport worker.
+
+        Returns:
+            None: Distinguishes caller-side slot admission from worker activity.
+        """
+        with self._lock:
+            self.transport_started = True
+        self._notify_observer()
+
+    def mark_finished(self) -> None:
+        """Signal actual transport completion and publish its terminal state.
+
+        Returns:
+            None: Sets the exact operation completion event once.
+        """
+        self.operation_finished.set()
+        self._notify_observer()
+
+    def _notify_observer(self) -> None:
+        """Publish cached transport facts without affecting the HTTP operation.
+
+        Returns:
+            None: Ignores observer failures so diagnostics cannot alter safety.
+        """
+        observer = self._observer
+        if observer is None:
+            return
+        with self._lock:
+            observation = LinkingTransportObservation(
+                self._transport_step,
+                self._transport_step_started_monotonic,
+                self.request_started,
+                self.transport_started,
+                self.operation_finished,
+            )
+        try:
+            observer(observation)
+        except Exception:  # noqa: BLE001
+            pass
 
     def remaining(self) -> float:
         """Require an active request and return its remaining duration.
@@ -558,6 +619,7 @@ def _request_json(
     server_timing_out: list[
         tuple[PassiveServerTiming | None, float | None]
     ] | None = None,
+    transport_observer: LinkingTransportObserver | None = None,
 ) -> dict[str, JsonValue]:
     """Bound one HTTPS request, including DNS, and validate its JSON.
 
@@ -578,6 +640,8 @@ def _request_json(
         tree_revision (str | None): Exact optional tree-v1 SHA-256 revision.
         server_timing_out (list[tuple[PassiveServerTiming | None, float | None]] | None):
             Optional private numeric response-timing receiver for safe GETs.
+        transport_observer (LinkingTransportObserver | None): Optional redacted
+            observer for the live transport owner of one linked upload.
 
     Returns:
         dict[str, JsonValue]: Strict, unique-key decoded JSON object.
@@ -672,10 +736,15 @@ def _request_json(
             return _request_json_once(issuer, route, method, body, bearer, control)
         return _request_json_once(issuer, route, method, body, bearer, control, after_id)
 
+    observer_options = (
+        {'transport_observer': transport_observer}
+        if transport_observer is not None else {}
+    )
     return _run_linking_transport(
         request_once, cancelled, deadline_seconds, inactivity_seconds,
         phase=('discovery' if route == 'app_linking_discovery' else 'linking'),
         route=route, server_timing_out=server_timing_out,
+        **observer_options,
     )
 
 
@@ -689,6 +758,7 @@ def _run_linking_transport(
     server_timing_out: list[
         tuple[PassiveServerTiming | None, float | None]
     ] | None = None,
+    transport_observer: LinkingTransportObserver | None = None,
 ) -> _TransportResult:
     """Admit one request within its total deadline and bound blocked DNS.
 
@@ -704,6 +774,8 @@ def _run_linking_transport(
         timings (MediaReadTimings | None): Optional media admission counters.
         server_timing_out (list[tuple[PassiveServerTiming | None, float | None]] | None):
             Optional numeric response and send-to-header receiver for JSON GET.
+        transport_observer (LinkingTransportObserver | None): Optional redacted
+            phase receiver; its failures never affect transport ownership.
 
     Returns:
         _TransportResult: Strict JSON object or bounded media bytes and MIME.
@@ -714,6 +786,7 @@ def _run_linking_transport(
     """
     control = _LinkingTransportControl(
         time.monotonic() + deadline_seconds, cancelled, inactivity_seconds,
+        transport_observer,
     )
     control.server_timing_out = server_timing_out
     result: queue.Queue[
@@ -773,6 +846,7 @@ def _run_linking_transport(
                 | LinkingThumbnailProofChanged | None
             )
             try:
+                control.mark_transport_started()
                 control.remaining()
                 outcome = request_once(control)
             except LinkingMediaThrottled as error:
@@ -825,7 +899,7 @@ def _run_linking_transport(
             finally:
                 control.finish()
                 release_slot_once()
-                control.operation_finished.set()
+                control.mark_finished()
             if isinstance(outcome, LinkingError):
                 outcome.request_started = control.request_started
                 outcome.operation_finished = control.operation_finished
@@ -886,7 +960,7 @@ def _run_linking_transport(
         if slot_acquired and not worker_started:
             release_slot_once()
         if not worker_started:
-            control.operation_finished.set()
+            control.mark_finished()
 
 
 def _response_content_kind(
@@ -1011,7 +1085,7 @@ def _request_json_once(
         if route == 'app_linking_upload' and dispatch is not None:
             dispatch()
         control.remaining()
-        control.request_started = True
+        control.mark_request_started()
         control.set_transport_step('request')
         header_started = (
             time.perf_counter() if control.server_timing_out is not None else 0.0
