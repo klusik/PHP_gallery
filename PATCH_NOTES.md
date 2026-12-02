@@ -1,5 +1,62 @@
 # Patch notes
 
+## Version 1.8.9
+
+PHP Gallery 1.8.9 includes WinApp 2.0.9. It improves recovery for desktop
+capture, imports and flight work, and adds server-side recovery for AI worker
+claims.
+
+### Highlights
+
+#### Watcher and Import
+
+- Gave an explicit Qt Watcher Start priority over automatic recovery and the
+  previous capture. A fresh scan can reuse the same folder and excludes files
+  already present. Retained work stays tied to its original destination.
+  [Issue #458](https://github.com/klusik/PHP_gallery/issues/458)
+  [PR #459](https://github.com/klusik/PHP_gallery/pull/459)
+- Extended Qt Watcher factory reset to clear saved settings, queues, restart
+  intent and stale folder protection records while preserving screenshots,
+  flight recordings and local reports.
+- Recovered eligible uploads and imports with their original destination and
+  durable ordering. A saved Pause stays in effect until Resume. An uncertain
+  upload stays available for review against the original receipt.
+
+#### Desktop reliability
+
+- Kept Qt responsive while verifying saved gallery access, writing preferences,
+  preparing an update or recovering a paused or interrupted operation.
+- Kept the selected gallery, current view and Lightbox in place while eligible
+  catalogue and thumbnail requests retry.
+- Kept screenshot capture available without an active simulator. Turning off
+  UTC synchronization preserves screenshot capture and flight recording. The
+  photograph queue can progress while optional simulator work settles.
+
+### Technical Details
+
+#### AI worker and database
+
+- Added `database/migrations/202612020001_ai_claim_recovery.php` for the
+  `image_ai_claim_attempts` and `image_ai_claim_recovery_clocks` tables.
+- Recorded the outcome of an authenticated AI claim so the worker can resolve a
+  delayed reply or restart with the same attempt. An uncertain completion is
+  reconciled before the worker claims more work. Result writes verify the live
+  claim and its scope. Older galleries retain their claim protocol after a
+  capability check.
+
+#### Windows installation
+
+- Updated the WinApp installer and updater compatibility coverage for migration
+  from the published WinApp 2.0.8 package in both Qt and Tk profiles.
+
+### User Impact
+
+- Screenshot capture can move to a newly selected gallery after the previous
+  upload owner releases. Factory reset provides a fresh Watcher setup while
+  retaining original files and flight history.
+- Administrators who use AI analysis gain restart-safe claim recovery after the
+  Gallery database migration completes.
+
 ## Version 1.8.8
 
 PHP Gallery 1.8.8 includes WinApp 2.0.8, which makes Watcher capture and
