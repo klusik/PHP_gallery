@@ -68,7 +68,7 @@
 
 % Ausgabenmetadaten stehen hier, damit eine Versionsaktualisierung nur eine
 % Versionsänderung benötigt.
-\newcommand{\version}{1.8.9}
+\newcommand{\version}{1.8.10}
 \newcommand{\manualdate}{2.~Dezember~2026}
 
 \hypersetup{
@@ -3327,6 +3327,9 @@ In~Qt stoppt \ui{Start Watcher} die~bisherige Überwachung und~hat Vorrang vor
 der~automatischen Wiederherstellung. Sobald der~bisherige Upload beendet ist,
 startet die~ausgewählte Galerie. Der~erste Scan schließt vorhandene Dateien
 auch im~selben Ordner aus. Ältere Warteschlangen behalten ihr ursprüngliches Ziel.
+Fehlt der~überwachte Ordner beim Start aus Fotos, öffnet Qt die Ordnerauswahl.
+Nach dem Speichern setzt Watcher den Start für die zuletzt gewählte Galerie
+fort. \path{watcher.log} protokolliert die Startschritte und auftretende Fehler.
 
 Im Watcher-Tab stoppt \ui{Watcher factory reset…} nach Bestätigung die
 Aufnahme und stellt die Standardeinstellungen wieder her. Upload-Ziel,

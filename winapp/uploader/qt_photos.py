@@ -269,15 +269,14 @@ class ContextualWatcherStart(Protocol):
     """Describe the exact linked target handoff from Photos to Watcher."""
 
     def __call__(
-        self, target: LinkedUploadTarget, *,
-        select_target: Callable[[], None] | None = None,
+        self, prepare_target: Callable[[Event], LinkedUploadTarget], cancelled: Event,
     ) -> None:
         """Start the selected target after the previous capture owner stops.
 
         Args:
-            target (LinkedUploadTarget): Verified gallery and temporary key.
-            select_target (Callable[[], None] | None): Selects the verified
-                destination after the previous Watcher owner stops.
+            prepare_target (Callable[[Event], LinkedUploadTarget]): Verifies and
+                selects the exact destination and key after the old owner stops.
+            cancelled (Event): Current Photos action lifetime.
         Returns:
             None: Transfers this exact request to the shared capture owner.
         """
@@ -337,6 +336,11 @@ class QtPhotos(QWidget, QtPhotosUiMixin, QtPhotosLinkMixin, QtPhotosActionsMixin
         self.connections = connections
         self.transfer_busy = transfer_busy or (lambda: False)
         self.start_contextual = start_contextual
+        self.choose_watcher_folder: Callable[[Callable[[bool], None]], None] | None = None
+        self.contextual_watcher_blocked: Callable[[], bool] = lambda: False
+        self._pending_contextual_watcher: tuple[LinkingSession, int] | None = None
+        self._contextual_folder_request: tuple[LinkingSession, int] | None = None
+        self._choosing_contextual_folder = False
         self._gallery_rename_busy = gallery_rename_busy
         self._gallery_create_busy = gallery_create_busy
         self.simbrief_available: Callable[[], bool] | None = None
@@ -530,6 +534,7 @@ class QtPhotos(QWidget, QtPhotosUiMixin, QtPhotosLinkMixin, QtPhotosActionsMixin
         self._maintenance = QtReadLane[GalleryMaintenanceResult](
             self._receive_maintenance, self._maintenance_finished, self,
         )
+        self.work_changed.connect(self._schedule_contextual_watcher)
         self._admin_authorization_preflight = QtReadLane[AdminAuthorizationPreflight](
             self._receive_admin_authorization_preflight,
             self._admin_authorization_preflight_finished, self,

@@ -8212,24 +8212,57 @@ class QtBackendTests(_NativeQtAppFixture):
                     window.exit_window()
 
     def test_photos_watcher_transfers_only_its_confirmed_temporary_authority(self) -> None:
-        """Exercise the Photos gallery command with the canonical linking boundary.
+        """Save a required folder before verifying Photos Watcher authority.
 
         Returns:
-            None: Leaves the accepted key with Capture and revokes only an
-                unused key after an explicitly refused start.
+            None: Stops the previous Watcher, resumes the latest gallery after
+                async settings readback and closes a refused temporary key.
         """
         with tempfile.TemporaryDirectory() as folder:
             profile = Path(folder)
             issuer = 'https://gallery.example.test/'
+            store = MAIN.ConfigStore(profile / 'config.json')
+            config = store.load()
+            chosen_path = str(profile / 'chosen-watch-folder')
+            saved_path = str(profile / 'verified-watch-folder')
+            Path(saved_path).mkdir()
+            writer_threads: list[int] = []
+
+            def save(draft: RuntimeValues) -> RuntimeValues:
+                """Return the settings owner's verified folder readback.
+
+                Args:
+                    draft (RuntimeValues): Explicit selected Watcher folder.
+                Returns:
+                    RuntimeValues: Full settings with the normalized saved path.
+                """
+                writer_threads.append(threading.get_ident())
+                config.watched_folder = saved_path
+                store.save(config)
+                return config.to_dict()
+
+            publish = mock.Mock(side_effect=save)
             session = mock.create_autospec(LinkingSession, instance=True, spec_set=True)
             session.available.return_value = True
             session.can_upload.return_value = True
             session.matches_issuer.return_value = True
-            session.open_watch_key.side_effect = ('accepted synthetic key', 'refused synthetic key')
-            target = LinkedUploadTarget(session, issuer, 1, 1, 'Root')
-            select, start = mock.Mock(), mock.Mock()
+            session.open_watch_key.return_value = 'refused synthetic key'
+            target = LinkedUploadTarget(session, issuer, 1, 2, 'Replacement')
+            mode = mock.MagicMock(spec=MAIN.GuiModeOwner)
+            with mock.patch.object(watcher_state, 'CONFIG_DIR', profile):
+                owner = MAIN.DesktopCapture(store, lambda: config, mode, lambda: target)
+            old_stopped = Event()
+            old_worker = mock.Mock()
+            old_worker.is_alive.side_effect = lambda: not old_stopped.is_set()
+            old_worker.request_factory_reset_stop.side_effect = old_stopped.set
+            owner.worker = old_worker
+            start = mock.Mock(wraps=owner.start_contextual)
+            select = mock.Mock()
             connections = ConnectionActions(select, mock.Mock(), mock.Mock(), mock.Mock())
-            window = QtWindow(profile, MAIN.APP_VERSION, '', 500, False, connections=connections)
+            window = QtWindow(
+                profile, MAIN.APP_VERSION, '', 500, False, connections=connections,
+                runtime_settings=RuntimeSettings(config.to_dict, publish),
+            )
             photos = window.photos
             photos.start_contextual = start
             preload = mock.Mock()
@@ -8237,12 +8270,41 @@ class QtBackendTests(_NativeQtAppFixture):
                 mock.patch('uploader.photos.qt.media.read_gallery_photos', return_value=()),
                 mock.patch('uploader.photos.qt.actions.verify_linked_upload_target', return_value=target) as verify,
                 mock.patch.object(QMessageBox, 'question') as question,
+                mock.patch.object(
+                    owner, '_start_capture', side_effect=ValueError('Synthetic capture refusal.'),
+                ) as start_capture,
+                mock.patch.object(
+                    QFileDialog, 'getExistingDirectory',
+                ) as picker,
             ):
+                def select_folder(parent: QtWindow, title: str, directory: str) -> str:
+                    """Offer the local folder before requesting any server authority.
+
+                    Args:
+                        parent (QtWindow): Window opening the native picker.
+                        title (str): Localized folder picker title.
+                        directory (str): Initially selected folder, empty after reset.
+                    Returns:
+                        str: Path selected by the operator in this fixture.
+                    """
+                    self.assertIs(window, parent)
+                    self.assertEqual(gettext('Choose folder…'), title)
+                    self.assertEqual('', directory)
+                    self.assertTrue(old_stopped.is_set())
+                    verify.assert_not_called()
+                    session.open_watch_key.assert_not_called()
+                    photos._start_contextual_watcher(session, target.gallery_id)
+                    return chosen_path
+
+                picker.side_effect = select_folder
                 try:
                     window.show()
                     path = photos_account_tree_path(profile, issuer, 1)
                     photos._receive_catalogue(LinkedPhotos(
-                        session, issuer, 1, (LinkedGallery(1, None, 'Root'),),
+                        session, issuer, 1, (
+                            LinkedGallery(1, None, 'Root'),
+                            LinkedGallery(target.gallery_id, None, target.title),
+                        ),
                         load_photos_tree_preferences(path),
                     ))
                     photos._preload_worker = preload
@@ -8250,20 +8312,32 @@ class QtBackendTests(_NativeQtAppFixture):
                     photos._start_contextual_watcher(session, 1)
                     preload.stop.assert_called_once_with()
                     photos._preload_worker = None
-                    self.wait_for(lambda: not photos.busy())
+                    self.wait_for(lambda: start_capture.called and not photos.busy())
+                    picker.assert_called_once_with(window, gettext('Choose folder…'), '')
+                    self.assertTrue(writer_threads)
+                    self.assertNotEqual(threading.get_ident(), writer_threads[0])
+                    publish.assert_called_once_with({'watched_folder': chosen_path})
+                    self.assertEqual(saved_path, window.settings.cached_runtime_values()['watched_folder'])
+                    self.assertEqual(2, start.call_count)
+                    verify.assert_called_once_with(
+                        session, issuer, 1, session.approved_scope(), target.gallery_id, mock.ANY,
+                    )
+                    session.open_watch_key.assert_called_once_with(target.gallery_id, cancelled=mock.ANY)
+                    old_worker.request_factory_reset_stop.assert_called_once_with()
                     question.assert_not_called()
-                    self.assertEqual('accepted synthetic key', start.call_args.args[0].watch_key)
-                    self.assertIsNone(start.call_args.kwargs['select_target']())
                     select.assert_called_once_with(target)
                     self.assertIsNone(select.call_args.args[0].watch_key)
-                    verify.assert_called_once_with(session, issuer, 1, session.approved_scope(), 1, mock.ANY)
-                    session.close_watch_key.assert_not_called()
-                    start.side_effect = ValueError('Synthetic refused capture.')
-                    photos._start_contextual_watcher(session, 1)
-                    self.wait_for(lambda: not photos.busy())
-                    session.close_watch_key.assert_called_once_with(1, 'refused synthetic key')
+                    session.close_watch_key.assert_called_once_with(target.gallery_id, 'refused synthetic key')
+                    self.assertEqual(
+                        gettext('Watcher could not start preparation.'),
+                        photos.status.text(),
+                    )
                 finally:
                     window.exit_window()
+                    self.wait_for(lambda: window._shutdown_done)
+                    activity = window._activity_writer
+                    if activity is not None:
+                        self.wait_for(lambda: activity.poll_close() is not None)
 
     def test_startup_profile_rechecks_held_work_without_blocking_qt(self) -> None:
         """Run the pre-frame startup recheck on an actual Qt event loop.

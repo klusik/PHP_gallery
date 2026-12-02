@@ -105,6 +105,7 @@ from uploader.watcher.capture_session import (
     CaptureStatus,
     RetainedQueueSummary,
     WatchFolderInspection,
+    WatchFolderRequired,
     StartupFinishAttempt,
     StartupFinishCandidate,
     StartupFinishIntent,
@@ -263,8 +264,9 @@ class DesktopCapture:
         self.capture_closed = False
         self.more_retained = False
         self._worker_transition = threading.Lock()
-        self._start_cancel_lock = threading.Lock()
+        self._start_cancel_lock = threading.Condition()
         self._start_cancel: threading.Event | None = None
+        self._waiting_start_cancel: threading.Event | None = None
         self._start_cancel_available = False
         self.restart_record: WatcherContinuation | None = None
         self.restart_saved = False
@@ -383,6 +385,10 @@ class DesktopCapture:
                 or crossed the durable publication boundary.
         """
         with self._start_cancel_lock:
+            if self._waiting_start_cancel is not None:
+                self._waiting_start_cancel.set()
+                self._start_cancel_lock.notify_all()
+                return 'accepted'
             cancelled = self._start_cancel
             if cancelled is None or not self._start_cancel_available:
                 if self._start_cancel is None:
@@ -397,80 +403,121 @@ class DesktopCapture:
         Returns:
             None: Owns the recorder, photo worker and optional UTC worker.
         Raises:
-            RuntimeError: Another start owns preparation or the operator
-                cancelled before durable session publication.
+            RuntimeError: This request was withdrawn before durable publication.
         """
         self._start_command()
 
     def _start_command(
-        self, target: LinkedUploadTarget | None = None, *,
-        select_target: Callable[[], None] | None = None,
+        self, prepare_target: Callable[[threading.Event], LinkedUploadTarget] | None = None,
+        cancelled: threading.Event | None = None,
     ) -> None:
         """Serialize direct and contextual Start through one owner generation.
 
         Args:
-            target (LinkedUploadTarget | None): Exact temporary Photos target,
-                or None to use the currently selected Watcher connection.
-            select_target (Callable[[], None] | None): Ordered target-selection
-                callback run after old upload ownership has retired.
+            prepare_target (Callable[[Event], LinkedUploadTarget] | None):
+                Verify and select the requested Photos gallery after the old
+                owner stops. None starts the current Watcher connection.
+            cancelled (Event | None): Exact Qt action lifetime, or None to
+                create one for the Watcher workspace Start.
         Returns:
             None: One latest admitted request owns shutdown and new preparation.
         Raises:
-            RuntimeError: Another Start request already owns this generation.
+            RuntimeError: A later Start or cancellation withdrew this request.
         """
-        cancelled = threading.Event()
+        cancelled = cancelled if cancelled is not None else threading.Event()
+        source = 'photos' if prepare_target is not None else 'watcher'
         with self._start_cancel_lock:
+            self._check_start_cancel(cancelled)
+            if self._waiting_start_cancel is not None:
+                self._waiting_start_cancel.set()
+            self._waiting_start_cancel = cancelled
             if self._start_cancel is not None:
-                raise RuntimeError(gettext(
-                    'Wait for the current Watcher operation to finish.',
-                ))
+                logging.info('Qt Watcher Start: source=%s stage=superseding', source)
+                if self._start_cancel_available:
+                    self._start_cancel.set()
+            self._start_cancel_lock.notify_all()
+            while self._start_cancel is not None and not cancelled.is_set():
+                self._start_cancel_lock.wait(CAPTURE_DRAIN_POLL_SECONDS)
+            if self._waiting_start_cancel is cancelled:
+                self._waiting_start_cancel = None
+            if cancelled.is_set():
+                logging.info('Qt Watcher Start: source=%s stage=withdrawn', source)
+            self._check_start_cancel(cancelled)
             self._start_cancel = cancelled
             self._start_cancel_available = True
-        if target is not None:
-            self._context_starting = True
+        self._context_starting = prepare_target is not None
+        logging.info('Qt Watcher Start: source=%s stage=admitted', source)
         previous: LinkedUploadTarget | None = None
+        target: LinkedUploadTarget | None = None
+        phase = 'stop_previous'
         try:
             self._stop_previous_capture_for_start()
             self._check_start_cancel(cancelled)
-            if target is not None:
+            previous = self.contextual_target
+            self.contextual_target = None
+            self._context_cleanup_due = False
+            self._context_cleanup_failed = False
+            if prepare_target is not None:
                 if self.lease is not None:
                     self.lease.release()
                     self.lease = None
-                if select_target is not None:
-                    select_target()
-            previous = self.contextual_target
+                phase = 'check_folder'
+                profile = WatcherProfile.load(self.root)
+                folder = (str(profile.preferences['watched_folder'])
+                          if profile is not None else self.saved().watched_folder)
+                self._require_watch_folder(folder)
+                logging.info('Qt Watcher Start: source=photos stage=folder_ready')
+                self._check_start_cancel(cancelled)
+                phase = 'prepare_target'
+                target = prepare_target(cancelled)
+                if target.watch_key is None:
+                    raise ValueError('The selected gallery does not have Watcher access.')
+                self._check_start_cancel(cancelled)
             self.contextual_target = target
-            self._context_cleanup_due = False
-            self._context_cleanup_failed = False
             if target is not None:
                 self._contextual_target_generation += 1
-            try:
-                self._start_capture(cancelled)
-            except BaseException:
-                worker = self.worker
-                if target is not None and (
-                    worker is None or not worker.is_alive()
-                ):
-                    self.contextual_target = None
-                raise
+            phase = 'start_capture'
+            self._start_capture(cancelled)
+            logging.info('Qt Watcher Start: source=%s stage=worker_started', source)
+        except BaseException as error:
+            if target is not None and (self.worker is None or not self.worker.is_alive()):
+                self.contextual_target = None
+            logging.warning(
+                'Qt Watcher Start: source=%s stage=%s error=%s cancelled=%s',
+                source, phase, type(error).__name__, cancelled.is_set(),
+            )
+            raise
         finally:
-            if target is not None:
-                self._context_starting = False
+            self._context_starting = False
+            retire_target = target is not None and self.contextual_target is not target
             with self._start_cancel_lock:
                 if self._start_cancel is cancelled:
                     self._start_cancel = None
                     self._start_cancel_available = False
-            # Closing the former gallery key can require network access. The
-            # new capture already owns its own key and can scan independently.
-            if previous is not None and previous is not target and previous.watch_key:
-                try:
-                    previous.session.close_watch_key(
-                        previous.gallery_id, previous.watch_key,
-                    )
-                except (OSError, RuntimeError, ValueError):
-                    self.emit('warning', gettext_noop(
-                        'Previous temporary gallery access could not be closed.',
-                    ))
+                    self._start_cancel_lock.notify_all()
+            if previous is not None and previous is not target:
+                self._retire_start_key(previous)
+            if target is not None and retire_target:
+                self._retire_start_key(target)
+
+    def _retire_start_key(self, target: LinkedUploadTarget) -> None:
+        """Close temporary access that has no active Watcher worker.
+
+        Args:
+            target (LinkedUploadTarget): Exact stopped or unstarted key owner.
+        Returns:
+            None: Requests closure of this key generation and logs the result.
+        """
+        if target.watch_key is None:
+            return
+        try:
+            target.session.close_watch_key(target.gallery_id, target.watch_key)
+            logging.info('Qt Watcher Start: stage=temporary_key_closed')
+        except (OSError, RuntimeError, ValueError) as error:
+            logging.warning('Qt Watcher Start: stage=close_key error=%s', type(error).__name__)
+            self.emit('warning', gettext_noop(
+                'Previous temporary gallery access could not be closed.',
+            ))
 
     def _stop_previous_capture_for_start(self) -> None:
         """Stop prior Watcher lifecycle work before honoring a new Start.
@@ -489,6 +536,7 @@ class DesktopCapture:
         )
         if not physical and (recorder is None or not recorder.is_alive()):
             return
+        logging.info('Qt Watcher Start: stage=waiting_for_previous_owner')
         if finalizer is not None and finalizer.is_alive():
             finalizer.cancel.set()
         if (revocation is not None and revocation.is_alive()
@@ -511,6 +559,7 @@ class DesktopCapture:
         self.worker = None
         self.recorder = None
         self.finalizer = None
+        logging.info('Qt Watcher Start: stage=previous_owner_stopped')
 
     def _check_start_cancel(self, cancelled: threading.Event) -> None:
         """Stop read-only startup before any durable plan or worker exists.
@@ -561,13 +610,7 @@ class DesktopCapture:
             allow_start_rebind=True,
         )
         self._check_start_cancel(cancelled)
-        if not config.watched_folder:
-            raise ValueError('Choose a folder to watch before starting.')
-        folder = Path(config.watched_folder)
-        folder_exists = folder.is_dir()
-        self._check_start_cancel(cancelled)
-        if not folder_exists:
-            raise ValueError('Choose a folder to watch before starting.')
+        self._require_watch_folder(config.watched_folder)
         self._check_start_cancel(cancelled)
         preferences = FlightPreferences.load(self.root)
         self._check_start_cancel(cancelled)
@@ -613,6 +656,20 @@ class DesktopCapture:
                 # The started worker still owns its lease and exact gallery key.
             self.active_dispatch, self.dispatch = self.dispatch, None
         self.refresh_utc_sync()
+
+    @staticmethod
+    def _require_watch_folder(folder: str) -> None:
+        """Validate the configured source off the Qt event loop.
+
+        Args:
+            folder (str): Exact source from the current Watcher preferences.
+        Returns:
+            None: The configured folder is available for this start.
+        Raises:
+            WatchFolderRequired: The folder is unset or unavailable.
+        """
+        if not folder or not Path(folder).is_dir():
+            raise WatchFolderRequired('Choose a folder to watch before starting.')
 
     def refresh_utc_sync(self) -> None:
         """Bind the latest runtime opt-in to this exact admitted Watcher worker.
@@ -674,21 +731,19 @@ class DesktopCapture:
         return self.utc_preference.enabled
 
     def start_contextual(
-        self, target: LinkedUploadTarget, *,
-        select_target: Callable[[], None] | None = None,
+        self, prepare_target: Callable[[threading.Event], LinkedUploadTarget],
+        cancelled: threading.Event,
     ) -> None:
         """Retain one exact Photos Watcher credential while its worker owns work.
 
         Args:
-            target (LinkedUploadTarget): Current verified linked target and temporary key.
-            select_target (Callable[[], None] | None): Select the exact verified
-                target only after the previous capture owner has stopped.
+            prepare_target (Callable[[Event], LinkedUploadTarget]): Prepares the
+                selected gallery and exact key after the old owner stops.
+            cancelled (Event): Cancellation fence for this Photos command.
         Returns:
             None: Takes ownership after the ordinary capture start succeeds.
         """
-        if target.watch_key is None:
-            raise ValueError('The selected gallery does not have Watcher access.')
-        self._start_command(target, select_target=select_target)
+        self._start_command(prepare_target, cancelled)
 
     def retry_context_cleanup(self) -> None:
         """Close a stopped capture's exact key through its original live session.

@@ -52,6 +52,10 @@ pending. **Continue** first tries the original verified account and gallery.
 In Qt, **Start Watcher** from Watcher or the Photos gallery menu takes priority
 over automatic recovery. The previous Watcher stops and releases its upload
 owner before the selected gallery starts, even when both use the same folder.
+From Photos, Watcher checks the folder before requesting temporary upload access.
+If the folder is missing, choose one in the picker. Once it is saved, the latest
+requested gallery starts automatically. `watcher.log` records each start phase,
+including folder selection, gallery verification, key handling, and worker startup.
 The initial scan excludes files already present. Earlier queues keep their
 original destinations.
 Qt keeps the prior blocker reason in a separate wrapped panel above the

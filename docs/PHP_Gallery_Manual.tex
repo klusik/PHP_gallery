@@ -65,7 +65,7 @@
 \definecolor{GalleryRed}{HTML}{8A2F2F}
 
 % Edition metadata lives here so a release update requires one version edit.
-\newcommand{\version}{1.8.9}
+\newcommand{\version}{1.8.10}
 \newcommand{\manualdate}{2 December 2026}
 
 \hypersetup{
@@ -2988,6 +2988,9 @@ In~Qt, \ui{Start Watcher} stops the~previous Watcher and~takes priority over
 automatic recovery. It~starts the~selected gallery after the~previous upload
 owner releases. The~new scan excludes existing files, including when reusing
 the~same folder. Earlier queues retain their original destinations.
+When you start from Photos and the~watched folder is unavailable, Qt opens
+the~folder picker. After a successful save, Watcher continues with the~latest
+requested gallery. \path{watcher.log} records the~start phases and any failure.
 
 In~the~Watcher tab, \ui{Watcher factory reset…} stops capture and~restores
 its default settings after confirmation. It~forgets the~upload destination,

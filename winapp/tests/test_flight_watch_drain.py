@@ -756,8 +756,9 @@ class WatchDrainTests(unittest.TestCase):
             capture._context_cleanup_due = False
             capture._context_cleanup_failed = False
             capture._worker_transition = threading.Lock()
-            capture._start_cancel_lock = threading.Lock()
+            capture._start_cancel_lock = threading.Condition()
             capture._start_cancel = None
+            capture._waiting_start_cancel = None
             capture._start_cancel_available = False
             capture.root = flights
             capture.lease = None

@@ -65,7 +65,7 @@
 
 % Metadata vydání jsou zde, takže aktualizace vydání vyžaduje jedinou úpravu
 % verze.
-\newcommand{\version}{1.8.9}
+\newcommand{\version}{1.8.10}
 \newcommand{\manualdate}{2.~prosince~2026}
 
 \hypersetup{
@@ -2938,6 +2938,9 @@ V~Qt má \ui{Start Watcher} přednost před automatickou obnovou. Zastaví před
 Watcher a~spustí sledování pro vybranou galerii, jakmile se uvolní předchozí
 zápis uploadu. Úvodní scan vyloučí existující soubory i~při použití stejné
 složky. Starší fronty zůstávají svázané s~původní galerií.
+Při spuštění z~Fotografií otevře Qt výběr složky, pokud sledovaná složka
+chybí. Po uložení pokračuje Watcher pro naposledy zvolenou galerii.
+Soubor \path{watcher.log} zaznamená kroky startu i~případné selhání.
 
 V~kartě Watcher volba \ui{Watcher factory reset…} po potvrzení zastaví
 sledování a~obnoví výchozí nastavení. Zapomene cílovou galerii, složku,

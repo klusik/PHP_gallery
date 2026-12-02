@@ -66,7 +66,7 @@
 
 % Utgåvemetadata finns här så att en utgåveuppdatering kräver en enda
 % versionsändring.
-\newcommand{\version}{1.8.9}
+\newcommand{\version}{1.8.10}
 \newcommand{\manualdate}{2~december~2026}
 
 \hypersetup{
@@ -3071,6 +3071,9 @@ I~Qt har \ui{Start Watcher} företräde framför automatisk återställning.
 Bevakningen för det valda galleriet startar när den tidigare bevakningen och
 dess pågående uppladdning har avslutats. Den första skanningen utesluter
 befintliga filer även i~samma mapp. Äldre köer behåller sina ursprungliga mål.
+Om den bevakade mappen saknas vid start från Foton öppnar Qt mappväljaren.
+Efter att mappen sparats fortsätter Watcher med det senast valda galleriet.
+\path{watcher.log} registrerar startstegen och eventuella fel.
 
 På fliken Watcher stoppar \ui{Watcher factory reset…} inspelningen och
 återställer standardinställningarna efter bekräftelse. Uppladdningsmål,

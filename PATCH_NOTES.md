@@ -1,5 +1,34 @@
 # Patch notes
 
+## Version 1.8.10
+
+PHP Gallery 1.8.10 includes WinApp 2.0.10, which fixes Watcher startup
+from a gallery in Qt Photos after its watched folder has been cleared.
+
+### Highlights
+
+#### Watcher in Qt
+
+- Opened the folder picker when Photos starts Watcher without a usable watched
+  folder. After the folder save reads back, Watcher starts for the most
+  recently selected gallery.
+- Stopped the previous Watcher before checking the folder and opening a
+  temporary key for the replacement gallery. Retained work keeps its original
+  destination and flight history.
+
+### Technical Details
+
+- Added phase-by-phase startup diagnostics to `watcher.log`, covering folder
+  selection, target verification, temporary keys, and worker startup.
+- Gave local preparation failures their own message and reserved the reconnect
+  message for a rejected upload grant.
+
+### User Impact
+
+- A gallery can start Watcher from Photos immediately after folder selection,
+  including after a factory reset. The support log identifies the specific
+  startup step when attention is needed.
+
 ## Version 1.8.9
 
 PHP Gallery 1.8.9 includes WinApp 2.0.9. It improves recovery for desktop
