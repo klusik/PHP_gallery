@@ -51,6 +51,7 @@ import threading
 import time
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field, replace as dataclass_replace
+from datetime import timezone
 from email.utils import parsedate_to_datetime
 from typing import Callable, Iterable, Literal, TypeVar
 from urllib.parse import SplitResult, parse_qsl, urlencode, urlsplit
@@ -99,28 +100,51 @@ UPLOAD_PRESTORE_REFUSALS = {
 }
 
 
-def validated_retry_after(values: list[str], now: float | None = None) -> int | None:
-    """Accept one bounded delta-seconds or HTTP-date Retry-After header.
+def validated_retry_after(
+    values: list[str], now: float | None = None, *, allow_zero: bool = False,
+    maximum_seconds: int | None = UPLOAD_RETRY_AFTER_MAX_SECONDS,
+) -> int | None:
+    """Accept one delta-seconds or HTTP-date Retry-After header.
 
     Args:
         values (list[str]): All Retry-After fields on the same response.
         now (float | None): Unix-seconds clock for dates, or None for current time.
+        allow_zero (bool): Whether an immediate retry delay is accepted. False
+            preserves the positive-delay policy used by upload and media callers.
+        maximum_seconds (int | None): Upper acceptance limit in seconds. None
+            preserves the parsed delay for callers enforcing a shorter deadline.
 
     Returns:
-        int | None: Positive delay in seconds, or None for absent/invalid hints.
+        int | None: Accepted delay in seconds, or None for absent/invalid hints.
     """
     if len(values) != 1:
         return None
     value = values[0].strip()
+    # Each valid HTTP date contains at most one comma. Keep folded duplicates
+    # from reaching the permissive Internet-message date parser.
+    if value.count(',') > 1:
+        return None
     try:
         if re.fullmatch(r'[0-9]+', value):
             delay = int(value)
         else:
             parsed = parsedate_to_datetime(value)
             if parsed.tzinfo is None:
-                return None
+                # RFC 9110 defines only asctime-date as implicitly UTC. Match
+                # its exact English names and fixed-width wire date/time fields.
+                if re.fullmatch(
+                    r'(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) '
+                    r'(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) '
+                    r'(?:[0-9]{2}| [0-9]) [0-9]{2}:[0-9]{2}:[0-9]{2} [0-9]{4}',
+                    value,
+                ) is None:
+                    return None
+                parsed = parsed.replace(tzinfo=timezone.utc)
             delay = math.ceil(parsed.timestamp() - (time.time() if now is None else now))
-        return delay if 1 <= delay <= UPLOAD_RETRY_AFTER_MAX_SECONDS else None
+        minimum = 0 if allow_zero else 1
+        if delay < minimum or (maximum_seconds is not None and delay > maximum_seconds):
+            return None
+        return delay
     except (ValueError, TypeError, OverflowError):
         return None
 
@@ -1350,6 +1374,42 @@ class LinkingMediaThrottled(LinkingResponseError):
             retry_after_seconds = None
         self.args = ('Photo requests are limited. Try again shortly.',)
         self.retry_after_seconds = retry_after_seconds
+
+
+def thumbnail_read_retry_seconds(error: LinkingError) -> float | None:
+    """Classify a bounded, safe retry of an already authorized thumbnail read.
+
+    Args:
+        error (LinkingError): Typed observation from a thumbnail or proof read.
+
+    Returns:
+        float | None: Minimum delay for an observed cooldown or transient
+            transport failure, or None when automatic retry lacks a safe cause.
+    """
+    if isinstance(error, LinkingMediaThrottled):
+        return error.retry_after_seconds
+    if isinstance(error, LinkingThumbnailBatchDeferred):
+        if error.cooldown_source == 'server_retry_after' or (
+            error.cooldown_source == 'transient' and error.operation_finished is not None
+        ):
+            return error.retry_after_seconds
+        return None
+    if isinstance(error, LinkingMediaNotCurrent):
+        if error.currentness_reason == 'deadline':
+            return THUMBNAIL_BATCH_RETRY_SECONDS
+        return None
+    if isinstance(error, LinkingResponseError) and (
+        error.status in (502, 503) or (
+            error.status is None and error.reason in (
+                'timeout', 'connect_failure', 'dns_failure', 'transport_failure',
+            )
+        )
+    ):
+        delay = error.retry_after_seconds
+        if type(delay) is int and 0 < delay <= UPLOAD_RETRY_AFTER_MAX_SECONDS:
+            return max(THUMBNAIL_BATCH_RETRY_SECONDS, delay)
+        return THUMBNAIL_BATCH_RETRY_SECONDS
+    return None
 
 
 class LinkingGrantRejected(LinkingError):

@@ -16,6 +16,7 @@ from uploader.watcher.health import (
     WatchHealthFacts, WatchHealthSnapshot, project_watch_health,
 )
 from uploader.translation_catalog.watcher_translation_catalog import (
+    format_fifo_retry_caption,
     format_watch_health_caption,
     format_watch_health_detail,
 )
@@ -44,16 +45,18 @@ from uploader.diagnostics import format_watch_recovery_diagnostic
 from uploader.diagnostics import redact_text
 from uploader.flight_jobs import SessionPlan
 from uploader.flight_jobs import WatcherContinuation
-from uploader.flight_jobs import connection_binding
 from uploader.flight_recorder import FlightRecorder
 from uploader.flight_report_translations import recovery_text
 from uploader.flight_workflow import FinalizationWorker
+from uploader.watcher.capture_session import PendingFinishCaptureWitness
 from uploader.gui_backend import DEFAULT_GUI_BACKEND
 from uploader.import_commands import import_approval
 from uploader.import_ui_snapshot import ImportProgressSnapshot
 from uploader.models import ImportPlan, JsonValue
-from uploader.support_report import build_support_report
-from uploader.support_report import save_support_report
+from uploader.support_report import (
+    build_support_report, format_import_support_health,
+    format_utc_preference_support, save_support_report,
+)
 from uploader.ui_shell import EmbeddedWindow
 from uploader.ui_theme import Button
 from uploader.ui_theme import METRIC_ICON_SIZE
@@ -61,6 +64,7 @@ from uploader.ui_theme import _PALETTE
 from uploader.ui_theme import create_smooth_icon
 from uploader.watcher.workers.watcher import WatcherThread
 from uploader.watcher.profile import WatcherProfile
+from uploader.watcher.update_policy import FINISH_INSPECTION_RETRY_SECONDS
 from uploader.watcher.update_policy import UPDATE_CONTINUATION_LINK_SECONDS
 from uploader.watcher.update_policy import UPDATE_CONTINUATION_POLL_MS
 from uploader.watcher.update_policy import UPDATE_CONTINUATION_TARGET_RETRY_MS
@@ -68,11 +72,175 @@ import logging
 import platform
 import queue
 
+SupportReportInputs = tuple[
+    str, dict[str, str | int | float | bool | None], dict[str, str], tuple[str, ...],
+]
+
 
 
 
 class EventDeliveryMixin:
     """Own this cohesive WatcherApp UI behavior domain."""
+
+    def _accept_pending_finish_inspection(
+        self, payload: dict[str, object], *, failed: bool,
+    ) -> None:
+        """Resolve one owned read of the existing durable Finish request.
+
+        Args:
+            payload (dict[str, object]): Binding, generation, and either
+                transient error evidence, a pinned missing-journal witness,
+                or an eligible session ID and its saved scope.
+            failed (bool): Whether the owner could not complete its read.
+        Returns:
+            None: Re-arms bounded or pinned read-only observation, starts only
+                an exact proven Finish, or leaves retained work for review.
+        """
+        if (payload.get('generation') != self._finish_resume_generation
+                or payload.get('binding') != self._finish_resume_checked):
+            return
+        binding = payload.get('binding')
+        if not isinstance(binding, str):
+            return
+        self._finish_resume_inspecting = False
+        if (self.exiting or getattr(self, '_finish_resume_cancelled', False) is True
+                or type(self).watcher_reset_blocked(self)):
+            self._finish_resume_retry_at = None
+            self._finish_resume_waiting_witness = None
+            return
+        if getattr(self, '_settings_save_pending', False) is True:
+            self._finish_resume_retry_at = watcher_state.time.monotonic()
+            waiting_witness = payload.get('waiting_witness')
+            existing = getattr(self, '_finish_resume_waiting_witness', None)
+            if (isinstance(waiting_witness, PendingFinishCaptureWitness)
+                    and payload.get('retryable') is True):
+                if existing is None or existing == waiting_witness:
+                    self._finish_resume_waiting_witness = waiting_witness
+                else:
+                    self._finish_resume_retry_at = None
+                    self._finish_resume_waiting_witness = None
+            elif (not failed and isinstance(
+                    existing, PendingFinishCaptureWitness,
+            ) and payload.get('waiting_witness') != existing):
+                self._finish_resume_retry_at = None
+                self._finish_resume_waiting_witness = None
+            return
+        authority = self._finish_resume_current_authority(binding)
+        current_scope = None if authority is None else authority[1]
+        if current_scope is None:
+            self._finish_resume_retry_at = None
+            self._finish_resume_waiting_witness = None
+            return
+        if authority[0] is not getattr(self, '_finish_resume_checked_mode', None):
+            self._finish_resume_retry_at = None
+            self._finish_resume_waiting_witness = None
+            self.write_log(gettext(
+                'Pending Finish inspection could not verify retained work.',
+            ), 'warning')
+            return
+        if failed:
+            retry_at = watcher_state.time.monotonic() + FINISH_INSPECTION_RETRY_SECONDS
+            waiting_witness = payload.get('waiting_witness')
+            if (isinstance(waiting_witness, PendingFinishCaptureWitness)
+                    and payload.get('retryable') is True):
+                existing = getattr(self, '_finish_resume_waiting_witness', None)
+                if (waiting_witness.active_capture.binding != payload.get('binding')
+                        or waiting_witness.active_capture.scope != current_scope
+                        or (existing is not None and existing != waiting_witness)):
+                    self._finish_resume_retry_at = None
+                    self._finish_resume_waiting_witness = None
+                    self.write_log(gettext(
+                        'Pending Finish inspection could not verify retained work.',
+                    ), 'warning')
+                    return
+                self._finish_resume_waiting_witness = waiting_witness
+                if existing is None:
+                    self.write_log(gettext(
+                        'Will retry reading the saved Finish request.',
+                    ), 'info')
+                self._finish_resume_retry_at = retry_at
+                return
+            existing = getattr(self, '_finish_resume_waiting_witness', None)
+            if isinstance(existing, PendingFinishCaptureWitness):
+                if (payload.get('retryable') is True
+                        and retry_at < self._finish_resume_retry_until):
+                    # Keep the pin only for bounded in-window recovery; the
+                    # next read must revalidate both plan and marker equality.
+                    self._finish_resume_retry_at = retry_at
+                    return
+                self._finish_resume_retry_at = None
+                self._finish_resume_waiting_witness = None
+                self.write_log(gettext(
+                    'Pending Finish inspection could not verify retained work.',
+                ), 'warning')
+                return
+            self._finish_resume_waiting_witness = None
+            if (payload.get('retryable') is True
+                    and retry_at < self._finish_resume_retry_until):
+                if getattr(self, '_finish_resume_retry_at', None) is None:
+                    self.write_log(gettext(
+                        'Will retry reading the saved Finish request.',
+                    ), 'info')
+                self._finish_resume_retry_at = retry_at
+            else:
+                self._finish_resume_retry_at = None
+                self.write_log(gettext(
+                    'Pending Finish inspection could not verify retained work.',
+                ), 'warning')
+            return
+        self._finish_resume_retry_at = None
+        waiting_witness = getattr(
+            self, '_finish_resume_waiting_witness', None,
+        )
+        returned_witness = payload.get('waiting_witness')
+        if (isinstance(waiting_witness, PendingFinishCaptureWitness)
+                and returned_witness != waiting_witness):
+            self._finish_resume_waiting_witness = None
+            self.write_log(gettext(
+                'Pending Finish inspection could not verify retained work.',
+            ), 'warning')
+            return
+        if (not isinstance(waiting_witness, PendingFinishCaptureWitness)
+                and returned_witness is not None):
+            return
+        self._finish_resume_waiting_witness = None
+        sessions = payload.get('sessions')
+        if (not isinstance(sessions, list) or len(sessions) != 1
+                or not isinstance(sessions[0], str)
+                or sessions[0] in self._finish_resume_attempted_sessions
+                or payload.get('unambiguous') is not True or self.flights.busy()
+                or self.updates.gate.active is True
+                or getattr(self, '_ordinary_restart_closing', False) is True
+                or (self.worker is not None and self.worker.is_alive())):
+            return
+        if (payload.get('candidate_scope') != current_scope
+                or self._finish_resume_current_authority(binding)
+                != authority):
+            return
+        session_id = sessions[0]
+        self._finish_resume_attempted_sessions.add(session_id)
+        self._next_finish_trigger_reason = 'startup_resume'
+        self.write_log(
+            f'Resuming original Finish once: session={session_id}; trigger=startup_resume.',
+            'info',
+        )
+        # Disk capture consent never invents legacy Revoke consent.
+        self.flights.begin(False, automatic=True, startup_session_id=session_id)
+
+    def _ordinary_restart_event_is_current(
+        self, event: dict[str, object],
+    ) -> bool:
+        """Match one ordinary restart terminal event to its current request.
+
+        Args:
+            event (dict[str, object]): Queued ready or failed close result.
+
+        Returns:
+            bool: True only when the event belongs to the active generation.
+        """
+        return event.get('generation') == getattr(
+            self, '_ordinary_restart_generation', 0,
+        )
 
     def _cancel_event_ui_callbacks(self) -> None:
         """Cancel owned event and activity callbacks before Tk shutdown.
@@ -457,7 +625,9 @@ class EventDeliveryMixin:
                     finish_diagnostics, ensure_ascii=False,
                 ),
                 f"UTC synchronization: {self.utc_sync.status()}",
+                format_utc_preference_support(getattr(self, 'utc_preference', None)),
                 f"Import: {self.import_activity_var.get()} | {job_summary}",
+                format_import_support_health(getattr(self, "manual_worker", None)),
                 f"AI: {self.ai_activity_var.get()}",
                 f"Media capabilities: {capability_summary}",
                 "Event-loop observations: "
@@ -481,41 +651,194 @@ class EventDeliveryMixin:
         return redact_text(raw, [self.api_key_var.get().strip()], redact_paths=True)
 
 
-    def support_report(self) -> str:
-        """Build the local support report from current owners and a bounded log.
+    def _capture_support_report_inputs(self) -> SupportReportInputs:
+        """Capture one typed, privacy-filterable report snapshot on Tk.
 
         Returns:
-            str: Privacy-filtered report with runtime, settings and log status.
+            SupportReportInputs: Diagnostic text, primitive settings and runtime
+                facts, and credentials captured for later redaction.
         """
         config = self.config
-        settings = {
+        settings: dict[str, str | int | float | bool | None] = {
             key: value for key, value in config.to_dict().items()
             if type(value) in (str, int, float, bool) or value is None
         }
-        return build_support_report(
-            type(self).diagnostic_snapshot(self), settings,
-            {
-                "app_version": runtime.APP_VERSION,
-                "python_version": runtime.sys.version.split()[0],
-                "platform": platform.system() + " " + platform.release(),
-                "machine": platform.machine(),
-                "runtime": "installed" if getattr(runtime.sys, "frozen", False) else "source",
-                "tk": str(self.root.tk.call("info", "patchlevel")),
-                "pillow": str(getattr(runtime.Image, "__version__", "unavailable")),
-            }, watcher_state.LOG_PATH, secrets=(self.api_key_var.get().strip(),),
+        runtime_info: dict[str, str] = {
+            "app_version": runtime.APP_VERSION,
+            "python_version": runtime.sys.version.split()[0],
+            "platform": platform.system() + " " + platform.release(),
+            "machine": platform.machine(),
+            "runtime": "installed" if getattr(runtime.sys, "frozen", False) else "source",
+            "tk": str(self.root.tk.call("info", "patchlevel")),
+            "pillow": str(getattr(runtime.Image, "__version__", "unavailable")),
+        }
+        return (
+            type(self).diagnostic_snapshot(self), settings, runtime_info,
+            (self.api_key_var.get().strip(),),
         )
 
 
+    def support_report(
+        self, snapshot: SupportReportInputs | None = None,
+    ) -> str:
+        """Build an immediate local support report without reading the log.
+
+        Args:
+            snapshot (SupportReportInputs | None): Captured Tk-safe inputs to
+                reuse, or None to capture a fresh snapshot.
+        Returns:
+            str: Privacy-filtered runtime and diagnostic snapshot available now.
+        """
+        diagnostic, settings, runtime_info, secrets = (
+            snapshot if snapshot is not None
+            else type(self)._capture_support_report_inputs(self)
+        )
+        return build_support_report(
+            diagnostic, settings, runtime_info, secrets=secrets,
+        )
+
+
+    def _request_support_report_log(
+        self, generation: int, snapshot: SupportReportInputs,
+    ) -> None:
+        """Queue one latest-wins optional support log read off the Tk thread.
+
+        Args:
+            generation (int): Preview generation allowed to receive the result.
+            snapshot (SupportReportInputs): One already captured report snapshot.
+        Returns:
+            None: One coalesced reader owns local log access and publishes only
+                a privacy-filtered terminal result through the existing queue.
+        """
+        lock = getattr(self, "_support_report_reader_lock", None)
+        if lock is None:
+            lock = watcher_state.threading.Lock()
+            self._support_report_reader_lock = lock
+            self._support_report_pending: tuple[int, SupportReportInputs] | None = None
+            self._support_report_reader_active = False
+            self._support_report_reader_token = 0
+            self._support_report_reader_entered_token = None
+        with lock:
+            self._support_report_pending = (generation, snapshot)
+            if self._support_report_reader_active:
+                return
+            self._support_report_reader_active = True
+            self._support_report_reader_token += 1
+            reader_token = self._support_report_reader_token
+        try:
+            reader = watcher_state.threading.Thread(
+                target=type(self)._read_support_report_logs,
+                args=(self, lock, reader_token),
+                name="PHPGallerySupportReportReader",
+                daemon=True,
+            )
+            reader.start()
+        except Exception as exc:  # noqa: BLE001
+            with lock:
+                reader_entered = (
+                    self._support_report_reader_entered_token == reader_token
+                )
+                if not reader_entered:
+                    self._support_report_pending = None
+                    self._support_report_reader_active = False
+                    self._support_report_reader_token += 1
+            if not reader_entered:
+                self.events.put({
+                    "kind": "support_report_ready",
+                    "payload": {
+                        "generation": generation,
+                        "failure": type(exc).__name__,
+                    },
+                })
+
+
+    def _read_support_report_logs(
+        self, lock: watcher_state.threading.Lock, reader_token: int,
+    ) -> None:
+        """Read coalesced support requests and publish safe results only.
+
+        Args:
+            lock (threading.Lock): Serializes the single reader and latest request.
+            reader_token (int): Rejects a target arriving after start refusal.
+        Returns:
+            None: Publishes one exact report or exception category per read;
+                no Tk widgets or callbacks are accessed from this thread.
+        """
+        with lock:
+            if (not self._support_report_reader_active
+                    or reader_token != self._support_report_reader_token):
+                return
+            self._support_report_reader_entered_token = reader_token
+        while True:
+            with lock:
+                request = self._support_report_pending
+                self._support_report_pending = None
+                if request is None:
+                    self._support_report_reader_active = False
+                    self._support_report_reader_entered_token = None
+                    return
+            generation, snapshot = request
+            diagnostic, settings, runtime_info, secrets = snapshot
+            try:
+                report = build_support_report(
+                    diagnostic, settings, runtime_info, watcher_state.LOG_PATH,
+                    secrets=secrets,
+                )
+                result: dict[str, JsonValue] = {
+                    "generation": generation, "report": report,
+                }
+            except Exception as exc:  # noqa: BLE001
+                result: dict[str, JsonValue] = {
+                    "generation": generation, "failure": type(exc).__name__,
+                }
+            self.events.put({"kind": "support_report_ready", "payload": result})
+
+
+    def _accept_support_report_result(self, payload: dict[str, JsonValue]) -> None:
+        """Apply one current support report result to its owning Tk preview.
+
+        Args:
+            payload (dict[str, JsonValue]): Reader generation and safe report or
+                exception-category result from the event queue.
+        Returns:
+            None: Ignores stale or closed panels and updates only the current
+                preview with one terminal outcome.
+        """
+        panel = getattr(self, "_support_panel", None)
+        if (payload.get("generation") != getattr(self, "_support_report_generation", -1)
+                or panel is None or not panel.winfo_exists()):
+            return
+        status = getattr(self, "_support_report_status", None)
+        preview = getattr(self, "_support_report_preview", None)
+        if status is None or preview is None:
+            return
+        failure = payload.get("failure")
+        if isinstance(failure, str):
+            status.set(gettext("Report collection failed: ") + failure)
+            return
+        report = payload.get("report")
+        if not isinstance(report, str):
+            status.set(gettext("Report collection failed: ") + "InvalidResult")
+            return
+        self._support_report_display = report
+        preview.configure(state="normal")
+        preview.delete("1.0", "end")
+        preview.insert("1.0", report)
+        preview.configure(state="disabled")
+        status.set(gettext("Report ready · {report_count:,} characters · collected locally").format(
+            report_count=len(report),
+        ))
+
+
     def copy_diagnostics(self) -> None:
-        """Copy the complete redacted support report after explicit selection.
+        """Copy the immediate redacted report without waiting for local log I/O.
 
         Returns:
-            None: Replaces the clipboard and records the local copy action.
+            None: Replaces the clipboard with the current in-memory snapshot.
         """
         safe = type(self).support_report(self)
         self.root.clipboard_clear()
         self.root.clipboard_append(safe)
-        self.write_log("Redacted diagnostic details copied to clipboard.", "system")
 
 
     def open_support_report(self) -> None:
@@ -562,7 +885,12 @@ class EventDeliveryMixin:
         runtime.ttk.Label(panel, textvariable=status, padding=(16, 10)).grid(
             row=3, column=0, sticky="ew",
         )
-        report = ""
+        self._support_report_generation = getattr(
+            self, "_support_report_generation", 0,
+        ) + 1
+        self._support_report_status = status
+        self._support_report_preview = preview
+        self._support_report_display = ""
 
         def refresh() -> None:
             """Replace the preview with a fresh passive diagnostic snapshot.
@@ -570,19 +898,20 @@ class EventDeliveryMixin:
             Returns:
                 None: Updates report text and collection status without HTTP.
             """
-            nonlocal report
             try:
-                report = self.support_report()
+                snapshot = self._capture_support_report_inputs()
+                report = self.support_report(snapshot)
             except (OSError, ValueError, RuntimeError, runtime.tk.TclError) as exc:
                 status.set(gettext("Report collection failed: ") + type(exc).__name__)
                 return
+            self._support_report_display = report
             preview.configure(state="normal")
             preview.delete("1.0", "end")
             preview.insert("1.0", report)
             preview.configure(state="disabled")
-            status.set(gettext("Report ready · {report_count:,} characters · collected locally").format(
-                report_count=len(report),
-            ))
+            self._support_report_generation += 1
+            self._request_support_report_log(self._support_report_generation, snapshot)
+            status.set(gettext("Loading…"))
 
         def copy_report() -> None:
             """Copy exactly the report currently displayed for review.
@@ -590,6 +919,7 @@ class EventDeliveryMixin:
             Returns:
                 None: Replaces clipboard contents only after a report exists.
             """
+            report = self._support_report_display
             if report:
                 self.root.clipboard_clear()
                 self.root.clipboard_append(report)
@@ -601,6 +931,7 @@ class EventDeliveryMixin:
             Returns:
                 None: Saves UTF-8 text or retains the preview on cancel/failure.
             """
+            report = self._support_report_display
             if not report:
                 return
             selected = runtime.filedialog.asksaveasfilename(
@@ -622,6 +953,23 @@ class EventDeliveryMixin:
         Button(actions, text=gettext("Copy report"), command=copy_report).pack(side="left", padx=8)
         Button(actions, text=gettext("Save report…"), command=save_report, style="Primary.TButton").pack(side="left")
         Button(actions, text=gettext("Close"), command=panel.destroy).pack(side="right")
+        def panel_destroyed(event: runtime.tk.Event) -> None:
+            """Fence queued optional reads when this exact preview is destroyed.
+
+            Args:
+                event (tkinter.Event): Tk destruction notification.
+            Returns:
+                None: Invalidates this panel's result generation and releases
+                    references without touching any replacement panel.
+            """
+            if event.widget is panel:
+                if getattr(self, "_support_panel", None) is panel:
+                    self._support_report_generation += 1
+                    self._support_panel = None
+                    self._support_report_status = None
+                    self._support_report_preview = None
+
+        panel.bind("<Destroy>", panel_destroyed, add="+")
         panel.grab_set()
         preview.focus_set()
         refresh()
@@ -782,16 +1130,29 @@ class EventDeliveryMixin:
         self.refresh_watcher_header()
         import_caption = self.import_activity_var.get()
         if preflight_running:
-            next_import_caption = "Import: preflight"
+            next_import_caption = (
+                "Import: preparing resume"
+                if getattr(self, "_paused_import_resume_context", None) is not None
+                else "Import: preflight"
+            )
         elif manual_running:
             next_import_caption = (
-                "Import: paused" if self.manual_worker and self.manual_worker.pause_event.is_set()
+                "Import: pausing"
+                if getattr(self, "_persistent_pause_pending_job_id", None)
+                else "Import: paused"
+                if self.manual_worker and self.manual_worker.pause_event.is_set()
                 else "Import: running"
             )
         else:
             next_import_caption = (
                 import_caption if import_caption.startswith("Import: failed") else "Import: idle"
             )
+            if (getattr(self, "_persistent_paused_import_job_id", None)
+                    or (self.current_job is not None
+                        and getattr(self.current_job, "paused", False) is True)):
+                next_import_caption = "Import: paused"
+            elif getattr(self, "_paused_import_resume_context", None) is not None:
+                next_import_caption = "Import: preparing resume"
         if import_caption != next_import_caption:
             self.import_activity_var.set(next_import_caption)
         if ai_running:
@@ -834,7 +1195,8 @@ class EventDeliveryMixin:
 
         Returns:
             None: Preserves FIFO handling, publishes the latest batch footer
-                and schedules one later batch.
+                and schedules one later batch. A pending ordinary close is
+                rechecked once after this event batch on the same Tk owner.
         """
         if self.exiting or self._drain_running:
             return
@@ -843,17 +1205,26 @@ class EventDeliveryMixin:
         budget_exhausted = False
         batch_started = watcher_state.time.perf_counter()
         try:
+            utc_sync = getattr(self, "utc_sync", None)
+            if utc_sync is not None:
+                utc_sync.reconcile()
             budget_exhausted = self._drain_event_batch()
             if not self.exiting:
                 if hasattr(self, "_import_presentation_after"):
                     self._receive_import_history()
                     self._flush_import_presentation()
+                    self._refresh_import_retry_caption()
+                    self._adopt_paused_import_resume_if_ready()
+                    self._settle_paused_import_completion()
                 self._flush_activity_footer()
                 type(self)._flush_visible_log(self)
                 self.refresh_contextual_watcher_copy()
                 self.refresh_activity_monitor_state()
                 self.refresh_revoke_button_state()
                 self._refresh_watcher_health_caption()
+            if (not self.exiting
+                    and getattr(self, '_deferred_close_active', False) is True):
+                type(self)._resume_deferred_close_if_ready(self)
         finally:
             elapsed_ms = (watcher_state.time.perf_counter() - batch_started) * 1000.0
             self._event_drain_last_ms = elapsed_ms
@@ -874,6 +1245,29 @@ class EventDeliveryMixin:
                         or (worker is not None and worker.is_alive())):
                     delay_ms = min(delay_ms, IMPORT_PRESENTATION_INTERVAL_MS)
                 self._schedule_event_drain(delay_ms)
+
+    def _refresh_import_retry_caption(self) -> None:
+        """Show the current Import's retry without obscuring its controls.
+
+        Returns:
+            None: Uses the existing Tk status and worker poll. When waiting
+                clears, restores the running label only if it still owns the
+                displayed text.
+        """
+        worker = getattr(self, 'manual_worker', None)
+        previous = getattr(self, '_import_retry_caption', '')
+        caption = ''
+        if worker is not None and worker.is_alive():
+            status = self.manual_status_var
+            caption = format_fifo_retry_caption(
+                worker.latest_import_retry_health(), self.flights.ui_language.get(),
+            )
+            current = status.get()
+            if caption and current != caption:
+                status.set(caption)
+            elif not caption and previous and current == previous:
+                status.set(gettext('Import running'))
+        self._import_retry_caption = caption
 
     def _refresh_watcher_health_caption(self) -> None:
         """Show new stalled or blocked health from the cached live worker.
@@ -1036,6 +1430,19 @@ class EventDeliveryMixin:
             if isinstance(event, dict):
                 kind = str(event.get("kind", "") or "")
                 payload = event.get("payload", {}) if isinstance(event.get("payload", {}), dict) else {}
+                if kind == "paused_import_resume_prepared":
+                    preparation = payload.get("preparation")
+                    generation = payload.get("generation")
+                    if (preparation is self.preflight_worker
+                            and isinstance(generation, int)
+                            and generation == getattr(preparation, "generation", None)):
+                        self._paused_import_resume_result = (
+                            preparation, generation,
+                        )
+                    continue
+                if kind == "support_report_ready":
+                    self._accept_support_report_result(payload)
+                    continue
                 if kind == 'watch_start_prepared':
                     self.finish_watcher_start(payload)
                     continue
@@ -1358,18 +1765,27 @@ class EventDeliveryMixin:
                         self._update_resume_status = 'stage=resume; reason=mode_unverified'
                     continue
                 if kind == 'ordinary_restart_ready':
+                    if not self._ordinary_restart_event_is_current(event):
+                        continue
                     if type(self).watcher_reset_blocked(self):
                         self._ordinary_restart_closing = False
                         self._ordinary_restart_thread = None
                         continue
                     self._ordinary_restart_prepared = True
                     self._ordinary_restart_closing = False
+                    self._ordinary_restart_thread = None
                     if event.get('restart') is True:
                         self.close(restart=True)
                     else:
                         self.close()
                     continue
+                if kind == 'ordinary_restart_pausing':
+                    if self._ordinary_restart_event_is_current(event):
+                        self._set_watcher_recording(False)
+                    continue
                 if kind == 'ordinary_restart_failed':
+                    if not self._ordinary_restart_event_is_current(event):
+                        continue
                     self._ordinary_restart_closing = False
                     self._ordinary_restart_thread = None
                     if type(self).watcher_reset_blocked(self):
@@ -1496,32 +1912,9 @@ class EventDeliveryMixin:
                         self._start_prepared_update_resume(record, worker, recorder, target)
                     continue
                 if kind in ('watch_finish_resume_ready', 'watch_finish_resume_failed'):
-                    self._finish_resume_inspecting = False
-                    if payload.get('generation') != self._finish_resume_generation:
-                        continue
-                    if kind == 'watch_finish_resume_failed':
-                        self.write_log(
-                            'Pending Finish discovery failed; no automatic retry was started.',
-                            'warning',
-                        )
-                        continue
-                    sessions = payload.get('sessions')
-                    if (isinstance(sessions, list) and len(sessions) == 1
-                            and isinstance(sessions[0], str)
-                            and sessions[0] not in self._finish_resume_attempted_sessions
-                            and payload.get('unambiguous') is True
-                            and self.flights.binding() == payload.get('binding')
-                            and not self.flights.busy()
-                            and not (self.worker is not None and self.worker.is_alive())):
-                        session_id = sessions[0]
-                        self._finish_resume_attempted_sessions.add(session_id)
-                        self._next_finish_trigger_reason = 'startup_resume'
-                        self.write_log(
-                            f'Resuming original Finish once: session={session_id}; '
-                            'trigger=startup_resume.', 'info',
-                        )
-                        # Disk capture consent never invents legacy Revoke consent.
-                        self.flights.begin(False, automatic=True)
+                    self._accept_pending_finish_inspection(
+                        payload, failed=kind == 'watch_finish_resume_failed',
+                    )
                     continue
                 if kind == 'watch_queue_recovery_failed':
                     self._queue_recovery_pending = False
@@ -1750,6 +2143,24 @@ class EventDeliveryMixin:
                             self._watcher_last_scan_at = timestamp
                             self.watch_last_scan_var.set(gettext("Last successful scan: ") + watcher_state.time.strftime("%Y-%m-%d %H:%M:%S", watcher_state.time.localtime(timestamp)))
                             self.refresh_watcher_header()
+                elif kind == "settings_save_result":
+                    generation = payload.get('generation')
+                    settling_deferred_close = (
+                        getattr(self, '_deferred_close_active', False) is True
+                        and getattr(self, '_settings_save_pending', False) is True
+                        and type(generation) is int
+                        and generation == getattr(self, '_settings_save_generation', None)
+                    )
+                    type(self).finish_settings_save(self, payload)
+                    if settling_deferred_close:
+                        type(self)._settle_deferred_close_settings(
+                            self, generation,
+                            isinstance(payload.get('error'), str)
+                            or isinstance(payload.get('registration_error'), str)
+                            or not isinstance(payload.get('config'), watcher_state.WatcherConfig),
+                        )
+                elif kind == "thumbnail_preference_result":
+                    type(self).finish_thumbnail_batch_preference(self, payload)
                 elif kind in {"connection_ready", "connection_warning", "connection_error"}:
                     explicit = bool(payload.get("explicit_test", False))
                     if explicit:
@@ -1772,11 +2183,10 @@ class EventDeliveryMixin:
                         continue
                     if kind == "connection_ready":
                         label = str(payload.get("gallery_label", "gallery") or "gallery")
+                        title = str(payload.get("gallery_title", "") or "").strip()
                         resolved_url = str(payload.get("normalized_url", "") or "")
                         self.gallery_label_var.set(gettext("Target gallery: ") + label)
-                        self.gallery_title_var.set(
-                            str(payload.get("gallery_title", "") or "").strip()
-                        )
+                        self.gallery_title_var.set(title)
                         type(self)._publish_connection_text(self, "status", gettext_noop("Connected"))
                         type(self)._publish_connection_text(
                             self, "detail",
@@ -1784,25 +2194,6 @@ class EventDeliveryMixin:
                             endpoint=resolved_url,
                         )
                         if explicit:
-                            saved_url = self.config.gallery_url.strip()
-                            saved_key = self.config.api_key.strip()
-                            current_url = self.gallery_url_var.get().strip()
-                            current_key = self.api_key_var.get().strip()
-                            if (
-                                resolved_url
-                                and resolved_url != saved_url
-                                and current_url == saved_url
-                                and current_key == saved_key
-                                and not getattr(self, "api_key_revoke_running", False)
-                            ):
-                                resolved_config = watcher_state.replace(self.config, gallery_url=resolved_url)
-                                try:
-                                    resolved_config = self._save_owned_config(resolved_config)
-                                    self.config = resolved_config
-                                    self.gallery_url_var.set(resolved_url)
-                                    self.write_log("Working Gallery API route detected and saved: " + resolved_url, "system")
-                                except Exception as exc:  # noqa: BLE001
-                                    self.write_log("Connection succeeded, but saving the working API route failed: " + str(exc), "warning")
                             self.write_log("Connection test succeeded for gallery " + label + ".", "success")
                             self.record_activity(
                                 "success", gettext_noop(
@@ -1812,23 +2203,9 @@ class EventDeliveryMixin:
                             )
                         if (not payload.get('linked_binding')
                                 and not self.api_key_revoke_running):
-                            saved_url = watcher_state.normalize_upload_url(
-                                self.config.gallery_url,
+                            self._remember_verified_legacy_route(
+                                label, title, resolved_url=resolved_url if explicit else '',
                             )
-                            saved_key = self.config.api_key.strip()
-                            if (saved_url and saved_key
-                                    and watcher_state.normalize_upload_url(
-                                        self.gallery_url_var.get(),
-                                    ) == saved_url
-                                    and self.api_key_var.get().strip() == saved_key):
-                                self._verified_legacy_gallery = (
-                                    self.config._snapshot_token,
-                                    connection_binding(saved_url, saved_key),
-                                    label,
-                                    str(payload.get('gallery_title', '') or '').strip(),
-                                )
-                            else:
-                                self._verified_legacy_gallery = None
                     elif kind == "connection_warning":
                         type(self)._publish_connection_text(
                             self, "status", gettext_noop("Connection warning"),
@@ -1977,14 +2354,22 @@ class EventDeliveryMixin:
                         self._finish_import_presentation(
                             job_id, cancelled=bool(payload.get("cancelled", False)),
                             needs_review=bool(payload.get("needs_review", False)),
+                            paused=payload.get("paused") is True,
                         )
                         continue
                     self._flush_import_presentation(force=True)
                     paused = bool(payload.get("paused", False))
-                    self.manual_status_var.set(gettext("Import paused") if paused else gettext("Import running"))
-                    self.import_activity_var.set("Import: paused" if paused else "Import: running")
-                    self.pause_import_button.configure(state="disabled" if paused else "normal")
-                    self.resume_import_button.configure(state="normal" if paused else "disabled")
+                    if paused:
+                        self._persistent_pause_pending_job_id = job_id
+                        self.manual_status_var.set(gettext("Pausing import…"))
+                        self.import_activity_var.set("Import: pausing")
+                        self.pause_import_button.configure(state="disabled")
+                        self.resume_import_button.configure(state="disabled")
+                    else:
+                        self.manual_status_var.set(gettext("Import running"))
+                        self.import_activity_var.set("Import: running")
+                        self.pause_import_button.configure(state="normal")
+                        self.resume_import_button.configure(state="disabled")
                 elif kind == "thumbnail_fallback":
                     filename = str(payload.get("filename", "") or "")
                     reason = str(payload.get("reason", "") or "")

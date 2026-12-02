@@ -10,9 +10,11 @@
 # License: MIT License (see LICENSE file in repository)
 """Own desktop configuration and linked destination lifecycle."""
 
+from contextlib import contextmanager
 from dataclasses import replace
 import math
 import threading
+from typing import Iterator
 
 from uploader.config import (
     BYTES_PER_GIB,
@@ -25,7 +27,9 @@ from uploader.desktop_connection import (
     LinkedRecoveryActions,
     RuntimeSettings,
     RuntimeValues,
+    StartupRegistrationFailure,
     open_saved_upload_session,
+    saved_desktop_gallery_binding,
 )
 from uploader.flight_jobs import (
     ImportBindings,
@@ -45,6 +49,7 @@ from uploader.mode_coordinator import (
     GuiModeOwner,
     ModeCoordinatorError,
 )
+from uploader.offline_linking import OfflineBinding
 from uploader.state_store import JobStateStore, accepted_work_owner
 from uploader.upload_mode import ModeRecord
 from uploader.watcher import state as watcher_state
@@ -96,6 +101,10 @@ class DesktopConfiguration:
                 self.probe_linked_recovery, self.linked_recovery_is_current,
                 self.review_linked_recovery,
             ),
+            present_mode=self.connection_presentation,
+            hold_link_authority=self.hold_link_authority,
+            select_reapproved=self.select_reapproved,
+            present_target=self.target_presentation,
         )
         self.settings = RuntimeSettings(self.values, self.save_values)
 
@@ -116,6 +125,15 @@ class DesktopConfiguration:
         with self._target_lock:
             return self.mode.view().record
 
+    def connection_presentation(self) -> ModeRecord | None:
+        """Return the immutable mode snapshot for labels without taking locks.
+
+        Returns:
+            ModeRecord | None: Last projected selection, or no known selection.
+        """
+        view = self.mode.presentation_view()
+        return view.record if view is not None else None
+
     def active(self) -> LinkedUploadTarget | None:
         """Return a live grant only when it matches the verified saved mode.
 
@@ -135,6 +153,41 @@ class DesktopConfiguration:
                     and target.session.can_upload()):
                 return target
             return None
+
+    def target_presentation(self) -> LinkedUploadTarget | None:
+        """Return the last live upload owner without waiting for native I/O.
+
+        Returns:
+            LinkedUploadTarget | None: Cached identity for presentation only.
+        """
+        return self.target
+
+    @contextmanager
+    def hold_link_authority(
+        self, record: ModeRecord | None, target: LinkedUploadTarget | None,
+    ) -> Iterator[None]:
+        """Retain the exact selected mode until a link mutation settles.
+
+        Args:
+            record (ModeRecord | None): Previously reviewed saved selection,
+                including verified absence on a new profile.
+            target (LinkedUploadTarget | None): Exact active owner, or None
+                when the reviewed selection has no verified live target.
+        Returns:
+            Iterator[None]: Native mode lease held across the protected command.
+        Raises:
+            ModeCoordinatorError: The record, active owner or mode evidence changed.
+        """
+        with self._target_lock:
+            view = self.mode.view()
+            if view.record != record or self.active() is not target:
+                raise ModeCoordinatorError('The selected gallery connection changed.')
+            captured = capture_worker_config(self.config)
+            work = self.mode.acquire('local', self.store.mode_port(captured))
+        with work:
+            if work.view is not view:
+                raise ModeCoordinatorError('The selected gallery connection changed.')
+            yield
 
     def probe_linked_recovery(self, target: LinkedUploadTarget, size: int) -> tuple[str, str]:
         """Run one observation while the exact target owns upload permission.
@@ -190,26 +243,23 @@ class DesktopConfiguration:
             return review_linked_upload_marker(target, marker, self.active)
 
     def _verify_target_change(self, binding: str) -> None:
-        """Verify accepted local work before changing its mode or credentials.
+        """Verify the shared Import owner before changing the upload target.
 
         Args:
             binding (str): Exact proposed non-secret destination fingerprint.
         Returns:
-            None: No accepted capture or Import will be orphaned.
+            None: Accepted Import work can continue under the proposed target.
+
+        Raises:
+            ValueError: An admitted Import uses a different target.
         """
         root = watcher_state.CONFIG_DIR / 'flights'
-        current = self.saved()
-        old_key = connection_binding(normalize_upload_url(self.config.gallery_url), self.config.api_key)
-        if current is not None and current.mode == 'linked':
-            assert current.issuer is not None and current.account_id is not None and current.gallery_id is not None
-            old_binding = linked_target_binding(current.issuer, current.account_id, current.gallery_id)
-        else:
-            old_binding = old_key
+        # Retained Watcher journals already own their exact target. The mode
+        # coordinator still fences changes while a live upload owns authority.
         with accepted_work_owner(watcher_state.CONFIG_DIR):
-            if ((binding != old_binding and pending_sessions(root, old_binding))
-                    or not JobStateStore(watcher_state.STATE_PATH).admitted_imports_match_target(
-                        ImportBindings(root).entries(), binding,
-                    )):
+            if not JobStateStore(watcher_state.STATE_PATH).admitted_imports_match_target(
+                ImportBindings(root).entries(), binding,
+            ):
                 raise ValueError('Finish or explicitly resolve current work before replacing its gallery connection.')
 
     def _persist(self, proposed: watcher_state.WatcherConfig) -> None:
@@ -235,17 +285,6 @@ class DesktopConfiguration:
 
         self.mode.save(save, first_setup=first)
         self.config = proposed
-
-    def save_watcher_preference(self, proposed: watcher_state.WatcherConfig) -> watcher_state.WatcherConfig:
-        """Persist a narrow Watcher preference through the shared mode owner.
-
-        Args:
-            proposed (WatcherConfig): Complete saved profile with one preference changed.
-        Returns:
-            WatcherConfig: Current configuration after the owner accepted it.
-        """
-        self._persist(proposed)
-        return self.config
 
     def persist_revoked_config(
         self, proposed: watcher_state.WatcherConfig, work: CoordinatedWork,
@@ -337,14 +376,55 @@ class DesktopConfiguration:
             if (record is not None and record.mode == 'linked'
                     and record.issuer == target.issuer and record.account_id == target.user_id
                     and record.gallery_id == target.gallery_id
-                    and pending_sessions(watcher_state.CONFIG_DIR / 'flights', target.binding())
-                    and record.scope != target.session.approved_scope()):
+                    and record.scope != target.session.approved_scope()
+                    and pending_sessions(watcher_state.CONFIG_DIR / 'flights', target.binding())):
                 raise ValueError('Reconnect with the original Watcher upload permissions.')
             if self.mode.view().state == 'first_setup':
                 self._persist(self.config)
             self.mode.select_linked(target)
             self.target = target
             self._save_watcher_binding(target.binding())
+
+    def select_reapproved(
+        self, target: LinkedUploadTarget, expected_mode: ModeRecord,
+        expected_active: LinkedUploadTarget | None, expected_binding: OfflineBinding | None,
+    ) -> None:
+        """Activate a fresh grant for the exact originally selected gallery.
+
+        Args:
+            target (LinkedUploadTarget): Freshly verified grant for this gallery.
+            expected_mode (ModeRecord): Saved account, gallery, scope and
+                generation captured by the reapproval command.
+            expected_active (LinkedUploadTarget | None): The previous live
+                owner, or None if the saved link had no verified live grant.
+            expected_binding (OfflineBinding | None): Exact native hint
+                after the verified write, or verified absence for a transient grant.
+        Returns:
+            None: Admits the new session for the same saved mode generation.
+        Raises:
+            ModeCoordinatorError: Original authority or writer admission changed.
+            ValueError: Retained accepted work cannot use the original target.
+            OSError: The native hint or the retained-profile state is unavailable.
+        """
+        with self._target_lock:
+            view = self.mode.view()
+            if (view.record != expected_mode
+                    or expected_mode.mode != 'linked'
+                    or self.active() is not expected_active
+                    or (expected_mode.issuer, expected_mode.account_id,
+                        expected_mode.gallery_id, expected_mode.scope)
+                    != (target.issuer, target.user_id, target.gallery_id,
+                        target.session.approved_scope())
+                    or not target.session.available()
+                    or not target.session.matches_issuer(target.issuer)
+                    or not target.session.can_upload()):
+                raise ModeCoordinatorError('The selected gallery connection changed.')
+            self._verify_target_change(target.binding())
+            hint = watcher_state.CONFIG_DIR / 'offline-link.json'
+            if saved_desktop_gallery_binding(hint, target.issuer) != expected_binding:
+                raise ModeCoordinatorError('The selected gallery connection changed.')
+            self.mode.select_linked(target, expected=view)
+            self.target = target
 
     def commit_scope_upgrade(
         self, expected_mode: ModeRecord, expected_target: LinkedUploadTarget,
@@ -466,23 +546,59 @@ class DesktopConfiguration:
         finally:
             lease.release()
 
-    def restore_capture_access(self) -> None:
+    def restore_capture_access(
+        self, *, expected_record: ModeRecord | None = None,
+        expected_binding: str | None = None,
+        expected_scope: str | None = None,
+        cancelled: threading.Event | None = None,
+    ) -> None:
         """Restore exactly the same previously authorized native linked grant.
+
+        Args:
+            expected_record (ModeRecord | None): Exact saved authorization record
+                required by a pinned startup Finish.
+            expected_binding (str | None): Exact destination fingerprint pinned
+                by the verified local Finish journal.
+            expected_scope (str | None): Exact upload scope pinned by that journal.
+            cancelled (threading.Event | None): Optional exact Finish cancellation signal.
 
         Returns:
             None: Selects the verified unchanged target without starting a transfer.
+        Raises:
+            ValueError: Saved authorization changed or no longer matches the pin.
         """
-        record = self.saved()
+        with self._target_lock:
+            mode = self.mode.view()
+            record, current_target = mode.record, self.target
         if (record is None or record.mode != 'linked' or record.issuer is None
                 or record.account_id is None or record.gallery_id is None or not record.scope):
             raise ValueError('Reconnect the selected linked gallery.')
-        cancelled = threading.Event()
+        binding = linked_target_binding(record.issuer, record.account_id, record.gallery_id)
+        if (expected_record is not None and record != expected_record
+                or expected_binding is not None and binding != expected_binding
+                or expected_scope is not None and record.scope != expected_scope):
+            raise ValueError('The saved linked authorization changed.')
+        cancelled = cancelled if cancelled is not None else threading.Event()
+        if cancelled.is_set():
+            raise ValueError('The saved linked authorization was cancelled.')
         session = open_saved_upload_session(watcher_state.CONFIG_DIR, record, cancelled)
         try:
             target = verify_linked_upload_target(
                 session, record.issuer, record.account_id, record.scope, record.gallery_id, cancelled,
             )
-            self.select(target)
+            with self._target_lock:
+                if (cancelled.is_set() or self.mode.view() is not mode
+                        or self.target is not current_target or target.binding() != binding
+                        or target.session.approved_scope() != record.scope):
+                    raise ValueError('The saved linked authorization changed.')
+                if expected_record is None:
+                    self.select(target)
+                else:
+                    self._verify_target_change(binding)
+                    if cancelled.is_set():
+                        raise ValueError('The saved linked authorization was cancelled.')
+                    self.mode.select_linked(target, expected=mode)
+                    self.target = target
         except Exception:
             session.close()
             raise
@@ -494,7 +610,14 @@ class DesktopConfiguration:
             RuntimeValues: Current typed values including dedicated Watcher choices.
         """
         values = self.config.to_dict()
-        profile = WatcherProfile.load(watcher_state.CONFIG_DIR / 'flights')
+        try:
+            profile = WatcherProfile.load(watcher_state.CONFIG_DIR / 'flights')
+        except OSError:
+            profile = None
+            defaults = watcher_state.WatcherConfig().to_dict()
+            values.update({
+                key: defaults[key] for key in WATCHER_PREFERENCE_TYPES
+            })
         if profile is not None:
             values.update(profile.preferences)
         return values
@@ -506,6 +629,9 @@ class DesktopConfiguration:
             values (RuntimeValues): Changed typed values from the current form.
         Returns:
             RuntimeValues: Read back shared and dedicated Watcher settings.
+        Raises:
+            StartupRegistrationFailure: The new settings were verified but
+                Windows registration could not be updated.
         """
         root = watcher_state.CONFIG_DIR / 'flights'
         profile = WatcherProfile.load(root)
@@ -559,5 +685,8 @@ class DesktopConfiguration:
                 finally:
                     lease.release()
         if 'start_with_windows' in values:
-            synchronize_startup(self.config.start_with_windows)
+            try:
+                synchronize_startup(self.config.start_with_windows)
+            except OSError as error:
+                raise StartupRegistrationFailure(self.values()) from error
         return self.values()

@@ -196,6 +196,50 @@ class CredentialRefreshFenceTests(unittest.TestCase):
         self.assertIn(('read', self.target),
                       self.vault.events[write_index + 1:delete_index])
 
+    def test_pre_dispatch_abort_preserves_exact_original_credential(self) -> None:
+        """Clear an unstarted fence only after old bytes and marker verify.
+
+        Returns:
+            None: The original credential remains readable and the marker is
+                absent only after exact readback verification.
+        """
+        with self.store.refresh_transaction(self.issuer, self.account) as tx:
+            self.assertEqual(b'old', tx.read_current())
+            tx.begin_rotation()
+            tx.abort_unstarted_rotation()
+        self.assertEqual(b'old', self.store.read(self.issuer, self.account))
+        self.assertNotIn(self.marker, self.vault.records)
+        self.assertEqual(1, self.vault.events.count(('delete', self.marker)))
+
+    def test_pre_dispatch_abort_refuses_changed_original_or_marker(self) -> None:
+        """Retain the fence if its original bytes or marker no longer match.
+
+        Returns:
+            None: Mismatched recovery evidence cannot reactivate the credential.
+        """
+        for changed in ('original', 'marker'):
+            with self.subTest(changed=changed):
+                self.vault.records[self.target] = credentials._encode_record(
+                    self.issuer, self.account, b'old',
+                )
+                self.vault.records.pop(self.marker, None)
+                with self.store.refresh_transaction(
+                    self.issuer, self.account,
+                ) as tx:
+                    tx.read_current()
+                    tx.begin_rotation()
+                    if changed == 'original':
+                        self.vault.records[self.target] = (
+                            credentials._encode_record(
+                                self.issuer, self.account, b'newer',
+                            )
+                        )
+                    else:
+                        self.vault.records[self.marker] = b'changed marker'
+                    with self.assertRaises(credentials.CredentialStoreError):
+                        tx.abort_unstarted_rotation()
+                self.assertIn(self.marker, self.vault.records)
+
     def test_unchanged_replacement_keeps_marker(self) -> None:
         """Reject an apparent rotation that returns the old credential.
 

@@ -25,19 +25,28 @@ from .support import (
     selected_image_filetypes,
 )
 from typing import cast
+import threading
 from uploader.diagnostics import redact_text
 from uploader.gallery_information import format_gallery_bytes
-from uploader.import_commands import admit_reviewed_import
+from uploader.import_commands import ImportEvents, admit_reviewed_import
 from uploader.import_commands import read_verified_import_retry
 from uploader.import_commands import select_retry_sources
 from uploader.import_history_reader import ImportHistoryReader
+from uploader.linked_upload import LinkedUploadTarget
+from uploader.mode_coordinator import GuiModeOwner
 from uploader.import_summary import format_preflight_plan_summary
 from uploader.import_ui_snapshot import new_worker_generation
-from uploader.imports.manual_upload import create_import_worker
+from uploader.imports.manual_upload import (
+    ManualUploadThread,
+    create_import_worker,
+    prepare_paused_import_resume,
+)
 from uploader.imports.policy import WATCHER_IMPORT_TREE_ROW_LIMIT
 from uploader.imports.preflight import ImportPreflightThread
 from uploader.models import ImportPlan
+from uploader.models import ImportJob
 from uploader.models import RECOVERABLE_ITEM_STATES
+from uploader.state_store import JobStateStore
 from uploader.ui_theme import Button
 from uploader.ui_theme import GalleryIdentityLabel
 from uploader.ui_theme import GlassCard
@@ -50,6 +59,81 @@ import logging
 # Rationale: 100 ms targets ten visual updates per second. Terminal progress
 #   and explicit lifecycle actions publish immediately.
 IMPORT_PRESENTATION_INTERVAL_MS = 100
+
+
+class _PausedImportResumePreparation(threading.Thread):
+    """Prepare one exact durable paused job away from the Tk owner."""
+
+    def __init__(
+        self, *, events: ImportEvents, config_store: watcher_state.ConfigStore,
+        config: watcher_state.WatcherConfig, owner: GuiModeOwner,
+        job_store: JobStateStore, job_id: str,
+        linked_target: LinkedUploadTarget | None,
+        generation: int,
+    ) -> None:
+        """Capture the immutable scope for one paused-import preparation.
+
+        Args:
+            events (ImportEvents): Application event destination for the result.
+            config_store (ConfigStore): Existing saved-configuration owner.
+            config (WatcherConfig): Exact saved settings snapshot.
+            owner (GuiModeOwner): Existing mode admission owner.
+            job_store (JobStateStore): Durable Import state owner.
+            job_id (str): Exact paused job selected for explicit Resume.
+            linked_target (LinkedUploadTarget | None): Captured linked target.
+            generation (int): UI selection generation fencing this preparation.
+
+        Returns:
+            None: Stores only the captured preparation inputs.
+        """
+        super().__init__(name="PausedImportResumePreparation", daemon=True)
+        self.events = events
+        self.config_store = config_store
+        self.config = config
+        self.owner = owner
+        self.job_store = job_store
+        self.job_id = job_id
+        self.linked_target = linked_target
+        self.generation = generation
+        self.stop_event = threading.Event()
+        self.result: tuple[ManualUploadThread | None, int] | None = None
+        self.error = False
+
+    def stop(self) -> None:
+        """Veto result adoption while allowing physical preparation to settle.
+
+        Returns:
+            None: Marks this result stale without interrupting shared I/O.
+        """
+        self.stop_event.set()
+
+    def run(self) -> None:
+        """Prepare the paused job and enqueue a typed result for Tk admission.
+
+        Returns:
+            None: Queues only after helper work finishes; Tk waits for this
+                thread's physical exit before adopting the unstarted worker.
+        """
+        if self.stop_event.is_set():
+            return
+        try:
+            self.result = prepare_paused_import_resume(
+                self.config_store, self.config, self.owner, self.job_store,
+                self.job_id, self.linked_target, self.events,
+                cancelled=self.stop_event,
+            )
+        except Exception:  # noqa: BLE001
+            self.error = True
+        finally:
+            if not self.stop_event.is_set():
+                self.events.put({
+                    "kind": "paused_import_resume_prepared",
+                    "job_id": self.job_id,
+                    "payload": {
+                        "preparation": self,
+                        "generation": self.generation,
+                    },
+                })
 
 
 class ImportActivityMixin:
@@ -952,6 +1036,7 @@ class ImportActivityMixin:
 
     def _finish_import_presentation(
         self, job_id: str, *, cancelled: bool, needs_review: bool,
+        paused: bool = False,
     ) -> None:
         """Publish the current worker's terminal outcome immediately.
 
@@ -960,6 +1045,7 @@ class ImportActivityMixin:
             cancelled (bool): Whether this logical run was cancelled.
             needs_review (bool): Whether required completion evidence was
                 unavailable or the worker stopped on a recovery/state error.
+            paused (bool): Whether the worker durably parked this job.
 
         Returns:
             None: Updates lifecycle controls and schedules a separate durable
@@ -970,6 +1056,12 @@ class ImportActivityMixin:
         snapshot = view.latest if view is not None else None
         failed = snapshot.counts.failed if snapshot is not None else 0
         cancelled_items = snapshot.counts.cancelled if snapshot is not None else 0
+        if paused:
+            self._pending_paused_import_completion = job_id
+            self._settle_paused_import_completion()
+            return
+        if getattr(self, "_persistent_pause_pending_job_id", None) == job_id:
+            self._persistent_pause_pending_job_id = None
         status = gettext("Import cancelled") if cancelled else gettext("Import finished")
         if needs_review:
             status = gettext("Import needs review")
@@ -1052,6 +1144,7 @@ class ImportActivityMixin:
     def launch_manual_job(
         self, job: ImportJob, paths: List[watcher_state.Path], config: WatcherConfig,
         linked_target: watcher_state.Optional[LinkedUploadTarget] = None,
+        *, prepared_worker: ManualUploadThread | None = None,
     ) -> None:
         """Bind and launch accepted manual-import work for the saved connection.
 
@@ -1061,6 +1154,9 @@ class ImportActivityMixin:
             config (WatcherConfig): Saved connection and upload settings snapshot.
             linked_target (Optional[LinkedUploadTarget]): Captured delegated
                 destination, or None for explicitly selected API-key mode.
+            prepared_worker (ManualUploadThread | None): Exact unstarted worker
+                already verified for a durable paused job, or None for normal
+                admission.
 
         Returns:
             None: Starts the worker after binding, or reports a recovery error.
@@ -1074,6 +1170,17 @@ class ImportActivityMixin:
             )
             return
         if not paths:
+            return
+        if getattr(job, "paused", False) is True and prepared_worker is None:
+            self.manual_status_var.set(gettext("This import is paused. Use Resume to continue it."))
+            self.resume_import_button.configure(state="normal")
+            self.start_import_button.configure(state="disabled")
+            self.retry_failed_button.configure(state="disabled")
+            return
+        if (prepared_worker is not None
+                and (prepared_worker.import_job_id != job.id
+                     or prepared_worker.is_alive())):
+            self.write_log("Paused import preparation became stale; no work was started.", "warning")
             return
         if (self.linking_manager.linked_upload_mode_selected()
                 != (linked_target is not None)):
@@ -1094,27 +1201,50 @@ class ImportActivityMixin:
         if self.manual_local_thumbnails_var.get() and not runtime.local_thumbnail_supported():
             self.write_log("Local thumbnail generation is unavailable. Server thumbnail generation will be used.", "warning")
             use_local_thumbnails = False
-        try:
-            binding = (linked_target.binding() if linked_target is not None
-                       else self.flights.binding())
-            admit_reviewed_import(
-                self.job_store, self.flights.import_bindings, job, binding=binding,
-                generation=config._snapshot_token,
-                approval=getattr(self, '_preflight_approved', None),
-            )
-        except (OSError, ValueError, RuntimeError) as exc:
-            runtime.messagebox.showerror(gettext("Import recovery"), str(exc))
-            return
+        if prepared_worker is None:
+            try:
+                binding = (linked_target.binding() if linked_target is not None
+                           else self.flights.binding())
+                admit_reviewed_import(
+                    self.job_store, self.flights.import_bindings, job, binding=binding,
+                    generation=config._snapshot_token,
+                    approval=getattr(self, '_preflight_approved', None),
+                )
+            except (OSError, ValueError, RuntimeError) as exc:
+                runtime.messagebox.showerror(gettext("Import recovery"), str(exc))
+                return
         self.current_job = job
         self._live_import_view = None
         self._history_import_view = None
         self._import_detail_request = None
         self._import_presentation_after = 0.0
-        self.manual_worker = create_import_worker(
+        self.manual_worker = prepared_worker or create_import_worker(
             self.config_store, config, self.mode_owner, self.job_store, job,
             paths, linked_target, use_local_thumbnails, self.events,
         )
-        self.manual_worker.start()
+        try:
+            self.manual_worker.start()
+        except RuntimeError:
+            if self.manual_worker.is_alive():
+                self.manual_status_var.set(gettext("Import running"))
+                self.import_activity_var.set("Import: running")
+                self.pause_import_button.configure(state="normal")
+                self.resume_import_button.configure(state="disabled")
+                self.cancel_import_button.configure(state="normal")
+                return
+            if prepared_worker is not None:
+                self._present_paused_import(job, select_import=False)
+                self.write_log("Paused import could not start; it remains saved for Resume.", "warning")
+                self.resume_import_button.configure(state="disabled")
+                self.manual_status_var.set(gettext("Import needs review"))
+                return
+            raise
+        if prepared_worker is not None:
+            # This is presentation state only. The worker owns persistence and
+            # will verify the exact pause revision before dispatching anything.
+            job.paused = False
+            self._persistent_paused_import_job_id = None
+            self._persistent_pause_pending_job_id = None
         self.manual_status_var.set(gettext("Import running"))
         self.import_activity_var.set("Import: running")
         self.start_import_button.configure(state="disabled")
@@ -1159,12 +1289,20 @@ class ImportActivityMixin:
         Returns:
             None: Pauses a live worker and updates its controls.
         """
-        if self.manual_worker and self.manual_worker.is_alive():
-            self.manual_worker.pause()
-            self.manual_status_var.set(gettext("Import paused"))
-            self.import_activity_var.set("Import: paused")
-            self.pause_import_button.configure(state="disabled")
-            self.resume_import_button.configure(state="normal")
+        worker = self.manual_worker
+        if (worker is None or not worker.is_alive()
+                or getattr(worker, "job", None) is None):
+            return
+        request = getattr(worker, "request_persistent_pause", None)
+        if not callable(request) or request() is not True:
+            self.manual_status_var.set(gettext("Import needs review"))
+            return
+        self._persistent_pause_pending_job_id = worker.import_job_id
+        self.manual_status_var.set(gettext("Pausing import…"))
+        self.import_activity_var.set("Import: pausing")
+        self.pause_import_button.configure(state="disabled")
+        self.resume_import_button.configure(state="disabled")
+        self.cancel_import_button.configure(state="normal")
 
 
     def resume_manual_upload(self) -> None:
@@ -1176,11 +1314,54 @@ class ImportActivityMixin:
         if getattr(self, "updates", None) is not None and self.updates.blocked():
             return
         if self.manual_worker and self.manual_worker.is_alive():
-            self.manual_worker.resume()
-            self.manual_status_var.set(gettext("Import running"))
-            self.import_activity_var.set("Import: running")
-            self.pause_import_button.configure(state="normal")
-            self.resume_import_button.configure(state="disabled")
+            return
+        job = self.current_job
+        if job is None or getattr(job, "paused", False) is not True:
+            return
+        if self.api_key_revoke_running or self.flights.session_state() != "idle":
+            return
+        if self.preflight_worker is not None and self.preflight_worker.is_alive():
+            return
+        try:
+            config = watcher_state.capture_worker_config(self.config)
+            linked_target = self.capture_linked_target()
+            if (self.linking_manager.linked_upload_mode_selected()
+                    != (linked_target is not None)):
+                raise ValueError("The selected gallery connection changed.")
+        except (OSError, RuntimeError, ValueError):
+            self.manual_status_var.set(gettext("Import needs review"))
+            self.write_log("Paused import settings or target need review before Resume.", "warning")
+            return
+        generation = getattr(self, "_paused_import_resume_generation", 0) + 1
+        self._paused_import_resume_generation = generation
+        self._paused_import_resume_context = (
+            generation, job.id, config._snapshot_token, linked_target,
+        )
+        preparation = _PausedImportResumePreparation(
+            events=self.events,
+            config_store=self.config_store,
+            config=config,
+            owner=self.mode_owner,
+            job_store=self.job_store,
+            job_id=job.id,
+            linked_target=linked_target,
+            generation=generation,
+        )
+        self.preflight_worker = preparation
+        self.manual_status_var.set(gettext("Preparing the paused import"))
+        self.import_activity_var.set("Import: preparing resume")
+        self.resume_import_button.configure(state="disabled")
+        self.start_import_button.configure(state="disabled")
+        self.retry_failed_button.configure(state="disabled")
+        try:
+            preparation.start()
+        except RuntimeError:
+            self.preflight_worker = None
+            self._paused_import_resume_context = None
+            self.manual_status_var.set(gettext("Import paused"))
+            self.import_activity_var.set("Import: paused")
+            self.resume_import_button.configure(state="normal")
+            self.write_log("Paused import preparation could not start.", "warning")
 
 
     def retry_failed_import(self) -> None:
@@ -1202,6 +1383,9 @@ class ImportActivityMixin:
             return
         if self.current_job is None:
             runtime.messagebox.showwarning(gettext("Retry import"), gettext("Select a job in Activity first."))
+            return
+        if getattr(self.current_job, "paused", False) is True:
+            self.manual_status_var.set(gettext("This import is paused. Use Resume to continue it."))
             return
         history_view = getattr(self, "_history_import_view", None)
         if (history_view is not None and history_view.latest is not None
@@ -1279,6 +1463,10 @@ class ImportActivityMixin:
         if not jobs:
             return
         job = jobs[0]
+        if getattr(job, "paused", False) is True:
+            self.current_job = job
+            self._present_paused_import(job, select_import=True)
+            return
         counts = job.counts()
         answer = runtime.messagebox.askyesno(
             gettext("Recover unfinished import"),
@@ -1306,6 +1494,96 @@ class ImportActivityMixin:
         self.render_preflight_plan(self.manual_plan)
         self.select_tab("import")
         self.write_log("Recovered unfinished import for explicit review. No upload was started automatically.", "warning")
+
+
+    def _present_paused_import(
+        self, job: ImportJob, *, select_import: bool,
+    ) -> None:
+        """Keep a durably paused job reachable without starting or prompting.
+
+        Args:
+            job (ImportJob): Exact durable paused job to present.
+            select_import (bool): Whether startup should open the Import page.
+
+        Returns:
+            None: Selects the same job and exposes only explicit Resume.
+        """
+        previous_paused_id = getattr(
+            self, "_persistent_paused_import_job_id", None,
+        )
+        self.current_job = job
+        self.manual_plan = ImportPlan(job=job)
+        self.manual_paths = [watcher_state.Path(item.path) for item in job.items]
+        self.manual_folder = None
+        self.manual_zip = watcher_state.Path(job.source_zip) if job.source_zip else None
+        self.manual_selection_var.set(gettext("Recovered import: ") + job.source_label)
+        self.render_preflight_plan(self.manual_plan)
+        self.manual_preflight_var.set(self.describe_job(job))
+        self.manual_status_var.set(gettext("Import paused"))
+        self.import_activity_var.set("Import: paused")
+        self.start_import_button.configure(state="disabled")
+        self.pause_import_button.configure(state="disabled")
+        self.resume_import_button.configure(state="normal")
+        self.cancel_import_button.configure(state="disabled")
+        self.retry_failed_button.configure(state="disabled")
+        if (getattr(self, "_paused_import_resume_context", None) is not None
+                and self._paused_import_resume_context[1] == job.id
+                and self.preflight_worker is not None
+                and self.preflight_worker.is_alive()):
+            self.manual_status_var.set(gettext("Preparing the paused import"))
+            self.import_activity_var.set("Import: preparing resume")
+            self.resume_import_button.configure(state="disabled")
+            return
+        setattr(self, "_persistent_paused_import_job_id", job.id)
+        if previous_paused_id != job.id:
+            self._paused_import_history_pending_select = job.id
+        self.refresh_job_history()
+        if select_import:
+            self.select_tab("import")
+
+
+    def _settle_paused_import_completion(self) -> None:
+        """Present durable Pause only after the actual upload worker exits.
+
+        Returns:
+            None: Retains a pending terminal result until physical release.
+        """
+        job_id = getattr(self, "_pending_paused_import_completion", None)
+        worker = getattr(self, "manual_worker", None)
+        if not job_id or worker is None or worker.import_job_id != job_id:
+            return
+        if worker.is_alive():
+            return
+        self._pending_paused_import_completion = None
+        self._persistent_pause_pending_job_id = None
+        job = getattr(worker, "job", None)
+        if job is None or getattr(job, "paused", False) is not True:
+            self.manual_status_var.set(gettext("Import needs review"))
+            self.import_activity_var.set("Import: needs review")
+            self.start_import_button.configure(state="disabled")
+            self.pause_import_button.configure(state="disabled")
+            self.resume_import_button.configure(state="disabled")
+            self.cancel_import_button.configure(state="disabled")
+            self.retry_failed_button.configure(state="disabled")
+            return
+        previous_paused_id = getattr(
+            self, "_persistent_paused_import_job_id", None,
+        )
+        self.current_job = job
+        self.manual_plan = ImportPlan(job=job)
+        self.refresh_import_item_tree(job)
+        self.manual_preflight_var.set(self.describe_job(job))
+        self.manual_status_var.set(gettext("Import paused"))
+        self.import_activity_var.set("Import: paused")
+        self.start_import_button.configure(state="disabled")
+        self.pause_import_button.configure(state="disabled")
+        self.resume_import_button.configure(state="normal")
+        self.cancel_import_button.configure(state="disabled")
+        self.retry_failed_button.configure(state="disabled")
+        setattr(self, "_persistent_paused_import_job_id", job.id)
+        if previous_paused_id != job.id:
+            self._paused_import_history_pending_select = job.id
+        self.refresh_job_history()
 
 
     def refresh_job_history(self) -> None:
@@ -1357,6 +1635,10 @@ class ImportActivityMixin:
             self._reconcile_tree_rows(self.job_history_tree, rows)
         else:
             self._change_import_rows(self.job_history_tree, rows)
+        paused_job_id = getattr(self, "_paused_import_history_pending_select", None)
+        if paused_job_id and self.job_history_tree.exists(paused_job_id):
+            self._paused_import_history_pending_select = None
+            self.job_history_tree.selection_set(paused_job_id)
         self._import_history_rebuild = False
         self._import_history_dirty.clear()
         return True
@@ -1375,6 +1657,11 @@ class ImportActivityMixin:
             return
         selection = self.job_history_tree.selection()
         if selection:
+            if getattr(self, "_paused_import_history_pending_select", None) != selection[0]:
+                self._paused_import_history_pending_select = None
+            context = getattr(self, "_paused_import_resume_context", None)
+            if context is not None and context[1] != selection[0]:
+                self._invalidate_paused_import_resume()
             self._request_import_detail(selection[0], purpose="selected")
         elif self._import_detail_request is not None and self._import_detail_request[2] == "selected":
             self._import_detail_request = None
@@ -1462,6 +1749,9 @@ class ImportActivityMixin:
                 self.job_history_tree.selection_remove(job_id)
             return
         self.current_job = job
+        if getattr(job, "paused", False) is True:
+            self._present_paused_import(job, select_import=False)
+            return
         if purpose == "finished":
             if self.manual_plan is not None and self.manual_plan.job.id == job.id:
                 self.manual_plan = watcher_state.replace(self.manual_plan, job=job)
@@ -1474,6 +1764,123 @@ class ImportActivityMixin:
             state="normal" if snapshot.retry_available else "disabled",
         )
         self._flush_import_presentation(force=True)
+
+
+    def _invalidate_paused_import_resume(self) -> None:
+        """Cancel adoption of a preparation whose selected job was replaced.
+
+        Returns:
+            None: Retains a live owner until it physically exits and drops its
+                result by advancing the exact UI generation.
+        """
+        context = getattr(self, "_paused_import_resume_context", None)
+        if context is None:
+            return
+        self._paused_import_resume_generation = context[0] + 1
+        self._paused_import_resume_context = None
+        worker = self.preflight_worker
+        if worker is not None and isinstance(
+                worker, _PausedImportResumePreparation):
+            worker.stop()
+
+
+    def _adopt_paused_import_resume_if_ready(self) -> None:
+        """Admit an exact prepared worker only after its owner has exited.
+
+        Returns:
+            None: Starts no work for stale, unsafe, or empty preparation results.
+        """
+        pending = getattr(self, "_paused_import_resume_result", None)
+        if pending is None:
+            return
+        preparation, generation = pending
+        if preparation.is_alive():
+            return
+        self._paused_import_resume_result = None
+        if self.preflight_worker is preparation:
+            self.preflight_worker = None
+        context = getattr(self, "_paused_import_resume_context", None)
+        current_job = self.current_job
+        valid = bool(
+            not self.exiting
+            and context is not None
+            and context[0] == generation == preparation.generation
+            and context[1] == preparation.job_id
+            and context[2] is preparation.config._snapshot_token
+            and self._paused_import_resume_generation == generation
+            and current_job is not None
+            and current_job.id == preparation.job_id
+            and getattr(current_job, "paused", False) is True
+            and not self.api_key_revoke_running
+            and self.flights.session_state() == "idle"
+            and not (
+                getattr(self, "updates", None) is not None
+                and self.updates.blocked()
+            )
+        )
+        try:
+            config = watcher_state.capture_worker_config(self.config)
+            valid = valid and (
+                config.to_dict() == preparation.config.to_dict()
+                and config._snapshot_token is context[2]
+                and self.config._snapshot_token is context[2]
+            )
+            selected_target = self.capture_linked_target()
+            valid = valid and (
+                selected_target is preparation.linked_target
+                and self.linking_manager.linked_upload_mode_selected()
+                == (preparation.linked_target is not None)
+            )
+            if preparation.linked_target is not None:
+                valid = valid and (
+                    self.linking_manager.selected_upload_target()
+                    is preparation.linked_target
+                    and self.linking_manager.linked_upload_binding()
+                    == preparation.linked_target.binding()
+                )
+        except (OSError, RuntimeError, ValueError):
+            valid = False
+            config = None
+        self._paused_import_resume_context = None
+        if not valid:
+            if (self.current_job is not None
+                    and getattr(self.current_job, "paused", False) is True):
+                self.manual_status_var.set(gettext("Import paused"))
+                self.import_activity_var.set("Import: paused")
+                self.resume_import_button.configure(state="normal")
+            return
+        if preparation.error or preparation.result is None:
+            self.manual_status_var.set(gettext("Import needs review"))
+            self.import_activity_var.set("Import: paused")
+            self.resume_import_button.configure(state="normal")
+            self.write_log("Paused import could not be prepared; no upload was started.", "warning")
+            return
+        prepared_worker, uncertain = preparation.result
+        if prepared_worker is None:
+            self.manual_status_var.set(gettext("Import needs review"))
+            self.import_activity_var.set("Import: paused")
+            self.resume_import_button.configure(state="normal")
+            if uncertain:
+                self.write_log(
+                    f"Paused import retained {uncertain} uncertain item(s); none were resumed.",
+                    "warning",
+                )
+            return
+        if (prepared_worker.import_job_id != preparation.job_id
+                or getattr(prepared_worker.job, "paused", False) is not True
+                or prepared_worker.is_alive()
+                or prepared_worker.linked_target is not preparation.linked_target
+                or prepared_worker.config.to_dict() != preparation.config.to_dict()
+                or prepared_worker.config._snapshot_token
+                is not preparation.config._snapshot_token):
+            self.manual_status_var.set(gettext("Import needs review"))
+            self.import_activity_var.set("Import: paused")
+            self.resume_import_button.configure(state="normal")
+            return
+        self.launch_manual_job(
+            current_job, list(prepared_worker.paths), config,
+            preparation.linked_target, prepared_worker=prepared_worker,
+        )
 
 
     def record_activity(

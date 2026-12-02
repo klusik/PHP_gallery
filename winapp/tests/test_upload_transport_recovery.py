@@ -102,7 +102,23 @@ class UploadTransportRecoveryTests(unittest.TestCase):
         epoch = 1_800_000_000.0
         self.assertEqual(60, linking.validated_retry_after(['60'], epoch))
         self.assertEqual(30, linking.validated_retry_after([formatdate(epoch + 30, usegmt=True)], epoch))
-        for values in ([], ['0'], ['-1'], ['60', '60'], ['bad'], ['999999999']):
+        # RFC 9110 permits IMF-fixdate and requires recipients to accept the
+        # two obsolete HTTP-date forms for compatibility.
+        for value in (
+            'Friday, 15-Jan-27 08:00:30 GMT',
+            'Fri Jan 15 08:00:30 2027',
+        ):
+            self.assertEqual(30, linking.validated_retry_after([value], epoch))
+        duplicate_date = formatdate(epoch + 30, usegmt=True)
+        for values in (
+            [], ['0'], ['-1'], ['60', '60'],
+            [duplicate_date, duplicate_date], [f'{duplicate_date}, {duplicate_date}'],
+            ['Fri, 15 Jan 2027 08:00:30'], ['bad'],
+            ['999999999'], [formatdate(
+                epoch + linking.UPLOAD_RETRY_AFTER_MAX_SECONDS + 1,
+                usegmt=True,
+            )],
+        ):
             self.assertIsNone(linking.validated_retry_after(values, epoch))
 
     def test_application_limit_is_distinct_from_ambiguous_server_failure(self) -> None:

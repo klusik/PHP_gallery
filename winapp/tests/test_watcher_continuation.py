@@ -35,7 +35,7 @@ if str(WINAPP_DIR) not in sys.path:
 from uploader import diagnostics, linked_upload, launcher, state_store, update_helper
 from uploader.flight_jobs import (
     SessionPlan, WatcherContinuation, WorkspaceLease, connection_binding,
-    read_document,
+    pending_sessions, read_document,
 )
 from uploader import http_transport
 import uploader.flight_workflow as flight_workflow_module
@@ -43,11 +43,13 @@ from uploader.flight_data import FlightAnalysis
 from uploader.watcher.workers import common as watch_common, watcher as watcher_workers
 from uploader.watcher import state as watcher_state
 from uploader.watcher import configuration as watcher_configuration
+from uploader.watcher import event_policy as watcher_event_policy
 from uploader.watcher.ui import photos_connection as watcher_photos
+from uploader.watcher.ui import watcher as watcher_ui
 from uploader.watcher.ui.event_pump import TkEventPump
 from uploader.watcher.ui.settings import updates as watcher_updates
 from uploader.watcher import desktop as watcher_desktop
-from uploader.watcher.profile import WatcherProfile
+from uploader.watcher.profile import WatcherProfile, arm_active_capture_scope
 from uploader.linking import (
     LinkingResponseError, LinkingSession, UPLOAD_OFFLINE_SCOPE, UPLOAD_SCOPE,
 )
@@ -58,6 +60,7 @@ import uploader.flight_ui as FLIGHT_UI_MODULE
 from uploader.self_update import UpdateDiagnostic
 from uploader.linked_upload import LinkedUploadTarget, linked_target_binding
 from uploader.linking.ui import LinkingManager
+from uploader.localization import gettext
 from uploader.photos_workspace import (
     PHOTOS_DIAGNOSTIC_RECENT_LIMIT,
     PHOTOS_OBSERVATION_RECENT_LIMIT,
@@ -72,8 +75,9 @@ from uploader.mode_coordinator import GuiModeOwner
 from uploader.mode_admission import ModeView
 from uploader.watcher import queue as watch_queue
 from uploader.watcher import runtime as watcher_runtime
-from uploader.watcher.capture_session import CaptureStatus
+from uploader.watcher.capture_session import CaptureStatus, inspect_startup_finish
 from uploader.watcher.update_policy import (
+    FINISH_INSPECTION_RETRY_SECONDS,
     UPDATE_CONTINUATION_LINK_SECONDS,
     UPDATE_CONTINUATION_TARGET_RETRY_MS,
 )
@@ -103,6 +107,12 @@ TEST_RESUME_DEADLINE_SECONDS = 30.0
 # Consumers: test_live_queue_diagnostics_keep_retry_and_prior_failure.
 # Rationale: a named future offset proves retry_at survives without waiting.
 TEST_QUEUE_RETRY_DELAY_SECONDS = 30.0
+# Keep late Finish observation deterministic without wall-clock waits.
+# Type: float. Units: seconds. Scope: one passive Finish inspection test.
+# Consumers: test_pending_finish_continues_observation_for_pinned_capture.
+# Rationale: A short original window lets the fixture cross its deadline by
+# advancing only the injected monotonic clock.
+TEST_FINISH_INSPECTION_WINDOW_SECONDS = 8.0
 
 
 def load_main_module() -> ModuleType:
@@ -152,6 +162,19 @@ class WatcherRestartFixture(SimpleNamespace):
             bool: Whether this fixture's existing Watcher destination is selected.
         """
         return MAIN.WatcherApp._watcher_connection_selected(self)
+
+    def _finish_resume_current_authority(
+        self, binding: str,
+    ) -> tuple[ModeView, str] | None:
+        """Delegate the current Finish view and scope check to Tk owner.
+
+        Args:
+            binding (str): Captured saved destination fingerprint.
+        Returns:
+            tuple[ModeView, str] | None: Exact owner-issued view and scope, or
+                None when owner state changed.
+        """
+        return MAIN.WatcherApp._finish_resume_current_authority(self, binding)
 
 
 def initialize_event_pump_fixture(app: MAIN.WatcherApp) -> None:
@@ -242,6 +265,839 @@ def wait_for_event_kind(
 
 class WatcherContinuationTests(unittest.TestCase):
     """Keep update resume bound to one durable session and confirmed nonce."""
+
+    def test_pending_finish_retries_transient_inspection_without_a_second_click(self) -> None:
+        """Resume the recorded Finish after the same owner's read recovers.
+
+        Returns:
+            None: One bounded automatic retry finds the same exact session and
+                authorizes its existing Finish once, with original bytes intact.
+        """
+        journal_path = self.session_directory / 'watch-drain.json'
+        journal_path.unlink()
+        journal = watch_queue.WatchQueueStore(
+            journal_path, self.binding, self.watch_folder, False,
+        )
+        journal.initialize([])
+        self.assertEqual(1, journal.reconcile([
+            watch_queue.observe_watch_source(self.pending_photo, time.time()),
+        ]))
+        journal.finish(time.time())
+        original = self.pending_photo.read_bytes()
+        before = journal_path.read_bytes()
+        unavailable = journal_path.with_name('offline-fixture.bin')
+        journal_path.replace(unavailable)
+        self.assertIsNone(inspect_startup_finish(
+            self.flight_root, self.binding, threading.Event(),
+        ))
+        unavailable.replace(journal_path)
+        arm_active_capture_scope(
+            self.flight_root.parent, self.session_directory, self.binding, '',
+            self.watch_folder, False, self.session_id,
+        )
+        journal_path.replace(unavailable)
+        with self.assertRaises(FileNotFoundError):
+            inspect_startup_finish(self.flight_root, self.binding, threading.Event())
+        self.assertFalse(journal_path.exists())
+
+        app = WatcherRestartFixture(
+            worker=None, exiting=False, events=queue.Queue(),
+            _finish_resume_generation=0, _finish_resume_attempted_sessions=set(),
+            updates=SimpleNamespace(gate=SimpleNamespace(active=False)),
+            mode_owner=mock.Mock(view=mock.Mock(
+                return_value=SimpleNamespace(state='legacy'),
+            )),
+            flights=SimpleNamespace(
+                binding=lambda: self.binding, busy=lambda: False,
+                pending=mock.Mock(side_effect=lambda *, binding: pending_sessions(
+                    self.flight_root, binding,
+                )),
+                begin=mock.Mock(),
+            ),
+            write_log=mock.Mock(),
+        )
+        now = 0.0  # Synthetic monotonic origin.
+        clock = mock.Mock(wraps=time)
+        clock.monotonic.side_effect = lambda: now
+        window_patch = mock.patch.object(
+            watcher_ui, 'FINISH_INSPECTION_WINDOW_SECONDS',
+            TEST_FINISH_INSPECTION_WINDOW_SECONDS,
+        )
+        window_patch.start()
+        self.addCleanup(window_patch.stop)
+        with mock.patch.object(watcher_state, 'time', clock):
+            MAIN.WatcherApp.resume_pending_finish(app)
+            failure = wait_for_event_kind(app.events, 'watch_finish_resume_failed')
+            MAIN.WatcherApp._accept_pending_finish_inspection(
+                app, failure['payload'], failed=True,
+            )
+            MAIN.WatcherApp.resume_pending_finish(app)
+            app.flights.pending.assert_called_once_with(binding=self.binding)
+            app.flights.begin.assert_not_called()
+
+            # Cross the normal inspection deadline while this exact armed
+            # session remains present and its journal is still unavailable.
+            now = TEST_FINISH_INSPECTION_WINDOW_SECONDS + 0.1
+            MAIN.WatcherApp.resume_pending_finish(app)
+            late_failure = wait_for_event_kind(
+                app.events, 'watch_finish_resume_failed',
+            )
+            MAIN.WatcherApp._accept_pending_finish_inspection(
+                app, late_failure['payload'], failed=True,
+            )
+            self.assertIsNotNone(app._finish_resume_waiting_witness)
+            self.assertGreater(app._finish_resume_retry_at, now)
+
+            unavailable.replace(journal_path)
+            now += FINISH_INSPECTION_RETRY_SECONDS
+            MAIN.WatcherApp.resume_pending_finish(app)
+            ready = wait_for_event_kind(app.events, 'watch_finish_resume_ready')
+            self.assertEqual([self.session_id], ready['payload']['sessions'])
+            MAIN.WatcherApp._accept_pending_finish_inspection(
+                app, failure['payload'], failed=True,
+            )
+            self.assertTrue(app._finish_resume_inspecting)
+            MAIN.WatcherApp._accept_pending_finish_inspection(
+                app, ready['payload'], failed=False,
+            )
+            MAIN.WatcherApp._accept_pending_finish_inspection(
+                app, ready['payload'], failed=False,
+            )
+        app.flights.begin.assert_called_once_with(
+            False, automatic=True, startup_session_id=self.session_id,
+        )
+        self.assertEqual(original, self.pending_photo.read_bytes())
+        self.assertEqual(before, journal_path.read_bytes())
+
+    def ordinary_restart_admission_host(self) -> MAIN.WatcherApp:
+        """Build the Tk state needed to test ordinary close admission.
+
+        Returns:
+            WatcherApp: Isolated app with UI callbacks and worker entry spied.
+        """
+        app = MAIN.WatcherApp.__new__(MAIN.WatcherApp)
+        app._ordinary_restart_closing = False
+        app._ordinary_restart_generation = 0
+        app._ordinary_restart_thread = None
+        app._prepare_ordinary_restart_close = mock.Mock()
+        app.watcher_activity_var = SimpleNamespace(set=mock.Mock())
+        app.status_var = SimpleNamespace(set=mock.Mock())
+        app.refresh_watcher_header = mock.Mock()
+        app.write_log = mock.Mock()
+        return app
+
+    def deferred_close_host(
+        self, *, settings_pending: bool, connection_test_running: bool,
+    ) -> MAIN.WatcherApp:
+        """Build a host with only a Settings save or read-only test active.
+
+        Args:
+            settings_pending (bool): Whether the primary Settings owner is live.
+            connection_test_running (bool): Whether its read-only test is live.
+
+        Returns:
+            WatcherApp: Isolated lifecycle host with stable config/mode evidence.
+        """
+        app = MAIN.WatcherApp.__new__(MAIN.WatcherApp)
+        app.exiting = False
+        app.api_key_revoke_running = False
+        app._watcher_reset_running = False
+        app._watcher_profile_invalid = False
+        app._watcher_profile = None
+        app._watch_start_pending = False
+        app._watch_start_thread = None
+        app._watch_start_result = None
+        app._watch_start_mode_work = None
+        app._watch_start_cleanup_owner = None
+        app._watch_start_stale_results = {}
+        app._watcher_key_checking = False
+        app._watcher_key_closing = False
+        app._ordinary_restart_closing = False
+        app._update_resume_generation = 2
+        app._update_resume_inspecting = False
+        app._update_resume_preparing = False
+        app._resume_retry_available = False
+        app.semantic_ai_install_running = False
+        app.worker = None
+        app.manual_worker = None
+        app.preflight_worker = None
+        app.ai_worker = None
+        app.flights = SimpleNamespace(
+            busy=lambda: False, dispatch_worker=None,
+        )
+        app.updates = SimpleNamespace(
+            busy=False, gate=SimpleNamespace(active=False),
+        )
+        app._force_finished_workers = []
+        app._force_finished_operations = []
+        app.config = SimpleNamespace()
+        app.mode_owner = SimpleNamespace(
+            presentation_view=mock.Mock(return_value=object()),
+        )
+        app._settings_save_pending = settings_pending
+        app._settings_save_generation = 7 if settings_pending else 6
+        app.connection_test_running = connection_test_running
+        app.close = mock.Mock()
+        return app
+
+    def test_deferred_close_reenters_once_after_verified_settings_save(self) -> None:
+        """Resume one explicit close after Settings and its test have settled.
+
+        Returns:
+            None: Save readback refreshes the captured authority, the optional
+                connection test remains a blocker, and replacement Exit runs once.
+        """
+        app = self.deferred_close_host(
+            settings_pending=True, connection_test_running=False,
+        )
+        with mock.patch.object(
+                watcher_runtime.messagebox, 'showwarning',
+        ) as warning:
+            MAIN.WatcherApp.close(app, restart=True)
+        warning.assert_not_called()
+        self.assertTrue(app._deferred_close_active)
+
+        saved_config = SimpleNamespace()
+        saved_mode = object()
+        app.config = saved_config
+        app.mode_owner.presentation_view.return_value = saved_mode
+        app.connection_test_running = True
+        MAIN.WatcherApp._settle_deferred_close_settings(app, 7, False)
+        app._settings_save_pending = False
+        MAIN.WatcherApp._resume_deferred_close_if_ready(app)
+        app.close.assert_not_called()
+
+        self.assertTrue(MAIN.WatcherApp._defer_ordinary_close(app, False))
+        app.connection_test_running = False
+        MAIN.WatcherApp._resume_deferred_close_if_ready(app)
+        MAIN.WatcherApp._resume_deferred_close_if_ready(app)
+        app.close.assert_called_once_with(restart=False)
+        self.assertFalse(app._deferred_close_active)
+
+    def test_restart_waits_for_exact_ai_worker_release_and_latest_close(self) -> None:
+        """Retain Restart through a live AI heartbeat and latest Exit choice.
+
+        Returns:
+            None: One exact worker may finish its non-interruptible heartbeat;
+                no warning appears and the latest explicit close resumes once.
+        """
+        class BarrierAIWorker(threading.Thread):
+            """Model an AI request that releases only at its heartbeat barrier."""
+
+            def __init__(self) -> None:
+                """Create deterministic stop and active-heartbeat barriers.
+
+                Returns:
+                    None: Initializes the physical worker and fixture events.
+                """
+                super().__init__(daemon=True)
+                self.stop_requested = threading.Event()
+                self.heartbeat_entered = threading.Event()
+                self.release_heartbeat = threading.Event()
+
+            def stop(self) -> None:
+                """Request loop stop without interrupting the active heartbeat.
+
+                Returns:
+                    None: Signals the worker's next safe stop boundary.
+                """
+                self.stop_requested.set()
+
+            def run(self) -> None:
+                """Hold physical ownership until the fixture releases heartbeat.
+
+                Returns:
+                    None: Exits only after the current request owner is released.
+                """
+                self.stop_requested.wait()
+                self.heartbeat_entered.set()
+                self.release_heartbeat.wait()
+
+        app = self.deferred_close_host(
+            settings_pending=False, connection_test_running=False,
+        )
+        app.status_var = mock.Mock()
+        app._ordinary_restart_closing = False
+        app._watcher_reset_running = False
+        app._watcher_profile_invalid = False
+        app._watcher_profile = None
+        app._watch_start_stale_results = {}
+        app.api_key_revoke_running = False
+        app._update_resume_inspecting = False
+        app._update_resume_preparing = False
+        app._resume_retry_available = False
+        app.semantic_ai_install_running = False
+        app.ai_worker_stop_requested = False
+        app.worker = None
+        app.manual_worker = None
+        app.preflight_worker = None
+        app.flights.busy = lambda: False
+        app.flights.is_alive = lambda: False
+        app.flights.dispatch_worker = None
+        app.updates.request_close = lambda: False
+        app._force_finished_workers = []
+        app._force_finished_operations = []
+        app._prune_force_finished_workers = mock.Mock()
+        app._save_ui_layout_now = mock.Mock()
+        app.close = mock.Mock()
+        worker = BarrierAIWorker()
+        app.ai_worker = worker
+        worker.start()
+
+        try:
+            with mock.patch.object(
+                    watcher_runtime.messagebox, 'showwarning') as warning:
+                MAIN.WatcherApp.close(app, restart=True)
+                self.assertTrue(worker.stop_requested.wait(TEST_EVENT_WAIT_SECONDS))
+                self.assertTrue(worker.heartbeat_entered.wait(TEST_EVENT_WAIT_SECONDS))
+                self.assertTrue(app._deferred_close_active)
+                self.assertIs(app._deferred_close_ai_worker, worker)
+                MAIN.WatcherApp._resume_deferred_close_if_ready(app)
+                self.assertTrue(app._deferred_close_active)
+                MAIN.WatcherApp.close(app, restart=False)
+                self.assertFalse(app._deferred_close_restart)
+                self.assertTrue(app._deferred_close_active)
+                worker.release_heartbeat.set()
+                worker.join(TEST_WORKER_JOIN_SECONDS)
+                self.assertFalse(worker.is_alive())
+                MAIN.WatcherApp._resume_deferred_close_if_ready(app)
+        finally:
+            worker.stop()
+            worker.release_heartbeat.set()
+            worker.join(TEST_WORKER_JOIN_SECONDS)
+        warning.assert_not_called()
+        app.close.assert_called_once_with(restart=False)
+        self.assertFalse(app._deferred_close_active)
+
+    def test_finish_close_waits_for_exact_context_key_detachment(self) -> None:
+        """Keep the chosen close until contextual key cleanup is confirmed.
+
+        Returns:
+            None: Pending cleanup retains the close, an owner replacement
+                withdraws it, and only exact target detachment resumes it.
+        """
+        app = self.deferred_close_host(
+            settings_pending=False, connection_test_running=False,
+        )
+        app.status_var = mock.Mock()
+        target = object()
+        app._contextual_watch_target = target
+        app._watcher_key_checking = False
+        app._watcher_key_closing = False
+        operation = mock.Mock(spec=FinalizationWorker)
+        operation.wants_revoke = False
+        operation.abandonment = False
+        operation.local_reports = False
+        operation.saved_upload = False
+        operation.watched_target = None
+        operation.plans = [SimpleNamespace(directory=Path('C:/accepted'))]
+        operation.cancel = threading.Event()
+        operation.is_alive.return_value = True
+        operation.snapshot.return_value = SimpleNamespace(phase='draining')
+        operation.is_ordinary_finish.return_value = True
+        app.flights.operation = operation
+        app.flights.recorder = None
+        app.flights.busy = lambda: operation.is_alive()
+        app.api_key_revoke_running = True
+        app.api_key_revoke_thread = operation
+        app.utc_sync = None
+        app.worker = None
+
+        MAIN.WatcherApp.close(app, restart=True)
+        self.assertTrue(app._deferred_close_active)
+        self.assertIs(app._deferred_close_contextual_target, target)
+        operation.is_alive.return_value = False
+        operation.snapshot.return_value = SimpleNamespace(phase='completed')
+
+        app._watcher_key_checking = True
+        MAIN.WatcherApp._resume_deferred_close_if_ready(app)
+        self.assertTrue(app._deferred_close_active)
+        app._watcher_key_checking = False
+        app._watcher_key_closing = True
+        MAIN.WatcherApp._resume_deferred_close_if_ready(app)
+        self.assertTrue(app._deferred_close_active)
+        app._watcher_key_closing = False
+        MAIN.WatcherApp._resume_deferred_close_if_ready(app)
+        self.assertTrue(app._deferred_close_active)
+        app.close.assert_not_called()
+
+        app.api_key_revoke_running = False
+        app.api_key_revoke_thread = None
+        app._contextual_watch_target = object()
+        MAIN.WatcherApp._resume_deferred_close_if_ready(app)
+        self.assertFalse(app._deferred_close_active)
+        app.close.assert_not_called()
+
+        app._contextual_watch_target = target
+        MAIN.WatcherApp.close(app, restart=True)
+        self.assertTrue(app._deferred_close_active)
+        # Cleanup was already pending when the later Restart was requested.
+        app._contextual_watch_target = None
+        MAIN.WatcherApp._resume_deferred_close_if_ready(app)
+        app.close.assert_called_once_with(restart=True)
+        self.assertFalse(app._deferred_close_active)
+
+    def test_deferred_close_is_cancelled_after_explicit_lifecycle_change(self) -> None:
+        """Reject explicit cancellation or changed config authority on resume.
+
+        Returns:
+            None: Stop's generation and a replaced config both fence re-entry.
+        """
+        for change in ('explicit_stop', 'config_replaced'):
+            with self.subTest(change=change):
+                app = self.deferred_close_host(
+                    settings_pending=False, connection_test_running=True,
+                )
+                self.assertTrue(MAIN.WatcherApp._defer_ordinary_close(app, True))
+                if change == 'explicit_stop':
+                    app._update_resume_generation += 1
+                else:
+                    app.config = SimpleNamespace()
+                app.connection_test_running = False
+
+                MAIN.WatcherApp._resume_deferred_close_if_ready(app)
+
+                app.close.assert_not_called()
+                self.assertFalse(app._deferred_close_active)
+
+    def test_ordinary_close_continues_after_cancelled_watcher_start(self) -> None:
+        """Retain one Exit or Restart through exact Tk startup cancellation.
+
+        Returns:
+            None: One request cancels preparation and returns control to Tcl.
+                Current teardown resumes close once even after a full event
+                batch and lost wake. A new start cancels the retained request.
+        """
+        for restart, replaced in ((False, False), (True, False), (True, True)):
+            with self.subTest(restart=restart, replaced=replaced):
+                app = self.deferred_close_host(
+                    settings_pending=False, connection_test_running=False,
+                )
+                app.root = watcher_runtime.tk.Tcl()
+                app.status_var = mock.Mock()
+                app.refresh_watcher_header = mock.Mock()
+                app._save_ui_layout_now = mock.Mock()
+                app.linking_manager = SimpleNamespace(
+                    cancel_photos_watcher_start=mock.Mock(),
+                )
+                generation = 1  # The first admitted startup in this fixture.
+                app._watch_start_generation = generation
+                app._watch_start_pending = True
+                app._watch_start_cancel = threading.Event()
+                app._watch_start_thread = object()
+
+                with mock.patch.object(watcher_runtime.messagebox, 'showwarning') as warning:
+                    MAIN.WatcherApp.close(app, restart=restart)
+                warning.assert_not_called()
+                self.assertTrue(app._watch_start_cancel.is_set())
+                self.assertTrue(app._deferred_close_active)
+                app.linking_manager.cancel_photos_watcher_start.assert_called_once()
+                heartbeat = threading.Event()
+                app.root.after_idle(heartbeat.set)
+                app.root.after_idle(app._resume_deferred_close_if_ready)
+                app.root.eval('update')
+                self.assertTrue(heartbeat.is_set())
+                app.close.assert_not_called()
+
+                app._watch_start_pending = False
+                app._watch_start_thread = None
+                app._watch_start_cancel = None
+                if replaced:
+                    app._watch_start_generation = generation + 1
+                app.root.after_idle(app._resume_deferred_close_if_ready)
+                app.root.eval('update')
+                app._resume_deferred_close_if_ready()
+                if replaced:
+                    app.close.assert_not_called()
+                else:
+                    app.close.assert_called_once_with(restart=restart)
+                self.assertFalse(app._deferred_close_active)
+
+        for restart in (False, True):
+            with self.subTest(restart=restart, event_batch_budget=True):
+                app = self.deferred_close_host(
+                    settings_pending=False, connection_test_running=False,
+                )
+                scheduler = SimpleNamespace(pending=[])
+                app.root = SimpleNamespace(
+                    after=lambda delay, callback: (
+                        scheduler.pending.append((delay, callback))
+                        or f'event-{len(scheduler.pending)}'
+                    ),
+                    after_cancel=lambda callback_id: None,
+                )
+                app.status_var = mock.Mock()
+                app.refresh_watcher_header = mock.Mock()
+                app.refresh_watcher_action = mock.Mock()
+                app._save_ui_layout_now = mock.Mock()
+                app.linking_manager = SimpleNamespace(
+                    cancel_photos_watcher_start=mock.Mock(),
+                )
+                generation = 1  # First admitted start in this isolated host.
+                app._watch_start_generation = generation
+                app._watch_start_completed_generation = 0
+                app._watch_start_pending = True
+                app._watch_start_cancel = threading.Event()
+                app._watch_start_thread = object()
+                app._watch_start_result_lock = threading.Lock()
+                app._watch_start_mode_work = None
+                app._watch_start_cleanup_owner = None
+                app._watch_start_stale_results = {}
+                payload = {
+                    'generation': generation,
+                    'cancelled': True,
+                    'recorder': None,
+                    'plan': None,
+                    'preferences': None,
+                    'dispatch': None,
+                    'error': '',
+                    'error_kind': '',
+                    'mode_work': None,
+                    'worker': None,
+                    'queue_ready': False,
+                }
+                app._watch_start_result = payload
+                app._watch_start_target = None
+                app.events = queue.Queue()
+                for _event_index in range(
+                        watcher_event_policy.WATCHER_EVENT_BATCH_LIMIT):
+                    app.events.put({
+                        'kind': 'support_report_ready', 'payload': {},
+                    })
+                app._accept_support_report_result = mock.Mock()
+                app.write_log = mock.Mock()
+                app._flush_activity_footer = mock.Mock()
+                app.refresh_activity_monitor_state = mock.Mock()
+                app.refresh_revoke_button_state = mock.Mock()
+                app._refresh_watcher_health_caption = mock.Mock()
+                initialize_event_pump_fixture(app)
+
+                # The worker retained its terminal result but the delivery
+                # wake was lost. Queue saturation precedes the fallback.
+                with (
+                    mock.patch.object(
+                        watcher_state.time, 'perf_counter', return_value=0.0,
+                    ),
+                    mock.patch.object(
+                        MAIN.WatcherApp, '_flush_visible_log', mock.Mock(),
+                    ),
+                    mock.patch.object(
+                        watcher_runtime.messagebox, 'showwarning',
+                    ) as warning,
+                ):
+                    MAIN.WatcherApp.close(app, restart=restart)
+                    warning.assert_not_called()
+                    self.assertTrue(app._deferred_close_active)
+                    self.assertTrue(app._watch_start_cancel.is_set())
+                    app._schedule_event_drain(0)
+                    first_delay, first_callback = scheduler.pending.pop(0)
+                    self.assertEqual(0, first_delay)
+                    first_callback()
+
+                    self.assertEqual(
+                        watcher_event_policy.WATCHER_EVENT_BATCH_LIMIT,
+                        app._event_drain_last_count,
+                    )
+                    self.assertEqual(1, app._event_drain_yield_count)
+                    self.assertIs(payload, app._watch_start_result)
+                    self.assertIsNotNone(app._watch_start_thread)
+                    app.close.assert_not_called()
+                    self.assertEqual(
+                        watcher_event_policy.WATCHER_EVENT_CONTINUATION_MS,
+                        scheduler.pending[0][0],
+                    )
+
+                    _continuation_delay, continuation = scheduler.pending.pop(0)
+                    continuation()
+
+                self.assertIsNone(app._watch_start_result)
+                self.assertIsNone(app._watch_start_thread)
+                self.assertEqual(1, app._event_drain_last_count)
+                app.close.assert_called_once_with(restart=restart)
+                self.assertFalse(app._deferred_close_active)
+
+    def test_ordinary_close_waits_for_exact_admitted_finish(self) -> None:
+        """Retain one Exit or Restart behind the exact ordinary Finish owner.
+
+        Returns:
+            None: The latest close choice resumes after the finalizer and its
+                draining Watcher physically stop; a changed or revoked owner
+                withdraws the deferred intent.
+        """
+        for owner_change in ('none', 'replaced', 'revoke', 'failure', 'cancel', 'tray'):
+            with self.subTest(owner_change=owner_change):
+                app = self.deferred_close_host(
+                    settings_pending=False, connection_test_running=False,
+                )
+                app.status_var = mock.Mock()
+                operation = mock.Mock(spec=FinalizationWorker)
+                operation.wants_revoke = False
+                operation.abandonment = False
+                operation.local_reports = False
+                operation.saved_upload = False
+                operation.watched_target = None
+                operation.plans = [SimpleNamespace(
+                    directory=Path('C:/watcher/accepted-session'),
+                )]
+                operation.cancel = threading.Event()
+                operation.is_alive.return_value = True
+                operation.snapshot.return_value = SimpleNamespace(phase='draining')
+                operation.is_ordinary_finish.return_value = True
+                recorder_live = True
+                recorder = SimpleNamespace(is_alive=lambda: recorder_live)
+                flights = SimpleNamespace(operation=operation, recorder=recorder)
+                flights.busy = lambda: flights.operation.is_alive()
+                app.flights = flights
+                app.api_key_revoke_running = True
+                app.api_key_revoke_thread = operation
+                watcher_live = True
+                app.worker = SimpleNamespace(
+                    is_alive=lambda: watcher_live,
+                    initial_captured=True,
+                    stop_event=threading.Event(),
+                    drain_event=threading.Event(),
+                    drain_only=False,
+                    drain_manifest=(
+                        operation.plans[0].directory / 'watch-drain.json'
+                    ),
+                )
+                app.utc_sync = None
+
+                with mock.patch.object(
+                        watcher_runtime.messagebox, 'showwarning') as warning:
+                    MAIN.WatcherApp.close(app, restart=True)
+                    app.status_var.set.assert_called_once_with(gettext(
+                        'WinApp will restart when the current work is complete.',
+                    ))
+                    app.worker.drain_event.set()
+                    MAIN.WatcherApp.close(app, restart=False)
+                warning.assert_not_called()
+                self.assertTrue(app._deferred_close_active)
+                self.assertEqual(id(operation), app._deferred_close_finish_identity)
+                app.status_var.set.assert_called_with(gettext(
+                    'WinApp will exit when the current work is complete.',
+                ))
+
+                if owner_change == 'replaced':
+                    replacement = mock.Mock(spec=FinalizationWorker)
+                    flights.operation = replacement
+                elif owner_change == 'revoke':
+                    operation.wants_revoke = True
+                    operation.is_ordinary_finish.return_value = False
+                elif owner_change == 'tray':
+                    app.tray_icon = mock.Mock()
+                    app.close_to_tray_var = mock.Mock()
+                    app.close_to_tray_var.get.return_value = True
+                    app.hide_to_tray = mock.Mock()
+                    MAIN.WatcherApp.request_window_close(app)
+                    app.hide_to_tray.assert_called_once_with()
+                elif owner_change in {'failure', 'cancel'}:
+                    operation.is_alive.return_value = False
+                    operation.snapshot.return_value = SimpleNamespace(
+                        phase='error' if owner_change == 'failure' else 'cancelled',
+                    )
+                    if owner_change == 'cancel':
+                        operation.cancel.set()
+                        operation.is_ordinary_finish.return_value = False
+                else:
+                    operation.is_alive.return_value = False
+                    operation.snapshot.return_value = SimpleNamespace(
+                        phase='completed',
+                    )
+                    MAIN.WatcherApp._resume_deferred_close_if_ready(app)
+                    self.assertTrue(app._deferred_close_active)
+                    app.close.assert_not_called()
+                    watcher_live = False
+                    MAIN.WatcherApp._resume_deferred_close_if_ready(app)
+                    self.assertTrue(app._deferred_close_active)
+                    recorder_live = False
+                    MAIN.WatcherApp._resume_deferred_close_if_ready(app)
+                    self.assertTrue(app._deferred_close_active)
+                    app.api_key_revoke_running = False
+                    app.api_key_revoke_thread = None
+
+                MAIN.WatcherApp._resume_deferred_close_if_ready(app)
+                if owner_change == 'none':
+                    app.close.assert_called_once_with(restart=False)
+                    self.assertFalse(app._deferred_close_active)
+                else:
+                    app.close.assert_not_called()
+                    self.assertFalse(app._deferred_close_active)
+
+    def test_ordinary_checkpoint_worker_start_refusal_rejects_late_entry(self) -> None:
+        """Clear the close fence only when no checkpoint worker entered.
+
+        Returns:
+            None: Constructor and pre-entry failures recover admission, while a
+                delayed target cannot claim the rejected close generation.
+        """
+        for constructor_failure in (True, False):
+            with self.subTest(constructor_failure=constructor_failure):
+                app = self.ordinary_restart_admission_host()
+                captured: dict[str, object] = {}
+                thread = SimpleNamespace(
+                    start=mock.Mock(side_effect=RuntimeError('start refused')),
+                )
+
+                def make_thread(
+                    **kwargs: Callable[[], None] | str | bool,
+                ) -> SimpleNamespace:
+                    """Capture the admitted worker target for late entry.
+
+                    Args:
+                        kwargs (Callable[[], None] | str | bool): Thread
+                            constructor target, name, and daemon flag.
+
+                    Returns:
+                        SimpleNamespace: Refusing fake thread with captured target.
+                    """
+                    captured.update(kwargs)
+                    if constructor_failure:
+                        raise RuntimeError('construction refused')
+                    return thread
+
+                with mock.patch.object(
+                        watcher_state.threading, 'Thread', side_effect=make_thread), \
+                        mock.patch.object(
+                            watcher_runtime.messagebox, 'showwarning',
+                        ) as warning:
+                    MAIN.WatcherApp._start_ordinary_restart_checkpoint(app, False)
+                self.assertFalse(app._ordinary_restart_closing)
+                self.assertIsNone(app._ordinary_restart_thread)
+                warning.assert_called_once()
+                if not constructor_failure:
+                    target = captured['target']
+                    assert callable(target)
+                    target()
+                app._prepare_ordinary_restart_close.assert_not_called()
+
+    def test_ordinary_checkpoint_start_raise_after_entry_keeps_owner(self) -> None:
+        """Keep a close admitted when Thread.start raises after target entry.
+
+        Returns:
+            None: The entered worker remains the sole source of its terminal
+                checkpoint result and the close fence stays held.
+        """
+        app = self.ordinary_restart_admission_host()
+        captured: dict[str, object] = {}
+
+        def start_then_raise() -> None:
+            """Enter the worker before simulating a late start exception.
+
+            Returns:
+                None: Leaves the admitted checkpoint as the terminal owner.
+            """
+            target = captured['target']
+            assert callable(target)
+            target()
+            raise RuntimeError('start reported late failure')
+
+        thread = SimpleNamespace(start=start_then_raise)
+
+        def make_thread(
+            **kwargs: Callable[[], None] | str | bool,
+        ) -> SimpleNamespace:
+            """Capture the worker entry and return its late-failing thread.
+
+            Args:
+                kwargs (Callable[[], None] | str | bool): Thread constructor
+                    target, name, and daemon flag.
+
+            Returns:
+                SimpleNamespace: Fake thread that enters before raising.
+            """
+            captured.update(kwargs)
+            return thread
+
+        with mock.patch.object(
+                watcher_state.threading, 'Thread', side_effect=make_thread), \
+                mock.patch.object(
+                    watcher_runtime.messagebox, 'showwarning',
+                ) as warning:
+            MAIN.WatcherApp._start_ordinary_restart_checkpoint(app, True)
+        self.assertTrue(app._ordinary_restart_closing)
+        self.assertIs(thread, app._ordinary_restart_thread)
+        app._prepare_ordinary_restart_close.assert_called_once_with(
+            restart=True, generation=1,
+        )
+        warning.assert_not_called()
+        app.watcher_activity_var.set.assert_called_once_with('Watch: finishing')
+
+    def test_ordinary_ready_event_rejects_stale_generation(self) -> None:
+        """Do not let an old ordinary close clear a newer close admission.
+
+        Returns:
+            None: A mismatched terminal generation leaves the current owner intact.
+        """
+        app = MAIN.WatcherApp.__new__(MAIN.WatcherApp)
+        app._ordinary_restart_generation = 4
+        stale = {
+            'kind': 'ordinary_restart_ready', 'restart': True,
+            'generation': 3,
+        }
+        current = dict(stale, generation=4)
+
+        self.assertFalse(
+            MAIN.WatcherApp._ordinary_restart_event_is_current(app, stale),
+        )
+        self.assertTrue(
+            MAIN.WatcherApp._ordinary_restart_event_is_current(app, current),
+        )
+
+    def test_empty_checkpoint_cancellation_restores_only_current_utc_demand(self) -> None:
+        """Restore UTC after gate refusal only for an active current capture.
+
+        Returns:
+            None: Stop, Finish, Exit, Reset and close fences never recreate a
+                pending synchronization demand.
+        """
+        cases = (
+            ({}, True),
+            ({'stop': True}, False),
+            ({'drain': True}, False),
+            ({'finishing': True}, False),
+            ({'exiting': True}, False),
+            ({'close_pending': True}, False),
+            ({'ordinary_closing': True}, False),
+            ({'resetting': True}, False),
+        )
+        for overrides, should_refresh in cases:
+            with self.subTest(overrides=overrides):
+                stop_event = threading.Event()
+                drain_event = threading.Event()
+                if overrides.get('stop'):
+                    stop_event.set()
+                if overrides.get('drain'):
+                    drain_event.set()
+                worker = SimpleNamespace(
+                    is_alive=lambda: True,
+                    stop_event=stop_event,
+                    drain_event=drain_event,
+                )
+                app = WatcherRestartFixture(
+                    worker=worker,
+                    flights=SimpleNamespace(
+                        busy=lambda: overrides.get('finishing', False),
+                    ),
+                    exiting=overrides.get('exiting', False),
+                    updates=SimpleNamespace(
+                        close_pending=overrides.get('close_pending', False),
+                    ),
+                    _ordinary_restart_closing=overrides.get(
+                        'ordinary_closing', False,
+                    ),
+                    _watcher_reset_running=overrides.get('resetting', False),
+                    _watcher_profile_invalid=False,
+                    _watcher_profile=None,
+                    refresh_utc_sync=mock.Mock(),
+                )
+
+                MAIN.WatcherApp.cancel_update_checkpoint(app)
+
+                if should_refresh:
+                    app.refresh_utc_sync.assert_called_once_with()
+                else:
+                    app.refresh_utc_sync.assert_not_called()
 
     def test_recovery_review_poll_times_out_without_releasing_live_owner(self) -> None:
         """Bound passive readiness observation and preserve worker ownership.
@@ -480,6 +1336,135 @@ class WatcherContinuationTests(unittest.TestCase):
         )
         self.assertTrue(rejected.empty())
 
+    def test_ordinary_close_keeps_tcl_responsive_during_real_lease_verification(self) -> None:
+        """Hold lease verification and continuation publication during Tk close.
+
+        Returns:
+            None: Tk keeps dispatching callbacks at both holds. Only the exact
+                writer publishes the original session and nonce after release.
+        """
+        entered, release, heartbeat = (threading.Event() for _ in range(3))
+        save_entered, save_release = threading.Event(), threading.Event()
+        published: list[WatcherContinuation] = []
+        live = threading.Event()
+        live.set()
+        worker = mock.Mock(linked_target=None, initial_captured=True, drain_error='')
+        worker.stop_event.is_set.return_value = False
+        worker.drain_event.is_set.return_value = False
+        worker.is_alive.side_effect = live.is_set
+        worker.request_update_pause.side_effect = live.clear
+        flights = mock.Mock(plan=self.plan, lease=self.lease, directory=self.flight_root)
+        flights.pending.side_effect = lambda: pending_sessions(self.flight_root, self.binding)
+        flights.busy.return_value = False
+        flights.is_alive.return_value = False
+        utc_sync = mock.Mock()
+        utc_sync.is_alive.return_value = False
+        app = WatcherRestartFixture(
+            events=queue.Queue(), worker=worker, flights=flights, utc_sync=utc_sync,
+            api_key_revoke_running=False, manual_worker=None, ai_worker=None,
+            preflight_worker=None, _update_resume_generation=0,
+            mode_owner=mock.Mock(view=mock.Mock(
+                return_value=SimpleNamespace(state='legacy_unmigrated', record=None),
+            )),
+            status_var=mock.Mock(), watcher_activity_var=mock.Mock(),
+            refresh_watcher_header=mock.Mock(), _save_ui_layout_now=mock.Mock(),
+        )
+        for name in (
+            '_prepare_ordinary_restart_close', 'prepare_update_checkpoint',
+            'wait_for_update_checkpoint',
+        ):
+            setattr(app, name, getattr(MAIN.WatcherApp, name).__get__(app))
+        original_verify = self.lease.verify
+        journal = self.session_directory / 'watch-drain.json'
+        original_journal = journal.read_bytes()
+        original_photo = self.pending_photo.read_bytes()
+
+        def verify_lease() -> None:
+            """Hold the first real lease check before the original verification.
+
+            Returns:
+                None: Releases the production lease check after the Tk heartbeat.
+            Raises:
+                TimeoutError: The fixture did not release its bounded barrier.
+            """
+            if not entered.is_set():
+                entered.set()
+                if not release.wait(TEST_EVENT_WAIT_SECONDS):
+                    raise TimeoutError('Fixture did not release the checkpoint lease.')
+            original_verify()
+
+        original_save = WatcherContinuation.save
+
+        def save_checkpoint(
+            record: WatcherContinuation, lease: WorkspaceLease,
+            *, ordinary_restart: bool = False,
+        ) -> None:
+            """Hold the exact prepared checkpoint before the real replacement.
+
+            Args:
+                record (WatcherContinuation): Original continuation being published.
+                lease (WorkspaceLease): Accepted flight workspace owner.
+                ordinary_restart (bool): Whether the write targets the restart mirror.
+            Returns:
+                None: Releases the production save after the second Tk heartbeat.
+            Raises:
+                TimeoutError: The fixture did not release its bounded barrier.
+            """
+            if record.phase == 'prepared' and not ordinary_restart:
+                published.append(record)
+                save_entered.set()
+                if not save_release.wait(TEST_EVENT_WAIT_SECONDS):
+                    raise TimeoutError('Fixture did not release continuation publication.')
+            original_save(record, lease, ordinary_restart=ordinary_restart)
+
+        tcl = watcher_runtime.tk.Tcl()
+        with mock.patch.object(self.lease, 'verify', side_effect=verify_lease), mock.patch.object(
+            WatcherContinuation, 'save', new=save_checkpoint,
+        ):
+            MAIN.WatcherApp._start_ordinary_restart_checkpoint(app, True)
+            checkpoint_worker = app._ordinary_restart_thread
+            try:
+                self.assertTrue(entered.wait(TEST_EVENT_WAIT_SECONDS))
+                self.assertTrue(app._ordinary_restart_closing)
+                MAIN.WatcherApp.close(app, restart=True)
+                app._save_ui_layout_now.assert_not_called()
+                self.assertIs(checkpoint_worker, app._ordinary_restart_thread)
+                worker.request_update_pause.assert_not_called()
+                tcl.after_idle(heartbeat.set)
+                tcl.eval('update')
+                self.assertTrue(heartbeat.is_set())
+                release.set()
+                self.assertTrue(save_entered.wait(TEST_EVENT_WAIT_SECONDS))
+                self.assertTrue(app._ordinary_restart_closing)
+                self.assertTrue(checkpoint_worker.is_alive())
+                self.assertFalse((self.flight_root / 'watcher-restart.json').exists())
+                MAIN.WatcherApp.close(app, restart=True)
+                app._save_ui_layout_now.assert_not_called()
+                self.assertIs(checkpoint_worker, app._ordinary_restart_thread)
+                heartbeat.clear()
+                tcl.after_idle(heartbeat.set)
+                tcl.eval('update')
+                self.assertTrue(heartbeat.is_set())
+            finally:
+                release.set()
+                save_release.set()
+                checkpoint_worker.join(TEST_EVENT_WAIT_SECONDS)
+        self.assertFalse(checkpoint_worker.is_alive())
+        event = wait_for_event_kind(app.events, 'ordinary_restart_ready')
+        self.assertTrue(event['restart'])
+        primary = WatcherContinuation.load(self.lease)
+        self.assertIsNotNone(primary)
+        assert primary is not None
+        self.assertEqual(primary, WatcherContinuation.load(self.lease, ordinary_restart=True))
+        self.assertEqual([primary], published)
+        self.assertEqual(self.session_id, primary.session_id)
+        self.assertEqual(self.binding, primary.binding)
+        self.assertEqual('prepared', primary.phase)
+        self.assertTrue(primary.update_session)
+        worker.request_update_pause.assert_called_once_with()
+        self.assertEqual(original_journal, journal.read_bytes())
+        self.assertEqual(original_photo, self.pending_photo.read_bytes())
+
     def test_ordinary_close_publishes_same_version_primary_and_mirror(self) -> None:
         """A safe checkpoint publishes matching one-use restart records.
 
@@ -503,8 +1488,15 @@ class WatcherContinuationTests(unittest.TestCase):
         app._update_continuation = record
         app.flights = SimpleNamespace(lease=self.lease)
         app.events = queue.Queue()
+        app._ordinary_restart_generation = 5
+        app.prepare_update_checkpoint = mock.Mock()
 
-        MAIN.WatcherApp._prepare_ordinary_restart_close(app)
+        MAIN.WatcherApp._prepare_ordinary_restart_close(
+            app, generation=5,
+        )
+        app.prepare_update_checkpoint.assert_called_once_with(
+            watcher_runtime.APP_VERSION, ordinary=True,
+        )
 
         primary = WatcherContinuation.load(self.lease)
         ordinary = WatcherContinuation.load(self.lease, ordinary_restart=True)
@@ -514,7 +1506,12 @@ class WatcherContinuationTests(unittest.TestCase):
         self.assertEqual(watcher_runtime.APP_VERSION, primary.target_version)
         self.assertEqual('prepared', primary.phase)
         self.assertNotEqual('', primary.update_session)
-        self.assertEqual('ordinary_restart_ready', app.events.get_nowait()['kind'])
+        pause_event = app.events.get_nowait()
+        self.assertEqual('ordinary_restart_pausing', pause_event['kind'])
+        self.assertEqual(5, pause_event['generation'])
+        event = app.events.get_nowait()
+        self.assertEqual('ordinary_restart_ready', event['kind'])
+        self.assertEqual(5, event['generation'])
 
         self.lease.release()
         host = SimpleNamespace(
@@ -609,7 +1606,7 @@ class WatcherContinuationTests(unittest.TestCase):
         worker = mock.Mock(linked_target=None, initial_captured=True, drain_error='')
         worker.stop_event.is_set.return_value = False
         worker.drain_event.is_set.return_value = False
-        worker.is_alive.side_effect = (True, False, False, False)
+        worker.is_alive.return_value = True
         app = WatcherRestartFixture(
             config=config,
             exiting=False,
@@ -620,6 +1617,7 @@ class WatcherContinuationTests(unittest.TestCase):
             flights=mock.Mock(plan=plan, lease=self.lease, directory=self.flight_root),
             utc_sync=mock.Mock(),
             api_key_revoke_running=False,
+            _ordinary_restart_closing=True,
             mode_owner=mock.Mock(),
             _update_resume_generation=0,
             _update_resume_preparing=False,
@@ -647,8 +1645,12 @@ class WatcherContinuationTests(unittest.TestCase):
             mock.patch.object(watcher_runtime.messagebox, 'askyesno') as confirm,
         ):
             with mock.patch.object(watcher_runtime, 'APP_VERSION', self.record.source_version):
-                MAIN.WatcherApp.prepare_update_checkpoint(app, ticket.target_version)
+                MAIN.WatcherApp.prepare_update_checkpoint(
+                    app, ticket.target_version, ordinary=True,
+                )
             worker.request_update_pause.assert_called_once_with()
+            app._set_watcher_recording.assert_not_called()
+            worker.is_alive.return_value = False
             MAIN.WatcherApp.wait_for_update_checkpoint(app)
             MAIN.WatcherApp.bind_update_checkpoint(app, ticket_path)
             bind.assert_called_once_with(ticket_path, True)
@@ -1355,7 +2357,7 @@ class WatcherContinuationTests(unittest.TestCase):
         app._set_watch_start_activity = mock.Mock()
         app.status_var = mock.Mock()
         app.write_log = mock.Mock()
-        app.utc_sync = SimpleNamespace(status=lambda: "idle")
+        app.utc_sync = SimpleNamespace(status=lambda: "idle", reconcile=mock.Mock())
         app.utc_sync_status_var = mock.Mock()
         app.root = SimpleNamespace(after=mock.Mock())
         worker.drain_error = "Update resume confirmation timed out; pending photographs are retained."
@@ -1843,7 +2845,7 @@ class WatcherContinuationTests(unittest.TestCase):
             app._continue_update_resume = mock.Mock()
             app.status_var = mock.Mock()
             app.refresh_watcher_action = mock.Mock()
-            app.utc_sync = SimpleNamespace(status=lambda: "idle")
+            app.utc_sync = SimpleNamespace(status=lambda: "idle", reconcile=mock.Mock())
             app.utc_sync_status_var = mock.Mock()
             app.refresh_activity_monitor_state = mock.Mock()
             app.refresh_revoke_button_state = mock.Mock()
@@ -2546,7 +3548,9 @@ class WatcherContinuationTests(unittest.TestCase):
         app.connection_status_var = SimpleNamespace(get=lambda: "Connected")
         app.connection_detail_var = SimpleNamespace(get=lambda: "Ready")
         app.watcher_activity_var = SimpleNamespace(get=lambda: "Watch: stopped")
-        app.utc_sync = SimpleNamespace(status=lambda: "UTC sync: unavailable")
+        app.utc_sync = SimpleNamespace(
+            status=lambda: "UTC sync: unavailable", reconcile=mock.Mock(),
+        )
         app.import_activity_var = SimpleNamespace(get=lambda: "Import: idle")
         app.ai_activity_var = SimpleNamespace(get=lambda: "AI: stopped")
         app.write_log = mock.Mock()
@@ -3086,6 +4090,7 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
         """
         with tempfile.TemporaryDirectory() as folder:
             profile = Path(folder)
+            (profile / 'flights').mkdir()
             store = watcher_state.ConfigStore(profile / 'config.json')
             config = store.load()
             mode = mock.MagicMock(spec=GuiModeOwner)
@@ -3151,8 +4156,9 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
                         None: Waits for the explicit cleanup event.
                     """
                     entered.set()
-                    if not optional_release.wait(TEST_EVENT_WAIT_SECONDS):
-                        raise TimeoutError('Held optional owner was not released.')
+                    # The observer's bounded wait cannot release the owner
+                    # being tested. The case cleanup releases it explicitly.
+                    optional_release.wait()
 
                 def revoke_while_optional_owners_live(
                     upload_url: str, api_key: str, *,
@@ -3181,6 +4187,7 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
                 utc_thread = threading.Thread(
                     target=hold_optional_owner, args=(utc_entered,), daemon=True,
                 )
+                self.addCleanup(optional_release.set)
                 recorder_thread.start()
                 utc_thread.start()
                 self.assertTrue(recorder_entered.wait(TEST_EVENT_WAIT_SECONDS))
@@ -3207,13 +4214,25 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
                     capture.utc = SimpleNamespace(
                         is_alive=utc_thread.is_alive, stop=mock.Mock(),
                         status=lambda: '',
+                        ownership_snapshot=lambda: (1, 1, utc_thread.is_alive()),
                     )
                     try:
                         capture.revoke_legacy()
                         operation = capture.finalizer
                         self.assertIsNotNone(operation)
                         assert operation is not None
-                        self.assertTrue(revoke_entered.wait(TEST_EVENT_WAIT_SECONDS))
+                        if not revoke_entered.wait(TEST_EVENT_WAIT_SECONDS):
+                            progress = operation.snapshot()
+                            self.fail(
+                                'Idle revoke was not dispatched: '
+                                f'stale={stale}, phase={progress.phase!r}, '
+                                f'detail={progress.detail!r}, '
+                                f'error={progress.error!r}, '
+                                f'server_request_sent={operation.server_request_sent}, '
+                                f'finalizer_alive={operation.is_alive()}, '
+                                f'recorder_alive={recorder_thread.is_alive()}, '
+                                f'utc_alive={utc_thread.is_alive()}.'
+                            )
                         self.assertTrue(recorder_thread.is_alive())
                         self.assertTrue(utc_thread.is_alive())
                         operation.join(TEST_WORKER_JOIN_SECONDS)
@@ -3245,6 +4264,10 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
                         optional_release.set()
                         recorder_thread.join(TEST_EVENT_WAIT_SECONDS)
                         utc_thread.join(TEST_EVENT_WAIT_SECONDS)
+                        operation = capture.finalizer
+                        if operation is not None and operation.is_alive():
+                            operation.cancel.set()
+                            operation.join(TEST_WORKER_JOIN_SECONDS)
                         if capture.lease is not None:
                             capture.lease.release()
 
@@ -3916,37 +4939,41 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
 class DesktopCaptureUtcPreferenceTests(unittest.TestCase):
     """Verify UTC opt-in persistence and active-manager ownership."""
 
-    def test_shared_preference_uses_desktop_configuration_owner(self) -> None:
-        """Persist the legacy preference through the shared mode transaction.
+    def test_shared_preference_uses_utc_owner_without_mode_transaction(self) -> None:
+        """Publish UTC runtime intent without saving unrelated desktop settings.
 
         Returns:
-            None: ConfigStore and DesktopConfiguration retain the new generation.
+            None: The immediate choice is owned independently of ConfigStore.
         """
         with tempfile.TemporaryDirectory() as folder:
             profile = Path(folder)
+            (profile / 'flights').mkdir()
             store = watcher_state.ConfigStore(profile / 'config.json')
             config = store.load()
             mode = mock.MagicMock(spec=GuiModeOwner)
-            mode.view.return_value.state = 'legacy'
-            mode.save.side_effect = lambda save, **_options: save()
-            desktop = watcher_configuration.DesktopConfiguration(store, config, mode)
             with mock.patch.object(watcher_state, 'CONFIG_DIR', profile):
                 capture = watcher_desktop.DesktopCapture(
-                    store, desktop.current, mode, desktop.active,
-                    persist_watcher_config=desktop.save_watcher_preference,
+                    store, lambda: config, mode, lambda: None,
                 )
                 capture.snapshot = mock.Mock(return_value=CaptureStatus())
                 capture.utc = mock.Mock()
+                capture.utc.ownership_snapshot.return_value = (0, 0, False)
                 self.assertTrue(capture.set_utc_sync(True))
-                self.assertTrue(store.load().sync_utc_time)
-                self.assertTrue(desktop.current().sync_utc_time)
-                mode.save.assert_called_once()
+                self.assertTrue(capture.utc_preference.enabled)
+                self.assertFalse(store.load().sync_utc_time)
+                mode.save.assert_not_called()
+                capture.utc_preference.poll()
+                writer = capture.utc_preference._writer
+                self.assertIsNotNone(writer)
+                assert writer is not None
+                writer.join(TEST_WORKER_JOIN_SECONDS)
+                self.assertFalse(writer.is_alive())
 
-    def test_profile_preference_refreshes_same_manager_for_exact_worker(self) -> None:
-        """Apply isolated profile choice to the active admitted Watcher only.
+    def test_profile_legacy_choice_migrates_to_independent_utc_owner(self) -> None:
+        """Apply the immediate choice while retaining the legacy profile value.
 
         Returns:
-            None: The manager receives the worker's captured DLL and live fence.
+            None: Runtime admission uses the new owner and profile remains untouched.
         """
         with tempfile.TemporaryDirectory() as folder:
             profile = Path(folder)
@@ -3970,25 +4997,35 @@ class DesktopCaptureUtcPreferenceTests(unittest.TestCase):
                     config=SimpleNamespace(simconnect_dll_path='captured.dll'),
                     stop_event=threading.Event(), drain_event=threading.Event(),
                     is_alive=mock.Mock(return_value=True),
+                    _update_pause_requested=mock.Mock(return_value=False),
                 )
                 capture.worker = worker
                 capture.snapshot = mock.Mock(return_value=CaptureStatus(capturing=True))
                 manager = mock.Mock()
+                manager.ownership_snapshot.return_value = (0, 0, False)
                 capture.utc = manager
                 self.assertTrue(capture.set_utc_sync(True))
                 manager.start.assert_called_once()
                 self.assertEqual('captured.dll', manager.start.call_args.args[0])
+                self.assertIs(worker, manager.start.call_args.kwargs['owner'])
                 self.assertTrue(manager.start.call_args.args[1]())
-                self.assertTrue(WatcherProfile.load(flight_root).preferences['sync_utc_time'])
+                self.assertTrue(capture.utc_preference.enabled)
+                self.assertFalse(WatcherProfile.load(flight_root).preferences['sync_utc_time'])
+                capture.utc_preference.poll()
+                writer = capture.utc_preference._writer
+                self.assertIsNotNone(writer)
+                assert writer is not None
+                writer.join(TEST_WORKER_JOIN_SECONDS)
+                self.assertFalse(writer.is_alive())
                 lease = capture.lease
                 if lease is not None:
                     lease.release()
 
-    def test_profile_save_rejection_restores_existing_utc_admission(self) -> None:
-        """Keep an opted-in manager alive if the requested write is rejected.
+    def test_off_ignores_mode_owner_and_survives_restart(self) -> None:
+        """Keep OFF effective without entering the legacy mode transaction.
 
         Returns:
-            None: Failed disable attempts restore the same worker-bound manager.
+            None: OFF returns synchronously, stops UTC, and survives restart.
         """
         with tempfile.TemporaryDirectory() as folder:
             profile = Path(folder)
@@ -4012,20 +5049,31 @@ class DesktopCaptureUtcPreferenceTests(unittest.TestCase):
                     config=SimpleNamespace(simconnect_dll_path='captured.dll'),
                     stop_event=threading.Event(), drain_event=threading.Event(),
                     is_alive=mock.Mock(return_value=True),
+                    _update_pause_requested=mock.Mock(return_value=False),
                 )
                 capture.worker = worker
                 capture.snapshot = mock.Mock(return_value=CaptureStatus(capturing=True))
                 manager = mock.Mock()
+                manager.ownership_snapshot.return_value = (0, 0, False)
                 capture.utc = manager
-                with mock.patch.object(
-                    MAIN.WatcherProfile, 'save', side_effect=OSError('synthetic refusal'),
-                ):
-                    with self.assertRaises(OSError):
-                        capture.set_utc_sync(False)
+                mode.save.side_effect = OSError('synthetic refusal')
+                self.assertFalse(capture.set_utc_sync(False))
                 manager.stop.assert_called_once()
-                manager.start.assert_called_once()
-                self.assertEqual('captured.dll', manager.start.call_args.args[0])
-                self.assertTrue(capture._utc_sync_enabled)
+                manager.start.assert_not_called()
+                self.assertFalse(capture.utc_preference.enabled)
+                mode.save.assert_not_called()
+                capture.utc_preference.poll()
+                writer = capture.utc_preference._writer
+                self.assertIsNotNone(writer)
+                assert writer is not None
+                writer.join(TEST_WORKER_JOIN_SECONDS)
+                self.assertFalse(writer.is_alive())
+                restarted = watcher_desktop.DesktopCapture(
+                    store, lambda: config, mode, lambda: None,
+                )
+                self.assertFalse(restarted.utc_preference.enabled)
+                if restarted.lease is not None:
+                    restarted.lease.release()
                 if capture.lease is not None:
                     capture.lease.release()
 
@@ -4055,9 +5103,10 @@ class DesktopCaptureUtcPreferenceTests(unittest.TestCase):
                 capture = watcher_desktop.DesktopCapture(store, lambda: config, mode, lambda: None)
                 capture.snapshot = mock.Mock(return_value=CaptureStatus(finishing=True))
                 manager = mock.Mock()
+                manager.ownership_snapshot.return_value = (0, 0, False)
                 capture.utc = manager
                 with self.assertRaises(RuntimeError):
                     capture.set_utc_sync(True)
                 manager.start.assert_not_called()
                 manager.stop.assert_not_called()
-                self.assertFalse(capture._utc_sync_enabled)
+                self.assertFalse(capture.utc_preference.enabled)

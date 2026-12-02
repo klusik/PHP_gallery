@@ -84,6 +84,8 @@ class PhotosWorkspaceCatalogueMixin:
             self.viewer_status.configure(text=self._text("error"))
             self.retry_button.pack(side="right")
             return
+        with self._photo_diagnostic_lock:
+            self._photo_diagnostic_dedupe_summary = None
         apply_started = time.perf_counter()
         self.retry_button.pack_forget()
         self._catalogue_rate_retries = 0
@@ -1314,7 +1316,8 @@ class PhotosWorkspaceCatalogueMixin:
             restore (bool): Whether to return focus to the surviving trigger.
 
         Returns:
-            None: Other workspace controls remain available.
+            None: Other workspace controls remain available and the dismissed
+                surface is no longer retained by the Photos owner.
         """
         if self._gallery_edit_wait_id is not None:
             self.after_cancel(self._gallery_edit_wait_id)
@@ -1333,7 +1336,7 @@ class PhotosWorkspaceCatalogueMixin:
                 pass
             self._context_focus_check_id = None
         card, origin = self._context_card, self._context_origin
-        self._context_card = self._context_origin = None
+        self._context_card = self._context_origin = self._context_surface = None
         for sequence, binding in self._context_bindings:
             try:
                 self.winfo_toplevel().unbind(sequence, binding)
@@ -1660,12 +1663,15 @@ class PhotosWorkspaceCatalogueMixin:
         """Forget failures and observations when the live session changes.
 
         Returns:
-            None: No prior-session trace remains in the copied snapshot.
+            None: No prior-session trace or failure-deduplication key remains.
         """
         with self._photo_diagnostic_lock:
             self._photo_diagnostic_latest = None
             self._photo_diagnostic_recent.clear()
             self._photo_observation_recent.clear()
+            self._photo_diagnostic_dedupe_session = None
+            self._photo_diagnostic_dedupe_generation = None
+            self._photo_diagnostic_dedupe_summary = None
 
     def _record_photo_observation(
         self, generation: int, summary: str,
@@ -1687,6 +1693,36 @@ class PhotosWorkspaceCatalogueMixin:
                 return
             self._photo_observation_recent.append(summary)
 
+    def _is_repeated_photo_diagnostic_locked(
+        self, session: LinkingSession | None, generation: int,
+        summary: str,
+    ) -> bool:
+        """Coalesce only a repeated consecutive failure in the same scope.
+
+        Args:
+            session (LinkingSession | None): Exact admitted Photos authorization,
+                or None for a generation-only diagnostic owner.
+            generation (int): Exact live workspace generation for this result.
+            summary (str): Already sanitized failure summary.
+
+        Returns:
+            bool: True when the same scoped summary was the preceding failure.
+                Otherwise records this summary as the current deduplication key.
+        """
+        if (
+            getattr(self, '_photo_diagnostic_dedupe_session', None) is session
+            and getattr(
+                self, '_photo_diagnostic_dedupe_generation', None,
+            ) == generation
+            and getattr(self, '_photo_diagnostic_dedupe_summary', None)
+            == summary
+        ):
+            return True
+        self._photo_diagnostic_dedupe_session = session
+        self._photo_diagnostic_dedupe_generation = generation
+        self._photo_diagnostic_dedupe_summary = summary
+        return False
+
     def _record_preload_diagnostic(
         self, session: LinkingSession, summary: str,
     ) -> None:
@@ -1698,7 +1734,8 @@ class PhotosWorkspaceCatalogueMixin:
 
         Returns:
             None: Same-session failures survive album changes; stale accounts
-                and unsafe strings are refused.
+                and unsafe strings are refused. Consecutive identical summaries
+                do not repeat host notification or consume history capacity.
         """
         if (type(summary) is not str
                 or len(summary) > PHOTOS_DIAGNOSTIC_MAX_CHARS
@@ -1706,6 +1743,11 @@ class PhotosWorkspaceCatalogueMixin:
             return
         with self._photo_diagnostic_lock:
             if session is not self._session:
+                return
+            generation = self._generation
+            if self._is_repeated_photo_diagnostic_locked(
+                session, generation, summary,
+            ):
                 return
             self._photo_diagnostic_latest = summary
             self._photo_diagnostic_recent.append(summary)
@@ -1721,7 +1763,8 @@ class PhotosWorkspaceCatalogueMixin:
             summary (str): Fixed safe line from the Photos diagnostic formatter.
 
         Returns:
-            None: Current-session failures enter a bounded copyable snapshot.
+            None: Current-session failures enter a bounded copyable snapshot;
+                an identical consecutive failure is coalesced.
         """
         if (type(summary) is not str
                 or len(summary) > PHOTOS_DIAGNOSTIC_MAX_CHARS
@@ -1729,6 +1772,11 @@ class PhotosWorkspaceCatalogueMixin:
             return
         with self._photo_diagnostic_lock:
             if generation != self._generation:
+                return
+            session = getattr(self, '_session', None)
+            if self._is_repeated_photo_diagnostic_locked(
+                session, generation, summary,
+            ):
                 return
             self._photo_diagnostic_latest = summary
             self._photo_diagnostic_recent.append(summary)
@@ -1837,6 +1885,8 @@ class PhotosWorkspaceCatalogueMixin:
         Returns:
             None: At most one request occupies the session transport; safe
                 catalogue failures remain available in the Photos snapshot.
+                Refused worker admission releases the slot for an explicit
+                retry without inventing a successful result.
         """
         if self._session is None or self._destroyed:
             return
@@ -1851,12 +1901,21 @@ class PhotosWorkspaceCatalogueMixin:
         catalogue_cache = self._catalogue_cache
         retained_snapshot = self._catalogue_cache_snapshot
 
+        admission_lock = threading.Lock()
+        entered = False
+        rejected = False
+
         def fetch() -> None:
             """Load optional display cache, then one fresh tree or page.
 
             Returns:
                 None: Every result is generation-fenced by the Tk polling owner.
             """
+            nonlocal entered
+            with admission_lock:
+                if rejected:
+                    return
+                entered = True
             cached = retained_snapshot if after_id is None else None
             fallback_reason = 'none'
             if after_id is None:
@@ -1961,12 +2020,30 @@ class PhotosWorkspaceCatalogueMixin:
                     fallback_reason=fallback_reason,
                 ))
 
-        self._worker = threading.Thread(
-            target=fetch,
-            name="photos-catalogue-page",
-            daemon=True,
-        )
-        self._worker.start()
+        worker: threading.Thread | None = None
+        try:
+            worker = threading.Thread(
+                target=fetch,
+                name="photos-catalogue-page",
+                daemon=True,
+            )
+            self._worker = worker
+            worker.start()
+        except Exception:
+            with admission_lock:
+                if entered:
+                    # A start wrapper can raise after the target owns the read.
+                    # Keep that exact worker until its result is drained.
+                    self._schedule_poll()
+                    return
+                rejected = True
+            if self._worker is worker:
+                self._worker = None
+            if (generation == self._catalogue_generation
+                    and session is self._session
+                    and not cancel.is_set()):
+                self._accept_page(None)
+            return
         self._schedule_poll()
 
     def _schedule_poll(self) -> None:
@@ -1995,7 +2072,15 @@ class PhotosWorkspaceCatalogueMixin:
             self._context_busy = False
             if ((generation is None or generation == self._generation)
                     and self._session_provider() is self._session):
-                completion()
+                try:
+                    completion()
+                except Exception as error:
+                    PHOTOS_WORKSPACE_LOGGER.warning(
+                        'Photos context completion failed: %s',
+                        format_safe_photos_failure(
+                            'media-apply', 'other', error,
+                        ),
+                    )
         self._apply_photo_info_results()
         while True:
             try:

@@ -147,6 +147,18 @@ class SupportReportTests(unittest.TestCase):
         self.assertIn('target_lease: unknown · unknown · age=unknown', report)
         self.assertNotIn('C:/Users/alice/private', report)
 
+        waiting = project_watch_health(
+            WatchHealthFacts(
+                pending_count=1, first_pending_monotonic=150.0,
+                retry_monotonic_deadline=225.0,
+            ),
+            now_monotonic=200.0, now_wall=10_000.0,
+        )
+        waiting_report = format_live_support_snapshot({'watcher': 'active'}, waiting)
+        self.assertIn('reason_id: retry_scheduled', waiting_report)
+        self.assertIn('retry_at_wall: 10025.0', waiting_report)
+        self.assertIn('expected_deadline_wall: 10025.0', waiting_report)
+
     def test_jwt_and_percent_encoded_query_values_are_removed(self) -> None:
         """Remove JWT fields and encoded values from query and fragment text.
 

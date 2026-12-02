@@ -13,6 +13,7 @@
 """Check recovery wording and render the native Watcher recovery dialog."""
 
 import base64
+import gc
 import hashlib
 import http.server
 import io
@@ -347,6 +348,17 @@ class WatchRecoveryTranslationTests(unittest.TestCase):
 
 class WatchRecoveryNativeUiTests(unittest.TestCase):
     """Exercise visible decisions, close behavior and responsive screenshots."""
+
+    def setUp(self) -> None:
+        """Finish the native fixtures' Tk object cleanup on the GUI thread.
+
+        Returns:
+            None: After widget teardown, collects unreachable Tk variable
+                cycles before any unrelated test starts a new worker.
+        """
+        # A later finalizer collected two abandoned Tk variables off-thread
+        # in hosted run 46819529149, spending its dispatch deadline in Tcl.
+        self.addCleanup(gc.collect)
 
     def test_native_dialog_actions_close_and_responsive_render(self) -> None:
         """Render both widths and ensure closing leaves recovery untouched.
@@ -851,9 +863,9 @@ class WatchRecoveryNativeUiTests(unittest.TestCase):
                 length = int(self.headers.get("Content-Length", "0"))
                 received_bodies.append(self.rfile.read(length))
                 request_entered.set()
-                if not response_release.wait(UI_ASYNC_WAIT_SECONDS):
-                    self.send_error(504)
-                    return
+                # The test releases the response after retained Stop or in
+                # cleanup. The individual Tk steps have their own watchdogs.
+                response_release.wait()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Cache-Control", "no-store")

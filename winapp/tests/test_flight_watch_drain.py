@@ -32,9 +32,16 @@ if str(WINAPP_DIR) not in sys.path:
     sys.path.insert(0, str(WINAPP_DIR))
 
 from uploader.flight_workflow import FinalizationWorker
-from uploader.flight_jobs import SessionPlan, connection_binding, read_document
+from uploader import flight_recorder as flight_recorder_module
+from uploader import flight_workflow
+from uploader.flight_recorder import FlightRecorder
+from uploader.flight_jobs import (
+    SessionPlan, WorkspaceLease, connection_binding, pending_sessions,
+    read_document,
+)
 from uploader.linked_upload import LinkedUploadTarget
 from uploader import http_transport
+from uploader.mode_admission import ModeView
 from uploader.models import ImportItem, ImportJob
 from uploader import discovery as watch_discovery
 from uploader.watcher.workers import common as watch_common
@@ -48,6 +55,10 @@ from uploader.watcher.queue import WatchQueueStore, observe_watch_source
 from uploader.watcher.capture_session import (
     CaptureEvent, CaptureEvents, start_capture_recorder,
 )
+from uploader.watcher.profile import (
+    WATCHER_PREFERENCE_TYPES, WatcherProfile,
+    arm_active_capture_scope, record_capacity_handoff,
+)
 from uploader.simconnect_location import SimCameraLocation, SimConnectLocationClient
 
 # Purpose: Bound completion of the synthetic initial-folder worker.
@@ -55,6 +66,12 @@ from uploader.simconnect_location import SimCameraLocation, SimConnectLocationCl
 # Consumers: startup, continuation and liveness worker regressions.
 # Rationale: Three seconds expose a stuck worker without hanging discovery.
 PREPARATION_WAIT_SECONDS = 3.0
+
+# Purpose: Bound the held native-close report dependency regression.
+# Type: float. Units: seconds. Scope: one report finalization fixture.
+# Consumers: WatchDrainTests.test_report_finish_waits_for_real_recorder_checkpoint.
+# Rationale: Deterministic owner barriers should fail promptly rather than hang CI.
+REPORT_CHECKPOINT_FIXTURE_WAIT_SECONDS = 3.0
 
 # Purpose: Trigger the durable item-count admission refusal in one source.
 # Type: int. Units: generations. Scope: one queue capacity fixture.
@@ -665,60 +682,159 @@ class WatchDrainTests(unittest.TestCase):
         self.assertTrue(capture._worker_transition.acquire(blocking=False))
         capture._worker_transition.release()
 
-    def test_qt_start_capacity_handoff_refuses_before_creating_session(self) -> None:
-        """Stop Qt Start before its recorder plan or queue can be created.
+    def test_qt_start_rebinds_retained_capture_and_excludes_initial_files(self) -> None:
+        """Start a real Qt Watcher over preserved same-folder history.
 
         Returns:
-            None: Both an overlapping witness and unreadable history refuse
-                before any recorder, worker, or durable session side effect.
+            None: Exact pending work and source-scope markers remain with the
+                old session while the new worker completes its initial baseline.
         """
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
+            profile_root = root / 'profile'
+            flights = profile_root / 'flights'
             folder = root / 'watch'
+            profile_root.mkdir()
+            flights.mkdir()
             folder.mkdir()
-            config = SimpleNamespace(
-                watched_folder=str(folder), watch_recursive=False,
+            historical = folder / 'old-target-pending.jpg'
+            historical.write_bytes(b'old accepted screenshot')
+            binding = connection_binding(
+                http_transport.normalize_upload_url(
+                    'https://gallery.example.test/upload',
+                ),
+                'fixture-key',
+            )
+            old_session = flights / 'capture-old'
+            old_session.mkdir()
+            old_plan = SessionPlan(old_session, binding, (), False)
+            old_plan.save()
+            old_queue = WatchQueueStore(
+                old_session / 'watch-drain.json', binding, folder, False,
+            )
+            old_queue.initialize([])
+            old_queue.capture_initial([])
+            old_queue.reconcile(
+                [observe_watch_source(historical, time.time())],
+                scan_complete=True,
+            )
+            arm_active_capture_scope(
+                profile_root, old_session, binding, '', folder, False,
+                old_session.name,
+            )
+            record_capacity_handoff(
+                profile_root, old_session, binding, '', folder, False,
+                old_session.name,
+            )
+            self.assertEqual([old_plan.session_id], [
+                plan.session_id for plan in pending_sessions(flights, binding)
+            ])
+
+            defaults = watcher_state.WatcherConfig().to_dict()
+            profile = WatcherProfile(True, '', {
+                key: defaults[key]
+                for key in WATCHER_PREFERENCE_TYPES
+            })
+            lease = WorkspaceLease(flights)
+            try:
+                profile.save(lease)
+            finally:
+                lease.release()
+
+            config = watcher_state.WatcherConfig(
+                gallery_url='https://gallery.example.test/upload',
+                api_key='fixture-key',
+                watched_folder=str(folder),
+                watch_recursive=False,
+                scan_interval_seconds=0.1,
+                stable_seconds=0.0,
             )
             capture = object.__new__(watcher_desktop.DesktopCapture)
+            capture._contextual_target_generation = 0
+            capture.contextual_target = None
+            capture._context_starting = False
+            capture._context_cleanup_due = False
             capture._context_cleanup_failed = False
+            capture._worker_transition = threading.Lock()
             capture._start_cancel_lock = threading.Lock()
             capture._start_cancel = None
             capture._start_cancel_available = False
-            capture.root = root / 'flights'
-            capture.snapshot = mock.Mock(return_value=SimpleNamespace(alive=False))
-            capture._workspace = mock.Mock()
+            capture.root = flights
+            capture.lease = None
+            capture.worker = None
+            capture.recorder = None
+            capture.finalizer = None
+            capture._revocation_operation = None
+            capture.events = queue.Queue()
+            capture.owner = mock.MagicMock()
+            capture.owner.view.return_value = ModeView('legacy_unmigrated', None)
+            capture.utc = mock.Mock()
+            capture.utc_preference = SimpleNamespace(enabled=False)
+            capture.dispatch = None
+            capture.active_dispatch = None
+            capture.capture_closed = False
+            capture.reset_completed = False
+            capture.emit = mock.Mock()
             capture._connection = mock.Mock(return_value=(
-                config, mock.Mock(), None, 'a' * 64,
+                config, mock.Mock(), None, binding,
             ))
-
-            for result, message in (
-                (True, 'This folder overlaps an earlier Watcher capture'),
-                (OSError('invalid retained witness'),
-                 'Earlier capture handoff could not be verified'),
-            ):
-                with self.subTest(message=message):
-                    with (
-                        mock.patch.object(
-                            watcher_desktop, 'pending_sessions', return_value=False,
-                        ),
-                        mock.patch.object(
-                            watcher_desktop, 'capacity_handoff_overlaps',
-                            side_effect=result if isinstance(result, OSError)
-                            else None, return_value=result if type(result) is bool
-                            else None,
-                        ) as overlap,
-                        mock.patch.object(
-                            watcher_desktop, 'prepare_capture_recording',
-                        ) as prepare,
-                        mock.patch.object(
-                            watcher_desktop, 'WatcherThread',
-                        ) as worker_type,
-                    ):
-                        with self.assertRaisesRegex(ValueError, message):
-                            capture.start()
-                    overlap.assert_called_once()
-                    prepare.assert_not_called()
-                    worker_type.assert_not_called()
+            worker = None
+            try:
+                with mock.patch.object(
+                    watcher_state, 'CONFIG_DIR', profile_root,
+                ), mock.patch.object(
+                    watcher_state, 'STATE_PATH', profile_root / 'upload_state.json',
+                ), mock.patch.object(
+                    watcher_desktop, 'start_capture_recorder', return_value=False,
+                ):
+                    try:
+                        capture.start()
+                        worker = capture.worker
+                        self.assertIsNotNone(worker)
+                        deadline = time.monotonic() + PREPARATION_WAIT_SECONDS
+                        ready = False
+                        while not ready:
+                            remaining = deadline - time.monotonic()
+                            if remaining <= 0:
+                                self.fail('The real Watcher did not complete its baseline.')
+                            try:
+                                event = capture.events.get(timeout=remaining)
+                            except queue.Empty:
+                                self.fail(worker.drain_error or 'Watcher startup timed out.')
+                            if isinstance(event, tuple) and event[0] == 'error':
+                                self.fail(event[1])
+                            ready = (
+                                isinstance(event, dict)
+                                and event.get('kind') == 'watcher_start_ready'
+                            )
+                        self.assertTrue(worker.initial_captured)
+                        self.assertEqual({historical}, worker.initial_paths)
+                        self.assertEqual([], worker._queue.data['pending'])
+                        self.assertEqual(b'old accepted screenshot', historical.read_bytes())
+                        self.assertEqual(
+                            [old_plan.session_id],
+                            [plan.session_id for plan in pending_sessions(flights, binding)
+                             if plan.session_id == old_plan.session_id],
+                        )
+                        self.assertTrue((
+                            profile_root / 'capacity-handoffs'
+                            / f"{folder.stat().st_dev}-{folder.stat().st_ino}.json"
+                        ).is_file())
+                        self.assertTrue((
+                            profile_root / 'active-capture-scopes'
+                            / f"{old_plan.session_id}.json"
+                        ).is_file())
+                        rebound = WatcherProfile.load(flights)
+                        self.assertIsNotNone(rebound)
+                        self.assertFalse(rebound.pending)
+                        self.assertEqual(binding, rebound.binding)
+                    finally:
+                        if worker is not None and worker.is_alive():
+                            worker.stop()
+                            worker.join(PREPARATION_WAIT_SECONDS)
+            finally:
+                if capture.lease is not None:
+                    capture.lease.release()
 
     def test_optional_recorder_prestart_failure_keeps_photo_owner_admissible(self) -> None:
         """Treat a fresh recorder pre-start failure as warning-only work.
@@ -1638,6 +1754,147 @@ class WatchDrainTests(unittest.TestCase):
                 time.monotonic() + PREPARATION_WAIT_SECONDS,
             )
             recorder.verify_terminal_checkpoint.assert_called_once_with()
+
+    def test_report_finish_waits_for_real_recorder_checkpoint(self) -> None:
+        """Keep report analysis behind one recorder's verified terminal readback.
+
+        Returns:
+            None: The exact Finish remains in its drain while native close is
+                held, then completes through the real report owner after the
+                recorder publishes and verifies its terminal checkpoint.
+        """
+        close_entered = threading.Event()
+        release_close = threading.Event()
+        sample_entered = threading.Event()
+
+        class HeldCloseClient:
+            """Represent the recorder's native sample and close boundary."""
+
+            def __init__(self) -> None:
+                """Initialize a connected synthetic SimConnect owner.
+
+                Returns:
+                    None: The recorder sees an open handle and no prior error.
+                """
+                self.handle = SimpleNamespace(value=object())
+                self.last_error = ""
+                self.running = True
+                self.pause_flags = 0
+
+            def sample(self) -> None:
+                """Report an empty telemetry observation until Finish stops.
+
+                Returns:
+                    None: No telemetry row is fabricated for this lifecycle test.
+                """
+                sample_entered.set()
+                return None
+
+            def stop(self) -> None:
+                """Hold native release before terminal checkpoint publication.
+
+                Returns:
+                    None: Returns after Finish releases this test barrier.
+                Raises:
+                    TimeoutError: Finish did not release the native owner.
+                """
+                close_entered.set()
+                if not release_close.wait(REPORT_CHECKPOINT_FIXTURE_WAIT_SECONDS):
+                    raise TimeoutError("Finish did not release held native close.")
+                self.handle.value = None
+
+        with tempfile.TemporaryDirectory() as temporary:
+            recorder = FlightRecorder(
+                Path(temporary), "fixture gallery", "", lambda _level, _message: None,
+            )
+            client = HeldCloseClient()
+            binding = connection_binding('https://gallery.example.test', 'fixture-key')
+            plan = SessionPlan(recorder.directory, binding, ("en",), True)
+            capture = SimpleNamespace(recorder=recorder)
+            drain_waiting = threading.Event()
+
+            def wait_for_workers(cancelled: threading.Event, deadline: float) -> None:
+                """Run the existing DesktopCapture report drain for this plan.
+
+                Args:
+                    cancelled (threading.Event): Finish cancellation gate.
+                    deadline (float): Monotonic Finish drain deadline.
+                Returns:
+                    None: The exact recorder and report plan passed the drain.
+                """
+                watcher_desktop.DesktopCapture._wait_for_drain(
+                    capture, plan, None, cancelled, deadline,
+                )
+
+            operation = FinalizationWorker(
+                [plan], "", "", wait_for_workers, lambda: None, False,
+            )
+            wait = operation.cancel.wait
+
+            def observe_drain_wait(timeout: float | None = None) -> bool:
+                """Observe an actual drain poll while the recorder still owns close.
+
+                Args:
+                    timeout (float | None): The production event wait duration.
+                Returns:
+                    bool: Whether cancellation was set before the wait ended.
+                """
+                drain_waiting.set()
+                return wait(timeout)
+
+            analyze = mock.patch.object(
+                flight_workflow, "analyze_session",
+                wraps=flight_workflow.analyze_session,
+            )
+            with (
+                mock.patch.object(
+                    flight_recorder_module, "SimConnectFlightClient",
+                    return_value=client,
+                ),
+                mock.patch.object(
+                    flight_recorder_module, "msfs_running", return_value=True,
+                ),
+                mock.patch.object(operation.cancel, 'wait', side_effect=observe_drain_wait),
+                analyze as analyze_session,
+            ):
+                recorder.start()
+                try:
+                    self.assertTrue(
+                        sample_entered.wait(REPORT_CHECKPOINT_FIXTURE_WAIT_SECONDS),
+                    )
+                    recorder.stop()
+                    self.assertTrue(
+                        close_entered.wait(REPORT_CHECKPOINT_FIXTURE_WAIT_SECONDS),
+                    )
+                    self.assertTrue(recorder.is_alive())
+                    self.assertFalse(recorder.verify_terminal_checkpoint())
+
+                    operation.start()
+                    self.assertTrue(
+                        drain_waiting.wait(REPORT_CHECKPOINT_FIXTURE_WAIT_SECONDS),
+                    )
+                    self.assertTrue(operation.is_alive())
+                    self.assertEqual("draining", operation.snapshot().phase)
+                    analyze_session.assert_not_called()
+
+                    release_close.set()
+                    recorder.join(REPORT_CHECKPOINT_FIXTURE_WAIT_SECONDS)
+                    operation.join(REPORT_CHECKPOINT_FIXTURE_WAIT_SECONDS)
+                finally:
+                    recorder.stop()
+                    release_close.set()
+                    if recorder.ident is not None:
+                        recorder.join(REPORT_CHECKPOINT_FIXTURE_WAIT_SECONDS)
+                    if operation.ident is not None:
+                        operation.join(REPORT_CHECKPOINT_FIXTURE_WAIT_SECONDS)
+
+            self.assertFalse(recorder.is_alive())
+            self.assertTrue(recorder.completed)
+            self.assertTrue(recorder.verify_terminal_checkpoint())
+            self.assertFalse(operation.is_alive())
+            final = operation.snapshot()
+            self.assertEqual("completed", final.phase, final.detail)
+            analyze_session.assert_called_once_with(recorder.directory)
 
     def test_update_continuation_rejects_changed_or_frozen_boundary(self) -> None:
         """Require the exact original folder, recursion and open cutoff state.

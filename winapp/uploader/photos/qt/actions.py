@@ -8,8 +8,11 @@
 # License: MIT License (see LICENSE file in repository)
 """Qt Photos behavior mixin declarations."""
 
+from ...gallery_preload import PHOTOS_PRELOAD_START_REFUSAL_RETRY_LIMIT
+
 from .support import (
     ActionButton,
+    AdminScopeUpgradeCommitted,
     Callable,
     CreatedGallery,
     Event,
@@ -17,16 +20,19 @@ from .support import (
     GALLERY_FOLDER_SHARE_SCALE,
     GalleryActionResult,
     GalleryCreateJournal,
+    GalleryMaintenanceResult,
     GalleryPreloadWorker,
     INSPECTOR_PREVIEW_PIXELS,
     InformationGroup,
     LINKING_RECOVERY_MAX_FILE_BYTES,
     LinkedPhoto,
     LinkedPhotos,
+    LinkPresentationFence,
     LinkedRecoveryActions,
     LinkedRecoveryObservation,
     LinkedUploadTarget,
     LinkingSession,
+    LinkWriteOwner,
     MediaInformation,
     MediaInformationFailure,
     NATIVE_MEDIA_DELETE_BATCH_MAX,
@@ -793,10 +799,23 @@ class QtPhotosActionsMixin:
         Returns:
             None: Starts work from the chosen menu action through the queue owner.
         """
+        self.watcher_start_requested.emit()
         start, connections, identity = self.start_contextual, self.connections, self._identity
-        if (start is None or connections is None or identity is None
-                or not self._owns_gallery(session, gallery)
-                or not session.can_upload() or not self._can_disconnect()):
+        if start is None:
+            self.status_message(gettext('Watcher is unavailable in this app session.'))
+            self.link_action_reported.emit(self.status.text())
+            return
+        if connections is None or identity is None:
+            self.status_message(gettext('Reconnect the linked gallery before starting Watcher.'))
+            self.link_action_reported.emit(self.status.text())
+            return
+        if not self._owns_gallery(session, gallery):
+            self.status_message(gettext('The selected gallery changed. Reopen its menu and try again.'))
+            self.link_action_reported.emit(self.status.text())
+            return
+        if not session.can_upload():
+            self.status_message(gettext('This linked gallery does not allow uploads. Reconnect with upload access.'))
+            self.link_action_reported.emit(self.status.text())
             return
         self._retire_preload()
 
@@ -814,14 +833,27 @@ class QtPhotosActionsMixin:
                 contextual = replace(target, watch_key=key)
                 if cancelled.is_set():
                     raise ReadCancelled
-                connections.select(target)
-                start(contextual)
+                start(
+                    contextual,
+                    select_target=lambda: connections.select(target),
+                )
                 key = None
             finally:
                 if key is not None:
                     session.close_watch_key(gallery, key)
 
-        self._run_gallery_action(launch, gettext_noop('Watcher preparation started.'))
+        admitted = self._run_gallery_action(
+            launch, gettext_noop('Watcher preparation started.'),
+            failure_caption=gettext(
+                'Could not verify upload access for the selected gallery. Reconnect the linked account and try again.',
+            ),
+            transfer_busy=lambda: False,
+        )
+        if not admitted:
+            self.status_message(gettext(
+                'Watcher could not be queued while this Photos operation is active. Try again when it finishes.',
+            ))
+            self.link_action_reported.emit(self.status.text())
     def _start_preload(
         self, session: LinkingSession, gallery: int, *,
         pinned: bool | None = None, thumbnails_only: bool = False,
@@ -841,19 +873,62 @@ class QtPhotosActionsMixin:
                 or (self._preload_worker is not None and self._preload_worker.is_alive())):
             return
         self._preload_session = session
+        self._preload_worker = None
         self._preload_unpin = pinned is False
-        worker = GalleryPreloadWorker(
-            session, gallery, pinned=pinned, download=pinned is not False,
-            thumbnails_only=thumbnails_only,
-            yield_to_foreground=self._preload_foreground.is_set,
-            foreground_reason=lambda: self._preload_wait_reason,
-        )
-        self._preload_worker = worker
         self._update_preload_priority()
         self._preload_stop.setEnabled(True)
-        worker.start()
+        for attempt in range(PHOTOS_PRELOAD_START_REFUSAL_RETRY_LIMIT + 1):
+            try:
+                worker = GalleryPreloadWorker(
+                    session, gallery, pinned=pinned, download=pinned is not False,
+                    thumbnails_only=thumbnails_only,
+                    yield_to_foreground=self._preload_foreground.is_set,
+                    foreground_reason=lambda: self._preload_wait_reason,
+                )
+            except Exception as error:
+                self._preload_start_failed(error)
+                return
+            self._preload_worker = worker
+            try:
+                worker.start()
+            except Exception as error:
+                if worker.ident is not None:
+                    QT_PHOTOS_LOGGER.warning(
+                        'Qt gallery preload start raised after entry: error=%s',
+                        type(error).__name__,
+                    )
+                    break
+                if (isinstance(error, (OSError, RuntimeError))
+                        and attempt < PHOTOS_PRELOAD_START_REFUSAL_RETRY_LIMIT):
+                    QT_PHOTOS_LOGGER.debug(
+                        'Retrying unentered Qt gallery preload: error=%s',
+                        type(error).__name__,
+                    )
+                    self._preload_worker = None
+                    continue
+                self._preload_start_failed(error)
+                return
+            break
         self._preload_timer.start()
         self._poll_preload()
+
+    def _preload_start_failed(self, error: Exception) -> None:
+        """Settle a gallery preload after its last proven pre-entry refusal.
+
+        Args:
+            error (Exception): Start failure; only its class is logged.
+        Returns:
+            None: Clears the unentered owner and shows a passive status.
+        """
+        self._preload_worker = None
+        self._preload_session = None
+        self._preload_timer.stop()
+        self._preload_label.setText(self._text('preload_error'))
+        self._preload_row.show()
+        self._preload_stop.setText(self._text('preload_close_status'))
+        QT_PHOTOS_LOGGER.warning(
+            'Qt gallery preload start refused: error=%s', type(error).__name__,
+        )
     def _stop_preload(self) -> None:
         """Cancel a live preload or dismiss its completed status.
 
@@ -1488,7 +1563,8 @@ class QtPhotosActionsMixin:
         self, command: Callable[[Event], GalleryActionResult], success: str, *,
         refresh_tree: bool = False, refresh_photos: tuple[int, str] | None = None,
         failure_caption: str = '', transfer_busy: Callable[[], bool] | None = None,
-    ) -> None:
+        protects_link: bool = False,
+    ) -> bool:
         """Start one exclusive explicit action and preserve the active grant until it ends.
 
         Args:
@@ -1501,43 +1577,61 @@ class QtPhotosActionsMixin:
             failure_caption (str): Scoped localized failure, or the default connection message.
             transfer_busy (Callable[[], bool] | None): Recheck the action's
                 transfer ownership before dispatch. None uses the general check.
+            protects_link (bool): The worker can remove a credential that
+                would otherwise be available for a new Watcher capture.
         Returns:
-            None: Queues a result or presents an error without replaying a request.
+            bool: True when the maintenance task entered or still owns the lane.
+                False means the command never entered and owns no result.
         """
         if not self._can_disconnect(transfer_busy=transfer_busy):
-            return
+            return False
         self._maintenance_busy = True
+        self._link_removal_pending = protects_link
+        if protects_link:
+            owner = LinkWriteOwner()
+            owner.begin()
+            self._link_write = owner
         self._action_success = success
         self._action_failure = failure_caption
         self._refresh_after_action = refresh_tree
         self._refresh_photos_after_action = refresh_photos
         self.work_changed.emit(True)
+        entered = Event()
 
         def run(
-            cancelled: Event, publish: Callable[[str | CreatedGallery | UnlinkedSite], None],
+            cancelled: Event, publish: Callable[[GalleryMaintenanceResult], None],
         ) -> None:
             """Forward only a confirmed result from the shared owner.
 
             Args:
                 cancelled (Event): Exact action lifetime.
-                publish (Callable[[str | CreatedGallery | UnlinkedSite], None]): Scoped result sink.
+                publish (Callable[[GalleryMaintenanceResult], None]): Scoped result sink.
             Returns:
                 None: Emits a caption on completion.
             """
+            entered.set()
             confirmed = command(cancelled)
-            publish(confirmed if isinstance(confirmed, (CreatedGallery, UnlinkedSite)) else success)
+            publish(confirmed if isinstance(
+                confirmed,
+                (AdminScopeUpgradeCommitted, CreatedGallery, UnlinkedSite),
+            ) else success)
 
         self._maintenance.submit(run)
         self._update_preload_priority()
-    def _receive_maintenance(
-        self, result: str | CreatedGallery | UnlinkedSite | LinkedRecoveryObservation,
-    ) -> None:
+        admitted = entered.is_set() or self._maintenance.busy()
+        if not admitted and self._maintenance_busy:
+            self._maintenance_busy = False
+            if protects_link and self._link_write is not None:
+                self._link_write.settle()
+            self._link_removal_pending = False
+            self.work_changed.emit(False)
+        return admitted
+    def _receive_maintenance(self, result: GalleryMaintenanceResult) -> None:
         """Present confirmed work and admit a newly verified tree member in place.
 
         Args:
-            result (str | CreatedGallery | UnlinkedSite | LinkedRecoveryObservation):
-                Safe status, authorized creation receipt, recovery observation
-                or confirmed outcome for the exact disconnected site.
+            result (GalleryMaintenanceResult): Safe status, committed Admin scope,
+                creation receipt, recovery observation or exact disconnected site.
         Returns:
             None: Keeps the original selection except when the new root is the first one.
         """
@@ -1570,6 +1664,12 @@ class QtPhotosActionsMixin:
                 if result.outcome == 'present'
                 else 'linking_recovery_unknown',
             ))
+            return
+        if isinstance(result, AdminScopeUpgradeCommitted):
+            # Mount only after _maintenance_finished releases the same lane's
+            # busy fence; _receive_catalogue correctly refuses view replacement
+            # while that physical owner is still active.
+            self._pending_admin_scope_upgrade = result
             return
         if isinstance(result, UnlinkedSite):
             QT_PHOTOS_LOGGER.info('Qt gallery unlink: stage=complete; revoked=%s', result.revoked)
@@ -1626,6 +1726,11 @@ class QtPhotosActionsMixin:
             None: Refreshes current gallery rows when the mutation was confirmed.
         """
         self._maintenance_busy = False
+        if self._link_removal_pending and self._link_write is not None:
+            self._link_write.settle()
+        self._link_removal_pending = False
+        admin_upgrade = getattr(self, '_pending_admin_scope_upgrade', None)
+        self._pending_admin_scope_upgrade = None
         unlinking, self._unlink_pending = self._unlink_pending, False
         if unlinking:
             self._sync_authorization_dialog()
@@ -1650,6 +1755,9 @@ class QtPhotosActionsMixin:
             if unlinking:
                 self.link_action_reported.emit(self.status.text())
             return
+        if admin_upgrade is not None:
+            self._present_admin_scope_upgrade(admin_upgrade)
+            return
         session, identity = self._session, self._identity
         if self._refresh_after_action and session is not None and identity is not None and self._tree_path is not None:
             path = self._tree_path
@@ -1658,6 +1766,67 @@ class QtPhotosActionsMixin:
                 session, issuer, account, read_gallery_tree(session, cancel),
                 load_photos_tree_preferences(path), owns_session=False,
             )))
+
+    def _present_admin_scope_upgrade(
+        self, result: AdminScopeUpgradeCommitted,
+    ) -> None:
+        """Mount a committed Admin grant only for its still-current exact owner.
+
+        Args:
+            result (AdminScopeUpgradeCommitted): Completed exact mode/vault
+                transaction and the Photos view identity it was admitted for.
+        Returns:
+            None: Presents the new catalogue only while that same owner remains
+                selected; committed session ownership is never discarded here.
+        """
+        target = result.target
+        if not self._admin_scope_upgrade_current(result):
+            return
+        fence = LinkPresentationFence(
+            lambda: self._admin_scope_upgrade_current(result), target.session,
+        )
+        self._receive_catalogue(LinkedPhotos(
+            target.session, target.issuer, target.user_id, result.galleries,
+            result.tree_state, owns_session=False, scope_fence=fence,
+        ))
+
+    def _admin_scope_upgrade_current(
+        self, result: AdminScopeUpgradeCommitted,
+    ) -> bool:
+        """Check the captured Admin upgrade using only the current projection.
+
+        Args:
+            result (AdminScopeUpgradeCommitted): Exact committed transaction.
+        Returns:
+            bool: True while the same Photos session and projected mode remain
+                current for lock-free presentation.
+        """
+        target, connections = result.target, result.connections
+        if (self.connections is not connections
+                or self._session is not result.previous_session
+                or self._identity != result.previous_identity):
+            return False
+        present_mode = connections.present_mode
+        if present_mode is None:
+            return False
+        try:
+            current_mode = present_mode()
+        except Exception:
+            return False
+        expected_mode = result.committed_mode
+        target_identity = (
+            target.issuer, target.user_id, target.gallery_id,
+        )
+        return bool(
+            expected_mode is not None and current_mode == expected_mode
+            and (expected_mode.profile_id, expected_mode.profile_path_hash)
+            == (result.previous_mode.profile_id,
+                result.previous_mode.profile_path_hash)
+            and expected_mode.scope is not None
+            and (expected_mode.mode, expected_mode.issuer,
+                 expected_mode.account_id, expected_mode.gallery_id)
+            == ('linked', *target_identity)
+        )
     def _detach_current_site(self, *, session_closed: bool = False) -> None:
         """Clear the current authorized view after local release or explicit unlink.
 
@@ -1673,6 +1842,7 @@ class QtPhotosActionsMixin:
         self._create_draft = None
         self._authorization_active = False
         self._link_cancel_button.hide()
+        self._cancel_catalogue_retry()
         self._load.cancel()
         self._dismiss_information()
         self._photo_info_cache.clear()
@@ -1693,6 +1863,7 @@ class QtPhotosActionsMixin:
         if had_connection:
             self.connection_changed.emit()
         self._rendered_gallery = None
+        self._rendered_session = None
         self._tree_path = None
         self._opened_galleries.clear()
         self._gallery_items.clear()

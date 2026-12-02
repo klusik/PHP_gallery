@@ -10,10 +10,13 @@
 # License: MIT License (see LICENSE file in repository)
 """Run one bounded mixed-fault Watcher workload and retain numeric evidence."""
 
+import gc
+import hashlib
 import importlib.machinery
 import importlib.util
-import hashlib
+import inspect
 import json
+import multiprocessing
 import os
 import queue
 import sys
@@ -24,6 +27,7 @@ import tracemalloc
 import unittest
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
+from typing import Callable
 from unittest import mock
 
 WINAPP_DIR = Path(__file__).resolve().parents[1]
@@ -31,13 +35,20 @@ if str(WINAPP_DIR) not in sys.path:
     sys.path.insert(0, str(WINAPP_DIR))
 
 from uploader.watcher import state as watcher_state
-from uploader.models import JsonValue
+from uploader import state_store
+from uploader.flight_jobs import ImportBindings, connection_binding
+from uploader.imports.manual_upload import ManualUploadThread
+from uploader.models import ActivityEvent, ImportItem, ImportJob, JsonValue
 from uploader import discovery as watch_discovery
 from uploader.watcher.queue import (
     WATCH_QUEUE_STABILITY_MIN_SECONDS,
+    WatchQueueStore,
     WatchSource,
+    observe_watch_source,
 )
 from uploader.watcher.workers import watcher as watcher_worker
+from uploader.watcher.ui.imports_activity import ImportActivityMixin
+from uploader import http_transport
 
 
 # Purpose: Bound every synthetic lifecycle wait and make a stuck owner visible.
@@ -99,6 +110,22 @@ WORKLOAD_BATCH_SPACING_SECONDS = 900.0
 # Consumers: workload upload and receipt assertions.
 # Rationale: Each wave contains three unique payloads and one duplicate.
 WORKLOAD_UNIQUE_SOURCE_COUNT = 39
+# Purpose: Make a resumed Finish wait on an exact synthetic server retry hint.
+# Type: float. Units: seconds. Scope: one safe pre-dispatch retry before restart.
+# Consumers: the restarted-Finish and held-Activity restart workload fixtures.
+# Rationale: A distinct delay proves Retry-After survives queue persistence without
+# sleeping in real time; the resumed fixture advances only its wall clock.
+WORKLOAD_RESTART_RETRY_AFTER_SECONDS = 120.0
+# Purpose: Keep real source metadata strictly before the synthetic Finish cutoff.
+# Type: float. Units: seconds. Scope: one restarted-Finish workload's fake wall clock.
+# Consumers: test_finished_capture_restarts_same_queue_without_replaying_ambiguous_upload.
+# Rationale: Account for filesystem timestamp precision on Windows and POSIX.
+WORKLOAD_SOURCE_CUTOFF_MARGIN_SECONDS = 1.0
+# Purpose: Identify the optional Activity row held beside accepted Watcher work.
+# Type: str. Units: event message. Scope: one isolated mixed restart fixture.
+# Consumers: test_held_activity_finish_projection_and_restart_success.
+# Rationale: A stable marker proves the real sidecar writer completed after release.
+WORKLOAD_HELD_ACTIVITY_MESSAGE = "Held optional Activity fixture row"
 
 
 class FakeWallClock:
@@ -329,12 +356,1178 @@ class WatcherLivenessWorkloadTests(unittest.TestCase):
             time.sleep(WORKLOAD_SAMPLE_INTERVAL_SECONDS)
         raise TimeoutError("Live Watcher producer did not admit the source wave.")
 
+    def test_finished_capture_restarts_same_queue_without_replaying_ambiguous_upload(
+        self,
+    ) -> None:
+        """Resume one durable Finish after safe retry; retain an ambiguous result.
+
+        Returns:
+            None: One source remains byte exact, the same queue binding and
+                Finish cutoff survive a real worker lease handoff, and an
+                admitted unknown result is retained without another dispatch.
+        """
+        # Retire Tcl variables from preceding native UI cases on the test
+        # thread before the first background Watcher starts allocating.
+        gc.collect()
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        folder = root / "watch"
+        session = root / "session"
+        profile = root / "profile"
+        folder.mkdir()
+        session.mkdir()
+        profile.mkdir()
+        profile_patch = mock.patch.object(watcher_state, "CONFIG_DIR", profile)
+        state_patch = mock.patch.object(
+            watcher_state, "STATE_PATH", profile / "upload_state.json",
+        )
+        profile_patch.start()
+        state_patch.start()
+        self.addCleanup(profile_patch.stop)
+        self.addCleanup(state_patch.stop)
+
+        source = folder / "finish-restart.jpg"
+        original = b"single exact original through restart"
+        source.write_bytes(original)
+        real_clock = time
+        source_stat = source.stat()
+        fake_clock = FakeWallClock(
+            max(
+                real_clock.time(), source_stat.st_ctime, source_stat.st_mtime,
+            ) + WORKLOAD_SOURCE_CUTOFF_MARGIN_SECONDS,
+        )
+        worker_time = SimpleNamespace(
+            time=fake_clock.now,
+            monotonic=real_clock.monotonic,
+            sleep=real_clock.sleep,
+        )
+        time_patch = mock.patch.object(watcher_worker, "time", worker_time)
+        time_patch.start()
+        self.addCleanup(time_patch.stop)
+        source_hash = hashlib.sha256(original).hexdigest()
+        config = self.main.WatcherConfig(
+            gallery_url="https://gallery.example.test",
+            api_key="fixture-only-key",
+            watched_folder=str(folder),
+            watch_recursive=False,
+            delete_uploaded_files=False,
+            attach_sim_camera_metadata=False,
+            scan_interval_seconds=0.0,
+            stable_seconds=0.0,
+        )
+        events: queue.Queue[object] = queue.Queue()
+        upload_calls: list[tuple[str, bool]] = []
+        finish_calls = 0
+        original_finish_method: Callable[[float], None]
+        worker_one: threading.Thread | None = None
+        worker_two: threading.Thread | None = None
+        failure_id = ""
+        retained_retry_after: float | None = None
+        original_cutoff = 0.0
+        session_id = ""
+        queue_binding = ""
+        prompt_count_measured = False
+        metrics: dict[str, int | bool | str | None] = {
+            "lost_original_count": None,
+            "safe_predispatch_retry_count": 0,
+            "physical_request_start_count": 0,
+            "duplicate_physical_request_count": 0,
+            "explicit_finish_call_count": 0,
+            "safe_retry_durably_persisted": False,
+            "ambiguous_item_retained_for_review": False,
+            "prompt_count_measured": prompt_count_measured,
+            "profile_lease_reacquired_after_restart": False,
+            "same_queue_session_after_restart": False,
+            "source_byte_exact_after_restart": False,
+        }
+
+        def make_watcher(resume: bool) -> watcher_worker.WatcherThread:
+            """Construct the real consumer against the same saved capture queue.
+
+            Args:
+                resume (bool): Restore the durable queue when true.
+
+            Returns:
+                WatcherThread: Configured production worker, not yet started.
+            """
+            with mock.patch.object(
+                watcher_worker, "SimConnectCameraClient",
+                return_value=mock.Mock(),
+            ), mock.patch.object(
+                watcher_worker, "WatchDirectorySignal",
+                StaticDirectorySignal,
+            ):
+                watcher = self.main.WatcherThread(config, events)
+            watcher.configure_drain(session, (), resume=resume)
+            watcher._queue.clock = fake_clock.now
+            watcher.remote_inventory = mock.Mock()
+            watcher.remote_inventory.refresh.return_value = True
+            watcher.remote_inventory.has_hash.return_value = False
+            watcher.stability = mock.Mock()
+            watcher.stability.stable.return_value = True
+            watcher.sim_camera_metadata_fields = mock.Mock(return_value={})
+            return watcher
+
+        def finish_once(cutoff: float) -> None:
+            """Count the one explicit Finish admission made by this fixture.
+
+            Args:
+                cutoff (float): User Finish cutoff admitted by the Watcher.
+
+            Returns:
+                None: Delegates the unmodified cutoff persistence to the queue.
+            """
+            nonlocal finish_calls
+            finish_calls += 1
+            original_finish_method(cutoff)
+
+        try:
+            worker_one = make_watcher(False)
+            original_finish_method = worker_one._queue.finish
+            worker_one._queue.finish = finish_once
+            worker_one.request_drain()
+            original_cutoff = float(worker_one._queue.data["cutoff"])
+            session_id = str(worker_one._queue.data["session_id"])
+            queue_binding = str(worker_one._queue.binding)
+            first_journal = worker_one._queue.path
+            if not max(source_stat.st_ctime, source_stat.st_mtime) < original_cutoff:
+                failure_id = "source_metadata_not_pre_cutoff"
+            if not worker_one._queue.data.get("frozen"):
+                raise RuntimeError("Finish was not durably frozen before start.")
+
+            def safe_before_dispatch(
+                _url: str,
+                _path: Path,
+                _metadata: dict[str, str],
+                _file_hash: str,
+                _expected_size: int,
+            ) -> dict[str, int]:
+                """Inject one exact 429 before any request could start.
+
+                Args:
+                    _url (str): Synthetic upload endpoint.
+                    _path (Path): Exact source at the queue head.
+                    _metadata (dict[str, str]): Empty simulator metadata.
+                    _file_hash (str): Verified source digest.
+                    _expected_size (int): Verified source size.
+
+                Returns:
+                    dict[str, int]: Never returned; models a proven safe refusal.
+                Raises:
+                    LegacyUploadResponseError: Typed pre-dispatch 429 and delay.
+                """
+                upload_calls.append(("safe_retry", False))
+                raise http_transport.LegacyUploadResponseError(
+                    429, int(WORKLOAD_RESTART_RETRY_AFTER_SECONDS),
+                    request_started=False,
+                )
+
+            worker_one.upload_watched_file = safe_before_dispatch
+            worker_one.start()
+            deadline = real_clock.monotonic() + WORKLOAD_EVENT_TIMEOUT_SECONDS
+            while real_clock.monotonic() < deadline:
+                head = worker_one._queue.head()
+                if head is not None and head.state == "retry_wait":
+                    retained_retry_after = head.next_retry_at - fake_clock.now()
+                    if head.http_status != 429:
+                        failure_id = "safe_retry_status_not_persisted"
+                    break
+                if not worker_one.is_alive():
+                    failure_id = "first_owner_exited_before_safe_retry"
+                    break
+                real_clock.sleep(WORKLOAD_SAMPLE_INTERVAL_SECONDS)
+            else:
+                failure_id = "safe_retry_not_persisted"
+            if retained_retry_after != WORKLOAD_RESTART_RETRY_AFTER_SECONDS:
+                failure_id = failure_id or "retry_after_not_exactly_preserved"
+
+            row_before_restart = watcher_worker.WatchQueueStore.read_journal(
+                first_journal,
+            )
+            persisted_items = row_before_restart.get("items")
+            persisted_retry = (
+                persisted_items[0]
+                if isinstance(persisted_items, list) and persisted_items
+                and isinstance(persisted_items[0], dict) else None
+            )
+            metrics["safe_retry_durably_persisted"] = bool(
+                persisted_retry is not None
+                and persisted_retry.get("state") == "retry_wait"
+                and persisted_retry.get("http_status") == 429
+                and persisted_retry.get("next_retry_at")
+                == fake_clock.now() + WORKLOAD_RESTART_RETRY_AFTER_SECONDS
+            )
+            if not metrics["safe_retry_durably_persisted"]:
+                failure_id = failure_id or "safe_retry_not_durably_persisted"
+            if (row_before_restart.get("cutoff") != original_cutoff
+                    or row_before_restart.get("session_id") != session_id
+                    or row_before_restart.get("binding") != queue_binding):
+                failure_id = failure_id or "finish_identity_changed_before_restart"
+            worker_one.stop()
+            worker_one._producer_wake.set()
+            worker_one._consumer_wake.set()
+            worker_one.join(WORKLOAD_EVENT_TIMEOUT_SECONDS)
+            if worker_one.is_alive():
+                failure_id = failure_id or "first_owner_did_not_release_for_restart"
+            profile_lease_probe = watcher_worker.UploadPipelineLease(profile)
+            try:
+                profile_lease_probe.acquire()
+            except watcher_worker.LinkedTargetLeaseError:
+                failure_id = failure_id or "first_profile_lease_not_released"
+            else:
+                profile_lease_probe.release()
+
+            fake_clock.advance(
+                max(
+                    0.0,
+                    float(row_before_restart["items"][0]["next_retry_at"])
+                    - fake_clock.now(),
+                ),
+            )
+            worker_two = make_watcher(True)
+            if (worker_two._queue.path != first_journal
+                    or worker_two._queue.data.get("session_id") != session_id
+                    or worker_two._queue.binding != queue_binding
+                    or worker_two._queue.data.get("cutoff") != original_cutoff):
+                failure_id = failure_id or "restart_did_not_restore_same_finished_queue"
+
+            def ambiguous_after_dispatch(
+                _url: str,
+                path: Path,
+                _metadata: dict[str, str],
+                _file_hash: str,
+                _expected_size: int,
+            ) -> dict[str, int]:
+                """Admit one request and keep its unknown server result for review.
+
+                Args:
+                    _url (str): Synthetic upload endpoint.
+                    path (Path): Exact source at the durable FIFO head.
+                    _metadata (dict[str, str]): Empty simulator metadata.
+                    _file_hash (str): Verified source digest.
+                    _expected_size (int): Verified source size.
+
+                Returns:
+                    dict[str, int]: Never returned; the server outcome is unknown.
+
+                Raises:
+                    LegacyUploadResponseError: Ambiguous admitted HTTP failure.
+                """
+                upload_calls.append((path.name, True))
+                worker_two._mark_watch_dispatch()
+                try:
+                    raise http_transport.LegacyUploadResponseError(
+                        502, request_started=True,
+                    )
+                finally:
+                    worker_two._transport_active.clear()
+
+            worker_two.upload_watched_file = ambiguous_after_dispatch
+            worker_two.start()
+            deadline = real_clock.monotonic() + WORKLOAD_EVENT_TIMEOUT_SECONDS
+            while real_clock.monotonic() < deadline:
+                head = worker_two._queue.head()
+                if head is not None and head.state == "uncertain":
+                    break
+                if not worker_two.is_alive():
+                    failure_id = failure_id or "resumed_owner_exited_before_ambiguity"
+                    break
+                real_clock.sleep(WORKLOAD_SAMPLE_INTERVAL_SECONDS)
+            else:
+                failure_id = failure_id or "ambiguous_outcome_not_retained"
+            persisted_after = watcher_worker.WatchQueueStore.read_journal(
+                first_journal,
+            )
+            final_head = worker_two._queue.head()
+            metrics.update({
+                "lost_original_count": int(
+                    not source.is_file()
+                    or hashlib.sha256(source.read_bytes()).hexdigest() != source_hash
+                ),
+                "safe_predispatch_retry_count": sum(
+                    not did_start for _name, did_start in upload_calls
+                ),
+                "physical_request_start_count": sum(
+                    did_start for _name, did_start in upload_calls
+                ),
+                "duplicate_physical_request_count": max(
+                    0, sum(did_start for _name, did_start in upload_calls) - 1,
+                ),
+                "explicit_finish_call_count": finish_calls,
+                "ambiguous_item_retained_for_review": (
+                    final_head is not None and final_head.state == "uncertain"
+                    and persisted_after.get("cutoff") == original_cutoff
+                    and persisted_after.get("frozen") is True
+                    and persisted_after.get("completed") is not True
+                ),
+                "same_queue_session_after_restart": (
+                    persisted_after.get("session_id") == session_id
+                    and persisted_after.get("binding") == queue_binding
+                    and persisted_after.get("cutoff") == original_cutoff
+                ),
+                "profile_lease_reacquired_after_restart": (
+                    worker_two._pipeline_lease is not None
+                    and worker_two._pipeline_lease._native is not None
+                ),
+                "source_byte_exact_after_restart": (
+                    source.is_file()
+                    and hashlib.sha256(source.read_bytes()).hexdigest() == source_hash
+                ),
+            })
+            if not metrics["ambiguous_item_retained_for_review"]:
+                failure_id = failure_id or "ambiguous_result_not_safely_retained"
+            if not metrics["same_queue_session_after_restart"]:
+                failure_id = failure_id or "same_finish_not_verified_after_restart"
+            if metrics["lost_original_count"] != 0:
+                failure_id = failure_id or "original_not_byte_exact_after_restart"
+        except Exception as exc:  # noqa: BLE001
+            failure_id = failure_id or f"restart_fixture_exception_{type(exc).__name__}"
+        finally:
+            for worker in (worker_one, worker_two):
+                if worker is None:
+                    continue
+                worker.stop()
+                worker._producer_wake.set()
+                worker._consumer_wake.set()
+                if worker.ident is not None:
+                    worker.join(WORKLOAD_EVENT_TIMEOUT_SECONDS)
+
+        self.assertEqual("", failure_id, f"Restart workload failed: {failure_id}")
+        self.assertEqual(0, metrics["lost_original_count"])
+        self.assertEqual(1, metrics["safe_predispatch_retry_count"])
+        self.assertEqual(1, metrics["physical_request_start_count"])
+        self.assertEqual(0, metrics["duplicate_physical_request_count"])
+        self.assertEqual(1, metrics["explicit_finish_call_count"])
+        self.assertIs(metrics["safe_retry_durably_persisted"], True)
+        self.assertIs(metrics["ambiguous_item_retained_for_review"], True)
+        self.assertIs(metrics["profile_lease_reacquired_after_restart"], True)
+        self.assertIs(metrics["same_queue_session_after_restart"], True)
+        self.assertIs(metrics["source_byte_exact_after_restart"], True)
+        self.assertIs(metrics["prompt_count_measured"], False)
+
+    def test_held_activity_finish_projection_and_restart_success(self) -> None:
+        """Hold optional Activity while the same finished queue resumes.
+
+        Returns:
+            None: One real Watcher owner persists Retry-After, a second owner
+                automatically confirms the same source, and read-only recovery
+                plus accepted Import save finish during the Activity hold.
+        """
+        activity_writer_type = getattr(state_store, "ActivityWriter", None)
+        if not callable(activity_writer_type):
+            self.skipTest("Pinned runtime predates the optional Activity sidecar.")
+        restore_parameters = inspect.signature(
+            watcher_worker.WatchQueueStore.restore,
+        ).parameters
+        if "read_only" not in restore_parameters:
+            self.skipTest("Pinned runtime predates validated read-only queue projection.")
+
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        folder = root / "watch"
+        session = root / "session"
+        profile = root / "profile"
+        folder.mkdir()
+        session.mkdir()
+        profile.mkdir()
+        profile_patch = mock.patch.object(watcher_state, "CONFIG_DIR", profile)
+        state_patch = mock.patch.object(
+            watcher_state, "STATE_PATH", profile / "upload_state.json",
+        )
+        profile_patch.start()
+        state_patch.start()
+        self.addCleanup(profile_patch.stop)
+        self.addCleanup(state_patch.stop)
+
+        source = folder / "same-owner-restart.jpg"
+        original = b"one exact source through Activity hold and restart"
+        source.write_bytes(original)
+        source_hash = hashlib.sha256(original).hexdigest()
+        source_stat = source.stat()
+        real_clock = time
+        fake_clock = FakeWallClock(
+            max(source_stat.st_ctime, source_stat.st_mtime, real_clock.time())
+            + WORKLOAD_SOURCE_CUTOFF_MARGIN_SECONDS,
+        )
+        worker_time = SimpleNamespace(
+            time=fake_clock.now,
+            monotonic=real_clock.monotonic,
+            sleep=real_clock.sleep,
+        )
+        time_patch = mock.patch.object(watcher_worker, "time", worker_time)
+        time_patch.start()
+        self.addCleanup(time_patch.stop)
+
+        config = self.main.WatcherConfig(
+            gallery_url="https://gallery.example.test",
+            api_key="fixture-only-key",
+            watched_folder=str(folder),
+            watch_recursive=False,
+            delete_uploaded_files=False,
+            attach_sim_camera_metadata=False,
+            scan_interval_seconds=0.0,
+            stable_seconds=0.0,
+        )
+        events: queue.Queue[object] = queue.Queue()
+        state_path = profile / "upload_state.json"
+        atomic_write = state_store.atomic_write_json
+        atomic_write(state_path, state_store.default_upload_state())
+        ledger_before = state_path.read_bytes()
+        store = state_store.JobStateStore(state_path)
+        activity_path_provider = getattr(store, "_activity_history_path", None)
+        append_events = getattr(store, "append_events", None)
+        if not callable(activity_path_provider) or not callable(append_events):
+            self.skipTest("Pinned runtime has no independent Activity history owner.")
+        activity_path = activity_path_provider()
+
+        activity_started = threading.Event()
+        release_activity = threading.Event()
+        import_finished = threading.Event()
+        projection_finished = threading.Event()
+        import_errors: list[str] = []
+        projection_errors: list[str] = []
+        projection_facts: dict[str, object] = {}
+        readback_failure_injected = False
+        readback_patch_stop: Callable[[], None] | None = None
+        ledger_after_import = b""
+        activity_writer = activity_writer_type(store)
+        import_thread: threading.Thread | None = None
+        projection_thread: threading.Thread | None = None
+        worker_one: watcher_worker.WatcherThread | None = None
+        worker_two: watcher_worker.WatcherThread | None = None
+        upload_attempts: list[tuple[str, bool]] = []
+        safe_retry_deadline: float | None = None
+        resumed_upload_owner_ident: int | None = None
+        retry_item_id = ""
+        retry_sequence = 0
+        cutoff = 0.0
+        queue_binding = ""
+        session_id = ""
+        finish_calls = 0
+        explicit_finish_actions = 0
+        post_restart_finish_actions = 0
+        activity_writer_closed = False
+        failure_id = ""
+        report_path: Path | None = None
+        metrics: dict[str, JsonValue] = {
+            "schema_version": 1,
+            "scenario": "held_activity_finished_queue_restart_success",
+            "activity_write_held": False,
+            "read_only_projection_completed_during_activity_hold": False,
+            "read_only_projection_preserved_journal_bytes": False,
+            "transient_readback_failure_recovered_exact_row": False,
+            "import_save_completed_during_activity_hold": False,
+            "accepted_ledger_bytes_unchanged_during_activity_hold": False,
+            "accepted_import_job_preserved_after_restart": False,
+            "activity_row_read_after_release": False,
+            "safe_retry_after_seconds": None,
+            "explicit_finish_action_count": 0,
+            "finish_journal_publication_count": 0,
+            "post_restart_finish_action_count": 0,
+            "gui_modal_prompts_measured": False,
+            "operator_action_measurement_scope": (
+                "counts direct WatcherThread Finish calls; GUI prompts/review clicks unmeasured"
+            ),
+            "transport_evidence": "injected local positive response; no live Gallery request",
+            "same_queue_session_after_restart": False,
+            "same_binding_and_cutoff_after_restart": False,
+            "same_retry_item_after_restart": False,
+            "automatic_resume_owner_count": 0,
+            "confirmed_receipt_count": 0,
+            "upload_callback_invocation_count": 0,
+            "synthetic_dispatch_start_count": 0,
+            "duplicate_synthetic_dispatch_count": 0,
+            "queue_completed_persisted": False,
+            "source_byte_exact_after_restart": False,
+            "lost_response_reconciliation": (
+                "not exercised; separate ambiguous-restart fixture retains unknown result"
+            ),
+            "failure_id": "",
+        }
+
+        def make_watcher(resume: bool) -> watcher_worker.WatcherThread:
+            """Construct the real capture owner for the exact saved session.
+
+            Args:
+                resume (bool): Restore the durable queue when true.
+            Returns:
+                WatcherThread: Configured production owner, not yet started.
+            """
+            with mock.patch.object(
+                watcher_worker, "SimConnectCameraClient",
+                return_value=mock.Mock(),
+            ), mock.patch.object(
+                watcher_worker, "WatchDirectorySignal", StaticDirectorySignal,
+            ):
+                watcher = self.main.WatcherThread(config, events)
+            watcher.configure_drain(session, (), resume=resume)
+            watcher._queue.clock = fake_clock.now
+            watcher.remote_inventory = mock.Mock()
+            watcher.remote_inventory.refresh.return_value = True
+            watcher.remote_inventory.has_hash.return_value = False
+            watcher.stability = mock.Mock()
+            watcher.stability.stable.return_value = True
+            watcher.sim_camera_metadata_fields = mock.Mock(return_value={})
+            return watcher
+
+        def fail_before_dispatch(
+            _url: str,
+            _path: Path,
+            _metadata: dict[str, str],
+            _file_hash: str,
+            _expected_size: int,
+        ) -> dict[str, int]:
+            """Persist one explicit 429 that proves no physical request began.
+
+            Args:
+                _url (str): Synthetic upload endpoint.
+                _path (Path): Exact source at the frozen FIFO head.
+                _metadata (dict[str, str]): Empty simulator metadata.
+                _file_hash (str): Verified original source digest.
+                _expected_size (int): Verified source byte count.
+            Returns:
+                dict[str, int]: Never returned for a proven safe refusal.
+            Raises:
+                LegacyUploadResponseError: Typed pre-dispatch 429 and delay.
+            """
+            upload_attempts.append((source.name, False))
+            raise http_transport.LegacyUploadResponseError(
+                429, int(WORKLOAD_RESTART_RETRY_AFTER_SECONDS),
+                request_started=False,
+            )
+
+        def confirm_after_restart(
+            _url: str,
+            path: Path,
+            _metadata: dict[str, str],
+            file_hash: str,
+            _expected_size: int,
+        ) -> dict[str, int]:
+            """Return one synthetic positive confirmation from the new owner.
+
+            Args:
+                _url (str): Synthetic upload endpoint.
+                path (Path): Exact source restored at the saved FIFO head.
+                _metadata (dict[str, str]): Empty simulator metadata.
+                file_hash (str): Verified source digest passed to transport.
+                _expected_size (int): Verified source byte count.
+            Returns:
+                dict[str, int]: Production worker's positive upload response.
+            """
+            nonlocal resumed_upload_owner_ident
+            resumed_upload_owner_ident = threading.get_ident()
+            upload_attempts.append((path.name, True))
+            if hashlib.sha256(path.read_bytes()).hexdigest() != file_hash:
+                raise RuntimeError("Restarted source digest changed.")
+            assert worker_two is not None
+            worker_two._mark_watch_dispatch()
+            return {"uploaded": 1, "scanned": 1}
+
+        def hold_activity_write(
+            destination: Path, payload: dict[str, JsonValue], *,
+            require_sync: bool = False, max_bytes: int | None = None,
+        ) -> None:
+            """Hold only the optional sidecar before atomic publication.
+
+            Args:
+                destination (Path): Exact state document selected by its owner.
+                payload (dict[str, JsonValue]): Complete bounded JSON payload.
+                require_sync (bool): Whether the selected write requires fsync.
+                max_bytes (int | None): Accepted snapshot byte cap, if supplied.
+            Returns:
+                None: Releases the selected sidecar write, then publishes normally.
+            """
+            if destination == activity_path:
+                activity_started.set()
+                if not release_activity.wait(WORKLOAD_EVENT_TIMEOUT_SECONDS):
+                    raise TimeoutError("Held Activity write was not released.")
+            # The pinned pre-fix replay has no accepted snapshot cap argument.
+            size_limit = {'max_bytes': max_bytes} if max_bytes is not None else {}
+            atomic_write(destination, payload, require_sync=require_sync, **size_limit)
+
+        original_read_journal = watcher_worker.WatchQueueStore.read_journal
+
+        def transient_retry_row_read(path: Path) -> dict[str, JsonValue]:
+            """Inject one read error only after the exact retry row is published.
+
+            Args:
+                path (Path): Journal path requested by the existing queue owner.
+            Returns:
+                dict[str, JsonValue]: Strictly decoded durable journal document.
+            Raises:
+                OSError: One transient post-publication readback failure.
+            """
+            nonlocal readback_failure_injected
+            row = original_read_journal(path)
+            items = row.get("items")
+            head = items[0] if isinstance(items, list) and items else None
+            source_row = head.get("source") if isinstance(head, dict) else None
+            if (path == journal_path and not readback_failure_injected
+                    and row.get("session_id") == session_id
+                    and row.get("binding") == queue_binding
+                    and row.get("cutoff") == cutoff
+                    and isinstance(head, dict)
+                    and isinstance(source_row, dict)
+                    and head.get("state") == "retry_wait"
+                    and head.get("http_status") == 429
+                    and source_row.get("path") == str(source)):
+                readback_failure_injected = True
+                raise OSError("fixture transient retry-row readback failure")
+            return row
+
+        def save_import_job() -> None:
+            """Persist one accepted Import job while Activity fsync is held.
+
+            Returns:
+                None: Captures the real save result and exact ledger bytes.
+            """
+            nonlocal ledger_after_import
+            try:
+                store.save_job(import_job)
+                ledger_after_import = state_path.read_bytes()
+            except Exception as error:  # noqa: BLE001
+                import_errors.append(type(error).__name__)
+            finally:
+                import_finished.set()
+
+        def read_validated_projection() -> None:
+            """Read the same journal through the production read-only restore.
+
+            Returns:
+                None: Captures identity, cutoff, order and retry-head facts.
+            """
+            try:
+                read_only = watcher_worker.WatchQueueStore(
+                    journal_path, queue_binding, folder, False,
+                )
+                read_only.restore(read_only=True)
+                row = read_only.committed_snapshot()
+                items = row.get("items")
+                first = items[0] if isinstance(items, list) and items else None
+                projection_facts.update({
+                    "session_id": row.get("session_id"),
+                    "binding": row.get("binding"),
+                    "cutoff": row.get("cutoff"),
+                    "order_verified": row.get("order_verified"),
+                    "head_state": first.get("state") if isinstance(first, dict) else None,
+                    "head_retry_at": first.get("next_retry_at") if isinstance(first, dict) else None,
+                    "head_item_id": first.get("item_id") if isinstance(first, dict) else None,
+                    "head_sequence": first.get("sequence") if isinstance(first, dict) else None,
+                    "head_source_path": (
+                        first.get("source", {}).get("path")
+                        if isinstance(first, dict)
+                        and isinstance(first.get("source"), dict) else None
+                    ),
+                    "head_sha256": first.get("sha256") if isinstance(first, dict) else None,
+                })
+            except Exception as error:  # noqa: BLE001
+                projection_errors.append(type(error).__name__)
+            finally:
+                projection_finished.set()
+
+        journal_path = session / "watch-drain.json"
+        journal_bytes_before_projection = b""
+        final_queue_row: dict[str, JsonValue] = {}
+        receipt_count = 0
+        writer_patch = mock.patch.object(
+            state_store, "atomic_write_json", side_effect=hold_activity_write,
+        )
+        try:
+            with writer_patch:
+                self.assertTrue(activity_writer.submit(ActivityEvent(
+                    level="info", message=WORKLOAD_HELD_ACTIVITY_MESSAGE,
+                    operation="watcher", timestamp=fake_clock.now(),
+                )))
+                if not activity_started.wait(WORKLOAD_EVENT_TIMEOUT_SECONDS):
+                    failure_id = "activity_write_not_held"
+                    raise TimeoutError(failure_id)
+                metrics["activity_write_held"] = True
+
+                import_job = ImportJob.create(
+                    "files", "held Activity preservation", "fixture gallery",
+                )
+                import_thread = threading.Thread(target=save_import_job, daemon=True)
+                import_thread.start()
+                if not import_finished.wait(WORKLOAD_EVENT_TIMEOUT_SECONDS):
+                    failure_id = "import_save_blocked_by_activity"
+                    raise TimeoutError(failure_id)
+                metrics["import_save_completed_during_activity_hold"] = not import_errors
+                metrics["accepted_ledger_bytes_unchanged_during_activity_hold"] = (
+                    ledger_after_import != b""
+                    and state_path.read_bytes() == ledger_after_import
+                )
+                if not metrics["accepted_ledger_bytes_unchanged_during_activity_hold"]:
+                    failure_id = "held_activity_changed_accepted_ledger_bytes"
+                    raise RuntimeError(failure_id)
+
+                worker_one = make_watcher(False)
+                original_finish = worker_one._queue.finish
+
+                def count_finish(cutoff_value: float) -> None:
+                    """Count the one real explicit Finish journal publication.
+
+                    Args:
+                        cutoff_value (float): Exact user Finish cutoff.
+                    Returns:
+                        None: Delegates the unmodified production transition.
+                    """
+                    nonlocal finish_calls
+                    finish_calls += 1
+                    original_finish(cutoff_value)
+
+                worker_one._queue.finish = count_finish
+                original_request_drain = worker_one.request_drain
+
+                def explicit_finish_action() -> None:
+                    """Invoke and count the fixture's single owner Finish action.
+
+                    Returns:
+                        None: Delegates the real Watcher request_drain path.
+                    """
+                    nonlocal explicit_finish_actions
+                    explicit_finish_actions += 1
+                    original_request_drain()
+
+                worker_one.request_drain = explicit_finish_action
+                worker_one.upload_watched_file = fail_before_dispatch
+                explicit_finish_action()
+                cutoff = float(worker_one._queue.data["cutoff"])
+                queue_binding = str(worker_one._queue.binding)
+                session_id = str(worker_one._queue.data["session_id"])
+                readback_patcher = mock.patch.object(
+                    watcher_worker.WatchQueueStore,
+                    "read_journal",
+                    side_effect=transient_retry_row_read,
+                )
+                readback_patcher.start()
+                readback_patch_stop = readback_patcher.stop
+                worker_one.start()
+
+                deadline = real_clock.monotonic() + WORKLOAD_EVENT_TIMEOUT_SECONDS
+                while real_clock.monotonic() < deadline:
+                    head = worker_one._queue.head()
+                    if head is not None and head.state == "retry_wait":
+                        safe_retry_deadline = head.next_retry_at
+                        retry_item_id = head.item_id
+                        retry_sequence = head.sequence
+                        break
+                    if not worker_one.is_alive():
+                        failure_id = "first_owner_exited_before_safe_retry"
+                        break
+                    real_clock.sleep(WORKLOAD_SAMPLE_INTERVAL_SECONDS)
+                if safe_retry_deadline is None:
+                    failure_id = failure_id or "safe_retry_not_persisted"
+                    raise TimeoutError(failure_id)
+                readback_patch_stop()
+                readback_patch_stop = None
+                metrics["transient_readback_failure_recovered_exact_row"] = (
+                    readback_failure_injected
+                    and worker_one._queue.head() is not None
+                    and worker_one._queue.head().state == "retry_wait"
+                    and worker_one._queue.head().item_id == retry_item_id
+                )
+                if not metrics["transient_readback_failure_recovered_exact_row"]:
+                    failure_id = "transient_readback_recovery_not_proven"
+                    raise RuntimeError(failure_id)
+                retry_after = safe_retry_deadline - fake_clock.now()
+                metrics["safe_retry_after_seconds"] = retry_after
+                if retry_after != WORKLOAD_RESTART_RETRY_AFTER_SECONDS:
+                    failure_id = "retry_after_not_exactly_persisted"
+                    raise RuntimeError(failure_id)
+
+                journal_bytes_before_projection = journal_path.read_bytes()
+                projection_thread = threading.Thread(
+                    target=read_validated_projection, daemon=True,
+                )
+                projection_thread.start()
+                if not projection_finished.wait(WORKLOAD_EVENT_TIMEOUT_SECONDS):
+                    failure_id = "read_only_projection_blocked_by_activity"
+                    raise TimeoutError(failure_id)
+                metrics["read_only_projection_completed_during_activity_hold"] = (
+                    not projection_errors
+                    and projection_facts.get("session_id") == session_id
+                    and projection_facts.get("binding") == queue_binding
+                    and projection_facts.get("cutoff") == cutoff
+                    and projection_facts.get("order_verified") is True
+                    and projection_facts.get("head_state") == "retry_wait"
+                    and projection_facts.get("head_retry_at") == safe_retry_deadline
+                    and projection_facts.get("head_item_id") == retry_item_id
+                    and projection_facts.get("head_sequence") == retry_sequence
+                    and projection_facts.get("head_source_path") == str(source)
+                    and projection_facts.get("head_sha256") == source_hash
+                )
+                metrics["read_only_projection_preserved_journal_bytes"] = (
+                    journal_path.read_bytes() == journal_bytes_before_projection
+                )
+                if not metrics["read_only_projection_completed_during_activity_hold"]:
+                    failure_id = "recoverable_projection_missing_exact_retry_witness"
+                    raise RuntimeError(failure_id)
+                if not metrics["read_only_projection_preserved_journal_bytes"]:
+                    failure_id = "read_only_projection_changed_journal_bytes"
+                    raise RuntimeError(failure_id)
+
+                worker_one.stop()
+                worker_one._producer_wake.set()
+                worker_one._consumer_wake.set()
+                worker_one.join(WORKLOAD_EVENT_TIMEOUT_SECONDS)
+                if worker_one.is_alive():
+                    failure_id = "first_owner_did_not_release_for_restart"
+                    raise TimeoutError(failure_id)
+                profile_lease_probe = watcher_worker.UploadPipelineLease(profile)
+                profile_lease_probe.acquire()
+                profile_lease_probe.release()
+
+                fake_clock.advance(max(0.0, safe_retry_deadline - fake_clock.now()))
+                worker_two = make_watcher(True)
+                if (worker_two._queue.path != journal_path
+                        or worker_two._queue.data.get("session_id") != session_id
+                        or worker_two._queue.binding != queue_binding
+                        or worker_two._queue.data.get("cutoff") != cutoff):
+                    failure_id = "restart_changed_finished_queue_identity"
+                    raise RuntimeError(failure_id)
+                original_resumed_request_drain = worker_two.request_drain
+
+                def count_post_restart_finish_action() -> None:
+                    """Count any explicit Finish action issued after restart.
+
+                    Returns:
+                        None: Delegates the original owner method if called.
+                    """
+                    nonlocal post_restart_finish_actions
+                    post_restart_finish_actions += 1
+                    original_resumed_request_drain()
+
+                worker_two.request_drain = count_post_restart_finish_action
+                worker_two.upload_watched_file = confirm_after_restart
+                original_resumed_start = worker_two.start
+                resumed_start_calls = 0
+
+                def count_automatic_resume_start() -> None:
+                    """Count the actual restored owner thread start call.
+
+                    Returns:
+                        None: Starts the production Watcher thread unchanged.
+                    """
+                    nonlocal resumed_start_calls
+                    resumed_start_calls += 1
+                    original_resumed_start()
+
+                worker_two.start = count_automatic_resume_start
+                worker_two.start()
+                deadline = real_clock.monotonic() + WORKLOAD_EVENT_TIMEOUT_SECONDS
+                while real_clock.monotonic() < deadline:
+                    final_queue_row = worker_two._queue.data
+                    if final_queue_row.get("completed") is True:
+                        break
+                    if not worker_two.is_alive():
+                        failure_id = "resumed_owner_exited_before_terminal_confirmation"
+                        break
+                    real_clock.sleep(WORKLOAD_SAMPLE_INTERVAL_SECONDS)
+                if final_queue_row.get("completed") is not True:
+                    failure_id = failure_id or "automatic_resume_did_not_complete"
+                    raise TimeoutError(failure_id)
+                final_queue_row = watcher_worker.WatchQueueStore.read_journal(
+                    journal_path,
+                )
+                metrics["automatic_resume_owner_count"] = int(
+                    resumed_start_calls == 1
+                    and resumed_upload_owner_ident is not None
+                    and resumed_upload_owner_ident == worker_two.ident
+                )
+                persisted_items = final_queue_row.get("items")
+                if not isinstance(persisted_items, list):
+                    failure_id = "completed_queue_has_no_item_collection"
+                    raise ValueError(failure_id)
+                final_head = (
+                    persisted_items[0]
+                    if persisted_items and isinstance(persisted_items[0], dict)
+                    else None
+                )
+                receipt_count = sum(
+                    isinstance(item, dict)
+                    and item.get("state") == "acknowledged"
+                    and item.get("disposition") in ("uploaded", "confirmed_by_receipt")
+                    for item in persisted_items
+                )
+                metrics.update({
+                    "explicit_finish_action_count": explicit_finish_actions,
+                    "finish_journal_publication_count": finish_calls,
+                    "post_restart_finish_action_count": post_restart_finish_actions,
+                    "same_queue_session_after_restart": (
+                        final_queue_row.get("session_id") == session_id
+                    ),
+                    "same_binding_and_cutoff_after_restart": (
+                        final_queue_row.get("binding") == queue_binding
+                        and final_queue_row.get("cutoff") == cutoff
+                    ),
+                    "same_retry_item_after_restart": (
+                        final_head is not None
+                        and final_head.get("item_id") == retry_item_id
+                        and final_head.get("sequence") == retry_sequence
+                        and final_head.get("source", {}).get("path") == str(source)
+                        and final_head.get("sha256") == source_hash
+                    ),
+                    "confirmed_receipt_count": receipt_count,
+                    "upload_callback_invocation_count": len(upload_attempts),
+                    "synthetic_dispatch_start_count": sum(
+                        did_start for _name, did_start in upload_attempts
+                    ),
+                    "duplicate_synthetic_dispatch_count": max(
+                        0, sum(did_start for _name, did_start in upload_attempts) - 1,
+                    ),
+                    "queue_completed_persisted": (
+                        final_queue_row.get("completed") is True
+                    ),
+                    "source_byte_exact_after_restart": (
+                        source.is_file()
+                        and hashlib.sha256(source.read_bytes()).hexdigest() == source_hash
+                    ),
+                })
+                if not metrics["same_queue_session_after_restart"]:
+                    failure_id = "restart_session_identity_changed"
+                elif metrics["automatic_resume_owner_count"] != 1:
+                    failure_id = "resumed_owner_thread_not_measured"
+                elif not metrics["same_binding_and_cutoff_after_restart"]:
+                    failure_id = "restart_binding_or_cutoff_changed"
+                elif not metrics["same_retry_item_after_restart"]:
+                    failure_id = "restart_retry_item_identity_changed"
+                elif receipt_count != 1:
+                    failure_id = "automatic_resume_missing_terminal_receipt"
+                elif len(upload_attempts) != 2 or sum(
+                    did_start for _name, did_start in upload_attempts
+                ) != 1:
+                    failure_id = "retry_replayed_or_dispatch_count_changed"
+                elif explicit_finish_actions != 1 or finish_calls != 1:
+                    failure_id = "explicit_finish_action_count_changed"
+                elif post_restart_finish_actions != 0:
+                    failure_id = "restart_required_another_finish_action"
+                elif not metrics["source_byte_exact_after_restart"]:
+                    failure_id = "original_not_byte_exact_after_restart"
+
+            release_activity.set()
+            activity_writer_closed = activity_writer.close(
+                WORKLOAD_EVENT_TIMEOUT_SECONDS,
+            )
+            if import_thread is not None:
+                import_thread.join(WORKLOAD_EVENT_TIMEOUT_SECONDS)
+            if projection_thread is not None:
+                projection_thread.join(WORKLOAD_EVENT_TIMEOUT_SECONDS)
+        except Exception as exc:  # noqa: BLE001
+            failure_id = failure_id or f"activity_restart_exception_{type(exc).__name__}"
+            metrics["failure_id"] = failure_id
+        finally:
+            release_activity.set()
+            if readback_patch_stop is not None:
+                readback_patch_stop()
+            if activity_writer is not None and not activity_writer_closed:
+                activity_writer_closed = activity_writer.close(
+                    WORKLOAD_EVENT_TIMEOUT_SECONDS,
+                )
+            for worker in (worker_one, worker_two):
+                if worker is None:
+                    continue
+                worker.stop()
+                worker._producer_wake.set()
+                worker._consumer_wake.set()
+                if worker.ident is not None:
+                    worker.join(WORKLOAD_EVENT_TIMEOUT_SECONDS)
+            for thread in (import_thread, projection_thread):
+                if thread is not None:
+                    thread.join(WORKLOAD_EVENT_TIMEOUT_SECONDS)
+
+        try:
+            saved_job = store.get_job(import_job.id) if import_thread is not None else None
+            metrics["accepted_import_job_preserved_after_restart"] = (
+                saved_job is not None and saved_job.to_dict() == import_job.to_dict()
+            )
+            metrics["activity_row_read_after_release"] = any(
+                event.message == WORKLOAD_HELD_ACTIVITY_MESSAGE
+                for event in store.list_events()
+            )
+            if not activity_writer_closed:
+                failure_id = failure_id or "activity_writer_did_not_flush_after_release"
+            if import_errors or import_thread is None or import_thread.is_alive():
+                failure_id = failure_id or "accepted_import_save_failed"
+            if not metrics["accepted_ledger_bytes_unchanged_during_activity_hold"]:
+                failure_id = failure_id or "held_activity_changed_accepted_ledger_bytes"
+            if not metrics["accepted_import_job_preserved_after_restart"]:
+                failure_id = failure_id or "activity_or_watcher_changed_import_job"
+            if not metrics["activity_row_read_after_release"]:
+                failure_id = failure_id or "activity_row_missing_after_release"
+        except Exception as exc:  # noqa: BLE001
+            failure_id = failure_id or f"post_release_evidence_{type(exc).__name__}"
+
+        metrics["explicit_finish_action_count"] = explicit_finish_actions
+        metrics["finish_journal_publication_count"] = finish_calls
+        metrics["failure_id"] = failure_id
+        artifact_directory_text = os.environ.get("PHP_GALLERY_WATCH_RECOVERY_QA_DIR")
+        artifact_directory = (
+            Path(artifact_directory_text) if artifact_directory_text else
+            Path(tempfile.gettempdir()) / "php-gallery-watch-recovery-qa"
+        )
+        artifact_directory.mkdir(parents=True, exist_ok=True)
+        report_path = artifact_directory / (
+            f"watcher-activity-restart-{os.getpid()}-"
+            f"{threading.get_ident()}.json"
+        )
+        report_path.write_text(
+            json.dumps(metrics, indent=2, sort_keys=True), encoding="utf-8",
+        )
+
+        self.assertEqual(
+            "", failure_id,
+            f"Activity/restart workload failed ({failure_id}); redacted metrics: {report_path}",
+        )
+        self.assertTrue(metrics["activity_write_held"])
+        self.assertTrue(metrics["read_only_projection_completed_during_activity_hold"])
+        self.assertTrue(metrics["read_only_projection_preserved_journal_bytes"])
+        self.assertTrue(metrics["transient_readback_failure_recovered_exact_row"])
+        self.assertTrue(metrics["import_save_completed_during_activity_hold"])
+        self.assertTrue(metrics["accepted_ledger_bytes_unchanged_during_activity_hold"])
+        self.assertTrue(metrics["accepted_import_job_preserved_after_restart"])
+        self.assertTrue(metrics["activity_row_read_after_release"])
+        self.assertEqual(WORKLOAD_RESTART_RETRY_AFTER_SECONDS, metrics["safe_retry_after_seconds"])
+        self.assertEqual(1, metrics["explicit_finish_action_count"])
+        self.assertEqual(1, metrics["finish_journal_publication_count"])
+        self.assertEqual(0, metrics["post_restart_finish_action_count"])
+        self.assertIs(metrics["gui_modal_prompts_measured"], False)
+        self.assertTrue(metrics["same_queue_session_after_restart"])
+        self.assertTrue(metrics["same_binding_and_cutoff_after_restart"])
+        self.assertTrue(metrics["same_retry_item_after_restart"])
+        self.assertEqual(1, metrics["automatic_resume_owner_count"])
+        self.assertEqual(1, metrics["confirmed_receipt_count"])
+        self.assertEqual(2, metrics["upload_callback_invocation_count"])
+        self.assertEqual(1, metrics["synthetic_dispatch_start_count"])
+        self.assertEqual(0, metrics["duplicate_synthetic_dispatch_count"])
+        self.assertTrue(metrics["queue_completed_persisted"])
+        self.assertTrue(metrics["source_byte_exact_after_restart"])
+
+    def _observe_baseline_import_pause(self, baseline: str) -> None:
+        """Record the older Pause while the admitted upload can still settle.
+
+        Args:
+            baseline (str): Exact runtime SHA already sealed by the hosted replay.
+        Returns:
+            None: Observes that the original Tk action leaves a live owner
+                and no durable Pause in an independently reloaded accepted row.
+        """
+        with tempfile.TemporaryDirectory(prefix='watcher-baseline-import-') as folder:
+            profile = Path(folder)
+            sources = [profile / '01-first.png', profile / '02-next.png']
+            job = ImportJob.create('files', 'Replay inputs', 'Replay gallery')
+            for path in sources:
+                original = path.name.encode('utf-8')
+                path.write_bytes(original)
+                job.items.append(ImportItem(
+                    path.stem, str(path), path.name, state='queued', size=len(original),
+                    sha256=hashlib.sha256(original).hexdigest(),
+                ))
+            job.bytes_total = sum(item.size for item in job.items)
+            store = state_store.JobStateStore(profile / 'upload_state.json')
+            store.save_job(job)
+            config = watcher_state.WatcherConfig(
+                gallery_url='https://gallery.example.test', api_key='pinned-replay-key',
+                watched_folder=str(profile), create_thumbnails=False,
+                attach_sim_camera_metadata=False,
+            )
+            endpoint = http_transport.normalize_upload_url(config.gallery_url)
+            binding = connection_binding(endpoint, config.api_key)
+            ImportBindings(profile / 'flights').admit_job(store, job, binding)
+            # One physical worker is sufficient to observe the two-source FIFO.
+            worker = ManualUploadThread(
+                config, sources, False, 1, 1, queue.Queue(), job=job,
+                job_store=store,
+            )
+            entered = threading.Event()
+            release = threading.Event()
+            dispatches: list[str] = []
+
+            def submit(
+                _endpoint: str, _key: str, path: Path, _thumbnails: bool,
+                *, before_dispatch: Callable[[], None], **_prepared: object,
+            ) -> dict[str, bool | int]:
+                """Hold the real write-ahead attempt at the synthetic wire.
+
+                Args:
+                    _endpoint (str): Authorized replay-only Gallery route.
+                    _key (str): Replay-only saved key.
+                    path (Path): Exact source selected by the accepted FIFO.
+                    _thumbnails (bool): Captured server-thumbnail preference.
+                    before_dispatch (Callable[[], None]): Real attempt checkpoint.
+                    **_prepared (object{}): Multipart source checks and request metadata.
+                Returns:
+                    dict[str, bool | int]: Success with ok, uploaded and scanned fields.
+                Raises:
+                    TimeoutError: The fixture did not release its held response.
+                """
+                before_dispatch()
+                dispatches.append(path.name)
+                entered.set()
+                if not release.wait(WORKLOAD_EVENT_TIMEOUT_SECONDS):
+                    raise TimeoutError('The replay did not release its response.')
+                return {'ok': True, 'uploaded': 1, 'scanned': 1}
+
+            host = SimpleNamespace(
+                manual_worker=worker, manual_status_var=mock.Mock(),
+                import_activity_var=mock.Mock(), pause_import_button=mock.Mock(),
+                resume_import_button=mock.Mock(),
+            )
+            with (
+                mock.patch.object(watcher_state, 'CONFIG_DIR', profile),
+                mock.patch.object(watcher_worker.watch_common.FileStabilityTracker, 'stable', return_value=True),
+                mock.patch.object(watcher_worker.WatcherThread, 'sim_camera_metadata_fields', return_value={}),
+                mock.patch.object(http_transport.RemoteInventorySession, 'refresh', return_value=True),
+                mock.patch.object(http_transport.RemoteInventorySession, 'has_hash', return_value=False),
+                mock.patch.object(http_transport, 'multipart_upload', side_effect=submit),
+            ):
+                worker.start()
+                try:
+                    self.assertTrue(entered.wait(WORKLOAD_EVENT_TIMEOUT_SECONDS))
+                    ImportActivityMixin.pause_manual_upload(host)
+                    release.set()
+                    reader = state_store.JobStateStore(store.path)
+                    deadline = time.monotonic() + WORKLOAD_EVENT_TIMEOUT_SECONDS
+                    while time.monotonic() < deadline:
+                        saved = reader.get_job(job.id)
+                        if saved is not None and saved.items[0].state == 'confirmed':
+                            break
+                        time.sleep(WORKLOAD_SAMPLE_INTERVAL_SECONDS)
+                    else:
+                        self.fail('The pinned worker did not settle the admitted head.')
+                    self.assertEqual([sources[0].name], dispatches)
+                    self.assertIsNotNone(saved)
+                    self.assertNotIn('paused', saved.to_dict())
+                    self.assertTrue(worker.pause_event.is_set())
+                    self.assertTrue(worker.is_alive())
+                    artifacts = os.environ.get('PHP_GALLERY_WATCH_RECOVERY_QA_DIR')
+                    if artifacts:
+                        destination = Path(artifacts)
+                        destination.mkdir(parents=True, exist_ok=True)
+                        (destination / 'import-pause-pinned-baseline.json').write_text(
+                            json.dumps({
+                                'runtime_sha': baseline, 'continued_live_owner': True,
+                                'durable_pause_present': False, 'explicit_pause_actions': 1,
+                                'settled_dispatches': len(dispatches), 'queued_unattempted': 1,
+                            }), encoding='utf-8',
+                        )
+                finally:
+                    release.set()
+                    worker.stop()
+                    worker.join(WORKLOAD_EVENT_TIMEOUT_SECONDS)
+                    self.assertFalse(worker.is_alive())
+
     def test_mixed_faults_preserve_useful_progress(self) -> None:
         """Drain accepted FIFO work across outage, transport hold and retry.
 
         Returns:
-            None: Redacted metrics are written before liveness assertions surface.
+            None: Writes the redacted workload metrics, verifies its accepted
+                work, and proves an otherwise intact FIFO can repair ordering.
         """
+        baseline = os.environ.get('WATCHER_WORKLOAD_BASELINE')
+        if baseline:
+            self._observe_baseline_import_pause(baseline)
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         root = Path(temporary.name)
@@ -413,6 +1606,7 @@ class WatcherLivenessWorkloadTests(unittest.TestCase):
             contents.extend(payloads)
             batch_index_by_name.update((name, batch_index) for name in names)
         source_digest_by_name: dict[str, str] = {}
+        source_published_at: dict[str, float] = {}
         confirmed_hashes_by_wave: dict[int, set[str]] = {}
 
         def publish_wave(batch_index: int) -> None:
@@ -432,6 +1626,7 @@ class WatcherLivenessWorkloadTests(unittest.TestCase):
             ):
                 path.write_bytes(body)
                 source_digest_by_name[path.name] = hashlib.sha256(body).hexdigest()
+                source_published_at[path.name] = fake_clock.now()
 
         watcher.configure_drain(session, set())
         watcher._queue.clock = fake_clock.now
@@ -463,6 +1658,10 @@ class WatcherLivenessWorkloadTests(unittest.TestCase):
             "original_bytes": 0,
             "traced_memory_bytes": 0,
         }
+        original_threads = set(threading.enumerate())
+        original_children = set(multiprocessing.active_children())
+        peak_threads = peak_children = peak_events = 0
+        oldest_pending_seconds = progress_age_seconds = 0.0
         start_monotonic = real_clock.monotonic()
         capture_wave_accepted_counts: list[int] = []
         metrics: dict[str, JsonValue] = {
@@ -504,6 +1703,38 @@ class WatcherLivenessWorkloadTests(unittest.TestCase):
             "elapsed_seconds": None,
             "failure_id": "",
         }
+
+        def observe_resources() -> None:
+            """Record queue age and OS owners at an existing workload boundary.
+
+            Returns:
+                None: Updates high-water marks without an extra polling thread.
+            """
+            nonlocal peak_threads, peak_children, peak_events
+            nonlocal oldest_pending_seconds, progress_age_seconds
+            peak_threads = max(
+                peak_threads, len(set(threading.enumerate()) - original_threads),
+            )
+            peak_children = max(
+                peak_children,
+                len(set(multiprocessing.active_children()) - original_children),
+            )
+            peak_events = max(peak_events, events.qsize())
+            now = fake_clock.now()
+            items = watcher._queue.items()
+            waiting = (
+                now - source_published_at[Path(item.source.path).name] for item in items
+                if item.state not in ('acknowledged', 'skipped')
+            )
+            oldest_pending_seconds = max(
+                oldest_pending_seconds, max(waiting, default=0.0),
+            )
+            last_progress = max(
+                (item.disposition_at for item in items if item.disposition_at > 0),
+                default=initial_virtual_wall,
+            )
+            progress_age_seconds = max(progress_age_seconds, now - last_progress)
+
         monitor = threading.Thread(
             target=self._sample_workload,
             args=(sampler_stop, watcher, peak, paths),
@@ -766,6 +1997,7 @@ class WatcherLivenessWorkloadTests(unittest.TestCase):
                         real_clock.monotonic() + WORKLOAD_EVENT_TIMEOUT_SECONDS
                     ))
                     capture_wave_accepted_counts.append(first_wave_count)
+                    observe_resources()
                     passive_reader.start()
                     passive_reader_started = True
                     completed_during_transport = passive_snapshot_done.wait(
@@ -802,6 +2034,7 @@ class WatcherLivenessWorkloadTests(unittest.TestCase):
                         real_clock.monotonic() + WORKLOAD_EVENT_TIMEOUT_SECONDS,
                     )
                     capture_wave_accepted_counts.append(first_extra_wave_count)
+                    observe_resources()
                     transport_release.set()
                     transport_released_at = real_clock.monotonic()
                     if discovery_failure_at is not None and discovery_detected_at is not None:
@@ -836,6 +2069,7 @@ class WatcherLivenessWorkloadTests(unittest.TestCase):
                             worker, expected_count, wave_deadline,
                         )
                         capture_wave_accepted_counts.append(expected_count)
+                        observe_resources()
                     drain_deadline = (
                         real_clock.monotonic() + WORKLOAD_DRAIN_BUDGET_SECONDS
                     )
@@ -999,6 +2233,11 @@ class WatcherLivenessWorkloadTests(unittest.TestCase):
                     "peak_pending_count": peak["pending_count"],
                     "peak_original_bytes": peak["original_bytes"],
                     "peak_traced_memory_bytes": peak["traced_memory_bytes"],
+                    "peak_sampled_additional_threads": peak_threads,
+                    "peak_sampled_additional_child_processes": peak_children,
+                    "peak_sampled_unconsumed_worker_events": peak_events,
+                    "oldest_sampled_pending_virtual_seconds": oldest_pending_seconds,
+                    "max_sampled_progress_age_virtual_seconds": progress_age_seconds,
                     "elapsed_seconds": real_clock.monotonic() - start_monotonic,
                     "failure_id": failure_id,
                 })
@@ -1068,6 +2307,82 @@ class WatcherLivenessWorkloadTests(unittest.TestCase):
             if item_index != 2
         ]
         self.assertEqual(expected_upload_order, metrics["upload_order"])
+
+        # Reproduce the independently repairable same-membership projection
+        # fault after the established workload has completed successfully.
+        projection_root = root / "pending-projection-replay"
+        projection_folder = projection_root / "watch"
+        projection_session = projection_root / "session"
+        projection_folder.mkdir(parents=True)
+        projection_session.mkdir()
+        projection_paths = (
+            projection_folder / "first-original.jpg",
+            projection_folder / "second-original.jpg",
+        )
+        projection_originals = (
+            b"first exact projection original",
+            b"second exact projection original",
+        )
+        for path, original in zip(
+            projection_paths, projection_originals, strict=True,
+        ):
+            path.write_bytes(original)
+        projection_clock = real_clock.time()
+        projection_cutoff = (
+            projection_clock + WORKLOAD_SOURCE_CUTOFF_MARGIN_SECONDS
+        )
+        projection_journal = projection_session / "watch-drain.json"
+        projection_binding = "mixed-workload-projection-target"
+        projection_queue = WatchQueueStore(
+            projection_journal, projection_binding, projection_folder, False,
+            clock=lambda: projection_clock,
+        )
+        projection_queue.initialize([])
+        projection_queue.finish(projection_cutoff)
+        projection_sources = [
+            observe_watch_source(path, projection_clock)
+            for path in projection_paths
+        ]
+        self.assertEqual(2, projection_queue.reconcile(projection_sources))
+        original_fifo = projection_queue.items()
+        original_fifo_paths = [item.source.path for item in original_fifo]
+        original_session_row = projection_queue.committed_snapshot()
+        self.assertEqual(
+            [str(path) for path in projection_paths], original_fifo_paths,
+        )
+        self.assertEqual(projection_binding, original_session_row["binding"])
+        self.assertEqual("session", original_session_row["session_id"])
+        self.assertEqual(projection_cutoff, original_session_row["cutoff"])
+
+        injected_row = WatchQueueStore.read_journal(projection_journal)
+        self.assertEqual(original_fifo_paths, injected_row["pending"])
+        injected_row["pending"] = list(reversed(injected_row["pending"]))
+        state_store.atomic_write_json(
+            projection_journal, injected_row, require_sync=True,
+        )
+
+        projection_restored = WatchQueueStore(
+            projection_journal, projection_binding, projection_folder, False,
+            clock=lambda: projection_clock,
+        )
+        projection_restored.restore()
+        repaired_row = projection_restored.committed_snapshot()
+        self.assertEqual(original_fifo_paths, repaired_row["pending"])
+        self.assertEqual(
+            [(item.item_id, item.sequence) for item in original_fifo],
+            [(item.item_id, item.sequence) for item in projection_restored.items()],
+        )
+        self.assertEqual(projection_binding, repaired_row["binding"])
+        self.assertEqual("session", repaired_row["session_id"])
+        self.assertEqual(projection_cutoff, repaired_row["cutoff"])
+        self.assertEqual(
+            original_fifo_paths,
+            WatchQueueStore.read_journal(projection_journal)["pending"],
+        )
+        self.assertEqual(
+            list(projection_originals),
+            [path.read_bytes() for path in projection_paths],
+        )
 
 
 if __name__ == "__main__":

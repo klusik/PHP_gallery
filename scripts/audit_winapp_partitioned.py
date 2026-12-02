@@ -3,14 +3,14 @@
 # Repository: https://github.com/klusik/PHP_gallery
 # File: scripts/audit_winapp_partitioned.py
 # Module Type: WinApp Audit Coordinator
-# Purpose: Run complete WinApp discovery in sequential class-preserving processes.
+# Purpose: Run complete WinApp discovery in bounded serial child processes.
 # Responsibilities:
-#   - Partition canonical test classes deterministically into bounded children
+#   - Split measured viewer IDs and partition other classes deterministically
 #   - Require the complete disjoint test identity union before reporting success
 #   - Preserve child reports, process outcomes and elapsed times for the PHP audit
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
-"""Coordinate complete WinApp discovery across serial class-based processes."""
+"""Coordinate complete WinApp discovery across bounded child processes."""
 
 import json
 import math
@@ -21,7 +21,8 @@ import time
 import unittest
 from collections import OrderedDict
 from pathlib import Path
-from typing import TypeAlias, TypeGuard
+import re
+from typing import Literal, TypeAlias, TypeGuard
 
 from scripts.audit_winapp_report import AuditReport
 from scripts.audit_winapp_report import PartitionCoverageProof, PartitionProcess
@@ -53,12 +54,39 @@ CHILD_TEST_ID_LIMIT = 4096
 # Rationale: Match the central PHP validator's established 16,384-character cap.
 CHILD_REASON_LIMIT = 16384
 
-# Purpose: Isolate the observed long-running viewer test module in one child.
-# Type: frozenset[str]. Units: unittest module names. Scope: partitioned WinApp.
-# Consumers: partition_test_ids(). Rationale: hosted timings showed the viewer
-# module alone approaches the existing per-child limit; keep all its classes
-# separate from the other measured owners and the canonical remainder.
-PARTITION_ISOLATED_MODULES = frozenset({"test_native_gallery_viewer"})
+# Purpose: Split the measured viewer module across two bounded children.
+# Type: int. Units: child processes. Scope: partitioned WinApp.
+# Consumers: partition_test_ids(). Rationale: Windows runs 46875760768 and
+# 46877731130 independently reached the unchanged child deadline in different
+# final viewer cases. Two contiguous, disjoint slices keep each child bounded.
+PARTITION_VIEWER_SHARD_COUNT = 2
+
+# Purpose: Identify the only module allowed to span partition children.
+# Type: str. Units: unittest module name. Scope: partitioned WinApp.
+# Consumers: partition_test_ids(). Rationale: the measured viewer module is
+# split by test identity; all other isolated and remainder classes stay whole.
+PARTITION_VIEWER_MODULE = "test_native_gallery_viewer"
+
+# Purpose: Identify the only native restart class split by method identity.
+# Type: str. Units: canonical unittest class identity. Scope: full WinApp split.
+# Consumers: partition_test_ids() and the audited split-membership proof.
+# Rationale: run 46889997728 hit 90 seconds after 66.493 seconds in three
+# successful Tk journeys. Separate the late/tray paths from retry/lost reply.
+PARTITION_WATCHER_RESTART_CLASS = (
+    "test_watcher_restart_native.WatcherRestartNativeTests"
+)
+
+# Purpose: Keep late Finish and held tray Exit together in the first subgroup.
+# Type: tuple[str, ...]. Units: unittest method names. Scope: restart class split.
+# Consumers: _watcher_restart_group(). Rationale: retain the exact late recovery
+# and held-close evidence under one child while leaving retry/lost IDs together.
+PARTITION_WATCHER_RESTART_LATE_METHODS = (
+    "test_qt_late_saved_finish_recovers_inside_responsive_shell",
+    "test_tk_late_saved_finish_recovers_inside_responsive_shell",
+    "test_tk_tray_exit_waits_for_exact_active_upload",
+)
+PARTITION_WATCHER_RESTART_GROUPS = ('late', 'other')
+
 
 # Purpose: Isolate measured native classes and the crash-prone Tk shell class.
 # Type: tuple[str, ...]. Units: unittest module/class identities.
@@ -70,6 +98,10 @@ PARTITION_ISOLATED_MODULES = frozenset({"test_native_gallery_viewer"})
 # Tk centered-panel focus test repeatedly segfaulted Linux/Xvfb partitions 7
 # in hosted runs 310 and 8621, losing 537 otherwise-discovered identities;
 # isolating its class gives it a fresh Tcl/Tk process without removing focus.
+# Windows runs 46786222307 and its retry timed out in the remainder child while
+# WatcherRestartNativeTests was still running. A completed Windows profile
+# measured the whole class at 39.27 seconds; isolating it leaves three balanced
+# remainder buckets with cross-run modeled maxima below 77 seconds.
 PARTITION_ISOLATED_CLASSES = (
     "test_gallery_read_linking.ThumbnailCacheSmallBenchmarkTests",
     "test_gallery_read_linking.ThumbnailCacheLargeBenchmarkTests",
@@ -77,15 +109,32 @@ PARTITION_ISOLATED_CLASSES = (
     "test_native_gallery_dense_return.NativeGalleryDenseReturnTests",
     "test_gui_visual_parity.VisualParityTests",
     "test_ui_shell.EmbeddedShellTests",
+    PARTITION_WATCHER_RESTART_CLASS,
 )
 
 
-# Purpose: Split only the canonical remainder into three serial child processes.
+# Purpose: Split only the canonical remainder into four serial child processes.
 # Type: int. Units: remainder child processes. Scope: partitioned WinApp.
-# Consumers: partition_test_ids(). Rationale: two roughly 730-test shards
-# repeatedly reached the 90-second child cap on Windows. Three whole-class
-# buckets reduce aggregation while retaining six isolated groups.
-PARTITION_REMAINDER_SHARD_COUNT = 3
+# Consumers: partition_test_ids(). Rationale: the last remainder child again
+# reached the unchanged 90-second cap on Windows after 650 of 726 identities;
+# its neighboring children took 70.2 and 78.3 seconds. Four whole-class
+# buckets spread measured owner groups without reducing coverage.
+PARTITION_REMAINDER_SHARD_COUNT = 4
+
+# Purpose: Keep native viewer and headless benchmark work on one Windows runner.
+# Type: int. Units: canonical partitions. Scope: ordinary Windows diagnostics.
+# Consumers: windows_diagnostic_segments and the central PHP adapter.
+# Rationale: Six puts both viewer slices and four isolated media/benchmark
+# children on one runner. The other runner owns the remaining eight groups. Runs
+# 46806763111 and 46807958882 reached their 480 s aggregate limit when combined.
+WINDOWS_DIAGNOSTIC_FIRST_COUNT = 6
+
+# Purpose: Bind the second runner to the remaining ordinary partition inventory.
+# Type: int. Units: canonical partitions. Scope: ordinary Windows diagnostics.
+# Consumers: windows_diagnostic_segments and the central PHP adapter.
+# Rationale: Eight completes the fourteen canonical children after the first
+# six, keeping both runner segments within their existing aggregate deadline.
+WINDOWS_DIAGNOSTIC_SECOND_COUNT = 8
 
 # Purpose: Spread costly native, FIFO and I/O owners across the remainder.
 # Type: dict[str, int]. Units: equivalent ordinary test cases.
@@ -107,6 +156,25 @@ PARTITION_REMAINDER_SHARD_COUNT = 3
 # Windows run 45860420889 spent 12.84 seconds on the retry progress case and
 # ~24 seconds inside the native Qt cohorts. The complete ordinary suite also
 # uses this distribution for its core-only Tk environment.
+# Windows run 46771158582 measured about 11 seconds in WatchDrainTests and
+# 6 seconds in WatchRecoveryNativeUiTests. Both attempts ran out of time
+# in the shard holding the two restart journeys. Budget the two measured
+# classes above their case counts to balance the remaining shards.
+# Windows run 46781221955 reached the child deadline in remainder partition 9
+# after 649 of 653 tests and reported no test failures. Its log measured about
+# 7 seconds in ImportDestinationAdmissionTests, 5.4 in
+# ImportQueueRestartRecoveryTests, 4.6 in ThumbnailCacheIndexTests, 4.1 in
+# BackendPreferenceTests, and 3.4 in NativeWindowsProcessTests. Give these
+# whole classes case-equivalent weights with a modest scheduling allowance so
+# the greedy four-bucket assignment accounts for their observed Windows cost.
+# In Windows run 46804172626, FlightReportTests took 9.67 seconds and the
+# sustained Watcher workload remained active when their shared class shard
+# reached 90 seconds. Weight both from that observation and the incomplete
+# workload's remaining waves so the cost model distributes their disk I/O.
+# Windows run 46882130908 exhausted the final remainder child after 650 of 726
+# identities while adjacent children took 70.2 and 78.3 seconds. ImportPause
+# took 11.05 seconds and WatcherContinuation 4.96 seconds in observed runs;
+# reserve class-equivalent weights so four buckets spread both owners.
 PARTITION_REMAINDER_CLASS_WEIGHTS = {
     "test_uploader_fifo.UploaderFifoTests": 225,
     "test_localization.NativeLocalizationTests": 190,
@@ -116,12 +184,21 @@ PARTITION_REMAINDER_CLASS_WEIGHTS = {
     "test_watch_recovery.WatchRecoveryTests": 190,
     "test_watch_queue.WatchQueueTests": 130,
     "test_gallery_retry_progress.GalleryRetryProgressTests": 130,
-    "test_flight_watch_drain.WatchDrainTests": 85,
+    "test_flight_watch_drain.WatchDrainTests": 130,
+    "test_watch_recovery_ui.WatchRecoveryNativeUiTests": 60,
     "test_thumbnail_batch_session.ThumbnailBatchSessionTests": 200,
     "test_source_backend_environment.SourceBackendEnvironment": 115,
-    "test_flight_report.FlightReportTests": 65,
+    "test_flight_report.FlightReportTests": 90,
     "test_native_thumbnail_batch.NativeThumbnailBatchTests": 65,
     "test_canvas_gallery_grid.CanvasGalleryGridTests": 60,
+    "test_import_destination_admission.ImportDestinationAdmissionTests": 75,
+    "test_import_destination_admission.ImportQueueRestartRecoveryTests": 60,
+    "test_gallery_read_linking.ThumbnailCacheIndexTests": 50,
+    "test_gui_backend.BackendPreferenceTests": 45,
+    "test_mode_windows_native.NativeWindowsProcessTests": 40,
+    "test_watcher_liveness_workload.WatcherLivenessWorkloadTests": 175,
+    "test_import_pause_native.ImportPauseNativeTests": 120,
+    "test_watcher_continuation.WatcherContinuationTests": 90,
 }
 
 # Purpose: Balance the ordinary remainder of the Qt visual-delegated owner.
@@ -150,27 +227,56 @@ print(json.dumps([case.id() for case in cases]))
 """
 
 
+def _watcher_restart_group(method_id: str) -> Literal['late', 'other']:
+    """Assign one native Watcher restart method to its only allowed child group.
+
+    Args:
+        method_id (str): Method name of a canonical Watcher restart test.
+    Returns:
+        Literal['late', 'other']: Late recovery and tray exit, or ordinary retry
+            and ambiguous upload recovery.
+    """
+    return 'late' if method_id in PARTITION_WATCHER_RESTART_LATE_METHODS else 'other'
+
+
+def _canonical_partition_count(isolated_classes: tuple[str, ...]) -> int:
+    """Count viewer slices, isolated owners and whole-class remainder buckets.
+
+    Args:
+        isolated_classes (tuple[str, ...]): Canonical classes with dedicated children.
+    Returns:
+        int: The complete child count for this canonical split shape.
+    """
+    added_restart_groups = (
+        len(PARTITION_WATCHER_RESTART_GROUPS) - 1
+        if PARTITION_WATCHER_RESTART_CLASS in isolated_classes else 0
+    )
+    return (len(isolated_classes) + PARTITION_VIEWER_SHARD_COUNT
+            + added_restart_groups + PARTITION_REMAINDER_SHARD_COUNT)
+
+
 def partition_test_ids(
     test_ids: list[str], count: int, *,
     isolated_classes: tuple[str, ...] = PARTITION_ISOLATED_CLASSES,
     class_weights: dict[str, int] = PARTITION_REMAINDER_CLASS_WEIGHTS,
 ) -> list[list[str]]:
-    """Isolate measured owners and balance whole classes by estimated cost.
+    """Split the viewer module and balance the remaining classes by cost.
 
     Args:
         test_ids (list[str]): Canonical ordered unittest IDs.
         count (int): Required partition count.
         isolated_classes (tuple[str, ...]): Complete measured-class set to
-            isolate when the configured class-preserving shape is available.
+            isolate when the configured partition shape is available.
         class_weights (dict[str, int]): Case-equivalent cost per measured class
             for this suite. Unlisted classes use their discovered case count.
     Returns:
-        list[list[str]]: Disjoint class-preserving IDs in stable shard order;
-            the measured module and classes each occupy separate
-            shards when all configured groups are discovered.
+        list[list[str]]: Disjoint IDs in stable shard order. Viewer IDs use
+            two contiguous slices, isolated classes own one shard each except
+            the two exact Watcher restart method groups, and the remainder is
+            class-preserving.
     Raises:
         ValueError: The requested count or discovered groups cannot produce
-            unique, non-empty class-preserving partitions.
+            unique, non-empty partitions.
     """
     if count < 2 or len(test_ids) != len(set(test_ids)):
         raise ValueError("Partition count or canonical test identities are invalid.")
@@ -180,26 +286,28 @@ def partition_test_ids(
         if not class_id:
             raise ValueError(f"Canonical test identity lacks a class: {test_id}")
         classes.setdefault(class_id, []).append(test_id)
-    if len(classes) < count:
+    # The viewer slices and configured isolated classes occupy separate groups.
+    # Remainder buckets are class-balanced after the exclusive groups.
+    isolation_group_count = _canonical_partition_count(isolated_classes)
+    if count != isolation_group_count and len(classes) < count:
         raise ValueError("Canonical inventory has fewer classes than partitions.")
-
-    # The viewer module and six isolated classes occupy separate groups;
-    # remainder buckets are class-balanced only after those seven groups.
-    isolation_group_count = (
-        len(isolated_classes) + 1
-        + PARTITION_REMAINDER_SHARD_COUNT
-    )
     if count == isolation_group_count:
         viewer_ids: list[str] = []
         benchmark_ids_by_class: dict[str, list[str]] = {
             class_id: [] for class_id in isolated_classes
+            if class_id != PARTITION_WATCHER_RESTART_CLASS
         }
+        watcher_restart_ids: dict[str, list[str]] = {}
+        if PARTITION_WATCHER_RESTART_CLASS in isolated_classes:
+            watcher_restart_ids = {group: [] for group in PARTITION_WATCHER_RESTART_GROUPS}
         remaining_ids: list[str] = []
         for test_id in test_ids:
-            class_id = test_id.rpartition('.')[0]
+            class_id, _, method_id = test_id.rpartition('.')
             module_name = class_id.rpartition('.')[0]
-            if module_name in PARTITION_ISOLATED_MODULES:
+            if module_name == PARTITION_VIEWER_MODULE:
                 viewer_ids.append(test_id)
+            elif watcher_restart_ids and class_id == PARTITION_WATCHER_RESTART_CLASS:
+                watcher_restart_ids[_watcher_restart_group(method_id)].append(test_id)
             elif class_id in benchmark_ids_by_class:
                 benchmark_ids_by_class[class_id].append(test_id)
             else:
@@ -207,16 +315,31 @@ def partition_test_ids(
         isolated_ids = [
             benchmark_ids_by_class[class_id]
             for class_id in isolated_classes
+            if class_id != PARTITION_WATCHER_RESTART_CLASS
         ]
-        if not viewer_ids or not all(isolated_ids) or not remaining_ids:
+        if (len(viewer_ids) < PARTITION_VIEWER_SHARD_COUNT
+                or not all(isolated_ids)
+                or not all(watcher_restart_ids.values())
+                or not remaining_ids):
             raise ValueError(
                 "Canonical inventory cannot fill every isolated group and remainder shard."
             )
+        viewer_split, extra_id = divmod(len(viewer_ids), PARTITION_VIEWER_SHARD_COUNT)
+        viewer_split += extra_id
+        viewer_shards = [
+            viewer_ids[:viewer_split], viewer_ids[viewer_split:],
+        ]
         remainder_shards = partition_test_ids(
             remaining_ids, PARTITION_REMAINDER_SHARD_COUNT,
             class_weights=class_weights,
         )
-        shards = [viewer_ids, *isolated_ids, *remainder_shards]
+        isolated_groups: list[list[str]] = []
+        for class_id in isolated_classes:
+            if class_id == PARTITION_WATCHER_RESTART_CLASS:
+                isolated_groups.extend(watcher_restart_ids.values())
+            else:
+                isolated_groups.append(benchmark_ids_by_class[class_id])
+        shards = [*viewer_shards, *isolated_groups, *remainder_shards]
         return shards
 
     shards: list[list[str]] = [[] for _ in range(count)]
@@ -242,8 +365,9 @@ def partition_nonvisual_test_ids(
     Args:
         test_ids (list[str]): Complete standard unittest discovery order.
     Returns:
-        tuple[list[list[str]], list[str]]: Nine class-preserving ordinary
-            shards and the exact delegated visual-class identities.
+        tuple[list[list[str]], list[str]]: Twelve ordered ordinary shards and
+            the exact delegated visual-class identities. Viewer IDs are split
+            into two contiguous children; every other ordinary class stays whole.
     Raises:
         ValueError: Canonical discovery lacks or duplicates the visual class.
     """
@@ -259,9 +383,7 @@ def partition_nonvisual_test_ids(
         class_id for class_id in PARTITION_ISOLATED_CLASSES
         if class_id != VISUAL_PARITY_CLASS_ID
     )
-    expected_count = (
-        len(ordinary_isolates) + 1 + PARTITION_REMAINDER_SHARD_COUNT
-    )
+    expected_count = _canonical_partition_count(ordinary_isolates)
     return partition_test_ids(
         ordinary_ids, expected_count, isolated_classes=ordinary_isolates,
         class_weights=PARTITION_VISUAL_DELEGATED_CLASS_WEIGHTS,
@@ -460,12 +582,26 @@ def merge_reports(
         test_id for process in processes for test_id in process["observed_test_ids"]
     ]
     class_owners: dict[str, int] = {}
+    restart_owners: dict[str, int] = {}
     classes_are_whole = True
     for process in processes:
         for test_id in process["expected_test_ids"]:
-            class_id = test_id.rpartition('.')[0]
+            class_id, _, method_id = test_id.rpartition('.')
+            if class_id == PARTITION_WATCHER_RESTART_CLASS:
+                subgroup = _watcher_restart_group(method_id)
+                prior_owner = restart_owners.setdefault(subgroup, process["partition"])
+                classes_are_whole = classes_are_whole and prior_owner == process["partition"]
+                continue
             prior_owner = class_owners.setdefault(class_id, process["partition"])
-            classes_are_whole = classes_are_whole and prior_owner == process["partition"]
+            same_owner = prior_owner == process["partition"]
+            allowed_viewer_split = (
+                class_id.startswith(PARTITION_VIEWER_MODULE + '.')
+                and {prior_owner, process["partition"]} == {1, 2}
+            )
+            classes_are_whole = classes_are_whole and (same_owner or allowed_viewer_split)
+    classes_are_whole = (
+        classes_are_whole and len(set(restart_owners.values())) == len(restart_owners)
+    )
     inventory_complete = (
         exact_union
         and len(partition_expected_ids) == len(set(partition_expected_ids))
@@ -606,12 +742,105 @@ def verify_baseline_inventory(
     return not missing
 
 
+def windows_diagnostic_segments(
+    shards: list[list[str]],
+) -> dict[str, list[list[str]]]:
+    """Split the ordinary Windows children into two exact runner segments.
+
+    Args:
+        shards (list[list[str]]): Complete ordered canonical partition IDs.
+    Returns:
+        dict[str, list[list[str]]]: The first and second runner's disjoint
+            ordered partitions, in the same order used by ordinary discovery.
+    Raises:
+        ValueError: The ordinary diagnostic partition count changed.
+    """
+    if len(shards) != WINDOWS_DIAGNOSTIC_FIRST_COUNT + WINDOWS_DIAGNOSTIC_SECOND_COUNT:
+        raise ValueError('Windows diagnostics require the complete partition plan.')
+    split = WINDOWS_DIAGNOSTIC_FIRST_COUNT
+    return {'first': shards[:split], 'second': shards[split:]}
+
+
+def collect_windows_diagnostic(
+    evidence: Path, source: str, base: str, segments: dict[str, list[list[str]]],
+) -> tuple[list[AuditReport | None], list[PartitionProcess], float]:
+    """Verify local copies of original child reports from both Windows runners.
+
+    Args:
+        evidence (Path): Root of downloaded immutable Actions artifacts.
+        source (str): Exact checked-out source commit.
+        base (str): Immutable comparison base supplied by the central audit.
+        segments (dict[str, list[list[str]]]): Expected original partition IDs
+            grouped by the first and second runner.
+    Returns:
+        tuple[list[AuditReport | None], list[PartitionProcess], float]: Original
+            validated reports and real process records in global canonical order,
+            plus the longest observed runner execution in seconds.
+    Raises:
+        ValueError: An artifact has the wrong source, scope, child or proof.
+        OSError: The required artifact cannot be read.
+    """
+    reports: list[AuditReport | None] = []
+    processes: list[PartitionProcess] = []
+    observed_wall = 0.0
+    for segment, shards in segments.items():
+        prefix = f'issue-380-winapp-windows-2025-{segment}-{source}-attempt-'
+        attempts: dict[int, Path] = {}
+        for path in evidence.glob(prefix + '*'):
+            number = path.name.removeprefix(prefix)
+            if not path.is_dir() or re.fullmatch(r'[1-9][0-9]*', number) is None:
+                raise ValueError(f'The {segment} runner has an invalid artifact identity.')
+            attempts[int(number)] = path
+        if not attempts:
+            raise ValueError(f'The {segment} runner has no retained evidence.')
+        artifact = attempts[max(attempts)]
+        audit = json.loads((artifact / 'latest.json').read_text(encoding='utf-8'))
+        if (audit['schema_version'] != 1 or audit['status'] != 'PASS'
+                or audit['profile'] != 'suite:winapp-partitioned'
+                or audit['source'] != {
+                    'head_sha': source, 'comparison_base': base,
+                    'requested_base': base, 'worktree_dirty': False,
+                }):
+            raise ValueError(f'The {segment} runner did not pass on this exact source.')
+        files = list(artifact.glob('*/winapp-partitioned-report.json'))
+        if len(files) != 1:
+            raise ValueError(f'The {segment} runner has no unique partition report.')
+        parent_report = json.loads(files[0].read_text(encoding='utf-8'))
+        parent_proof = parent_report['partition_proof']
+        expected = [case for shard in shards for case in shard]
+        if (parent_report['successful'] is not True
+                or parent_proof['complete'] is not True
+                or parent_proof['exact_union'] is not True
+                or parent_proof['partition_count'] != len(shards)
+                or parent_proof.get('windows_segment') != segment
+                or set(parent_proof['expected_test_ids']) != set(expected)):
+            raise ValueError(f'The {segment} runner did not prove its exact scope.')
+        observed_wall = max(observed_wall, parent_proof['total_duration_seconds'])
+        children = files[0].with_name('winapp-partitioned-report-partitions')
+        for index, (shard, process) in enumerate(
+            zip(shards, parent_report['partition_processes'], strict=True),
+            start=1,
+        ):
+            selection = children / f'partition-{index}-ids.json'
+            child_path = children / f'partition-{index}-report.json'
+            child = json.loads(child_path.read_text(encoding='utf-8'))
+            if (not validate_child_report(child)
+                    or process['partition'] != index
+                    or process['expected_test_ids'] != shard
+                    or process['observed_test_ids'] != shard
+                    or json.loads(selection.read_text(encoding='utf-8')) != shard):
+                raise ValueError(f'The {segment} runner reported invalid child {index}.')
+            reports.append(child)
+            processes.append({**process, 'partition': len(processes) + 1})
+    return reports, processes, observed_wall
+
+
 def main(arguments: list[str]) -> int:
     """Run canonical WinApp partitions serially and write one complete report.
 
     Args:
         arguments (list[str]): Output path, partition count, per-child timeout,
-            and optional ``--delegate-visual`` mode.
+            and optional visual delegation or hosted Windows evidence mode.
     Returns:
         int: Zero only when all complete child reports prove and pass full discovery.
     """
@@ -621,10 +850,18 @@ def main(arguments: list[str]) -> int:
     try:
         partition_count = int(arguments[1])
         child_timeout = int(arguments[2])
-        delegate_visual = len(arguments) == 4 and arguments[3] == '--delegate-visual'
-        if (len(arguments) == 4 and not delegate_visual
+        mode = arguments[3] if len(arguments) == 4 else ''
+        delegate_visual = mode == '--delegate-visual'
+        windows_mode = mode.removeprefix('--windows-') if mode.startswith('--windows-') else ''
+        if (mode not in ('', '--delegate-visual', '--windows-first',
+                         '--windows-second', '--windows-collect')
                 or output_path.exists() or child_timeout < 1):
             return 2
+        if windows_mode and (
+            sys.platform != 'win32' or os.environ.get('GITHUB_ACTIONS') != 'true'
+            or os.environ.get('PHP_GALLERY_WINAPP_BASELINE_DIR')
+        ):
+            raise ValueError('Windows distribution requires an ordinary hosted diagnostic.')
         suite = discover_canonical_suite()
         if unittest.defaultTestLoader.errors:
             details = '\n'.join(unittest.defaultTestLoader.errors)
@@ -643,6 +880,29 @@ def main(arguments: list[str]) -> int:
             expected_ids = canonical_ids
             delegated_ids = []
             shards = partition_test_ids(expected_ids, partition_count)
+        if windows_mode:
+            windows_segments = windows_diagnostic_segments(shards)
+            if windows_mode == 'collect':
+                source = os.environ.get('GITHUB_SHA', '')
+                base = os.environ.get('PHP_GALLERY_SOURCE_BASE', '')
+                evidence = Path(os.environ['PHP_GALLERY_AUDIT_WINAPP_WINDOWS_ARTIFACTS']).resolve(
+                    strict=True,
+                )
+                if (not evidence.is_relative_to(Path.cwd().resolve() / 'cache')
+                        or any(re.fullmatch(r'[0-9a-f]{40}', ref) is None
+                               for ref in (source, base))):
+                    raise ValueError('Windows evidence has no verified source or artifact root.')
+                reports, process_records, duration = collect_windows_diagnostic(
+                    evidence, source, base, windows_segments,
+                )
+                merged, successful = merge_reports(
+                    reports, process_records, canonical_ids, duration,
+                )
+                write_complete_report(output_path, merged)
+                return 0 if successful else 1
+            shards = windows_segments[windows_mode]
+            local_ids = {case for shard in shards for case in shard}
+            expected_ids = [case for case in canonical_ids if case in local_ids]
         run_directory = output_path.parent / (output_path.stem + "-partitions")
         run_directory.mkdir(parents=True, exist_ok=False)
         reports: list[AuditReport | None] = []
@@ -702,6 +962,8 @@ def main(arguments: list[str]) -> int:
         if delegate_visual:
             merged['partition_proof']['delegated_test_ids'] = delegated_ids
             merged['partition_proof']['canonical_test_ids'] = canonical_ids
+        if windows_mode in ('first', 'second'):
+            merged['partition_proof']['windows_segment'] = windows_mode
         merged["partition_processes"] = process_records
         write_complete_report(output_path, merged)
         for record in process_records:

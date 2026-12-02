@@ -61,6 +61,10 @@ use function Gallery\Core\url_for;
 use function Gallery\Core\verify_csrf;
 use function Gallery\Services\admin_render_profile_start;
 use function Gallery\Services\ai_image_analysis_claim_next_job;
+use function Gallery\Services\ai_image_analysis_claim_next_job_with_attempt;
+use function Gallery\Services\ai_image_analysis_claim_attempt_id_is_valid;
+use function Gallery\Services\ai_image_analysis_claim_attempt_status;
+use function Gallery\Services\ai_image_analysis_claim_recovery_capability;
 use function Gallery\Services\ai_image_analysis_claimed_asset;
 use function Gallery\Services\ai_image_analysis_complete_failure;
 use function Gallery\Services\ai_image_analysis_complete_success;
@@ -189,6 +193,7 @@ function upload_automation_request_action(array $jsonPayload): string
  * @param array<string,mixed> $gallery Gallery row for the authorized scope.
  * @param array<string,mixed> $tokenRow Upload automation token row.
  * @param array<string,mixed> $jsonPayload Decoded JSON request body.
+ * @param string $rawApiKey Authenticated key held in memory for attempt derivation.
  * @return void Emit the action response or dispatch to its handler.
  */
 function upload_automation_handle_ai_action(
@@ -197,6 +202,7 @@ function upload_automation_handle_ai_action(
     array $gallery,
     array $tokenRow,
     array $jsonPayload,
+    string $rawApiKey,
 ): void {
     if (!feature_capability_effective_enabled('ai_image_metadata')) {
         upload_automation_json([
@@ -235,6 +241,16 @@ function upload_automation_handle_ai_action(
                 $galleryId,
                 $tokenRow,
                 $jsonPayload,
+                $rawApiKey,
+            );
+            return;
+        }
+        if ($action === 'ai_claim_status') {
+            upload_automation_handle_ai_claim_status(
+                $galleryId,
+                $tokenRow,
+                $jsonPayload,
+                $rawApiKey,
             );
             return;
         }
@@ -293,12 +309,14 @@ function upload_automation_handle_ai_action(
  * @param int $galleryId Gallery identifier.
  * @param array<string,mixed> $tokenRow Upload automation token row.
  * @param array<string,mixed> $jsonPayload Decoded JSON request body.
+ * @param string $rawApiKey Authenticated key held in memory for attempt derivation.
  * @return void Emit the claimed job or an empty-queue response.
  */
 function upload_automation_handle_ai_next_job(
     int $galleryId,
     array $tokenRow,
     array $jsonPayload,
+    string $rawApiKey,
 ): void {
     $workerId = ai_image_analysis_normalize_worker_id(
         (string) ($jsonPayload['worker_id'] ?? ''),
@@ -317,6 +335,60 @@ function upload_automation_handle_ai_next_job(
             ?? AI_IMAGE_ANALYSIS_DEFAULT_LEASE_SECONDS
         ),
     );
+
+    if (array_key_exists('claim_attempt_id', $jsonPayload)) {
+        $attemptId = $jsonPayload['claim_attempt_id'];
+        if (
+            !is_string($attemptId)
+            || !ai_image_analysis_claim_attempt_id_is_valid($attemptId)
+        ) {
+            upload_automation_json([
+                'ok' => false,
+                'error' => 'AI claim attempt identifier is invalid.',
+            ], 400);
+            return;
+        }
+        $attempt = ai_image_analysis_claim_next_job_with_attempt(
+            $galleryId,
+            (int) ($tokenRow['id'] ?? 0),
+            $rawApiKey,
+            $workerId,
+            $modelName,
+            $modelVersion,
+            $leaseSeconds,
+            $attemptId,
+        );
+        if (($attempt['state'] ?? '') === 'unavailable') {
+            upload_automation_json([
+                'ok' => false,
+                'error' => 'AI claim recovery is not available on this server.',
+            ], 409);
+            return;
+        }
+        if (($attempt['state'] ?? '') === 'scope_mismatch') {
+            upload_automation_json([
+                'ok' => false,
+                'error' => 'AI claim attempt scope does not match this request.',
+            ], 409);
+            return;
+        }
+
+        mark_upload_automation_token_used((int) $tokenRow['id']);
+        $response = [
+            'ok' => true,
+            'claim_recovery_version' => 1,
+            'server_time' => (int) ($attempt['server_time'] ?? time()),
+            'claim_attempt_id' => $attemptId,
+            'claim_state' => (string) ($attempt['state'] ?? 'unknown'),
+            'job' => $attempt['job'] ?? null,
+        ];
+        if (($attempt['state'] ?? '') === 'empty') {
+            $response['poll_after_seconds'] = 60;
+            $response['message'] = 'No AI image-analysis job is currently available.';
+        }
+        upload_automation_json($response);
+        return;
+    }
 
     $job = ai_image_analysis_claim_next_job(
         $galleryId,
@@ -356,6 +428,96 @@ function upload_automation_handle_ai_next_job(
         'ok' => true,
         'job' => $job,
         'asset_action' => 'ai_asset',
+    ]);
+}
+
+/**
+ * Negotiate or read one exact restart-recovery claim attempt.
+ *
+ * @param int $galleryId Gallery authorized by the upload key.
+ * @param array<string,mixed> $tokenRow Upload automation token row.
+ * @param array<string,mixed> $jsonPayload Decoded JSON request body.
+ * @param string $rawApiKey Current raw key held only for scoped token derivation.
+ * @return void Emit the capability or exact attempt state.
+ */
+function upload_automation_handle_ai_claim_status(
+    int $galleryId,
+    array $tokenRow,
+    array $jsonPayload,
+    string $rawApiKey,
+): void {
+    $capability = ai_image_analysis_claim_recovery_capability(
+        (int) ($tokenRow['id'] ?? 0),
+    );
+    if (!array_key_exists('claim_attempt_id', $jsonPayload)) {
+        upload_automation_json([
+            'ok' => true,
+            'supported' => (bool) $capability['supported'],
+            'claim_recovery_version' => (int) $capability[
+                'claim_recovery_version'
+            ],
+            'server_time' => (int) $capability['server_time'],
+        ]);
+        return;
+    }
+
+    $attemptId = $jsonPayload['claim_attempt_id'];
+    $workerId = $jsonPayload['worker_id'] ?? null;
+    $modelName = $jsonPayload['model_name'] ?? null;
+    $modelVersion = $jsonPayload['model_version'] ?? null;
+    if (
+        !is_string($attemptId)
+        || !ai_image_analysis_claim_attempt_id_is_valid($attemptId)
+        || !is_string($workerId)
+        || !is_string($modelName)
+        || !is_string($modelVersion)
+    ) {
+        upload_automation_json([
+            'ok' => false,
+            'error' => 'AI claim status scope is invalid.',
+        ], 400);
+        return;
+    }
+    if (!(bool) $capability['supported']) {
+        upload_automation_json([
+            'ok' => false,
+            'error' => 'AI claim recovery is not available on this server.',
+        ], 409);
+        return;
+    }
+
+    $attempt = ai_image_analysis_claim_attempt_status(
+        $galleryId,
+        (int) ($tokenRow['id'] ?? 0),
+        $rawApiKey,
+        $workerId,
+        $modelName,
+        $modelVersion,
+        $attemptId,
+    );
+    if (($attempt['state'] ?? '') === 'scope_mismatch') {
+        upload_automation_json([
+            'ok' => false,
+            'error' => 'AI claim attempt scope does not match this request.',
+        ], 409);
+        return;
+    }
+    if (($attempt['state'] ?? '') === 'unavailable') {
+        upload_automation_json([
+            'ok' => false,
+            'error' => 'AI claim recovery is not available on this server.',
+        ], 409);
+        return;
+    }
+
+    upload_automation_json([
+        'ok' => true,
+        'supported' => true,
+        'claim_recovery_version' => 1,
+        'server_time' => (int) ($attempt['server_time'] ?? time()),
+        'claim_attempt_id' => $attemptId,
+        'state' => (string) ($attempt['state'] ?? 'unknown'),
+        'job' => $attempt['job'] ?? null,
     ]);
 }
 
@@ -899,6 +1061,7 @@ function cms_upload_automation_upload(): void
             $gallery,
             $tokenRow,
             $jsonPayload,
+            $token,
         );
         return;
     }

@@ -33,6 +33,7 @@ from uploader.models import JsonValue
 from uploader.watcher.queue import observe_watch_source
 from uploader.watcher import runtime as watcher_runtime
 from uploader.watcher import state as watcher_state
+from uploader.watcher.ui.settings.shutdown import ORDERLY_CLOSE_WAIT_SECONDS
 from uploader.watcher.workers import watcher as watcher_worker
 
 # Purpose: Bound fixture events without waiting on a production retry interval.
@@ -278,6 +279,7 @@ class WatchForceFinishTests(unittest.TestCase):
         """
         app = object.__new__(self.main.WatcherApp)
         app.worker = worker
+        app.utc_sync = mock.Mock()
         app.events = worker.events if worker is not None else queue.Queue()
         app.flights = mock.Mock()
         app.flights.operation = operation
@@ -642,7 +644,8 @@ class WatchForceFinishTests(unittest.TestCase):
         app.stop_tray_icon = mock.Mock()
         app.simulator_presence = mock.Mock()
         app.linking_manager = mock.Mock()
-        app.activity_writer = SimpleNamespace(close=lambda timeout: True)
+        app.activity_writer = mock.Mock()
+        app.activity_writer.poll_close.return_value = True
         app.root = mock.Mock()
         app.tray_icon = mock.Mock()
         app.mode_owner = mock.Mock()
@@ -652,8 +655,13 @@ class WatchForceFinishTests(unittest.TestCase):
         with mock.patch.object(worker, 'join') as join_worker, \
                 mock.patch.object(watcher_runtime, 'messagebox') as close_dialogs:
             self.main.WatcherApp.close(app)
+            app.root.destroy.assert_not_called()
+            app.root.after.assert_called_once()
+            app.utc_sync.is_alive.return_value = False
+            _, poll, *arguments = app.root.after.call_args.args
+            poll(*arguments)
         join_worker.assert_not_called()
-        app.utc_sync.join.assert_called_once()
+        app.utc_sync.join.assert_not_called()
         close_dialogs.askyesno.assert_not_called()
         close_dialogs.showwarning.assert_not_called()
         self.assertTrue(app.exiting)
@@ -681,6 +689,78 @@ class WatchForceFinishTests(unittest.TestCase):
         self.assertTrue(source.exists())
         self.assertFalse(worker._transport_active.is_set())
         self.assertIsNone(worker._pipeline_lease)
+
+    def test_ordinary_tk_close_observes_native_release_without_joining(self) -> None:
+        """Keep the Tcl heartbeat and original Exit while native close drains.
+
+        Returns:
+            None: One ordinary Exit waits past its deadline without a modal or
+                thread join, then closes after the same required owner exits.
+        """
+        app = self.make_app(None, self.operation([]), [])
+        app.api_key_revoke_running = False
+        app.api_key_revoke_thread = None
+        app.preflight_worker = None
+        app.manual_worker = None
+        app.ai_worker = None
+        app.flights.is_alive.return_value = False
+        app.updates = SimpleNamespace(request_close=lambda: False)
+        app._save_ui_layout_now = mock.Mock()
+        app._discard_update_resume_intent = mock.Mock()
+        app._cancel_event_ui_callbacks = mock.Mock()
+        app.set_update_available = mock.Mock()
+        app.stop_tray_icon = mock.Mock()
+        app.simulator_presence = mock.Mock()
+        app.linking_manager = mock.Mock()
+        app.write_log = mock.Mock()
+        app.root = mock.Mock()
+        app.tray_icon = None
+
+        release = threading.Event()
+        native_close = threading.Thread(
+            target=release.wait, args=(FORCE_FINISH_WAIT_SECONDS,), daemon=True,
+        )
+        app.utc_sync.is_alive.side_effect = native_close.is_alive
+        tcl = watcher_runtime.tk.Tcl()
+        heartbeat = mock.Mock()
+        native_close.start()
+        try:
+            with mock.patch.object(watcher_state.time, 'monotonic') as clock, \
+                    mock.patch.object(watcher_runtime, 'messagebox') as messages:
+                # Start the virtual monotonic clock at zero for this Exit.
+                clock.return_value = 0.0
+                tcl.after_idle(app.close)
+                tcl.after_idle(heartbeat)
+                tcl.eval('update')
+                heartbeat.assert_called_once_with()
+                app.utc_sync.stop.assert_called_once_with()
+                app.utc_sync.join.assert_not_called()
+                app.root.destroy.assert_not_called()
+                app.root.after.assert_called_once()
+
+                clock.return_value = ORDERLY_CLOSE_WAIT_SECONDS
+                _, poll, *arguments = app.root.after.call_args.args
+                tcl.after_idle(poll, *arguments)
+                tcl.eval('update')
+                self.assertTrue(native_close.is_alive())
+                app.root.destroy.assert_not_called()
+                self.assertTrue(app.exiting)
+                self.assertEqual('warning', app.write_log.call_args.args[-1])
+                self.assertIn('UTC synchronization', app.write_log.call_args.args[0])
+
+                release.set()
+                native_close.join(FORCE_FINISH_WAIT_SECONDS)
+                self.assertFalse(native_close.is_alive())
+                _, poll, *arguments = app.root.after.call_args.args
+                tcl.after_idle(poll, *arguments)
+                tcl.eval('update')
+                app.root.destroy.assert_called_once_with()
+                app.linking_manager.close.assert_called_once_with()
+                messages.askyesno.assert_not_called()
+                messages.showwarning.assert_not_called()
+        finally:
+            release.set()
+            native_close.join(FORCE_FINISH_WAIT_SECONDS)
 
     def test_force_publication_failure_reports_failure_without_parent_abandonment(self) -> None:
         """Keep the flight plan active when its queue terminal marker cannot persist.

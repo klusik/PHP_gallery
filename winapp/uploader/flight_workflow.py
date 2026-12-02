@@ -12,6 +12,8 @@
 
 import hashlib
 import json
+import re
+import stat
 import threading
 import time
 import uuid
@@ -45,6 +47,70 @@ except ImportError:
 # Consumers: FinalizationWorker and the GUI's worker-drain callback.
 # Rationale: five minutes covers normal file stabilization and bounded API waits.
 FINALIZATION_DRAIN_SECONDS = 300.0
+# Purpose: Bound retained saved-report receipt state before parsing or rewriting.
+# Type: int. Units: UTF-8 bytes. Scope: one flight's upload-receipts.json.
+# Consumers: FinalizationWorker.upload_saved_reports. Rationale: 1 MiB retains
+# thousands of compact delivery receipts while preventing unbounded local reads.
+FLIGHT_REPORT_RECEIPTS_MAX_BYTES = 1024 * 1024
+
+
+def _unique_receipt_object(
+    pairs: list[tuple[str, JsonValue]],
+) -> dict[str, JsonValue]:
+    """Reject duplicate members while decoding retained receipt JSON.
+
+    Args:
+        pairs (list[tuple[str, JsonValue]]): Object members in source order.
+
+    Returns:
+        dict[str, JsonValue]: The decoded object when every member is unique.
+
+    Raises:
+        ValueError: A member name occurs more than once.
+    """
+    result: dict[str, JsonValue] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Saved PDF receipt document has duplicate fields.")
+        result[key] = value
+    return result
+
+
+def _read_saved_report_receipts(path: Path, *, allow_missing: bool = False) -> dict[str, JsonValue]:
+    """Read one bounded, locally owned receipt document before use or after write.
+
+    Args:
+        path (Path): Exact receipt sidecar in the retained flight directory.
+        allow_missing (bool): Permit an empty first delivery with no sidecar yet.
+
+    Returns:
+        dict[str, JsonValue]: Unique-key receipt document or an empty initial state.
+
+    Raises:
+        ValueError: The sidecar is redirected, out of bounds, unreadable or malformed.
+    """
+    try:
+        info = path.lstat()
+    except FileNotFoundError as error:
+        if allow_missing:
+            return {}
+        raise ValueError('Saved PDF receipts need recovery.') from error
+    except OSError as error:
+        raise ValueError('Saved PDF receipts need recovery.') from error
+    if (not stat.S_ISREG(info.st_mode)
+            or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+        raise ValueError('Saved PDF receipts cannot redirect outside their session.')
+    try:
+        with path.open('rb') as source:
+            payload = source.read(FLIGHT_REPORT_RECEIPTS_MAX_BYTES + 1)
+        if len(payload) > FLIGHT_REPORT_RECEIPTS_MAX_BYTES:
+            raise ValueError('Saved PDF receipts exceed their recovery limit.')
+        decoded = json.loads(payload.decode('utf-8'), object_pairs_hook=_unique_receipt_object)
+    except (OSError, ValueError, RecursionError) as error:
+        raise ValueError('Saved PDF receipts need recovery.') from error
+    if not isinstance(decoded, dict):
+        raise ValueError('Saved PDF receipts need recovery.')
+    return decoded
 
 
 @dataclass
@@ -255,6 +321,20 @@ class FinalizationWorker(threading.Thread):
         """
         with self._lock:
             return replace(self._progress)
+
+    def is_ordinary_finish(self) -> bool:
+        """Identify the exact non-revoking Finish intent owned by this worker.
+
+        Returns:
+            bool: True for ordinary Finish, including its completed result;
+                False for revoke, abandonment, report-only, or canceled work.
+        """
+        with self._lock:
+            return bool(
+                not self.wants_revoke and not self.abandonment
+                and not self.local_reports and not self.saved_upload
+                and self.watched_target is None and not self.cancel.is_set()
+            )
 
     def update(self, phase: str, detail: str = "", advance: bool = False) -> None:
         """Publish a phase transition and optionally acknowledge one task.
@@ -765,20 +845,11 @@ class FinalizationWorker(threading.Thread):
                 raise ValueError("Saved PDF selection changed; refresh the report list.")
         self.update("uploading", self.target_gallery)
         gallery_folder = self.target_gallery
-        if self.linked_target is None:
-            expected = (self.watched_target.gallery_folder if self.watched_target
-                        else self.target_gallery)
-            verified_folder = flight_delivery.saved_report_destination(
-                self.upload_url, self.api_key, expected, **self._request_options(),
-            )
-            if self.watched_target is not None:
-                gallery_folder = verified_folder
-        self.update("uploading", self.target_gallery, advance=True)
         receipt_path = plan.directory / "upload-receipts.json"
         temporary_receipt = receipt_path.with_name(receipt_path.name + ".tmp")
         if receipt_path.is_symlink() or temporary_receipt.is_symlink():
             raise ValueError("Saved PDF receipts cannot redirect outside their session.")
-        state = read_document(receipt_path) if receipt_path.exists() else {}
+        state = _read_saved_report_receipts(receipt_path, allow_missing=True)
         receipts = state.get("receipts", {})
         if not isinstance(receipts, dict):
             raise ValueError("Saved PDF upload receipts need recovery.")
@@ -789,14 +860,41 @@ class FinalizationWorker(threading.Thread):
             (revision, language, pdf) for revision in self.saved_revisions
             for language, pdf in revision.files.items()
         ]
+        prepared_editions: list[tuple[ReportRevision, str, Path, str, int, str | None]] = []
         for revision, language, pdf in editions:
             self.check_cancelled()
-            self.update("uploading", pdf.name + "; report_id=" + revision.report_id)
             checksum, size = flight_delivery.flight_report_digest(pdf)
+            receipt_key = binding + ":" + revision.report_id + ":" + language
+            expected_id = None
+            if receipt_key in receipts:
+                prior = receipts[receipt_key]
+                identifier = prior.get('id') if isinstance(prior, dict) else None
+                if (not isinstance(prior, dict)
+                        or prior.get('report_id') != revision.report_id
+                        or prior.get('language') != language
+                        or prior.get('sha256') != checksum
+                        or not isinstance(identifier, str)
+                        or re.fullmatch(r'[a-f0-9]{32}', identifier) is None):
+                    raise ValueError('Saved PDF receipt identity conflicts; review is required.')
+                expected_id = identifier
+            prepared_editions.append((revision, language, pdf, checksum, size, expected_id))
+        if self.linked_target is None:
+            expected = (self.watched_target.gallery_folder if self.watched_target
+                        else self.target_gallery)
+            verified_folder = flight_delivery.saved_report_destination(
+                self.upload_url, self.api_key, expected, **self._request_options(),
+            )
+            if self.watched_target is not None:
+                gallery_folder = verified_folder
+        self.update("uploading", self.target_gallery, advance=True)
+        for revision, language, pdf, checksum, size, expected_id in prepared_editions:
+            self.check_cancelled()
+            self.update("uploading", pdf.name + "; report_id=" + revision.report_id)
             receipt = flight_delivery.deliver_report(
                 self.upload_url, self.api_key, pdf, plan.session_id, language,
                 revision.report_id, self.transfer_progress, expected_sha256=checksum,
                 **({"request": request} if request is not None else {}),
+                **({'expected_receipt_id': expected_id} if expected_id is not None else {}),
                 **self._request_options(),
             )
             if (receipt.get("sha256") != checksum
@@ -809,7 +907,13 @@ class FinalizationWorker(threading.Thread):
                 "sha256": receipt["sha256"],
                 "id": receipt["id"],
             }
-            atomic_write_json(receipt_path, {"receipts": receipts})
+            receipt_document = {**state, "receipts": receipts}
+            atomic_write_json(
+                receipt_path, receipt_document, require_sync=True,
+                max_bytes=FLIGHT_REPORT_RECEIPTS_MAX_BYTES,
+            )
+            if _read_saved_report_receipts(receipt_path) != receipt_document:
+                raise OSError("Saved PDF receipt did not read back exactly.")
             self.update("uploading", pdf.name + "; acknowledged id=" + receipt["id"]
                         + "; sha256=" + receipt["sha256"], advance=True)
         self.update("completed", str(len(editions)) + " PDF(s) acknowledged by " + self.target_gallery)

@@ -15,9 +15,6 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "\n\nKeep the application running in the tray instead of forcing it closed?"
-msgstr "\n\nVill du låta appen fortsätta i meddelandefältet? Annars tvångsavslutas den."
-
 msgid " · progress "
 msgstr " · förlopp "
 
@@ -240,6 +237,12 @@ msgstr "Kontrollerar det godkända kontot…"
 msgid "Checking the saved gallery connection…"
 msgstr "Kontrollerar den sparade gallerianslutningen…"
 
+msgid "Checking the gallery connection…"
+msgstr "Kontrollerar gallerianslutningen…"
+
+msgid "Loading Flight preferences…"
+msgstr "Läser in flyginställningar…"
+
 msgid "Checking the securely saved connection…"
 msgstr "Kontrollerar den säkert sparade anslutningen…"
 
@@ -332,6 +335,9 @@ msgstr "Konfiguration"
 
 msgid "Configuration changed; run preflight again. Sources were retained."
 msgstr "Inställningarna har ändrats. Kör förkontrollen igen. Källorna har behållits."
+
+msgid "Configuration draft is invalid."
+msgstr "Utkastet till inställningarna är ogiltigt."
 
 msgid "Configuration error"
 msgstr "Konfigurationsfel"
@@ -650,9 +656,6 @@ msgstr "Det pågående arbetet slutförs"
 
 msgid "Finishing setup…"
 msgstr "Slutför installationen…"
-
-msgid "Finishing the current upload before updating…"
-msgstr "Slutför den pågående uppladdningen före uppdateringen…"
 
 msgid "First use may download model files locally."
 msgstr "Modellfiler kan laddas ned till datorn första gången funktionen används."
@@ -1077,6 +1080,15 @@ msgstr "Pausa importen när pågående begäranden är klara"
 msgid "Pause/resume current import"
 msgstr "Pausa eller återuppta aktuell import"
 
+msgid "Pausing import…"
+msgstr "Pausar importen…"
+
+msgid "Preparing the paused import"
+msgstr "Förbereder återupptagning av importen"
+
+msgid "This import is paused. Use Resume to continue it."
+msgstr "Importen är pausad. Välj Fortsätt för att återuppta den."
+
 msgid "PDF unavailable; refresh the list."
 msgstr "PDF-filen är inte tillgänglig. Uppdatera listan."
 
@@ -1248,9 +1260,6 @@ msgstr "Återställer mappbevakningen…"
 msgid "Restart now"
 msgstr "Starta om nu"
 
-msgid "Restart required"
-msgstr "Omstart krävs"
-
 msgid "Restart to apply the selected language."
 msgstr "Starta om WinApp för att använda det valda språket."
 
@@ -1349,6 +1358,9 @@ msgstr "Den sparade anslutningen med API-nyckel har valts."
 
 msgid "saved flight PDF upload is running"
 msgstr "en sparad flyg-PDF laddas upp"
+
+msgid "Saved connection changed before the test could start."
+msgstr "Den sparade anslutningen ändrades innan testet kunde starta."
 
 msgid "Saved gallery access expired. Approve the link again."
 msgstr "Den sparade åtkomsten till galleriet har upphört. Godkänn länkningen igen."
@@ -1728,8 +1740,17 @@ msgstr "Uppdatering {version}"
 msgid "Update canceled before installation."
 msgstr "Uppdateringen avbröts före installationen."
 
-msgid "Update postponed: current work could not be safely checkpointed. The application remains open; see diagnostics."
-msgstr "Uppdateringen sköts upp eftersom det pågående arbetet inte kunde sparas på ett säkert sätt. Appen är fortfarande öppen. Se diagnostiken."
+msgid "The installer download timed out."
+msgstr "Det tog för lång tid att ladda ned installationsprogrammet."
+
+msgid "Changing gallery connection…"
+msgstr "Byter anslutning till galleriet…"
+
+msgid "Saved API-key mode could not be verified."
+msgstr "Anslutningen med den sparade API-nyckeln kunde inte verifieras."
+
+msgid "The saved connection changed before selection."
+msgstr "Den sparade anslutningen har ändrats under tiden."
 
 msgid "Update stopped: {detail}"
 msgstr "Uppdateringen stoppades: {detail}"
@@ -1776,8 +1797,35 @@ msgstr "UTC-synkronisering"
 msgid "UTC sync stopped"
 msgstr "UTC-synkronisering stoppad"
 
-msgid "UTC synchronization"
-msgstr "UTC-synkronisering"
+msgid "UTC preference could not be saved. Retrying…"
+msgstr "UTC-inställningen kunde inte sparas. Försöker igen …"
+
+msgid "UTC preference save pending"
+msgstr "UTC-inställningen väntar på att sparas"
+
+msgid "Saving settings…"
+msgstr "Sparar inställningar…"
+
+msgid "AI job claim was not confirmed. The worker stopped."
+msgstr "Övertagandet av AI-jobbet bekräftades inte. Arbetaren stoppades."
+
+msgid "AI completion was not confirmed. The claim is retained."
+msgstr "Slutförandet av AI-jobbet bekräftades inte. Övertagandet behålls."
+
+msgid "AI heartbeat authority could not be verified; job stopped."
+msgstr "AI-jobbets heartbeat-behörighet kunde inte verifieras; jobbet stoppades."
+
+msgid "AI job claim was rejected or could not be verified; no result was reported."
+msgstr "AI-jobbets anspråk avvisades eller kunde inte verifieras; inget resultat rapporterades."
+
+msgid "UTC sync is stopping"
+msgstr "UTC-synkroniseringen stoppas"
+
+msgid "UTC sync is starting"
+msgstr "UTC-synkroniseringen startar"
+
+msgid "UTC sync will retry after a startup failure"
+msgstr "Ett nytt försök startar automatiskt efter startfelet"
 
 msgid "validating"
 msgstr "validerar"
@@ -2097,9 +2145,6 @@ msgstr "Vänta tills uppdateringen är klar innan bevakningen startas."
 msgid "Wait for the current Watcher operation to finish."
 msgstr "Vänta tills den aktuella Watcher-åtgärden är klar."
 
-msgid "Capture cannot start while another operation is active."
-msgstr "Bevakningen kan inte startas medan en annan åtgärd pågår."
-
 msgid "Pending uploads could not be retained safely."
 msgstr "Väntande uppladdningar kunde inte behållas på ett säkert sätt."
 
@@ -2150,6 +2195,9 @@ msgstr "Den bekräftade uppladdningen finns kvar. Den valfria rensningen misslyc
 
 msgid "Manual import paused. In-flight requests may still finish."
 msgstr "Den manuella importen har pausats. Pågående förfrågningar kan fortfarande slutföras."
+
+msgid "Manual import paused after the current upload settled."
+msgstr "Den manuella importen pausades när den pågående uppladdningen avslutades."
 
 msgid "Manual import resumed."
 msgstr "Den manuella importen har återupptagits."
@@ -2406,9 +2454,6 @@ msgstr "De sparade rapporterna gick inte att läsa."
 msgid "Select a saved flight."
 msgstr "Välj en sparad flygning."
 
-msgid "Some photos could not be loaded. Use Refresh to retry."
-msgstr "Vissa foton kunde inte läsas in. Välj Uppdatera för att försöka igen."
-
 msgid "Select upload gallery"
 msgstr "Välj galleri för uppladdning"
 
@@ -2469,6 +2514,18 @@ msgstr "Uppdatering tillgänglig: {version}"
 
 msgid "WinApp is up to date."
 msgstr "WinApp är uppdaterad."
+
+msgid "WinApp will exit after Settings finishes."
+msgstr "WinApp avslutas när åtgärden i inställningarna är klar."
+
+msgid "WinApp will restart after Settings finishes."
+msgstr "WinApp startas om när åtgärden i inställningarna är klar."
+
+msgid "WinApp will exit when the current work is complete."
+msgstr "WinApp avslutas när det pågående arbetet är klart."
+
+msgid "WinApp will restart when the current work is complete."
+msgstr "WinApp startas om när det pågående arbetet är klart."
 
 msgid "Finish the current work in Legacy Tk before switching to Qt."
 msgstr "Slutför pågående arbete i Legacy Tk innan du byter till Qt."
@@ -2565,3 +2622,70 @@ msgstr "Uppladdningsanslutningen ändrades medan Watcher förbereddes. Återansl
 
 msgid "Linked gallery access expired or changed. Reconnect before starting Watcher."
 msgstr "Åtkomsten till det länkade galleriet har upphört eller ändrats. Återanslut innan du startar Watcher."
+msgid "Settings are still saving"
+msgstr "Inställningarna sparas fortfarande"
+
+msgid "Wait for the current settings save to finish before closing."
+msgstr "Vänta tills inställningarna har sparats innan du stänger."
+
+msgid "Will retry reading the saved Finish request."
+msgstr "Ett nytt försök görs att läsa den sparade begäran om att slutföra."
+
+msgid "Pending Finish inspection could not verify retained work."
+msgstr "Det gick inte att verifiera sparat arbete när begäran om att slutföra kontrollerades."
+
+msgid "Waiting for SimConnect to release the flight recorder."
+msgstr "Väntar på att SimConnect ska släppa färdskrivaren."
+
+msgid "The setting was saved. Windows startup could not be updated."
+msgstr "Inställningen sparades. Windows-autostarten kunde inte uppdateras."
+
+msgid "Could not verify upload access for the selected gallery. Reconnect the linked account and try again."
+msgstr "Det gick inte att verifiera uppladdningsåtkomsten för det valda galleriet. Återanslut det länkade kontot och försök igen."
+
+msgid "Watcher reset accepted. It will continue when the active operation finishes."
+msgstr "Återställningen av Watcher har godkänts. Den fortsätter när den aktiva åtgärden är klar."
+
+msgid "Watcher startup is already in progress."
+msgstr "Watcher-starten pågår redan."
+
+msgid "Watcher start accepted. {reason} It will continue automatically."
+msgstr "Watcher-starten har godkänts. {reason} Den fortsätter automatiskt."
+
+msgid "Previous temporary gallery access could not be closed."
+msgstr "Det gick inte att stänga den tidigare tillfälliga galleriåtkomsten."
+
+msgid "Watcher is unavailable in this app session."
+msgstr "Watcher är inte tillgänglig i den här appsessionen."
+
+msgid "This linked gallery does not allow uploads. Reconnect with upload access."
+msgstr "Det här länkade galleriet tillåter inte uppladdningar. Återanslut med uppladdningsåtkomst."
+
+msgid "Watcher could not be queued while this Photos operation is active. Try again when it finishes."
+msgstr "Det gick inte att köa Watcher medan den här Photos-åtgärden pågår. Försök igen när den är klar."
+
+msgid "The current Watcher operation is finishing."
+msgstr "Den aktuella Watcher-åtgärden slutförs."
+
+msgid "Reconnect the linked gallery before starting Watcher."
+msgstr "Återanslut det länkade galleriet innan du startar Watcher."
+
+msgid "The selected gallery changed. Reopen its menu and try again."
+msgstr "Det valda galleriet ändrades. Öppna menyn igen och försök på nytt."
+
+msgid "Watcher start cancelled while the previous upload finished."
+msgstr "Watcher-starten avbröts medan den tidigare uppladdningen slutfördes."
+
+msgid "Watcher reset is already queued."
+msgstr "Återställning av Watcher är redan köad."
+msgid "The photo renderer setting could not be saved."
+msgstr "Det gick inte att spara inställningen för fotovisningen."
+
+msgid "AI processing stopped because WinApp could not check the task with the gallery."
+msgstr "AI-bearbetningen stoppades eftersom WinApp inte kunde kontrollera uppgiften hos galleriet."
+
+msgid "WinApp is waiting for the gallery to confirm the previous AI task. It will check again."
+msgstr "WinApp väntar på att galleriet bekräftar den föregående AI-uppgiften. Kontrollen görs igen."
+
+msgid "The gallery is unavailable for AI processing. WinApp will check again."
+msgstr "Galleriet är tillfälligt otillgängligt för AI-bearbetning. WinApp kontrollerar igen."

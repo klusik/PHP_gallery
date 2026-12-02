@@ -222,6 +222,21 @@ class QtFlightReports(QWidget):
         self._capturing = busy
         self._sync_commands()
 
+    def attach_capture(self, capture: CaptureCommands) -> None:
+        """Enable report delivery through the recovered shared capture owner.
+
+        Args:
+            capture (CaptureCommands): Newly verified Watcher command port.
+        Returns:
+            None: Keeps the current report view and its independent local actions.
+        """
+        if self._capture is not None:
+            return
+        self._capture = capture
+        self.create_upload_button.show()
+        self.send_button.setVisible(self._upload_selection is not None)
+        self._sync_commands()
+
     def _send_selected(self) -> None:
         """Send only the exact saved report selection from the operator tree.
 

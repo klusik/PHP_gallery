@@ -289,9 +289,11 @@ class DispatchMixin:
             change_identity (bool): Prompt for a replacement pilot identity.
             saved (bool): Attach to the selected stopped historical flight.
         Returns:
-            None: Starts one bounded worker; success is committed on the Tk tick.
+            None: Starts one bounded worker while ordinary exit is idle.
+                Success is committed on the Tk tick.
         """
-        if self.load_error or self.lease is None or self.busy():
+        if (getattr(self.host, 'exiting', False) is True
+                or self.load_error or self.lease is None or self.busy()):
             return
         if self.dispatch_worker is not None and self.dispatch_worker.is_alive():
             return
@@ -422,8 +424,11 @@ class DispatchMixin:
 
         Returns:
             None: Explicit file selection saves optional dispatch data without
-                another confirmation; old PDFs remain and loaded state updates.
+                another confirmation. An admitted ordinary exit blocks new
+                attachment work.
         """
+        if getattr(self.host, 'exiting', False) is True:
+            return
         row = self.selected_saved_flight()
         if row is None or self.busy() or self.lease is None or self.load_error:
             return

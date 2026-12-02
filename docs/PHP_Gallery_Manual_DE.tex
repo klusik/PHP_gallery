@@ -68,8 +68,8 @@
 
 % Ausgabenmetadaten stehen hier, damit eine Versionsaktualisierung nur eine
 % Versionsänderung benötigt.
-\newcommand{\version}{1.8.8}
-\newcommand{\manualdate}{1.~Dezember~2026}
+\newcommand{\version}{1.8.9}
+\newcommand{\manualdate}{2.~Dezember~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -2040,6 +2040,15 @@ Galerie wählen. Mit den~passenden Rechten können Sie Galerien erstellen
 und ihre Metadaten bearbeiten.
 Ein geprüfter, unvollständiger Import öffnet sich nach einem Neustart zur
 Überprüfung und zum ausdrücklichen Wiederholen.
+Nach einem Upload-Versuch ist das ursprüngliche Warteschlangenjournal für
+einen neuen Versuch erforderlich. Fehlt es, bleiben Auftrag und Dateien
+zur Prüfung erhalten.
+Ein laufender Import zeigt den Grund und die bekannte Zeit für einen sicheren
+automatischen Wiederholungsversuch. Er setzt zur vorgesehenen Zeit fort. Pause
+und Abbrechen bleiben verfügbar.
+Qt kann einen angeforderten Neustart nach dem Speichern der Einstellungen
+oder einem Verbindungstest ausführen. Neue Arbeit oder ausdrückliches Beenden
+hat Vorrang.
 Qt öffnet sich auch, wenn ausstehende Arbeit noch geprüft werden muss.
 Falls Qt nicht startet, öffnet sich Legacy Tk. Die~Option
 \codeword{--gui-backend tkinter} gilt für einen Start.
@@ -2074,9 +2083,10 @@ Minuten warten. Die passive Prüfung liest die letzte bestätigte
 Warteschlangenprojektion, ohne auf langsame Schreibvorgänge zu warten. Entscheidungen werden
 sofort abgelehnt, wenn ein Writer oder ein unfertiger/unbekannter Transport die
 Änderungssperre hält; der ursprüngliche Eigentümer behält seine Leases bis zum
-tatsächlichen Request-Ende. Nach einem Server-429 schützt zusätzlich eine
-monotone Live-Frist neben der dauerhaften Frist; \ui{Foto überspringen} kann
-sie nicht umgehen. Zusätzlich zum bestehenden ausdrücklichen Skip für einen
+tatsächlichen Request-Ende. Änderungen der Systemzeit lassen die Dauer einer
+bekannten Wartezeit des Servers unverändert. Nach dem Neustart gilt die
+gespeicherte Frist. \ui{Foto überspringen} kann ein Serverlimit nicht umgehen.
+Zusätzlich zum bestehenden ausdrücklichen Skip für einen
 exakten gespeicherten unsicheren, blockierten oder nicht autorisierten Kopf
 bietet Review Skip für einen stabilisierenden Kopf oder lokale Vorab-Wiederholung
 von Quelle, Stabilität oder Vorbereitung. Sitzung, Kopf, Quellgeneration und Ziel
@@ -2094,7 +2104,7 @@ nicht nachträglich hochgeladen.
 
 Wenn die Warteschlangenkapazität eine Quelle ablehnt, bleibt das Original
 außerhalb der angenommenen FIFO; der Scan bestätigt keinen vollständigen
-Abschluss. Ein dauerhaftes Profilregister schützt denselben oder überlappenden
+Abschluss. In~Tk schützt ein dauerhaftes Profilregister denselben oder überlappenden
 physischen Ordner auch nach dem Ende der alten Warteschlange und bei einem
 Zielwechsel. Beenden oder prüfen Sie die exakte alte Sitzung und bewahren Sie
 alle angenommenen oder ungewissen Originale. Für nachweislich nie angenommene
@@ -2128,10 +2138,37 @@ Zugriff nicht verfügbar, bleibt die Warteschlange samt Originalen, Berichten
 und Upload-Verlauf pausiert.
 Start Watcher erzeugt eine neue Aufnahmegrenze. Normales Finish wartet auf
 eigene Warteschlangen und den Abschluss-Scan. Auf den Recorder wartet es nur
-bei aktiven Berichten derselben Sitzung; Foto-only- und aufgegebene Sitzungen
+bei aktiven Berichten derselben Sitzung. Solange SimConnect den Recorder noch
+freigibt, wartet der Bericht auf dessen letzten Checkpoint. Foto-only- und aufgegebene Sitzungen
 werden ohne Telemetrieanalyse abgeschlossen. Ein fremder inaktiver Watcher
 oder ein auslaufender UTC-Leser hält den Abschluss nicht auf. Die Diagnose
 unterscheidet Aufnahmesitzung und Worker-Warteschlange.
+Wenn Sie während des Abschlusses Beenden oder Neustart wählen, zeigen Tk und Qt
+die vorgemerkte Aktion an und warten auf das Ende der laufenden Arbeit. Scheitert
+der Abschluss oder wird er abgebrochen, bleibt WinApp geöffnet.
+Bei einem vorübergehenden Galeriezugang wartet WinApp auf die Bestätigung,
+dass der Zugang geschlossen ist. Bei unklarem Ergebnis bleiben die
+Wiederherstellungsoptionen verfügbar.
+Ist das Schließen in den Infobereich aktiviert und der Infobereich verfügbar,
+ersetzt das Schließen des Fensters das vorgemerkte Beenden oder den Neustart.
+WinApp läuft im Infobereich weiter.
+Tk und Qt versuchen erneut, eine vorübergehend nicht lesbare Abschlussanforderung
+für dieselbe Galerie zu laden. Ist das Journal beim Öffnen von Qt noch nicht
+verfügbar, bleiben Fotos und der lokale Verlauf nutzbar. WinApp prüft die
+ursprüngliche Anforderung im Hintergrund. Sobald die genaue Sitzung bestätigt
+ist, läuft der Abschluss im selben Fenster ohne weiteren Klick weiter. Die
+geöffnete Ansicht bleibt erhalten. Fehlt das Journal, bleiben die Originalfotos
+zur Prüfung erhalten. Ein neuer manueller Start in~Qt verwendet eine eigene
+Warteschlange. Gestoppte, erzwungen abgeschlossene oder unklare Arbeit bleibt
+zur Prüfung erhalten.
+Ist die gespeicherte Liste ausstehender Fotos falsch sortiert, stellt Watcher
+die Reihenfolge anhand der geprüften Warteschlange wieder her, sofern dieselben
+Fotos enthalten sind. Vor dem Austausch des Journals bewahrt Watcher eine
+exakte Diagnosekopie der beschädigten Datei auf. Abweichungen in der Fotoliste
+erfordern eine Prüfung.
+Bei ungewissem Ergebnis des ersten Uploads greift die Prüfung auf die
+wiederhergestellte Warteschlange zu. Nach dem Speichern der Entscheidung
+kann derselbe Abschluss innerhalb seiner Wartefrist weiterlaufen.
 Kann ein neuer Flugrekorder nicht starten, wird die Fotoaufnahme mit einem Hinweis
 fortgesetzt; ohne Telemetrie wird kein Flug-PDF erstellt.
 
@@ -2292,7 +2329,10 @@ nicht den Uploadtitel. Die obere API-Schlüsselsteuerung
 öffnet einen kompakten Dialog mit maskiertem Schlüssel und \ui{Save \& Test};
 diese Steuerung bleibt
 in der Kopfzeile auf allen Bildschirmen verfügbar. Ungespeicherte Änderungen
-ersetzen den gespeicherten Schlüssel nicht. Die App-Kopfzeile enthält außerdem
+ersetzen den gespeicherten Schlüssel nicht. In Tk speichert der Dialog im
+Hintergrund. Bei einem Fehler bleibt der Entwurf zur Korrektur geöffnet.
+\ui{Save \& Test} prüft die Verbindung nach bestätigter Speicherung.
+Die App-Kopfzeile enthält außerdem
 Einstellungen, Updates und Hilfe. Der Watcher-Bildschirm zeigt die Zielgalerie,
 den ausgewählten Ordnerpfad, den Überwachungsstatus und den Warnhinweis zur
 Quelldatei-Löschung.
@@ -2371,6 +2411,14 @@ nach einem Neustart dasselbe Konto und wählen Sie die Galerie erneut. Erweitert
 finden Sie in den Einstellungen unter \ui{Manage link…}. Uploads per
 API-Schlüssel verwenden eine eigene \ui{Gallery URL} und einen
 galeriegebundenen Schlüssel.
+Qt prüft die gewählte Verbindung im Hintergrund. Wer den Dialog während
+der Prüfung schließt, zieht die ausstehende Aktion zurück.
+\ui{Gespeicherte Verknüpfung entfernen} bestätigt das Entfernen der Zugangsdaten für
+die angezeigte Website.
+Wenn nur noch die Verbindungsänderung gespeichert wird, wartet die App beim
+Beenden oder Neustarten auf deren Abschluss.
+Qt prüft und speichert erweiterte Admin-Fotorechte im Hintergrund und behält
+die gewählte Upload-Galerie bei.
 In Qt startet \ui{Ordnerüberwachung für diese Galerie starten} den Watcher
 mit einem Klick, wenn für die Galerie Upload-Zugriff besteht. Verbinden,
 Trennen, die Wahl des Upload-Ziels und der Watcher-Start beenden das Vorladen.
@@ -2553,8 +2601,8 @@ nicht. Ausstehende Originale und der Zielverlauf bleiben erhalten.
 
 Für Fotos und Vorschaubilder gilt ein
 separates Limit von 600 Anfragen je IP und 3\,600 insgesamt in fünf Minuten.
-Bei HTTP~429 zeigt Photos die Begrenzung an und pausiert das Vorabladen
-bis zur Auswahl von \ui{Retry}.
+Bei HTTP~429 ohne verwendbare Wartezeit kann \ui{Erneut versuchen}
+erforderlich sein.
 
 Das Schließen eines abgeschlossenen, teilweisen, abgebrochenen oder
 fehlgeschlagenen Vorladeergebnisses mit \ui{×} bestätigt diese Meldung. Aktualisierung,
@@ -2641,6 +2689,10 @@ Ansichtsbereich aufgelöst ist; weitere Lesevorgänge laufen im Hintergrund.
 Canvas und native Darstellung teilen dieses Verhalten. Abbruch und
 Sitzungsgenerationsprüfung sperren veraltete Ergebnisse; Tk-Veröffentlichung
 bleibt im GUI-Thread.
+Qt wiederholt bei einer vorübergehenden Verbindungsstörung das Laden des
+aktuellen Albums. Der Status nennt den nächsten Versuch oder das Warten auf
+den vorherigen Lesevorgang. Auswahl und geöffnete Lightbox bleiben erhalten, wenn das
+Foto weiterhin mit denselben geprüften Zugriffs- und Inhaltsdaten vorliegt.
 Aktuelle Albumsnapshots derselben Sitzung erscheinen sofort, während der Server
 sie erneuert, ohne zusätzliche Sichtbarkeitsfilter im Client. Gleiche Zeilen
 behalten Kacheln und erhalten aktuelle Prüfzeiten. Große JPEG-Miniaturen
@@ -2670,10 +2722,10 @@ Ein Worker übergibt fertige Miniaturen in begrenzten seriellen Gruppen ohne
 separates GUI-Polling zwischen Fotos. Fertige Ergebnisse und Treffer im
 dekodierten Cache werden in kleinen GUI-Schritten angewendet; vorrangige
 Aktionen und Ansichtswechsel unterbrechen verbleibende Lesevorgänge.
-Eine kurze lokale Pause nach einem vorübergehenden Transportfehler setzt
-ausstehende Miniaturen erst nach Ablauf und Abschluss der vorherigen Anfrage
-fort; HTTP~429 wartet weiterhin auf die bestehende manuelle Aktion
-\ui{Erneut versuchen}.
+Tk und Qt laden bei einem vorübergehenden Lesefehler fehlende Vorschaubilder
+in der geöffneten Galerie automatisch nach. Bereits angezeigte Vorschaubilder
+bleiben sichtbar. Der nächste Versuch wartet auf den Abschluss der vorherigen
+Anfrage und berücksichtigt eine gültige Wartezeit aus HTTP~429.
 Das Request-Gate der Sitzung steuert weiterhin authentifizierte Übertragungen.
 Die Diagnostik trennt Festplatte, Gate-Wartezeit, Anmeldeerneuerung,
 Medientransport, Dekodierung, Warteschlange und Tk-Anwendung. Kalte und warme
@@ -2699,6 +2751,11 @@ direkte Galerie. Es setzt aktuelle autorisierte Cachedaten fort, gibt dem
 Durchsuchen Vorrang, beachtet Retry-After und lädt weder volle Fotos noch
 Untergalerien. Abschluss bedeutet keine vollständigen Lightbox-Dateien;
 \textbf{Galerie vorladen} behält seine bisherige Bedeutung mit beiden Varianten.
+Kann Qt das Vorladen vor Arbeitsbeginn nicht starten, versucht es dieselbe
+Galerie einmal erneut. Eine erneute Ablehnung erscheint im Vorladestatus.
+Beim Aktualisieren derselben autorisierten Galerie bleiben Liste und Auswahl
+in Qt sichtbar. Bei einem gültigen Retry-After wird die Liste nach der Wartezeit
+erneut gelesen.
 Die erste Ansicht nutzt direkt das ausgehandelte verifizierte Admin-Protokoll;
 private Vollbilder benötigen weiterhin die ausdrückliche lokale Vorladeauswahl.
 Eine neuere autorisierte Seite mit gleichem Foto und starkem Validator kann
@@ -2736,11 +2793,16 @@ noch SHA-256. Vorladen zeigt sofort Aktivität, auch bei Prüfungen,
 Foreground-Warten und~Retry-After. Verarbeitet, aktuelle Treffer und bestätigte
 Schreibvorgänge werden getrennt. Die Endprüfung nutzt nur exakt unveränderte
 verifizierte Dateiidentitäten. Fehlgeschlagene Writes und~no-store bestätigen
-keine Vollständigkeit. Serielles FIFO erhält Viewport/Watcher-Zugriff;
+keine Vollständigkeit. Wenn der erste Start in Tk nicht ausgeführt wurde,
+wiederholt die App den Start einmal. Endet das Vorladen ohne Ergebnis,
+zeigt die App einen Fehler an und behält vorbereitete Fotos.
+Serielles FIFO erhält Viewport/Watcher-Zugriff;
 spekulative Warm-Queues blockieren explizites Vorladen nicht dauerhaft.
 Hostingtempo und echte Variante verlangen einen vereinbarten Live-Test.
 Der rechte Inspector speichert seine eigene gewünschte Breite bei Ausblenden,
-Neustart und Resize. RAM ist nur der Working Set dieses Windows-Prozesses
+Neustart und Resize. Fensterposition und Paneelbreiten werden im Hintergrund
+gespeichert. Beim normalen Schließen erhält die aktuelle Position kurz Zeit
+zum Speichern. RAM ist nur der Working Set dieses Windows-Prozesses
 oder RSS unter macOS ohne Kindprozesse; Prozess-VRAM bleibt unbekannt.
 Decoded-Speicher bleibt auf~256~MiB begrenzt.
 Große Fotos verdrängen keine Vorschaubilder. Galerie-Aufbewahrung und~private
@@ -3016,17 +3078,29 @@ Die separate Windows-Speicheroption über HTTPS verwendet den bisherigen
 Offline-Scope. Er läuft nach 30~Tagen oder sieben Tagen Inaktivität ab,
 je nachdem, was zuerst eintritt. WinApp kann eine gespeicherte genehmigte
 Verknüpfung beim Start wiederherstellen.
+Nach einem vorübergehenden Fehler bei der Erkennung versuchen Tk und Qt die
+Prüfung einmal erneut, sobald die Verbindung beendet ist. Eine Token-Anfrage
+wird nur wiederholt, wenn sie nie begonnen hat und der gespeicherte Zugang
+verifiziert bleibt.
 \ui{Reconnect saved link} startet dieselbe Prüfung. Der Client erneuert
 die Daten einmal und prüft die Serveridentität. Lehnt derselbe geprüfte
 Server abgelaufene oder widerrufene verlängerbare Zugangsdaten ausdrücklich ab,
 entfernt WinApp diese gespeicherten Daten. Wählen Sie \ui{Website verbinden} für
 eine neue Genehmigung im Browser. Beim Start bleibt die Genehmigung Ihnen
 überlassen. Eine unklare Antwort oder ein
-Speicherfehler sperrt die Wiederverwendung der alten Daten. Wenn eine
+Speicherfehler sperrt die Wiederverwendung der alten Daten. WinApp entfernt
+die Markierung einer ausstehenden Erneuerung nur, wenn der abgeschlossene
+Transport belegt, dass die Token-Anfrage nie begonnen hat; die ursprünglichen
+Daten werden geprüft und dieselbe Genehmigung bleibt für einen weiteren Versuch
+verfügbar. Eine Anfrage, die den Server erreicht haben könnte, bleibt gesperrt
+und wird nie erneut gesendet. Wenn eine
 ausstehende Erneuerung beim Start die gespeicherte Upload-Verknüpfung sperrt,
 bietet die Qt-Fotoansicht
 \ui{Gespeicherte Verknüpfung erneut genehmigen} für dasselbe Konto, dieselbe
-Galerie und dieselben Berechtigungen an. Prüfen Sie die
+Galerie und dieselben Berechtigungen an. Qt prüft die gespeicherte Verknüpfung
+im Hintergrund. Die geöffnete Fotoansicht bleibt nutzbar. Beim Beenden wird
+eine ausstehende Prüfung zurückgezogen oder ein bereits begonnener
+Schreibvorgang für die Zugangsdaten abgewartet. Prüfen Sie die
 Verbindungen auf dem Server und wählen Sie bei Bedarf \ui{Forget saved link}
 vor einer erneuten Verknüpfung. Lokales Vergessen widerruft den Server-Grant
 nicht; die aktuelle Sitzung kann aktiv bleiben. Der gespeicherte
@@ -3114,9 +3188,12 @@ optionale
 Quelldatei-Löschung.
 Bei laufender Überwachung fordert eine Meldung zuerst zum Stoppen auf und lässt
 keine Änderungen zu. \ui{Choose folder…} speichert den Ordner direkt in
-Watcher. \ui{Start Watcher} fordert zur Auswahl auf, wenn der Ordner fehlt.
+Watcher. In Qt wird der Ordner im Hintergrund gespeichert und nach bestätigtem
+Rücklesen angezeigt. \ui{Start Watcher} fordert zur Auswahl auf, wenn der Ordner fehlt.
 \ui{Save watcher settings} speichert die Watcher-Einstellungen für den
-nächsten Start. \ui{Cancel}, Escape und Schließen stellen den zuvor geöffneten Ordner,
+nächsten Start. Tk und Qt speichern im Hintergrund und schließen das Fenster
+nach bestätigter Rücklesung. Bei einem Fehler bleibt der Entwurf zur Korrektur
+geöffnet. \ui{Cancel}, Escape und Schließen stellen den zuvor geöffneten Ordner,
 Ignorierzahl, letzten Scan und die Einstellungen wieder her. \ui{Sync UTC time}
 bleibt eine freiwillige Option neben den Hauptaktionen.
 Lange Seiten und Dialoge lassen sich mit Mausrad oder Bildlaufleiste bewegen;
@@ -3159,9 +3236,34 @@ oder belegte Dateien bleiben mit einer Warnung erhalten. Inventartreffer und
 ungewisse Uploads erlauben keine Löschung. Andere Plattformen, manuelle Importe
 und Quell-ZIPs behalten ihre Quellen. Die Watcher-Löschoption gilt nur für
 überwachte Aufnahmen; sie löscht keine für den manuellen Import ausgewählten
-Dateien.
+Dateien. Pausieren und Abbrechen verhindern das Senden einer vorbereiteten
+Importanfrage. Eine laufende Anfrage kann beendet werden. Sobald der Import
+als pausiert angezeigt wird, bleibt er auch nach einem Neustart pausiert.
+Fortsetzen arbeitet beim nächsten Eintrag derselben Warteschlange weiter.
+Bei einer kurzen Lesestörung prüft die App den Speicher selbst erneut.
+Kann Qt den gespeicherten Import beim Start vorübergehend nicht prüfen,
+wiederholt es die Prüfung im Hintergrund. Ein bestätigter pausierter Import
+wird verfügbar, ohne die geöffnete Seite zu wechseln.
+Nach einer Unterbrechung kann Qt einen bereits laufenden Import mit derselben
+Galerie und Warteschlange fortsetzen. Es verarbeitet nachweislich noch nicht
+gesendete Dateien und übernimmt passende gespeicherte Bestätigungen. Ein
+bestätigter Abbruch bleibt nach dem Neustart wirksam. Bei einem unklaren
+Ergebnis bleiben die Originaldateien zur Prüfung erhalten.
 Der API-Schlüsselwiderruf im Flugablauf ist vorübergehend nicht verfügbar.
 GUI-Modusschutz und Wiederherstellung nach Absturz sind noch nicht qualifiziert.
+
+Die Fotoansicht kann das ausgewählte Bild vorbereiten, während das Raster
+noch Vorschaubilder lädt. Eine in den Einstellungen gewählte Stapelgröße für
+Vorschaubilder gilt nach dem Speichern. Die App bleibt dabei bedienbar.
+Flugeinstellungen gelten, sobald der gespeicherte Inhalt bestätigt wurde.
+Wenn beim Qt-Start noch keine geprüfte Kopie vorliegt, werden Änderungen
+nach der ersten Prüfung verfügbar.
+Qt prüft ihn im Hintergrund und zeigt bei einer Lesestörung die letzten bekannten Werte.
+
+Ist der Speicher einer bekannten Watcher-Aufnahme vorübergehend nicht
+verfügbar, lassen Sie WinApp geöffnet. Sobald die Warteschlange wieder
+verfügbar und überprüfbar ist, setzt WinApp denselben Abschluss automatisch
+fort.
 
 \subsection{Windows-Start und eine laufende Instanz}
 
@@ -3172,8 +3274,10 @@ Hell/Dunkel-Zyklus; das Update-Abzeichen bleibt unabhängig.
 
 Der installierte Uploader startet standardmäßig nach der Windows-Anmeldung
 direkt minimiert im Infobereich. Unter \ui{Settings > App \& integrations}
-wird \ui{Start with Windows (minimized to tray)} sofort gespeichert. Ausschalten
-entfernt den benutzereigenen Autostarteintrag; Updates behalten diese Wahl.
+wird \ui{Start with Windows (minimized to tray)} sofort im Hintergrund gespeichert.
+Ausschalten entfernt den benutzereigenen Autostarteintrag. Updates behalten
+diese Wahl. Lehnt Windows den Autostarteintrag ab, bleibt die gespeicherte Wahl
+sichtbar. Erneutes Speichern versucht die Registrierung erneut.
 Setup wendet die Einstellung auch bei abgewähltem abschließendem Programmstart
 an. Python-/Quellcode-Ausführungen ändern den Windows-Autostart nicht.
 Ein inaktiver Watcher und manuelle Importe benötigen einen ausdrücklichen Start.
@@ -3184,6 +3288,8 @@ bevor ein separater Neustart-Checkpoint ohne Zugangsdaten gespeichert wird.
 Innerhalb seiner bestehenden Lebensdauer von 24~Stunden werden das genaue
 gespeicherte Konto und Galerie sowie die Rechte erneut geprüft; dieselbe
 Warteschlange und Aufzeichnung erhalten frischen temporären Zugriff.
+Tk bereitet den Checkpoint beim Beenden, Neustart und Update im Hintergrund
+vor und prüft ihn. Neue Erfassung wird währenddessen nicht zugelassen.
 Stop, Finish und Trennen verwerfen diesen Wunsch; gestoppte Erfassung bleibt aus.
 Der Start wartet auf den bereiten Modus. Vorübergehende Fehler beim Lesen des
 Checkpoints oder Prüfen der Galerie behalten denselben Wunsch für begrenzte
@@ -3217,9 +3323,15 @@ ein anderer lokaler Besitzer einen Befehl, nennt der Status diesen Besitzer
 und den nächsten sicheren Schritt. Unabhängige Lesevorgänge belegen keinen
 Watcher-Schreibplatz.
 
+In~Qt stoppt \ui{Start Watcher} die~bisherige Überwachung und~hat Vorrang vor
+der~automatischen Wiederherstellung. Sobald der~bisherige Upload beendet ist,
+startet die~ausgewählte Galerie. Der~erste Scan schließt vorhandene Dateien
+auch im~selben Ordner aus. Ältere Warteschlangen behalten ihr ursprüngliches Ziel.
+
 Im Watcher-Tab stoppt \ui{Watcher factory reset…} nach Bestätigung die
 Aufnahme und stellt die Standardeinstellungen wieder her. Upload-Ziel,
-Ordner, Warteschlangen und geplante Fortsetzungen werden verworfen. Ein
+Ordner, Warteschlangen und geplante Fortsetzungen werden verworfen. Qt~löscht
+auch alte Ordnerschutz-Einträge. Ein
 bereits gesendeter Upload kann den Server noch erreichen. Bildschirmfotos,
 Berichte, Protokolle und Einstellungen anderer Tabs bleiben erhalten.
 Für einen Neustart wählen Sie \ui{Connect Watcher…} und einen Ordner.
@@ -3248,6 +3360,9 @@ Unter \ui{Einstellungen > Oberfläche > GUI-Backend} ist \ui{Qt / PySide6}
 die~Vorgabe ohne gültige gespeicherte Auswahl. \ui{Legacy Tk} bleibt verfügbar.
 Das Standard-Setup für Windows enthält Qt. Für den Quellstart sind die
 Qt-Abhängigkeiten in~den vollständigen Anforderungen enthalten.
+Qt speichert Oberfläche und Sprache für den nächsten Start im Hintergrund. Bei einer
+vorübergehenden Dateisperre wiederholt es den Schreibvorgang. Nach bestätigter
+Speicherung kann die neue Auswahl per Neustart übernommen werden.
 Übernehmen Sie die Auswahl mit \ui{WinApp neu starten}. Laufende Arbeit muss
 abgeschlossen sein oder eine überprüfte Fortsetzung besitzen. Beide
 Oberflächen verwenden dasselbe Profil. Kann Qt gespeicherte Arbeit nicht
@@ -3286,7 +3401,8 @@ ein ausdrücklich gespeichertes False wählt weiterhin native Widgets.
 Die Wahl wird beim Start vor dem Öffnen eines Photos-Viewers aufgelöst.
 Der Hilfetext lautet genau:
 “Use experimental virtualized Canvas rendering for photo galleries.
-Requires application restart.” Änderungen erfordern einen Neustart. Die optionale
+Requires application restart.” WinApp speichert die Wahl im Hintergrund und
+zeigt nach der Prüfung einen Neustarthinweis in der Statuszeile. Die optionale
 Variable \codeword{PHP_GALLERY_CANVAS_GRID} hat Vorrang: fehlt sie, gilt die
 gespeicherte Wahl; genau \codeword{1} aktiviert Canvas; genau \codeword{0}
 und jeder andere vorhandene Wert wählen native Widgets. Die Eigentümerentscheidung
@@ -3331,6 +3447,10 @@ validiert. Eine erfolgreiche Prüfung ohne aktuelles Angebot entfernt
 den~Hinweis,
 die~Markierung in~der~Kopfzeile und~den~Ablage-Badge.
 
+Für~den~Download gilt ein~Zeitlimit anhand der~veröffentlichten Dateigröße.
+Läuft es~ab, meldet WinApp eine Zeitüberschreitung. Nur ein~vollständig
+heruntergeladenes und~geprüftes Installationsprogramm lässt sich öffnen.
+
 Updatevorgänge protokollieren Phase, Schritt, Ergebnis und~Dauer automatisch
 in~\path{watcher.log}. Netzwerkfehler erhalten den~HTTP-Status und~den~Typ
 der~Transportursache; Übertragungen enthalten bekannte Bytezahlen.
@@ -3345,6 +3465,11 @@ erfolgreichen Prüfungen. Ebenso enthält es Fotofehler der~aktuellen Verbindung
 und~unterscheidet Kataloglesen, Vorschaubildübertragung und~Bilddekodierung.
 Ein Albumwechsel erhält diese Angaben; ein Wechsel der~genehmigten aktiven
 Verbindung setzt den~Fotofehlerüberblick zurück.
+Die Qt-Supportdiagnose zeigt während der Wartezeit die aktuelle Updatephase,
+ihre bisherige Dauer und den zuletzt beobachteten Netzwerk- oder Installationsschritt.
+Qt kann während der Bereinigung eines älteren privaten Downloads geschlossen
+werden. Ein späterer Download prüft ältere markierte Ordner. Ein bereits extern
+geöffneter Installer bleibt verfügbar.
 Preload-Fehler erscheinen auch im normalen Protokoll, im sichtbaren Log und
 in kopierbaren Diagnosen, getrennt nach Auflistung, Cache-Prüfung, Übertragung
 und Abschlussprüfung. Der Abschluss nennt bearbeitete, gespeicherte und
@@ -3356,18 +3481,24 @@ Gleichwertige wiederholte oder aufgeteilte Cache-Direktiven werden mit denselben
 Autorisierungsmarkern und privater Neuvalidierung unterstützt. Zusätzliche
 längere Alterswerte erweitern die lokale Grenze von 60 Sekunden nicht;
 unvereinbare Regeln erlauben keine Speicherung und no-store bleibt flüchtig.
-Worker-Ereignisse behalten ihre FIFO-Reihenfolge. Die GUI gibt zwischen
+Abschluss- und Protokollereignisse behalten ihre FIFO-Reihenfolge. Tk hält
+nur die neueste wartende Ansicht der aktuellen Watcher-Warteschlange vor.
+Die GUI gibt zwischen
 vollständigen Ereignissen nach höchstens 64 Nachrichten oder acht Millisekunden
 Arbeit ab und setzt nach 16~ms fort; eine leere Warteschlange behält 200~ms.
-Ein langsamer Handler kann dieses kooperative Budget überschreiten. Verlauf
-und Speicherung bleiben unmittelbar, Tabellen werden gebündelt neu gezeichnet.
+Ein langsamer Handler kann dieses kooperative Budget überschreiten. Der
+Aktivitätsverlauf wird im Hintergrund separat gespeichert und die Tabelle
+gebündelt neu gezeichnet. Import und Watcher können bei einem Fehler der
+Aktivitätsdatei weiterhin angenommene Arbeit speichern.
 Kopierte Diagnosen nennen Anzahlen und Laufzeiten der Batches zur manuellen
 Messung, ohne Bildschirmreaktionszeiten zu garantieren.
 
 \subsection{Simulatorposition unter Windows}
 
 \ui{Sync UTC time} bei den Überwachungsaktionen ist standardmäßig aus und
-speichert eine eigene Einstellung. Während der Ordnerüberwachung prüft ein
+speichert eine eigene Einstellung getrennt von den Upload-Moduseinstellungen.
+Ein vorhandenes Watcher-Profil liefert den Anfangswert nur, solange keine
+neuere lokale Einstellung vorhanden ist. Während der Ordnerüberwachung prüft ein
 separater Worker MSFS 2020 und 2024 alle 10 Sekunden. Er vergleicht das gesamte
 UTC-Datum samt Uhrzeit mit Windows UTC. Nur eine absolute Abweichung über
 60 Sekunden setzt Jahr, Jahrestag, Stunde und Minute und verlangt danach eine
@@ -3375,7 +3506,16 @@ frische Rücklesung. Voraussetzung sind ein geladener, nicht pausierter Flug,
 1x-Geschwindigkeit und fünf Sekunden stabiler Zustand. Menüs, Laden, Pause und
 andere Geschwindigkeiten sperren Schreibzugriffe. Stoppen im Fenster/Tray und
 vollständiges Beenden brechen UTC-Arbeit ab; Ausblenden ins Tray erhält sie.
-Die Auswahl bleibt gespeichert. Drei fehlgeschlagene Korrekturen mit jeweils
+Die Auswahl bleibt gespeichert. Ausschalten sperrt sofort weitere UTC-Schreibzugriffe.
+Ein bereits zugelassener SimConnect-Aufruf kann noch auslaufen. Der Status zeigt
+bis zum Ende des Workers an, dass die Synchronisierung beendet wird.
+Überwachung, Upload-Warteschlange und Flugaufzeichnung laufen weiter. Schlägt
+das Speichern fehl, bleibt die gewählte Stellung erhalten. Die App versucht
+im Hintergrund erneut, die lokale Einstellung zu speichern. Erneutes
+Einschalten während einer laufenden Überwachung setzt sie nach Ende des alten
+Workers automatisch fort, sofern die Überwachung sie weiterhin zulässt. Das
+Abschließen der Überwachung oder Beenden der App verwirft den anstehenden Start.
+Drei fehlgeschlagene Korrekturen mit jeweils
 30 Sekunden Wartezeit sperren diese Verbindung bis zur Wiederverbindung.
 Uploads und Positionsabfragen für Fotos bleiben unabhängig.
 
@@ -3434,9 +3574,22 @@ desselben Releases. Fehlende oder widersprüchliche Daten verhindern das Update;
 identische Installer in mehreren CMS-Releases werden akzeptiert.
 Galerie-Zugangsdaten werden nie an GitHub gesendet.
 
+Normales Beenden oder Neustarten wartet auf einen laufenden Speichervorgang
+oder Verbindungstest in den Einstellungen, sofern nur dieser Vorgang
+blockiert. Die angeforderte Aktion wird automatisch fortgesetzt. Bei einem
+Speicherfehler bleibt WinApp mit dem bearbeitbaren Entwurf geöffnet.
+Wenn nur der Watcher-Start blockiert, fordert WinApp dessen Abbruch an.
+Nach dessen Abschluss setzt die App das gewünschte Beenden oder Neustarten fort.
+Beim abschließenden Beenden in Legacy Tk bleibt das Fenster bedienbar, während
+laufende Vorgänge abgeschlossen werden. Danach führt WinApp das gewünschte
+Beenden oder Neustarten aus.
+Ist das Schließen in den Infobereich aktiviert, kann man es während des
+Wartens wählen. WinApp und das Update-Angebot bleiben dort verfügbar.
+
 \ui{Update} lädt den Installer mit Fortschritt und Abbruchmöglichkeit herunter
 und prüft ihn. Bei einem Update im Leerlauf startet die gewählte Oberfläche
-erneut. Ein aktiver Watcher setzt die Arbeit nur mit einem zum Installerticket
+erneut. Tk und Qt animieren die Fortschrittsanzeige bei der Vorbereitung der
+Installation. Ein aktiver Watcher setzt die Arbeit nur mit einem zum Installerticket
 passenden Checkpoint fort. Vor dem Update beendet ein aktiver Watcher
 den aktuellen bestätigten Fototransfer, speichert seine Warteschlange und
 schreibt die ursprüngliche
@@ -3693,7 +3846,9 @@ Die Auswahl bestätigt das Ziel und zeigt Versionen, Datum und Sprachen.
 Strg/Umschalt wählt mehrere Versionen oder einzelne PDFs desselben Flugs.
 Die gespeicherten Dateien werden gesendet, während ein anderer Flug läuft.
 \filepath{upload-receipts.json} speichert getrennte
-bestätigte Prüfsummen; Wiederholen gleicht den Serverstatus ab. Alte Pläne,
+bestätigte Prüfsummen. Wiederholen gleicht den Serverstatus ab. Lässt sich
+die ursprüngliche Bestätigung nicht prüfen oder ist die Belegdatei beschädigt,
+bleiben die Datei und das PDF zur Prüfung erhalten. Alte Pläne,
 Schlüsselbindungen und Rohdaten bleiben erhalten. Abbruch behält fertige
 Fassungen. Protokollfehler nennen bereinigte Aktion, HTTP-Status, Inhaltstyp
 und einen begrenzten Antwortauszug.
@@ -3742,6 +3897,8 @@ Pistenachse.
 Sinken unter 100~ft AGL hält jedes erfasste Bild bis zu zehn Sekunden Bodentaxi
 mit höchstens 15~kt fest. Die frühere dichte Erfassung unter 300~m bleibt;
 Steigen über 500~m beendet sie beim Durchstarten. Das Ziel bleibt 20~Hz.
+Bei geprüftem durchgehendem Ausrollen setzt WinApp die dichte Erfassung nach
+einem Neustart fort. Die Unterbrechung wird markiert und die Rollzeit neu geprüft.
 PDF-Anfragen nutzen dieselbe Uploaderkennung; HTML 401/403 einer Schutzschicht
 wird gesondert gemeldet. Erfolg erfordert bestätigte Server-IDs und Prüfsummen.
 Kraftstoff nutzt standardmäßig kg, bei Boeing/PMDG lb und üblicher leichter GA
@@ -5673,6 +5830,13 @@ zurück. Dieser Arbeitsprozess ist von menschlichen Bildunterschriften getrennt.
 Beim Stoppen behält der KI-Arbeitsprozess seinen Modusbesitz für den Heartbeat,
 bis die Anfrage tatsächlich endet; eine verspätete Statusmeldung bricht sie
 nicht ab. Blockiertes HTTP oder DNS kann länger als das Socket-Timeout dauern.
+Der Arbeitsprozess läuft nur weiter, wenn der Server den Heartbeat desselben
+Auftrags bestätigt. Ein abgelehnter oder unklarer Heartbeat verhindert nach
+Ende der physischen Anfrage sowohl die Ergebnis- als auch die Fehlermeldung.
+Eine fehlende oder unklare Antwort auf Anspruch oder Abschluss stoppt weitere
+Auftragsanfragen dieses Arbeitsprozesses. Ein fehlgeschlagener Anspruch wird nur
+bei einem bestätigten Fehler vor dem Senden wiederholt. Ein neuer Prozess
+benötigt einen neuen Anspruch des Servers.
 Die galeriebezogene Aktion \ui{Neuerzeugung von KI-Metadaten erzwingen} löscht
 gespeicherte erzeugte Zeilen und den alten Warteschlangenzustand für diesen
 Galeriezweig und stellt neue Arbeit ein; die aufwendige Analyse läuft weiterhin
@@ -10111,6 +10275,15 @@ verlorene Zuteilungsantwort erlaubt nicht das Abschließen eines anderen Jobs: N
 erhaltene Claim-Token belegt Besitz. Die nachfolgende Wiederholungssemantik für Abschluss
 macht Fotouploads nicht idempotent.
 
+Nach der optionalen Migration kann WinApp die Wiederherstellung vor der
+Jobübernahme mit \codeword{ai_claim_status} prüfen. Bei einer vorübergehenden
+Verbindungsstörung wiederholt WinApp die Prüfung und berücksichtigt eine
+gültige Wartezeit des Servers. Derselbe Galerieschlüssel,
+Worker und dasselbe Modell können die ursprüngliche
+\codeword{claim_attempt_id} prüfen oder wiederholen. Nach einer unterbrochenen
+Abschlussantwort wartet WinApp auf das Ergebnis des Servers, bevor es neue
+Arbeit anfordert. Lokal bleibt nur der Vorgang ohne Token, Bild oder Analyse.
+
 \subsection{\texorpdfstring{Einen KI-Job übernehmen: \codeword{ai_next_job}}{Einen KI-Job übernehmen: ai\_next\_job}}
 
 \label{api352:ai-next-job}
@@ -10211,6 +10384,11 @@ ist eine getrennte Aktion. \\
 
 HTTP 200 bestätigt Verlängerung; ungültiger oder abgelaufener Anspruch ergibt 409 mit
 ok=false/error. Gemeinsame KI-Fehler gelten ebenfalls.
+Der Arbeitsprozess akzeptiert die Antwort nur mit derselben ganzzahligen
+\codeword{job_id}. Heartbeat und Abschlussänderungen sperren das übergeordnete
+Bild und den exakten gültigen Anspruch, bevor Metadaten oder Warteschlange
+geändert werden. Ein ersetztes, abgelaufenes oder fremdes Token kann weder den
+Anspruch eines anderen Arbeitsprozesses verlängern noch sein Ergebnis speichern.
 
 \subsection{\texorpdfstring{KI-Job abschließen oder Fehler melden: \codeword{ai_complete}}{KI-Job abschließen oder Fehler melden: ai\_complete}}
 
@@ -11312,6 +11490,10 @@ Unicode-/Tabulatormessung und~gezielte Beispiele stehen
 in~\filepath{docs/CODE_READABILITY.md}; das~optionale zentrale Auditprofil
 heißt \codeword{readability}. Erforderliche Qualifikation bleibt unverändert.
 
+\filepath{AGENTS.md} macht User Experience First für Entwurf, Implementierung
+und Prüfung verbindlich. Messbare Nutzerziele, Bedienung und Wiederherstellung
+werden gemäß \filepath{docs/PRODUCT_DESIGN_PRINCIPLES.md} geprüft.
+
 Die~kanonische Datei \filepath{AGENTS.md} verlangt benannte Deklarationen
 und~ihre vollständige Dokumentation in~derselben Änderung. Vor den~Tags steht
 ein sachlicher Zweck; beschreiben Sie jeden expliziten Parameter einschließlich
@@ -11517,9 +11699,12 @@ Der WinApp-Partitionskoordinator ermittelt das vollständige Testinventar einmal
 Jeder Kindprozess lädt nur seine zugewiesenen lokalen Module und muss jede
 ausgewählte Identität melden. Modul-/Klassen-Fixtures, der vollständige disjunkte
 Identitätsnachweis und die bisherigen Prozess-/Koordinatorfristen bleiben Pflicht.
-Neun serielle Gruppen halten sechs Gruppen exklusiv: den~Viewer, vier
-gemessene Klassen und~die gepaarte native Visual-Suite. Die übrigen Klassen
-verteilen sich auf drei deterministische Shards. Jeder Prozess erhält
+Vierzehn serielle Prozesse teilen die Viewer-Tests in zwei Gruppen. Vier gemessene
+Klassen, die gepaarte native Visual-Suite und die Tk-Fokusklasse erhalten je
+einen eigenen Prozess. Zwei Gruppen prüfen den Watcher-Neustart mit später
+Wiederherstellung und Tray-Beenden sowie Wiederholung und unbestätigten Uploads.
+Die übrigen Klassen
+verteilen sich auf vier deterministische Gruppen. Jeder Prozess erhält
 explizite Quell-/Test-Importpfade.
 
 Bei ausgewählten nativen Visualtests speichert macOS zuerst das gewöhnliche
@@ -11685,14 +11870,12 @@ Firefox/Safari bleiben manuell zu prüfen.
 
 Auf Grundlage der gehosteten Timeout-Evidenz ordnet der Windows-Featurejob
 mit dem Befehl \codeword{php scripts/audit.php --suite=winapp-partitioned}
-alle Klassen aus \codeword{test_native_gallery_viewer.py} einem Prozess,
-die Klassen \codeword{ThumbnailCacheSmallBenchmarkTests} und
-\codeword{ThumbnailCacheLargeBenchmarkTests} je einem eigenen Prozess und die
-Klasse \codeword{GalleryPreloadWorkerTests} dem vierten sowie die
-vollständige restliche Inventarliste dem fünften zu. Alle fünf seriellen
-Prozesse behalten das bestehende 90-Sekunden-Limit; für diese Prozesse sowie
+die Viewer-Tests zwei Prozessen und die gemessenen Klassen eigenen Prozessen zu.
+Zwei Neustartgruppen und vier weitere Prozesse decken die übrigen Tests ab.
+Alle vierzehn seriellen Prozesse behalten das bestehende 90-Sekunden-Limit.
+Für diese Prozesse sowie
 Inventar- und Reportverarbeitung gilt ein äußeres Limit von 480~Sekunden. Der
-zentrale Audit prüft alle fünf Schema-1-Berichte und die vollständige
+zentrale Audit prüft alle Schema-1-Berichte und die vollständige
 disjunkte Vereinigung der Test-IDs, bevor er echte Ergebnisse zusammenführt.
 Fehlende, unvollständige, fehlerhafte, doppelte, fehlgeschlagene oder
 abgelaufene Nachweise führen zum Fehlschlag. Der normale Vollsuite-Owner behält
@@ -11707,7 +11890,7 @@ Die optionale Suite \codeword{winapp-watcher-capacity} misst synthetische
 Journale mit 1.000 bis 19.900 Einträgen, dauerhafte Schreibvorgänge,
 Reconciliation, Consumer-Sperrwartezeit, Tk-Ereignisschleife und Speicher.
 Sie verwendet kein Netzwerk; die Tk-Messung bildet nicht die gesamte Anwendung ab.
-Nach einer Kapazitätsablehnung blockiert ein dauerhaftes Profilregister neue
+Nach einer Kapazitätsablehnung blockiert in~Tk ein dauerhaftes Profilregister neue
 Starts mit demselben oder einem überlappenden Aufnahmeordner, auch bei einem
 Zielwechsel. Bewahren Sie die exakte alte Sitzung sowie angenommene und ungewisse
 Originale. Für nachweislich nie angenommene Fotos starten Sie Watcher in einem
@@ -11725,6 +11908,7 @@ prüft die Wiederherstellung des Watchers und führt getrennte Quellcodeprüfung
 aus. Unter Windows führt die Option \codeword{watcher_liveness} statt der
 vollständigen Recovery-Partitionen nur die exakt ausgewählten nativen Tk/Qt-
 Regressionen aus; fehlende Toolkits oder übersprungene Tests verhindern PASS.
+Neustartfälle für Qt und Tk laufen in getrennten Jobs mit denselben Auditgrenzen.
 \codeword{browser-diagnostics} führt nur den zentralen Befehl
 \codeword{php scripts/audit.php --suite=browser-map} aus und speichert
 Berichte sowie Screenshots. Jedes Profil hat je Branch eine eigene Gruppe für

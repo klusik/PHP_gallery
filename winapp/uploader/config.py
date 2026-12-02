@@ -129,7 +129,10 @@ def save_ui_language(profile: Path, language: str) -> None:
     """
     if language not in LANGUAGE_NAMES:
         raise ValueError("Unsupported interface language")
-    atomic_write_json(profile / LANGUAGE_FILE, {"language": language})
+    atomic_write_json(
+        profile / LANGUAGE_FILE, {"language": language},
+        require_sync=True, verify_replace_result=True,
+    )
 
 
 def load_thumbnail_batch_size(profile: Path) -> int:
@@ -166,7 +169,10 @@ def save_thumbnail_batch_size(profile: Path, size: int) -> None:
     """
     if type(size) is not int or size not in THUMBNAIL_BATCH_CHOICES:
         raise ValueError("Unsupported thumbnail request size")
-    atomic_write_json(profile / THUMBNAIL_BATCH_FILE, {"batch_size": size})
+    atomic_write_json(
+        profile / THUMBNAIL_BATCH_FILE, {"batch_size": size},
+        require_sync=True, verify_replace_result=True,
+    )
 
 
 # Purpose: Offer a compact set of shared thumbnail quota choices.

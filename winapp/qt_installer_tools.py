@@ -86,6 +86,11 @@ INPUT_SETTLE_SECONDS = 0.15
 # Win32 virtual key codes and INPUT ABI flags for the Settings fixture.
 _VK_RETURN, _VK_SHIFT, _VK_CONTROL = 0x0D, 0x10, 0x11
 _VK_UP, _VK_DOWN, _VK_B = 0x26, 0x28, 0x42
+# Purpose: Navigate to the explicit last item in the native Tk backend popup.
+# Type: int. Units: Win32 virtual key. Scope: installed Settings fixture.
+# Consumers: send_installed_keys, choose_installed_backend.
+# Rationale: Dedicated End is stable across current-row and scroll positions.
+_VK_END = 0x23
 _INPUT_KEYBOARD, _KEYEVENTF_EXTENDEDKEY, _KEYEVENTF_KEYUP = 1, 0x0001, 0x0002
 
 
@@ -279,9 +284,11 @@ def send_installed_keys(pid: int, keys: tuple[int, ...]) -> None:
         user.GetWindowThreadProcessId(user.GetForegroundWindow(), ctypes.byref(owner))
         if owner.value != pid:
             raise RuntimeError('The hosted Settings window could not receive foreground input.')
-    # The extended flag selects the dedicated arrow keys on Windows instead
-    # of their numeric-keypad equivalents under the active keyboard layout.
-    sequence = [(key, _KEYEVENTF_EXTENDEDKEY if key in (_VK_UP, _VK_DOWN) else 0) for key in keys]
+    # Distinguish the dedicated navigation keys from the numeric keypad.
+    sequence = [
+        (key, _KEYEVENTF_EXTENDEDKEY if key in (_VK_UP, _VK_DOWN, _VK_END) else 0)
+        for key in keys
+    ]
     sequence.extend((key, flags | _KEYEVENTF_KEYUP) for key, flags in reversed(tuple(sequence)))
     events = (_InputRecord * len(sequence))(*(
         _InputRecord(_INPUT_KEYBOARD, _InputPayload(keyboard=_KeyboardInput(key, 0, flags, 0, 0)))
@@ -362,10 +369,11 @@ def choose_installed_backend(pid: int, profile: Path, backend: GuiBackend, log: 
             time.sleep(GUI_STARTUP_POLL_SECONDS)
         else:
             raise RuntimeError('The installed Tk Settings picker did not receive focus.')
-        # Tk's read-only ttk Combobox opens its list on Down. A second Down
-        # selects the adjacent already-rendered choice, which Return commits.
+        # Down opens the native ttk listbox. Ctrl+End selects the Qt item at
+        # the end of GUI_BACKENDS even when the highlighted row has moved.
+        # Return still commits through the actual combobox and prompts once.
         send_installed_keys(pid, (_VK_DOWN,))
-        send_installed_keys(pid, (_VK_DOWN,))
+        send_installed_keys(pid, (_VK_CONTROL, _VK_END))
         send_installed_keys(pid, (_VK_RETURN,))
     else:
         # QComboBox activates the previous item on Up when the list is closed.
@@ -379,6 +387,13 @@ def choose_installed_backend(pid: int, profile: Path, backend: GuiBackend, log: 
             return
         time.sleep(GUI_STARTUP_POLL_SECONDS)
     observed = load_gui_backend(profile)
+    contents = log.read_text(encoding='utf-8', errors='replace')
+    print(
+        'Backend selection evidence: '
+        f'current={observed}; focus_observed={len(focus_ready.findall(contents)) > previous_focus}; '
+        f'prompt_observed={contents.count(prompt) > previous_prompts}',
+        flush=True,
+    )
     visible = installed_error_dialog(pid)
     if visible:
         print('Active Settings window: ' + visible, flush=True)

@@ -6,6 +6,13 @@ does not end capture or create a new session. Both delegated and API-key uploads
 use the same FIFO consumer. ZIP import still extracts locally; each request
 carries one original and its optional thumbnails.
 
+During a running Import, the inline status in Tk and Qt shows the current
+FIFO retry reason and any known deadline from cached owner facts. The same
+worker continues when retry is due. Clearing the wait restores ordinary
+progress and preserves explicit Pause and Cancel. A repeated unchanged
+transport fault updates the durable attempt and Health deadline while Activity
+keeps one warning for that head and condition.
+
 ## Ownership and durable admission
 
 `winapp/uploader/discovery.py` owns cheap local discovery. Windows change
@@ -35,6 +42,37 @@ original folder/recursion and startup exclusions, ordered source generations,
 next sequence, explicit cutoff, retry state, last failure and completion barrier.
 Import queues additionally retain the exact accepted path selection. They reuse
 the existing accepted-job and destination ledgers.
+
+An explicit Import Pause closes dispatch admission for the next source. The
+current request can settle under the existing writer. Once it settles, the
+accepted job records Pause, its revision, and the original thumbnail choice.
+The worker releases its mode and upload pipeline before the GUI offers Resume.
+Startup restores the saved pause passively. Resume requires the original binding,
+scope, source selection, and verified FIFO. Only the exact accepted-work owner
+can clear that revision. Regular Retry has no authority over a paused job.
+Older records without a pause field retain their existing Review behavior.
+
+Every publisher of the accepted `upload_state.json` snapshot validates its
+encoded byte size against the existing 256 MiB read/write envelope before
+replacement. The destination binding uses its existing 16 MiB envelope. Both
+accepted files require the temporary file to sync before publication and the
+owner verifies the saved evidence by readback. A refused primary publication
+after a verified binding retains the binding fence and previous readable state.
+
+A verified version-two Watcher journal can recover the saved `pending` order
+from its ordered `items` when the pending paths and their occurrence counts
+agree. Read-only inspection uses the recovered order and preserves the file.
+The writable owner compares against the exact saved row, synchronizes the
+repaired projection and verifies it by readback before resuming the queue.
+Missing or unexpected paths, invalid item identities and unverified ordering
+block recovery. Explicit Import retains its strict journal validation.
+
+Optional Activity history has its own bounded `upload_state.activity.json`
+and cooperative file owner. New Activity writes leave the accepted-work
+ledger untouched. Existing inline `recent_events` is safe read-only seed or
+fallback data. Receipts, attempts and target binding continue to come from
+their authoritative ledgers. A stalled or unverified Activity write leaves
+those authoritative operations independent.
 
 Every item has an opaque stable ID, immutable session sequence, path/generation
 signature, byte size, capture/birth/first-observed clock evidence and a nullable
@@ -172,6 +210,11 @@ unstable, missing, unreadable, waiting, unauthorized or unknown. Imports no
 longer perform batch remote duplicate preflight; the accepted job's current
 head performs that check. Local ZIP extraction and local preview are retained.
 
+A retained Import uses its job's original ordered journal. If the journal is
+missing, a started job may recover its order only for a single source with
+verified pre-dispatch history. A malformed journal or a missing order for an
+attempted or ambiguous job leaves the files and accepted job for review.
+
 | State | Permitted next action |
 | --- | --- |
 | observed / discovery | Consumer validates the exact source, then moves it through stability and preparation. Later items remain queued. |
@@ -199,6 +242,31 @@ Session-level intent adds a second gate around those item transitions:
 | Completed | Durable final barrier has passed; no more admission or item transition. | Start a new session if capture is needed. |
 | Startup boundary not captured | The initial folder boundary is unknown; this session cannot safely resume as active capture. | Retry a complete initial scan or use the authorized local-close path; never promote a partial set to exclusions. |
 
+Tk and Qt retry transient reads of the single original Finish in the same
+bound workspace. An exact active-capture scope lets them recheck an absent
+journal. If Qt's first-frame budget ends while the journal is unavailable,
+Photos and local history open and one background reader keeps checking the
+original profile with increasing delays. Upload commands become available in
+the same window only after the current binding, scope, session and Finish
+cutoff verify. Finish continues once, while the visible workspace stays open.
+The Finish command can restore the same previously approved linked account
+and gallery when needed. It verifies the journal again before dispatch.
+Closing the shell or changing the saved authority withdraws automatic admission.
+A malformed journal, competing session, explicit stop or force finish leaves
+the saved work for review. If an exact resumed
+Finish holds an uncertain head, Review acts on the live owner. A durable
+decision can unblock the same Finish within its foreground drain deadline.
+If the journal's pending projection has only changed order, validate its
+membership against the exact durable items and FIFO. Preserve a bounded,
+byte-exact repair witness before publishing and verifying the restored order.
+Without matching membership or complete authority, retain the saved work for
+review. The reader verifies that the local journal and witness are stable
+regular files with one link. Refused reads leave the saved queue and originals
+intact. One transient I/O error after a synchronized atomic journal replace
+permits a strict second read while the same owner is held. The intended full
+row has to match. Failed restore or mismatched readback grants no evidence for
+a new empty queue.
+
 Linked mode binds the queue to the verified issuer, account, gallery and scope;
 receipt confirmation and prior-uncertainty review use that exact linked history.
 An exact linked reconnect may restore authorization without switching the
@@ -211,9 +279,8 @@ These actions always address the exact current head snapshot. Stale generation,
 target, mode, receipt, attempts, saved retry deadline or live-transport evidence
 disables mutation and requires a fresh review. Recovery details show the exact
 durable head attempt count and saved wall-clock retry deadline. That saved value
-is evidence from the journal; Watcher Health separately reports the live
-monotonic Retry-After floor when one exists. Recovery display does not replace
-that floor with a newly computed policy. An interrupted cross-file decision
+is evidence from the journal. Watcher Health reports the live monotonic
+deadline when the current owner has one. An interrupted cross-file decision
 is repaired idempotently from its durable intent before queue processing; if
 the intent cannot be reconstructed, retain it for read-only support and use
 only the existing confirmed local-close workflow when its exact ownership
@@ -293,11 +360,11 @@ timestamp. A validated server hint takes precedence, with the five-second local
 minimum preventing aggressive polling. Missing/invalid hints use exponential
 5–300 second backoff. Attempts have no terminal count: intent survives repeated
 limits, restart and sleep/wake. No inventory is repeated during a known wait.
-For a live 429, the worker also keeps the remaining Retry-After duration on a
-monotonic deadline. Health uses the later of that process-local deadline and
-the persisted wall-clock deadline, so a forward wall-clock jump cannot report
-the active server wait as expired. After restart, the persisted wall deadline
-remains the available retry evidence.
+For a live 429 or another safe retry with a validated Retry-After, the current
+owner uses a monotonic deadline. A forward or backward system clock change
+leaves the live wait duration intact. Health projects that same deadline to
+local time. A restarted owner uses the persisted wall deadline as its retry
+evidence.
 Speculative Photos preload/adjacent prefetch yields while the pipeline is
 waiting or blocked; explicit browsing remains available.
 
@@ -333,11 +400,9 @@ transport. A busy writer or unfinished/unknown transport rejects the decision
 without changing the journal; the original owner keeps its leases until the
 transport's actual completion event.
 
-A known server 429 retains both its durable wall-clock retry deadline and a
-process-local monotonic deadline for the same head. Moving the system clock
-forward or refreshing the queue cannot bypass the live wait. Ordinary Skip is
-unavailable for a rate-limited head, so a later request cannot evade the
-server-directed limit.
+Known server waits keep the exact head and durable wall deadline. The live
+monotonic timer controls their duration until restart. A refresh still observes
+that wait. Ordinary Skip is unavailable for a rate-limited head.
 
 While an in-process recovery decision owns a durable intent, the periodic
 producer defers reconciliation without treating the intentional pause as a

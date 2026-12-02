@@ -17,11 +17,13 @@ import hashlib
 import json
 import math
 import os
+import random
 import re
 import stat
 import threading
 import time
 import uuid
+from collections import Counter
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -29,16 +31,23 @@ from typing import Callable
 
 from ..models import JsonValue
 from ..state_store import (
+    _reject_mode_history_constant,
+    _strict_mode_history_float,
     accepted_work_owner,
+    atomic_write_bytes,
     atomic_write_json,
     encode_json_payload,
 )
+from ..retry_timing import bounded_retry_delay
 
 # Purpose: Bound complete queue reads, including retained acknowledgements.
 # Type: int. Units: bytes. Scope: one session journal.
-# Consumers: WatchQueueStore._read and _publish.
+# Consumers: _read_queue_bytes and WatchQueueStore._publish.
 # Rationale: 32 MiB covers long capture sessions while refusing unbounded JSON.
 WATCH_QUEUE_MAX_BYTES = 32 * 1024 * 1024
+
+# A single forensic sidecar remains outside JSON journal discovery.
+WATCH_QUEUE_REPAIR_WITNESS_NAME = '.watch-drain-repair-witness'
 
 # Purpose: Bound admission without ever dropping already accepted photographs.
 # Type: int. Units: source generations. Scope: one capture session.
@@ -53,6 +62,14 @@ WATCH_QUEUE_MAX_ITEMS = 20000
 # Rationale: 64 KiB covers ordinary head transitions and their readback metadata;
 # the existing 32 MiB ceiling remains authoritative for every publication.
 WATCH_QUEUE_ACK_RESERVE_BYTES = 64 * 1024
+
+# Purpose: Recover one transient journal read error after durable publication.
+# Type: int. Units: additional strict read attempts. Scope: one post-write
+#   WatchQueueStore readback while its accepted-work owner is still held.
+# Consumers: WatchQueueStore._publish.
+# Rationale: One retry may confirm the exact intended row; a mismatch or a
+#   second read failure remains unconfirmed and never advances memory.
+WATCH_QUEUE_READBACK_RECOVERY_ATTEMPTS = 1
 
 # Purpose: Warn before a long-running journal reaches its byte or generation cap.
 # Type: int. Units: bytes and source generations. Scope: one queue journal.
@@ -205,6 +222,71 @@ def _queue_object(pairs: list[tuple[str, JsonValue]]) -> dict[str, JsonValue]:
     return result
 
 
+def _queue_entry_stamp(
+    info: os.stat_result, *, directory: bool = False,
+) -> tuple[int, int, int, int]:
+    """Verify native identity and local availability of queue storage.
+
+    Args:
+        info (os.stat_result): Metadata from a named entry or open handle.
+        directory (bool): Whether the entry is the owning directory.
+    Returns:
+        tuple[int, int, int, int]: Device, inode, byte length and mtime in
+            nanoseconds. Directory comparisons use only device and inode.
+    Raises:
+        OSError: The entry is redirected, offline or unsuitable for a journal.
+    """
+    attributes = getattr(info, 'st_file_attributes', 0)
+    if attributes & (stat.FILE_ATTRIBUTE_REPARSE_POINT | stat.FILE_ATTRIBUTE_OFFLINE):
+        raise OSError('Capture journal storage is redirected or offline.')
+    ordinary = (stat.S_ISDIR(info.st_mode) if directory else
+                stat.S_ISREG(info.st_mode) and info.st_nlink == 1)
+    if not ordinary or info.st_ino <= 0:
+        raise OSError('Capture journal storage identity is unsafe.')
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def _read_queue_bytes(path: Path) -> bytes:
+    """Read exact bounded bytes from one stable journal or repair witness.
+
+    Args:
+        path (Path): Named queue file inside its exact session directory.
+    Returns:
+        bytes: Complete literal bytes from the verified regular local file.
+    Raises:
+        FileNotFoundError: The named file or its directory is initially absent.
+        OSError: Storage changes during the read or its identity is unsafe.
+        ValueError: The file exceeds the complete-journal byte cap.
+    """
+    parent = _queue_entry_stamp(path.parent.lstat(), directory=True)[:2]
+    before = _queue_entry_stamp(path.lstat())
+    size = before[2]
+    if size > WATCH_QUEUE_MAX_BYTES:
+        raise ValueError('Capture journal exceeds its safe size limit.')
+    flags = (os.O_RDONLY | getattr(os, 'O_BINARY', 0)
+             | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0))
+    try:
+        descriptor = os.open(path, flags)
+        try:
+            source = os.fdopen(descriptor, 'rb')
+        except BaseException:
+            os.close(descriptor)
+            raise
+        with source:
+            if _queue_entry_stamp(os.fstat(source.fileno())) != before:
+                raise OSError('Capture journal changed while opening.')
+            # The extra byte detects growth beyond the observed file size.
+            raw = source.read(size + 1)
+            finished = _queue_entry_stamp(os.fstat(source.fileno()))
+        named = _queue_entry_stamp(path.lstat())
+        current_parent = _queue_entry_stamp(path.parent.lstat(), directory=True)[:2]
+    except FileNotFoundError as error:
+        raise OSError('Capture journal disappeared while reading.') from error
+    if len(raw) != size or finished != before or named != before or current_parent != parent:
+        raise OSError('Capture journal changed while reading.')
+    return raw
+
+
 class WatchRecoveryError(ValueError):
     """Give a refused Watcher continuation a stable diagnostic reason."""
 
@@ -229,6 +311,7 @@ class WatchQueueStore:
         *, clock: Callable[[], float] = time.time,
         allowed_paths: tuple[str, ...] | None = None,
         scope: str = '',
+        retry_jitter_sample: Callable[[], float] | None = None,
     ) -> None:
         """Select an existing session journal without admitting or sending files.
 
@@ -241,6 +324,8 @@ class WatchQueueStore:
             allowed_paths (tuple[str, ...] | None): Exact accepted import sources;
                 None retains capture-folder containment instead of explicit selection.
             scope (str): Exact approved linked scope, or empty for legacy keys.
+            retry_jitter_sample (Callable[[], float] | None): Optional sample
+                source for deterministic tests; None creates a private PRNG.
 
         Returns:
             None: Creates an uninitialized journal owner and its shared lock.
@@ -252,11 +337,16 @@ class WatchQueueStore:
         self.clock = clock
         self.allowed_paths = allowed_paths
         self.scope = scope
+        self._retry_jitter_sample = (
+            retry_jitter_sample or random.Random().random
+        )
         self.lock = threading.RLock()
         self.recovery_decision_active = threading.Event()
         self.reconciliation_deferred = False
         self.data: dict[str, JsonValue] = {}
         self._disk_baseline: dict[str, JsonValue] | None = None
+        self._committed_projection: dict[str, JsonValue] | None = None
+        self._repair_witness_pending = False
         self.last_scan_at = 0.0
         self.scan_generation = 0
         self._capacity_warning = False
@@ -274,23 +364,72 @@ class WatchQueueStore:
             OSError: The journal cannot be read or uses an unsafe path.
             ValueError: The document is oversized, malformed or not an object.
         """
-        if path.is_symlink() or path.parent.is_symlink():
-            raise OSError('Capture journal is redirected.')
-        with path.open('rb') as handle:
-            raw = handle.read(WATCH_QUEUE_MAX_BYTES + 1)
-        if len(raw) > WATCH_QUEUE_MAX_BYTES:
-            raise ValueError('Capture journal exceeds its safe size limit.')
-        row = json.loads(raw, object_pairs_hook=_queue_object)
+        return WatchQueueStore._read_journal_snapshot(path)[0]
+
+    @staticmethod
+    def _read_journal_snapshot(path: Path) -> tuple[dict[str, JsonValue], bytes]:
+        """Read and return one bounded journal projection with its literal bytes.
+
+        Args:
+            path (Path): Owned Watcher journal whose committed state is needed.
+
+        Returns:
+            tuple[dict[str, JsonValue], bytes]: Strict document and exact source
+                bytes from the same bounded read.
+
+        Raises:
+            OSError: The journal cannot be read or uses an unsafe path.
+            ValueError: The document is oversized, malformed or not an object.
+        """
+        raw = _read_queue_bytes(path)
+        row = json.loads(
+            raw, object_pairs_hook=_queue_object,
+            parse_constant=_reject_mode_history_constant,
+            parse_float=_strict_mode_history_float,
+        )
         if not isinstance(row, dict):
             raise ValueError('Capture journal is not an object.')
-        return row
+        return row, raw
 
-    def _publish(self, row: dict[str, JsonValue]) -> None:
+    def _publish_repair_witness(self, content: bytes) -> None:
+        """Durably publish and verify one bounded literal repair snapshot.
+
+        Args:
+            content (bytes): Exact original journal bytes from verified repair.
+
+        Returns:
+            None: The exact witness was synced and read back without redirects.
+
+        Raises:
+            OSError: Staging, sync, path safety or exact readback fails.
+            ValueError: The witness exceeds the complete journal byte cap.
+        """
+        path = self.path.with_name(WATCH_QUEUE_REPAIR_WITNESS_NAME)
+        _queue_entry_stamp(path.parent.lstat(), directory=True)
+        try:
+            _queue_entry_stamp(path.lstat())
+        except FileNotFoundError:
+            pass
+        atomic_write_bytes(
+            path, content, require_sync=True, max_bytes=WATCH_QUEUE_MAX_BYTES,
+        )
+        if _read_queue_bytes(path) != content:
+            raise OSError('Capture repair witness readback differs.')
+
+    def _publish(
+        self, row: dict[str, JsonValue], *,
+        expected_baseline: dict[str, JsonValue] | None = None,
+        require_absent: bool = False,
+    ) -> None:
         """Publish and verify a complete transition before changing live state.
 
         Args:
             row (dict[str, JsonValue]): Queue document with binding, ordered item
                 records, admission exclusions, retry state and Finish metadata.
+            expected_baseline (dict[str, JsonValue] | None): Exact literal
+                journal row loaded and fully validated by restore, or None to
+                compare with this owner's last confirmed disk baseline.
+            require_absent (bool): Initialize only when no journal exists.
 
         Returns:
             None: Advances memory only after required fsync and exact readback.
@@ -302,15 +441,52 @@ class WatchQueueStore:
         serialized_size = len(encode_json_payload(row).encode('utf-8'))
         if serialized_size > WATCH_QUEUE_MAX_BYTES:
             raise ValueError('Capture journal is full; source photographs retained.')
+        try:
+            _queue_entry_stamp(self.path.parent.lstat(), directory=True)
+        except FileNotFoundError:
+            pass  # The accepted-work owner creates a new session directory.
         with accepted_work_owner(self.path.parent):
-            current = self.read_journal(self.path) if self.path.exists() else None
-            if current != self._disk_baseline:
+            _queue_entry_stamp(self.path.parent.lstat(), directory=True)
+            current, witness = None, None
+            try:
+                self.path.lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                if self._repair_witness_pending:
+                    # Preserve the exact bytes verified under this owner, also
+                    # when a read-only inspection preceded the actual repair.
+                    current, witness = self._read_journal_snapshot(self.path)
+                else:
+                    current = self.read_journal(self.path)
+            baseline = (
+                self._disk_baseline if expected_baseline is None
+                else expected_baseline
+            )
+            if (require_absent and current is not None) or current != baseline:
                 raise ValueError('Capture journal changed under another owner.')
+            if witness is not None:
+                self._publish_repair_witness(witness)
             atomic_write_json(self.path, row, require_sync=True)
-            if self.read_journal(self.path) != row:
+            try:
+                published = self.read_journal(self.path)
+            except OSError as first_read_error:
+                for _attempt in range(WATCH_QUEUE_READBACK_RECOVERY_ATTEMPTS):
+                    try:
+                        published = self.read_journal(self.path)
+                    except (OSError, ValueError):
+                        raise first_read_error
+                    if published != row:
+                        raise first_read_error
+                    break
+                else:
+                    raise first_read_error
+            if published != row:
                 raise ValueError('Capture journal publication could not be confirmed.')
             self.data = row
             self._disk_baseline = copy.deepcopy(row)
+            self._committed_projection = self._disk_baseline
+            self._repair_witness_pending = False
             self._capacity_warning = (
                 serialized_size >= WATCH_QUEUE_WARNING_BYTES
                 or len(row.get('items', [])) >= WATCH_QUEUE_WARNING_ITEMS
@@ -328,9 +504,13 @@ class WatchQueueStore:
     def committed_snapshot(self) -> dict[str, JsonValue]:
         """Return the last readback-confirmed journal projection.
 
-        This projection is replaced only after exact publication/readback or a
-        verified read-only restore. It lets passive recovery avoid waiting for
-        the producer/consumer lock or an in-progress filesystem publication.
+        This validated projection is replaced only after exact publication /
+        readback or a complete read-only restore. It may safely normalize an
+        interrupted dispatch in memory. `_disk_baseline` separately retains the
+        exact literal row required for the next compare-and-publish.
+
+        It lets passive recovery avoid waiting for the producer/consumer lock
+        or an in-progress filesystem publication.
 
         Returns:
             dict[str, JsonValue]: Read-only published queue document.
@@ -338,11 +518,11 @@ class WatchQueueStore:
         Raises:
             ValueError: No verified queue projection has been loaded.
         """
-        committed = self._disk_baseline
+        committed = self._committed_projection
         if committed is None:
             raise ValueError('Committed capture queue snapshot is unavailable.')
-        # `_disk_baseline` is detached from mutable live rows at publication and
-        # is never modified in place; callers must treat it as read-only.
+        # Published projections are replaced, not mutated in place; callers
+        # must treat this view as read-only.
         return committed
 
     def _new_document(self, initial: list[WatchSource] | None) -> dict[str, JsonValue]:
@@ -389,7 +569,7 @@ class WatchQueueStore:
             None: Publishes a target-bound empty FIFO with protected exclusions.
         """
         with self.lock:
-            self._publish(self._new_document(initial))
+            self._publish(self._new_document(initial), require_absent=True)
 
     def restore(self, *, for_close: bool = False, read_only: bool = False) -> None:
         """Verify target, order and source containment before resuming a journal.
@@ -397,6 +577,10 @@ class WatchQueueStore:
         Version-one queues retain their original boundary. Multiple pending
         paths have no recorded arrival order and therefore block for review.
         A zero cutoff stays open; checkpoint time is never invented as Finish.
+        A verified capture can restore pending order from its FIFO items when
+        the stored pending paths independently agree on membership. Before the
+        first repair write, the owner saves the literal damaged bytes as a
+        bounded diagnostic witness that carries no replay authority.
 
         Args:
             for_close (bool): Allow an empty v2 journal interrupted before the
@@ -405,7 +589,8 @@ class WatchQueueStore:
                 normalization. The desktop bootstrap uses this to check owner
                 compatibility before any operator command is admitted.
         Returns:
-            None: Loads verified v2 records or conservatively upgrades v1 data.
+            None: Loads verified v2 records, repairing pending order when
+                proved, or conservatively upgrades v1 data.
 
         Raises:
             ValueError: Binding, item identity, order or boundary is malformed.
@@ -413,7 +598,8 @@ class WatchQueueStore:
         """
         with self.lock:
             row = self.read_journal(self.path)
-            self._disk_baseline = copy.deepcopy(row)
+            literal_baseline = copy.deepcopy(row)
+            pending_order_repaired = False
             version = row.get('schema_version', 1)
             if type(version) is not int or version not in (1, 2):
                 raise ValueError('Capture queue version is malformed.')
@@ -515,8 +701,6 @@ class WatchQueueStore:
                            for value in row['initial'])
                     or len(set(row['initial'])) != len(row['initial'])
                     or not isinstance(row.get('initial_sources'), list)
-                    or row.get('pending') != [raw['source']['path'] for raw in items
-                                              if raw['state'] not in ('acknowledged', 'skipped')]
                     or type(row.get('frozen')) is not bool
                     or type(row.get('completed')) is not bool
                     or type(row.get('order_verified')) is not bool
@@ -535,6 +719,20 @@ class WatchQueueStore:
                            or re.fullmatch(r'[a-f0-9]{64}', value) is None
                            for key, value in row['initial_hashes'].items())):
                 raise ValueError('Capture sequence or Finish boundary is invalid.')
+            expected_pending = [raw['source']['path'] for raw in items
+                                if raw['state'] not in ('acknowledged', 'skipped')]
+            pending = row.get('pending')
+            if pending != expected_pending:
+                # Only reorder the derived capture list. A membership mismatch
+                # can mean a missing accepted generation, so preserve the evidence.
+                if (version != 2 or row['order_verified'] is not True
+                        or self.allowed_paths is not None or not isinstance(pending, list)
+                        or len(pending) != len(expected_pending)
+                        or any(not isinstance(path, str) for path in pending)
+                        or Counter(pending) != Counter(expected_pending)):
+                    raise ValueError('Capture sequence or Finish boundary is invalid.')
+                row['pending'] = expected_pending
+                pending_order_repaired = True
             initial_sources = [self._source(value) for value in row['initial_sources']]
             if [source.path for source in initial_sources] != row['initial']:
                 raise ValueError('Original capture exclusions do not match their sources.')
@@ -664,18 +862,22 @@ class WatchQueueStore:
                                       or row['retained_stop']
                                       or row['order_verified'] is not True)):
                 raise ValueError('Completed capture lacks its final queue barrier.')
+            scan_generation = int(row.get('scan_generation', 0))
+            last_scan_at = float(row.get('last_scan_at', 0.0))
+            self._repair_witness_pending = pending_order_repaired
             if read_only:
-                self.data = row
-                self._disk_baseline = copy.deepcopy(row)
                 row_size = len(encode_json_payload(row).encode('utf-8'))
+                self.data = row
+                self._disk_baseline = literal_baseline
+                self._committed_projection = copy.deepcopy(row)
                 self._capacity_warning = (
                     row_size >= WATCH_QUEUE_WARNING_BYTES
                     or len(row.get('items', [])) >= WATCH_QUEUE_WARNING_ITEMS
                 )
             else:
-                self._publish(row)
-            self.scan_generation = int(row.get('scan_generation', 0))
-            self.last_scan_at = float(row.get('last_scan_at', 0.0))
+                self._publish(row, expected_baseline=literal_baseline)
+            self.scan_generation = scan_generation
+            self.last_scan_at = last_scan_at
 
     def _allows_source(self, value: str) -> bool:
         """Verify lexical containment without following mutable filesystem redirects.
@@ -1323,6 +1525,7 @@ class WatchQueueStore:
     def defer(
         self, item: WatchQueueItem, reason: str, phase: str,
         status: int | None = None, retry_after: float | None = None,
+        *, wall_anchor: float | None = None,
     ) -> WatchQueueItem:
         """Schedule another safe head attempt without limiting completion intent.
 
@@ -1332,19 +1535,33 @@ class WatchQueueStore:
             phase (str): Local processing phase that could not complete.
             status (int | None): Observed HTTP status, if available.
             retry_after (float | None): Validated server delay in seconds, if available.
+            wall_anchor (float | None): One pre-deferral wall-clock sample shared
+                with the active monotonic deadline owner.
 
         Returns:
             WatchQueueItem: Persisted waiting head with its absolute retry deadline.
         """
         attempts = item.attempts + 1
-        delay = min(WATCH_QUEUE_RETRY_SECONDS[1],
-                    WATCH_QUEUE_RETRY_SECONDS[0]
-                    * 2 ** min(attempts - 1, WATCH_QUEUE_RETRY_MAX_DOUBLINGS))
-        if retry_after is not None and math.isfinite(retry_after) and retry_after > 0:
-            delay = max(WATCH_QUEUE_RETRY_SECONDS[0], retry_after)
+        anchor = self.clock() if wall_anchor is None else wall_anchor
+        if not math.isfinite(anchor):
+            raise ValueError('Retry deadline anchor must be finite.')
+        local_delay = min(
+            WATCH_QUEUE_RETRY_SECONDS[1],
+            WATCH_QUEUE_RETRY_SECONDS[0]
+            * 2 ** min(attempts - 1, WATCH_QUEUE_RETRY_MAX_DOUBLINGS),
+        )
+        server_floor = (
+            retry_after if retry_after is not None
+            and math.isfinite(retry_after) and retry_after > 0 else 0.0
+        )
+        sample = self._retry_jitter_sample() if attempts > 1 else 0.0
+        delay = bounded_retry_delay(
+            local_delay, WATCH_QUEUE_RETRY_SECONDS[1], server_floor,
+            repeated=attempts > 1, jitter_sample=sample,
+        )
         return self.update(
             item, state='retry_wait', attempts=attempts,
-            next_retry_at=self.clock() + delay, reason=reason,
+            next_retry_at=anchor + delay, reason=reason,
             phase=phase, http_status=status,
         )
 

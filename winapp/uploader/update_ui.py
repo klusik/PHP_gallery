@@ -88,7 +88,8 @@ class UpdateApplication(Protocol):
             target_version (str): Verified installer version selected by the user.
 
         Returns:
-            None: Captures existing work and requests a safe pause on Tk.
+            None: Captures existing work and requests a safe pause without
+                touching Tk controls.
         """
         ...
 
@@ -199,6 +200,8 @@ class UpdateController:
         self._diagnostic_phase = 'update'
         self._diagnostic_latest: UpdateDiagnostic | None = None
         self._diagnostic_last_failure: UpdateDiagnostic | None = None
+        self._checkpoint_prepare_started = False
+        self._preparing_indicator_active = False
         self._diagnostic_recent: deque[UpdateDiagnostic] = deque(
             maxlen=UPDATE_DIAGNOSTIC_RECENT_LIMIT,
         )
@@ -524,15 +527,29 @@ class UpdateController:
                 by a daemon worker without direct Tk calls.
 
         Returns:
-            None: Queues bounded diagnostics, a safe status result and completion.
+            None: Queues bounded diagnostics and completion, including failure
+                before worker admission. The Tk poller also terminalizes a
+                physically ended worker that published no result.
         """
         self.busy = True
+        # The target and failed-start path compete only for entry, never for
+        # a lock covering updater I/O, continuation or result delivery.
+        admission_lock = threading.Lock()
+        entered = False
+        rejected = False
+
         def run() -> None:
-            """Capture one operation's safe diagnostics before its error is lost.
+            """Capture one admitted operation's diagnostics and terminal result.
 
             Returns:
-                None: Queues all events for processing by the Tk poller.
+                None: Queues all events for the Tk poller, or ignores a late
+                    target whose entry was already withdrawn.
             """
+            nonlocal entered
+            with admission_lock:
+                if rejected:
+                    return
+                entered = True
             phase = getattr(self, '_diagnostic_phase', 'update')
             started = time.monotonic()
             with capture_update_diagnostics(
@@ -547,11 +564,12 @@ class UpdateController:
                     operation()
                 except Exception as exc:
                     cancelled = isinstance(exc, UpdateCancelled)
+                    download_timed_out = isinstance(exc, self_update.InstallerDownloadTimedOut)
                     report_update_diagnostic(
                         phase, 'worker_operation', 'local', 'local',
                         'cancelled' if cancelled else 'failed',
                         category=(
-                            'cancelled' if cancelled else
+                            'cancelled' if cancelled else 'timeout' if download_timed_out else
                             'transport_failure' if phase in {'discovery', 'download'}
                             and type(exc) not in {UpdateError, UpdateCancelled} else None
                         ),
@@ -563,7 +581,23 @@ class UpdateController:
                         str(exc) if type(exc) in {UpdateError, UpdateCancelled}
                         else 'Update operation failed. See diagnostics.'
                     )
-                    self.events.put(('error', message))
+                    if download_timed_out:
+                        self.events.put(('download_timed_out', None))
+                    else:
+                        self.events.put(('error', message))
+                except BaseException as exc:
+                    # A worker-thread SystemExit or other BaseException must
+                    # still produce a failed terminal, without escaping into
+                    # Tk's auto-install continuation.
+                    report_update_diagnostic(
+                        phase, 'worker_operation', 'local', 'local', 'failed',
+                        error=exc,
+                        source='update_ui.UpdateController.run_worker',
+                        started=started,
+                    )
+                    self.events.put((
+                        'error', 'Update operation failed. See diagnostics.',
+                    ))
                 else:
                     report_update_diagnostic(
                         phase, 'worker_operation', 'local', 'local', 'succeeded',
@@ -572,8 +606,34 @@ class UpdateController:
                     )
                 finally:
                     self.events.put(('done', None))
-        self.worker = threading.Thread(target=run, name="PHPGalleryUpdate", daemon=True)
-        self.worker.start()
+        worker: threading.Thread | None = None
+        self.worker = None
+        try:
+            worker = threading.Thread(
+                target=run, name="PHPGalleryUpdate", daemon=True,
+            )
+            self.worker = worker
+            worker.start()
+        except Exception as exc:
+            with admission_lock:
+                admitted = entered
+                if not admitted:
+                    rejected = True
+            self._queue_diagnostic(
+                getattr(self, '_diagnostic_phase', 'update'),
+                'worker_start', 'failed', error=exc,
+                source='update_ui.UpdateController.run_worker',
+            )
+            # The target's own entry is the witness, not Thread.ident or
+            # is_alive(). Only an admitted target owns its terminal result.
+            if admitted:
+                return
+            self.worker = None
+            self.auto_install = False
+            # No operation was admitted. Reuse the ordered Tk error/cleanup
+            # and completion path, including any prepared continuation.
+            self.events.put(('error', 'Update operation failed. See diagnostics.'))
+            self.events.put(('done', None))
 
     def check(self, automatic: bool = False) -> None:
         """Throttle automatic checks and preserve cached offers until success.
@@ -691,65 +751,70 @@ class UpdateController:
         self.run_worker(work)
 
     def install(self) -> None:
-        """Prepare accepted work before handing off the verified installer.
+        """Admit background preparation before handing off the verified installer.
 
         Returns:
             None: Starts the bounded checkpoint/helper handoff, postpones
-                unsafe work, or opens a source-mode installer manually.
+                unsafe work, or schedules the verified installer to open manually.
+                An ordinary exit already draining workers retains admission.
         """
-        if self.busy or self.installer is None or self.asset is None or self.gate.active:
+        if (getattr(self.app, 'exiting', False) is True or self.busy
+                or self.installer is None or self.asset is None or self.gate.active):
             return
-        try:
-            update_helper.installed_identity()
-        except (OSError, RuntimeError) as exc:
-            self._queue_diagnostic(
-                'handoff', 'installed_identity', 'failed',
-                category='checkpoint_refused', error=exc,
-                source='update_ui.UpdateController.install',
-            )
-            self.set_status(
-                gettext_noop(
-                    "The installed application could not be verified. "
-                    "Open the downloaded installer manually to install this application."
-                )
-            )
-            self.app.open_local_path(self.installer)
-            return
+        self._checkpoint_prepare_started = False
         self.gate.begin()
         self.action.configure(state="disabled")
-        try:
-            self.app.prepare_update_checkpoint(self.asset.version)
-        except (OSError, ValueError, RuntimeError) as exc:
-            self._queue_diagnostic(
-                'handoff', 'install_gate', 'failed',
-                category='checkpoint_refused', error=exc,
-                source='update_ui.UpdateController.install',
-            )
-            self.gate.cancel()
-            try:
-                # The app hook may have durably prepared a continuation before
-                # a later checkpoint step refused; always request its recovery.
-                self.app.cancel_update_checkpoint()
-            except (OSError, ValueError, RuntimeError) as cancel_error:
-                self._queue_diagnostic(
-                    'handoff', 'install_gate', 'failed',
-                    category='checkpoint_refused', error=cancel_error,
-                    source='update_ui.UpdateController.install',
-                )
-                self.app.write_log(
-                    "Update continuation cancellation needs review.", "warning",
-                )
-            self.set_status(
-                gettext_noop(
-                    "Update postponed: current work could not be safely checkpointed. "
-                    "The application remains open; see diagnostics."
-                ),
-            )
-            self.action.configure(state="normal")
-            return
+        self._set_preparing_indicator(True)
         self.set_status(gettext_noop("Finishing current uploads and saving Watcher state…"))
         self._diagnostic_phase = 'handoff'
-        self.run_worker(self.handoff)
+        self.run_worker(self.prepare_handoff)
+
+    def _set_preparing_indicator(self, active: bool) -> None:
+        """Animate only while the verified installer handoff is preparing.
+
+        Args:
+            active (bool): Whether the existing native progress bar should
+                show indeterminate checkpoint and helper preparation.
+        Returns:
+            None: Restores the existing determinate download presentation when
+                preparation reaches a failure, fallback or terminal result.
+        """
+        progress = getattr(self, 'progress', None)
+        if progress is None:
+            self._preparing_indicator_active = False
+            return
+        if active:
+            progress.configure(mode='indeterminate', value=0)
+            progress.start()
+            self._preparing_indicator_active = True
+            return
+        if not getattr(self, '_preparing_indicator_active', False):
+            return
+        progress.stop()
+        progress.configure(mode='determinate', value=0)
+        self._preparing_indicator_active = False
+
+    def prepare_handoff(self) -> None:
+        """Prepare the exact Watcher checkpoint before the existing handoff.
+
+        Returns:
+            None: Queues GUI presentation of the accepted pause, then waits for
+                actual owner drain before helper staging and launch.
+        """
+        try:
+            self._run_handoff_step(
+                'installed_identity', update_helper.installed_identity,
+            )
+        except (OSError, RuntimeError):
+            self.events.put(('source_mode_installer', self.installer))
+            return
+        self._checkpoint_prepare_started = True
+        self._run_handoff_step(
+            'checkpoint_prepare',
+            lambda: self.app.prepare_update_checkpoint(self.asset.version),
+        )
+        self.events.put(('checkpoint_prepared', None))
+        self.handoff()
 
     def handoff(self) -> None:
         """Checkpoint accepted work before the helper may install or exit.
@@ -807,24 +872,9 @@ class UpdateController:
         Raises:
             Exception: Re-raises the operation failure after queuing safe facts.
         """
-        started = time.monotonic()
-        report_update_diagnostic(
-            'handoff', stage, 'local', 'local', 'started',
-            source='update_ui.UpdateController.handoff', started=started,
+        return self_update.run_update_handoff_step(
+            stage, operation, source='update_ui.UpdateController.handoff',
         )
-        try:
-            result = operation()
-        except Exception as exc:
-            report_update_diagnostic(
-                'handoff', stage, 'local', 'local', 'failed', error=exc,
-                source='update_ui.UpdateController.handoff', started=started,
-            )
-            raise
-        report_update_diagnostic(
-            'handoff', stage, 'local', 'local', 'succeeded',
-            source='update_ui.UpdateController.handoff', started=started,
-        )
-        return result
 
     def _present_download_progress(self, done: int, total: int) -> None:
         """Publish the newest byte count for one contiguous progress burst.
@@ -853,6 +903,25 @@ class UpdateController:
         """
         if self.app.exiting:
             return
+        worker = getattr(self, 'worker', None)
+        if self.busy and worker is not None:
+            try:
+                worker_ended = not worker.is_alive()
+            except (AttributeError, RuntimeError):
+                worker_ended = False
+            if worker_ended and self.events.empty():
+                # A normally started Thread always calls its target. If a
+                # platform/runtime owner exits without publishing a terminal,
+                # physical death plus an empty queue is the safe recovery proof.
+                self._queue_diagnostic(
+                    getattr(self, '_diagnostic_phase', 'update'),
+                    'worker_operation', 'failed',
+                    source='update_ui.UpdateController.poll',
+                )
+                self.events.put((
+                    'error', 'Update operation failed. See diagnostics.',
+                ))
+                self.events.put(('done', None))
         pending_progress: tuple[int, int] | None = None
         while True:
             try:
@@ -916,26 +985,48 @@ class UpdateController:
                     self.set_status(gettext_noop("Installer verified. Open installer starts manual installation; this source application and source folder remain open and intact."))
                     self.action.configure(text=gettext("Open installer"), command=self.install, state="normal")
                 self.cancel_button.configure(state="disabled")
-            elif kind == "error":
+            elif kind in ('error', 'download_timed_out'):
+                self._set_preparing_indicator(False)
+                self.auto_install = False
                 self.gate.cancel()
-                try:
-                    self.app.cancel_update_checkpoint()
-                except (OSError, ValueError, RuntimeError) as exc:
-                    self._queue_diagnostic(
-                        'cleanup', 'checkpoint_cancel', 'failed',
-                        category='checkpoint_refused', error=exc,
-                        source='update_ui.UpdateController.poll',
-                    )
-                    self.app.write_log(
-                        "Update checkpoint cleanup needs review; see updater diagnostics.",
-                        "warning",
-                    )
-                self.set_status(gettext_noop("Update stopped: {detail}"), detail=value)
+                if (getattr(self, '_diagnostic_phase', 'update') != 'handoff'
+                        or getattr(self, '_checkpoint_prepare_started', False)):
+                    try:
+                        self.app.cancel_update_checkpoint()
+                    except (OSError, ValueError, RuntimeError) as exc:
+                        self._queue_diagnostic(
+                            'cleanup', 'checkpoint_cancel', 'failed',
+                            category='checkpoint_refused', error=exc,
+                            source='update_ui.UpdateController.poll',
+                        )
+                        self.app.write_log(
+                            "Update checkpoint cleanup needs review; see updater diagnostics.",
+                            "warning",
+                        )
+                if kind == 'download_timed_out':
+                    self.set_status(gettext_noop('The installer download timed out.'))
+                else:
+                    self.set_status(gettext_noop("Update stopped: {detail}"), detail=value)
                 if self.window is not None:
                     self.action.configure(
                         state="disabled" if self.busy else "normal" if self.asset else "disabled"
                     )
                     self.cancel_button.configure(state="disabled")
+            elif kind == 'checkpoint_prepared':
+                set_recording = getattr(self.app, '_set_watcher_recording', None)
+                if callable(set_recording):
+                    set_recording(False)
+            elif kind == 'source_mode_installer':
+                self._set_preparing_indicator(False)
+                self.gate.cancel()
+                self.set_status(
+                    gettext_noop(
+                        "The installed application could not be verified. "
+                        "Open the downloaded installer manually to install this application."
+                    )
+                )
+                if isinstance(value, Path) and not self.close_pending:
+                    self.app.open_local_path(value)
             elif kind == "cleanup_warning":
                 self.app.write_log(
                     "Previous installer cleanup refused; see updater diagnostics.",
@@ -946,6 +1037,7 @@ class UpdateController:
                 level = 'warning' if value.outcome in {'failed', 'cancelled'} else 'info'
                 self.app.write_log(format_update_diagnostic(value), level)
             elif kind == "done":
+                self._set_preparing_indicator(False)
                 self.busy = False
                 if self.check_result_pending:
                     self.check_result_pending = False
@@ -971,6 +1063,7 @@ class UpdateController:
                     self.auto_install = False
                     self.install()
             elif kind == "handoff_ready":
+                self._set_preparing_indicator(False)
                 self.app.close(for_update=True)
                 return
         self.root.after(200, self.poll)

@@ -19,6 +19,7 @@
 Atomic state persistence and job/activity history for the Windows uploader.
 """
 
+import errno
 import heapq
 import json
 import logging
@@ -51,12 +52,49 @@ from .windows_file_identity import WindowsDirectoryAnchor
 
 UPLOAD_STATE_SCHEMA_VERSION = 2
 _STATE_LOCK = threading.RLock()
+_ACTIVITY_LOCK = threading.RLock()
 # Keep large legacy watcher histories, but bound destructive RMW parsing.
 # Type: int; Units: bytes; Scope: complete upload-state admission and RMW reads.
 # Consumers: load_upload_state_for_mutation and destination-change inspection.
 # Rationale: Match the existing strict RMW envelope so valid legacy history
 #   is not rejected only because read-only admission is more restrictive.
 _UPLOAD_STATE_RMW_MAX_BYTES = 256 * 1024 * 1024
+
+# Purpose: Limit retry admission to explicit local read interruption codes.
+# Type: tuple[int, ...]. Units: platform errno values. Scope: Import startup reads.
+# Consumers: is_transient_local_read_error. Rationale: Permanent permission,
+#   missing, malformed and unknown failures must retain manual-review behavior.
+_TRANSIENT_LOCAL_READ_ERRNOS = (errno.EINTR, errno.EAGAIN, errno.EBUSY)
+# Purpose: Recognize the two Windows sharing violations used by local readers.
+# Type: tuple[int, ...]. Units: Win32 error codes. Scope: Import startup reads.
+# Consumers: is_transient_local_read_error. Rationale: These identify a short
+#   incompatible handle; they do not prove file contents are absent or damaged.
+_TRANSIENT_WINDOWS_SHARING_ERRORS = (32, 33)
+
+
+class TransientImportReadError(ValueError):
+    """Preserve the conservative Import refusal while marking a safe retry.
+
+    The exception remains a ValueError for existing protected callers. Only
+    bounded read paths that recognize a known temporary OS error raise it.
+    """
+
+
+def is_transient_local_read_error(error: OSError) -> bool:
+    """Recognize only explicit local sharing and interruption failures.
+
+    Args:
+        error (OSError): Exact native error raised while reading local state.
+    Returns:
+        bool: True only for a known temporary OS read refusal.
+    """
+    if not isinstance(error, OSError) or isinstance(error, FileNotFoundError):
+        return False
+    if getattr(error, 'winerror', None) in _TRANSIENT_WINDOWS_SHARING_ERRORS:
+        return True
+    if isinstance(error, PermissionError):
+        return False
+    return error.errno in _TRANSIENT_LOCAL_READ_ERRNOS
 
 # Purpose: Retain a compact list of recently used gallery installations.
 # Type: int. Units: addresses. Scope: one WinApp profile.
@@ -76,6 +114,31 @@ _RECENT_GALLERY_ADDRESS_MAX_BYTES = 16 * 1024
 # Rationale: 50 ms gives adjacent UI events time to join a batch without
 #   making recent activity visibly stale.
 ACTIVITY_WRITER_BATCH_WINDOW_SECONDS = 0.05
+
+# Purpose: Give a short-lived sharing denial one chance to release the sidecar.
+# Type: float. Units: seconds. Scope: one optional Activity publication retry.
+# Consumers: JobStateStore.append_events.
+# Rationale: Fifty milliseconds covers a concurrent display read without
+#   introducing a persistent writer or delaying accepted upload state.
+ACTIVITY_WRITE_RETRY_SECONDS = 0.05
+
+# Keep the optional sidecar bounded independently from accepted upload state.
+# Type: int. Units: bytes. Scope: one complete Activity sidecar snapshot.
+# Consumers: _read_activity_document and JobStateStore.append_events.
+# Rationale: Bound optional profile storage independently; oversized histories
+# are refused without changing accepted-work state or dropping source data.
+_ACTIVITY_HISTORY_MAX_BYTES = 64 * 1024 * 1024
+# Type: int. Units: events. Scope: one profile's persisted Activity history.
+# Consumers: _read_activity_document and JobStateStore.append_events.
+# Rationale: Match the maximum user-selectable Activity history limit.
+_ACTIVITY_HISTORY_MAX_EVENTS = 5000
+_ACTIVITY_HISTORY_SCHEMA_VERSION = 1
+# Purpose: Permit one bounded retry after an optional exact preference readback
+#   encounters a transient filesystem read error.
+# Type: int. Units: read attempts. Scope: one opted-in atomic JSON publication.
+# Consumers: _published_bytes_match. Rationale: Two attempts allow one retry
+#   without ever repeating a write or accepting a divergent destination.
+ATOMIC_WRITE_READBACK_ATTEMPTS = 2
 
 
 class UploadStateTooLargeError(ValueError):
@@ -144,6 +207,7 @@ def quarantine_malformed(path: Path) -> Optional[Path]:
 
 def atomic_write_json(
     path: Path, payload: Dict[str, JsonValue], *, require_sync: bool = False,
+    max_bytes: Optional[int] = None, verify_replace_result: bool = False,
 ) -> None:
     """
     Write JSON through a same-directory temporary file and atomic replace.
@@ -154,31 +218,149 @@ def atomic_write_json(
             values are JSON scalars, lists or recursively keyed objects.
         require_sync (bool): Refuse publication when file fsync fails, as
             required for accepted upload work; False preserves display caches.
+        max_bytes (Optional[int]): Optional UTF-8 snapshot limit checked before
+            creating a temporary file; None preserves existing caller behavior.
+        verify_replace_result (bool): Verify exact destination bytes after
+            Path.replace, including when replacement reports an error.
 
     Returns:
-        None: The complete temporary file replaces the destination.
+        None: Publishes the complete snapshot or resolves a requested exact
+            readback after Path.replace reports an error.
 
     Raises:
-        OSError: Writing or replacement fails, or required fsync is unavailable.
+        OSError: Writing, required fsync, replacement, or requested readback fails.
+        UploadStateTooLargeError: The encoded snapshot exceeds ``max_bytes``.
     """
+    content = encode_json_payload(payload).encode('utf-8')
+    atomic_write_bytes(
+        path, content, require_sync=require_sync, max_bytes=max_bytes,
+        verify_replace_result=verify_replace_result,
+    )
+
+
+def _published_bytes_match(path: Path, expected: bytes) -> bool:
+    """Check an exact publication with one retry for transient read errors.
+
+    Args:
+        path (Path): Exact destination whose replace result needs verification.
+        expected (bytes): Complete byte snapshot staged for publication.
+    Returns:
+        bool: True only when one stable, safe destination matches the snapshot.
+    """
+    reparse_offline_flags = (
+        stat.FILE_ATTRIBUTE_REPARSE_POINT | stat.FILE_ATTRIBUTE_OFFLINE
+        if os.name == 'nt' else 0
+    )
+    flags = (os.O_RDONLY | getattr(os, 'O_BINARY', 0)
+             | getattr(os, 'O_NOFOLLOW', 0)
+             | getattr(os, 'O_NONBLOCK', 0))
+    for _attempt in range(ATOMIC_WRITE_READBACK_ATTEMPTS):
+        try:
+            parent_before = path.parent.lstat()
+            before = path.lstat()
+            if (not stat.S_ISDIR(parent_before.st_mode)
+                    or parent_before.st_dev <= 0 or parent_before.st_ino <= 0
+                    or not stat.S_ISREG(before.st_mode)
+                    or before.st_nlink != 1 or before.st_dev <= 0
+                    or before.st_ino <= 0
+                    or before.st_size != len(expected)
+                    or (getattr(parent_before, 'st_file_attributes', 0)
+                        & reparse_offline_flags)
+                    or (getattr(before, 'st_file_attributes', 0)
+                        & reparse_offline_flags)):
+                return False
+            descriptor = os.open(path, flags)
+            try:
+                source = os.fdopen(descriptor, 'rb')
+            except BaseException:
+                os.close(descriptor)
+                raise
+            with source:
+                opened = os.fstat(source.fileno())
+                if (not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1
+                        or not os.path.samestat(before, opened)
+                        or opened.st_size != before.st_size
+                        or (getattr(opened, 'st_file_attributes', 0)
+                            & reparse_offline_flags)):
+                    return False
+                actual = source.read(len(expected) + 1)
+                finished = os.fstat(source.fileno())
+            after = path.lstat()
+            parent_after = path.parent.lstat()
+            snapshots = (before, opened, finished, after)
+            # Use the same portable file/size/mtime stamp as the Watcher journal.
+            identities = {
+                (item.st_dev, item.st_ino, item.st_size, item.st_mtime_ns)
+                for item in snapshots
+            }
+            return (actual == expected and len(identities) == 1
+                    and stat.S_ISDIR(parent_after.st_mode)
+                    and os.path.samestat(parent_before, parent_after)
+                    and not (getattr(parent_after, 'st_file_attributes', 0)
+                             & reparse_offline_flags)
+                    and all(stat.S_ISREG(item.st_mode) and item.st_nlink == 1
+                            and not (getattr(item, 'st_file_attributes', 0)
+                                     & reparse_offline_flags)
+                            for item in snapshots))
+        except OSError:
+            continue
+    return False
+
+
+def atomic_write_bytes(
+    path: Path, content: bytes, *, require_sync: bool = False,
+    max_bytes: Optional[int] = None, verify_replace_result: bool = False,
+) -> None:
+    """Publish exact bytes through unique same-directory staging.
+
+    Args:
+        path (Path): Owned destination file for a complete byte snapshot.
+        content (bytes): Exact bytes to write without text conversion.
+        require_sync (bool): Refuse publication when file fsync fails.
+        max_bytes (Optional[int]): Optional byte limit checked before staging.
+        verify_replace_result (bool): Verify exact destination bytes after
+            Path.replace, including when replacement reports an error.
+
+    Returns:
+        None: Publishes the staged bytes or resolves a requested exact readback
+            after Path.replace reports an error.
+
+    Raises:
+        OSError: Writing, required fsync, replacement or readback fails.
+        UploadStateTooLargeError: The content exceeds ``max_bytes``.
+    """
+    if max_bytes is not None and len(content) > max_bytes:
+        raise UploadStateTooLargeError(
+            "Upload state exceeds the complete-state size limit."
+        )
     path.parent.mkdir(parents=True, exist_ok=True)
-    encoded = encode_json_payload(payload)
     # Each writer owns its staging file; a second process must never truncate
     # another writer's shared ".tmp" before either publication completes.
     descriptor, stage_name = tempfile.mkstemp(
         prefix=path.name + ".", suffix=".tmp", dir=path.parent,
     )
     stage = Path(stage_name)
+    replace_error: OSError | None = None
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(encoded)
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(content)
             handle.flush()
             try:
                 os.fsync(handle.fileno())
             except OSError:
                 if require_sync:
                     raise
-        stage.replace(path)
+        try:
+            stage.replace(path)
+        except OSError as error:
+            if not verify_replace_result:
+                raise
+            replace_error = error
+        if (verify_replace_result
+                and not _published_bytes_match(path, content)):
+            if replace_error is not None:
+                raise replace_error
+            raise OSError('Published preference could not be verified.')
     finally:
         stage.unlink(missing_ok=True)
 
@@ -193,6 +375,32 @@ def encode_json_payload(payload: Dict[str, JsonValue]) -> str:
         str: Pretty UTF-8-compatible JSON text without an added trailing newline.
     """
     return json.dumps(payload, indent=2, ensure_ascii=False)
+
+
+def write_accepted_upload_state(
+    path: Path, payload: Dict[str, JsonValue],
+) -> None:
+    """Publish an accepted Import snapshot within its durable size envelope.
+
+    Args:
+        path (Path): Owned primary upload-state document.
+        payload (Dict[str, JsonValue]): Complete root document with the
+            ``jobs`` map keyed by Import ID, including source identity, attempt
+            and server-result receipt fields, plus Watcher history sections and
+            recent events that must survive this replacement.
+
+    Returns:
+        None: UTF-8 bytes fit the existing envelope and required file sync
+            completes before atomic replacement.
+
+    Raises:
+        OSError: Required file sync, writing, or replacement fails.
+        UploadStateTooLargeError: The encoded snapshot exceeds the existing cap.
+    """
+    atomic_write_json(
+        path, payload, require_sync=True,
+        max_bytes=_UPLOAD_STATE_RMW_MAX_BYTES,
+    )
 
 
 def load_recent_gallery_addresses(path: Path) -> tuple[str, ...]:
@@ -312,6 +520,8 @@ def merge_upload_sections(
     Raises:
         ValueError: Original evidence changed or replacement is malformed.
         RuntimeError: The published state cannot be read back.
+        OSError: Required accepted-ledger file sync or replacement fails.
+        UploadStateTooLargeError: The complete merged snapshot exceeds its cap.
     """
     sections = ("uploaded_paths", "uploaded_hashes", "failures")
     with accepted_work_owner(path.parent):
@@ -329,7 +539,7 @@ def merge_upload_sections(
                 )
             current[key] = replacement[key]
         current["schema_version"] = UPLOAD_STATE_SCHEMA_VERSION
-        atomic_write_json(path, current)
+        write_accepted_upload_state(path, current)
         confirmed = load_upload_state_for_mutation(path)
         if confirmed != current:
             raise RuntimeError("Published uploader state could not be verified.")
@@ -395,6 +605,254 @@ def _strict_mode_history_float(value: str) -> float:
 # An in-place file, never JSON, coordinates complete cooperative RMW operations.
 # It is not a two-file atomic commit or a rollback-resistant provenance record.
 _ACCEPTED_WORK_LOCK_NAME = "accepted-work.lock"
+_ACTIVITY_HISTORY_LOCK_NAME = "activity-history.lock"
+
+
+def _check_activity_owner_path(
+    directory: Path, original_directory: tuple[int, int],
+    lock_path: Path, handle: BinaryIO,
+) -> None:
+    """Verify the independent Activity owner still names its held file.
+
+    Args:
+        directory (Path): Profile directory containing Activity state.
+        original_directory (tuple[int, int]): Captured device and inode pair.
+        lock_path (Path): Persistent Activity-only owner lock.
+        handle (BinaryIO): Open stream retaining the lock file.
+    Returns:
+        None: Both the profile and lock file still match their opened identity.
+    Raises:
+        ValueError: The profile or lock path changed or became redirected.
+    """
+    try:
+        root = directory.lstat()
+        named = lock_path.lstat()
+        opened = os.fstat(handle.fileno())
+    except OSError:
+        raise ValueError('Activity history owner identity is unavailable.') from None
+    if (not stat.S_ISDIR(root.st_mode)
+            or (os.name == 'nt'
+                and (getattr(root, 'st_file_attributes', 0)
+                     & stat.FILE_ATTRIBUTE_REPARSE_POINT))
+            or (root.st_dev, root.st_ino) != original_directory
+            or not stat.S_ISREG(named.st_mode)
+            or not stat.S_ISREG(opened.st_mode)
+            or named.st_nlink != 1 or opened.st_nlink != 1
+            or named.st_dev <= 0 or named.st_ino <= 0
+            or (named.st_dev, named.st_ino) != (opened.st_dev, opened.st_ino)):
+        raise ValueError('Activity history owner identity changed.')
+
+
+@contextmanager
+def _activity_history_owner(config_dir: Path) -> Iterator[None]:
+    """Serialize optional Activity RMW without acquiring accepted-work locks.
+
+    Args:
+        config_dir (Path): Profile containing the Activity sidecar and lock.
+    Returns:
+        Iterator[None]: Yields while holding the Activity-only process and OS lock.
+    Raises:
+        OSError: The profile or Activity owner lock cannot be opened.
+        ValueError: The profile or lock identity is unsafe or changed.
+        RuntimeError: Cross-process Activity locking failed.
+    """
+    with _ACTIVITY_LOCK, ExitStack() as resources:
+        config_dir.mkdir(parents=True, exist_ok=True)
+        named_profile = config_dir.lstat()
+        if (not stat.S_ISDIR(named_profile.st_mode)
+                or (os.name == 'nt'
+                    and (getattr(named_profile, 'st_file_attributes', 0)
+                         & stat.FILE_ATTRIBUTE_REPARSE_POINT))):
+            raise ValueError('Activity history profile is redirected.')
+        native = (
+            resources.enter_context(closing(WindowsDirectoryAnchor(config_dir)))
+            if os.name == 'nt' else None
+        )
+        if native is not None:
+            native.verify()
+        directory = config_dir.lstat()
+        if (not stat.S_ISDIR(directory.st_mode)
+                or (directory.st_dev, directory.st_ino)
+                != (named_profile.st_dev, named_profile.st_ino)):
+            raise ValueError('Activity history profile identity changed.')
+        directory_id = (directory.st_dev, directory.st_ino)
+        lock_path = config_dir / _ACTIVITY_HISTORY_LOCK_NAME
+        flags = (os.O_RDWR | os.O_CREAT | getattr(os, 'O_BINARY', 0)
+                 | getattr(os, 'O_NOFOLLOW', 0))
+        descriptor = os.open(lock_path, flags, 0o600)
+        with os.fdopen(descriptor, 'r+b') as handle:
+            acquired = False
+            try:
+                _check_activity_owner_path(
+                    config_dir, directory_id, lock_path, handle,
+                )
+                if native is not None:
+                    native.verify()
+                handle.seek(0)
+                sentinel = handle.read(2)
+                if not sentinel:
+                    handle.seek(0)
+                    handle.write(b'0')
+                    handle.flush()
+                elif sentinel != b'0':
+                    raise ValueError('Activity history lock file is invalid.')
+                handle.seek(0)
+                try:
+                    if os.name == 'nt':
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+                    else:
+                        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+                    acquired = True
+                except OSError:
+                    raise RuntimeError('Activity history lock is unavailable.') from None
+                _check_activity_owner_path(
+                    config_dir, directory_id, lock_path, handle,
+                )
+                if native is not None:
+                    native.verify()
+                yield
+                _check_activity_owner_path(
+                    config_dir, directory_id, lock_path, handle,
+                )
+                if native is not None:
+                    native.verify()
+            finally:
+                if acquired:
+                    handle.seek(0)
+                    if os.name == 'nt':
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                    else:
+                        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+def _read_activity_json_object(
+    path: Path, max_bytes: int,
+) -> Dict[str, JsonValue] | None:
+    """Read one complete JSON object without following profile file redirects.
+
+    Args:
+        path (Path): Sidecar or legacy upload-state snapshot.
+        max_bytes (int): Maximum accepted complete file size.
+    Returns:
+        Dict[str, JsonValue] | None: Complete JSON object, or None when absent.
+    Raises:
+        ValueError: The file is redirected, oversized, changed or malformed.
+    """
+    try:
+        before = path.lstat()
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise ValueError('Activity history snapshot is unavailable.') from None
+    if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1
+            or before.st_dev <= 0 or before.st_ino <= 0
+            or before.st_size > max_bytes
+            or (os.name == 'nt'
+                and (getattr(before, 'st_file_attributes', 0)
+                     & stat.FILE_ATTRIBUTE_REPARSE_POINT))):
+        raise ValueError('Activity history snapshot is unavailable.')
+    flags = (os.O_RDONLY | getattr(os, 'O_BINARY', 0)
+             | getattr(os, 'O_NOFOLLOW', 0)
+             | getattr(os, 'O_NONBLOCK', 0))
+    try:
+        with os.fdopen(os.open(path, flags), 'rb') as source:
+            opened = os.fstat(source.fileno())
+            if (not os.path.samestat(before, opened)
+                    or not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1
+                    or opened.st_size != before.st_size):
+                raise ValueError('Activity history snapshot changed.')
+            raw = source.read(opened.st_size + 1)
+            finished = os.fstat(source.fileno())
+        after = path.lstat()
+        snapshots = (before, opened, finished, after)
+        identities = {
+            (item.st_dev, item.st_ino, item.st_size, item.st_mtime_ns)
+            for item in snapshots
+        }
+        if (len(raw) > max_bytes or len(raw) != opened.st_size
+                or len(identities) != 1
+                or any(not stat.S_ISREG(item.st_mode) or item.st_nlink != 1
+                       for item in snapshots)
+                or (os.name == 'nt' and any(
+                    getattr(item, 'st_file_attributes', 0)
+                    & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                    for item in snapshots
+                ))):
+            raise ValueError('Activity history snapshot changed.')
+        document = json.loads(
+            raw.decode('utf-8'),
+            object_pairs_hook=_strict_mode_history_object,
+            parse_constant=_reject_mode_history_constant,
+            parse_float=_strict_mode_history_float,
+        )
+    except (OSError, UnicodeError, TypeError, OverflowError, RecursionError, ValueError):
+        raise ValueError('Activity history snapshot needs review.') from None
+    if not isinstance(document, dict):
+        raise ValueError('Activity history snapshot needs review.')
+    return document
+
+
+def _read_activity_rows(path: Path) -> List[Dict[str, JsonValue]] | None:
+    """Read a bounded Activity sidecar and validate its exact schema.
+
+    Args:
+        path (Path): Adjacent Activity sidecar path.
+    Returns:
+        List[Dict[str, JsonValue]] | None: Stored event rows, or None when absent.
+    Raises:
+        ValueError: The sidecar schema, event list or file envelope is invalid.
+    """
+    document = _read_activity_json_object(path, _ACTIVITY_HISTORY_MAX_BYTES)
+    if document is None:
+        return None
+    rows = document.get('events')
+    if (set(document) != {'schema_version', 'events'}
+            or type(document.get('schema_version')) is not int
+            or document['schema_version'] != _ACTIVITY_HISTORY_SCHEMA_VERSION
+            or not isinstance(rows, list)
+            or len(rows) > _ACTIVITY_HISTORY_MAX_EVENTS
+            or any(not isinstance(row, dict)
+                   or not _is_valid_activity_row(row) for row in rows)):
+        raise ValueError('Activity history sidecar needs review.')
+    return rows
+
+
+def _is_valid_activity_row(row: Dict[str, JsonValue]) -> bool:
+    """Check that one persisted event can be safely projected for display.
+
+    Args:
+        row (Dict[str, JsonValue]): Event row from legacy or sidecar JSON.
+    Returns:
+        bool: True when normalization succeeds with a finite timestamp.
+    """
+    try:
+        event = ActivityEvent.from_dict(row)
+    except (TypeError, ValueError, OverflowError):
+        return False
+    return math.isfinite(event.timestamp)
+
+
+def _read_legacy_activity_rows(path: Path) -> List[Dict[str, JsonValue]]:
+    """Read only legacy inline display history without repairing its ledger.
+
+    Args:
+        path (Path): Existing upload-state ledger containing recent_events.
+    Returns:
+        List[Dict[str, JsonValue]]: Valid inline display rows, or an empty list when
+            the ledger is absent.
+    Raises:
+        ValueError: An existing legacy snapshot is not safe to seed or display.
+    """
+    document = _read_activity_json_object(path, _UPLOAD_STATE_RMW_MAX_BYTES)
+    if document is None:
+        return []
+    rows = document.get('recent_events', [])
+    if not isinstance(rows, list):
+        raise ValueError('Legacy Activity history needs review.')
+    return [
+        row for row in rows
+        if isinstance(row, dict) and _is_valid_activity_row(row)
+    ]
 
 
 def _check_accepted_owner_path(
@@ -651,7 +1109,11 @@ def read_import_binding_entries(
         before = path.lstat()
     except FileNotFoundError:
         return {}
-    except OSError:
+    except OSError as error:
+        if is_transient_local_read_error(error):
+            raise TransientImportReadError(
+                "Accepted-import connection ledger needs review."
+            ) from None
         raise ValueError("Accepted-import connection ledger is unavailable.") from None
     if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1
             or before.st_dev <= 0 or before.st_ino <= 0
@@ -682,7 +1144,13 @@ def read_import_binding_entries(
             parse_constant=_reject_mode_history_constant,
             parse_float=_strict_mode_history_float,
         )
-    except (OSError, UnicodeError, TypeError, OverflowError, ValueError):
+    except OSError as error:
+        if is_transient_local_read_error(error):
+            raise TransientImportReadError(
+                "Accepted-import connection ledger needs review."
+            ) from None
+        raise ValueError("Accepted-import connection ledger needs review.") from None
+    except (UnicodeError, TypeError, OverflowError, ValueError):
         raise ValueError("Accepted-import connection ledger needs review.") from None
     if (not isinstance(row, dict)
             or type(row.get("schema_version")) is not int
@@ -700,7 +1168,9 @@ def read_import_binding_entries(
 
 
 def validate_import_job_update(
-    previous: Optional[Dict[str, Any]], current: Dict[str, Any],
+    previous: Optional[Dict[str, Any]], current: Dict[str, Any], *,
+    expected_pause_revision: int | None = None,
+    run_transition: str | None = None,
 ) -> None:
     """Refuse stale replacement of accepted source or durable upload evidence.
 
@@ -718,22 +1188,71 @@ def validate_import_job_update(
             source_kind, source_label, target_gallery_label, staging_dir and
             source_zip; numeric created_at, started_at, finished_at,
             bytes_total, bytes_sent and skipped; Boolean
-            delete_source_zip_after_success; and items containing string id,
+            delete_source_zip_after_success and paused; integer pause_revision;
+            optional Boolean pause_client_thumbnails; and items containing string id,
             path, source_label, sha256, state and reason, integer size and
             attempt_count, Boolean from_archive, and server_result dictionaries
             with integer uploaded/scanned counts and optional filename lists
-            or thumbnail summaries from validated replies.
+            or thumbnail summaries from validated replies. Optional restart_state
+            and restart_client_thumbnails fields are both absent for legacy rows
+            or contain the strict cold-run marker and its original Boolean choice.
+        expected_pause_revision (int | None): Exact prior pause revision for
+            one explicit pause or resume transition, or None for ordinary writes.
+        run_transition (str | None): Explicit first-run, confirmed-cancel or
+            finished transition; ordinary writes cannot change restart intent.
 
     Returns:
         None: The candidate preserves existing accepted-work evidence.
 
     Raises:
-        ValueError: Immutable source, attempts, outcomes or progress regressed.
+        ValueError: Immutable source, pause, attempts, outcomes or progress regressed.
     """
-    if previous is None:
-        return
-    if not isinstance(previous, dict) or not isinstance(current, dict):
+    if not isinstance(current, dict) or (previous is not None and not isinstance(previous, dict)):
         raise ValueError("Existing import job requires manual review.")
+    new_pause = ImportJob.read_pause_state(current)
+    new_paused, new_pause_revision, new_pause_thumbnails = new_pause
+    new_restart = ImportJob.read_restart_state(current)
+    if run_transition is not None and expected_pause_revision is not None:
+        raise ValueError('Pause and run transitions cannot share one publication.')
+    if previous is None:
+        if (new_pause_revision or expected_pause_revision is not None
+                or new_restart != (None, None) or run_transition is not None):
+            raise ValueError('Only an existing accepted Import can be paused.')
+        return
+    old_pause = ImportJob.read_pause_state(previous)
+    old_paused, old_pause_revision, old_pause_thumbnails = old_pause
+    old_restart = ImportJob.read_restart_state(previous)
+    if expected_pause_revision is None:
+        if new_pause != old_pause:
+            raise ValueError("Only an explicit pause command may change pause state.")
+    elif (type(expected_pause_revision) is not int
+            or old_pause_revision != expected_pause_revision
+            or new_pause_revision != expected_pause_revision + 1
+            or new_paused == old_paused or not previous.get('started_at')
+            or (old_paused and not new_paused
+                and new_pause_thumbnails != old_pause_thumbnails)):
+        raise ValueError("Import pause revision changed before publication.")
+    if run_transition not in (None, 'start', 'cancel', 'finish'):
+        raise ValueError('Import restart transition is invalid.')
+    if run_transition is None:
+        if new_restart != old_restart:
+            raise ValueError('Only a confirmed run boundary may change restart intent.')
+    elif run_transition == 'start':
+        if (old_restart != (None, None) or new_restart[0] != 'running'
+                or type(new_restart[1]) is not bool
+                or previous.get('started_at', 0) != 0
+                or type(current.get('started_at')) not in (int, float)
+                or current.get('started_at', 0) <= 0
+                or current.get('finished_at', 0) != 0 or new_paused
+                or old_paused or old_pause_revision != 0):
+            raise ValueError('Import first-run intent changed before publication.')
+    else:
+        expected_state = 'cancelled' if run_transition == 'cancel' else 'finished'
+        if (old_restart[0] != 'running' or new_restart[0] != expected_state
+                or new_restart[1] != old_restart[1]
+                or type(current.get('finished_at')) not in (int, float)
+                or current.get('finished_at', 0) <= 0 or new_paused):
+            raise ValueError('Import terminal intent changed before publication.')
     immutable = (
         "id", "source_kind", "source_label", "target_gallery_label",
         "created_at", "staging_dir", "source_zip",
@@ -792,6 +1311,19 @@ def validate_import_job_update(
                 and old_reason != new.get("reason")
                 and not acknowledged_attempt):
             raise ValueError("Uncertain upload evidence cannot be cleared.")
+        if run_transition == 'start' and (
+            new.get('state') not in {
+                'discovered', 'validating', 'staged', 'hashing', 'queued',
+            }
+            or new_attempts != 0 or new_receipt
+            or (isinstance(new.get('reason'), str)
+                and ('uncertain' in new['reason'].lower()
+                     or 'unconfirmed' in new['reason'].lower()))
+        ):
+            raise ValueError('Import first-run intent needs exact pre-dispatch rows.')
+        if (run_transition in ('cancel', 'finish')
+                and new.get('state') in ITEM_ACTIVE_STATES):
+            raise ValueError('Import terminal intent has active source rows.')
     old_bytes = previous.get("bytes_sent", 0)
     new_bytes = current.get("bytes_sent", 0)
     if (type(old_bytes) is not int or type(new_bytes) is not int
@@ -867,6 +1399,12 @@ def _project_job_history_summary(
             counts["cancelled"] += 1
         elif state in ITEM_ACTIVE_STATES:
             counts["active"] += 1
+    try:
+        paused, _revision, _thumbnails = ImportJob.read_pause_state(row)
+    except ValueError:
+        # A passive history row must never advertise ordinary Retry for an
+        # invalid pause marker. The authoritative Resume path rejects it.
+        paused = True
     return ImportHistorySummary(
         job_id=str(row.get("id", "") or uuid4().hex),
         source_kind=str(row.get("source_kind", "files") or "files"),
@@ -883,18 +1421,23 @@ def _project_job_history_summary(
         created_label=time.strftime(
             "%Y-%m-%d %H:%M", time.localtime(created_at),
         ),
+        paused=paused,
     )
 
 
 class JobStateStore:
     """
-    Durable job and activity history stored in ``upload_state.json``.
+    Durable Import jobs and optional Activity history for one profile.
+
+    Accepted Import evidence remains in ``upload_state.json``. New Activity
+    rows use ``upload_state.activity.json``; legacy inline ``recent_events``
+    remain readable as a seed or fallback and are never changed by Activity.
     """
 
     def __init__(
         self, path: Path, history_limit: int = 500, *, read_only: bool = False,
     ) -> None:
-        """Create a job store for the shared upload-state document.
+        """Create Import-state and adjacent optional Activity owners.
 
         Args:
             path (Path): Existing shared upload-state document.
@@ -905,7 +1448,9 @@ class JobStateStore:
             None: Creates a reader or the existing read/write store.
         """
         self.path = path
-        self.history_limit = max(50, min(5000, int(history_limit or 500)))
+        self.history_limit = max(
+            50, min(_ACTIVITY_HISTORY_MAX_EVENTS, int(history_limit or 500)),
+        )
         self.read_only = read_only
 
     def _load(self) -> Dict[str, Any]:
@@ -931,19 +1476,28 @@ class JobStateStore:
             raise PermissionError("This job store is read-only.")
         return load_upload_state_for_mutation(self.path)
 
-    def save_job(self, job: ImportJob) -> None:
+    def save_job(
+        self, job: ImportJob, *, expected_pause_revision: int | None = None,
+        run_transition: str | None = None,
+    ) -> None:
         """Create or replace one persisted import job.
 
         Args:
             job (ImportJob): Job snapshot whose accepted history is preserved.
+            expected_pause_revision (int | None): Exact prior revision for one
+                explicit pause transition, or None for ordinary job updates.
+            run_transition (str | None): Explicit first-run, cancel or finish
+                transition checked against the fresh accepted row.
 
         Returns:
-            None: The validated job row was atomically published.
+            None: The exact validated job row was published and read back, with
+                one fresh verification read after a transient readback failure.
 
         Raises:
             ValueError: Existing accepted-work evidence is missing or regressed.
             OSError: The state document could not be atomically written.
             RuntimeError: Published state could not be verified by readback.
+            UploadStateTooLargeError: The complete candidate exceeds the RMW envelope.
         """
         with accepted_work_owner(self.path.parent):
             data = self._load_for_write()
@@ -979,10 +1533,36 @@ class JobStateStore:
                 raise ValueError(
                     "Previously dispatched import history is unavailable."
                 )
-            validate_import_job_update(previous, row)
+            if run_transition == 'start':
+                if previous is None:
+                    raise ValueError('Import first-run intent has no accepted preflight.')
+                bound_jobs = read_import_binding_entries(
+                    self.path.parent / 'flights' / 'import-bindings.json'
+                )
+                if job.id not in bound_jobs:
+                    raise ValueError(
+                        'Import first-run intent has no verified target binding.'
+                    )
+            validate_import_job_update(
+                previous, row,
+                expected_pause_revision=expected_pause_revision,
+                run_transition=run_transition,
+            )
             jobs[job.id] = row
-            atomic_write_json(self.path, data)
-            if load_upload_state_for_mutation(self.path)["jobs"].get(job.id) != row:
+            write_accepted_upload_state(self.path, data)
+            try:
+                verified = load_upload_state_for_mutation(self.path)
+            except (OSError, ValueError):
+                # The synchronized atomic replace already succeeded. One
+                # fresh read under the same owner may confirm that exact job;
+                # it must never replay or reconstruct the write from a temp.
+                try:
+                    verified = load_upload_state_for_mutation(self.path)
+                except (OSError, ValueError):
+                    raise RuntimeError(
+                        "Saved import job could not be verified."
+                    ) from None
+            if verified["jobs"].get(job.id) != row:
                 raise RuntimeError("Saved import job could not be verified.")
 
     def get_job(self, job_id: str) -> Optional[ImportJob]:
@@ -1056,7 +1636,11 @@ class JobStateStore:
                 before = self.path.lstat()
             except FileNotFoundError:
                 return []
-            except OSError:
+            except OSError as error:
+                if is_transient_local_read_error(error):
+                    raise TransientImportReadError(
+                        'Import recovery state needs manual review.'
+                    ) from None
                 raise ValueError('Import recovery state is unavailable.') from None
             if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1
                     or before.st_dev <= 0 or before.st_ino <= 0):
@@ -1139,7 +1723,13 @@ class JobStateStore:
                 return jobs
             except UploadStateTooLargeError:
                 raise
-            except (OSError, UnicodeError, TypeError, OverflowError, ValueError):
+            except OSError as error:
+                if is_transient_local_read_error(error):
+                    raise TransientImportReadError(
+                        'Import recovery state needs manual review.'
+                    ) from None
+                raise ValueError('Import recovery state needs manual review.') from None
+            except (UnicodeError, TypeError, OverflowError, ValueError):
                 raise ValueError('Import recovery state needs manual review.') from None
 
     def admitted_imports_match_target(
@@ -1215,13 +1805,13 @@ class JobStateStore:
                 )
 
     def append_event(self, event: ActivityEvent) -> None:
-        """Append one event through the batched history writer owner.
+        """Append one event through the optional Activity sidecar owner.
 
         Args:
             event (ActivityEvent): Event record to append to recent history.
 
         Returns:
-            None: The bounded event history was atomically published and read back.
+            None: The bounded sidecar history was atomically published and read back.
 
         Raises:
             OSError: The state document could not be atomically written.
@@ -1230,13 +1820,13 @@ class JobStateStore:
         self.append_events([event])
 
     def append_events(self, event_batch: List[ActivityEvent]) -> None:
-        """Append an ordered batch while preserving the shared upload state.
+        """Append Activity rows without mutating accepted-work state.
 
         Args:
             event_batch (List[ActivityEvent]): Ordered recent events to append.
 
         Returns:
-            None: The bounded event history is atomically published and verified.
+            None: The bounded sidecar is atomically published and verified.
 
         Raises:
             OSError: The state document could not be atomically written.
@@ -1244,24 +1834,67 @@ class JobStateStore:
         """
         if not event_batch:
             return
-        with accepted_work_owner(self.path.parent):
-            data = self._load_for_write()
-            history_rows = data.get("recent_events", [])
-            if not isinstance(history_rows, list):
-                history_rows = []
+        if self.read_only:
+            raise PermissionError('This job store is read-only.')
+        activity_path = self._activity_history_path()
+        with _activity_history_owner(self.path.parent):
+            history_rows = _read_activity_rows(activity_path)
+            if history_rows is None:
+                history_rows = _read_legacy_activity_rows(self.path)
             history_rows.extend(event.to_dict() for event in event_batch)
-            bounded_events = history_rows[-self.history_limit :]
-            data["recent_events"] = bounded_events
-            atomic_write_json(self.path, data)
-            if (load_upload_state_for_mutation(self.path)["recent_events"]
-                    != bounded_events):
-                raise RuntimeError("Saved activity history could not be verified.")
+            bounded_events = history_rows[-self.history_limit:]
+            document: Dict[str, JsonValue] = {
+                'schema_version': _ACTIVITY_HISTORY_SCHEMA_VERSION,
+                'events': bounded_events,
+            }
+            encoded = encode_json_payload(document)
+            if len(encoded.encode('utf-8')) > _ACTIVITY_HISTORY_MAX_BYTES:
+                raise ValueError('Activity history sidecar exceeds its safe size.')
+            try:
+                json.loads(
+                    encoded,
+                    parse_constant=_reject_mode_history_constant,
+                    parse_float=_strict_mode_history_float,
+                )
+            except (TypeError, ValueError):
+                raise ValueError('Activity event batch contains invalid data.') from None
+            try:
+                atomic_write_json(activity_path, document, require_sync=True)
+            except PermissionError:
+                # Retry the same complete snapshot under the same Activity
+                # owner. An earlier replace cannot append this batch twice.
+                time.sleep(ACTIVITY_WRITE_RETRY_SECONDS)
+                atomic_write_json(activity_path, document, require_sync=True)
+            if _read_activity_rows(activity_path) != bounded_events:
+                raise RuntimeError('Saved Activity sidecar failed read-back verification.')
+
+    def _activity_history_path(self) -> Path:
+        """Return the optional sidecar path beside the accepted-work ledger.
+
+        Returns:
+            Path: Adjacent Activity-only JSON file.
+        """
+        return self.path.with_name(f'{self.path.stem}.activity.json')
 
     def list_events(self) -> List[ActivityEvent]:
-        """Return durable recent events in chronological order."""
-        with _STATE_LOCK:
-            rows = self._load().get("recent_events", [])
-        return [ActivityEvent.from_dict(row) for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+        """Read sidecar history or fall back to legacy inline display rows.
+
+        Returns:
+            List[ActivityEvent]: Chronological optional Activity history. An
+                unsafe sidecar is preserved and the legacy rows remain readable.
+        """
+        try:
+            rows = _read_activity_rows(self._activity_history_path())
+        except ValueError:
+            logging.warning('Recent Activity sidecar is unavailable; using legacy history.')
+            rows = None
+        if rows is None:
+            try:
+                rows = _read_legacy_activity_rows(self.path)
+            except ValueError:
+                logging.warning('Legacy recent Activity history is unavailable.')
+                rows = []
+        return [ActivityEvent.from_dict(row) for row in rows]
 
 
 class ActivityWriter:
@@ -1271,7 +1904,7 @@ class ActivityWriter:
         """Start one daemon writer for a bounded recent-activity queue.
 
         Args:
-            store (JobStateStore): Existing owner of the shared upload-state file.
+            store (JobStateStore): Profile owner that writes only optional Activity.
 
         Returns:
             None: Starts one memory-buffered worker without reading the profile.
@@ -1280,6 +1913,7 @@ class ActivityWriter:
         self._condition = threading.Condition()
         self._pending: Deque[ActivityEvent] = deque(maxlen=store.history_limit)
         self._closing = False
+        self._writing = False
         self._write_failed = False
         self._thread = threading.Thread(
             target=self._run, name='GalleryActivityWriter', daemon=True,
@@ -1311,6 +1945,34 @@ class ActivityWriter:
                 self._condition.notify()
             return True
 
+    def poll_close(self) -> bool | None:
+        """Request a flush and observe its completion without joining a thread.
+
+        Returns:
+            bool | None: True for a successful flush, False for a completed
+                failed flush, or None while the optional Activity writer is live.
+        """
+        with self._condition:
+            if not self._closing:
+                self._closing = True
+                self._condition.notify_all()
+        if self._thread.is_alive():
+            return None
+        return not self._write_failed
+
+    def poll_flush(self) -> bool | None:
+        """Observe an idle flush without closing Activity admission.
+
+        Returns:
+            bool | None: True when the current queue and write are empty,
+                False when an idle writer has recorded a failure, or None while
+                accepted Activity is pending or being persisted.
+        """
+        with self._condition:
+            if self._pending or self._writing:
+                return None
+            return not self._write_failed
+
     def close(self, timeout: float) -> bool:
         """Flush queued events and join the worker within the caller's deadline.
 
@@ -1321,9 +1983,9 @@ class ActivityWriter:
             bool: True only when the worker stopped without a storage failure.
         """
         deadline = time.monotonic() + max(0.0, timeout)
-        with self._condition:
-            self._closing = True
-            self._condition.notify_all()
+        closed = self.poll_close()
+        if closed is not None:
+            return closed
         self._thread.join(max(0.0, deadline - time.monotonic()))
         return not self._thread.is_alive() and not self._write_failed
 
@@ -1351,8 +2013,16 @@ class ActivityWriter:
                         self._condition.wait(remaining)
                 batch = list(self._pending)
                 self._pending.clear()
+                self._writing = True
             try:
                 self._store.append_events(batch)
             except Exception:  # noqa: BLE001
-                self._write_failed = True
-                logging.error('Could not persist recent activity history.')
+                with self._condition:
+                    log_failure = not self._write_failed
+                    self._write_failed = True
+                if log_failure:
+                    logging.error('Could not persist recent activity history.')
+            finally:
+                with self._condition:
+                    self._writing = False
+                    self._condition.notify_all()

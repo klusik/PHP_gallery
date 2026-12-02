@@ -304,12 +304,13 @@ $registry = [
         'gallery_visit_progress_test.mjs' => [],
         // Bound the claim, consent and revocation transport fixture.
         // Type: int. Units: seconds. Scope: the browser-map linking case.
-        // Consumers: central browser suite. Rationale: 90 covers two Chromium
-        // profiles, hosted Firefox, PHP rendering and loopback teardown.
+        // Consumers: central browser suite. Rationale: 120 covers two 15-second
+        // Chromium phases, 15 for the Firefox version, 40 for Firefox startup,
+        // 15 for navigation and assertions, 10 for teardown and 10 for overhead.
         // Use the existing serial barrier for the cross-browser launch so fresh
         // Gecko sessions do not compete with other browser fixtures for startup.
         'app_linking_origin_browser_test.mjs' => [
-            'browser' => true, 'php_argument' => true, 'timeout' => 90, 'serial' => true,
+            'browser' => true, 'php_argument' => true, 'timeout' => 120, 'serial' => true,
         ],
         // Bound the real notification panel's two responsive journeys.
         // Type: int. Units: seconds. Scope: two disposable responsive journeys.

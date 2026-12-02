@@ -47,9 +47,13 @@ separately from the short Activity tail.
 After an interrupted capture and restart, **Refresh queue** opens recovery for
 the saved capture even without a live Watcher. The panel shows the number of
 retained sessions, the next session's unresolved count and its first pending
-file. **Review pending uploads…** and the Photos action **Use for Watcher** also
-open this panel while recovery is pending. **Continue** first tries the
-original verified account and gallery.
+file. **Review pending uploads…** also opens this panel while recovery is
+pending. **Continue** first tries the original verified account and gallery.
+In Qt, **Start Watcher** from Watcher or the Photos gallery menu takes priority
+over automatic recovery. The previous Watcher stops and releases its upload
+owner before the selected gallery starts, even when both use the same folder.
+The initial scan excludes files already present. Earlier queues keep their
+original destinations.
 Qt keeps the prior blocker reason in a separate wrapped panel above the
 scrollable recovery details, including in a narrow window.
 If WinApp needs a new grant, reconnect that account with upload permission and
@@ -61,9 +65,10 @@ locally and preserves its screenshots, local reports, upload outcomes and queue
 history. The next capture starts from a fresh boundary. Unverifiable local
 evidence stays pending and the panel directs you to **Help → Support diagnostics…**.
 
-Use **Watcher factory reset…** in the Watcher tab to stop capture and clear all
+Use **Watcher factory reset…** in the Watcher tab to stop capture and clear
 Watcher queues, restart intent, the watched folder and the saved Watcher
-destination. The confirmation explains that an upload already sent can still
+destination. Qt also retires the profile's old folder protection and capacity
+records. The confirmation explains that an upload already sent can still
 reach the server. Reset restores the default Watcher preferences and preserves
 screenshots, flight recordings, local reports, logs and Activity history.
 Photos, manual Import and AI retain their shared connections and settings.
@@ -144,6 +149,9 @@ In a short window, scroll the evidence while the decision and close controls
 remain visible at the bottom.
 After a worker restart, **Continue** also releases safe pending
 work in that same session; an unresolved dispatched head still needs review.
+When Tk or Qt has already resumed the exact saved Finish, use **Review pending
+uploads…** for that head. A durable decision lets the same Finish continue
+within its existing drain deadline.
 
 Close the progress overlay to see the workspace while it runs. **Interrupt** stops capture and new
 transfers, retaining the cutoff, accepted files and recovery evidence. A request
@@ -177,24 +185,24 @@ remaining process work; it does not establish the server-side outcome.
 
 If queue capacity refuses a source, the original stays outside the accepted
 FIFO and the scan does not claim a complete final result. A persistent compact
-profile record prevents a new session from treating that same or overlapping
-physical folder as historical content, even after the old queue is retired or
-the target changes. Finish or review the exact old session and preserve all
-accepted or uncertain originals. To continue with files verified never
+profile record preserves the old capture boundary across queue retirement and
+target changes. Legacy Tk uses it to check overlapping starts. Finish or review
+the exact old session and preserve all accepted or uncertain originals. To
+continue with files verified never
 admitted, start Watcher on a separate empty folder, wait until its initial
 baseline is ready, and only then move those files into the watched folder; a
 pre-populated folder is excluded at startup. Authorized normal Import can also
 select only positively never-admitted files after the old writer's protection
-permits it. A different folder stays available; missing or unverifiable
-handoff evidence blocks new capture for review. If the persistent profile
-record cannot be confirmed, a session-local fallback keeps the original
+permits it. Qt can begin a fresh capture in the same folder after taking a new
+baseline. If the persistent profile record cannot be confirmed, a session-local
+fallback keeps the original
 session open and ordinary close remains blocked until matching registry
 readback. If both overflow writes fail, the pre-armed active-root witness
 remains the overlap guard; keep the old session open for support review while
 accepted FIFO work remains eligible.
-Start preparation checks the folder and retained session state in a background
-owner. Cancel requests that owner to stop; it does not terminate an in-progress
-filesystem operation. A late or cancelled result cannot admit the Watcher.
+Start preparation checks the folder in a background owner. Cancel requests
+that owner to stop while an in-progress filesystem operation winds down. A late
+or cancelled result cannot admit the Watcher.
 The folder-status display and **Open watched folder** action also keep directory
 checks off the UI thread; changing the selected folder makes an older open result
 stale. In Qt, **Cancel Watcher preparation** is available during read-only
@@ -223,6 +231,11 @@ refresh or reconcile the queue.
 
 ## Interface and local feature settings
 
+Qt/PySide6 is the primary frontend for new features and reliability work.
+Legacy Tk remains supported for critical fixes and compatibility. Both use the
+same shared upload, recovery and authorization contracts.
+[Backend support policy](../docs/WINAPP_GUI_BACKENDS.md#development-and-support-policy).
+
 **Settings > Interface > GUI backend** selects the desktop frontend for the
 next launch. WinApp starts **Qt / PySide6** when the profile has no readable,
 valid saved choice. The standard Windows setup includes Qt and **Legacy Tk**.
@@ -230,6 +243,9 @@ The startup supervisor falls back to Legacy Tk if Qt cannot start. The setting
 is independent of the upload configuration and the Tk Canvas choice.
 Both frontends show the active
 backend, offer restart or a later retry, and can cancel a pending selection.
+Qt saves next-launch backend and language choices in the background. Temporary
+file locks are retried automatically. The saved choice changes after
+verification, and the running backend or language changes when WinApp restarts.
 In Legacy Tk, Photos displays a warning above the gallery. **Switch to Qt and
 restart** saves Qt as the selected interface and uses the same coordinated
 restart as Settings.
@@ -252,23 +268,40 @@ creation for saved flights. On Windows and macOS, with a verified profile and
 a verified API-key or linked connection,
 it can preflight files, folders and ZIPs, run manual imports with live progress,
 and pause, resume, cancel or retry an import through the shared worker. Startup
-can open a verified unfinished Import for review. A matching uncertain
-dispatch remains held for operator reconciliation through the shared worker.
+can open a verified unfinished Import for review. After an explicit Pause is
+saved, restarting either Tk or Qt keeps the same Import paused. Choose
+**Resume** to continue its saved queue. When Qt recovers a previously running
+Import after interruption, it uses the original saved gallery and queue and
+continues with files it can prove were never sent. A verified receipt can
+advance a file that already completed. A confirmed Cancel stays canceled.
+If the saved state or the result of a request is uncertain, the files are
+retained for Review.
 The same connection can start Watcher. A saved API key can also run the
 configured AI worker. Link for uploads and select a gallery explicitly in
 Photos before using delegated upload access. **Reconnect saved link** uses
 the existing Windows Credential Manager or macOS Keychain and verifies the
-same installation, account, upload scope and gallery. **Reapprove saved link**
+same installation, account, upload scope and gallery. A saved-link check can
+make one safe repeat after a temporary connection failure. It repeats a token
+request only after confirming that the request never started and that the
+original credential is available. **Reapprove saved link**
 opens browser consent for that exact saved scope. When an unfinished refresh
 blocks startup restoration of the saved upload link, Qt offers **Reapprove
-saved link** directly in Photos. **Forget saved link** removes
+saved link** directly in Photos. The direct Qt action checks the original
+saved account, gallery and permissions in the background. The current Photos
+page and selection stay available during the check. Closing the app
+withdraws a pending check and waits for an already admitted credential write.
+**Forget saved link** removes
 the matching local credential. The Photos gallery action can start Watcher with
 temporary authority for that exact gallery. Photos provides authorized photo
 and gallery details, cache preload and retention. With Admin permission, it
 can create and edit galleries, change photo visibility, and confirm deletion
 of one photo or a selected batch. Settings
 edits the shared Watcher, connection, Import and AI fields and can read or
-change the common thumbnail cache limit. Watcher
+change the common thumbnail cache limit. In Tk and Qt, a thumbnail batch size
+change saves in the background. The previous size stays in use until the new
+value is verified. If saving stops, the selected size remains available in
+Settings. The Lightbox can prepare the selected photo while the grid's
+thumbnail worker is still finishing. Watcher
 uses the saved screenshot settings, plus SimConnect recording and UTC sync
 where the Windows simulator transport is available,
 shared Finish and report delivery, and explicit review of a matching retained
@@ -290,10 +323,10 @@ the native EDR layer. It keeps a bounded Qt SDR rendition available if the
 source, OS or current display cannot present HDR.
 Retained work stays on disk while the chosen interface opens. Qt resumes a
 Watcher checkpoint only when its saved evidence and any update ticket match.
-When the local work state cannot be verified, Qt keeps Photos and local
-history available and withholds Watcher and Import upload controls for that
-launch. A saved Import preview with no upload binding, dispatch evidence, or
-queue leaves both controls available. If retained Import work cannot be verified,
+Qt keeps Photos and local history available when historical work cannot be
+verified. Explicit Watcher Start and factory reset have their own workspace and
+connection checks. A saved Import preview with no upload binding, dispatch
+evidence, or queue leaves both controls available. If retained Import work cannot be verified,
 the Watcher and Import pages identify the local block.
 Legacy Tk remains available as an explicit recovery choice.
 An idle Windows update restarts the selected interface.
@@ -326,6 +359,9 @@ delays a restart. Selecting the language currently in use clears that action.
 Accepted imports, report work and other incompatible operations must settle
 before the restart. A running Watcher that is ready to resume uses the
 existing queue checkpoint.
+When a Settings save or connection test is the only blocker, WinApp keeps
+one requested Exit or Restart and completes it automatically. A failed
+save keeps the app and editable draft open.
 The app stores it in `ui-language.json` in the local profile. On an existing
 profile with no app selection, WinApp uses the previous flight-interface
 language if available. Website language and the selected flight PDF editions
@@ -406,10 +442,13 @@ closing restores the invoking control when it is still available.
 Existing saved paths, Gallery URL, connection and local options are restored on
 restart from `%APPDATA%\PHPGalleryUploader\config.json`. Flight switches and
 languages use the existing `flights/preferences.json` in the same app profile.
+Qt loads them in the background when startup has no verified copy. Flight
+preference edits become available once the saved choices have been checked.
 Saving feature preferences never resets unrelated settings.
 
 The main window remembers its normal size and position, maximized state and
-Photos tree and right information-pane widths automatically. The independent
+Photos tree and right information-pane widths automatically in the background.
+Ordinary close gives the current placement a short opportunity to save. The independent
 `photos.info_width` in `ui-layout.json` stores a preferred width rather than
 a sash coordinate; older files use 250 pixels. Temporary narrow/unmapped
 layouts preserve that preference. Minimizing, fullscreen and hiding to the tray
@@ -420,8 +459,19 @@ view-only preferences are separate from upload configuration and credentials.
 Switching albums cancels the old viewer without releasing a transport that is
 still finishing DNS or socket work. The next request waits within its original
 deadline for that single transport slot instead of showing an immediate busy
-failure. Canceling the new viewer also cancels its wait; no extra network worker
-is admitted while an earlier one is still running.
+failure. It keeps its place in line while it waits. Canceling the new viewer
+withdraws its request. The slot stays with the earlier transport through
+physical completion.
+
+A foreground full-photo request can bypass an optional disk cache operation
+that already owns the local cache lock. The existing authorized read returns
+the photo, with normal transport, descriptor and content checks. Explicit
+preload still requires its own cache receipts, and a held linked transport
+can still delay another linked request.
+
+The optional Photos catalogue retains the last complete local navigation cache.
+Its pending save is best effort during app exit. A held optional save does not
+retain the desktop process.
 
 The Record flight row includes a single compact, background-matched instrument
 line: IAS in knots, altitude in feet and signed V/S in feet per minute. It reads
@@ -444,16 +494,24 @@ Existing retry waits show their actual server wait/countdown; when no automatic
 retry applies, the existing **Retry** action remains available. Cached
 thumbnails keep precedence. The indicator disappears as soon as the first
 usable viewport is resolved, while remaining reads continue in the background.
-The same behavior applies to Canvas and native gallery rendering. Cancellation
+Canvas and native gallery rendering use this progress behavior. Cancellation
 and session-generation checks prevent stale work from publishing into a newer
-view; Tk updates remain on the GUI thread. See [WinApp patch notes](PATCH_NOTES.md).
+view. Tk updates remain on its GUI thread. See [WinApp patch notes](PATCH_NOTES.md).
+
+Qt retries a temporary connection failure while reading the current album.
+Its inline status shows the next retry or the wait for the preceding read.
+The view keeps the current selection and preserves the open Lightbox when its
+photo is still present with the same verified access and content details.
 
 ## Windows startup and a single running instance (0.7.0)
 
 **Settings > App & integrations > Start with Windows (minimized to tray)** is
-enabled by default. The switch saves immediately, preserving unrelated saved
-settings and unsaved connection fields. Turning it off removes this user's
-startup entry; upgrades preserve that choice. The installed executable registers
+enabled by default. The switch starts a background save immediately, preserving
+unrelated saved settings and unsaved connection fields. If Windows refuses
+registration after the save, the saved choice stays visible and saving Settings
+again can retry registration. Turning the switch off removes this user's startup
+entry when Windows accepts the change. Upgrades preserve the choice. The installed
+executable registers
 itself in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` as
 `PHPGalleryUploader`, using a quoted executable path and `--startup`. This runs
 after the user signs in to Windows. The installer applies the saved choice as
@@ -465,10 +523,15 @@ the next ordinary app launch also reconciles the signed-in user's preference.
 Logon starts with the window withdrawn before painting and exposes the tray
 icon. A missing, failed or stalled tray restores the window within five seconds
 so the app remains accessible. Import-recovery prompts wait until the user opens
-the window. An idle Watcher and manual imports require explicit Start.
+the window. An idle Watcher and new manual imports require explicit Start.
+An explicitly paused Import stays paused until **Resume**.
+One Resume continues the same Import after a temporary read refusal in its
+saved job or queue, keeping the original destination and order.
 An active Watcher can continue after a normal **Quit** and restart: Exit waits
 for accepted writers, verifies its original queue/session and closes the old
 temporary Watcher key before saving a separate credential-free restart intent.
+Tk prepares and verifies this checkpoint on its background worker. Capture
+admission stays closed while a quit or restart is being prepared.
 Within the existing 24-hour checkpoint lifetime, startup restores the exact
 saved gallery/account, rechecks permissions and obtains fresh contextual access
 before admitting the original queue and recorder. A stopped Watcher stays
@@ -561,7 +624,10 @@ sampling with a five-second prebuffer (up to 100 samples). Descending below
 retained through touchdown and rollout until ten seconds continuously on the
 ground at 15 kt or less; climbing above 500 m AGL exits for a go-around. Taxi
 speed is an exit proxy, not a claim that a runway boundary is known. Unknown
-speed keeps dense capture active. The native queue drain stops on an empty
+speed keeps dense capture active. After restart, an uninterrupted saved rollout
+continues dense capture and starts a fresh taxi confirmation window. The
+recording marks the restart gap and preserves the earlier samples. The native
+queue drain stops on an empty
 read instead of spending a fixed 64 dispatch calls per frame. This removes
 queue-poll overhead, but does not guarantee 20 Hz on a busy simulator.
 Diagnostics
@@ -694,7 +760,7 @@ Separate Finish/create-PDF controls retain the saved key.
 
 | Watcher state | How it starts | Next action |
 | --- | --- | --- |
-| Ready | Upload target and folder are chosen; the previous session is closed | **Start Watcher**, or use Import for selected files. |
+| Ready | Upload target and folder are chosen | **Start Watcher**, or use Import for selected files. |
 | Starting | Start verifies the gallery and reads the folder's existing files | The Watcher card shows the current preparation phase and activity. Wait for REC before creating a new screenshot. |
 | Watching | **Start Watcher** captures the current target and ignores files already in the folder | **Stop Watcher** or **Finish flight/game…** stops discovery and finishes the accepted queue. |
 | Finishing | Stop or Finish is draining work or producing reports | **Show progress…** reopens the progress view. Success returns to **Start Watcher**. |
@@ -829,6 +895,9 @@ files are sent as saved, while a different flight continues and the connection
 stays configured. Old plans and keys are preserved. The separate
 `upload-receipts.json` records acknowledged identities/checksums. Retry checks
 server status before sending any missing edition, including after a lost reply.
+If an acknowledged edition cannot be confirmed under the same receipt, the app
+preserves the original PDF and receipt for review. An unreadable or conflicting
+receipt file also holds delivery.
 Retry retains the original revision even after another history row is selected.
 Cancelling stops between editions and retains completed uploads and local PDFs.
 This action sends only the chosen PDFs, never raw telemetry or photographs.
@@ -1112,13 +1181,23 @@ cached release metadata passes the current validator before the offer is
 restored. A successful check that finds no current offer clears the banner,
 header mark, and tray badge.
 
+Installer downloads share one size-based time budget from the first request
+through file verification. A download that exceeds the budget is reported as
+a timeout before the downloaded file can become an installer. A pending native
+call can still hold the updater until the call returns and cleanup completes.
+
 Update checks and installation preparation automatically write structured
 `[updater]` records to `watcher.log`. They identify the operation, stage,
 endpoint role, trusted host, result and elapsed time. Failures retain HTTP
 status, typed transport causes and available numeric platform/TLS codes;
 transfer and verification records include known byte counts. Checkpoint,
 helper handoff and cleanup have separate stages. A cleanup failure keeps the
-original update failure available for diagnosis.
+original update failure available for diagnosis. The Tk updater reports a
+`worker_start` failure separately from the operation itself. If no worker was
+admitted, the normal error/completion path retains the verified offer and
+requests recovery of any prepared continuation. A refused start also fences
+late target entry, so it cannot modify a replacement operation. If the target
+acquired admission, its own result remains authoritative.
 
 These records exclude credentials, signed download queries, response bodies,
 raw exception messages and local paths. The notice keeps its concise status;
@@ -1130,6 +1209,12 @@ failure even after a later successful check. It also includes current-session
 Photos failures, distinguishing catalogue reads, thumbnail transport and image
 decoding. Switching albums keeps those facts; switching the approved live
 session resets the Photos snapshot. Full records remain in the log.
+The Qt Support report includes the current update phase, its age, and the last
+observed network or installer handoff step. The snapshot remains available
+while the provider is still holding that step.
+Qt can close while an old private download folder is being cleaned up. A later
+download checks for older marked folders left behind. A setup file already
+opened externally remains available to that process.
 Decode refusals include a fixed reason, decoder stage, recognized format,
 encoded byte count, source and reduced dimensions, and the unchanged byte/pixel
 budgets. Copied support text also includes the Pillow version. Fullscreen
@@ -1169,6 +1254,10 @@ without digest metadata may therefore require a manual installer download.
 The nonmodal notice offers **Update** and **Later**. One click on Update downloads with
 actual byte progress and **Cancel download**, verifies the installer, and
 prepares a safe Watcher checkpoint before launching the external helper.
+During installation preparation, Tk and Qt animate the existing progress
+indicator while WinApp verifies the handoff.
+In Tk the install gate closes before the worker starts checkpoint verification
+and publication. A failed preparation reopens admission and retains the installer.
 An active Watcher stops dispatching new files after the current upload response and
 its acknowledgement/source handling finish. The recorder flushes the same
 session. A 120-second checkpoint budget postpones installation if accepted work
@@ -1507,11 +1596,11 @@ without defining another skin. Capture progress retains its nonmodal
 **Copy**, and **Save** actions. The report includes allowlisted settings and
 runtime facts, the current diagnostic snapshot, and up to the last 64 KiB of
 the existing application log. Qt runtime messages go to that same rotating
-log with their category and severity. The live owner snapshot uses fixed,
-worker-cached fields; optional settings and log collection stay on the report
-read lane. Missing or unreadable log sections are labeled;
-a truncated tail and any dropped partial first line are marked. The report
-builder performs no network access
+log with their category and severity. Tk and Qt show and copy the live owner
+snapshot immediately from worker-cached fields. Preview can add the optional
+log excerpt when its independent read returns. Missing or unreadable log
+sections are labeled. A truncated tail and any dropped partial first line are
+marked. The report builder performs no network access
 and filters credential-like values, URL query/fragment data, local paths,
 identity labels, email addresses, and recognized coordinate fields. Redaction
 cannot guarantee complete anonymization: review the preview before sharing it.
@@ -1550,7 +1639,9 @@ by default. The app header keeps the connection and watcher states visible.
 
 ### GUI event processing
 
-Worker messages remain in their original FIFO order. The Tk owner processes
+Completion and log events retain FIFO order. The Tk queue keeps one pending
+projection of the exact current Watcher, replacing it as newer snapshots arrive.
+The Tk owner processes
 at most 64 messages or eight milliseconds of work between complete event
 handlers, then yields and continues after 16 ms. An empty queue retains its
 200 ms idle poll. A slow individual handler can exceed that cooperative budget;
@@ -1671,6 +1762,14 @@ failed step and safe response fields.
 Expiry or revocation requires new browser approval. Browser
 linking creates no gallery API keys. Open **Settings** → **Manage link…** for
 separate permissions and saved-link controls.
+In Qt, connection checks run in the background. You can close the dialog
+while a check is pending. A change to the selected connection ends that
+check. **Forget saved link** confirms removal of the local credential for the
+displayed site. Manage gallery links in the browser to revoke server access.
+If you exit or restart while Qt is writing a link change, the window stays
+responsive and finishes closing after that write when it is the only blocker.
+Approving Admin Photos access checks and saves the chosen link in the
+background. The existing upload gallery is preserved during a scope upgrade.
 
 Open the list icon labeled **Choose gallery…** beside the linked address
 and type in **Search galleries**. In Tkinter, the picker and **Manage link…**
@@ -1787,6 +1886,9 @@ lead background refresh and adjacent lightbox preparation leads grid thumbnails.
 Closing a completed, cancelled, partial or failed preload result with **×**
 acknowledges that operation. Polling, gallery navigation and view changes keep
 it closed; an explicitly started new preload shows its own progress normally.
+Legacy Tk repeats a preload start once when the first worker never entered.
+If the worker stops without reporting a result, its status shows an error and
+already prepared files remain available.
 Closing the message preserves cached files, retention choices and final cache
 and storage accounting.
 
@@ -1800,9 +1902,14 @@ session/transport admission gives queued viewport and Watcher work a turn,
 retaining one active media GET. An admitted bounded request may finish. The original
 **Preload gallery** still prepares both renditions. Both modes respect the
 server's HTTP 429 and Retry-After limits; thumbnail-only is not a bulk endpoint.
-In Photos, a short local pause after a transient transport failure resumes
-pending thumbnails automatically after the prior request has finished. A
-server HTTP 429 still waits for the existing explicit Retry action.
+In Photos, Tk and Qt keep already displayed thumbnails and retry missing
+ones automatically after a temporary read failure. The gallery waits for the
+previous physical request and honors a validated Retry-After. A persistent
+temporary fault spaces retries farther apart while the gallery is visible.
+An HTTP 429 without a usable delay can still require a manual retry.
+While Qt refreshes the same authorized gallery, the current list and selection
+stay visible. A verified catalogue throttle retries automatically when its delay
+and the previous read have both finished.
 Both modes yield between catalogue pages and image reads when the current view
 needs metadata, a selected image, audio or adjacent lightbox preparation.
 Explicit full preload checks current authorized cache hits before skipping a
@@ -2485,6 +2592,13 @@ server explicitly rejects an expired or revoked rolling credential, WinApp
 discards that saved credential. Choose **Connect website** to approve a new link
 in the browser. Startup leaves browser approval to you. An uncertain response
 or storage failure after renewal starts blocks reuse of the old credential.
+When completed transport evidence proves that the token request never began,
+WinApp verifies the original credential and marker, clears only that unused
+fence, and leaves the saved link available for another attempt. A request that
+may have reached the server remains fenced and is never replayed. This
+pre-dispatch network failure is shown as a passive retry condition; it does not
+request new consent. The live session also remains renewable, so a later
+authorized operation can retry with the same account and scope.
 Use the saved-link recovery controls or request fresh consent for the exact
 binding. If native storage is inaccessible before renewal starts, **Connect
 website** can use a temporary browser approval while keeping the saved link.
@@ -2682,7 +2796,12 @@ policy.
 ### Pause and resume
 
 **Pause** stops submission of new work. HTTP requests already in flight are
-allowed to complete. **Resume** continues queued work.
+allowed to complete. A prepared item that has yet to reach dispatch stays at
+the head. **Resume** continues from that item.
+
+When a temporary failure is safe to retry, the running Import shows the reason
+and any known retry time in its status. The same Import continues automatically
+when its retry is due. Pause and Cancel remain available during that wait.
 
 ### Cancel
 
@@ -2799,7 +2918,8 @@ Watch-folder behavior keeps the established safety semantics:
 
 The **Watcher** screen shows the selected folder path, current status, and the
 source-deletion warning. **Choose folder…** saves a folder independently of
-the gallery connection. **Start Watcher** asks for a folder when one is
+the gallery connection. Qt keeps the previously saved path visible while its
+background save runs and shows the verified path once saved. **Start Watcher** asks for a folder when one is
 missing.
 The check icon inspects existing files without uploading or changing upload
 history. Folder selection, recursion, stability, simulator metadata, and the
@@ -2808,6 +2928,41 @@ saved deletion setting are also in the Watcher gear sheet, where
 The sheet does not permit edits while watching; it requires a stop first. Saved
 changes apply on the next start, while **Cancel**, Escape, and closing the sheet
 restore the opening folder and preference values.
+Explicit Settings saves in Tk and Qt use their background configuration owner.
+The Watcher sheet closes after verified readback. A refused save leaves the draft available
+for correction or retry, and Save and Test waits for the saved generation.
+The Tk header's API-key editor uses the same save owner. Save & Test uses the
+verified saved credentials, and a failed save keeps the editor draft available.
+Tk and Qt keep an explicit Exit or Restart while a Settings save or connection
+test is the only blocker. The original command rechecks the current owners
+before continuing. If Watcher startup is the only blocker, WinApp requests
+cancellation and keeps the original Exit or Restart until that startup settles.
+During an ordinary **Finish**, WinApp keeps the requested Exit or Restart and
+shows which action will follow successful completion. It acts after releasing
+the required owners. A failed, cancelled or replaced Finish leaves WinApp open.
+If the gallery used temporary access, WinApp stays open until it confirms that
+the access was closed. The existing recovery action remains available while
+the result is uncertain.
+New conflicting work or a newly selected close action takes precedence.
+During final shutdown in Legacy Tk, the window stays responsive while required
+workers close. WinApp continues the original exit or restart as soon as they
+release. A slow shutdown records the remaining owner in the log.
+With close-to-tray enabled, closing the window while an ordinary Exit is
+waiting withdraws that Exit. WinApp and its available update stay in the tray.
+Tk and Qt retry a temporarily unreadable saved Finish for the same gallery. A
+uniquely verified session continues under the existing Finish intent. If the
+saved queue is still unavailable when WinApp opens, Photos and local history
+stay usable while the original request is checked in the background. After the
+initial check, WinApp can keep watching for the exact saved queue of an
+identified capture. When it verifies the restored queue, the same Finish
+continues in the open window. The current page and open Photos session stay in
+place. Watcher restores an out-of-order saved
+pending list from the verified FIFO when the same pending photos are present.
+Before replacing the
+journal, it stores and verifies one copy of the exact damaged bytes for
+diagnosis. A missing or unreadable journal keeps the original files and cannot
+open a new queue. A membership mismatch requires review. Explicitly stopped,
+force-finished and ambiguous work stays available for review.
 
 ### Watched source deletion
 
@@ -2833,7 +2988,12 @@ Stop and Finish open progress with a preparation message and activity before
 loading the pending work. Their subsequent phases describe upload drain and
 any reports. A busy indicator does not estimate a completion percentage.
 
-Recent Activity history is saved in bounded batches on one background writer.
+Recent Activity history is saved in bounded batches on one background writer
+to `upload_state.activity.json`. An older profile's inline `recent_events`
+supplies the initial history. Import jobs, accepted work and receipts keep
+their existing ledger and can progress during a held Activity write. An
+unreadable Activity file is kept for review and the old inline history can
+still be shown.
 This avoids repeatedly rewriting a large shared history on the UI thread.
 Normal shutdown attempts to flush the buffer within its existing deadline.
 A storage failure, expired deadline, forced exit or crash can omit the last
@@ -2843,16 +3003,23 @@ retain their existing synchronous ownership and durability checks.
 
 ## Sync UTC time while watching
 
-**Sync UTC time**, beside the Watch folder actions, is off by default. Selecting
-it saves only that preference, preserving unsaved connection/settings fields.
-When watching is active it starts a separate SimConnect worker for **both MSFS
-2020 and MSFS 2024**. Toggling it takes effect immediately; stopping the watcher
-from the window or tray stops UTC work but remembers the selection. Closing to
-the tray keeps watching/synchronization active. Use the tray's exit action for a
-complete shutdown. Update shutdown exits the UTC worker with the application
-process.
+**Sync UTC time**, beside the Watch folder actions, is off by default. Tk and Qt
+share a local preference that can be changed while Watcher and flight recording
+are active. Turning it off immediately blocks new UTC writes. An already
+admitted SimConnect call may still finish. The status shows stopping until the
+worker exits. The app keeps the chosen state and retries a failed save in the
+background. The app carries an unconfirmed OFF through its own relaunch and
+continues saving it. When storage is available, the verified choice is used on
+the next launch. Turning it on again during the same active capture resumes it
+automatically after the previous worker exits. The manager keeps the latest
+eligible request and retries a refused startup on the existing lifecycle poll.
+Stop, Finish, reset, exit and update clear pending native start requests.
+Stopping from the window or tray remembers the saved preference. Closing to
+the tray keeps watching and synchronization active. A complete shutdown or
+update still checks the prior worker's physical lifetime.
 
-The worker checks every **10 seconds**, comparing `ABSOLUTE TIME` (seconds since
+In **MSFS 2020 and MSFS 2024**, the separate SimConnect worker checks every
+**10 seconds**, comparing `ABSOLUTE TIME` (seconds since
 0001-01-01 UTC) with Windows UTC, including the date. Differences of **60
 seconds
 or less** cause no write. Larger differences request UTC year, ordinal day of
@@ -3005,6 +3172,10 @@ The simple AI tab exposes:
 Detailed model identifiers, object labels, thresholds, semantic prompt, Ollama
 URL, and external command are under **Show advanced AI settings**.
 
+In Qt, changed preferences save in the background. **Start** prepares the AI
+worker after readback confirms that the saved worker is enabled. A failed save
+keeps the typed values available for retry.
+
 ### Server-owned job lifecycle
 
 PHP Gallery owns AI work allocation:
@@ -3012,10 +3183,24 @@ PHP Gallery owns AI work allocation:
 - the client asks for one `ai_next_job`;
 - the server atomically leases a queued job;
 - the worker downloads only the assigned authenticated image asset;
-- heartbeats extend long leases;
+- an accepted heartbeat response for the same job extends the live claim;
+- an explicit rejection or ambiguous heartbeat stops the worker from reporting
+  either a result or a failure;
 - success/failure is returned through `ai_complete`;
 - expired work can be reassigned by the server;
 - the Windows client never scans the gallery to invent global job ownership.
+
+On a gallery that supports AI claim recovery, WinApp saves the identity of
+the current attempt before requesting work. The server can confirm that same
+attempt after a delayed reply or restart. If a completion reply is lost, the
+worker checks the original outcome and waits for an authoritative result before
+claiming further work. An unresolved completion's analysis and image bytes are
+held out of the local recovery record. Only a verified live claim permits a
+submission. Stop withdraws further admission while the physical request
+settles. Ordinary close waits for that owner to finish. A temporary interruption
+during the server availability check is retried automatically, honoring any
+valid server pause. Older servers continue to use their existing claim and
+expiry rules after confirming their capability.
 
 AI worker failures do not cancel watcher/manual upload workers.
 
@@ -3215,7 +3400,8 @@ scrolling experience; it does not claim a statistical PASS or general
 accessibility qualification. Native widgets remain the explicit fallback. Its
 exact label is “Experimental Canvas gallery renderer”; the help is “Use
 experimental virtualized Canvas rendering for photo galleries. Requires
-application restart.” There is no hot switch. The `PHP_GALLERY_CANVAS_GRID`
+application restart.” WinApp saves the choice in the background and shows the
+restart hint in the status area after verification. The `PHP_GALLERY_CANVAS_GRID`
 override takes precedence: if absent, the saved setting applies; exact `1`
 forces Canvas, exact `0` forces native widgets, and any other present value
 forces native widgets.

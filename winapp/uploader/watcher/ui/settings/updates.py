@@ -1073,16 +1073,22 @@ class WatcherUpdateMixin:
         except (OSError, ValueError, RuntimeError):
             return False
 
-    def prepare_update_checkpoint(self, target_version: str) -> None:
+    def prepare_update_checkpoint(
+        self, target_version: str, *, ordinary: bool = False,
+    ) -> None:
         """Capture active Watcher intent before requesting a non-destructive pause.
 
         Args:
             target_version (str): Verified installer version selected for update.
+            ordinary (bool): True only for an already-fenced ordinary close or
+                restart preparation.
 
         Returns:
-            None: Requests a pause after the current upload acknowledgement.
-                An active verified API-key or linked capture keeps its running
-                intent. A stopped Watcher acquires no continuation.
+            None: Reads and persists the exact checkpoint, then requests a
+                pause after the current upload acknowledgement. It does not
+                access Tk controls. An active verified API-key or linked
+                capture keeps its running intent. A stopped Watcher acquires
+                no continuation.
 
         Raises:
             RuntimeError: Another accepted operation must finish first.
@@ -1091,8 +1097,13 @@ class WatcherUpdateMixin:
         """
         if type(self).watcher_reset_blocked(self):
             raise RuntimeError('The Watcher factory reset is pending.')
-        if getattr(self, '_ordinary_restart_closing', False) is True:
+        if getattr(self, '_settings_save_pending', False) is True:
+            raise RuntimeError('The current Settings save must finish before updating.')
+        closing = getattr(self, '_ordinary_restart_closing', False) is True
+        if closing and not ordinary:
             raise RuntimeError('The Watcher is already preparing to close.')
+        if ordinary and not closing:
+            raise RuntimeError('Ordinary restart preparation was not admitted.')
         if type(self)._watcher_start_owner_retained(self):
             raise RuntimeError(
                 'Watcher startup preparation must finish before updating.',
@@ -1105,10 +1116,17 @@ class WatcherUpdateMixin:
         self._update_resume_cancelled = False
         self._update_resume_generation += 1
         self._update_checkpoint_ready = False
+        self._update_checkpoint_write_uncertain = False
         self._update_continuation = None
         self._update_context_target = None
         self._update_context_key_closed = False
         worker = self.worker
+        if ordinary and (
+            worker is None or not worker.is_alive()
+            or worker.stop_event.is_set() or worker.drain_event.is_set()
+            or worker.drain_error or not worker.initial_captured
+        ):
+            raise ValueError('The active Watcher capture could not be verified.')
         if worker is not None and worker.is_alive():
             plan = self.flights.plan
             lease = self.flights.lease
@@ -1135,12 +1153,18 @@ class WatcherUpdateMixin:
                 watcher_state.time.time(), 'preparing',
                 approved_scope=mode.record.scope if kind == 'linked' and mode.record else '',
             )
+            if (self.worker is not worker or self.flights.plan is not plan
+                    or self.flights.lease is not lease or not worker.is_alive()
+                    or worker.stop_event.is_set() or worker.drain_event.is_set()):
+                raise ValueError('The current Watcher changed during checkpoint preparation.')
+            # A failed readback can follow a committed replace. Do not treat
+            # that uncertainty as proof that no checkpoint was published.
+            self._update_checkpoint_write_uncertain = True
             record.save(lease)
             self._update_continuation = record
+            self._update_checkpoint_write_uncertain = False
             self._update_context_target = worker.linked_target if contextual else None
             worker.request_update_pause()
-            self._set_watcher_recording(False)
-            self.status_var.set(gettext('Finishing the current upload before updating…'))
         self.flights.stop()
         self.utc_sync.stop()
         if self.preflight_worker is not None and self.preflight_worker.is_alive():
@@ -1236,9 +1260,26 @@ class WatcherUpdateMixin:
         Returns:
             None: Schedules a verified continuation after its writers settle;
                 unresolved work keeps an actionable reason instead of abandonment.
+                With no checkpoint record, restores only the exact live
+                non-draining Watcher UTC demand after a cancelled gate opens.
         """
         record = getattr(self, '_update_continuation', None)
         if record is None:
+            worker = getattr(self, 'worker', None)
+            if (
+                worker is not None and worker.is_alive()
+                and not worker.stop_event.is_set()
+                and not worker.drain_event.is_set()
+                and not getattr(self, 'exiting', False)
+                and not getattr(self, '_update_checkpoint_write_uncertain', False)
+                and not getattr(
+                    getattr(self, 'updates', None), 'close_pending', False,
+                )
+                and not getattr(self, '_ordinary_restart_closing', False)
+                and not type(self).watcher_reset_blocked(self)
+                and not self.flights.busy()
+            ):
+                self.refresh_utc_sync()
             return
         if not record.update_session:
             # This is a local cancellation before helper creation; the nonce

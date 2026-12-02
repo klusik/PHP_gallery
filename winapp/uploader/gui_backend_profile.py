@@ -15,26 +15,56 @@ from pathlib import Path
 import re
 from typing import Literal
 
-from .watcher.capture_session import verify_unfrozen_capture
+from .watcher.capture_session import (
+    StartupFinishCandidate, inspect_finish_plan, verify_unfrozen_capture,
+)
 from .flight_jobs import SessionPlan, WatcherContinuation, WorkspaceLease, read_document
+from .import_commands import can_rebuild_import_queue
 from .models import (
     ImportJob, JsonValue, LEGACY_UPLOAD_UNCERTAIN_REASON,
     LINKED_UPLOAD_UNCERTAIN_REASON,
 )
 from .state_store import (
     JobStateStore,
+    TransientImportReadError,
     accepted_work_owner,
+    is_transient_local_read_error,
     linked_upload_state_path,
     load_upload_state_for_mutation,
     read_import_binding_entries,
 )
-from .watcher.queue import WatchQueueStore
-from .watcher.profile import WATCHER_CONTINUATION_FILES, WatcherProfile, _local_entry
+from .watcher.queue import (
+    WATCH_QUEUE_REPAIR_WITNESS_NAME,
+    WatchQueueStore,
+)
+from .watcher.profile import (
+    WATCHER_CONTINUATION_FILES, WatcherProfile,
+    _local_entry, active_capture_expects_journal,
+)
 
 GuiProfileRefusal = Literal[
     'profile', 'import', 'watcher_profile', 'watcher_restart', 'flight_journal',
     'once_journal', 'upload_history',
 ]
+GuiProfileRetryReason = Literal['armed_missing_capture_journal']
+
+
+@dataclass(frozen=True)
+class GuiProfileRetryTarget:
+    """Identify the exact active capture whose primary journal is absent.
+
+    Attributes:
+        reason (GuiProfileRetryReason): Narrow retry reason established by the
+            independent active-capture marker.
+        binding (str): Exact destination fingerprint of the unfinished plan.
+        session_id (str): Opaque plan identity equal to its directory name.
+        session_directory (Path): Exact flight session requiring a fresh read.
+    """
+
+    reason: GuiProfileRetryReason
+    binding: str
+    session_id: str
+    session_directory: Path
 
 
 @dataclass(frozen=True)
@@ -42,6 +72,21 @@ class GuiProfileWork:
     """Identify refused work admission or explicit recovery rows for Qt.
 
     The refusal stage is a fixed diagnostic label safe for the support log.
+
+    Attributes:
+        blocked (bool): Whether the profile keeps native upload writers fenced.
+        recoverable_imports (tuple[str, ...]): Exact admitted Import identities.
+        recoverable_capture (bool): Whether retained capture evidence is reviewable.
+        restart (WatcherContinuation | None): Exact validated restart permission.
+        reset_pending (bool): Whether the dedicated reset owner remains admitted.
+        refusal_stage (GuiProfileRefusal | None): Fixed refusal category.
+        retry_target (GuiProfileRetryTarget | None): Exact missing journal intent.
+        retry_target_verified (bool): Whether its restored journal passed checks.
+        retry_finish (StartupFinishCandidate | None): Exact restored Finish cutoff.
+        retryable_io (bool): Whether read-only I/O may be retried safely.
+        paused_imports (tuple[str, ...]): Exact admitted paused Import identities.
+        running_imports (tuple[str, ...]): Exact admitted unfinished jobs with
+            a durable running intent. Dispatch requires a fresh FIFO and owner check.
     """
 
     blocked: bool
@@ -50,20 +95,39 @@ class GuiProfileWork:
     restart: WatcherContinuation | None = None
     reset_pending: bool = False
     refusal_stage: GuiProfileRefusal | None = None
+    retry_target: GuiProfileRetryTarget | None = None
+    retry_target_verified: bool = False
+    retry_finish: StartupFinishCandidate | None = None
+    retryable_io: bool = False
+    paused_imports: tuple[str, ...] = ()
+    running_imports: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class CaptureAdmission:
-    """Carry read-only ownership proof for retained capture sessions."""
+    """Carry read-only ownership proof for retained capture sessions.
+
+    Attributes:
+        blocked (bool): Whether capture evidence refuses full profile admission.
+        pending (bool): Whether one retained capture still needs its worker owner.
+        uncertain (frozenset[tuple[str, str]]): Exact uncertain source/digest pairs.
+        retry_target (GuiProfileRetryTarget | None): Exact absent-journal intent.
+        retry_target_verified (bool): Whether the restored journal passed checks.
+        retry_finish (StartupFinishCandidate | None): Exact eligible Finish cutoff.
+    """
 
     blocked: bool = False
     pending: bool = False
     uncertain: frozenset[tuple[str, str]] = frozenset()
+    retry_target: GuiProfileRetryTarget | None = None
+    retry_target_verified: bool = False
+    retry_finish: StartupFinishCandidate | None = None
 
 
 def _inspect_captures(
     root: Path, *, once: bool = False, binding: str | None = None, scope: str = '',
     admitted_markers: bool = False,
+    expected_retry_target: GuiProfileRetryTarget | None = None,
 ) -> CaptureAdmission:
     """Recognize retained Watcher work without opening a capture writer.
 
@@ -73,6 +137,8 @@ def _inspect_captures(
         binding (str | None): Verified current capture target supporting recovery.
         scope (str): Exact approved linked scope or empty for API-key sessions.
         admitted_markers (bool): The top-level ordinary restart markers were verified.
+        expected_retry_target (GuiProfileRetryTarget | None): Exact missing-journal
+            candidate from an earlier read, or None for initial inspection.
     Returns:
         CaptureAdmission: Refusal, retained work and exact uncertain head witnesses.
     Raises:
@@ -81,8 +147,19 @@ def _inspect_captures(
     """
     pending_capture = False
     uncertain: set[tuple[str, str]] = set()
+    retry_target: GuiProfileRetryTarget | None = None
+    retry_target_verified = False
+    retry_finish: StartupFinishCandidate | None = None
+    pending_plan_count = 0
+    if expected_retry_target is not None and (
+            once or expected_retry_target.reason != 'armed_missing_capture_journal'
+            or not isinstance(expected_retry_target.binding, str)
+            or re.fullmatch(r'[0-9a-f]{64}', expected_retry_target.binding) is None
+            or expected_retry_target.session_id != expected_retry_target.session_directory.name
+            or expected_retry_target.session_directory.parent != root):
+        return CaptureAdmission(blocked=True)
     if not _local_entry(root, directory=True):
-        return CaptureAdmission()
+        return CaptureAdmission(blocked=expected_retry_target is not None)
     for entry in root.iterdir():
         if entry.is_symlink():
             return CaptureAdmission(blocked=True)
@@ -117,9 +194,41 @@ def _inspect_captures(
         journal = entry / "watch-drain.json"
         exists = _local_entry(journal)
         if plan is not None and not plan.completed:
+            pending_plan_count += 1
             if (once or not binding or plan.binding != binding
-                    or not exists or plan.local_only or plan.abandoned):
+                    or plan.local_only or plan.abandoned):
                 return CaptureAdmission(blocked=True)
+            if not exists:
+                # _local_entry returns False only for true absence and raises
+                # for a present unsafe entry. Neither witness grants a queue.
+                if (retry_target is not None
+                        or _local_entry(entry / WATCH_QUEUE_REPAIR_WITNESS_NAME)
+                        or not active_capture_expects_journal(entry, binding)):
+                    return CaptureAdmission(blocked=True)
+                candidate = GuiProfileRetryTarget(
+                    'armed_missing_capture_journal', binding,
+                    plan.session_id, entry,
+                )
+                if (expected_retry_target is not None
+                        and candidate != expected_retry_target):
+                    return CaptureAdmission(blocked=True)
+                retry_target = candidate
+                pending_capture = True
+                continue
+            expected_session = (
+                expected_retry_target is not None
+                and entry == expected_retry_target.session_directory
+                and plan.session_id == expected_retry_target.session_id
+                and plan.binding == expected_retry_target.binding
+            )
+            finish_candidate = None
+            if expected_session:
+                if (_local_entry(entry / WATCH_QUEUE_REPAIR_WITNESS_NAME)
+                        or not active_capture_expects_journal(entry, binding)):
+                    return CaptureAdmission(blocked=True)
+                finish_candidate = inspect_finish_plan(plan, binding)
+                if finish_candidate is None:
+                    return CaptureAdmission(blocked=True)
             row = WatchQueueStore.read_journal(journal)
             folder, recursive = row.get('folder'), row.get('recursive')
             if not isinstance(folder, str) or not Path(folder).is_absolute() or type(recursive) is not bool:
@@ -132,6 +241,11 @@ def _inspect_captures(
             queue.restore(read_only=True, for_close=True)
             if queue.data.get('order_verified') is not True:
                 return CaptureAdmission(blocked=True)
+            if expected_session:
+                if queue.data.get('initial_captured') is not True:
+                    return CaptureAdmission(blocked=True)
+                retry_target_verified = True
+                retry_finish = finish_candidate
             pending_capture = True
             head = queue.head()
             if head is not None and head.state == 'uncertain' and head.sha256:
@@ -158,7 +272,17 @@ def _inspect_captures(
                 return CaptureAdmission(blocked=True)
             if not once and plan is None and row.get("completed") is not True:
                 return CaptureAdmission(blocked=True)
-    return CaptureAdmission(pending=pending_capture, uncertain=frozenset(uncertain))
+    if (retry_target is not None or expected_retry_target is not None) and pending_plan_count != 1:
+        return CaptureAdmission(blocked=True)
+    if expected_retry_target is not None and retry_target is None and not retry_target_verified:
+        return CaptureAdmission(blocked=True)
+    return CaptureAdmission(
+        blocked=retry_target is not None and not retry_target_verified,
+        pending=pending_capture, uncertain=frozenset(uncertain),
+        retry_target=retry_target or expected_retry_target,
+        retry_target_verified=retry_target_verified,
+        retry_finish=retry_finish,
+    )
 
 
 def _inspect_import_queue(
@@ -185,9 +309,9 @@ def _inspect_import_queue(
     path = directory / 'watch-drain.json'
     if (not _local_entry(queue_root, directory=True)
             or not _local_entry(directory, directory=True) or not _local_entry(path)):
-        # An interruption before the queue exists can preserve exact order
-        # only if this is a one-item selection whose transfer never began.
-        if len(job.items) == 1 and not job.items[0].attempt_count:
+        # Rebuild only when the job itself proves no dispatch was possible,
+        # with the original single-item predecessor exception.
+        if can_rebuild_import_queue(job):
             return frozenset()
         return None
     queue = WatchQueueStore(
@@ -258,6 +382,7 @@ def inspect_gui_profile_work(
     restart_version: str | None = None,
     installer_restart: tuple[str, str] | None = None,
     linked_history_recovery: bool = False,
+    expected_retry_target: GuiProfileRetryTarget | None = None,
 ) -> GuiProfileWork:
     """Determine which retained operations have a verified Qt recovery owner.
 
@@ -272,8 +397,10 @@ def inspect_gui_profile_work(
             its exact installed target version, or None for an ordinary launch.
         linked_history_recovery (bool): Admit at most one safe standalone linked
             uncertainty marker per target ledger for native review-only UI.
+        expected_retry_target (GuiProfileRetryTarget | None): Exact prior missing
+            capture-journal target to require during a fresh full inspection.
     Returns:
-        GuiProfileWork: Work admission refusal or stable explicitly recoverable job IDs.
+        GuiProfileWork: Full admission, exact retry evidence, or fixed refusal.
             Unknown or incompatible work retains its qualified owner and records
             a fixed refusal stage suitable for diagnostics.
     """
@@ -292,6 +419,8 @@ def inspect_gui_profile_work(
             if set(bindings).difference(job.id for job in jobs):
                 return GuiProfileWork(True, refusal_stage=stage)
             recoverable = []
+            paused_imports = []
+            running_imports = []
             import_uncertain: set[tuple[str, str]] = set()
             import_binding = capture_binding if capture_scope else legacy_import_binding
             queue_root = profile / 'import-queues'
@@ -316,6 +445,10 @@ def inspect_gui_profile_work(
                     return GuiProfileWork(True, refusal_stage=stage)
                 import_uncertain.update(verified)
                 recoverable.append(job)
+                if job.paused:
+                    paused_imports.append(job.id)
+                elif job.restart_state == 'running' and not job.finished_at:
+                    running_imports.append(job.id)
             stage = 'watcher_profile'
             watcher = WatcherProfile.load(flights)
             reset_pending = watcher is not None and watcher.pending
@@ -362,10 +495,15 @@ def inspect_gui_profile_work(
                 if not admitted_markers:
                     return GuiProfileWork(True, refusal_stage=stage)
             stage = 'flight_journal'
-            capture = CaptureAdmission() if reset_pending else _inspect_captures(
-                flights, binding=compatible_binding, scope=capture_scope, admitted_markers=admitted_markers,
+            capture = (
+                CaptureAdmission(blocked=expected_retry_target is not None)
+                if reset_pending else _inspect_captures(
+                    flights, binding=compatible_binding, scope=capture_scope,
+                    admitted_markers=admitted_markers,
+                    expected_retry_target=expected_retry_target,
+                )
             )
-            if capture.blocked:
+            if capture.blocked and capture.retry_target is None:
                 return GuiProfileWork(True, refusal_stage=stage)
             stage = 'once_journal'
             if not reset_pending and _inspect_captures(profile / "once-queues", once=True).blocked:
@@ -432,7 +570,50 @@ def inspect_gui_profile_work(
                     if ((target_binding == compatible_binding and capture.pending)
                             or (restart is not None and target_binding == restart.binding)):
                         return GuiProfileWork(True, refusal_stage=stage)
-    except (OSError, ValueError, RuntimeError, TypeError, RecursionError):
-        return GuiProfileWork(True, refusal_stage=stage)
+    except RuntimeError as error:
+        # accepted_work_owner uses this fixed error only when its nonblocking
+        # native profile-lock acquisition fails. With an already pinned retry
+        # target, the full read-only check can safely run again after release.
+        owner_lock_refused = (
+            expected_retry_target is not None
+            and stage == 'profile'
+            and str(error) == (
+                'Another process owns accepted work or its lock is unavailable.'
+            )
+        )
+        return GuiProfileWork(
+            True, refusal_stage=stage,
+            retry_target=expected_retry_target if owner_lock_refused else None,
+            retryable_io=owner_lock_refused,
+        )
+    except (OSError, ValueError, TypeError, RecursionError) as error:
+        transient_import_read = (
+            stage == 'import'
+            and (
+                isinstance(error, TransientImportReadError)
+                or isinstance(error, OSError)
+                and is_transient_local_read_error(error)
+            )
+        )
+        return GuiProfileWork(
+            True, refusal_stage=stage,
+            retry_target=expected_retry_target if isinstance(error, OSError) else None,
+            retryable_io=(
+                expected_retry_target is not None and isinstance(error, OSError)
+            ) or transient_import_read,
+        )
     recoverable.sort(key=lambda job: job.created_at, reverse=True)
-    return GuiProfileWork(False, tuple(job.id for job in recoverable), capture.pending, restart, reset_pending)
+    if capture.retry_target is not None and not capture.retry_target_verified:
+        return GuiProfileWork(
+            True, refusal_stage='flight_journal',
+            retry_target=capture.retry_target,
+            retry_finish=capture.retry_finish,
+        )
+    return GuiProfileWork(
+        False, tuple(job.id for job in recoverable), capture.pending, restart,
+        reset_pending, retry_target=capture.retry_target,
+        retry_target_verified=capture.retry_target_verified,
+        retry_finish=capture.retry_finish,
+        paused_imports=tuple(paused_imports),
+        running_imports=tuple(running_imports),
+    )

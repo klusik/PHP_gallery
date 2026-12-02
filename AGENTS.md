@@ -1,26 +1,30 @@
 # Repository Guidelines
 
+## User Experience First (Binding Product Rule)
+
+**User need → desired user experience → interaction design → architecture →
+technical implementation.** All developers and agents must apply the
+[product design contract](docs/PRODUCT_DESIGN_PRINCIPLES.md) in proposals,
+implementation, and review across the web, Admin, WinApp (Tk and Qt),
+and future apps. Define intent, the mental model, invariants and UX evidence.
+Recover safe work automatically and preserve authorization and data.
+
+## WinApp Qt-first (Binding)
+
+Prioritize Qt/PySide6. Keep domain logic shared and reserve Tk work for
+critical maintenance and compatibility. Follow the
+[backend strategy](docs/WINAPP_GUI_BACKENDS.md#development-and-support-policy).
+
 ## Authoring Contract (Read Before Editing)
 
-Read this and affected area rules before edits. User rules prevail; nested
-AGENTS are not automatic.
+Read affected rules and nested AGENTS before editing. User rules prevail.
+Verify branch, scope, owners and declaration examples. Public/Admin UI changes
+follow the [design contract](docs/ADMIN_DESIGN.md) and require rendered desktop
+and narrow verification.
 
-**Before writing:** verify task/branch scope, find the domain owner and a
-compliant declaration, and read affected contracts below.
-For **every public/Admin UI change**, automatically follow
-[the mandatory design contract](docs/ADMIN_DESIGN.md): compact translucent surfaces,
-trigger-anchored panels, Theme tokens and action hierarchy from the approved
-visitor bell/PDF/music treatment. Verify rendered desktop/narrow results without
-waiting for user requests/corrections.
-
-**While writing:** write declarations and factual permanent docs together.
-Preserve comments. Fix repeated problems throughout the batch;
-never weaken types, checks, limits or baselines for PASS.
-
-**Before FULL:** complete the impact review in
-[authoring](docs/AGENT_AUTHORING.md).
-**Before handing off:** review diff/new files, push only the authorized branch,
-inspect exact-SHA CI and state missing coverage.
+Write declarations and permanent docs together. Preserve comments, address
+recurring faults and keep types, checks, limits and baselines strict.
+Complete the [authoring impact review](docs/AGENT_AUTHORING.md) before FULL.
 
 ## Read the applicable area before editing
 
@@ -39,22 +43,20 @@ inspect exact-SHA CI and state missing coverage.
 | Compatibility | [lifecycle contract](docs/COMPATIBILITY_LIFECYCLE.md) |
 | Releases | [RELEASE.md](RELEASE.md), [lifecycle](docs/RELEASE_LIFECYCLE.md), [docs rules](docs/AGENTS.md) |
 
-Read applicable rows; scoped rules cannot waive authorization, CI or security.
-[Historical CI notes](docs/AGENT_CI_HISTORY.md) grant no permission or
-installation proof.
+Scoped rules preserve authorization, CI and security.
+[CI history](docs/AGENT_CI_HISTORY.md) grants no permission or install proof.
 
 ## Branch authorization and repository safety
 
-Run all Git commands outside the sandbox: the user requires this because
-sandboxed Git cannot reliably write refs or access the configured remote.
+Run all Git commands outside the sandbox.
 
-Before writes, verify branch/HEAD, exact remote repository/head, task scope and
-write access. An implementation/fix request authorizes automatic feature creation
-from verified `origin/develop`, checkout, commits, exact feature push and hosted
-BASIC; never ask again for routine branch permission. Reuse an explicitly selected
-suitable branch. Allowed: `feature/*`, `fix/*`, `bugfix/*`, `hotfix/*`, `codex/*`;
-new work uses `feature/`. Missing identity/access is **BLOCKED / not CI-qualified**;
-request only missing access or genuinely unclear scope.
+Verify local and remote HEAD, repository, task scope and write access.
+Implementation authorizes feature creation from verified `origin/develop`,
+checkout, commits, exact feature push and hosted BASIC. Reuse an explicitly
+selected suitable branch. New work uses `feature/`.
+Allowed prefixes are `feature/`, `fix/`, `bugfix/`, `hotfix/` and `codex/`.
+Request only missing access or genuinely unclear scope. Missing identity/access
+blocks CI qualification.
 
 **Never directly mutate `develop`/`main`**, by Git or API: no push, force-push,
 FF, reset, deletion, ref update or merge. Integration, squash, release, tags and
@@ -69,19 +71,16 @@ squash requires an exact old-head lease and the
 [checkpoint](.github/AGENTS.md#squash-checkpoint-after-preparation).
 Do not routinely prune refs.
 
-Create features with `git switch --no-track --create feature/name origin/develop`
-from the verified base; never inherit that base branch's upstream.
-Its first push uses `git push --set-upstream origin HEAD:refs/heads/feature/name`.
-Verify `git branch -vv` after creation/push and before handoff: develop/main track
-their same-named origin refs; features track only their own remote (or none before
-first push). Check commit equality separately; tracking does not prove freshness.
+Create features with `git switch --no-track --create feature/name origin/develop`.
+First push with `git push --set-upstream origin HEAD:refs/heads/feature/name`.
+Check `git branch -vv` and commit equality after creation/push and before
+handoff. Every tracked branch uses its same-named origin ref.
 
-Never commit credentials, config.php, caches, uploads or deploy archives. Use
-config.example.php and existing access services. Ignored `.claude/`, `.codex/`,
-`.agent/`, `.agent-local/` hold only tool paths/settings/notes; ignore new state
-folders before use. Keep `.agents/`/`.github/` tracked and local state
-unpackaged.
-Revalidate saved tool paths before retrying missing executables.
+Keep credentials, config.php, caches, uploads and deploy archives out of Git.
+Use config.example.php and existing access services. Ignore tool paths,
+settings and notes in `.claude/`, `.codex/`, `.agent/`, `.agent-local/`, and
+new local state folders. Track `.agents/` and `.github/`. Keep local state out
+of packages. Revalidate saved tool paths before retrying missing executables.
 
 ## Code and declaration essentials
 
@@ -135,16 +134,15 @@ focused diagnosis requires an observed environment-specific CI failure,
 inaccessible CI or explicit user request. Red/slow CI remains available;
 local evidence never replaces hosted qualification.
 
-Finish source/tests/permanent docs -> commit -> exact working-branch push ->
-hosted **Basic source checks**. Feature pushes/final squash check BASIC syntax
-and changed declarations, omitting headers/FULL inventory. Review headers before
-commit; an early header gate needs a separately qualified scanner/CI change.
+Finish source, tests and docs, commit, push the exact branch and check hosted
+**Basic source checks**. BASIC checks syntax and changed declarations. Review
+headers before commit. FULL owns inventory. An early header gate needs
+separate scanner and CI qualification.
 
 Integration/release require separate approval and all candidate, seal, lease,
 owner, FULL, protected-FF, assembly and publication rules in
 [CI instructions](.github/AGENTS.md), [coverage contract](docs/CI_COVERAGE_REUSE_CONTRACT.md),
 [RELEASE.md](RELEASE.md) and [lifecycle](docs/RELEASE_LIFECYCLE.md).
-Those full rules are mandatory; this summary grants no exceptions.
 
 Hosted preparation owns modules, index inventory and complete-file manifest
 hashes in dependency order. Stage every new/deleted path, including development/
@@ -154,10 +152,10 @@ once per failed batch, then linked JSON; raw logs only for FAIL/BLOCKED/material
 SKIP. Immutable bases: feature BASIC origin/main merge-base, integration observed
 develop P, release delta A. Missing history/base is BLOCKED, never HEAD.
 
-Handoff: workflow URL, branch, exact checked/prepared SHA, immutable base, required
-results and missing/manual coverage. Failed/blocked/missing/cancelled/skipped/stale
-mandatory checks and earlier-SHA evidence never qualify a candidate. Distinguish
-BASIC-only, FULL-qualified, PR-open, merged/tagged, draft-ready and published.
+Handoff reports the workflow URL, branch, exact checked/prepared SHA, immutable
+base, required results and missing/manual coverage. Qualification requires
+current successful mandatory checks. Distinguish BASIC, FULL, open PR, merge/tag,
+draft and publication.
 
 ## Before-commit and handoff checklist
 
@@ -172,4 +170,4 @@ BASIC-only, FULL-qualified, PR-open, merged/tagged, draft-ready and published.
 - Verify exact-SHA CI and [persisted metadata](app/AGENTS.md); state gaps.
   All GitHub titles, bodies and comments are English; chat may be Czech.
 
-Keep root at 6-10 kB; keep lessons topical. Measure prevention; size/fixture PASS does not prove effectiveness.
+Keep root at 6-10 kB. Keep lessons topical and measure prevention.

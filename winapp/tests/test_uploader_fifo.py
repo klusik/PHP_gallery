@@ -51,6 +51,13 @@ CAPTURE_FIXTURE_STEP_SECONDS = 0.1
 # Rationale: Repeated short reads keep the same deadline checks responsive.
 FIFO_EVENT_POLL_SECONDS = 0.05
 
+# Purpose: Keep transient inventory Retry-After tests deterministic.
+# Type: int. Units: seconds. Scope: one safe inventory retry regression.
+# Consumers: UploaderFifoTests 503 live-deadline cases.
+# Rationale: Five minutes matches the queue retry ceiling and exceeds both
+# controlled wall-clock shifts without relying on real network time.
+INVENTORY_RETRY_AFTER_FIXTURE_SECONDS = 300
+
 # Purpose: Let a fixture hash remain physically held beyond the dispatch assertion.
 # Type: float. Units: seconds. Scope: one historical-read worker regression.
 # Consumers: UploaderFifoTests.test_held_initial_fingerprint_does_not_block_new_head_dispatch.
@@ -333,6 +340,71 @@ class UploaderFifoTests(unittest.TestCase):
         monotonic_now[0] = monotonic_deadline
         self.scan()
         self.assertEqual(23, len([stage for stage, name in self.trace if stage == 'upload']))
+
+    def test_inventory_503_retry_after_uses_live_deadline_after_forward_wall_jump(self) -> None:
+        """Keep a safe 503 inventory retry behind its monotonic deadline.
+
+        Returns:
+            None: A forward wall jump cannot trigger an early inventory or upload.
+        """
+        real_monotonic = watcher_worker.time.monotonic
+        monotonic_now = [real_monotonic()]
+        watcher_worker.time.monotonic = lambda: monotonic_now[0]
+        self.create('a.png')
+        failure = LinkingResponseError(
+            'linking', 'app_linking_inventory', 503, 'json', 'http_status',
+            retry_after_seconds=INVENTORY_RETRY_AFTER_FIXTURE_SECONDS,
+        )
+        self.worker.remote_inventory.last_error = failure
+        self.worker.remote_inventory.refresh.return_value = False
+        self.worker.remote_inventory.refresh.side_effect = None
+        self.scan()
+        head = self.worker._queue.head()
+        assert head is not None
+        monotonic_deadline = self.worker._retry_monotonic_deadlines[head.item_id]
+
+        self.now = head.next_retry_at + INVENTORY_RETRY_AFTER_FIXTURE_SECONDS
+        self.worker.remote_inventory.refresh.side_effect = self.inventory
+        self.worker.remote_inventory.last_error = None
+        self.scan()
+        self.assertEqual([], self.trace)
+
+        monotonic_now[0] = monotonic_deadline
+        self.scan()
+        self.assertEqual(['inventory', 'upload'], [stage for stage, _ in self.trace])
+
+    def test_inventory_503_retry_after_uses_live_deadline_after_backward_wall_jump(self) -> None:
+        """Let safe inventory retry proceed when monotonic delay expires.
+
+        Returns:
+            None: A backward wall jump cannot extend a live retry past its floor.
+        """
+        real_monotonic = watcher_worker.time.monotonic
+        monotonic_now = [real_monotonic()]
+        watcher_worker.time.monotonic = lambda: monotonic_now[0]
+        self.create('a.png')
+        failure = LinkingResponseError(
+            'linking', 'app_linking_inventory', 503, 'json', 'http_status',
+            retry_after_seconds=INVENTORY_RETRY_AFTER_FIXTURE_SECONDS,
+        )
+        self.worker.remote_inventory.last_error = failure
+        self.worker.remote_inventory.refresh.return_value = False
+        self.worker.remote_inventory.refresh.side_effect = None
+        self.scan()
+        head = self.worker._queue.head()
+        assert head is not None
+        monotonic_deadline = self.worker._retry_monotonic_deadlines[head.item_id]
+
+        self.now = head.next_retry_at - INVENTORY_RETRY_AFTER_FIXTURE_SECONDS
+        self.worker.remote_inventory.refresh.side_effect = self.inventory
+        self.worker.remote_inventory.last_error = None
+        monotonic_now[0] = monotonic_deadline - 1
+        self.scan()
+        self.assertEqual([], self.trace)
+
+        monotonic_now[0] = monotonic_deadline
+        self.scan()
+        self.assertEqual(['inventory', 'upload'], [stage for stage, _ in self.trace])
 
     def test_unstable_head_prevents_every_later_request(self) -> None:
         """Retain a partial older file even when the newer file is stable.
@@ -835,6 +907,7 @@ class UploaderFifoTests(unittest.TestCase):
         self.addCleanup(release_upload.set)
         app = object.__new__(self.main.WatcherApp)
         app.worker = self.worker
+        app.utc_sync = mock.Mock()
         app.events = self.worker.events
         app.flights = SimpleNamespace(
             ui_language=SimpleNamespace(get=lambda: 'en'),
@@ -1003,6 +1076,7 @@ class UploaderFifoTests(unittest.TestCase):
 
         app = object.__new__(self.main.WatcherApp)
         app.worker = self.worker
+        app.utc_sync = mock.Mock()
         app.events = self.worker.events
         app.flights = SimpleNamespace(
             ui_language=SimpleNamespace(get=lambda: 'en'),
@@ -1054,6 +1128,10 @@ class UploaderFifoTests(unittest.TestCase):
         self.assertFalse(self.worker._force_stop_requested.is_set())
         self.assertFalse(self.worker._producer_stop.is_set())
         self.now = max(self.now, head.next_retry_at)
+        monotonic_deadline = self.worker._retry_monotonic_deadlines[head.item_id]
+        real_monotonic = watcher_worker.time.monotonic
+        elapsed = max(0.0, monotonic_deadline - real_monotonic())
+        watcher_worker.time.monotonic = lambda: real_monotonic() + elapsed
         self.worker._consumer_wake.set()
 
         self.worker.join(FIFO_FIXTURE_WAIT_SECONDS)

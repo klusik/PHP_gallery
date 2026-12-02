@@ -1070,6 +1070,7 @@ class GuiModeOwner:
                 raise
     def select_linked(
         self, target: LinkedUploadTarget, *, expected: ModeView | None = None,
+        expected_current: ModeView | None = None,
     ) -> ModeView:
         """Complete an explicit target choice against verified GUI mode evidence.
 
@@ -1082,6 +1083,9 @@ class GuiModeOwner:
             expected (ModeView | None): Exact view captured before background
                 verification; non-None restricts recovery to its unchanged saved
                 account/gallery/scope. None retains explicit target selection.
+            expected_current (ModeView | None): Exact current view captured at
+                the explicit selection boundary. It fences stale background
+                commits without restricting the user-selected target.
 
         Returns:
             ModeView: Active linked view after durable mode publication.
@@ -1092,6 +1096,10 @@ class GuiModeOwner:
         with self._lock:
             if self._coordinator is None or self._view is None:
                 raise ModeCoordinatorError('Upload mode is unavailable.')
+            if (expected is not None and expected_current is not None):
+                raise ModeCoordinatorError('Upload mode selection is ambiguous.')
+            if expected_current is not None and self._view is not expected_current:
+                raise ModeCoordinatorError('Upload mode changed before selection.')
             if expected is not None:
                 record = expected.record
                 if (self._view is not expected or record is None
@@ -1136,20 +1144,27 @@ class GuiModeOwner:
                     self._view = None
                 raise
 
-    def select_legacy(self) -> ModeView:
+    def select_legacy(self, expected: ModeView | None = None) -> ModeView:
         """Honor only an explicit GUI choice to use the preserved API key.
+
+        Args:
+            expected (ModeView | None): Exact user-selected view to revalidate
+                under the owner lock before changing the persistent mode.
 
         Returns:
             ModeView: Current verified legacy state after any required publish.
-
         Raises:
             ModeCoordinatorError: Work, config or mode evidence is unavailable.
         """
         with self._lock:
             if self._coordinator is None or self._view is None:
                 raise ModeCoordinatorError('Upload mode is unavailable.')
+            if expected is not None and self._view is not expected:
+                raise ModeCoordinatorError('Upload mode changed before selection.')
             try:
-                self._view = self._coordinator.select_legacy(self._view)
+                self._view = self._coordinator.select_legacy(
+                    expected if expected is not None else self._view,
+                )
                 return self._view
             except Exception:
                 try:

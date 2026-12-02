@@ -5,33 +5,48 @@
 # Purpose: Verify optional dispatch evidence and offline map behavior.
 # Responsibilities:
 #   - Cover identity classification, archived imports and session isolation.
-#   - Exercise real map projection, offline rendering and AIRAC cache identity.
+#   - Exercise map projection, bounded tile reads, offline rendering and AIRAC
+#     cache identity.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 """Portable dispatch tests without a SimBrief account or live tile service."""
 
 from contextlib import closing
+from datetime import datetime, timezone
 import io
 import json
 import sqlite3
 import tempfile
 import unittest
 from dataclasses import replace
+from email.message import Message
+from email.utils import formatdate
 from pathlib import Path
-from unittest.mock import patch
+from types import TracebackType
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, urlparse
+from urllib.request import Request
+from unittest.mock import MagicMock, patch
 
 from PIL import Image
 
-from uploader.flight_maps import MAP_SIZE, MAP_DPI, map_viewport, print_size, project, render_map
+from uploader.flight_maps import (
+    MAP_SIZE, MAP_DPI, TILE_TIMEOUT_SECONDS, map_viewport, print_size, project,
+    render_map,
+)
 from uploader.flight_navdata import remember_plan
 from uploader.flight_dispatch_owner import (
     SavedDispatchTarget, capture_saved_dispatch_target, persist_saved_dispatch,
 )
 from uploader.flight_jobs import SessionPlan, WorkspaceLease
 from uploader.flight_simbrief import (
-    DispatchPlan, DispatchPoint, fetch_dispatch, identity_query,
-    import_dispatch, load_dispatch, parse_dispatch,
+    FETCH_RETRY_DELAY_SECONDS, FETCH_TIMEOUT, DispatchPlan, DispatchPoint,
+    fetch_dispatch, identity_query, import_dispatch, load_dispatch, parse_dispatch,
 )
+from uploader.linking.core import (
+    UPLOAD_RETRY_AFTER_MAX_SECONDS, validated_retry_after,
+)
+from uploader.retry_timing import RETRY_JITTER_FRACTION
 from uploader.state_store import atomic_write_json
 
 
@@ -286,6 +301,81 @@ class FlightDispatchTests(unittest.TestCase):
                 self.assertGreaterEqual(min(xs + ys), 0.1 - 1e-9)
                 self.assertLessEqual(max(xs + ys), 0.9 + 1e-9)
 
+    def test_map_tile_body_deadline_rejects_late_partial_response(self) -> None:
+        """Reject and avoid caching a multipart tile arriving past its deadline.
+
+        Returns:
+            None: A late body leaves a printable offline map and no partial tile
+                cache entry, with no external provider traffic.
+        """
+        clock = [0.0]
+
+        class SlowTileResponse(io.BytesIO):
+            """Supply two response fragments with the second arriving too late."""
+
+            def __init__(self, current_clock: list[float]) -> None:
+                """Initialize a small body and the fixture's monotonic clock.
+
+                Args:
+                    current_clock (list[float]): Mutable single-value time source.
+
+                Returns:
+                    None: The response can simulate a late body fragment.
+                """
+                super().__init__(b'partial tile body')
+                self.current_clock = current_clock
+                self.read_calls = 0
+
+            def read1(self, size: int = -1) -> bytes:
+                """Return a short fragment and advance fake response time.
+
+                Args:
+                    size (int): Maximum bytes requested by the production reader.
+
+                Returns:
+                    bytes: At most two fixture bytes from the current body.
+                """
+                self.read_calls += 1
+                chunk = super().read1(min(size, 2))
+                self.current_clock[0] = (
+                    TILE_TIMEOUT_SECONDS / 2
+                    if self.read_calls == 1 else TILE_TIMEOUT_SECONDS + 1
+                )
+                return chunk
+
+        response = SlowTileResponse(clock)
+
+        def open_tile(_request: Request, *, timeout: float) -> SlowTileResponse:
+            """Return the controlled response without creating network traffic.
+
+            Args:
+                _request (Request): Production tile request, ignored by fixture.
+                timeout (float): Inactivity timeout passed by the map renderer.
+
+            Returns:
+                SlowTileResponse: Two-fragment controlled response.
+            """
+            self.assertLessEqual(timeout, TILE_TIMEOUT_SECONDS)
+            return response
+
+        with tempfile.TemporaryDirectory() as temporary, patch(
+            'uploader.flight_maps.urlopen', side_effect=open_tile,
+        ) as transport, patch(
+            'uploader.flight_maps.time.monotonic',
+            side_effect=lambda: clock[0],
+        ):
+            raw = render_map(
+                [(0, 0)], Path(temporary), size=(100, 100), draw_track=False,
+            )
+            self.assertEqual(1, transport.call_count)
+            self.assertEqual(2, response.read_calls)
+            self.assertTrue(response.closed)
+            self.assertEqual([], list(Path(temporary).glob('*.png')))
+            self.assertIsNotNone(raw)
+            with Image.open(io.BytesIO(raw)) as image:
+                self.assertEqual((100, 100), image.size)
+                self.assertEqual('unavailable', image.info['tile_status'])
+
     def test_snapshots_are_optional_and_session_scoped(self) -> None:
         """Attach one plan without manufacturing data for another recording.
 
@@ -329,9 +419,260 @@ class FlightDispatchTests(unittest.TestCase):
             None: Missing airport identity cannot be persisted as success.
         """
         with patch("uploader.flight_simbrief.urlopen") as transport:
-            transport.return_value.__enter__.return_value.read.return_value = b'{"fetch":{"status":"Error"}}'
+            transport.return_value.__enter__.return_value.read.side_effect = [
+                b'{"fetch":{"status":"Error"}}', b"",
+            ]
             with self.assertRaises(ValueError):
                 fetch_dispatch("12345")
+            transport.assert_called_once()
+
+    def test_simbrief_total_deadline_stops_a_slow_drip(self) -> None:
+        """Stop a body that makes progress but exceeds the shared wall deadline.
+
+        Returns:
+            None: One partial body is abandoned without extending the fetch.
+        """
+        clock = [0.0]
+
+        def advance_clock() -> float:
+            """Advance six seconds at each deadline observation.
+
+            Returns:
+                float: Monotonic time for the current transport check.
+            """
+            current = clock[0]
+            clock[0] += 6.0
+            return current
+
+        with patch("uploader.flight_simbrief.urlopen") as transport, \
+                patch("uploader.flight_simbrief.time.monotonic", side_effect=advance_clock), \
+                patch("uploader.flight_simbrief.time.sleep") as sleep:
+            transport.return_value.__enter__.return_value.read.side_effect = [
+                b"partial", b"more",
+            ]
+            with self.assertRaises(TimeoutError):
+                fetch_dispatch("12345")
+        transport.assert_called_once()
+        sleep.assert_not_called()
+
+    def test_simbrief_nontransient_http_error_is_not_retried(self) -> None:
+        """Keep client and provider errors terminal without replaying the GET.
+
+        Returns:
+            None: HTTP 404 is surfaced after one identity lookup attempt.
+        """
+        failure = HTTPError(
+            "https://www.simbrief.com/api/xml.fetcher.php", 404,
+            "Not Found", Message(), io.BytesIO(b"not found"),
+        )
+        with patch(
+            "uploader.flight_simbrief.urlopen", side_effect=failure,
+        ) as transport:
+            with self.assertRaises(HTTPError):
+                fetch_dispatch("12345")
+        transport.assert_called_once()
+
+    def test_simbrief_retries_one_transient_get_within_shared_deadline(self) -> None:
+        """Retry one transient provider status using its bounded server delay.
+
+        Returns:
+            None: Delta, HTTP-date and fallback delays replay the same valid GET.
+        """
+        payload = json.dumps({
+            "origin": {"icao_code": "LKPR", "pos_lat": "50", "pos_long": "14"},
+            "destination": {"icao_code": "EDDF", "pos_lat": "50", "pos_long": "8"},
+        }).encode("utf-8")
+        retry_date_now = datetime(2030, 1, 1, tzinfo=timezone.utc).timestamp()
+        retry_date = formatdate(retry_date_now + 7, usegmt=True)
+        cases = (
+            (503, "1", 1.0), (429, retry_date, 7.0), (429, "0", 0.0),
+            (502, "invalid date", 1.0),
+        )
+
+        class FakeResponse:
+            """Stream one valid provider object to the bounded reader."""
+
+            def __init__(self) -> None:
+                """Prepare one complete fixture body and EOF marker.
+
+                Returns:
+                    None: Initializes the ordered fixture response chunks.
+                """
+                self._chunks = iter((payload, b""))
+
+            def __enter__(self) -> "FakeResponse":
+                """Return this response stream to fetch_dispatch.
+
+                Returns:
+                    FakeResponse: This same context-managed fixture response.
+                """
+                return self
+
+            def __exit__(
+                self, _exc_type: type[BaseException] | None,
+                _exception: BaseException | None,
+                _traceback: TracebackType | None,
+            ) -> None:
+                """Finish the synthetic response context.
+
+                Args:
+                    _exc_type (type[BaseException] | None): Body exception type.
+                    _exception (BaseException | None): Body exception if raised.
+                    _traceback (TracebackType | None): Original body traceback.
+
+                Returns:
+                    None: Allows any body exception to propagate.
+                """
+
+            def read(self, size: int) -> bytes:
+                """Return one bounded body chunk.
+
+                Args:
+                    size (int): Maximum bytes requested by the client.
+
+                Returns:
+                    bytes: The next fixture response segment.
+                """
+                return next(self._chunks)[:size]
+
+        self.assertIsNone(validated_retry_after(["0"]))
+        self.assertEqual(0, validated_retry_after(["0"], allow_zero=True))
+        for status, retry_after, expected_delay in cases:
+            with self.subTest(status=status, retry_after=retry_after):
+                headers = Message()
+                headers.add_header("Retry-After", retry_after)
+                failure = HTTPError(
+                    "https://www.simbrief.com/api/xml.fetcher.php", status,
+                    "Transient", headers, io.BytesIO(b"temporary"),
+                )
+                with patch(
+                    "uploader.flight_simbrief.urlopen",
+                    side_effect=(failure, FakeResponse()),
+                ) as transport, \
+                        patch("uploader.flight_simbrief.time.sleep") as sleep, \
+                        patch(
+                            "uploader.flight_simbrief.time.time",
+                            return_value=retry_date_now,
+                        ):
+                    plan = fetch_dispatch("12345", retry_jitter_sample=lambda: 0.0)
+                self.assertEqual("LKPR", plan.origin)
+                self.assertEqual(2, transport.call_count)
+                sleep.assert_called_once_with(expected_delay)
+                sent_urls = [
+                    call.args[0].full_url for call in transport.call_args_list
+                ]
+                self.assertEqual(1, len(set(sent_urls)))
+                self.assertEqual(
+                    {"userid": ["12345"], "json": ["1"]},
+                    parse_qs(urlparse(sent_urls[0]).query),
+                )
+
+    def test_simbrief_retry_jitter_respects_floor_and_shared_deadline(self) -> None:
+        """Spread fallback retries while retaining server floor and budget.
+
+        Returns:
+            None: Both deterministic samples stay within the invocation budget;
+                Retry-After remains a floor and explicit zero remains immediate.
+        """
+        payload = json.dumps({
+            "origin": {"icao_code": "LKPR"},
+            "destination": {"icao_code": "EDDF"},
+        }).encode("utf-8")
+        maximum_sample_delay = (
+            FETCH_RETRY_DELAY_SECONDS * (1.0 + RETRY_JITTER_FRACTION)
+        )
+        scenarios = (
+            (None, 0.0, FETCH_RETRY_DELAY_SECONDS),
+            (None, 1.0, maximum_sample_delay),
+            (7, 1.0, 7.0),
+            (0, 1.0, 0.0),
+        )
+        for retry_after, sample, expected_delay in scenarios:
+            with self.subTest(retry_after=retry_after, sample=sample):
+                clock = [0.0]
+                headers = Message()
+                if retry_after is not None:
+                    headers.add_header("Retry-After", str(retry_after))
+                failure = HTTPError(
+                    "https://www.simbrief.com/api/xml.fetcher.php", 503,
+                    "Unavailable", headers, io.BytesIO(b"temporary"),
+                )
+                response = MagicMock()
+                response.__enter__.return_value = response
+                response.read.side_effect = [payload, b""]
+
+                def advance_sleep(delay: float) -> None:
+                    """Advance the shared virtual clock by one scheduled wait.
+
+                    Args:
+                        delay (float): Simulated retry delay in seconds.
+                    Returns:
+                        None: Advances only the virtual monotonic clock.
+                    """
+                    clock[0] += delay
+
+                with patch(
+                    "uploader.flight_simbrief.urlopen",
+                    side_effect=(failure, response),
+                ) as transport, patch(
+                    "uploader.flight_simbrief.time.monotonic",
+                    side_effect=lambda: clock[0],
+                ), patch(
+                    "uploader.flight_simbrief.time.sleep",
+                    side_effect=advance_sleep,
+                ) as sleep:
+                    plan = fetch_dispatch(
+                        "12345", retry_jitter_sample=lambda: sample,
+                    )
+
+                self.assertEqual("LKPR", plan.origin)
+                self.assertEqual(2, transport.call_count)
+                sleep.assert_called_once_with(expected_delay)
+                self.assertEqual(expected_delay, clock[0])
+                self.assertLess(clock[0], FETCH_TIMEOUT)
+
+    def test_simbrief_long_retry_after_does_not_bypass_fetch_deadline(self) -> None:
+        """Do not retry when a valid server delay exceeds remaining time.
+
+        Returns:
+            None: Even a delay above Gallery's hint limit suppresses replay.
+        """
+        retry_hints = (
+            str(FETCH_TIMEOUT + 1),
+            str(UPLOAD_RETRY_AFTER_MAX_SECONDS + 1),
+        )
+        for retry_after in retry_hints:
+            with self.subTest(retry_after=retry_after):
+                headers = Message()
+                headers.add_header("Retry-After", retry_after)
+                failure = HTTPError(
+                    "https://www.simbrief.com/api/xml.fetcher.php", 503,
+                    "Unavailable", headers, io.BytesIO(b"temporary"),
+                )
+                with patch(
+                    "uploader.flight_simbrief.urlopen", side_effect=failure,
+                ) as transport, patch(
+                    "uploader.flight_simbrief.time.sleep",
+                ) as sleep:
+                    with self.assertRaises(HTTPError):
+                        fetch_dispatch("12345")
+                transport.assert_called_once()
+                sleep.assert_not_called()
+
+    def test_simbrief_oversized_body_is_terminal_without_retry(self) -> None:
+        """Reject an oversized OFP without replaying a content-policy failure.
+
+        Returns:
+            None: The original request ends after the first over-limit body.
+        """
+        with patch("uploader.flight_simbrief.urlopen") as transport:
+            transport.return_value.__enter__.return_value.read.side_effect = [
+                b"x" * 5,
+            ]
+            with patch("uploader.flight_simbrief.OFP_MAX_BYTES", 4):
+                with self.assertRaisesRegex(ValueError, "too large"):
+                    fetch_dispatch("12345")
+            self.assertEqual(1, transport.call_count)
 
     def test_airac_cache_preserves_ambiguous_coordinates(self) -> None:
         """Keep same-name evidence distinct across cycles and locations.

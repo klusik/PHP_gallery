@@ -1334,6 +1334,14 @@ class WatcherShellMixin:
             """
             worker = self.manual_worker
             if worker is None or not worker.is_alive():
+                job = self.current_job
+                if (job is not None
+                        and getattr(job, "paused", False) is True
+                        and getattr(
+                            self, "_persistent_paused_import_job_id", None,
+                        ) == job.id):
+                    self.resume_manual_upload()
+                    return
                 self.write_log("No active manual import to pause or resume.", "system")
                 return
             if worker.pause_event.is_set():
@@ -1445,8 +1453,12 @@ class WatcherShellMixin:
 
         Returns:
             None: Hides the window when configured or starts coordinated exit.
+                An explicit tray choice withdraws a close still waiting for
+                its local prerequisite or draining required workers.
         """
         if self.tray_icon and self.close_to_tray_var.get():
+            self._cancel_deferred_close()
+            self._cancel_orderly_close_for_tray()
             self.hide_to_tray()
             return
         self.close()

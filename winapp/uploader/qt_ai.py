@@ -5,6 +5,7 @@
 # Purpose: Control the existing mode-admitted AI worker from Qt.
 # Responsibilities: Expose start, stop and progress and keep the profile owned
 #   until the worker and its claimed server request have finished.
+#   Submit changed AI settings through the shared asynchronous Qt Settings owner.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 
@@ -151,6 +152,9 @@ class LinkedAiModeRefusal(RuntimeError):
 
 
 AiWorkerFactory = Callable[[AIEvents], AiWorkerPort]
+RuntimeSaveSubmit = Callable[[
+    RuntimeValues, QLabel, Callable[[RuntimeValues], None], Callable[[], None],
+], bool]
 
 
 class QtAiWorker(QWidget):
@@ -182,14 +186,21 @@ class QtAiWorker(QWidget):
         self._factory = factory
         self._sanitize = sanitize
         self._runtime = runtime
+        self._runtime_forms_attached = runtime is not None
+        self._runtime_save_submit: RuntimeSaveSubmit | None = None
         self._dependencies = dependencies
         self._protected = protected
         self._dependency_kind: str | None = None
         self._values: RuntimeValues = runtime.load() if runtime is not None else {}
         self._advanced_fields: dict[str, QLineEdit] = {}
+        self._save_preferences_button: ActionButton | None = None
+        self._dirty_preferences: set[str] = set()
+        self._filling_preferences = False
         self._events: AIEvents = Queue(maxsize=AI_EVENT_LIMIT)
         self._worker: AiWorkerPort | None = None
         self._preparing = False
+        self._saving_preferences = False
+        self._start_after_preferences = False
         self._stopping = False
         self._reported_running = False
         self._lane = QtReadLane[AiWorkerPort](self._start_prepared, self._prepare_finished, self)
@@ -205,6 +216,7 @@ class QtAiWorker(QWidget):
         quick = QFrame()
         quick.setProperty('settingsCard', True)
         form = QVBoxLayout(quick)
+        self._quick_form_layout = form
         form.setContentsMargins(*AI_CARD_INSETS)
         form.setSpacing(0)
         eyebrow = QLabel(gettext('AI METADATA'))
@@ -225,6 +237,9 @@ class QtAiWorker(QWidget):
         form.addSpacing(AI_ENABLE_GAP_PX)
         self.enabled = ToggleSwitch(gettext('Enable AI metadata worker on this PC'))
         self.enabled.setEnabled(runtime is not None)
+        self.enabled.toggled.connect(
+            lambda _checked: self._mark_preference_dirty('ai_worker_enabled'),
+        )
         form.addWidget(self.enabled, alignment=Qt.AlignmentFlag.AlignLeft)
         form.addSpacing(AI_PREFERENCE_GAP_PX)
         choices = QFormLayout()
@@ -234,6 +249,9 @@ class QtAiWorker(QWidget):
         choices.setVerticalSpacing(AI_QUICK_FORM_SPACING_PX)
         self.backend = QComboBox()
         self.backend.setAccessibleName(gettext('Backend'))
+        self.backend.currentIndexChanged.connect(
+            lambda _index: self._mark_preference_dirty('ai_vision_backend'),
+        )
         for code, label in ai_backend_labels().items():
             self.backend.addItem(label, code)
         backend_width = max(
@@ -244,6 +262,9 @@ class QtAiWorker(QWidget):
         choices.addRow(gettext('Backend'), self.backend)
         self.model_version = QLineEdit()
         self.model_version.setAccessibleName(gettext('Model version'))
+        self.model_version.textChanged.connect(
+            lambda _text: self._mark_preference_dirty('ai_model_version'),
+        )
         model_width = (
             self.model_version.fontMetrics().horizontalAdvance(
                 '0' * AI_MODEL_VERSION_CHARACTERS,
@@ -307,6 +328,7 @@ class QtAiWorker(QWidget):
         self.progress.setAccessibleName(gettext("AI metadata worker"))
         form.addWidget(self.progress)
         layout.addWidget(quick)
+        self._outer_form_layout = layout
         if runtime is not None:
             self._build_advanced_form(form, layout)
         self._fill_preferences()
@@ -334,6 +356,9 @@ class QtAiWorker(QWidget):
             field = QLineEdit()
             field.setAccessibleName(gettext(label))
             self._advanced_fields[key] = field
+            field.textChanged.connect(
+                lambda _text, field_key=key: self._mark_preference_dirty(field_key),
+            )
             if key in AI_ADVANCED_HELP:
                 help_text = gettext(AI_ADVANCED_HELP[key])
                 field.setToolTip(help_text)
@@ -356,33 +381,121 @@ class QtAiWorker(QWidget):
         note.setWordWrap(True)
         note.setObjectName('status')
         form.addRow(note)
-        form.addRow(ActionButton(gettext('✓  Save settings'), self._save_preferences))
+        self._save_preferences_button = ActionButton(
+            gettext('✓  Save settings'), self._save_preferences,
+        )
+        form.addRow(self._save_preferences_button)
         quick.addSpacing(AI_STATUS_GAP_PX)
         quick.addWidget(toggle, alignment=Qt.AlignmentFlag.AlignLeft)
         layout.addWidget(panel)
         toggle.toggled.connect(panel.setVisible)
         panel.hide()
 
-    def _fill_preferences(self) -> None:
+    def _fill_preferences(self, *, preserve_dirty: bool = False) -> None:
         """Reflect the saved AI profile in its only editable Qt workspace.
 
+        Args:
+            preserve_dirty (bool): Keep edited controls while refreshing clean fields.
         Returns:
             None: Updates only AI controls and keeps credentials outside this view.
         """
-        self.enabled.setChecked(self._values.get('ai_worker_enabled') is True)
-        self.backend.setCurrentIndex(self.backend.findData(self._values.get('ai_vision_backend', 'auto')))
-        self.model_version.setText(str(self._values.get('ai_model_version', '')))
-        for key, editor in self._advanced_fields.items():
-            editor.setText(str(self._values.get(key, '')))
+        dirty = set(self._dirty_preferences) if preserve_dirty else set()
+        self._filling_preferences = True
+        try:
+            if 'ai_worker_enabled' not in dirty:
+                self.enabled.setChecked(self._values.get('ai_worker_enabled') is True)
+            if 'ai_vision_backend' not in dirty:
+                self.backend.setCurrentIndex(
+                    self.backend.findData(self._values.get('ai_vision_backend', 'auto')),
+                )
+            if 'ai_model_version' not in dirty:
+                self.model_version.setText(str(self._values.get('ai_model_version', '')))
+            for key, editor in self._advanced_fields.items():
+                if key not in dirty:
+                    editor.setText(str(self._values.get(key, '')))
+        finally:
+            self._filling_preferences = False
+        if not preserve_dirty:
+            self._dirty_preferences.clear()
+
+    def set_runtime_save_handler(self, submit: RuntimeSaveSubmit) -> None:
+        """Use the shared Qt Settings owner for AI form persistence.
+
+        Args:
+            submit (RuntimeSaveSubmit): Existing Settings writer and readback lane.
+        Returns:
+            None: Reuses the profile's single physical RuntimeSettings owner.
+        """
+        self._runtime_save_submit = submit
+
+    def attach_runtime(self, runtime: RuntimeSettings) -> bool:
+        """Enable the existing AI form for one recovered shared profile.
+
+        Args:
+            runtime (RuntimeSettings): Exact settings owner attached to Qt Settings.
+        Returns:
+            bool: True if attached once; False if already attached or AI work is active.
+        """
+        if self._runtime is not None or self._runtime_forms_attached or self.has_work():
+            return False
+        self._runtime = runtime
+        self._build_advanced_form(
+            self._quick_form_layout, self._outer_form_layout,
+        )
+        self._runtime_forms_attached = True
+        self._fill_preferences(preserve_dirty=True)
+        self._show_actions()
+        return True
+
+    def accept_runtime_values(self, values: RuntimeValues) -> None:
+        """Refresh AI baseline while preserving edits not yet submitted.
+
+        Args:
+            values (RuntimeValues): Complete authoritative Settings readback.
+        Returns:
+            None: Updates clean fields and leaves a captured in-flight draft intact.
+        """
+        preserved = set(self._dirty_preferences)
+        self._values = dict(values)
+        if self._saving_preferences:
+            return
+        if not preserved:
+            self._fill_preferences()
+            return
+        self._fill_preferences(preserve_dirty=True)
+
+    def _mark_preference_dirty(self, key: str) -> None:
+        """Track form edits separately from programmatic readback updates.
+
+        Args:
+            key (str): Exact AI setting represented by the edited control.
+        Returns:
+            None: Marks only a current, user-visible form edit.
+        """
+        if not self._filling_preferences:
+            self._dirty_preferences.add(key)
 
     def _save_preferences(self) -> bool:
-        """Publish changed AI settings through the exact saved profile owner.
+        """Save an explicit AI form draft without requesting worker Start.
 
         Returns:
-            bool: True when the draft is already current or has safely persisted.
+            bool: True if the existing Settings lane admitted the operation.
+        """
+        return self._submit_preferences(start_after=False)
+
+    def _submit_preferences(self, *, start_after: bool) -> bool:
+        """Submit a captured AI draft or fresh-read Start through Settings.
+
+        Args:
+            start_after (bool): Continue the existing AI preparation lane only
+                after this exact owner readback verifies the saved enable choice.
+        Returns:
+            bool: True if the shared Settings lane admitted the operation.
         """
         if self._runtime is None:
             return True
+        if self._saving_preferences:
+            return False
         draft: RuntimeValues = {
             'ai_worker_enabled': self.enabled.isChecked(),
             'ai_vision_backend': str(self.backend.currentData()),
@@ -393,19 +506,68 @@ class QtAiWorker(QWidget):
                 value = self._values[key]
                 text = editor.text().strip()
                 draft[key] = text if isinstance(value, str) else type(value)(text)
-            current = self._runtime.load()
-            draft = {key: value for key, value in draft.items() if value != current[key]}
-            if draft:
-                if self._protected():
-                    self.status.setText(gettext('Wait for the current operation to finish.'))
-                    return False
-                self._values = self._runtime.save(draft)
-                self._fill_preferences()
-                self.status.setText(gettext('Configuration saved.'))
         except (OSError, RuntimeError, ValueError, TypeError, KeyError):
             self.status.setText(gettext('Configuration error'))
             return False
-        return True
+        draft = {
+            key: value for key, value in draft.items()
+            if key not in self._values or value != self._values[key]
+        }
+        self._dirty_preferences.clear()
+        if not draft and not start_after:
+            self._fill_preferences()
+            self.status.setText(gettext('Configuration saved.'))
+            return True
+        if draft and self._protected():
+            self.status.setText(gettext('Wait for the current operation to finish.'))
+            self._dirty_preferences.update(draft)
+            return False
+        submit = self._runtime_save_submit
+        if submit is None:
+            self.status.setText(gettext('Configuration error'))
+            self._dirty_preferences.update(draft)
+            return False
+        self._start_after_preferences = start_after
+        admitted = submit(
+            draft, self.status, self._preferences_saved,
+            self._preferences_save_failed,
+        )
+        if admitted:
+            self._saving_preferences = True
+            self._dirty_preferences.update(draft)
+            self._show_actions()
+            return True
+        self._start_after_preferences = False
+        self._dirty_preferences.update(draft)
+        self._show_actions()
+        return False
+
+    def _preferences_saved(self, values: RuntimeValues) -> None:
+        """Apply the exact readback and continue a requested Start if enabled.
+
+        Args:
+            values (RuntimeValues): Fresh complete settings owner readback.
+        Returns:
+            None: Retires the save guard before any AI factory is admitted.
+        """
+        start_after = self._start_after_preferences
+        self._start_after_preferences = False
+        self._saving_preferences = False
+        self._values = dict(values)
+        self._fill_preferences()
+        self._show_actions()
+        if start_after:
+            self._begin_worker_start()
+
+    def _preferences_save_failed(self) -> None:
+        """Clear the pending-save guard without changing the editable draft.
+
+        Returns:
+            None: The Settings owner keeps its failure caption and enables retry.
+        """
+        self._start_after_preferences = False
+        self._saving_preferences = False
+        self._show_actions()
 
     def dependency_status(self) -> str:
         """Expose the same reported runtime details to the Settings card.
@@ -523,7 +685,10 @@ class QtAiWorker(QWidget):
         Returns:
             bool: True from admitted preparation through worker exit and delivery.
         """
-        return self._preparing or self._worker is not None or self._dependency_kind is not None
+        return (
+            self._saving_preferences or self._preparing or self._worker is not None
+            or self._dependency_kind is not None
+        )
 
     def start(self) -> None:
         """Prepare the current explicit AI action off the GUI thread.
@@ -534,9 +699,21 @@ class QtAiWorker(QWidget):
         factory = self._factory
         if factory is None or self.has_work() or not self.isEnabled():
             return
-        if not self._save_preferences():
+        if self._runtime is None:
+            self._begin_worker_start()
             return
-        if self._runtime is not None and not self.enabled.isChecked():
+        self._submit_preferences(start_after=True)
+
+    def _begin_worker_start(self) -> None:
+        """Prepare the existing worker only after settings have been verified.
+
+        Returns:
+            None: Uses the original preparation lane and mode-admitted factory.
+        """
+        factory = self._factory
+        if factory is None or self.has_work():
+            return
+        if self._runtime is not None and self._values.get('ai_worker_enabled') is not True:
             self.status.setText(gettext('Enable the AI metadata worker before starting it.'))
             return
         self._preparing = True
@@ -647,6 +824,14 @@ class QtAiWorker(QWidget):
         self.start_button.setEnabled(
             self._factory is not None and not self.has_work(),
         )
+        preferences_enabled = self._runtime is not None and not self._saving_preferences
+        self.enabled.setEnabled(preferences_enabled)
+        self.backend.setEnabled(preferences_enabled)
+        self.model_version.setEnabled(preferences_enabled)
+        for field in self._advanced_fields.values():
+            field.setEnabled(preferences_enabled)
+        if self._save_preferences_button is not None:
+            self._save_preferences_button.setEnabled(preferences_enabled)
         self.stop_button.setEnabled(self._preparing or reports_running)
         self.progress.setVisible(running)
         if self._install_ai is not None and self._repair is not None:

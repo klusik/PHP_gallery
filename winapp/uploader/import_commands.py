@@ -11,6 +11,7 @@
 """Apply manual-import admission and recovery policy before dispatch."""
 
 from dataclasses import dataclass, field
+from threading import Event
 from pathlib import Path
 from queue import Queue
 import re
@@ -25,10 +26,40 @@ from .models import (
     RECOVERABLE_ITEM_STATES, ImportJob,
 )
 from .state_store import JobStateStore, accepted_work_owner
+from .watcher.health import WatchHealthFacts
 
 ImportApproval = tuple[str, object | None, str]
 ImportEventPayload = dict[str, object]
 ImportEvents = Queue[dict[str, str | ImportEventPayload] | tuple[str, str]]
+
+_IMPORT_PRE_DISPATCH_STATES = frozenset({
+    'discovered', 'validating', 'staged', 'hashing', 'queued',
+})
+
+
+def can_rebuild_import_queue(job: ImportJob) -> bool:
+    """Prove the accepted item list can safely recreate a missing FIFO journal.
+
+    Args:
+        job (ImportJob): Fresh accepted Import state before any worker mutation.
+
+    Returns:
+        bool: True only for an unstarted pre-dispatch selection or a started
+            one-item predecessor with no attempt or unknown-result evidence.
+            A durable running intent requires its original admitted FIFO.
+    """
+    if (not isinstance(job, ImportJob) or not job.items
+            or job.bytes_sent != 0 or job.finished_at != 0
+            or job.restart_state is not None):
+        return False
+    for item in job.items:
+        if (item.state not in _IMPORT_PRE_DISPATCH_STATES
+                or type(item.attempt_count) is not int or item.attempt_count != 0
+                or item.server_result
+                or 'uncertain' in item.reason.lower()
+                or 'unconfirmed' in item.reason.lower()):
+            return False
+    return job.started_at == 0 or (job.started_at > 0 and len(job.items) == 1)
 
 
 @dataclass(frozen=True)
@@ -93,11 +124,33 @@ class ImportWorkerPort(PreflightWorkerPort, Protocol):
             None: Changes submission only, leaving in-flight actions owned.
         """
 
+    def request_persistent_pause(self) -> bool:
+        """Stop dispatch and request a durable pause at the next FIFO boundary.
+
+        Returns:
+            bool: True when this worker accepted one persistent pause request.
+        """
+
+    def latest_import_health(self) -> WatchHealthFacts | None:
+        """Return the accepted FIFO's most recent background observations.
+
+        Returns:
+            WatchHealthFacts | None: Cached consumer facts, or None before it starts.
+        """
+
     def latest_import_projection(self) -> ImportProgressSnapshot | None:
         """Read the newest full projection if intermediate rows were coalesced.
 
         Returns:
             ImportProgressSnapshot | None: Bounded full snapshot, or None before a save.
+        """
+
+    def latest_import_retry_health(self) -> WatchHealthFacts | None:
+        """Read the exact FIFO head's in-memory retry observation.
+
+        Returns:
+            WatchHealthFacts | None: Cached retry facts for this worker, or None
+                when it has no active automatic retry.
         """
 
 
@@ -118,6 +171,10 @@ class ImportActions:
             derivatives; false requires the server choice.
         media_capabilities (Mapping[str, MediaCapability]): Current process's
             suffix decoder observations for preflight review text.
+        resume (Callable[[str, ImportEvents, Event | None], tuple[ImportWorkerPort | None, int]] | None):
+            Prepare one explicit resume, observing the caller's cancellation event.
+        recover (Callable[[str, ImportEvents, Event | None], tuple[ImportWorkerPort | None, int]] | None):
+            Prepare the exact running job after restart, or leave it for Review.
     """
 
     prepare: Callable[[ImportSource, ImportEvents], PreflightWorkerPort]
@@ -127,6 +184,12 @@ class ImportActions:
     use_local_thumbnails: bool
     local_thumbnail_available: bool = False
     media_capabilities: Mapping[str, MediaCapability] = field(default_factory=dict)
+    resume: Callable[
+        [str, ImportEvents, Event | None], tuple[ImportWorkerPort | None, int],
+    ] | None = None
+    recover: Callable[
+        [str, ImportEvents, Event | None], tuple[ImportWorkerPort | None, int],
+    ] | None = None
 
 
 def import_approval(job_id: str, generation: object, binding: str) -> ImportApproval:
@@ -223,6 +286,7 @@ def select_retry_sources(store: JobStateStore, job: ImportJob) -> ImportRetry:
 def read_verified_import_retry(
     store: JobStateStore, bindings: ImportBindings, job_id: str, *,
     binding: str, generation: object | None, approval: ImportApproval | None,
+    allow_paused: bool = False, allow_running: bool = False,
 ) -> ImportJob:
     """Read retry evidence for this exact selected job and current connection.
 
@@ -233,6 +297,9 @@ def read_verified_import_retry(
         binding (str): Current connection fingerprint.
         generation (object{} | None): Exact opaque config token or no loaded config.
         approval (ImportApproval | None): Current reviewed unstarted plan proof.
+        allow_paused (bool): Permit the shared explicit-resume preparation only.
+        allow_running (bool): Require an unfinished, unpaused durable run
+            before checking the original FIFO and outcomes for automatic recovery.
     Returns:
         ImportJob: Independently read job with verified original target evidence.
     Raises:
@@ -246,7 +313,17 @@ def read_verified_import_retry(
         if job is None:
             raise ValueError('Accepted import history is missing; review it.')
         entries = bindings.entries()
-    if any(item.state == 'skipped_duplicate' for item in job.items):
+    if allow_running and (
+        job.restart_state != 'running' or job.paused
+        or job.finished_at != 0 or job.started_at <= 0
+    ):
+        raise ValueError('The original Import no longer has a verified running intent.')
+    if job.paused and not allow_paused:
+        raise ValueError(gettext_noop(
+            'This import is paused. Use Resume to continue it.',
+        ))
+    if (not (allow_running or allow_paused and job.paused)
+            and any(item.state == 'skipped_duplicate' for item in job.items)):
         raise ValueError(gettext_noop(
             'Earlier duplicate results need a new preflight. Original sources were retained.',
         ))

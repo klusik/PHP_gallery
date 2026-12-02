@@ -51,7 +51,7 @@ class ProgressMixin:
     def begin(
         self, revoke: bool = False, *, automatic: bool = False,
         photos_only: bool = False, explicit_retry: bool = False,
-        continue_pending: bool = False,
+        continue_pending: bool = False, startup_session_id: str | None = None,
     ) -> None:
         """Start drained Stop or an explicitly authorized captured-key Finish.
 
@@ -65,13 +65,18 @@ class ProgressMixin:
                 when the user deliberately retries a terminal automatic attempt.
             continue_pending (bool): Treat this as an explicit Continue of the
                 original Watcher queue, including a saved interruption.
+            startup_session_id (str | None): The only previously inspected
+                Finish session allowed through automatic startup admission.
+                Its resumed worker owns the live Review surface.
 
         Returns:
             None: Starts admitted work and progress. Linked-mode revocation is
                 separate; an active ordinary Stop cannot gain revoke authority.
                 Explicit Continue records the phase of stopped or admitted work.
+                An admitted ordinary exit keeps ownership ahead of new commands.
         """
-        if LifecycleMixin._watcher_reset_blocked(self):
+        if (getattr(self.host, 'exiting', False) is True
+                or LifecycleMixin._watcher_reset_blocked(self)):
             return
         trigger_reason = self._consume_trigger_reason(
             "watch_recovery_continue" if continue_pending else
@@ -143,6 +148,13 @@ class ProgressMixin:
         recovery_step = 'completion_plan_read'
         try:
             plans = self.pending()
+            if startup_session_id is not None and (
+                    len(plans) != 1 or plans[0].session_id != startup_session_id):
+                self._dismiss_progress_preparation()
+                self.host.events.put(('warning', format_watch_recovery_diagnostic(
+                    'finalization', 'startup_finish_session_changed',
+                )))
+                return
             if (automatic and not revoke and not self.independent_operation()
                     and not plans):
                 self.detail_var.set(self.text("automatic_finish_no_work"))
@@ -203,9 +215,9 @@ class ProgressMixin:
             recovery_step = 'queue_admission'
             if not watching:
                 for plan in plans:
-                    if continue_pending:
+                    if continue_pending or startup_session_id is not None:
                         resumed = self.host.resume_flight_photos(
-                            plan.directory, continue_retained=True,
+                            plan.directory, continue_retained=continue_pending,
                         )
                         if resumed is not None:
                             self.host.worker = resumed
@@ -269,7 +281,10 @@ class ProgressMixin:
                             captured_operation.update(
                                 "draining", "Finish cutoff saved; draining accepted work.",
                             )
-                self.wait_for_workers(cancel, deadline)
+                self.wait_for_workers(
+                    cancel, deadline,
+                    await_uncertain_review=startup_session_id is not None,
+                )
 
             self.operation = FinalizationWorker(
                 plans, upload_url, api_key, wait_for_captured_workers,
@@ -338,13 +353,16 @@ class ProgressMixin:
                 resume()
 
     def wait_for_workers(
-        self, cancel: threading.Event, deadline: float
+        self, cancel: threading.Event, deadline: float, *,
+        await_uncertain_review: bool = False,
     ) -> None:
         """Wait off Tk for current workers and verify accepted photo/import work.
 
         Args:
             cancel (threading.Event): Explicit whole-operation cancellation.
             deadline (float): Monotonic graceful-drain deadline.
+            await_uncertain_review (bool): Keep an exact startup Finish alive
+                within its existing deadline while Review can resolve its head.
 
         Returns:
             None: No active or unresolved accepted work remains.
@@ -473,7 +491,10 @@ class ProgressMixin:
                     str(photo_count) + " photo(s); "
                     + "; ".join([*photo_details, *blockers]),
                 )
-                if attention_detail:
+                # The exact startup worker owns live Review. Its saved Finish
+                # can continue after that decision within the original deadline.
+                if attention_detail and not (
+                        await_uncertain_review and attention_is_uncertain):
                     heading = (
                         recovery_text(current_language(), "watch_needs_attention")
                         if attention_is_uncertain

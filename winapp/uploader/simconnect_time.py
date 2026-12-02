@@ -59,6 +59,11 @@ def utc_status_caption(status: str) -> str:
         return gettext("UTC correction could not be verified. Retrying…")
     captions = {
         "UTC sync stopped": gettext("UTC sync stopped"),
+        "UTC sync draining": gettext("UTC sync is stopping"),
+        "UTC sync starting": gettext("UTC sync is starting"),
+        "UTC sync start retry pending": gettext(
+            "UTC sync will retry after a startup failure"
+        ),
         "awaiting fresh simulator UTC": gettext("Waiting for the simulator UTC time"),
         "UTC aligned; monitoring every 10 s": gettext("UTC time aligned"),
         "UTC connection cleanup failed": gettext("Could not close the UTC connection"),
@@ -551,20 +556,7 @@ class SimConnectTimeClient(SimConnectLocationClient):
         """
         if self.cancelled.is_set() or not self.allowed():
             return "stopped"
-        if self.running is not True or not self.flight_loaded:
-            return "awaiting loaded flight"
-        if self.paused is not False:
-            return "paused or pause state unavailable"
-        if sample.camera not in UTC_FLIGHT_CAMERAS:
-            return "menu, loading or non-flight view"
-        if sample.rate != 1.0:
-            return f"simulation rate is {sample.rate:g}x"
-        if (
-            sample.revision != self.revision
-            or self.monotonic() - self.changed_at < UTC_SETTLE_SECONDS
-        ):
-            return "flight state settling"
-        return ""
+        return self._local_suspension(sample)
 
     def correct(self, sample: UtcSample, target: datetime) -> bool:
         """Send the full UTC date/time only while the sampled flight stays safe.
@@ -584,15 +576,41 @@ class SimConnectTimeClient(SimConnectLocationClient):
             self.pump(0)
             if self.setter_error:
                 raise OSError(self.setter_error)
+            if self.cancelled.is_set() or not self.allowed():
+                return False
             with self.write_lock:
-                if self.suspension(sample):
+                if self.cancelled.is_set() or self._local_suspension(sample):
                     return False
-                self._call(
-                    "TransmitClientEvent", 0, UTC_FIRST_SET_EVENT + index,
-                    value, EVENT_PRIORITY_HIGHEST,
-                    EVENT_FLAG_GROUPID_IS_PRIORITY,
-                )
+            self._call(
+                "TransmitClientEvent", 0, UTC_FIRST_SET_EVENT + index,
+                value, EVENT_PRIORITY_HIGHEST,
+                EVENT_FLAG_GROUPID_IS_PRIORITY,
+            )
         return True
+
+    def _local_suspension(self, sample: UtcSample) -> str:
+        """Check only this connection's already-dispatched flight facts.
+
+        Args:
+            sample (UtcSample): Sample revision to compare with local state.
+
+        Returns:
+            str: A reason to refuse the write, or an empty string.
+        """
+        if self.running is not True or not self.flight_loaded:
+            return "awaiting loaded flight"
+        if self.paused is not False:
+            return "paused or pause state unavailable"
+        if sample.camera not in UTC_FLIGHT_CAMERAS:
+            return "menu, loading or non-flight view"
+        if sample.rate != 1.0:
+            return f"simulation rate is {sample.rate:g}x"
+        if (
+            sample.revision != self.revision
+            or self.monotonic() - self.changed_at < UTC_SETTLE_SECONDS
+        ):
+            return "flight state settling"
+        return ""
 
     def close(self) -> None:
         """Release this worker's handle even after cancellation or soft failure.
@@ -617,6 +635,7 @@ class UtcSyncWorker(threading.Thread):
         emit: Callable[[str, str], None],
         utc_now: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
         monotonic: Callable[[], float] = time.monotonic,
+        entry_admitted: Optional[Callable[[], bool]] = None,
     ) -> None:
         """Capture watcher admission and injectable UTC/monotonic clocks.
 
@@ -628,6 +647,8 @@ class UtcSyncWorker(threading.Thread):
                 sink.
             utc_now (Callable[[], datetime]): Aware Windows system UTC clock.
             monotonic (Callable[[], float]): Scheduling and backoff clock.
+            entry_admitted (Optional[Callable[[], bool]]): Lifecycle fence
+                checked before any process or native work begins.
 
         Returns:
             None: Initializes an unstarted daemon and cancellation barrier.
@@ -640,6 +661,7 @@ class UtcSyncWorker(threading.Thread):
         self.emit = emit
         self.utc_now = utc_now
         self.monotonic = monotonic
+        self.entry_admitted = entry_admitted
         self.status = "awaiting simulator"
         self.simulator = "not connected"
         self.failures = 0
@@ -770,6 +792,8 @@ class UtcSyncWorker(threading.Thread):
         Returns:
             None: Exits after cancellation/watcher stop and closes its handle.
         """
+        if self.entry_admitted is not None and not self.entry_admitted():
+            return
         while not self.cancelled.is_set() and self.allowed():
             if not msfs_running():
                 self.cancelled.wait(UTC_CHECK_INTERVAL_SECONDS)
@@ -835,8 +859,29 @@ class UtcSyncWorker(threading.Thread):
             self.cancelled.wait(UTC_CHECK_INTERVAL_SECONDS)
 
 
+@dataclass(frozen=True)
+class _UtcDemand:
+    """Latest requested capture identity, DLL path and eligibility predicate."""
+
+    dll_path: str
+    allowed: Callable[[], bool]
+    owner: threading.Thread
+    epoch: int
+
+
+@dataclass
+class _UtcOwnerRecord:
+    """One physical owner or a reservation that can still admit its target."""
+
+    epoch: int
+    worker: Optional[UtcSyncWorker] = None
+    state: str = "reserved"
+    admitted: bool = False
+    start_call_done: bool = False
+
+
 class UtcSyncManager:
-    """Tk-owned worker lifecycle retaining cancelled workers until they drain."""
+    """Serialize latest UTC demand and one physical native owner."""
 
     def __init__(self, emit: Callable[[str, str], None]) -> None:
         """Attach the existing thread-safe activity receiver.
@@ -849,63 +894,306 @@ class UtcSyncManager:
             None: Initializes an idle manager with no native work.
         """
         self.emit = emit
-        self.workers: list[UtcSyncWorker] = []
-        self.current: Optional[UtcSyncWorker] = None
+        self.lock = threading.RLock()
+        self.lifecycle = threading.Condition(self.lock)
+        self.epoch = 0
+        self.demand_generation = 0
+        self.demand: Optional[_UtcDemand] = None
+        self.owner_record: Optional[_UtcOwnerRecord] = None
+        self.retry_at = 0.0
+        self.retry_pending = False
 
-    def start(self, dll_path: str, allowed: Callable[[], bool]) -> None:
-        """Start once; rapid toggles never revive a cancelled connection.
+    def start(
+        self, dll_path: str, allowed: Callable[[], bool], *,
+        owner: threading.Thread,
+    ) -> None:
+        """Request the exact capture's UTC connection and reconcile it.
 
         Args:
             dll_path (str): Active watcher's saved DLL override.
             allowed (Callable[[], bool]): Active watcher admission predicate.
+            owner (threading.Thread): Exact Watcher thread that owns demand.
 
         Returns:
-            None: Starts a fresh worker only when an active one is absent.
+            None: Publishes only the latest non-stale eligible demand.
         """
-        if self.current is not None and self.current.is_alive():
+        with self.lock:
+            self.epoch += 1
+            self.demand_generation += 1
+            intent = self.epoch
+        try:
+            eligible = allowed()
+        except Exception:
+            eligible = False
+        with self.lifecycle:
+            if self.epoch != intent or not eligible:
+                return
+            existing = self.demand
+            if (existing is None or existing.owner is not owner
+                    or existing.dll_path != dll_path):
+                self.demand = _UtcDemand(dll_path, allowed, owner, intent)
+                self.retry_at = 0.0
+                self.retry_pending = False
+                self._revoke_owner_locked()
+        self.reconcile()
+
+    def reconcile(self) -> None:
+        """Retire ended owners and admit one still-valid latest demand.
+
+        Returns:
+            None: Performs at most one bounded startup attempt.
+        """
+        with self.lock:
+            record = self.owner_record
+            demand = self.demand
+            if (record is not None and record.start_call_done
+                    and record.worker is not None and not record.worker.is_alive()):
+                self.owner_record = None
+                if demand is not None and demand.epoch == record.epoch:
+                    self.retry_pending = True
+                    self.retry_at = time.monotonic() + UTC_RETRY_SECONDS
+        if demand is None:
             return
-        self.workers = [worker for worker in self.workers if worker.is_alive()]
-        self.current = UtcSyncWorker(dll_path, allowed, self.emit)
-        self.workers.append(self.current)
-        self.current.start()
+        try:
+            eligible = demand.allowed()
+        except Exception:
+            eligible = False
+        with self.lifecycle:
+            if self.demand is not demand:
+                return
+            if not eligible:
+                self.demand = None
+                self.retry_at = 0.0
+                self.retry_pending = False
+                self._revoke_owner_locked()
+                return
+            if self.owner_record is not None or time.monotonic() < self.retry_at:
+                return
+            record = _UtcOwnerRecord(demand.epoch)
+            self.owner_record = record
+            self.lifecycle.notify_all()
+        try:
+            worker = UtcSyncWorker(
+                demand.dll_path, demand.allowed,
+                lambda level, message: self._deliver(record, level, message),
+                entry_admitted=lambda: self._enter(record),
+            )
+            with self.lock:
+                if self.owner_record is not record or self.demand is not demand:
+                    worker.stop()
+                    return
+                record.worker = worker
+                record.state = "starting"
+                self.lifecycle.notify_all()
+            try:
+                worker.start()
+                with self.lock:
+                    if self.owner_record is record:
+                        record.start_call_done = True
+                        if (
+                            self.demand is not None
+                            and self.demand.epoch == record.epoch
+                            and not worker.cancelled.is_set()
+                        ):
+                            record.state = (
+                                "running" if record.admitted else "starting"
+                            )
+                        else:
+                            record.state = "draining"
+                        self.retry_pending = False
+                        self.lifecycle.notify_all()
+            except Exception:
+                with self.lock:
+                    if self.owner_record is record:
+                        record.start_call_done = True
+                        if record.admitted:
+                            if (
+                                self.demand is not None
+                                and self.demand.epoch == record.epoch
+                                and not worker.cancelled.is_set()
+                            ):
+                                record.state = "running"
+                            else:
+                                record.state = "draining"
+                        else:
+                            worker.cancelled.set()
+                            self.owner_record = None
+                            if (
+                                self.demand is not None
+                                and self.demand.epoch == record.epoch
+                            ):
+                                self.retry_pending = True
+                                self.retry_at = (
+                                    time.monotonic() + UTC_RETRY_SECONDS
+                                )
+                        self.lifecycle.notify_all()
+        except Exception:
+            with self.lock:
+                if self.owner_record is record:
+                    self.owner_record = None
+                    self.retry_pending = True
+                    self.retry_at = time.monotonic() + UTC_RETRY_SECONDS
+                    self.lifecycle.notify_all()
+        finally:
+            with self.lifecycle:
+                self.lifecycle.notify_all()
+
+    def _enter(self, record: _UtcOwnerRecord) -> bool:
+        """Fence worker target entry against stop and superseding intent.
+
+        Args:
+            record (_UtcOwnerRecord): Exact reservation whose target is entering.
+
+        Returns:
+            bool: True only while this reservation still owns current demand.
+        """
+        with self.lock:
+            if self.owner_record is not record or self.demand is None:
+                return False
+            if self.demand.epoch != record.epoch:
+                return False
+            if record.worker is None or record.worker.cancelled.is_set():
+                return False
+            record.admitted = True
+            record.state = "running"
+            return True
+
+    def _deliver(
+        self, record: _UtcOwnerRecord, level: str, message: str,
+    ) -> None:
+        """Drop result callbacks after their exact owner has been retired.
+
+        Args:
+            record (_UtcOwnerRecord): Exact reservation owning the result.
+            level (str): Activity severity.
+            message (str): Stable internal status message.
+
+        Returns:
+            None: Emits only while the result owner remains current.
+        """
+        with self.lock:
+            deliver = (
+                self.owner_record is record and self.demand is not None
+                and self.demand.epoch == record.epoch
+                and record.worker is not None
+                and not record.worker.cancelled.is_set()
+            )
+        if deliver:
+            self.emit(level, message)
 
     def stop(self) -> None:
-        """Cancel every retained worker without blocking the Tk event loop.
+        """Clear all demand and revoke native admission without joining.
 
         Returns:
-            None: Stops admission and clears the displayed active worker.
+            None: Retains an admitted physical owner until its real exit.
         """
-        for worker in self.workers:
-            worker.stop()
-        self.current = None
+        with self.lifecycle:
+            self.epoch += 1
+            self.demand = None
+            self.retry_at = 0.0
+            self.retry_pending = False
+            self._revoke_owner_locked()
+
+    def _revoke_owner_locked(self) -> None:
+        """Revoke native admission while the manager condition is locked.
+
+        Returns:
+            None: Removes a bare reservation or marks a thread as draining.
+        """
+        record = self.owner_record
+        if record is not None:
+            if record.worker is None:
+                self.owner_record = None
+            else:
+                record.state = "draining"
+                # The worker's setter lock never calls back into the manager.
+                record.worker.stop()
+        self.lifecycle.notify_all()
 
     def is_alive(self) -> bool:
-        """Include draining workers in shutdown and installer admission.
+        """Include startup reservations and physical draining in lifetime.
 
         Returns:
-            bool: True while any retained UTC worker has not exited.
+            bool: True while the record can still admit or owns a thread.
         """
-        return any(worker.is_alive() for worker in self.workers)
+        with self.lock:
+            record = self.owner_record
+            if record is None:
+                return False
+            return not record.start_call_done or (
+                record.worker is not None and record.worker.is_alive()
+            )
+
+    def ownership_snapshot(self) -> tuple[int, int, bool]:
+        """Return exact UTC demand and physical-owner identities without joining.
+
+        Returns:
+            tuple[int, int, bool]: Current demand generation, exact reservation
+                generation or zero, and whether that reservation can still own
+                or enter a physical UTC thread.
+        """
+        with self.lock:
+            record = self.owner_record
+            worker = record.worker if record is not None else None
+            alive = bool(
+                record is not None and (
+                    not record.start_call_done
+                    or worker is not None and worker.is_alive()
+                )
+            )
+            return (
+                self.demand_generation,
+                record.epoch if record is not None else 0,
+                alive,
+            )
 
     def join(self, timeout: float = UTC_SHUTDOWN_SECONDS) -> None:
-        """Wait within one shared budget for all cancelled workers.
+        """Wait within one shared deadline, never joining an unstarted thread.
 
         Args:
             timeout (float): Total allowed shutdown wait in seconds.
 
         Returns:
-            None: Returns when drained or the shared deadline expires.
+            None: Returns when the owner drains or the deadline expires.
         """
         deadline = time.monotonic() + timeout
-        for worker in self.workers:
+        with self.lifecycle:
+            record = self.owner_record
+            while record is not None and (
+                not record.start_call_done
+            ):
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return
+                self.lifecycle.wait(remaining)
+                record = self.owner_record
+            worker = None if record is None else record.worker
+        if worker is not None and worker.ident is not None:
             worker.join(timeout=max(0.0, deadline - time.monotonic()))
 
     def status(self) -> str:
-        """Expose the current worker only; stale workers cannot overwrite UI.
+        """Expose only passive facts from the current owner record.
 
         Returns:
-            str: Current UTC status, or stopped when no worker is admitted.
+            str: Current status, starting, draining, retrying or stopped.
         """
-        if self.current is None or not self.current.is_alive():
+        with self.lock:
+            record = self.owner_record
+            if record is not None:
+                worker = record.worker
+                worker_alive = worker is not None and worker.is_alive()
+                if record.state == "draining" and (
+                    worker_alive or not record.start_call_done
+                ):
+                    return "UTC sync draining"
+                if not record.start_call_done or record.state == "reserved":
+                    return "UTC sync starting"
+                if worker is not None and worker_alive:
+                    if not record.admitted:
+                        return "UTC sync starting"
+                    return worker.status
+            if self.demand is not None:
+                if self.retry_pending:
+                    return "UTC sync start retry pending"
+                return "awaiting simulator"
             return "UTC sync stopped"
-        return self.current.status

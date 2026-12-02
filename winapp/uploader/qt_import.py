@@ -39,6 +39,8 @@ from .models import ImportPlan, RECOVERABLE_ITEM_STATES
 from .qt_operator_views import OperatorTable, TableRow
 from .qt_read_lane import QtReadLane
 from .qt_theme import ActionButton, ToggleSwitch
+from .support_report import format_import_support_health
+from .translation_catalog.watcher_translation_catalog import format_fifo_retry_caption
 from .ui_layout import WORKSPACE_ACTION_HEIGHT, WORKSPACE_CARD_INSETS
 
 # Purpose: Bound the local worker bridge while preserving FIFO events.
@@ -112,6 +114,9 @@ class QtImport(QFrame):
     finished = Signal()
     activity = Signal(str, str, str)
     connection_settings_requested = Signal()
+    pause_terminal = Signal(str)
+    pause_resumed = Signal(str)
+    paused_job_ready = Signal(str)
 
     def __init__(
         self, actions: ImportActions,
@@ -119,6 +124,7 @@ class QtImport(QFrame):
         selected_job: Callable[[], str | None],
         sanitize: Callable[[str], str],
         review_pending: Callable[[], None],
+        startup_recovery_allowed: Callable[[], bool] | None = None,
     ) -> None:
         """Bind native controls to existing source and upload service commands.
 
@@ -130,6 +136,8 @@ class QtImport(QFrame):
                 selection, or None after loss of selection.
             sanitize (Callable[[str], str]): Existing credential-aware status redactor.
             review_pending (Callable[[], None]): Navigate to shared retained Import history.
+            startup_recovery_allowed (Callable[[], bool] | None): Recheck shell
+                and competing-owner admission before starting recovered work.
         Returns:
             None: Builds an idle wizard with no work admitted.
         """
@@ -139,6 +147,7 @@ class QtImport(QFrame):
         self._present = present
         self._selected_job = selected_job
         self._sanitize = sanitize
+        self._startup_recovery_allowed = startup_recovery_allowed
         self._events: ImportEvents = Queue(maxsize=IMPORT_EVENT_LIMIT)
         self._lane = QtReadLane[PreparedImport](
             self._start_worker, self._prepared, self,
@@ -149,7 +158,13 @@ class QtImport(QFrame):
         self._plan: ImportPlan | None = None
         self._approval: ImportApproval | None = None
         self._preparing = ''
+        self._startup_recovery_job_id: str | None = None
         self._paused = False
+        self._persistent_pause_pending = False
+        self._persistent_pause_completed = False
+        self._paused_job_id: str | None = None
+        self._paused_history_ids: set[str] = set()
+        self._resume_job_id: str | None = None
         self._stopping = False
         self._preflight_done = False
         self._upload_done = False
@@ -320,11 +335,11 @@ class QtImport(QFrame):
         commands = QHBoxLayout()
         self.start_button = ActionButton(gettext('▶  Start import'), self.start, primary=True)
         self.pause_button = ActionButton(
-            gettext('Pause import after active requests finish'), lambda: self.pause(True),
+            gettext('Pause import after active requests finish'), self.request_persistent_pause,
             icon='pause', icon_only=True,
         )
         self.resume_button = ActionButton(
-            gettext('Resume the paused import'), lambda: self.pause(False),
+            gettext('Resume the paused import'), self.resume_paused,
             icon='play', icon_only=True,
         )
         self.cancel_button = ActionButton(
@@ -360,9 +375,17 @@ class QtImport(QFrame):
             bool: True during upload admission or while its worker is retained.
         """
         upload = self._upload
-        return self._preparing == 'upload' or (
+        return self._preparing in ('upload', 'resume') or (
             upload is not None and upload.is_alive()
         )
+
+    def support_health(self) -> str:
+        """Describe the retained Import worker using only cached evidence.
+
+        Returns:
+            str: Shared privacy-safe Import Support fields for this window.
+        """
+        return format_import_support_health(self._upload)
 
     def set_capture_actions(
         self, primary_caption: str, primary_command: Callable[[], None] | None,
@@ -532,6 +555,8 @@ class QtImport(QFrame):
         if not any(item.state in RECOVERABLE_ITEM_STATES for item in plan.job.items):
             return
         self._preparing = 'upload'
+        self._persistent_pause_pending = False
+        self._persistent_pause_completed = False
         self._upload_done = False
         self._shown_revision = -1  # Sentinel precedes the first saved revision.
         client_thumbnails = self.local_thumbnails.isChecked()
@@ -552,18 +577,76 @@ class QtImport(QFrame):
         if not job_id:
             self.status.setText(gettext('Select a job in Activity first.'))
             return
+        if job_id in self._paused_history_ids:
+            self.status.setText(gettext('Import paused'))
+            return
         if self._plan is not None and self._approval is not None:
             if self._plan.job.id == job_id:
                 self.start()
             return
         local = self.local_thumbnails.isChecked()
         self._preparing = 'upload'
+        self._persistent_pause_pending = False
+        self._persistent_pause_completed = False
         self._upload_done = False
         self._shown_revision = -1  # Sentinel precedes the first saved revision.
         self._prepare_progress()
         self._lane.submit(lambda _cancelled, publish: publish(PreparedImport(
             *self._actions.retry(job_id, local, self._events),
         )))
+
+    def recover_running(self, job_id: str) -> None:
+        """Resume one exact startup-armed Import without changing navigation.
+
+        Args:
+            job_id (str): Exact locally verified running job from the profile.
+        Returns:
+            None: Uses the cancellable preparation lane and normal worker owner.
+        """
+        recover = getattr(self._actions, 'recover', None)
+        if (not job_id or not callable(recover) or self.busy()
+                or self._admission_locked or self._startup_recovery_job_id is not None):
+            return
+        self._startup_recovery_job_id = job_id
+        self._preparing = 'recovery'
+        self._persistent_pause_pending = False
+        self._persistent_pause_completed = False
+        self._upload_done = False
+        self._shown_revision = -1
+        self.status.setText(gettext('Recover unfinished import'))
+        self._prepare_progress()
+
+        def prepare(cancelled: Event, publish: Callable[[PreparedImport], None]) -> None:
+            """Prepare only the captured startup job away from Qt callbacks.
+
+            Args:
+                cancelled (Event): Cancels preparation if the shell exits.
+                publish (Callable[[PreparedImport], None]): Current GUI result sink.
+            Returns:
+                None: Transfers the exact unstarted worker or Review count.
+            """
+            if cancelled.is_set():
+                return
+            worker, uncertain = recover(job_id, self._events, cancelled)
+            if not cancelled.is_set():
+                publish(PreparedImport(worker, uncertain))
+
+        self._lane.submit(prepare)
+
+    def cancel_startup_recovery(self) -> None:
+        """Withdraw cancellable startup preparation on a real close command.
+
+        Returns:
+            None: Prevents a prepared but unstarted recovery from dispatching.
+        """
+        if self._preparing != 'recovery':
+            return
+        self._lane.cancel()
+        self._preparing = ''
+        self.status.setText(gettext('Import needs review'))
+        self._preparation_progress.hide()
+        self.busy_changed.emit(False)
+        self._refresh_actions()
 
     def _prepare_progress(self) -> None:
         """Show pending worker preparation and the restart barrier.
@@ -600,6 +683,11 @@ class QtImport(QFrame):
             self._clear_review_snapshot()
             self.finished.emit()
             return
+        elif (self._preparing == 'recovery'
+              and self._startup_recovery_allowed is not None
+              and not self._startup_recovery_allowed()):
+            self.status.setText(gettext('Import needs review'))
+            return
         worker = prepared.worker
         if prepared.uncertain:
             self.summary.setText(gettext(
@@ -607,10 +695,15 @@ class QtImport(QFrame):
                 'Review the gallery manually; they were not retried.',
             ).format(uncertain=prepared.uncertain))
         if worker is None:
-            self.status.setText(gettext('No failed or recoverable local files are available for retry.'))
+            if self._preparing == 'resume':
+                self.status.setText(gettext('Import paused'))
+                self._resume_job_id = None
+            else:
+                self.status.setText(gettext('No failed or recoverable local files are available for retry.'))
             return
         self._worker = worker
-        if self._preparing == 'upload':
+        resuming_paused = self._preparing == 'resume'
+        if self._preparing in ('upload', 'resume', 'recovery'):
             self._upload = cast(ImportWorkerPort, worker)
             self.status.setText(gettext('Import running'))
         try:
@@ -619,6 +712,11 @@ class QtImport(QFrame):
             if worker.is_alive():
                 # Some thread wrappers can raise after the OS thread starts.
                 # Keep the exact writer owner and observe its real completion.
+                if resuming_paused and self._upload is not None:
+                    self._paused_history_ids.discard(self._upload.import_job_id)
+                    self._paused_job_id = None
+                    self.pause_resumed.emit(self._upload.import_job_id)
+                    self._resume_job_id = None
                 self.status.setText(gettext('Import running'))
                 self._timer.start()
                 return
@@ -627,8 +725,19 @@ class QtImport(QFrame):
             self._plan = None
             self._approval = None
             self._clear_review_snapshot()
-            self.status.setText(gettext('Import needs review'))
+            if resuming_paused and self._resume_job_id is not None:
+                self._paused_job_id = self._resume_job_id
+                self._paused_history_ids.add(self._resume_job_id)
+                self._resume_job_id = None
+                self.status.setText(gettext('Import paused'))
+            else:
+                self.status.setText(gettext('Import needs review'))
             return
+        if resuming_paused and self._upload is not None:
+            self._paused_history_ids.discard(self._upload.import_job_id)
+            self._paused_job_id = None
+            self.pause_resumed.emit(self._upload.import_job_id)
+            self._resume_job_id = None
         self._timer.start()
 
     def _prepared(self, failure: str) -> None:
@@ -641,10 +750,24 @@ class QtImport(QFrame):
         """
         phase = self._preparing
         self._preparing = ''
+        if not failure and phase == 'resume' and self._worker is None:
+            if self._resume_job_id is not None:
+                self._paused_job_id = self._resume_job_id
+                self._paused_history_ids.add(self._resume_job_id)
+                self._resume_job_id = None
+            self.status.setText(gettext('Import paused'))
+        if not failure and phase == 'recovery' and self._worker is None:
+            self.status.setText(gettext('Import needs review'))
+            self.finished.emit()
         if failure:
             self._approval = None
             caption = gettext('Preflight failed') if phase == 'preflight' else gettext('Import needs review')
-            self.status.setText(f'{caption}\n{failure}')
+            if phase == 'recovery':
+                self.status.setText(caption)
+                self.activity.emit('warning', self._sanitize(failure), self._startup_recovery_job_id or '')
+                self.finished.emit()
+            else:
+                self.status.setText(f'{caption}\n{failure}')
         if self._worker is None:
             self._preparation_progress.hide()
             self.busy_changed.emit(False)
@@ -659,20 +782,121 @@ class QtImport(QFrame):
             None: Keeps any in-flight request and worker ownership intact.
         """
         upload = self._upload
-        if upload is None or not upload.is_alive() or self._stopping:
+        if (upload is None or not upload.is_alive() or self._stopping
+                or self._persistent_pause_pending):
             return
         upload.set_paused(paused)
         self._paused = paused
         self.status.setText(gettext('Import paused' if paused else 'Import running'))
         self._refresh_actions()
 
+    def request_persistent_pause(self) -> None:
+        """Ask the current worker to park this exact job durably.
+
+        Returns:
+            None: Keeps the worker owned until its paused terminal event and
+                physical release have both been observed.
+        """
+        upload = self._upload
+        if (upload is None or not upload.is_alive() or self._stopping
+                or self._persistent_pause_pending):
+            return
+        request = getattr(upload, 'request_persistent_pause', None)
+        if not callable(request):
+            self.pause(True)
+            return
+        try:
+            accepted = request()
+        except Exception as error:
+            self.status.setText(gettext('Import needs review'))
+            self.activity.emit('error', self._sanitize(str(error)), upload.import_job_id)
+            return
+        if not accepted:
+            return
+        self._persistent_pause_pending = True
+        self._persistent_pause_completed = False
+        self._paused = True
+        self.status.setText(gettext('Pausing import…'))
+        self._refresh_actions()
+
+    def resume_paused(self) -> None:
+        """Resume the selected durable paused Import through shared admission.
+
+        Returns:
+            None: Prepares exactly the selected paused job without auto-dispatch
+                during startup or changing its saved gallery target.
+        """
+        upload = self._upload
+        if self._persistent_pause_pending:
+            return
+        if upload is not None and self._paused:
+            self.pause(False)
+            return
+        if self.busy() or self._admission_locked:
+            return
+        job_id = self._paused_job_id
+        resume = getattr(self._actions, 'resume', None)
+        if job_id is None or self._selected_job() != job_id or not callable(resume):
+            return
+        self._preparing = 'resume'
+        self._resume_job_id = job_id
+        self._upload_done = False
+        self._persistent_pause_pending = False
+        self._persistent_pause_completed = False
+        self._shown_revision = -1
+        self._prepare_progress()
+
+        def prepare_resume(
+            cancelled: Event, publish: Callable[[PreparedImport], None],
+        ) -> None:
+            """Prepare one exact paused job under this lane's cancellation fence.
+
+            Args:
+                cancelled (Event): Signals that this Qt view no longer owns Resume.
+                publish (Callable[[PreparedImport], None]): Current worker-admission
+                    sink for the exact lane generation.
+
+            Returns:
+                None: Publishes only a current, uncancelled preparation result.
+            """
+            if cancelled.is_set():
+                return
+            prepared = resume(job_id, self._events, cancelled)
+            if not cancelled.is_set():
+                publish(PreparedImport(*prepared))
+
+        self._lane.submit(prepare_resume)
+
+    def set_history_paused(self, job_id: str, paused: bool) -> None:
+        """Track durable pause state for retry and explicit Resume controls.
+
+        Args:
+            job_id (str): Exact durable Import identity from a read snapshot.
+            paused (bool): Whether persisted evidence says it is parked.
+        Returns:
+            None: Disables ordinary Retry while retaining explicit Resume.
+        """
+        if paused:
+            self._paused_history_ids.add(job_id)
+            self._paused_job_id = job_id
+            if self._selected_job() == job_id and not self.busy():
+                self.status.setText(gettext('Import paused'))
+        else:
+            self._paused_history_ids.discard(job_id)
+            if self._paused_job_id == job_id:
+                self._paused_job_id = None
+        self._refresh_actions()
+
     def toggle_pause(self) -> None:
         """Use the same pause guard from the native tray and Import workspace.
 
         Returns:
-            None: Toggles only an existing admitted upload worker.
+            None: Uses the same durable Pause and explicit Resume as the panel.
         """
-        self.pause(not self._paused)
+        if self.resume_button.isEnabled():
+            self.resume_paused()
+        elif self.pause_button.isEnabled():
+            self.request_persistent_pause()
 
     def cancel(self) -> None:
         """Request a normal shared cancellation and wait for actual teardown.
@@ -714,6 +938,9 @@ class QtImport(QFrame):
             elif (kind == 'job_completed' and event.get('job_id') == upload.import_job_id
                   and payload.get('generation') == upload.import_generation):
                 self._upload_done = True
+                self._persistent_pause_completed = payload.get('paused') is True
+                if self._persistent_pause_completed:
+                    continue
                 if payload.get('needs_review'):
                     self.status.setText(gettext('Import needs review'))
                 elif payload.get('cancelled'):
@@ -722,6 +949,14 @@ class QtImport(QFrame):
                     self.status.setText(gettext('Import finished'))
                 self.activity.emit('info', self.status.text(), upload.import_job_id)
         if upload is not None:
+            if (not self._upload_done and not self._paused and not self._stopping
+                    and worker.is_alive()):
+                retry_caption = format_fifo_retry_caption(
+                    upload.latest_import_retry_health(), current_language(),
+                )
+                caption = retry_caption or gettext('Import running')
+                if self.status.text() != caption:
+                    self.status.setText(caption)
             snapshot = upload.latest_import_projection()
             if (snapshot is not None and snapshot.generation == upload.import_generation
                     and snapshot.history.job_id == upload.import_job_id
@@ -736,22 +971,33 @@ class QtImport(QFrame):
         if worker.is_alive() or not self._events.empty():
             return
         self._timer.stop()
+        paused_job_ready: str | None = None
         if upload is not None:
             self._plan = None
             self._approval = None
             self._source = None
-            if not self._upload_done:
+            if self._persistent_pause_completed:
+                self._paused_job_id = upload.import_job_id
+                self._paused_history_ids.add(upload.import_job_id)
+                paused_job_ready = upload.import_job_id
+                self.pause_terminal.emit(upload.import_job_id)
+                self.status.setText(gettext('Import paused'))
+                self.activity.emit('info', self.status.text(), upload.import_job_id)
+            elif not self._upload_done:
                 self.status.setText(gettext('Import needs review'))
         elif not self._preflight_done:
             self.status.setText(gettext('Preflight failed'))
         self._worker = None
         self._upload = None
         self._paused = False
+        self._persistent_pause_pending = False
         self._stopping = False
         self._preparation_progress.hide()
         self._refresh_actions()
         self.busy_changed.emit(False)
         self.finished.emit()
+        if paused_job_ready is not None:
+            self.paused_job_ready.emit(paused_job_ready)
 
     def _preflight_event(self, kind: str, payload: dict[str, object]) -> None:
         """Apply status emitted by the current isolated preflight worker.
@@ -886,6 +1132,7 @@ class QtImport(QFrame):
         """
         can_prepare = not self.busy()
         can_admit = can_prepare and not self._admission_locked
+        selected = self._selected_job()
         for control in (
             self.files, self.folder, self.archive, self.recursive,
             self.server_thumbnails,
@@ -899,9 +1146,16 @@ class QtImport(QFrame):
             and any(item.state in RECOVERABLE_ITEM_STATES for item in self._plan.job.items),
         )
         self.pause_button.setEnabled(self._upload is not None and not self._paused and not self._stopping)
-        self.resume_button.setEnabled(self._upload is not None and self._paused and not self._stopping)
+        self.resume_button.setEnabled(
+            (self._upload is not None and self._paused and not self._stopping
+             and not self._persistent_pause_pending)
+            or (not self.busy() and self._paused_job_id is not None
+                and selected == self._paused_job_id and not self._admission_locked),
+        )
         self.cancel_button.setEnabled(self._worker is not None and not self._stopping)
-        self.retry_button.setEnabled(can_admit and self._approval is None)
+        self.retry_button.setEnabled(
+            can_admit and self._approval is None and selected not in self._paused_history_ids,
+        )
         self.clear_button.setEnabled(can_admit and self._plan is not None)
 
     def close_view(self) -> None:

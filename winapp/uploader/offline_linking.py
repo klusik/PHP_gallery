@@ -73,6 +73,11 @@ from .credential_store import (
 # Type: int. Units: seconds. Scope: one newly rotated access bearer.
 # Consumers: _validated_rotation. Rationale: 900 matches server issuance.
 OFFLINE_ACCESS_MAX_SECONDS = 900
+# Purpose: Permit one bounded replay for a safely completed passive restore request.
+# Type: int. Units: total exchanges per operation. Scope: one saved-link restore.
+# Consumers: restore_saved_offline_session helpers. Rationale: A single retry can
+# recover transient availability without creating an unbounded reconnect loop.
+OFFLINE_RESTORE_MAX_ATTEMPTS = 2
 
 _REFRESH_PREFIX = 'pglr_'
 _RECORD_MAGIC = b'PGOR\x01'
@@ -238,9 +243,11 @@ def rotate_offline_access(
     """Rotate exactly once and verify the live account before releasing access.
 
     The pending marker and cross-process mutex remain held over the token POST,
-    identity GET, replacement write and verification. No retry occurs after any
-    failure or uncertain response. Scope and issuer/client are fixed by the
-    trusted request; the server's token response has no issuer or client fields.
+    identity GET, replacement write and verification. Only completed transport
+    evidence that token dispatch never began permits the exact original
+    credential to remain retryable. Every uncertain response keeps the fence.
+    Scope and issuer/client are fixed by the trusted request; the server's token
+    response has no issuer or client fields.
 
     Args:
         store (NativeCredentialStore): Current user's native vault owner.
@@ -255,6 +262,8 @@ def rotate_offline_access(
     Raises:
         OfflineRefreshPending: A verified refresh fence blocks access or a
             newly established fence remains after an incomplete rotation.
+        LinkingResponseError: A completed token transport proves that dispatch
+            never began and the exact original credential remains available.
         OfflineLinkingError: Binding, identity, transport or secure storage fails.
         CredentialStoreUnavailable: The native credential is absent or
             inaccessible before any new refresh fence was attempted.
@@ -264,6 +273,7 @@ def rotate_offline_access(
         raise OfflineLinkingError('Offline connection is invalid.')
     fence_attempted = False
     rotation_pending = False
+    pre_dispatch_rolled_back = False
     phase = 'vault_fence'
     try:
         with store.refresh_transaction(issuer, account_id) as transaction:
@@ -283,10 +293,20 @@ def rotate_offline_access(
             rotation_pending = True
             started = time.monotonic()
             phase = 'token_exchange'
-            response = _request_json(
-                issuer, 'app_linking_token', 'POST', body, None,
-                cancelled=cancelled,
-            )
+            try:
+                response = _request_json(
+                    issuer, 'app_linking_token', 'POST', body, None,
+                    cancelled=cancelled,
+                )
+            except LinkingResponseError as error:
+                if (error.route == 'app_linking_token'
+                        and not error.request_started
+                        and error.operation_finished is not None
+                        and error.operation_finished.is_set()):
+                    transaction.abort_unstarted_rotation()
+                    rotation_pending = False
+                    pre_dispatch_rolled_back = True
+                raise
             access = response.get('access_token')
             replacement = response.get('refresh_token')
             lifetime = response.get('expires_in')
@@ -335,6 +355,16 @@ def rotate_offline_access(
     except LinkingRefreshRejected:
         if scope.endswith(ROLLING_SCOPE_SUFFIX):
             raise
+        raise OfflineLinkingError('Offline refresh did not complete safely.') from None
+    except LinkingResponseError as error:
+        if pre_dispatch_rolled_back:
+            raise
+        if rotation_pending:
+            logging.warning(
+                '[offline-refresh] incomplete phase=%s detail=%s',
+                phase, error.safe_summary,
+            )
+            raise OfflineRefreshPending('Credential refresh needs recovery.') from None
         raise OfflineLinkingError('Offline refresh did not complete safely.') from None
     except CredentialRefreshPending:
         raise OfflineRefreshPending('Credential refresh needs recovery.') from None
@@ -695,6 +725,17 @@ def enable_rolling_renewal(
             return access.token, access.expires_at
         except LinkingRefreshRejected:
             raise
+        except LinkingResponseError as error:
+            if (error.route == 'app_linking_token'
+                    and not error.request_started
+                    and error.operation_finished is not None
+                    and error.operation_finished.is_set()):
+                # The exact old refresh token remains valid because completed
+                # transport proves its request never reached dispatch.
+                raise
+            raise LinkingReconnectRequired(
+                'Sign in to the gallery again.',
+            ) from None
         except (RuntimeError, OSError):
             # A rotation can have committed remotely. Stop this session rather
             # than repeatedly treating a fenced credential as ready for uploads.
@@ -719,7 +760,8 @@ def saved_offline_hint_path(legacy_path: Path, issuer: str, scope: str) -> Path:
 
 
 def restore_saved_offline_session(
-    store: NativeCredentialStore, path: Path, binding: OfflineBinding, cancelled: Event,
+    store: NativeCredentialStore, path: Path, binding: OfflineBinding,
+    cancelled: Event, *, retry_safe_transients: bool = False,
 ) -> tuple[LinkingSession, LinkedIdentity] | None:
     """Restore exactly the same approved session through the shared native vault.
 
@@ -728,18 +770,27 @@ def restore_saved_offline_session(
         path (Path): Exact non-secret hint path for this known scope.
         binding (OfflineBinding): Trusted issuer, account and original approval.
         cancelled (Event): Current operation's network lifetime.
+        retry_safe_transients (bool): Allow one retry only for a completed
+            transient discovery read or a refresh proven not to have dispatched.
+            False preserves the existing one-shot contract for other callers.
     Returns:
         tuple[LinkingSession, LinkedIdentity] | None: Verified live session and
             identity, or None when discovery cannot admit that grant.
     Raises:
         LinkingError: The grant was refused or the identity could not be verified.
+        LinkingResponseError: An opted-in restore proves a retryable transport
+            failure after the request owner released its physical operation.
         RuntimeError: Secure rotation or local binding confirmation did not complete.
     """
-    capabilities = discover_linking_capabilities(binding.issuer, cancelled)
+    capabilities = _discover_saved_link_capabilities(
+        binding.issuer, cancelled, retry_safe_transients,
+    )
     required = 'rolling_access' if binding.scope.endswith(ROLLING_SCOPE_SUFFIX) else 'offline_access'
     if cancelled.is_set() or required not in capabilities:
         return None
-    access = rotate_saved_offline_access(store, path, binding, cancelled)
+    access = _rotate_saved_offline_access_for_restore(
+        store, path, binding, cancelled, retry_safe_transients,
+    )
     session = LinkingSession(
         access.issuer, access.token, access.expires_at, access.scope,
         admin_preload_supported=ADMIN_PRELOAD_CAPABILITY in capabilities,
@@ -758,3 +809,87 @@ def restore_saved_offline_session(
     except Exception:
         session.close()
         raise
+
+
+def _released_transient_failure(
+    error: LinkingResponseError, route: str, cancelled: Event,
+) -> bool:
+    """Require transient transport failure, completed physical release and no cancel.
+
+    Args:
+        error (LinkingResponseError): Sanitized error from the exact route.
+        route (str): Required discovery or refresh endpoint.
+        cancelled (Event): Lifetime of the saved restore operation.
+    Returns:
+        bool: True when one additional safe attempt is eligible.
+    """
+    return (
+        error.route == route
+        and error.reason in (
+            'dns_failure', 'connect_failure', 'tls_failure', 'timeout',
+            'transport_failure',
+        )
+        and error.operation_finished is not None
+        and error.operation_finished.is_set()
+        and not cancelled.is_set()
+    )
+
+
+def _discover_saved_link_capabilities(
+    issuer: str, cancelled: Event, retry_safe_transients: bool,
+) -> frozenset[str]:
+    """Read exact saved-link capabilities with an optional safe GET replay.
+
+    Args:
+        issuer (str): Exact issuer captured by the approved binding.
+        cancelled (Event): Current operation's network lifetime.
+        retry_safe_transients (bool): Whether this passive restore may retry.
+    Returns:
+        frozenset[str]: Valid capabilities, or empty when unsupported/unavailable.
+    """
+    if not retry_safe_transients:
+        return discover_linking_capabilities(issuer, cancelled)
+    for attempt in range(OFFLINE_RESTORE_MAX_ATTEMPTS):
+        try:
+            return discover_linking_capabilities(
+                issuer, cancelled, propagate_transport_errors=True,
+            )
+        except LinkingResponseError as error:
+            if (attempt + 1 >= OFFLINE_RESTORE_MAX_ATTEMPTS
+                    or not _released_transient_failure(
+                        error, 'app_linking_discovery', cancelled,
+                    )):
+                return frozenset()
+    return frozenset()
+
+
+def _rotate_saved_offline_access_for_restore(
+    store: NativeCredentialStore, path: Path, binding: OfflineBinding,
+    cancelled: Event, retry_safe_transients: bool,
+) -> OfflineAccess:
+    """Rotate the exact saved grant, optionally replaying proven no-dispatch.
+
+    Args:
+        store (NativeCredentialStore): Current user's secure storage owner.
+        path (Path): Exact issuer-specific restart hint.
+        binding (OfflineBinding): Original issuer, account and approved scope.
+        cancelled (Event): Current operation's network lifetime.
+        retry_safe_transients (bool): Whether this passive restore may retry.
+    Returns:
+        OfflineAccess: Verified replacement access for the same binding.
+    Raises:
+        LinkingError: Rotation failed, was cancelled or may have dispatched.
+    """
+    if not retry_safe_transients:
+        return rotate_saved_offline_access(store, path, binding, cancelled)
+    for attempt in range(OFFLINE_RESTORE_MAX_ATTEMPTS):
+        try:
+            return rotate_saved_offline_access(store, path, binding, cancelled)
+        except LinkingResponseError as error:
+            if (attempt + 1 >= OFFLINE_RESTORE_MAX_ATTEMPTS
+                    or error.request_started
+                    or not _released_transient_failure(
+                        error, 'app_linking_token', cancelled,
+                    )):
+                raise
+    raise OfflineLinkingError('Saved gallery access is unavailable.')

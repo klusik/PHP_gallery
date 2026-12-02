@@ -12,6 +12,7 @@
 import hashlib
 import json
 import os
+import stat
 import tempfile
 from pathlib import Path
 from typing import Dict, Tuple
@@ -21,6 +22,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 
 from uploader.flight_data import FlightAnalysis
+from uploader.windows_file_identity import FILE_ATTRIBUTE_REPARSE_POINT
 
 from .policy import (
     REPORT_TEMPLATE_VERSION,
@@ -150,7 +152,16 @@ def _reusable_report(
         bool: True only when file checksum, model, language and template match.
     """
     manifest_path = _manifest_path(destination)
-    if not destination.is_file() or not manifest_path.is_file():
+    try:
+        destination_info = destination.lstat()
+    except OSError:
+        return False
+    if (not stat.S_ISREG(destination_info.st_mode)
+            or stat.S_ISLNK(destination_info.st_mode)
+            or (getattr(destination_info, "st_file_attributes", 0)
+                & FILE_ATTRIBUTE_REPARSE_POINT)):
+        return False
+    if not manifest_path.is_file():
         return False
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))

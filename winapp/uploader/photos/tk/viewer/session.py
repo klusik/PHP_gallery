@@ -56,19 +56,31 @@ class NativeGallerySessionMixin:
         photo = self._photos[index]
         active_media_kind = self._worker_kind
         active_media_cancelled = self._active_media_cancelled
+        detail_worker = getattr(self, '_detail_worker', None)
+        detail_lane_active = detail_worker is not None
         same_active_media = bool(
             active_media_kind in ('detail', 'prefetch')
             and self._active_media_photo_id == photo.image_id
             and active_media_cancelled is not None
             and not active_media_cancelled.is_set()
         )
-        same_active_detail = same_active_media and active_media_kind == 'detail'
+        same_active_detail = bool(
+            same_active_media and active_media_kind == 'detail'
+            or detail_lane_active
+            and self._detail_worker_cancelled is active_media_cancelled
+            and self._active_media_photo_id == photo.image_id
+            and active_media_cancelled is not None
+            and not active_media_cancelled.is_set()
+        )
         same_active_prefetch = (
             same_active_media and active_media_kind == 'prefetch'
         )
         if active_media_kind == 'thumbnail_batch':
-            self._thumbnail_cancelled.set()
-            self._generation += 1
+            if not same_active_detail:
+                self._thumbnail_cancelled.set()
+                self._generation += 1
+                if detail_lane_active and active_media_cancelled is not None:
+                    active_media_cancelled.set()
         elif (active_media_kind in ('detail', 'prefetch', 'refresh')
               and not same_active_media
               and active_media_cancelled is not None):
@@ -79,6 +91,10 @@ class NativeGallerySessionMixin:
                 # now leads it and its bounded adjacent-image preparation.
                 self._refresh_pending = True
                 self._refresh_manual_pending = False
+        elif detail_lane_active and not same_active_detail:
+            if active_media_cancelled is not None:
+                active_media_cancelled.set()
+            self._generation += 1
         self._cancel_thumbnail_gui_slice()
         self._pending_detail_index = None
         self._pending_prefetch_ids.clear()
@@ -112,7 +128,14 @@ class NativeGallerySessionMixin:
             )
             self._dispatch_pending_work()
             return True
-        if self._worker is not None:
+        if detail_lane_active:
+            self._pending_detail_index = index
+            return True
+        parallel_thumbnail = bool(
+            self._worker is not None
+            and self._worker_kind == 'thumbnail_batch'
+        )
+        if self._worker is not None and not parallel_thumbnail:
             self._pending_detail_index = index
             return True
 
@@ -156,10 +179,13 @@ class NativeGallerySessionMixin:
             'detail', operation,
             error_payload=(detail_serial, photo.image_id, None, None, None),
             operation_cancelled=operation_cancelled,
+            allow_thumbnail_parallel=parallel_thumbnail,
         )
         if not started and self._active_media_cancelled is operation_cancelled:
             self._active_media_cancelled = None
             self._active_media_photo_id = None
+            if self._detail_worker_cancelled is operation_cancelled:
+                self._detail_worker_cancelled = None
         return started
     def _ensure_lightbox(self) -> PhotoLightbox:
         """Create the shared photo overlay and its playlist toolbar actions.
@@ -381,6 +407,11 @@ class NativeGallerySessionMixin:
                 parent window; active detail/prefetch reads lose their slot.
         """
         self._detail_serial += 1
+        detail_worker = getattr(self, '_detail_worker', None)
+        detail_cancelled = getattr(self, '_detail_worker_cancelled', None)
+        if detail_worker is not None and detail_cancelled is not None:
+            detail_cancelled.set()
+            self._generation += 1
         if (self._worker_kind in ('detail', 'prefetch')
                 and self._active_media_cancelled is not None):
             self._active_media_cancelled.set()

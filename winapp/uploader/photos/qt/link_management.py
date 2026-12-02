@@ -8,9 +8,15 @@
 # License: MIT License (see LICENSE file in repository)
 """Qt Photos behavior mixin declarations."""
 
+from contextlib import AbstractContextManager, nullcontext
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Literal
+
 from .support import (
     ActionButton,
     Callable,
+    ConnectionActions,
     CredentialStoreUnavailable,
     DESKTOP_DIALOG_MARGIN,
     DesktopLinkedSite,
@@ -19,9 +25,13 @@ from .support import (
     LINKING_ADDRESS_PANEL_WIDTH,
     LINKING_ADDRESS_VISIBLE_ROWS,
     LinkedPhotos,
+    LinkedUploadTarget,
+    LinkPresentationFence,
+    LinkWriteOwner,
     LinkingAttempt,
     LinkingError,
     LinkingProgress,
+    SavedLinkReapproved,
     LinkingReconnectRequired,
     LinkingRefreshRejected,
     LinkingResponseError,
@@ -29,6 +39,7 @@ from .support import (
     LinkingUnavailable,
     LiveSiteCatalogue,
     ModeRecord,
+    NativeCredentialStore,
     OfflineBinding,
     OfflineRefreshPending,
     PhotoCatalogue,
@@ -97,6 +108,171 @@ from .support import (
     webbrowser,
 )
 
+
+@dataclass(frozen=True)
+class ScopeManagementSetup:
+    """Carry one scoped-link authority observation to the Qt receiver.
+
+    Attributes:
+        generation (int): Exact explicit Manage click that requested the read.
+        issuer (str): Canonical installation selected for this dialog.
+        address (str): Gallery address observed by the requesting view.
+        saved (ModeRecord | None): Saved mode observed off the Qt event loop.
+        active_target (LinkedUploadTarget | None): Existing in-process owner
+            reference; its credential material is not copied or displayed.
+        storage_available (bool): Whether the local credential store opened.
+        binding (OfflineBinding | None): Matching saved account/scope hint.
+    """
+
+    generation: int
+    issuer: str
+    address: str
+    saved: ModeRecord | None
+    active_target: LinkedUploadTarget | None = field(repr=False, compare=False)
+    storage_available: bool
+    binding: OfflineBinding | None
+
+
+@dataclass(frozen=True)
+class AdminAuthorizationPreflight:
+    """Carry exact Admin consent observations from the bounded Qt read lane.
+
+    Attributes:
+        generation (int): Exact consent submission that requested these reads.
+        issuer (str): Validated issuer submitted in the native consent dialog.
+        opening_address (str): Address visible when the submission was admitted.
+        session (LinkingSession): Existing live session used for Admin consent.
+        identity (tuple[str, int]): Exact existing issuer and account identity.
+        connections (ConnectionActions | None): Original upload-mode authority.
+        profile (Path): Exact local configuration profile.
+        available (bool): Whether the existing session remained available.
+        matches_issuer (bool): Whether it still attests the exact issuer.
+        uploads (bool): Existing session's upload permission snapshot.
+        current_scope (str): Existing session's approved scope snapshot.
+        mode_readable (bool): Whether persisted mode and active target were read.
+        mode (ModeRecord | None): Exact persisted mode observed off the UI thread.
+        target (LinkedUploadTarget | None): Exact active in-process target observed.
+        binding (OfflineBinding | None): Hint matching the exact expected account/scope.
+        store (NativeCredentialStore | None): Vault paired with that matching hint.
+        upgrade_target (LinkedUploadTarget | None): Exact target eligible for upgrade.
+    """
+
+    generation: int
+    issuer: str
+    opening_address: str
+    session: LinkingSession = field(repr=False, compare=False)
+    identity: tuple[str, int]
+    connections: ConnectionActions | None = field(repr=False, compare=False)
+    profile: Path
+    available: bool
+    matches_issuer: bool
+    uploads: bool
+    current_scope: str
+    mode_readable: bool
+    mode: ModeRecord | None
+    target: LinkedUploadTarget | None = field(repr=False, compare=False)
+    binding: OfflineBinding | None
+    store: NativeCredentialStore | None = field(repr=False, compare=False)
+    upgrade_target: LinkedUploadTarget | None = field(repr=False, compare=False)
+
+
+ScopeLinkAction = Literal['apply', 'disconnect', 'forget', 'reconnect']
+
+
+@dataclass(frozen=True)
+class ScopeLinkAuthority:
+    """Keep the non-secret authority from one explicit Manage link snapshot.
+
+    The cached Qt projection can hide or disable controls. Only current mode,
+    target and hint verification on a worker can admit a command.
+
+    Attributes:
+        connections (ConnectionActions | None): The original profile's authority.
+        profile (Path): The profile owning the original offline hint.
+        issuer (str): Exact approved gallery installation.
+        saved (ModeRecord | None): Persisted mode shown by the dialog.
+        target (LinkedUploadTarget | None): Existing active upload owner.
+        binding (OfflineBinding | None): Original hint for this installation.
+    """
+
+    connections: ConnectionActions | None = field(repr=False, compare=False)
+    profile: Path
+    issuer: str
+    saved: ModeRecord | None
+    target: LinkedUploadTarget | None = field(repr=False, compare=False)
+    binding: OfflineBinding | None
+
+    def verify(self, cancelled: Event) -> None:
+        """Check exact saved authority after any potentially blocking reads.
+
+        Args:
+            cancelled (Event): View or worker lifetime for this action.
+        Returns:
+            None: The original mode, live owner and hint still match.
+        Raises:
+            ReadCancelled: The owning operation withdrew the request.
+            LinkingError: The saved mode, active target or hint changed.
+        """
+        if cancelled.is_set():
+            raise ReadCancelled
+        binding = saved_desktop_gallery_binding(
+            self.profile / 'offline-link.json', self.issuer,
+        )
+        connections = self.connections
+        mode = connections.saved() if connections is not None else None
+        target = connections.active() if connections is not None else None
+        if cancelled.is_set():
+            raise ReadCancelled
+        if binding != self.binding or mode != self.saved or target is not self.target:
+            raise LinkingError('Gallery connection is unavailable.')
+
+    def hold(self) -> AbstractContextManager[None]:
+        """Keep the original verified upload mode stable across a mutation.
+
+        Returns:
+            AbstractContextManager[None]: Native mode lease when configured,
+                or the no-mode context for browse-only use.
+        """
+        connections = self.connections
+        if connections is not None and connections.hold_link_authority is not None:
+            return connections.hold_link_authority(self.saved, self.target)
+        return nullcontext()
+
+
+@dataclass(frozen=True)
+class ScopeLinkIntent:
+    """Bind the explicit choice to its original Qt dialog and Photos owner."""
+
+    action: ScopeLinkAction
+    dialog: QDialog
+    address: str
+    authority: ScopeLinkAuthority = field(repr=False, compare=False)
+    session: LinkingSession | None = field(repr=False, compare=False)
+    identity: tuple[str, int] | None
+    scope: str | None
+
+
+@dataclass(frozen=True)
+class SavedLinkReapprovalPreflight:
+    """Carry exact saved-link authority to the existing authorization worker.
+
+    Attributes:
+        generation (int): Exact explicit Reapprove command that requested reads.
+        authority (ScopeLinkAuthority): Saved mode, active target and binding.
+        previous_session (LinkingSession | None): Photos context at admission.
+        previous_identity (tuple[str, int] | None): Existing Photos identity.
+        opening_address (str): Address visible when the command was admitted.
+        startup_expected (ModeRecord | None): Failed-startup mode being rechecked.
+    """
+
+    generation: int
+    authority: ScopeLinkAuthority = field(repr=False, compare=False)
+    previous_session: LinkingSession | None = field(repr=False, compare=False)
+    previous_identity: tuple[str, int] | None
+    opening_address: str
+    startup_expected: ModeRecord | None
+
+
 class QtPhotosLinkMixin:
     """Own one cohesive set of Qt Photos widget behaviors."""
 
@@ -118,7 +294,9 @@ class QtPhotosLinkMixin:
             RuntimeError: Secure storage or gallery verification failed.
             ReadCancelled: The operation was replaced before publication.
         """
-        site = restore_desktop_gallery_link(self.profile, issuer, cancelled)
+        site = restore_desktop_gallery_link(
+            self.profile, issuer, cancelled, retry_safe_transients=True,
+        )
         if site is None:
             return False
         try:
@@ -247,8 +425,211 @@ class QtPhotosLinkMixin:
         session, identity = self._session, self._identity
         if session is not None and identity is not None:
             self._authorize(
-                session.can_upload(), admin_previous=identity,
+                False, admin_previous=identity,
             )
+
+    def _start_admin_authorization_preflight(
+        self, admin_previous: tuple[str, int], issuer: str,
+    ) -> None:
+        """Read exact Admin consent prerequisites away from the Qt event loop.
+
+        Args:
+            admin_previous (tuple[str, int]): Current approved issuer and account.
+            issuer (str): Validated issuer submitted in the consent dialog.
+        Returns:
+            None: Admits one cancellable read owned by this Photos view.
+        """
+        session, identity = self._session, self._identity
+        if session is None or identity != admin_previous:
+            self.status_message('Gallery connection is unavailable.')
+            return
+        self._admin_preflight_generation += 1
+        generation = self._admin_preflight_generation
+        opening_address = self.gallery_address
+        connections = self.connections
+        profile = self.profile
+        self._admin_preflight_pending = True
+        self._sync_authorization_dialog()
+        self.status_message(gettext('Checking the securely saved connection…'))
+
+        def read(
+            cancelled: Event,
+            publish: Callable[[AdminAuthorizationPreflight], None],
+        ) -> None:
+            """Read the captured consent prerequisites under the lane lifetime.
+
+            Args:
+                cancelled (Event): Read-lane generation cancellation fence.
+                publish (Callable[[AdminAuthorizationPreflight], None]):
+                    Queued sink for the captured exact result.
+            Returns:
+                None: Publishes one observation only while it remains current.
+            """
+            result = self._read_admin_authorization_preflight(
+                generation, issuer, opening_address, session, identity,
+                connections, profile, cancelled,
+            )
+            if cancelled.is_set():
+                raise ReadCancelled
+            publish(result)
+
+        self._admin_authorization_preflight.submit(read)
+
+    @staticmethod
+    def _read_admin_authorization_preflight(
+        generation: int, issuer: str, opening_address: str,
+        session: LinkingSession, identity: tuple[str, int],
+        connections: ConnectionActions | None, profile: Path,
+        cancelled: Event,
+    ) -> AdminAuthorizationPreflight:
+        """Capture the existing Admin scope, target, binding and vault state.
+
+        Args:
+            generation (int): Exact consent submission that requested the read.
+            issuer (str): Validated issuer submitted by the operator.
+            opening_address (str): Address visible at admission time.
+            session (LinkingSession): Existing approved Photos session.
+            identity (tuple[str, int]): Exact issuer and user ID for that session.
+            connections (ConnectionActions | None): Existing upload-mode owner.
+            profile (Path): Exact profile owning the native hint and vault.
+            cancelled (Event): Read-lane cancellation fence.
+        Returns:
+            AdminAuthorizationPreflight: Read-only observations for exact handoff.
+        Raises:
+            ReadCancelled: The consent read was withdrawn before completion.
+        """
+        if cancelled.is_set():
+            raise ReadCancelled
+        available = session.available()
+        matches_issuer = session.matches_issuer(identity[0])
+        uploads = session.can_upload()
+        current_scope = session.approved_scope()
+        mode = None
+        target = None
+        matched_binding = None
+        matched_store = None
+        upgrade_target = None
+        mode_readable = False
+        if connections is not None:
+            try:
+                mode = connections.saved()
+                target = connections.active()
+            except RuntimeError:
+                mode = None
+                target = None
+                mode_readable = False
+            else:
+                mode_readable = True
+        if cancelled.is_set():
+            raise ReadCancelled
+        same_account_mode = bool(
+            mode is not None and mode.mode == 'linked'
+            and (mode.issuer, mode.account_id) == identity
+        )
+        same_account_target = bool(
+            target is not None and (target.issuer, target.user_id) == identity
+        )
+        exact_target_mode = bool(
+            same_account_mode and same_account_target and mode is not None
+            and target is not None and mode.gallery_id == target.gallery_id
+            and mode.scope == target.session.approved_scope()
+            and target.session.available() and target.session.can_upload()
+            and target.session.matches_issuer(identity[0])
+        )
+        if (connections is not None and mode_readable
+                and (exact_target_mode or not same_account_mode and not same_account_target)
+                and (exact_target_mode or not uploads)
+                and (exact_target_mode or current_scope.endswith(' offline_access'))):
+            try:
+                observed_binding = saved_desktop_gallery_binding(
+                    profile / 'offline-link.json', identity[0],
+                )
+                observed_store = desktop_upload_vault(profile)
+            except (OSError, RuntimeError, ValueError):
+                observed_binding = None
+                observed_store = None
+            expected_scope = (
+                mode.scope if exact_target_mode and mode is not None else current_scope
+            )
+            if (observed_store is not None and observed_binding is not None
+                    and (observed_binding.issuer, observed_binding.account_id,
+                         observed_binding.scope)
+                    == (*identity, expected_scope)):
+                matched_binding = observed_binding
+                matched_store = observed_store
+                if exact_target_mode:
+                    upgrade_target = target
+        if cancelled.is_set():
+            raise ReadCancelled
+        return AdminAuthorizationPreflight(
+            generation, issuer, opening_address, session, identity, connections, profile,
+            available, matches_issuer, uploads, current_scope, mode_readable,
+            mode, target, matched_binding, matched_store, upgrade_target,
+        )
+
+    def _receive_admin_authorization_preflight(
+        self, result: AdminAuthorizationPreflight,
+    ) -> None:
+        """Admit an exact consent continuation only for its original view.
+
+        Args:
+            result (AdminAuthorizationPreflight): Worker-owned read snapshot.
+        Returns:
+            None: Continues unchanged consent or leaves the current view intact.
+        """
+        dialog = self._authorization_dialog
+        submit = self._authorization_submit
+        if (not self._admin_preflight_pending
+                or result.generation != self._admin_preflight_generation):
+            return
+        if (self._session is not result.session
+                or self._identity != result.identity
+                or self.connections is not result.connections
+                or self.profile != result.profile
+                or self.gallery_address != result.opening_address
+                or dialog is None or submit is None
+                or submit.property('authorizationSubmittedIssuer') != result.issuer):
+            self._cancel_admin_authorization_preflight()
+            self._sync_authorization_dialog()
+            return
+        self._admin_preflight_pending = False
+        if not result.available or not result.matches_issuer:
+            self.status_message('Gallery connection is unavailable.')
+            self._sync_authorization_dialog()
+            return
+        self._sync_authorization_dialog()
+        self._authorize(
+            result.uploads, admin_previous=result.identity,
+            address_override=result.issuer, _admin_preflight=result,
+        )
+
+    def _admin_authorization_preflight_finished(self, failure: str) -> None:
+        """Report an unavailable local preflight without changing permissions.
+
+        Args:
+            failure (str): Sanitized read-lane failure class, or empty success.
+        Returns:
+            None: Leaves the existing approved Photos session unchanged.
+        """
+        if not self._admin_preflight_pending or not failure:
+            return
+        self._admin_preflight_pending = False
+        self._admin_preflight_generation += 1
+        self._sync_authorization_dialog()
+        self.status_message('Gallery connection is unavailable.')
+
+    def _cancel_admin_authorization_preflight(self) -> None:
+        """Withdraw pending consent reads after dialog or view cancellation.
+
+        Returns:
+            None: Prevents a withdrawn address choice from starting authorization.
+        """
+        if not self._admin_preflight_pending:
+            return
+        self._admin_preflight_pending = False
+        self._admin_preflight_generation += 1
+        self._admin_authorization_preflight.cancel()
+        self._sync_connection_state()
     def reconnect_uploads(self) -> None:
         """Reconnect the exact previously selected gallery and Admin account.
 
@@ -263,6 +644,164 @@ class QtPhotosLinkMixin:
                 self.status_message('Gallery connection is unavailable.')
         except RuntimeError:
             self.status_message('Gallery connection is unavailable.')
+
+    def _start_saved_link_reapproval(
+        self, startup_expected: ModeRecord | None = None,
+    ) -> None:
+        """Read exact saved-link authority before starting fresh consent.
+
+        Args:
+            startup_expected (ModeRecord | None): Exact mode retained by failed
+                startup restore, or None for a direct operator Reapprove action.
+        Returns:
+            None: Admits one cancellable read without changing current Photos access.
+        """
+        connections = self.connections
+        if connections is None or not self._can_disconnect():
+            return
+        self._saved_reapproval_generation += 1
+        generation = self._saved_reapproval_generation
+        profile = self.profile
+        opening_address = self.gallery_address
+        previous_session, previous_identity = self._session, self._identity
+        self._saved_reapproval_startup_expected = startup_expected
+        self._saved_reapproval_pending = True
+        self._sync_connection_state()
+        self.status_message(gettext('Checking the securely saved connection…'))
+
+        def inspect(
+            cancelled: Event,
+            publish: Callable[[SavedLinkReapprovalPreflight], None],
+        ) -> None:
+            """Read saved mode, target, binding and store off the Qt thread.
+
+            Args:
+                cancelled (Event): Exact lane generation withdrawal fence.
+                publish (Callable[[SavedLinkReapprovalPreflight], None]):
+                    Queued result receiver for this explicit command.
+            Returns:
+                None: Publishes only a complete exact saved-link observation.
+            """
+            if cancelled.is_set():
+                raise ReadCancelled
+            saved = connections.saved()
+            target = connections.active()
+            if (saved is None or saved.mode != 'linked' or not saved.issuer
+                    or saved.account_id is None or saved.gallery_id is None
+                    or not saved.scope or 'gallery:upload' not in saved.scope.split()
+                    or startup_expected is not None and saved != startup_expected
+                    or linking_issuer(saved.issuer + '/index.php') != saved.issuer):
+                raise LinkingError('Gallery connection is unavailable.')
+            issuer = saved.issuer
+            if target is not None and (
+                target.issuer != issuer or target.user_id != saved.account_id
+                or target.gallery_id != saved.gallery_id
+                or target.session.approved_scope() != saved.scope
+                or not target.session.available()
+                or not target.session.can_upload()
+                or not target.session.matches_issuer(issuer)
+            ):
+                raise LinkingError('Gallery connection is unavailable.')
+            if cancelled.is_set():
+                raise ReadCancelled
+            binding = saved_desktop_gallery_binding(
+                profile / 'offline-link.json', issuer,
+            )
+            expected_binding = (issuer, saved.account_id, saved.scope)
+            offline_scope = 'offline_access' in saved.scope.split()
+            if (binding is not None and (binding.issuer, binding.account_id, binding.scope)
+                    != expected_binding):
+                raise LinkingError('The securely saved gallery connection is unavailable.')
+            store = desktop_upload_vault(profile)
+            if (offline_scope and (store is None or binding is None
+                                   and store.read(issuer, saved.account_id) is not None)):
+                raise LinkingError('The securely saved gallery connection is unavailable.')
+            if binding is not None and store is None:
+                raise LinkingError('The securely saved gallery connection is unavailable.')
+            if cancelled.is_set():
+                raise ReadCancelled
+            if (connections.saved() != saved or connections.active() is not target):
+                raise ReadCancelled
+            authority = ScopeLinkAuthority(
+                connections, profile, issuer, saved, target, binding,
+            )
+            publish(SavedLinkReapprovalPreflight(
+                generation, authority, previous_session, previous_identity,
+                opening_address, startup_expected,
+            ))
+
+        self._saved_link_reapproval.submit(inspect)
+
+    def _receive_saved_link_reapproval(
+        self, result: SavedLinkReapprovalPreflight,
+    ) -> None:
+        """Continue consent only for the original Photos and mode owners.
+
+        Args:
+            result (SavedLinkReapprovalPreflight): Exact worker observation.
+        Returns:
+            None: Starts the shared authorization owner or leaves the view intact.
+        """
+        if (not self._saved_reapproval_pending
+                or result.generation != self._saved_reapproval_generation):
+            return
+        authority = result.authority
+        if (self.connections is not authority.connections
+                or self.profile != authority.profile
+                or self._session is not result.previous_session
+                or self._identity != result.previous_identity
+                or self.gallery_address != result.opening_address
+                or result.startup_expected is not None
+                and self._startup_saved_mode != result.startup_expected):
+            self._cancel_saved_link_reapproval()
+            return
+        saved = authority.saved
+        if saved is None:
+            self._cancel_saved_link_reapproval()
+            self.status_message('The securely saved gallery connection is unavailable.')
+            return
+        self._saved_reapproval_pending = False
+        self._saved_reapproval_startup_expected = None
+        self._sync_connection_state()
+        self._authorize(
+            True, saved, reapprove=True, _saved_link_reapproval=result,
+        )
+
+    def _saved_link_reapproval_finished(self, failure: str) -> None:
+        """Leave saved mode unchanged when exact preflight cannot complete.
+
+        Args:
+            failure (str): Sanitized lane failure class, or empty success.
+        Returns:
+            None: Clears pending presentation and preserves the old Photos grant.
+        """
+        if not self._saved_reapproval_pending or not failure:
+            return
+        startup_expected = self._saved_reapproval_startup_expected
+        self._saved_reapproval_pending = False
+        self._saved_reapproval_startup_expected = None
+        self._saved_reapproval_generation += 1
+        if (startup_expected is not None
+                and self._startup_saved_mode == startup_expected):
+            self._startup_saved_mode = None
+            self.link_button.setText(tr(self.language, 'linking_start'))
+        self._sync_connection_state()
+        self.status_message('The securely saved gallery connection is unavailable.')
+
+    def _cancel_saved_link_reapproval(self) -> None:
+        """Fence a withdrawn Reapprove read before any browser or storage effect.
+
+        Returns:
+            None: Clears only the pending observation and leaves current grants live.
+        """
+        if not self._saved_reapproval_pending:
+            return
+        self._saved_reapproval_pending = False
+        self._saved_reapproval_startup_expected = None
+        self._saved_reapproval_generation += 1
+        self._saved_link_reapproval.cancel()
+        self._sync_connection_state()
+
     def reapprove_uploads(self) -> None:
         """Request fresh browser consent for the exact selected saved upload mode.
 
@@ -270,17 +809,7 @@ class QtPhotosLinkMixin:
             None: Replacement requires explicit consent for the same account,
                 gallery and approved scope.
         """
-        connections = self.connections
-        if connections is None or not self._can_disconnect():
-            return
-        try:
-            saved = connections.saved()
-            if saved is not None and saved.mode == 'linked':
-                self._authorize(True, saved, reapprove=True)
-                return
-        except RuntimeError:
-            pass
-        self.status_message('The securely saved gallery connection is unavailable.')
+        self._start_saved_link_reapproval()
     def _reapprove_startup_saved(self) -> None:
         """Reapprove only the exact linked mode retained by failed startup restore.
 
@@ -291,62 +820,99 @@ class QtPhotosLinkMixin:
         if (saved is None or saved.mode != 'linked' or self.busy()
                 or self._authorization_active or self._startup_browse):
             return
-        try:
-            current = self.connections.saved() if self.connections is not None else None
-        except RuntimeError:
-            current = None
-        if current != saved:
-            self._startup_saved_mode = None
-            self.link_button.setText(tr(self.language, 'linking_start'))
-            self.status_message('The securely saved gallery connection is unavailable.')
-            return
-        self._authorize(True, saved, reapprove=True)
+        self._start_saved_link_reapproval(saved)
     def forget_uploads(self) -> None:
-        """Remove the selected offline credential through its existing native owner.
+        """Ask about removing the currently displayed saved local credential.
 
         Returns:
-            None: Matches the stable local-only removal contract after confirmation.
+            None: The worker verifies the projected selection before any removal.
         """
         connections = self.connections
-        if connections is None or not self._can_disconnect():
+        if (connections is None or self._authorization_active
+                or not self._can_disconnect()):
             return
-        try:
-            saved = connections.saved()
-        except RuntimeError:
-            saved = None
-        if saved is None or saved.mode != 'linked' or not saved.scope or not saved.scope.endswith(' offline_access'):
+        present = connections.present_mode
+        saved = present() if present is not None else None
+        if (saved is None or saved.mode != 'linked' or not saved.issuer
+                or not saved.scope or not saved.scope.endswith(' offline_access')):
             self.status_message('The securely saved gallery connection is unavailable.')
             return
-        answer = QMessageBox.question(
-            self, gettext('Forget saved link'), gettext(
-                'Remove the saved local credential? The current session remains active. '
-                'This does not revoke the server grant. Manage gallery links to review or revoke it.',
-            ), QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
+        if self._confirm_forget_uploads(saved.issuer) and self.connections is connections:
+            self._forget_verified_uploads(connections, saved)
+
+    def _confirm_forget_uploads(self, issuer: str) -> bool:
+        """Ask for one explicit, site-specific local removal decision.
+
+        Args:
+            issuer (str): Installation whose saved credential will be removed.
+        Returns:
+            bool: The operator chose the action labeled Forget saved link.
+        """
+        prompt = QMessageBox(self._scope_dialog or self)
+        prompt.setIcon(QMessageBox.Icon.Question)
+        prompt.setWindowTitle(gettext('Forget saved link'))
+        prompt.setTextFormat(Qt.TextFormat.PlainText)
+        prompt.setText(gettext(
+            'Remove the saved local credential? The current session remains active. '
+            'This does not revoke the server grant. Manage gallery links to review or revoke it.',
+        ))
+        prompt.setInformativeText(issuer)
+        forget = prompt.addButton(
+            gettext('Forget saved link'), QMessageBox.ButtonRole.DestructiveRole,
         )
-        if answer != QMessageBox.StandardButton.Yes or not self._can_disconnect():
-            return
-        active = connections.active()
+        cancel = prompt.addButton(QMessageBox.StandardButton.Cancel)
+        cancel.setText(gettext('Cancel'))
+        prompt.setDefaultButton(cancel)
+        prompt.setEscapeButton(cancel)
+        prompt.exec()
+        return prompt.clickedButton() is forget
+
+    def _forget_verified_uploads(
+        self, connections: ConnectionActions, saved: ModeRecord, *,
+        scope_authority: ScopeLinkAuthority | None = None,
+    ) -> None:
+        """Send an explicitly confirmed Forget to the current native owner.
+
+        Args:
+            connections (ConnectionActions): Original profile's authority.
+            saved (ModeRecord): Exact displayed and confirmed linked mode.
+            scope_authority (ScopeLinkAuthority | None): The exact hint and
+                target Manage verified before confirmation, if opened there.
+        Returns:
+            None: One maintenance worker owns removal until the vault settles.
+        """
+        profile = self.profile
 
         def remove(cancelled: Event) -> None:
-            """Remove only the mode that was still selected after confirmation.
+            """Remove only the local binding owned by the confirmed mode.
 
             Args:
                 cancelled (Event): Lifetime of the explicit local removal.
             Returns:
                 None: Any current same-scope bearer stays usable until expiry.
             """
-            if cancelled.is_set() or connections.saved() != saved:
-                raise ReadCancelled
-            forget_browser_upload_grant(self.profile, saved)
-            if (active is not None and active.issuer == saved.issuer
-                    and active.user_id == saved.account_id
-                    and active.session.approved_scope() == saved.scope):
-                active.session.disable_renewal()
+            hold = connections.hold_link_authority
+            active = scope_authority.target if scope_authority else connections.active()
+            with hold(saved, active) if hold is not None else nullcontext():
+                if cancelled.is_set():
+                    raise ReadCancelled
+                if scope_authority is not None:
+                    scope_authority.verify(cancelled)
+                elif connections.saved() != saved:
+                    raise LinkingError('Gallery connection is unavailable.')
+                forget_browser_upload_grant(
+                    profile, saved, expected_binding=(
+                        scope_authority.binding if scope_authority is not None else None
+                    ),
+                )
+                if (active is not None and active.issuer == saved.issuer
+                        and active.user_id == saved.account_id
+                        and active.session.approved_scope() == saved.scope):
+                    active.session.disable_renewal()
 
         self._run_gallery_action(remove, gettext_noop(
             'Saved local credential removed; the current session and server grant may still exist.',
-        ))
+        ), protects_link=True)
     def unlink(self) -> None:
         """Withdraw the selected gallery approval through its existing owner.
 
@@ -358,13 +924,18 @@ class QtPhotosLinkMixin:
             issuer, account = self._identity
             self._unlink_site(issuer, site=DesktopLinkedSite(issuer, self._session, account))
 
-    def _unlink_site(self, issuer: str, *, site: DesktopLinkedSite | None = None) -> None:
+    def _unlink_site(
+        self, issuer: str, *, site: DesktopLinkedSite | None = None,
+        scope_authority: ScopeLinkAuthority | None = None,
+    ) -> None:
         """Remove one selected pairing through the exact session or vault binding.
 
         Args:
             issuer (str): Canonical installation selected for removal.
             site (DesktopLinkedSite | None): Exact session for a direct disconnect.
                 None resolves the site's current live or saved pairing.
+            scope_authority (ScopeLinkAuthority | None): Original verified mode,
+                upload owner and hint when invoked from Manage.
         Returns:
             None: Starts guarded removal, or retains the pairing on refusal.
         """
@@ -392,7 +963,6 @@ class QtPhotosLinkMixin:
         if session is not None and session is self._session:
             self._load.cancel()
             self._details.cancel()
-            self._dismiss_information()
             self._cancel_thumbnail_group()
         QT_PHOTOS_LOGGER.info('Qt gallery unlink: stage=started')
         self.status_message('Removing the saved connection…')
@@ -406,43 +976,53 @@ class QtPhotosLinkMixin:
             Returns:
                 UnlinkedSite: Exact local unlink and its sanitized server outcome.
             """
-            if cancelled.is_set():
-                raise ReadCancelled
-            scope = session.approved_scope() if session is not None else ''
-            if site is not None and sys.platform == 'darwin':
-                transient = load_transient(issuer)
-                if (transient is not None and transient.account_id == site.user_id
-                        and transient.scope == scope):
-                    delete_transient(issuer)
-            binding = saved_binding
-            if site is not None:
-                current = saved_desktop_gallery_binding(hint, issuer)
-                if (current is not None and current.account_id == site.user_id
-                        and current.scope == scope):
-                    binding = current
-            revoked = None
-            if binding is not None:
-                store = desktop_upload_vault(self.profile)
-                if store is None:
-                    raise LinkingError('Secure storage is unavailable.')
-                revoked = revoke_saved_gallery_grant(
-                    self.profile, issuer, binding.account_id, binding, store,
-                )
-            if session is not None:
-                session.disable_renewal()
-                if revoked is None:
-                    try:
-                        session.revoke()
-                    except (RuntimeError, OSError):
-                        revoked = False
-                    else:
-                        revoked = True
-                session.close()
-            return UnlinkedSite(session, bool(revoked))
+            with scope_authority.hold() if scope_authority is not None else nullcontext():
+                if cancelled.is_set():
+                    raise ReadCancelled
+                scope = session.approved_scope() if session is not None else ''
+                binding = saved_binding
+                if site is not None:
+                    current = (
+                        scope_authority.binding if scope_authority is not None
+                        else saved_desktop_gallery_binding(hint, issuer)
+                    )
+                    if (current is not None and current.account_id == site.user_id
+                            and current.scope == scope):
+                        binding = current
+                store = desktop_upload_vault(hint.parent) if binding is not None else None
+                if scope_authority is not None:
+                    scope_authority.verify(cancelled)
+                    if session is None or not session.available():
+                        raise LinkingError('Gallery connection is unavailable.')
+                if site is not None and sys.platform == 'darwin':
+                    transient = load_transient(issuer)
+                    if (transient is not None and transient.account_id == site.user_id
+                            and transient.scope == scope):
+                        delete_transient(issuer)
+                revoked = None
+                if binding is not None:
+                    if store is None:
+                        raise LinkingError('Secure storage is unavailable.')
+                    revoked = revoke_saved_gallery_grant(
+                        hint.parent, issuer, binding.account_id, binding, store,
+                    )
+                if session is not None:
+                    session.disable_renewal()
+                    if revoked is None:
+                        try:
+                            session.revoke()
+                        except (RuntimeError, OSError):
+                            revoked = False
+                        else:
+                            revoked = True
+                    session.close()
+                return UnlinkedSite(session, bool(revoked))
 
-        self._run_gallery_action(remove, '', failure_caption=gettext_noop(
-            'The saved secure reconnect could not be removed. The gallery remains connected.',
-        ))
+        self._run_gallery_action(
+            remove, '', protects_link=True, failure_caption=gettext_noop(
+                'The saved secure reconnect could not be removed. The gallery remains connected.',
+            ),
+        )
         self._unlink_pending = self._maintenance_busy
         self._sync_authorization_dialog()
     def _authorize(
@@ -453,6 +1033,9 @@ class QtPhotosLinkMixin:
         requested_scope: str | None = None,
         anchor: QWidget | None = None,
         upload_gallery: int | None = None,
+        scope_authority: ScopeLinkAuthority | None = None,
+        _admin_preflight: AdminAuthorizationPreflight | None = None,
+        _saved_link_reapproval: SavedLinkReapprovalPreflight | None = None,
     ) -> None:
         """Obtain an explicit scoped grant without admitting background transfers.
 
@@ -469,6 +1052,12 @@ class QtPhotosLinkMixin:
             anchor (QWidget | None): Visible header trigger for the address chooser.
             upload_gallery (int | None): Exact gallery already chosen for uploads
                 on the current read-only connection, or None for link-only work.
+            scope_authority (ScopeLinkAuthority | None): Exact mode, active
+                owner and hint from Manage. Required for a scoped request.
+            _admin_preflight (AdminAuthorizationPreflight | None): Exact
+                background-read result for the explicit Admin consent submission.
+            _saved_link_reapproval (SavedLinkReapprovalPreflight | None): Exact
+                read result for saved-link reapproval.
         Returns:
             None: Opens approval and mounts a verified live gallery catalogue.
         """
@@ -479,11 +1068,19 @@ class QtPhotosLinkMixin:
             return
         if requested_scope is not None and (
             saved is not None or admin_previous is not None or self._session is not None
-            or scope_base(requested_scope) is None
+            or scope_base(requested_scope) is None or scope_authority is None
+            or scope_authority.connections is not self.connections
+            or scope_authority.issuer != address_override
         ):
             self.status_message('Gallery connection is unavailable.')
             return
         if self._pending_live_site is not None:
+            self.status_message('Wait for the current gallery request to finish.')
+            return
+        if self._admin_preflight_pending and _admin_preflight is None:
+            self.status_message('Wait for the current gallery request to finish.')
+            return
+        if self._saved_reapproval_pending and _saved_link_reapproval is None:
             self.status_message('Wait for the current gallery request to finish.')
             return
         if address_override is None and (saved is None or admin_previous is not None):
@@ -500,7 +1097,46 @@ class QtPhotosLinkMixin:
         else:
             address = saved.issuer or ''
         current, current_identity = self._session, self._identity
+        opening_local_photos = self._local_photos_active
         connections = self.connections
+        opening_address = self.gallery_address
+        reapproval_authority = None
+        if reapprove and _saved_link_reapproval is None:
+            self._start_saved_link_reapproval(saved)
+            return
+        if reapprove and _saved_link_reapproval is not None:
+            preflight = _saved_link_reapproval
+            reapproval_authority = preflight.authority
+            if (saved != reapproval_authority.saved
+                    or connections is not reapproval_authority.connections
+                    or self.profile != reapproval_authority.profile
+                    or address != reapproval_authority.issuer
+                    or self._session is not preflight.previous_session
+                    or self._identity != preflight.previous_identity
+                    or opening_address != preflight.opening_address
+                    or preflight.generation != self._saved_reapproval_generation):
+                self.status_message('The securely saved gallery connection is unavailable.')
+                return
+        if admin_previous is not None and _admin_preflight is None:
+            if address_override is None:
+                self.status_message('Gallery connection is unavailable.')
+                return
+            self._start_admin_authorization_preflight(admin_previous, address_override)
+            return
+        if admin_previous is not None and _admin_preflight is not None:
+            preflight = _admin_preflight
+            if (preflight.issuer != address_override
+                    or preflight.generation != self._admin_preflight_generation
+                    or preflight.session is not current
+                    or preflight.identity != admin_previous
+                    or preflight.identity != current_identity
+                    or preflight.connections is not connections
+                    or preflight.profile != self.profile
+                    or preflight.opening_address != opening_address
+                    or not preflight.available or not preflight.matches_issuer):
+                self.status_message('Gallery connection is unavailable.')
+                return
+            current = preflight.session
         if upload_gallery is not None and (
             not uploads or saved is not None or admin_previous is not None
             or requested_scope is not None or connections is None or current is None
@@ -515,68 +1151,22 @@ class QtPhotosLinkMixin:
         admin_store = None
         admin_upgrade_target = None
         if admin_previous is not None:
-            if (current is None or current_identity != admin_previous
-                    or not current.available()
-                    or not current.matches_issuer(admin_previous[0])):
+            if current is None or _admin_preflight is None:
                 self.status_message('Gallery connection is unavailable.')
                 return
-            if self.connections is not None:
-                try:
-                    admin_mode_snapshot = self.connections.saved()
-                    admin_target_snapshot = self.connections.active()
-                except RuntimeError:
-                    admin_mode_snapshot = None
-                    admin_target_snapshot = None
-                    mode_snapshot_readable = False
-                else:
-                    mode_snapshot_readable = True
-                current_scope = current.approved_scope()
-                same_account_mode = bool(
-                    admin_mode_snapshot is not None
-                    and admin_mode_snapshot.mode == 'linked'
-                    and (admin_mode_snapshot.issuer, admin_mode_snapshot.account_id)
-                    == admin_previous
+            admin_mode_snapshot = _admin_preflight.mode
+            admin_target_snapshot = _admin_preflight.target
+            admin_binding_snapshot = _admin_preflight.binding
+            admin_store = _admin_preflight.store
+            admin_upgrade_target = _admin_preflight.upgrade_target
+            if admin_upgrade_target is not None:
+                # The worker will verify these exact observations immediately
+                # before browser handoff and again before committing the upgrade.
+                scope_authority = ScopeLinkAuthority(
+                    connections, self.profile, admin_previous[0],
+                    admin_mode_snapshot, admin_upgrade_target,
+                    admin_binding_snapshot,
                 )
-                same_account_target = bool(
-                    admin_target_snapshot is not None
-                    and (admin_target_snapshot.issuer, admin_target_snapshot.user_id)
-                    == admin_previous
-                )
-                exact_target_mode = bool(
-                    same_account_mode and same_account_target
-                    and admin_mode_snapshot is not None
-                    and admin_target_snapshot is not None
-                    and admin_mode_snapshot.gallery_id == admin_target_snapshot.gallery_id
-                    and admin_mode_snapshot.scope
-                    == admin_target_snapshot.session.approved_scope()
-                    and admin_target_snapshot.session.available()
-                    and admin_target_snapshot.session.can_upload()
-                    and admin_target_snapshot.session.matches_issuer(admin_previous[0])
-                )
-                if (mode_snapshot_readable
-                        and (exact_target_mode or not same_account_mode and not same_account_target)
-                        and (exact_target_mode or not current.can_upload())
-                        and (exact_target_mode or current_scope.endswith(' offline_access'))):
-                    try:
-                        binding = saved_desktop_gallery_binding(
-                            self.profile / 'offline-link.json', admin_previous[0],
-                        )
-                        store = desktop_upload_vault(self.profile)
-                    except (OSError, RuntimeError, ValueError):
-                        binding = None
-                        store = None
-                    expected_scope = (
-                        admin_mode_snapshot.scope if exact_target_mode
-                        and admin_mode_snapshot is not None else current_scope
-                    )
-                    if (store is not None and binding is not None
-                            and (binding.issuer, binding.account_id, binding.scope)
-                            == (*admin_previous, expected_scope)):
-                        # Reuse only the exact rolling grant backing this view or target.
-                        admin_store = store
-                        admin_binding_snapshot = binding
-                        if exact_target_mode:
-                            admin_upgrade_target = admin_target_snapshot
         fresh_browse = (
             requested_scope is None and saved is None
             and admin_previous is None and not uploads
@@ -588,7 +1178,13 @@ class QtPhotosLinkMixin:
                 and current.available() and current.can_upload()
                 and current.approved_scope() == saved.scope):
             reusable = current
-        preserve_current = admin_previous is not None or saved is None or reusable is not None
+        preserve_current = (
+            admin_previous is not None or saved is None or reusable is not None
+            or reapproval_authority is not None
+        )
+        preserve_reapproval_view = reapproval_authority is not None and (
+            current is not None or opening_local_photos
+        )
         if not preserve_current:
             self.disconnect()
         if self._attempt is not None:
@@ -629,10 +1225,21 @@ class QtPhotosLinkMixin:
         self._pending_live_site = None
         self._startup_browse = False
         self._attempt = attempt
-        self._retire_preload()
+        if not preserve_reapproval_view:
+            self._retire_preload()
         self._authorization_active = True
+        scope_write = (
+            LinkWriteOwner()
+            if scope_authority is not None or reapproval_authority is not None
+            else None
+        )
+        self._scope_link_write = scope_write
+        if scope_write is not None:
+            self._link_write = scope_write
         self._authorization_failure = ''
-        self._selecting_saved_target = saved is not None or upload_gallery is not None
+        self._selecting_saved_target = (
+            saved is not None or upload_gallery is not None
+        )
         self._link_cancel_button.setVisible(
             self._authorization_dialog is None and not self._selecting_saved_target,
         )
@@ -643,10 +1250,41 @@ class QtPhotosLinkMixin:
             else saved_link_prompt
         )
         self._sync_authorization_dialog()
-        self.progress.hide()
+        if not preserve_reapproval_view:
+            self.progress.hide()
         self._sync_connection_state()
         if self._selecting_saved_target:
             self.work_changed.emit(True)
+
+        def present_scope(expected_target: LinkedUploadTarget | None = None) -> bool:
+            """Keep the queued grant out of a newer Photos or mode selection.
+
+            Args:
+                expected_target (LinkedUploadTarget | None): Newly published
+                    same-gallery owner when reapproval replaced a grant.
+            Returns:
+                bool: The original display still owns the worker-verified grant.
+            """
+            if ((scope_authority is None and reapproval_authority is None)
+                    or not self._authorization_active
+                    or self.connections is not connections or self._session is not current
+                    or self._identity != current_identity or self.gallery_address != opening_address
+                    or (reapproval_authority is not None
+                        and self._local_photos_active != opening_local_photos)):
+                return False
+            present = connections.present_mode if connections is not None else None
+            present_target = connections.present_target if connections is not None else None
+            try:
+                expected_mode = (
+                    scope_authority.saved if scope_authority is not None
+                    else reapproval_authority.saved
+                )
+                return (present is None or present() == expected_mode) and (
+                    expected_target is None or present_target is None
+                    or present_target() is expected_target
+                )
+            except RuntimeError:
+                return False
 
         def authorize(
             cancelled: Event,
@@ -665,11 +1303,21 @@ class QtPhotosLinkMixin:
             saved_storage_unavailable = False
             step = 'restore'
             try:
+                if scope_authority is not None:
+                    scope_authority.verify(cancelled)
+                if reapproval_authority is not None:
+                    reapproval_authority.verify(cancelled)
+                    if connections is None or connections.select_reapproved is None:
+                        raise LinkingError('Gallery connection is unavailable.')
                 expected_mode = (
                     connections.saved() if upload_gallery is not None
                     and connections is not None else saved
                 )
                 store = admin_store
+                reapproval_binding = (
+                    reapproval_authority.binding
+                    if reapproval_authority is not None else None
+                )
                 refresh = None
                 refresh_deadline = None
                 if attempt is not None:
@@ -684,6 +1332,8 @@ class QtPhotosLinkMixin:
                         except (LinkingReconnectRequired, LinkingRefreshRejected):
                             # An explicit Connect may ask the user for fresh consent.
                             pass
+                    if cancelled.is_set():
+                        raise ReadCancelled
                     if fresh_browse or (
                         uploads and self.connections is not None
                         and (reapprove or (saved is None and admin_previous is None))
@@ -693,6 +1343,8 @@ class QtPhotosLinkMixin:
                             None if saved_storage_unavailable
                             else desktop_upload_vault(self.profile)
                         )
+                    if cancelled.is_set():
+                        raise ReadCancelled
                     if reapprove and scope.endswith(' offline_access') and store is None:
                         raise LinkingError('The securely saved gallery connection is unavailable.')
                     if (requested_scope is not None
@@ -719,6 +1371,12 @@ class QtPhotosLinkMixin:
                     )
                     if cancelled.is_set():
                         raise ReadCancelled
+                    if scope_authority is not None:
+                        step = 'authority'
+                        scope_authority.verify(cancelled)
+                    if reapproval_authority is not None:
+                        step = 'authority'
+                        reapproval_authority.verify(cancelled)
                     step = 'browser'
                     if not webbrowser.open(request.authorization_url):
                         raise LinkingError("Browser could not open the approval page.")
@@ -726,6 +1384,12 @@ class QtPhotosLinkMixin:
                     step = 'callback'
                     if attempt.wait_for_callback() != "approved" or cancelled.is_set():
                         raise LinkingError("Browser access was not approved.")
+                    if scope_authority is not None:
+                        step = 'authority'
+                        scope_authority.verify(cancelled)
+                    if reapproval_authority is not None:
+                        step = 'authority'
+                        reapproval_authority.verify(cancelled)
                     step = 'exchange'
                     publish(LinkingProgress(gettext('Checking the approved identity…')))
                     if attempt.requests_offline_access():
@@ -779,6 +1443,9 @@ class QtPhotosLinkMixin:
                     not session.can_read_admin_media() or identity.user_id != admin_previous[1]
                 ):
                     raise LinkingError('Admin photo access is unavailable.')
+                if (reapproval_authority is not None
+                        and 'offline_access' in scope.split() and refresh is None):
+                    raise LinkingError('The securely saved gallery connection is unavailable.')
                 target = None
                 selected = None
                 if admin_upgrade_target is not None:
@@ -812,10 +1479,11 @@ class QtPhotosLinkMixin:
                         upload_gallery, cancelled,
                     )
                 step = 'catalogue'
-                publish(LinkingProgress(gettext('Loading galleries…')))
+                if not preserve_reapproval_view:
+                    publish(LinkingProgress(gettext('Loading galleries…')))
                 galleries = (
                     read_gallery_tree(session, cancelled)
-                    if session.can_list_galleries() else ()
+                    if not preserve_reapproval_view and session.can_list_galleries() else ()
                 )
                 if (admin_upgrade_target is not None and refresh is not None
                         and refresh_deadline is not None and admin_store is not None):
@@ -841,32 +1509,56 @@ class QtPhotosLinkMixin:
                     ))
                     session = None
                     return
+                if scope_authority is not None:
+                    assert scope_write is not None
+                    path = photos_account_tree_path(
+                        scope_authority.profile, issuer, identity.user_id,
+                    )
+                    tree_state = load_photos_tree_preferences(path)
+                    step = 'storage'
+                    with scope_authority.hold():
+                        scope_authority.verify(cancelled)
+                        if not session.available():
+                            raise LinkingError('Gallery connection is unavailable.')
+                        if refresh is not None and refresh_deadline is not None and store is not None:
+                            remaining = int(refresh_deadline - time.monotonic())
+                            if remaining <= 0:
+                                raise LinkingError('Secure offline storage is unavailable.')
+                            approved_scope = session.approved_scope()
+                            binding = OfflineBinding(issuer, identity.user_id, approved_scope)
+                            hint = saved_offline_hint_path(
+                                scope_authority.profile / 'offline-link.json', issuer, approved_scope,
+                            )
+                            with store.binding_transaction(issuer, identity.user_id):
+                                if (load_offline_binding(hint, issuer) is not None
+                                        or store.read(issuer, identity.user_id) is not None):
+                                    raise LinkingError('Saved gallery credential changed.')
+                                scope_write.begin(cancelled)
+                                save_offline_binding(hint, binding)
+                                try:
+                                    store_approved_refresh(
+                                        store, issuer, identity.user_id, approved_scope,
+                                        refresh, remaining,
+                                    )
+                                except Exception:
+                                    remove_offline_binding(hint, binding)
+                                    raise
+                        else:
+                            scope_write.begin(cancelled)
+                            remember_desktop_transient_link(session, identity.user_id)
+                        writer = scope_authority.target
+                        publish(LinkedPhotos(
+                            session, issuer, identity.user_id, galleries, tree_state,
+                            scope_fence=LinkPresentationFence(
+                                present_scope, writer.session if writer is not None else None,
+                            ),
+                        ))
+                    session = None
+                    return
                 if refresh is not None and refresh_deadline is not None and store is not None:
                     step = 'storage'
                     remaining = int(refresh_deadline - time.monotonic())
-                    if requested_scope is not None:
-                        if cancelled.is_set() or remaining <= 0 or not session.available():
-                            raise ReadCancelled
-                        approved_scope = session.approved_scope()
-                        binding = OfflineBinding(issuer, identity.user_id, approved_scope)
-                        path = saved_offline_hint_path(
-                            self.profile / 'offline-link.json', issuer, approved_scope,
-                        )
-                        with store.binding_transaction(issuer, identity.user_id):
-                            if (cancelled.is_set()
-                                    or load_offline_binding(path, issuer) is not None
-                                    or store.read(issuer, identity.user_id) is not None):
-                                raise LinkingError('Saved gallery credential changed.')
-                            save_offline_binding(path, binding)
-                            try:
-                                store_approved_refresh(
-                                    store, issuer, identity.user_id, approved_scope,
-                                    refresh, remaining,
-                                )
-                            except Exception:
-                                remove_offline_binding(path, binding)
-                                raise
-                    elif fresh_browse and not session.can_upload():
+                    if fresh_browse and not session.can_upload():
                         persist_browser_gallery_grant(
                             self.profile, store, issuer, identity, session,
                             refresh, remaining, cancelled,
@@ -904,24 +1596,74 @@ class QtPhotosLinkMixin:
                         )
                         enable_rolling_renewal(session, store, hint, binding)
                     else:
-                        persist_browser_upload_grant(
-                            self.profile, store, issuer, identity, session, refresh,
-                            remaining, cancelled, previous_mode=saved if reapprove else None,
-                        )
+                        if reapproval_authority is not None:
+                            assert scope_write is not None
+                            with reapproval_authority.hold():
+                                reapproval_authority.verify(cancelled)
+                                if cancelled.is_set() or remaining <= 0:
+                                    raise ReadCancelled
+                                scope_write.begin(cancelled)
+                                persist_browser_upload_grant(
+                                    self.profile, store, issuer, identity, session,
+                                    refresh, remaining, cancelled, previous_mode=saved,
+                                )
+                                reapproval_binding = OfflineBinding(
+                                    issuer, identity.user_id, session.approved_scope(),
+                                )
+                        else:
+                            persist_browser_upload_grant(
+                                self.profile, store, issuer, identity, session, refresh,
+                                remaining, cancelled,
+                                previous_mode=saved if reapprove else None,
+                            )
                 elif (attempt is not None
                       and (not fresh_browse or store is not None)):
-                    remember_desktop_transient_link(session, identity.user_id)
+                    if reapproval_authority is not None:
+                        assert scope_write is not None
+                        with reapproval_authority.hold():
+                            reapproval_authority.verify(cancelled)
+                            scope_write.begin(cancelled)
+                            remember_desktop_transient_link(session, identity.user_id)
+                    else:
+                        remember_desktop_transient_link(session, identity.user_id)
                 if target is not None and admin_upgrade_target is None:
                     assert connections is not None
                     if cancelled.is_set() or connections.saved() != expected_mode:
                         raise ReadCancelled
                     step = 'target'
-                    connections.select(target)
+                    if reapproval_authority is not None:
+                        assert scope_write is not None
+                        if not scope_write.active():
+                            scope_write.begin(cancelled)
+                        if connections.select_reapproved is None:
+                            raise LinkingError('Gallery connection is unavailable.')
+                        connections.select_reapproved(
+                            target, reapproval_authority.saved,
+                            reapproval_authority.target, reapproval_binding,
+                        )
+                        # The accepted upload target now owns the grant. A stale
+                        # or closed presentation cannot dispose of that grant.
+                        session = None
+                        if preserve_reapproval_view:
+                            publish(SavedLinkReapproved(lambda: present_scope(target)))
+                            return
+                    else:
+                        connections.select(target)
                     selected = target.gallery_id
                 path = photos_account_tree_path(self.profile, issuer, identity.user_id)
                 tree_state = load_photos_tree_preferences(path)
                 if selected is not None:
                     tree_state = replace(tree_state, selected=selected)
+                if reapproval_authority is not None:
+                    assert target is not None
+                    presentation_fence = LinkPresentationFence(
+                        lambda: present_scope(target), target.session,
+                    )
+                    publish(LinkedPhotos(
+                        target.session, issuer, identity.user_id, galleries, tree_state,
+                        owns_session=False, scope_fence=presentation_fence,
+                    ))
+                    return
                 publish(LinkedPhotos(
                     session, issuer, identity.user_id, galleries, tree_state,
                     owns_session=reusable is None,
@@ -935,10 +1677,14 @@ class QtPhotosLinkMixin:
                     publish(LinkingProgress(caption, failed=True))
                 raise
             finally:
-                if attempt is not None:
-                    attempt.close()
-                if session is not None and session is not reusable:
-                    session.close()
+                try:
+                    if attempt is not None:
+                        attempt.close()
+                    if session is not None and session is not reusable:
+                        session.close()
+                finally:
+                    if scope_write is not None:
+                        scope_write.settle()
 
         self._load.submit(authorize)
     def _authorization_failure_caption(self, step: str, error: Exception) -> str:
@@ -1133,7 +1879,10 @@ class QtPhotosLinkMixin:
             return
         if self.status.text():
             status.setText(self.status.text())
-        changing_pairing = self._pending_live_site is not None or self._unlink_pending
+        changing_pairing = (
+            self._pending_live_site is not None or self._unlink_pending
+            or self._admin_preflight_pending
+        )
         address.setEnabled(not self._authorization_active and not changing_pairing)
         submit.setEnabled(
             not changing_pairing and (not self._authorization_active
@@ -1324,6 +2073,8 @@ class QtPhotosLinkMixin:
         self._authorization_saved_addresses = ()
         if dialog is not None:
             dialog.deleteLater()
+        self._cancel_admin_authorization_preflight()
+        self._cancel_saved_link_reapproval()
         if self._authorization_active or self._pending_live_site is not None:
             self.cancel_authorization()
         else:
@@ -1343,13 +2094,19 @@ class QtPhotosLinkMixin:
         Returns:
             None: Fences pending Photos results and leaves any current grant live.
         """
-        if self._selecting_saved_target:
+        scope_write = self._scope_link_write
+        if self._selecting_saved_target and scope_write is None:
             return
+        if scope_write is not None and not scope_write.withdraw():
+            return
+        self._scope_link_write = None
         if not self._authorization_active and self._pending_live_site is None:
             self._close_authorization_dialog()
             return
         self._authorization_active = False
         self._pending_live_site = None
+        selecting_saved_target = self._selecting_saved_target
+        self._selecting_saved_target = False
         self._load.cancel()
         attempt, self._attempt = self._attempt, None
         if attempt is not None:
@@ -1357,6 +2114,8 @@ class QtPhotosLinkMixin:
         self.link_button.setEnabled(True)
         self._link_cancel_button.hide()
         self.progress.hide()
+        if selecting_saved_target:
+            self.work_changed.emit(False)
         self.status.setText(gettext('Gallery linking cancelled.'))
         self._close_authorization_dialog()
         self._sync_connection_state()
@@ -1391,8 +2150,27 @@ class QtPhotosLinkMixin:
         """
         return (
             self._maintenance_busy or self._selecting_saved_target
+            or self._admin_preflight_pending
+            or self._saved_reapproval_pending
+            or (self._link_write is not None and self._link_write.active())
             or self._gallery_editor is not None and self._gallery_editor.busy()
         )
+
+    def link_write_owner(self) -> LinkWriteOwner | None:
+        """Identify the physical link command followed by a pending shell close.
+
+        Returns:
+            LinkWriteOwner | None: Latest link command, retained after it settles.
+        """
+        return self._link_write
+
+    def removing_link(self) -> bool:
+        """Report when the worker still owns removal of a shared credential.
+
+        Returns:
+            bool: A new capture must wait to use the affected connection.
+        """
+        return self._link_removal_pending
     def _can_disconnect(
         self, *, transfer_busy: Callable[[], bool] | None = None,
     ) -> bool:
@@ -1627,41 +2405,94 @@ class QtPhotosLinkMixin:
             self._scope_dialog.raise_()
             self._scope_dialog.activateWindow()
             return
+        if self._scope_setup_pending:
+            return
         if self._authorization_active or not self._can_disconnect():
             return
-        issuer = self._identity[0] if self._identity is not None else ''
-        try:
-            saved = self.connections.saved() if self.connections is not None else None
-            if not issuer and saved is not None and saved.mode == 'linked':
-                issuer = saved.issuer or ''
-        except RuntimeError:
-            self.status_message('Gallery connection is unavailable.')
+        connections = self.connections
+        profile, address = self.profile, self.gallery_address
+        self._scope_setup_generation += 1
+        generation = self._scope_setup_generation
+        session, identity = self._session, self._identity
+        self._scope_setup_pending = True
+        self._scope_setup_session = session
+        self._scope_setup_identity = identity
+        self._scope_setup_notice = tr(self.language, 'linking_requesting')
+        self.status.setText(self._scope_setup_notice)
+
+        def inspect_authority(
+            cancelled: Event,
+            publish: Callable[[ScopeManagementSetup], None],
+        ) -> None:
+            """Read authoritative mode and vault hints off the Qt event loop.
+
+            Args:
+                cancelled (Event): Exact explicit Manage request lifetime.
+                publish (Callable[[ScopeManagementSetup], None]): GUI result sink.
+            Returns:
+                None: Publishes one bounded observation for this click.
+            Raises:
+                RuntimeError: Saved mode could not be authoritatively read.
+                ReadCancelled: The selection or view no longer owns this read.
+            """
+            saved = connections.saved() if connections is not None else None
+            active_target = connections.active() if connections is not None else None
+            issuer_hint = identity[0] if identity is not None else ''
+            if not issuer_hint and saved is not None and saved.mode == 'linked':
+                issuer_hint = saved.issuer or ''
+            issuer = linking_issuer(issuer_hint or address)
+            if cancelled.is_set():
+                raise ReadCancelled
+            storage_available = False
+            binding = None
+            if issuer:
+                try:
+                    store = desktop_upload_vault(profile)
+                    binding = saved_desktop_gallery_binding(profile / 'offline-link.json', issuer)
+                    storage_available = store is not None
+                except (OSError, RuntimeError, ValueError):
+                    pass
+            if (cancelled.is_set() or connections is not None and (
+                    connections.saved() != saved
+                    or connections.active() is not active_target)):
+                raise ReadCancelled
+            publish(ScopeManagementSetup(
+                generation, issuer, address, saved, active_target, storage_available, binding,
+            ))
+
+        self._scope_discovery.submit(inspect_authority)
+
+    def _receive_scope_setup(self, setup: ScopeManagementSetup) -> None:
+        """Open Manage for the same live Photos and explicit click intent.
+
+        Args:
+            setup (ScopeManagementSetup): Non-secret mode and vault observation.
+        Returns:
+            None: Builds controls on Qt's thread after the read lane completes.
+        """
+        if (setup.generation != self._scope_setup_generation
+                or not self._scope_setup_pending):
             return
-        issuer = linking_issuer(issuer or self.gallery_address)
-        if not issuer:
+        self._scope_setup_pending = False
+        self._clear_scope_setup_notice()
+        session, self._scope_setup_session = self._scope_setup_session, None
+        identity, self._scope_setup_identity = self._scope_setup_identity, None
+        if (self._session is not session or self._identity != identity
+                or self.gallery_address != setup.address
+                or self._authorization_active or not self._can_disconnect()):
+            return
+        if not setup.issuer:
             self.link()
             return
-        try:
-            active_target = self.connections.active() if self.connections is not None else None
-            saved = self.connections.saved() if self.connections is not None else None
-        except RuntimeError:
-            self.status_message('Gallery connection is unavailable.')
-            return
-        try:
-            store = desktop_upload_vault(self.profile)
-            binding = saved_desktop_gallery_binding(
-                self.profile / 'offline-link.json', issuer,
-            )
-        except (OSError, RuntimeError, ValueError):
-            store = None
-            binding = None
-        self._scope_issuer = issuer
+        self._scope_issuer = setup.issuer
         self._scope_capabilities = frozenset()
-        self._scope_saved_mode = saved
-        self._scope_active_target = active_target
-        self._scope_offline_storage_ready = store is not None and binding is None
-        self._scope_offline_store_available = store is not None
-        self._scope_offline_binding = binding
+        self._scope_saved_mode = setup.saved
+        self._scope_active_target = setup.active_target
+        self._scope_offline_storage_ready = (
+            setup.storage_available and setup.binding is None
+        )
+        self._scope_offline_store_available = setup.storage_available
+        self._scope_offline_binding = setup.binding
         self._scope_live_session = self._session
         self._scope_live_identity = self._identity
         self._build_scope_dialog()
@@ -1676,7 +2507,7 @@ class QtPhotosLinkMixin:
             cancelled: Event,
             publish: Callable[[tuple[str, frozenset[str]]], None],
         ) -> None:
-            """Read the issuer's public linking capabilities without credentials.
+            """Read public linking capabilities without saved credentials.
 
             Args:
                 cancelled (Event): Exact management-dialog discovery lifetime.
@@ -1685,12 +2516,31 @@ class QtPhotosLinkMixin:
             Returns:
                 None: Publishes only the validated issuer and bounded names.
             """
-            capabilities = discover_linking_capabilities(issuer, cancelled)
+            capabilities = discover_linking_capabilities(setup.issuer, cancelled)
             if cancelled.is_set():
                 raise ReadCancelled
-            publish((issuer, capabilities))
+            publish((setup.issuer, capabilities))
 
         self._scope_discovery.submit(inspect)
+
+    def _receive_scope_result(
+        self, result: ScopeManagementSetup | tuple[str, frozenset[str]] | bool,
+    ) -> None:
+        """Dispatch setup, capability discovery or reconnect verification on Qt.
+
+        Args:
+            result (ScopeManagementSetup | tuple[str, frozenset[str]] | bool):
+                Local setup, remote public capabilities or whether Reconnect's
+                exact saved mode, active target and offline binding match.
+        Returns:
+            None: Delegates to the matching scoped-link presentation receiver.
+        """
+        if isinstance(result, ScopeManagementSetup):
+            self._receive_scope_setup(result)
+        elif isinstance(result, bool):
+            self._receive_scope_action(result)
+        else:
+            self._receive_scope_capabilities(result)
 
     def _build_scope_dialog(self) -> None:
         """Build the scope, secure-storage and grant-management controls.
@@ -1845,9 +2695,17 @@ class QtPhotosLinkMixin:
         Returns:
             None: No discovery error text or remote response is displayed.
         """
+        if self._scope_setup_pending:
+            self._scope_setup_pending = False
+            self._scope_setup_session = None
+            self._scope_setup_identity = None
+            if failure:
+                self.status_message('Gallery connection is unavailable.')
+            self._clear_scope_setup_notice()
         if self._scope_dialog is None:
             return
         if failure:
+            self._scope_action = None
             self._scope_status.setText(gettext('Gallery connection is unavailable.'))
         self._sync_scope_controls()
 
@@ -1879,41 +2737,34 @@ class QtPhotosLinkMixin:
                 del blocker
         self._sync_scope_controls()
 
-    def _scope_selection_matches(self) -> bool:
-        """Match the mode and live target captured by this management dialog.
+    def _scope_presentation_matches(self) -> bool:
+        """Compare only the immutable projected mode for display gating.
 
         Returns:
-            bool: True only while both shared connection snapshots are unchanged.
+            bool: Whether the last lock-free selection projection matches the
+                dialog snapshot; it grants no permission to perform an action.
         """
-        if self.connections is None:
-            return (
-                self._scope_saved_mode is None
-                and self._scope_active_target is None
-            )
+        connections = self.connections
+        if connections is None:
+            return self._scope_saved_mode is None
+        present_mode = connections.present_mode
+        if present_mode is None:
+            return True
         try:
-            return (
-                self.connections.saved() == self._scope_saved_mode
-                and self.connections.active() == self._scope_active_target
-            )
+            return present_mode() == self._scope_saved_mode
         except RuntimeError:
             return False
 
-    def _scope_binding_matches(self) -> bool:
-        """Re-read the exact captured offline binding before local removal.
+    def _clear_scope_setup_notice(self) -> None:
+        """Clear only the passive Manage notice still owned by this request.
 
         Returns:
-            bool: True only when the same hinted account/scope still exists.
+            None: A newer Photos status message is never erased.
         """
-        binding = self._scope_offline_binding
-        if binding is None or not self._scope_offline_store_available:
-            return False
-        try:
-            current = saved_desktop_gallery_binding(
-                self.profile / 'offline-link.json', self._scope_issuer,
-            )
-        except (OSError, RuntimeError, ValueError):
-            return False
-        return current == binding
+        notice = self._scope_setup_notice
+        self._scope_setup_notice = None
+        if notice and self.status.text() == notice:
+            self.status.clear()
 
     def _sync_scope_controls(self) -> None:
         """Gate each visible consent and action against live owner state.
@@ -1924,7 +2775,8 @@ class QtPhotosLinkMixin:
         if self._scope_dialog is None:
             return
         active = self._scope_live_session is not None
-        selection_matches = self._scope_selection_matches()
+        idle = self._scope_action is None and not self._scope_discovery.busy()
+        selection_matches = self._scope_presentation_matches()
         capabilities = self._scope_capabilities
         supported = {
             'browse': 'galleries:list' in capabilities,
@@ -1948,10 +2800,11 @@ class QtPhotosLinkMixin:
         else:
             disconnect_ready = False
         for key, control in self._scope_checks.items():
-            control.setEnabled(not active and supported[key])
+            control.setEnabled(
+                not active and supported[key] and self._scope_action is None,
+            )
         request_ready = bool(
-            not active and selection_matches and capabilities
-            and not self._scope_discovery.busy()
+            not active and selection_matches and capabilities and idle
             and not self._authorization_active and not self.busy()
             and not self.transfer_busy()
         )
@@ -1961,7 +2814,7 @@ class QtPhotosLinkMixin:
             except LinkingError:
                 request_ready = False
         self._scope_update_button.setEnabled(request_ready)
-        self._scope_disconnect_button.setEnabled(disconnect_ready)
+        self._scope_disconnect_button.setEnabled(disconnect_ready and idle)
         saved = self._scope_saved_mode
         same_saved_link = bool(
             selection_matches and saved is not None and saved.mode == 'linked'
@@ -1975,12 +2828,11 @@ class QtPhotosLinkMixin:
             and binding is not None
             and (binding.issuer, binding.account_id, binding.scope)
             == (saved.issuer, saved.account_id, saved.scope)
-            and self._scope_binding_matches()
         )
         self._scope_reconnect_button.setVisible(True)
-        self._scope_reconnect_button.setEnabled(saved_offline and not active)
+        self._scope_reconnect_button.setEnabled(saved_offline and not active and idle)
         self._scope_forget_button.setVisible(True)
-        self._scope_forget_button.setEnabled(saved_offline and not active)
+        self._scope_forget_button.setEnabled(saved_offline and not active and idle)
 
     def _current_requested_scope(self) -> str:
         """Resolve the current controls through the shared Tk/Qt scope mapper.
@@ -2005,105 +2857,182 @@ class QtPhotosLinkMixin:
         )
 
     def _submit_scope_request(self) -> None:
-        """Start a new request only after the captured profile/target fences hold.
+        """Remember the exact permission choice while authority is checked.
 
         Returns:
-            None: Browser approval alone cannot select or replace the upload target.
+            None: Browser approval alone cannot select the upload target.
         """
-        dialog = self._scope_dialog
-        if (dialog is None or self._session is not None
-                or not self._can_disconnect()):
+        if self._scope_dialog is None or self._session is not None:
             return
         try:
-            if not self._scope_selection_matches():
-                raise RuntimeError('Connection selection changed.')
             scope = self._current_requested_scope()
-        except (OSError, RuntimeError, ValueError, LinkingError):
-            self._scope_status.setText(gettext(
-                'Gallery connection is unavailable.',
-            ))
-            return
-        issuer = linking_issuer(self._scope_issuer)
-        if issuer != self._scope_issuer:
+        except LinkingError:
             self._scope_status.setText(gettext('Gallery connection is unavailable.'))
             return
-        self._scope_dialog = None
-        self._scope_discovery.cancel()
-        dialog.accept()
-        uploads = 'gallery:upload' in scope.split()
-        self._authorize(
-            uploads, address_override=issuer, requested_scope=scope,
-        )
+        self._start_scope_action('apply', scope=scope)
 
     def _disconnect_managed_link(self) -> None:
-        """Disconnect only the exact live grant shown in the dialog.
+        """Queue disconnect for the exact live grant shown in Manage.
 
         Returns:
-            None: Existing target, capture, and revocation guards remain authoritative.
+            None: Existing target, capture and revocation guards remain authoritative.
         """
-        if (self._scope_dialog is None or self._session is not self._scope_live_session
+        if (self._session is not self._scope_live_session
                 or self._identity != self._scope_live_identity
-                or not self._scope_selection_matches()
-                or self._session is None or not self._session.available()
-                or not self._can_disconnect()):
+                or self._session is None or not self._session.available()):
             return
-        self._scope_dialog.accept()
-        self._scope_dialog = None
-        self.unlink()
+        self._start_scope_action('disconnect')
 
     def _reconnect_managed_link(self) -> None:
         """Reconnect only the saved linked account captured when opened.
 
         Returns:
-            None: Existing saved-target and scope verification remains in `_authorize`.
+            None: A background owner checks the captured hint before authorization.
         """
-        if self.connections is None or self._scope_saved_mode is None:
-            return
-        if not self._scope_selection_matches():
-            self._scope_status.setText(gettext('Gallery connection is unavailable.'))
-            return
-        if not self._scope_binding_matches():
-            self._scope_status.setText(gettext('Gallery connection is unavailable.'))
-            return
-        try:
-            if self.connections.saved() != self._scope_saved_mode:
-                self._scope_status.setText(gettext('Gallery connection is unavailable.'))
-                return
-        except RuntimeError:
-            self._scope_status.setText(gettext('Gallery connection is unavailable.'))
-            return
-        saved = self._scope_saved_mode
-        if saved.mode != 'linked' or saved.issuer != self._scope_issuer:
-            return
-        captured_saved = saved
-        if self._scope_dialog is not None:
-            self._scope_dialog.accept()
-            self._scope_dialog = None
-        self._authorize(True, captured_saved)
+        self._start_scope_action('reconnect')
 
     def _forget_managed_link(self) -> None:
-        """Forget only the matching saved link through the existing confirmation.
+        """Check the selected grant before asking for local removal consent.
 
         Returns:
-            None: Native-vault removal and its writer fence remain in `forget_uploads`.
+            None: Uses the same credential owner as the header's Forget action.
         """
-        if self.connections is None or self._scope_saved_mode is None:
+        self._start_scope_action('forget')
+
+    def _start_scope_action(
+        self, action: ScopeLinkAction, *, scope: str | None = None,
+    ) -> None:
+        """Observe the original authority without occupying the Qt event loop.
+
+        Args:
+            action (ScopeLinkAction): Exact protected command chosen in Manage.
+            scope (str | None): Captured permission choice for Apply.
+        Returns:
+            None: No browser or mutation starts while the dialog awaits verification.
+        """
+        dialog = self._scope_dialog
+        issuer = self._scope_issuer
+        connections = self.connections
+        saved, binding = self._scope_saved_mode, self._scope_offline_binding
+        if (dialog is None or self._scope_action is not None
+                or self._scope_discovery.busy() or not issuer
+                or linking_issuer(issuer) != issuer
+                or self._session is not self._scope_live_session
+                or self._identity != self._scope_live_identity
+                or self._authorization_active or self._startup_browse
+                or self._pending_live_site is not None
+                or not self._scope_presentation_matches()
+                or not self._can_disconnect()):
             return
-        if (not self._scope_selection_matches()
-                or not self._scope_binding_matches()):
-            self._scope_status.setText(gettext('Gallery connection is unavailable.'))
+        if action in ('reconnect', 'forget') and (
+            connections is None or saved is None or saved.mode != 'linked'
+            or binding is None or self._session is not None
+            or not self._scope_offline_store_available
+            or (binding.issuer, binding.account_id, binding.scope)
+            != (saved.issuer, saved.account_id, saved.scope)
+        ):
             return
-        try:
-            if self.connections.saved() != self._scope_saved_mode:
+        authority = ScopeLinkAuthority(
+            connections, self.profile, issuer, saved, self._scope_active_target, binding,
+        )
+        self._scope_action = ScopeLinkIntent(
+            action, dialog, self.gallery_address, authority,
+            self._session, self._identity, scope,
+        )
+        self._scope_status.setText(gettext('Checking the gallery connection…'))
+        self._sync_scope_controls()
+
+        def verify(cancelled: Event, publish: Callable[[bool], None]) -> None:
+            """Check the exact mode, active owner and hint for this explicit click.
+
+            Args:
+                cancelled (Event): Current Manage dialog request lifetime.
+                publish (Callable[[bool], None]): Queued verification receiver.
+            Returns:
+                None: Publishes one non-secret comparison result.
+            Raises:
+                ReadCancelled: The dialog withdrew the check before delivery.
+            """
+            try:
+                authority.verify(cancelled)
+            except ReadCancelled:
+                raise
+            except (OSError, RuntimeError, ValueError):
+                publish(False)
+            else:
+                publish(True)
+
+        self._scope_discovery.submit(verify)
+
+    def _scope_action_is_current(self, intent: ScopeLinkIntent) -> bool:
+        """Keep a queued worker result bound to its unchanged Qt presentation.
+
+        Args:
+            intent (ScopeLinkIntent): Original dialog and the command it owns.
+        Returns:
+            bool: The same dialog and Photos owner still want this action.
+        """
+        return (
+            self._scope_action is intent and self._scope_dialog is intent.dialog
+            and intent.dialog.isVisible() and self.connections is intent.authority.connections
+            and self.gallery_address == intent.address
+            and self._scope_issuer == intent.authority.issuer
+            and self._session is intent.session and self._identity == intent.identity
+            and self._scope_presentation_matches()
+            and not self._authorization_active and not self._startup_browse
+            and self._pending_live_site is None and self._can_disconnect()
+        )
+
+    def _receive_scope_action(self, matches: bool) -> None:
+        """Hand one verified choice to its existing command owner.
+
+        Args:
+            matches (bool): Exact selected mode, active owner and hint matched.
+        Returns:
+            None: A closed or replaced dialog never admits the original command.
+        """
+        intent = self._scope_action
+        if intent is None:
+            return
+        if not matches or not self._scope_action_is_current(intent):
+            self._scope_action = None
+            if self._scope_status is not None:
                 self._scope_status.setText(gettext('Gallery connection is unavailable.'))
-                return
-        except RuntimeError:
-            self._scope_status.setText(gettext('Gallery connection is unavailable.'))
             return
-        if self._scope_dialog is not None:
-            self._scope_dialog.accept()
-            self._scope_dialog = None
-        self.forget_uploads()
+        authority = intent.authority
+        if intent.action == 'forget':
+            if not self._confirm_forget_uploads(authority.issuer):
+                if self._scope_action is intent and self._scope_status is not None:
+                    self._scope_action = None
+                    self._scope_status.clear()
+                    self._sync_scope_controls()
+                return
+            if not self._scope_action_is_current(intent):
+                if self._scope_action is intent:
+                    self._scope_action = None
+                    self._sync_scope_controls()
+                return
+        intent.dialog.accept()
+        if intent.action == 'apply' and intent.scope is not None:
+            self._authorize(
+                'gallery:upload' in intent.scope.split(), address_override=authority.issuer,
+                requested_scope=intent.scope, scope_authority=authority,
+            )
+        elif (intent.action == 'disconnect' and intent.session is not None
+              and intent.identity is not None):
+            self._unlink_site(
+                authority.issuer, site=DesktopLinkedSite(
+                    authority.issuer, intent.session, intent.identity[1],
+                ), scope_authority=authority,
+            )
+        elif (intent.action == 'forget' and authority.saved is not None
+              and authority.connections is not None):
+            self._forget_verified_uploads(
+                authority.connections, authority.saved,
+                scope_authority=authority,
+            )
+        elif intent.action == 'reconnect' and authority.saved is not None:
+            self._authorize(True, authority.saved)
 
     def _open_managed_browser_grants(self) -> None:
         """Open only the exact validated installation's grant-management page.
@@ -2129,6 +3058,7 @@ class QtPhotosLinkMixin:
             None: Clears only this dialog's view-owned discovery generation.
         """
         self._scope_discovery.cancel()
+        self._scope_action = None
         self._scope_dialog = None
         self._scope_checks.clear()
         self._scope_status = None
@@ -2145,6 +3075,25 @@ class QtPhotosLinkMixin:
         self._scope_offline_binding = None
         self._scope_live_session = None
         self._scope_live_identity = None
+
+    def close_scope_link(self) -> None:
+        """Withdraw a Manage check while the shell is closing.
+
+        Returns:
+            None: Admitted maintenance retains its independent worker lifetime.
+        """
+        if self._scope_dialog is not None:
+            self._scope_dialog.reject()
+        self._cancel_admin_authorization_preflight()
+        self._cancel_saved_link_reapproval()
+        if self._scope_setup_pending:
+            self._scope_discovery.cancel()
+            self._scope_setup_pending = False
+            self._scope_setup_session = None
+            self._scope_setup_identity = None
+            self._clear_scope_setup_notice()
+        if self._scope_link_write is not None and self._authorization_active:
+            self.cancel_authorization()
 
     def _sync_connection_state(self) -> None:
         """Show the single connect card or the active Photos workspace.

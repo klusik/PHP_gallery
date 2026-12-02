@@ -25,10 +25,16 @@ import urllib.error
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from uploader.self_update import (API_URL, ReleaseAsset, UpdateCancelled, UpdateError,
+from uploader.self_update import (API_URL, DISCOVERY_BUDGET_SECONDS,
+                                 INSTALLER_MIN_RATE_BYTES_PER_SECOND,
+                                 INSTALLER_SETUP_GRACE_SECONDS,
+                                 MAX_INSTALLER_SIZE, TIMEOUT,
+                                 InstallerDownloadTimedOut,
+                                 ReleaseAsset, UpdateCancelled, UpdateError,
                                  UpdateDiagnostic, capture_update_diagnostics,
                                  download_update, find_update,
                                  format_update_diagnostic, verify_installer,
+                                 _installer_download_budget_seconds,
                                  _safe_exception_facts)
 
 DATA = b"deterministic installer content"
@@ -193,7 +199,12 @@ class SelfUpdateTests(unittest.TestCase):
                     find_update("0.2.0", opener=Opener([[record]]))
 
     def test_same_release_manifest(self) -> None:
-        """Check same release manifest."""
+        """Verify same-release metadata and the shared deadline on its manifest.
+
+        Returns:
+            None: Valid metadata is accepted. Slow manifest reads use the
+                remaining discovery budget and yield no late installer offer.
+        """
         record = release("0.3.0")
         record["assets"][0]["digest"] = None
         record["assets"].append({"id": 2, "name": "winapp-update.json", "size": 200,
@@ -204,6 +215,103 @@ class SelfUpdateTests(unittest.TestCase):
         manifest["assets"][0]["size"] += 1
         with self.assertRaises(UpdateError):
             find_update("0.2.0", opener=Opener([[record]], json.dumps(manifest).encode()))
+
+        record["assets"][0]["digest"] = None
+        record["assets"][1]["size"] = 200
+        slow_manifest = json.dumps({"assets": [{
+            "name": asset().name, "version": "0.3.0",
+            "size": len(DATA), "sha256": SHA,
+        }]}).encode()
+        clock = [0.0]
+
+        class DiscoveryResponse(Response):
+            """Use most of the discovery budget while returning one API page."""
+
+            def read1(self, size: int = -1) -> bytes:
+                """Return the API page after advancing the deterministic clock.
+
+                Args:
+                    size (int): Maximum bytes requested by the metadata reader.
+                Returns:
+                    bytes: The complete page or its EOF marker.
+                """
+                if not getattr(self, "_advanced", False):
+                    self._advanced = True
+                    clock[0] += DISCOVERY_BUDGET_SECONDS - 5
+                return super().read(size)
+
+        class SlowManifestResponse(Response):
+            """Drip the manifest across reads until its shared deadline expires."""
+
+            def __init__(self, body: bytes, url: str) -> None:
+                """Prepare two response pieces for deterministic slow delivery.
+
+                Args:
+                    body (bytes): Exact manifest JSON body.
+                    url (str): Trusted same-release manifest URL.
+                Returns:
+                    None: Stores two ordered chunks without network access.
+                """
+                super().__init__(body, url)
+                self._chunks = iter((body[:8], body[8:], b""))
+
+            def read1(self, size: int = -1) -> bytes:
+                """Return one piece after three seconds of fake network time.
+
+                Args:
+                    size (int): Maximum bytes requested by the metadata reader.
+                Returns:
+                    bytes: One bounded manifest piece or EOF.
+                """
+                clock[0] += 3
+                return next(self._chunks)[:size]
+
+            def read(self, size: int = -1) -> bytes:
+                """Fail if the production path bypasses the partial-read seam.
+
+                Args:
+                    size (int): Requested maximum read length.
+                Returns:
+                    bytes: Unreachable because repeated fills can stall.
+                """
+                raise AssertionError(f'Expected read1, got read({size}).')
+
+        class DeadlineOpener:
+            """Serve API and manifest responses while retaining open timeouts."""
+
+            def __init__(self) -> None:
+                """Start an isolated request and timeout record.
+
+                Returns:
+                    None: Initializes empty per-request evidence.
+                """
+                self.timeouts: list[float] = []
+
+            def open(
+                self, request: urllib.request.Request, timeout: float,
+            ) -> Response:
+                """Return the matching trusted metadata response.
+
+                Args:
+                    request (urllib.request.Request): Captured public request.
+                    timeout (float): Remaining-time-capped open timeout.
+                Returns:
+                    Response: API page or slow manifest fixture stream.
+                """
+                self.timeouts.append(timeout)
+                if request.full_url.startswith(API_URL):
+                    return DiscoveryResponse(
+                        json.dumps([record]).encode(), request.full_url,
+                    )
+                return SlowManifestResponse(slow_manifest, request.full_url)
+
+        opener = DeadlineOpener()
+        with patch(
+            "uploader.self_update.time.monotonic", side_effect=lambda: clock[0],
+        ):
+            with self.assertRaisesRegex(UpdateError, "time budget"):
+                find_update("0.2.0", opener=opener)
+        self.assertEqual([float(TIMEOUT), 5.0], opener.timeouts)
 
     def test_download_and_prelaunch_verification(self) -> None:
         """Check download and prelaunch verification."""
@@ -218,6 +326,106 @@ class SelfUpdateTests(unittest.TestCase):
             path.write_bytes(b"x" * len(DATA))
             with self.assertRaises(UpdateError):
                 verify_installer(path, asset())
+
+    def test_installer_transfer_deadline_covers_open_and_body_reads(self) -> None:
+        """Refuse late installer opens and slow body reads under one deadline.
+
+        Returns:
+            None: Both delayed network phases time out without promoting an
+                installer, while the maximum accepted size has a finite budget.
+        """
+        maximum_budget = _installer_download_budget_seconds(MAX_INSTALLER_SIZE)
+        self.assertEqual(
+            MAX_INSTALLER_SIZE // INSTALLER_MIN_RATE_BYTES_PER_SECOND
+            + INSTALLER_SETUP_GRACE_SECONDS,
+            maximum_budget,
+        )
+        budget = _installer_download_budget_seconds(len(DATA))
+
+        for delayed_phase in ('open', 'read'):
+            with self.subTest(delayed_phase=delayed_phase):
+                clock = [0.0]
+
+                class DelayedResponse(Response):
+                    """Advance fake time while the bounded body read is active."""
+
+                    def read1(self, size: int = -1) -> bytes:
+                        """Return fixture bytes only after crossing the deadline.
+
+                        Args:
+                            size (int): Maximum bytes requested from the stream.
+                        Returns:
+                            bytes: Synthetic body bytes used to prove late reads
+                                are rejected before installer promotion.
+                        """
+                        # One second beyond the computed deadline is the failure
+                        # boundary, not a production timeout policy.
+                        clock[0] += budget + 1
+                        return super().read1(size)
+
+                    def read(self, size: int = -1) -> bytes:
+                        """Reject bypassing the partial-read timeout seam.
+
+                        Args:
+                            size (int): Requested maximum stream bytes.
+                        Returns:
+                            bytes: Never returned because read1 must be selected.
+                        """
+                        raise AssertionError(f'Expected read1, got read({size}).')
+
+                class DelayedOpener:
+                    """Delay either response open or its first body read."""
+
+                    def __init__(self) -> None:
+                        """Initialize bounded open evidence for one attempt.
+
+                        Returns:
+                            None: Starts an empty list of captured timeout values.
+                        """
+                        self.timeouts: list[float] = []
+
+                    def open(
+                        self, request: urllib.request.Request, timeout: float,
+                    ) -> Response:
+                        """Return a fixture response after the chosen delay.
+
+                        Args:
+                            request (urllib.request.Request): Trusted installer
+                                request under test.
+                            timeout (float): Remaining-time-capped open timeout.
+                        Returns:
+                            Response: Synthetic installer body stream.
+                        """
+                        self.timeouts.append(timeout)
+                        if delayed_phase == 'open':
+                            # Cross the one absolute transfer deadline while the
+                            # opener is in flight; no second attempt is allowed.
+                            clock[0] += budget + 1
+                        return DelayedResponse(DATA, request.full_url)
+
+                events: list[UpdateDiagnostic] = []
+                opener = DelayedOpener()
+                with tempfile.TemporaryDirectory() as folder:
+                    with patch(
+                        'uploader.self_update.time.monotonic',
+                        side_effect=lambda: clock[0],
+                    ):
+                        with capture_update_diagnostics(events.append):
+                            with self.assertRaisesRegex(InstallerDownloadTimedOut, 'time budget'):
+                                download_update(
+                                    asset(), Path(folder), lambda *_: None,
+                                    threading.Event(), opener=opener,
+                                )
+                    self.assertEqual(list(Path(folder).iterdir()), [])
+                self.assertEqual(opener.timeouts, [float(TIMEOUT)])
+                failed_downloads = [
+                    event for event in events
+                    if event.phase == 'download'
+                    and event.stage == 'installer_download'
+                    and event.outcome == 'failed'
+                ]
+                self.assertEqual(len(failed_downloads), 1)
+                self.assertEqual(failed_downloads[0].category, 'timeout')
 
     def test_http_failure_diagnostics_keep_status_and_hide_response_secrets(self) -> None:
         """Retain safe HTTP facts when discovery wraps a provider exception.
@@ -438,7 +646,7 @@ class SelfUpdateTests(unittest.TestCase):
         class BrokenResponse(Response):
             """Readable response fixture that fails after the request opens."""
 
-            def read(self, size: int = -1) -> bytes:
+            def read1(self, size: int = -1) -> bytes:
                 """Raise a synthetic HTTP error during streaming.
 
                 Args:

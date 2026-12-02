@@ -167,6 +167,7 @@ from .core import (
     linking_issuer,
     linking_prompt_issuer,
     requested_linking_scope,
+    thumbnail_read_retry_seconds,
     scope_allows_admin_media,
     scope_allows_gallery_create,
     scope_allows_gallery_read,
@@ -404,5 +405,6 @@ __all__ = (
     'scope_allows_gallery_visibility',
     'scope_allows_presentation',
     'scope_base',
+    'thumbnail_read_retry_seconds',
     'validated_retry_after',
 )

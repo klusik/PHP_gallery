@@ -156,6 +156,7 @@ class ImportHistorySummary:
         target_gallery_label (str): Non-secret target gallery description.
         status (str): Compact uploaded, duplicate, failed, cancelled and active counts.
         created_label (str): Optional local-time cell prepared off the Tk thread.
+        paused (bool): Whether the accepted Import has a verified durable Pause.
     """
 
     job_id: str
@@ -165,6 +166,7 @@ class ImportHistorySummary:
     target_gallery_label: str
     status: str
     created_label: str = ""
+    paused: bool = False
 
     def row_values(
         self, created_label: str | None = None,
@@ -268,7 +270,8 @@ class ImportProgressSnapshot:
             skipped=raw_counts["skipped"],
         )
         retry_available = bool(
-            counts.active or counts.failed or counts.cancelled
+            (counts.active or counts.failed or counts.cancelled)
+            and not job.paused
         )
         bounded_end = min(len(job.items), item_row_limit)
         if dirty_item_indices is None:
@@ -292,6 +295,7 @@ class ImportProgressSnapshot:
             source_label=job.source_label,
             target_gallery_label=job.target_gallery_label,
             status=counts.history_status(),
+            paused=job.paused,
         )
         return cls(
             generation=generation,

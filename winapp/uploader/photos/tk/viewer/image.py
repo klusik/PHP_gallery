@@ -8,6 +8,8 @@
 # License: MIT License (see LICENSE file in repository)
 """Native gallery viewer behavior mixin."""
 
+from math import ceil
+
 from .support import (
     Image,
     ImageTk,
@@ -195,6 +197,43 @@ class NativeGalleryImageMixin:
         finally:
             if image is not None:
                 image.close()
+    def _queue_missing_detail_terminal(
+        self, terminal_published: threading.Event | None,
+    ) -> bool:
+        """Publish one safe error when a current detail owner omits its result.
+
+        Args:
+            terminal_published (threading.Event | None): Exact worker signal,
+                set only after its result or failure entered the queue.
+
+        Returns:
+            bool: True when a missing terminal was queued or its queue admission
+                must be retried on the next bounded Tk poll.
+        """
+        cancelled = self._active_media_cancelled
+        image_id = self._active_media_photo_id
+        if (terminal_published is None or terminal_published.is_set()
+                or self._closed or self._cancelled.is_set()
+                or cancelled is None or cancelled.is_set()
+                or image_id is None):
+            return False
+        try:
+            self._events.put_nowait((
+                self._generation, 'detail_error', (
+                    self._detail_serial, image_id, None, None, None,
+                ),
+            ))
+        except queue.Full:
+            self._schedule_queue_poll(MEDIA_THUMBNAIL_RESULT_CONTINUATION_MS)
+            return True
+        terminal_published.set()
+        _log_safe_media_failure(
+            'media-apply', 'detail', RuntimeError('missing terminal event'),
+            diagnostic_callback=self._diagnostic_callback,
+        )
+        self._schedule_queue_poll(MEDIA_THUMBNAIL_RESULT_CONTINUATION_MS)
+        return True
+
     def _poll_queue(self) -> None:
         """Apply queued worker results on Tk's owning thread.
 
@@ -537,7 +576,10 @@ class NativeGalleryImageMixin:
         )
         cache_callback = getattr(self, 'on_cache_changed', None)
         if cache_changed and cache_callback is not None and not self._closed:
-            cache_callback(self._photos, self._next_after is None)
+            try:
+                cache_callback(self._photos, self._next_after is None)
+            except Exception as exc:
+                _log_safe_media_failure('media-apply', 'thumbnail', exc)
         if not self._events.empty():
             self._schedule_queue_poll(MEDIA_THUMBNAIL_RESULT_CONTINUATION_MS)
             return
@@ -549,6 +591,12 @@ class NativeGalleryImageMixin:
                 self._schedule_queue_poll(
                     MEDIA_THUMBNAIL_RESULT_CONTINUATION_MS,
                 )
+                return
+            worker_kind = self._worker_kind
+            if (worker_kind == 'detail'
+                    and self._queue_missing_detail_terminal(
+                        self._active_media_terminal_published,
+                    )):
                 return
             with self._thumbnail_result_lock:
                 completion = self._http_batch_completion
@@ -600,6 +648,8 @@ class NativeGalleryImageMixin:
                     self._http_thumbnail_group_healthy = (
                         _healthy_http_thumbnail_group(completion)
                     )
+                    if completion.outcome == 'ok':
+                        self._thumbnail_retry_owner.reset()
                     if completion.outcome == 'proof_changed':
                         now = time.monotonic()
                         if (self._thumbnail_proof_refresh_attempt_at is None
@@ -610,10 +660,6 @@ class NativeGalleryImageMixin:
                             self._refresh_pending = True
                     elif completion.outcome == 'deferred_transient':
                         indicator = getattr(self, '_load_progress', None)
-                        if indicator is not None:
-                            indicator.waiting(
-                                completion.deferred_seconds, True,
-                            )
                         self._http_batch_retry_indices = completion.remaining
                         self.status.pack(anchor='w', pady=(4, 8))
                         self.status.configure(
@@ -623,10 +669,12 @@ class NativeGalleryImageMixin:
                         self.retry_button.pack_forget()
                         self._retry_kind = 'thumbnail'
                         if completion.deferred_seconds is not None:
-                            self._schedule_thumbnail_resume(
+                            chosen_delay = self._schedule_thumbnail_resume(
                                 completion.deferred_seconds,
                                 completion.prior_operation_finished,
                             )
+                            if indicator is not None:
+                                indicator.waiting(ceil(chosen_delay), True)
                     elif completion.outcome in (
                         'throttled', 'error', 'deferred_wait',
                     ):
@@ -670,8 +718,30 @@ class NativeGalleryImageMixin:
             self._worker = None
             self._worker_kind = None
             self._thumbnail_batch_indices = ()
-            self._active_media_cancelled = None
-            self._active_media_photo_id = None
+            if worker_kind == 'detail':
+                self._active_media_terminal_published = None
+            if getattr(self, '_detail_worker', None) is None:
+                self._active_media_cancelled = None
+                self._active_media_photo_id = None
+
+        detail_worker = getattr(self, '_detail_worker', None)
+        if detail_worker is not None and not detail_worker.is_alive():
+            if not self._events.empty():
+                self._schedule_queue_poll(
+                    MEDIA_THUMBNAIL_RESULT_CONTINUATION_MS,
+                )
+                return
+            if self._queue_missing_detail_terminal(
+                self._detail_worker_terminal_published,
+            ):
+                return
+            self._detail_worker = None
+            detail_cancelled = self._detail_worker_cancelled
+            self._detail_worker_cancelled = None
+            self._detail_worker_terminal_published = None
+            if self._active_media_cancelled is detail_cancelled:
+                self._active_media_cancelled = None
+                self._active_media_photo_id = None
         self._dispatch_pending_work()
         # Consuming a local result wakes the bounded producer. Continue its
         # next slice after yielding instead of charging every ready cache batch
@@ -722,12 +792,20 @@ class NativeGalleryImageMixin:
                 then adjacent lightbox details precede grid thumbnails. Tiles
                 still get a bounded initial turn before presentation/revision.
         """
-        if self._closed or self._worker is not None:
+        if self._closed:
             return
         if self._pending_detail_index is not None:
+            if getattr(self, '_detail_worker', None) is not None:
+                return
+            if (self._worker is not None
+                    and self._worker_kind != 'thumbnail_batch'):
+                return
             pending = self._pending_detail_index
             self._pending_detail_index = None
             self._load_detail(pending)
+            return
+        if (self._worker is not None
+                or getattr(self, '_detail_worker', None) is not None):
             return
         if self._pending_page_request is not None:
             if (self._prefetch_edge_direction
@@ -1385,6 +1463,7 @@ class NativeGalleryImageMixin:
             ),
             timings=timings,
             use_preloaded_snapshot=not thumbnail,
+            bypass_cache_on_contention=not thumbnail,
         )
     def _read_prepared_detail(
         self, photo: LinkedPhoto,

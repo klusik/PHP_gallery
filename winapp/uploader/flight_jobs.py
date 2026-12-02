@@ -49,7 +49,9 @@ from uploader.state_store import (
     JobStateStore,
     load_upload_state_for_mutation,
     read_import_binding_entries,
+    UploadStateTooLargeError,
     validate_import_job_update,
+    write_accepted_upload_state,
 )
 
 # Preserve the four supported report editions in a stable task order.
@@ -73,8 +75,10 @@ REPORT_AIRCRAFT_NAME_CHARS = 64
 # Consumers: readable_pdf_name. Rationale: 16 retains airline/number/suffix text.
 REPORT_FLIGHT_NUMBER_CHARS = 16
 
-# Refuse oversized accepted-import evidence instead of inferring an empty queue.
-# Type: int; Units: bytes; Scope: strict read-only import binding admission.
+# Purpose: Bound strict import-binding reads and durable publications.
+# Type: int; Units: bytes; Scope: one complete accepted-import target ledger.
+# Consumers: read_import_binding_entries and ImportBindings writers/readers.
+# Rationale: Preserve the existing strict 16 MiB ledger envelope.
 IMPORT_BINDINGS_MAX_BYTES = 16 * 1024 * 1024
 LegacyRevokeBlocker = Literal[
     "accepted_import_pending", "legacy_alias_pending",
@@ -152,8 +156,14 @@ class FlightPreferences:
             ValueError: Existing preferences cannot be decoded safely.
         """
         path = root / "preferences.json"
-        if not path.exists():
+        try:
+            path.lstat()
+        except FileNotFoundError:
             return cls()
+        except OSError as exc:
+            raise ValueError("Flight state needs recovery: " + path.name) from exc
+        # A file found during inspection must read back. Disappearance or a
+        # sharing refusal during the actual read cannot authorize defaults.
         row = read_document(path)
         selected = row.get("languages", list(REPORT_LANGUAGES))
         if not isinstance(selected, list):
@@ -174,10 +184,11 @@ class FlightPreferences:
             root (Path): Owned flight workspace beside the uploader config.
 
         Returns:
-            None: Atomic preferences replace succeeds.
+            None: File sync and exact atomic publication succeed.
 
         Raises:
             ValueError: Reports are enabled without a selected language.
+            OSError: Sync, replacement, or exact publication verification fails.
         """
         if self.reports and not self.languages:
             raise ValueError(gettext_noop("Select a report language or disable reports."))
@@ -187,7 +198,7 @@ class FlightPreferences:
             "reports": self.reports,
             "languages": list(self.languages),
             "ui_language": self.ui_language,
-        })
+        }, require_sync=True, verify_replace_result=True)
 
 
 @dataclass
@@ -213,13 +224,30 @@ class SessionPlan:
         """
         return self.directory.name
 
-    def save(self) -> None:
+    def save(self, lease: "WorkspaceLease | None" = None) -> None:
         """Atomically persist required editions and confirmed delivery receipts.
+
+        When a caller already owns the flight workspace, pass that lease so
+        this write also verifies its profile and session-directory identity.
+        All callers require file sync and exact completion readback.
+
+        Args:
+            lease (WorkspaceLease | None): Existing owner for this flight,
+                when the caller holds one.
 
         Returns:
             None: The completion document is replaced on durable storage.
+
+        Raises:
+            ValueError: The session lease or proposed completion state is invalid.
+            OSError: Required file sync or exact completion readback fails.
         """
-        atomic_write_json(self.directory / "completion.json", {
+        if lease is not None:
+            lease.verify()
+            if (self.directory.resolve(strict=True).parent
+                    != lease.root.resolve(strict=True)):
+                raise ValueError("Flight completion plan is outside its workspace.")
+        payload: dict[str, JsonValue] = {
             "schema_version": 1,  # Initial explicit task-plan format.
             "binding": self.binding,
             "languages": list(self.languages),
@@ -229,7 +257,21 @@ class SessionPlan:
             "abandoned": self.abandoned,
             "receipts": self.receipts,
             "error": self.error,
-        })
+        }
+        # Refuse an inconsistent terminal plan before replacing the last good
+        # evidence, even when the caller constructed the plan in memory.
+        if self._from_document(self.directory, payload) != self:
+            raise ValueError("Flight completion plan is not exact.")
+        path = self.directory / "completion.json"
+        atomic_write_json(path, payload, require_sync=True)
+        if lease is not None:
+            lease.verify()
+        try:
+            saved = self.load(self.directory, check_queue=False)
+        except ValueError as error:
+            raise OSError("Flight completion plan could not be verified.") from error
+        if saved != self:
+            raise OSError("Flight completion plan did not read back exactly.")
 
     def persist_abandoned(self, lease: "WorkspaceLease") -> None:
         """Close this plan under the flight workspace's durable owner.
@@ -239,14 +281,11 @@ class SessionPlan:
         Returns:
             None: Verifies the terminal marker while retaining the plan and files.
         Raises:
+            ValueError: The lease does not own the original flight workspace.
             OSError: Publication or readback did not establish durable closure.
         """
-        lease.verify()
         abandoned = replace(self, abandoned=True, completed=True)
-        abandoned.save()
-        lease.verify()
-        if SessionPlan.load(self.directory) != abandoned:
-            raise OSError('Abandoned flight marker did not read back.')
+        abandoned.save(lease)
 
     @classmethod
     def load(cls, directory: Path, *, check_queue: bool = True) -> "SessionPlan":
@@ -263,7 +302,35 @@ class SessionPlan:
         Raises:
             ValueError: Identity, language, receipt or state data is malformed.
         """
-        row = read_document(directory / "completion.json")
+        plan = cls._from_document(
+            directory, read_document(directory / "completion.json"),
+        )
+        queue_path = directory / "watch-drain.json"
+        if (check_queue and plan.completed and not plan.abandoned
+                and queue_path.exists()):
+            queue = read_document(queue_path)
+            if (queue.get("pending")
+                    or queue.get('schema_version') == 2 and queue.get('completed') is not True):
+                raise ValueError("Completed session has unfinished photographs.")
+        return plan
+
+    @classmethod
+    def _from_document(
+        cls, directory: Path, row: dict[str, JsonValue],
+    ) -> "SessionPlan":
+        """Validate completion fields for both publication and restoration.
+
+        Args:
+            directory (Path): Exact original directory that owns the plan.
+            row (dict[str, JsonValue]): Plan fields containing the binding,
+                language codes, state flags, receipt digests and error caption.
+
+        Returns:
+            SessionPlan: Validated plan without inspecting its photo queue.
+
+        Raises:
+            ValueError: A plan field or required remote receipt is invalid.
+        """
         binding = row.get("binding")
         languages = row.get("languages")
         receipts = row.get("receipts", {})
@@ -292,13 +359,6 @@ class SessionPlan:
             and any(code not in receipts for code in languages)
         ):
             raise ValueError("Completed reports are missing delivery receipts.")
-        queue_path = directory / "watch-drain.json"
-        if (check_queue and row["completed"] and not row["abandoned"]
-                and queue_path.exists()):
-            queue = read_document(queue_path)
-            if (queue.get("pending")
-                    or queue.get('schema_version') == 2 and queue.get('completed') is not True):
-                raise ValueError("Completed session has unfinished photographs.")
         return cls(
             directory=directory,
             binding=binding,
@@ -842,7 +902,9 @@ class WorkspaceLeaseError(RuntimeError):
 class WorkspaceLease:
     """Prevent two uploader instances from owning the same local workspace."""
 
-    def __init__(self, root: Path, *, lock_name: str = "owner.lock") -> None:
+    def __init__(
+        self, root: Path, *, lock_name: str = "owner.lock", create: bool = True,
+    ) -> None:
         """Acquire a nonblocking operating-system file lock.
 
         The Windows directory handle stays open for the full lease, so the
@@ -854,6 +916,8 @@ class WorkspaceLease:
         Args:
             root (Path): Per-user workspace whose lock is shared by its writers.
             lock_name (str): Single lock filename within that workspace.
+            create (bool): Create a missing workspace for accepted work.
+                Optional publishers can require an already existing directory.
 
         Returns:
             None: Owns the lock until release or process termination.
@@ -868,7 +932,8 @@ class WorkspaceLease:
         self.handle: IO[bytes] | None = None
         self.directory: WindowsDirectoryAnchor | None = None
         try:
-            root.mkdir(parents=True, exist_ok=True)
+            if create:
+                root.mkdir(parents=True, exist_ok=True)
             if Path(lock_name).name != lock_name or lock_name in ("", ".", ".."):
                 raise ValueError("Workspace lock filename is invalid.")
             self.lock_path = root / lock_name
@@ -1290,7 +1355,8 @@ class WatcherContinuation:
 
         Raises:
             ValueError: The checkpoint or native workspace identity is invalid.
-            OSError: The document cannot be published.
+            OSError: Publication or verification fails, including a repeated
+                readback error after synchronized publication.
         """
         lease.verify()
         payload = self.payload()
@@ -1310,12 +1376,29 @@ class WatcherContinuation:
                 & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0))
         ):
             raise ValueError('Update continuation metadata is redirected.')
-        atomic_write_json(path, payload)
+        try:
+            atomic_write_json(
+                path, payload, require_sync=True,
+                max_bytes=WATCHER_CONTINUATION_MAX_BYTES,
+            )
+        except UploadStateTooLargeError:
+            raise WatcherContinuationError(
+                'changed_or_oversized',
+                'Update continuation metadata changed or is oversized.',
+            ) from None
         lease.verify()
-        verified = (
-            self.load(lease, ordinary_restart=True)
-            if ordinary_restart else self.load(lease)
-        )
+        try:
+            verified = (
+                self.load(lease, ordinary_restart=True)
+                if ordinary_restart else self.load(lease)
+            )
+        except OSError:
+            # The replacement has already happened. Re-read the same owned
+            # path once; a stale record or another refusal cannot grant resume.
+            verified = (
+                self.load(lease, ordinary_restart=True)
+                if ordinary_restart else self.load(lease)
+            )
         if verified != self:
             raise ValueError('Update continuation could not be verified.')
 
@@ -1521,10 +1604,13 @@ class ImportBindings:
             state["jobs"][job.id] = row
             # A binding without a job is an explicit recovery blocker; writing
             # the binding first avoids an unbound job being dispatched.
-            atomic_write_json(self.path, {"schema_version": 1, "jobs": entries})
+            atomic_write_json(
+                self.path, {"schema_version": 1, "jobs": entries},
+                require_sync=True, max_bytes=IMPORT_BINDINGS_MAX_BYTES,
+            )
             if self.entries() != entries:
                 raise RuntimeError("Accepted import binding is unconfirmed.")
-            atomic_write_json(store.path, state)
+            write_accepted_upload_state(store.path, state)
             confirmed = load_upload_state_for_mutation(store.path)
             if confirmed["jobs"].get(job.id) != row or self.entries() != entries:
                 raise RuntimeError("Accepted import publication is unconfirmed.")
@@ -1582,7 +1668,7 @@ class ImportBindings:
                     )):
                 raise ValueError("Preflight may contain accepted upload work.")
             del state["jobs"][job_id]
-            atomic_write_json(store.path, state)
+            write_accepted_upload_state(store.path, state)
             confirmed = load_upload_state_for_mutation(store.path)
             if job_id in confirmed["jobs"] or self.entries() != entries:
                 raise RuntimeError("Preflight retirement is unconfirmed.")
@@ -1632,7 +1718,10 @@ class ImportBindings:
             ):
                 raise ValueError("Accepted import binding history may be missing.")
             entries[job_id] = binding
-            atomic_write_json(self.path, {"schema_version": 1, "jobs": entries})
+            atomic_write_json(
+                self.path, {"schema_version": 1, "jobs": entries},
+                require_sync=True, max_bytes=IMPORT_BINDINGS_MAX_BYTES,
+            )
             if (self.entries() != entries
                     or load_upload_state_for_mutation(
                         self.path.parent.parent / "upload_state.json"

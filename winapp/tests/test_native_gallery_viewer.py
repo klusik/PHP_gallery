@@ -8,6 +8,7 @@
 #   - Verify shared cache limits, proof identity, expiry and owner cleanup.
 #   - Verify GPS actions, zoom, slideshow and foreground-result fencing.
 #   - Verify closing the viewer or its parent cancels owned work.
+#   - Measure repeated Photos retry/view teardown callback ownership.
 #   - Verify confirmed gallery creation reaches the real Watcher action.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
@@ -25,6 +26,7 @@ import time
 import types
 import unittest
 import wave
+import weakref
 from collections import deque
 from dataclasses import replace
 from pathlib import Path
@@ -52,6 +54,9 @@ from uploader.linking import (
     LinkingResponseError,
     LinkingSession,
     MediaReadTimings,
+    ThumbnailBatchStats,
+    ThumbnailBatchWitness,
+    ThumbnailPublication,
     NATIVE_MEDIA_DELETE_BATCH_MAX,
     READ_SCOPE,
 )
@@ -126,6 +131,18 @@ TEST_GUI_WAIT_SECONDS = 6.0
 # Consumers: NativeGalleryViewerTests._wait_until.
 # Rationale: 10 ms is responsive without spinning continuously.
 TEST_GUI_POLL_SECONDS = 0.01
+
+# Purpose: Reopen the Photos owner enough times to expose per-view callback growth.
+# Type: int. Units: view lifecycles. Scope: one Photos retry endurance case.
+# Consumers: NativeGalleryViewerTests.test_repeated_photos_retry_releases_callbacks.
+# Rationale: Five identical retirements expose linear retained-owner growth.
+TEST_PHOTOS_ENDURANCE_CYCLES = 5
+
+# Purpose: Exercise a real short server retry timer without manual callback calls.
+# Type: int. Units: seconds. Scope: each Photos retry endurance lifecycle.
+# Consumers: NativeGalleryViewerTests.test_repeated_photos_retry_releases_callbacks.
+# Rationale: The shortest accepted Retry-After gives deterministic hosted recovery.
+TEST_PHOTOS_ENDURANCE_RETRY_SECONDS = 1
 
 # Purpose: Exercise the viewer under a non-default Tk scaling factor.
 # Type: float. Units: display scale multiplier. Scope: this isolated Tk root.
@@ -270,6 +287,27 @@ TEST_NARROW_GRID_COLUMNS_MINIMUM = 1
 # Consumers: NativeGalleryViewerTests scroll and thumbnail batch regressions.
 # Rationale: Twenty-four photos exceed the viewport at the minimum test size.
 TEST_SCROLL_PHOTO_COUNT = 24
+
+# Purpose: Keep Tk's foreground detail lane to one physical owner.
+# Type: int. Units: live detail workers. Scope: foreground/thumbnail overlap.
+# Consumers: NativeGalleryViewerTests.test_foreground_photo_selection_interrupts_thumbnail_batch.
+# Rationale: One latest replacement waits for the current detail to retire.
+TEST_FOREGROUND_DETAIL_OWNER_LIMIT = 1
+# Purpose: Bound exact detail admissions in the stale-selection fixture.
+# Type: int. Units: detail reads. Scope: one two-selection fixture journey.
+# Consumers: NativeGalleryViewerTests.test_foreground_photo_selection_interrupts_thumbnail_batch.
+# Rationale: The obsolete first selection and its one latest replacement are the full journey.
+TEST_FOREGROUND_DETAIL_READ_LIMIT = 2
+# Purpose: Bound concurrent foreground and cancelled thumbnail reader owners.
+# Type: int. Units: live worker threads. Scope: one selected-detail overlap.
+# Consumers: NativeGalleryViewerTests.test_foreground_photo_selection_interrupts_thumbnail_batch.
+# Rationale: One primary thumbnail plus one foreground detail is the only overlap.
+TEST_FOREGROUND_OVERLAP_OWNER_LIMIT = 2
+# Purpose: Permit one authorized detail read before its owner exits without a result.
+# Type: int. Units: detail reads. Scope: one missing-terminal recovery fixture.
+# Consumers: NativeGalleryViewerTests.test_dead_detail_worker_without_terminal_shows_scoped_retry.
+# Rationale: Recovery must report uncertainty without repeating the wire read.
+TEST_MISSING_TERMINAL_DETAIL_READ_LIMIT = 1
 
 # Purpose: Span multiple viewports for opt-in page and admission checks.
 # Type: int. Units: unique photos. Scope: Canvas paging and rapid-scroll test.
@@ -476,7 +514,7 @@ class NativeGalleryViewerTests(unittest.TestCase):
         self._storage_poll_callback = (
             photos_workspace.PhotosWorkspace._poll_storage
         )
-        storage_poll.start()
+        self._storage_poll_mock = storage_poll.start()
         self.addCleanup(storage_poll.stop)
         prepare_windows_display()
         self.root = tk.Tk()
@@ -759,7 +797,7 @@ class NativeGalleryViewerTests(unittest.TestCase):
         viewer.gallery = LinkedGallery(TEST_GALLERY_ID, None, 'Snapshot detail')
         viewer._cancelled = threading.Event()
         photo = page.photos[0]
-        requested_modes: list[tuple[bool, bool]] = []
+        requested_modes: list[tuple[bool, bool, bool]] = []
 
         def read_snapshot_or_thumbnail(
             gallery_id: int,
@@ -775,6 +813,7 @@ class NativeGalleryViewerTests(unittest.TestCase):
             preload_verified_at: float | None = None,
             timings: MediaReadTimings | None = None,
             use_preloaded_snapshot: bool = False,
+            bypass_cache_on_contention: bool = False,
         ) -> tuple[bytes, str]:
             """Return a verified saved body or a synthetic thumbnail response.
 
@@ -792,13 +831,17 @@ class NativeGalleryViewerTests(unittest.TestCase):
                 timings (MediaReadTimings | None): Mutable source observation.
                 use_preloaded_snapshot (bool): Whether an authorized full copy may
                     be returned without a transport request.
+                bypass_cache_on_contention (bool): Whether a foreground detail
+                    may skip optional disk-cache work under lock contention.
 
             Returns:
                 tuple[bytes, str]: Controlled synthetic PNG and media type.
             """
             self.assertEqual(TEST_GALLERY_ID, gallery_id)
             self.assertEqual(photo.image_id, image_id)
-            requested_modes.append((thumbnail, use_preloaded_snapshot))
+            requested_modes.append((
+                thumbnail, use_preloaded_snapshot, bypass_cache_on_contention,
+            ))
             if timings is not None:
                 if use_preloaded_snapshot and not thumbnail:
                     timings.source = 'disk'
@@ -823,7 +866,9 @@ class NativeGalleryViewerTests(unittest.TestCase):
         viewer._read_photo_body(
             photo, thumbnail=True, timings=thumbnail_timings,
         )
-        self.assertEqual([(False, True), (True, False)], requested_modes)
+        self.assertEqual(
+            [(False, True, True), (True, False, False)], requested_modes,
+        )
         self.assertEqual('network', thumbnail_timings.source)
         self.assertEqual(1, thumbnail_timings.http_requests)
         self.assertGreater(thumbnail_timings.encoded_bytes, 0)
@@ -1124,8 +1169,9 @@ class NativeGalleryViewerTests(unittest.TestCase):
         Returns:
             None: Transport/auth/cancel/corruption failures do not trigger a
                 fallback, and a preview is never retained as original detail.
-                Saved full-version intent differs by rendition while all
-                authorization, cancellation and catalogue proof inputs match.
+                Saved full-version intent and optional cache bypass differ by
+                rendition. Authorization, cancellation and catalogue proof
+                inputs match.
         """
         page, presentation, image_bytes = self._gallery_data()
         session = self._session(page, presentation, image_bytes)
@@ -1177,6 +1223,8 @@ class NativeGalleryViewerTests(unittest.TestCase):
         preview_policy.pop('thumbnail')
         self.assertTrue(full_policy.pop('use_preloaded_snapshot'))
         self.assertFalse(preview_policy.pop('use_preloaded_snapshot'))
+        self.assertTrue(full_policy.pop('bypass_cache_on_contention'))
+        self.assertFalse(preview_policy.pop('bypass_cache_on_contention'))
         self.assertEqual(full_policy, preview_policy)
 
         session.media_photo.reset_mock()
@@ -1317,6 +1365,190 @@ class NativeGalleryViewerTests(unittest.TestCase):
         self.assertIn('reason=http_status', snapshot)
         self.assertNotIn('gallery title', snapshot)
         workspace.destroy()
+
+    def test_catalogue_worker_start_refusal_can_retry_on_same_workspace(self) -> None:
+        """Release refused worker admission and allow one same-widget retry.
+
+        Returns:
+            None: A refused start shows the existing error state, then a later
+                explicit request succeeds without a stuck catalogue owner.
+        """
+        page, presentation, image_bytes = self._gallery_data()
+        session = self._session(page, presentation, image_bytes)
+        session.supports_gallery_tree.return_value = False
+        session.gallery_page.return_value = LinkedGalleryPage((), None)
+        provider_state: list[LinkingSession | None] = [None]
+        workspace = photos_workspace.PhotosWorkspace(
+            self.root, lambda: provider_state[0], mock.Mock(), lambda: 'en',
+        )
+        workspace.pack(fill='both', expand=True)
+        self.root.update_idletasks()
+        self.root.update()
+        self.assertIsNone(workspace._worker)
+        self.assertTrue(workspace._events.empty())
+        provider_state[0] = session
+        workspace._catalogue_cache = None
+        workspace._catalogue_cache_snapshot = None
+
+        original_start = threading.Thread.start
+        start_count = 0
+
+        def refuse_once(worker: threading.Thread) -> None:
+            """Refuse the initial admission and start its explicit retry.
+
+            Args:
+                worker (threading.Thread): Exact catalogue read owner.
+            Returns:
+                None: Only the first owner receives a pre-entry failure.
+            """
+            nonlocal start_count
+            if worker.name != 'photos-catalogue-page':
+                original_start(worker)
+                return
+            start_count += 1
+            if start_count == 1:
+                raise RuntimeError('fixture start refusal')
+            original_start(worker)
+
+        try:
+            with mock.patch.object(threading.Thread, 'start', new=refuse_once):
+                self.assertTrue(workspace._events.empty())
+                workspace.refresh_session()
+                self.assertIsNone(workspace._worker)
+                self.assertEqual(
+                    workspace._text('error'), workspace.tree_status.cget('text'),
+                )
+                workspace._request_page(None)
+                self._wait_until(
+                    lambda: workspace._worker is None
+                    and workspace._events.empty(),
+                    'The same Photos workspace did not recover after '
+                    'start refusal.',
+                )
+        finally:
+            worker = workspace._worker
+            if worker is not None and worker.is_alive():
+                worker.join(TEST_WORKER_JOIN_SECONDS)
+            workspace.destroy()
+            self.root.update_idletasks()
+
+        self.assertEqual(2, start_count)
+        self.assertEqual(1, session.gallery_page.call_count)
+        self.assertEqual([], list(workspace._galleries))
+
+    def test_started_catalogue_owner_survives_late_start_exception(self) -> None:
+        """Retain an entered worker and fence its result after refresh.
+
+        Returns:
+            None: The exact admitted worker drains before a fresh generation
+                starts, and its obsolete catalogue rows never reach the tree.
+        """
+        stale = LinkedGallery(701, None, 'Stale catalogue row')
+        fresh = LinkedGallery(702, None, 'Fresh catalogue row')
+        page, presentation, image_bytes = self._gallery_data()
+        session = self._session(page, presentation, image_bytes)
+        session.supports_gallery_tree.return_value = False
+        entered = threading.Event()
+        release = threading.Event()
+        self.addCleanup(release.set)
+        read_count = 0
+
+        def read_page(
+            after_id: int | None = None,
+            cancelled: threading.Event | None = None,
+        ) -> LinkedGalleryPage:
+            """Hold the old generation, then serve only the current result.
+
+            Args:
+                after_id (int | None): Exclusive cursor for this catalogue read.
+                cancelled (threading.Event | None): Captured pass cancellation.
+            Returns:
+                LinkedGalleryPage: A stale page first and fresh rows on retry.
+            """
+            nonlocal read_count
+            read_count += 1
+            if read_count == 1:
+                entered.set()
+                if not release.wait(TEST_GUI_WAIT_SECONDS):
+                    raise TimeoutError(
+                        'Held catalogue fixture was not released.'
+                    )
+                return LinkedGalleryPage((stale,), None)
+            return LinkedGalleryPage((fresh,), None)
+
+        session.gallery_page.side_effect = read_page
+        provider_state: list[LinkingSession | None] = [None]
+        workspace = photos_workspace.PhotosWorkspace(
+            self.root, lambda: provider_state[0], mock.Mock(), lambda: 'en',
+        )
+        workspace.pack(fill='both', expand=True)
+        self.root.update_idletasks()
+        self.root.update()
+        self.assertIsNone(workspace._worker)
+        self.assertTrue(workspace._events.empty())
+        provider_state[0] = session
+        workspace._catalogue_cache = None
+        workspace._catalogue_cache_snapshot = None
+
+        original_start = threading.Thread.start
+        workers: list[threading.Thread] = []
+
+        def start_then_raise(worker: threading.Thread) -> None:
+            """Raise after the first target owns its blocking catalogue read.
+
+            Args:
+                worker (threading.Thread): Exact catalogue read owner.
+            Returns:
+                None: The admitted first owner raises only after entering I/O.
+            """
+            if worker.name != 'photos-catalogue-page':
+                original_start(worker)
+                return
+            workers.append(worker)
+            original_start(worker)
+            if len(workers) == 1:
+                if not entered.wait(TEST_GUI_WAIT_SECONDS):
+                    raise TimeoutError(
+                        'Catalogue worker did not enter its read.'
+                    )
+                raise RuntimeError('fixture post-entry start exception')
+
+        try:
+            with mock.patch.object(
+                threading.Thread, 'start', new=start_then_raise,
+            ):
+                self.assertTrue(workspace._events.empty())
+                workspace.refresh_session()
+                self.assertEqual(1, len(workers))
+                admitted_worker = workers[0]
+                self.assertIs(admitted_worker, workspace._worker)
+                self.assertTrue(admitted_worker.is_alive())
+                old_generation = workspace._catalogue_generation
+                workspace._refresh_catalogue()
+                self.assertGreater(
+                    workspace._catalogue_generation, old_generation,
+                )
+                self.assertIs(admitted_worker, workspace._worker)
+                self.assertTrue(workspace._has_pending_page)
+                release.set()
+                self._wait_until(
+                    lambda: workspace._worker is None
+                    and fresh.gallery_id in workspace._galleries
+                    and workspace._events.empty(),
+                    'The current generation did not start after the admitted '
+                    'owner drained.',
+                )
+            self.assertNotIn(stale.gallery_id, workspace._galleries)
+            self.assertIn(fresh.gallery_id, workspace._galleries)
+            self.assertEqual(2, read_count)
+            self.assertEqual(2, len(workers))
+        finally:
+            release.set()
+            for worker in workers:
+                if worker.is_alive():
+                    worker.join(TEST_WORKER_JOIN_SECONDS)
+            workspace.destroy()
+            self.root.update_idletasks()
 
     def test_cached_catalogue_displays_before_old_server_page_fallback(self) -> None:
         """Show a saved preferred row while an old server pages the tree.
@@ -1950,6 +2182,27 @@ class NativeGalleryViewerTests(unittest.TestCase):
         self.assertNotIn('token=private', first_host_event[1])
         outcome_event = host_events.get_nowait()
         self.assertIn('preload_phase=error', outcome_event[1])
+        repeated_summary = workspace._photo_diagnostic_latest
+        assert repeated_summary is not None
+        recent_before_repeat = tuple(workspace._photo_diagnostic_recent)
+        workspace._record_preload_diagnostic(session, repeated_summary)
+        self.assertEqual(recent_before_repeat, tuple(
+            workspace._photo_diagnostic_recent,
+        ))
+        self.assertTrue(host_events.empty())
+
+        workspace._record_preload_diagnostic(
+            session, 'preload_phase=complete',
+        )
+        completion_event = host_events.get_nowait()
+        self.assertIn('preload_phase=complete', completion_event[1])
+        workspace._record_preload_diagnostic(session, repeated_summary)
+        recurrence_event = host_events.get_nowait()
+        self.assertIn('preload_phase=error', recurrence_event[1])
+        self.assertEqual(
+            2, tuple(workspace._photo_diagnostic_recent).count(repeated_summary),
+            'A different outcome must permit the same failure to recur.',
+        )
 
         workspace._generation += 1
         workspace._record_preload_diagnostic(
@@ -1968,6 +2221,26 @@ class NativeGalleryViewerTests(unittest.TestCase):
             session, 'phase=preload-fetch stale-replaced-session',
         )
         self.assertIn('No Photos failure', workspace.diagnostics_snapshot())
+        self.assertTrue(host_events.empty())
+        workspace._record_preload_diagnostic(replacement, repeated_summary)
+        replacement_event = host_events.get_nowait()
+        self.assertIn('preload_phase=error', replacement_event[1])
+        self.assertEqual(repeated_summary, workspace._photo_diagnostic_latest)
+        generation_summary = (
+            'phase=media-fetch endpoint=photo_info outcome=timeout'
+        )
+        workspace._record_photo_diagnostic(3, generation_summary)
+        host_events.get_nowait()
+        recent_before_generation_repeat = tuple(
+            workspace._photo_diagnostic_recent,
+        )
+        workspace._record_photo_diagnostic(3, generation_summary)
+        self.assertEqual(
+            recent_before_generation_repeat,
+            tuple(workspace._photo_diagnostic_recent),
+        )
+        self.assertTrue(host_events.empty())
+        workspace._record_photo_diagnostic(2, generation_summary)
         self.assertTrue(host_events.empty())
 
     def test_shortcut_observations_copy_without_replacing_failure(self) -> None:
@@ -2463,6 +2736,7 @@ class NativeGalleryViewerTests(unittest.TestCase):
             preload_verified_at: float | None = None,
             timings: MediaReadTimings | None = None,
             use_preloaded_snapshot: bool = False,
+            bypass_cache_on_contention: bool = False,
         ) -> tuple[bytes, str]:
             """Count completed fixture reads without involving Tk.
 
@@ -2479,6 +2753,8 @@ class NativeGalleryViewerTests(unittest.TestCase):
                 preload_verified_at (float | None): Admin proof time.
                 timings (MediaReadTimings | None): Optional transport timings.
                 use_preloaded_snapshot (bool): Full-read saved-snapshot request.
+                bypass_cache_on_contention (bool): Whether a foreground detail
+                    may skip optional disk-cache work under lock contention.
 
             Returns:
                 tuple[bytes, str]: Existing deterministic PNG media response.
@@ -2493,6 +2769,7 @@ class NativeGalleryViewerTests(unittest.TestCase):
                 preload_verified_at=preload_verified_at,
                 timings=timings,
                 use_preloaded_snapshot=use_preloaded_snapshot,
+                bypass_cache_on_contention=bypass_cache_on_contention,
             )
             if session.media_photo.call_count >= target_reads:
                 batch_ready.set()
@@ -2783,25 +3060,58 @@ class NativeGalleryViewerTests(unittest.TestCase):
         )
         generation = viewer._generation
         previous_image = viewer._photo_images[0]
+        previous_second_image = viewer._photo_images[1]
         viewer._release_thumbnail_image(0)
+        viewer._release_thumbnail_image(1)
         result = native_gallery_viewer._ThumbnailResult(
             TEST_GALLERY_ID, 0, page.photos[0], Image.new('RGB', (1, 1)),
             MediaReadTimings(), 0.0, time.perf_counter(),
         )
-        worker = mock.Mock()
+        worker_release = threading.Event()
+        worker_entered = threading.Event()
 
-        def exit_after_publication() -> bool:
+        def hold_physical_worker() -> None:
+            """Keep the real thumbnail owner alive across GUI result delivery.
+
+            Returns:
+                None: Exits only after the fixture releases the physical owner.
+            """
+            worker_entered.set()
+            if not worker_release.wait(TEST_GUI_WAIT_SECONDS):
+                raise TimeoutError('Held thumbnail owner was not released.')
+
+        physical_worker = threading.Thread(
+            target=hold_physical_worker, name='held-thumbnail-owner',
+        )
+        physical_worker.start()
+        self.addCleanup(physical_worker.join, TEST_GUI_WAIT_SECONDS)
+        self.addCleanup(worker_release.set)
+        self.assertTrue(worker_entered.wait(TEST_GUI_WAIT_SECONDS))
+        worker = mock.Mock()
+        worker.is_alive.side_effect = lambda: threading.Thread.is_alive(
+            physical_worker,
+        )
+        cache_callback = mock.Mock(
+            side_effect=RuntimeError('private cache callback detail'),
+        )
+        viewer.on_cache_changed = cache_callback
+
+        publication_pending = [True]
+
+        def publish_during_liveness_check() -> bool:
             """Publish precisely after the poll's first empty-queue check.
 
             Returns:
-                bool: False, modeling a producer that has now fully exited.
+                bool: Whether the delegated physical worker still owns its work.
             """
-            viewer._events.put((generation, 'thumbnail_batch_item', result))
-            worker.is_alive.side_effect = None
-            worker.is_alive.return_value = False
-            return False
+            if publication_pending[0]:
+                publication_pending[0] = False
+                viewer._events.put((
+                    generation, 'thumbnail_batch_item', result,
+                ))
+            return threading.Thread.is_alive(physical_worker)
 
-        worker.is_alive.side_effect = exit_after_publication
+        worker.is_alive.side_effect = publish_during_liveness_check
         viewer._worker = worker
         viewer._worker_kind = 'thumbnail_batch'
         viewer._poll_queue()
@@ -2811,11 +3121,51 @@ class NativeGalleryViewerTests(unittest.TestCase):
         self.assertIsNotNone(viewer._after_id)
         self.root.after_cancel(viewer._after_id)
         viewer._after_id = None
+        with mock.patch.object(
+            native_gallery_viewer_support.NATIVE_GALLERY_VIEWER_LOGGER,
+            'warning',
+        ) as warning:
+            viewer._poll_queue()
+            self.assertTrue(physical_worker.is_alive())
+            self.assertIs(worker, viewer._worker)
+            self.assertTrue(viewer._events.empty())
+            self.assertIsNotNone(viewer._photo_images[0])
+
+            second_result = native_gallery_viewer._ThumbnailResult(
+                TEST_GALLERY_ID, 1, page.photos[1],
+                Image.new('RGB', (1, 1)), MediaReadTimings(), 0.0,
+                time.perf_counter(),
+            )
+            viewer._events.put((
+                generation, 'thumbnail_batch_item', second_result,
+            ))
+            if viewer._after_id is not None:
+                self.root.after_cancel(viewer._after_id)
+                viewer._after_id = None
+            viewer._poll_queue()
+            self.assertTrue(physical_worker.is_alive())
+            self.assertIs(worker, viewer._worker)
+            self.assertTrue(viewer._events.empty())
+            self.assertIsNotNone(viewer._photo_images[1])
+            self.assertEqual(2, cache_callback.call_count)
+            self.assertEqual(2, warning.call_count)
+            self.assertNotIn(
+                'private cache callback detail', str(warning.call_args_list),
+            )
+
+        worker_release.set()
+        physical_worker.join(TEST_GUI_WAIT_SECONDS)
+        self.assertFalse(physical_worker.is_alive())
+        if viewer._after_id is not None:
+            self.root.after_cancel(viewer._after_id)
+            viewer._after_id = None
         viewer._poll_queue()
         self.assertTrue(viewer._events.empty())
         self.assertIsNone(viewer._worker)
         self.assertIsNotNone(viewer._photo_images[0])
         self.assertIsNot(previous_image, viewer._photo_images[0])
+        self.assertIsNotNone(viewer._photo_images[1])
+        self.assertIsNot(previous_second_image, viewer._photo_images[1])
         with self.assertRaises(ValueError):
             result.image.getpixel((0, 0))
 
@@ -3022,28 +3372,338 @@ class NativeGalleryViewerTests(unittest.TestCase):
         self.assertFalse(viewer._media_throttled)
         viewer.close()
 
-    def test_foreground_photo_selection_interrupts_thumbnail_batch(self) -> None:
-        """Interrupt queued thumbnail reads when a detail becomes foreground.
+    def test_transient_thumbnail_batch_failure_retries_passively(self) -> None:
+        """Retry a verified transient batch failure on the same viewer.
 
         Returns:
-            None: The in-flight thumbnail is followed immediately by the
-                selected detail; remaining grid reads cannot precede it.
+            None: One 503 is retried automatically, authorized thumbnails land,
+                and the viewer leaves neither a busy worker nor a manual latch.
         """
         page, presentation, image_bytes = self._gallery_data()
         photos = tuple(
-            LinkedPhoto(TEST_FIRST_IMAGE_ID + index, f'Foreground {index}')
+            LinkedPhoto(TEST_FIRST_IMAGE_ID + index, f'Transient {index}')
             for index in range(TEST_SCROLL_PHOTO_COUNT)
         )
         for index, photo in enumerate(photos):
-            image_bytes[photo.image_id] = self._png((index, 70, 110))
+            image_bytes[photo.image_id] = self._png((index, 60, 110))
         page = LinkedMediaPage(page.gallery_id, page.parent_id, photos, None)
         session = self._session(page, presentation, image_bytes)
-        original_read = session.media_photo.side_effect
-        first_thumbnail_started = threading.Event()
-        release_thumbnail = threading.Event()
-        self.addCleanup(release_thumbnail.set)
+        session.supports_thumbnail_batch.return_value = True
+        session.thumbnail_batch_preferred.return_value = True
+        session.thumbnail_publication_current.return_value = True
+        calls = 0
 
-        def hold_first_thumbnail(
+        def read_batch(
+            gallery_id: int,
+            descriptors: tuple[LinkedPhoto, ...],
+            publish: Callable[
+                [ThumbnailPublication, MediaReadTimings, Callable[[], None]],
+                None,
+            ],
+            cancelled: threading.Event | None,
+            *,
+            timings: MediaReadTimings | None,
+            stats: ThumbnailBatchStats | None,
+            retry_wait: Callable[[int], None] | None,
+        ) -> None:
+            """Fail once with a transient response, then publish current rows.
+
+            Args:
+                gallery_id (int): Selected physical gallery.
+                descriptors (tuple[LinkedPhoto, ...]): Admitted current rows.
+                publish (Callable[[ThumbnailPublication, MediaReadTimings, Callable[[], None]], None]):
+                    Existing bounded worker receiver.
+                cancelled (threading.Event | None): Viewer-owned cancel signal.
+                timings (MediaReadTimings | None): Per-turn physical metrics.
+                stats (ThumbnailBatchStats | None): Fresh bounded counters.
+                retry_wait (Callable[[int], None] | None): Existing cooldown observer.
+
+            Returns:
+                None: The second invocation transfers exact session publications.
+            """
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise LinkingResponseError(
+                    'media', 'app_linking_media', 503, 'other', 'http_status',
+                )
+            for photo in descriptors:
+                witness = ThumbnailBatchWitness(
+                    session, 'synthetic', gallery_id, photo, 'public',
+                    (photo.thumbnail_etag, photo.thumbnail_verified_at), None, 0,
+                )
+                publish(
+                    ThumbnailPublication(
+                        witness, photo, 'ok', image_bytes[photo.image_id],
+                        'image/png', photo.thumbnail_etag, True,
+                    ),
+                    timings or MediaReadTimings(),
+                    lambda: None,
+                )
+
+        session.media_thumbnails.side_effect = read_batch
+        viewer = self._open_viewer(
+            session,
+            LinkedGallery(TEST_GALLERY_ID, TEST_PARENT_GALLERY_ID, 'transient'),
+        )
+        self._wait_until(
+            lambda: calls >= 2 and viewer._worker is None
+            and all(viewer._photo_images[index]
+                    for index in viewer._admitted_thumbnail_indices),
+            'The same viewer did not recover from its transient batch failure.',
+        )
+        self.assertGreaterEqual(session.media_thumbnails.call_count, 2)
+        self.assertFalse(viewer._http_thumbnail_failure_latched)
+        self.assertFalse(viewer._media_throttled)
+        self.assertEqual('', viewer.retry_button.winfo_manager())
+        viewer.close()
+
+    def test_thumbnail_worker_start_refusal_keeps_retryable_fifo(self) -> None:
+        """Keep both thumbnail worker paths retryable after true refusal.
+
+        Returns:
+            None: No read starts on refusal; one passive bounded retry admits
+                the same visible rows for either transport path.
+        """
+        for use_http_batch in (False, True):
+            with self.subTest(use_http_batch=use_http_batch):
+                page, presentation, image_bytes = self._gallery_data()
+                session = self._session(page, presentation, image_bytes)
+                session.supports_thumbnail_batch.return_value = use_http_batch
+                session.thumbnail_batch_preferred.return_value = use_http_batch
+                session.thumbnail_publication_current.return_value = True
+
+                def read_batch(
+                    gallery_id: int,
+                    descriptors: tuple[LinkedPhoto, ...],
+                    publish: Callable[
+                        [ThumbnailPublication, MediaReadTimings,
+                         Callable[[], None]], None,
+                    ],
+                    cancelled: threading.Event | None,
+                    *,
+                    timings: MediaReadTimings | None,
+                    stats: ThumbnailBatchStats | None,
+                    retry_wait: Callable[[int], None] | None,
+                ) -> None:
+                    """Publish the exact synthetic photos after retry.
+
+                    Args:
+                        gallery_id (int): Selected physical gallery.
+                        descriptors (tuple[LinkedPhoto, ...]): Captured FIFO.
+                        publish (Callable[[ThumbnailPublication, MediaReadTimings, Callable[[], None]], None]):
+                            Existing session publication owner.
+                        cancelled (threading.Event | None): Batch cancellation.
+                        timings (MediaReadTimings | None): Physical timing owner.
+                        stats (ThumbnailBatchStats | None): Bounded batch stats.
+                        retry_wait (Callable[[int], None] | None): Cooldown sink.
+
+                    Returns:
+                        None: Each descriptor transfers one verified PNG result.
+                    """
+                    for photo in descriptors:
+                        witness = ThumbnailBatchWitness(
+                            session, 'synthetic', gallery_id, photo, 'public',
+                            (photo.thumbnail_etag,
+                             photo.thumbnail_verified_at), None, 0,
+                        )
+                        publish(
+                            ThumbnailPublication(
+                                witness, photo, 'ok',
+                                image_bytes[photo.image_id], 'image/png',
+                                photo.thumbnail_etag, True,
+                            ),
+                            timings or MediaReadTimings(),
+                            lambda: None,
+                        )
+
+                if use_http_batch:
+                    session.media_thumbnails.side_effect = read_batch
+                viewer = self._open_viewer(
+                    session,
+                    LinkedGallery(
+                        TEST_GALLERY_ID, TEST_PARENT_GALLERY_ID,
+                        'start refusal',
+                    ),
+                )
+                self._wait_until(
+                    lambda: viewer._worker is None
+                    and all(viewer._photo_images),
+                    'The refusal fixture did not reach its initial idle view.',
+                )
+                admitted = tuple(sorted(viewer._admitted_thumbnail_indices))
+                self.assertGreaterEqual(len(admitted), 2)
+                target_index = admitted[0]
+                retained_index = admitted[1]
+                retained_image = viewer._photo_images[retained_index]
+                viewer._release_thumbnail_image(target_index)
+                viewer._thumbnail_memory.clear()
+                expected_pending = (target_index,)
+                viewer._thumbnail_pending = list(expected_pending)
+                viewer._thumbnail_cancelled.clear()
+                viewer._thumbnail_retry_owner._next_delay = (
+                    native_gallery_viewer.MEDIA_QUEUE_ACTIVE_POLL_MS / 1000.0
+                )
+                photo_reads_before = session.media_photo.call_count
+                batch_reads_before = session.media_thumbnails.call_count
+                original_start = threading.Thread.start
+                refused = False
+
+                def refuse_one_start(worker: threading.Thread) -> None:
+                    """Refuse the first thumbnail worker before target entry.
+
+                    Args:
+                        worker (threading.Thread): Exact viewer-owned worker.
+
+                    Returns:
+                        None: The next attempt delegates to the real start.
+                    """
+                    nonlocal refused
+                    if (worker.name == 'linked-gallery-thumbnail-batch'
+                            and not refused):
+                        refused = True
+                        raise RuntimeError('fixture start refusal')
+                    original_start(worker)
+
+                try:
+                    with mock.patch.object(
+                        threading.Thread, 'start', new=refuse_one_start,
+                    ):
+                        viewer._load_next_thumbnail()
+                        self.assertTrue(refused)
+                        self.assertIsNone(viewer._worker)
+                        self.assertEqual(
+                            expected_pending, tuple(viewer._thumbnail_pending),
+                        )
+                        self.assertIs(
+                            retained_image, viewer._photo_images[retained_index],
+                        )
+                        self.assertEqual(
+                            photo_reads_before, session.media_photo.call_count,
+                        )
+                        self.assertEqual(
+                            batch_reads_before,
+                            session.media_thumbnails.call_count,
+                        )
+                        self.assertEqual(
+                            'thumbnail', viewer._retry_kind,
+                        )
+                        self._wait_until(
+                            lambda: viewer._worker is None
+                            and viewer._photo_images[target_index] is not None,
+                            'The refused thumbnail FIFO did not recover.',
+                        )
+                        self.assertEqual(
+                            photo_reads_before + int(not use_http_batch),
+                            session.media_photo.call_count,
+                        )
+                        self.assertEqual(
+                            batch_reads_before + int(use_http_batch),
+                            session.media_thumbnails.call_count,
+                        )
+                        self.assertFalse(viewer._http_thumbnail_failure_latched)
+                        self.assertEqual('', viewer.retry_button.winfo_manager())
+                finally:
+                    worker = viewer._worker
+                    if worker is not None and worker.is_alive():
+                        worker.join(TEST_WORKER_JOIN_SECONDS)
+                    viewer.close()
+
+    def test_viewer_worker_start_refusal_retries_exact_read_once(self) -> None:
+        """Retry one refused generic read only in its live viewer scope.
+
+        Returns:
+            None: One pre-entry refusal is retried once without user action,
+                and the captured read completes on the same viewer session.
+        """
+        page, presentation, image_bytes = self._gallery_data()
+        session = self._session(page, presentation, image_bytes)
+        viewer = self._open_viewer(
+            session,
+            LinkedGallery(
+                TEST_GALLERY_ID, TEST_PARENT_GALLERY_ID, 'generic refusal',
+            ),
+        )
+        self._wait_until(
+            lambda: viewer._worker is None and all(viewer._photo_images),
+            'The generic refusal fixture did not reach its idle view.',
+        )
+        original_start = threading.Thread.start
+        starts = 0
+        reads = 0
+        read_scopes: list[tuple[bool, int]] = []
+
+        def refuse_once(worker: threading.Thread) -> None:
+            """Refuse the first presentation start before target admission.
+
+            Args:
+                worker (threading.Thread): Exact generic viewer worker.
+
+            Returns:
+                None: Only the first presentation worker receives refusal.
+            """
+            nonlocal starts
+            if worker.name == 'linked-gallery-presentation':
+                starts += 1
+                if starts == 1:
+                    raise RuntimeError('fixture start refusal')
+            original_start(worker)
+
+        def read_presentation() -> LinkedPresentation:
+            """Return the scoped fixture presentation after retry.
+
+            Returns:
+                LinkedPresentation: Existing settings for the mounted gallery.
+            """
+            nonlocal reads
+            reads += 1
+            read_scopes.append((
+                viewer.session is session, viewer.gallery.gallery_id,
+            ))
+            return presentation
+
+        try:
+            with mock.patch.object(
+                threading.Thread, 'start', new=refuse_once,
+            ):
+                self.assertTrue(viewer._launch(
+                    'presentation', read_presentation,
+                ))
+                self._wait_until(
+                    lambda: viewer._worker is None
+                    and viewer._events.empty() and reads == 1,
+                    'The exact generic read did not retry after refusal.',
+                )
+        finally:
+            worker = viewer._worker
+            if worker is not None and worker.is_alive():
+                worker.join(TEST_WORKER_JOIN_SECONDS)
+            viewer.close()
+
+        self.assertEqual(2, starts)
+        self.assertEqual(1, reads)
+        self.assertEqual([(True, TEST_GALLERY_ID)], read_scopes)
+
+    def test_legacy_transient_thumbnail_failure_retries_unsent_suffix(self) -> None:
+        """Retry a legacy serial read from its first unsent descriptor.
+
+        Returns:
+            None: A first-row success remains visible after a transient next-row
+                failure; only that suffix is retried and the viewer becomes idle.
+        """
+        page, presentation, image_bytes = self._gallery_data()
+        photos = tuple(
+            LinkedPhoto(TEST_FIRST_IMAGE_ID + index, f'Legacy {index}')
+            for index in range(TEST_SCROLL_PHOTO_COUNT)
+        )
+        for index, photo in enumerate(photos):
+            image_bytes[photo.image_id] = self._png((index, 70, 120))
+        page = LinkedMediaPage(page.gallery_id, page.parent_id, photos, None)
+        session = self._session(page, presentation, image_bytes)
+        calls_by_photo: dict[int, int] = {}
+        physical_finished = threading.Event()
+
+        def read_photo(
             gallery_id: int,
             image_id: int,
             thumbnail: bool,
@@ -3057,8 +3717,130 @@ class NativeGalleryViewerTests(unittest.TestCase):
             preload_verified_at: float | None = None,
             timings: MediaReadTimings | None = None,
             use_preloaded_snapshot: bool = False,
+            bypass_cache_on_contention: bool = False,
         ) -> tuple[bytes, str]:
-            """Hold one thumbnail transport while foreground selection arrives.
+            """Return fixture bytes with one typed 503 for the second photo.
+
+            Args:
+                gallery_id (int): Selected physical gallery.
+                image_id (int): Current authorized descriptor identity.
+                thumbnail (bool): Whether this is the grid thumbnail path.
+                cancelled (threading.Event | None): Captured viewer cancellation.
+                cache_eligible (bool | None): Public media cache authorization.
+                thumbnail_etag (str | None): Current thumbnail validator.
+                thumbnail_verified_at (float | None): Current proof receipt time.
+                preload_eligible (bool | None): Admin cache authorization.
+                preload_thumbnail_etag (str | None): Admin snapshot validator.
+                preload_verified_at (float | None): Admin proof receipt time.
+                timings (MediaReadTimings | None): Optional physical read metrics.
+                use_preloaded_snapshot (bool): Whether a detail may reuse a snapshot.
+                bypass_cache_on_contention (bool): Whether detail skips busy disk cache.
+
+            Returns:
+                tuple[bytes, str]: Encoded fixture response after one transient.
+
+            Raises:
+                LinkingResponseError: First read of the second photo simulates 503.
+            """
+            if gallery_id != TEST_GALLERY_ID or not thumbnail:
+                raise AssertionError('Unexpected fixture media read.')
+            if cancelled is not None and cancelled.is_set():
+                raise RuntimeError('Fixture thumbnail read was cancelled.')
+            calls_by_photo[image_id] = calls_by_photo.get(image_id, 0) + 1
+            if (image_id == photos[1].image_id
+                    and calls_by_photo[image_id] == 1):
+                raise LinkingResponseError(
+                    'media', 'app_linking_media', 503, 'other', 'http_status',
+                    operation_finished=physical_finished,
+                )
+            return image_bytes[image_id], 'image/png'
+
+        session.media_photo.side_effect = read_photo
+        viewer = self._open_viewer(
+            session,
+            LinkedGallery(TEST_GALLERY_ID, TEST_PARENT_GALLERY_ID, 'legacy'),
+        )
+        self._wait_until(
+            lambda: viewer._thumbnail_resume_after_id is not None,
+            'The legacy transient did not schedule its cooldown owner.',
+        )
+        first_resume_id = viewer._thumbnail_resume_after_id
+        self._wait_until(
+            lambda: viewer._thumbnail_resume_after_id is not None
+            and viewer._thumbnail_resume_after_id != first_resume_id,
+            'The cooldown did not continue waiting for physical completion.',
+        )
+        self.assertEqual(1, calls_by_photo[photos[1].image_id])
+        self.assertIsNotNone(viewer._photo_images[0])
+        physical_finished.set()
+        self._wait_until(
+            lambda: viewer._worker is None
+            and all(viewer._photo_images[index]
+                    for index in viewer._admitted_thumbnail_indices),
+            'The legacy thumbnail suffix did not recover passively.',
+        )
+        self.assertEqual(1, calls_by_photo[photos[0].image_id])
+        self.assertEqual(2, calls_by_photo[photos[1].image_id])
+        self.assertTrue(physical_finished.is_set())
+        self.assertFalse(viewer._http_thumbnail_failure_latched)
+        self.assertFalse(viewer._media_throttled)
+        self.assertEqual('', viewer.retry_button.winfo_manager())
+        viewer.close()
+
+    def test_foreground_photo_selection_interrupts_thumbnail_batch(self) -> None:
+        """Read the latest detail while a thumbnail owner physically waits.
+
+        Returns:
+            None: One detail lane bypasses the held thumbnail, rejects an
+                obsolete detail, and admits only the latest replacement.
+        """
+        page, presentation, image_bytes = self._gallery_data()
+        photos = tuple(
+            LinkedPhoto(TEST_FIRST_IMAGE_ID + index, f'Foreground {index}')
+            for index in range(TEST_SCROLL_PHOTO_COUNT)
+        )
+        for index, photo in enumerate(photos):
+            image_bytes[photo.image_id] = self._png((index, 70, 110))
+        page = LinkedMediaPage(page.gallery_id, page.parent_id, photos, None)
+        session = self._session(page, presentation, image_bytes)
+        original_read = session.media_photo.side_effect
+        thumbnail_entered = threading.Event()
+        release_thumbnail = threading.Event()
+        first_detail_entered = threading.Event()
+        release_first_detail = threading.Event()
+        latest_detail_entered = threading.Event()
+        release_latest_detail = threading.Event()
+        detail_lock = threading.Lock()
+        detail_active = [0]
+        detail_peak = [0]
+        detail_requests: list[
+            tuple[int, int, threading.Event | None, dict[str, object]]
+        ] = []
+        self.addCleanup(release_thumbnail.set)
+        self.addCleanup(release_first_detail.set)
+        self.addCleanup(release_latest_detail.set)
+        detail_bodies = {
+            photos[0].image_id: self._png((220, 30, 40)),
+            photos[1].image_id: self._png((20, 70, 230)),
+        }
+
+        def held_thumbnail_and_detail_reads(
+            gallery_id: int,
+            image_id: int,
+            thumbnail: bool,
+            cancelled: threading.Event | None = None,
+            *,
+            cache_eligible: bool | None = None,
+            thumbnail_etag: str | None = None,
+            thumbnail_verified_at: float | None = None,
+            preload_eligible: bool | None = None,
+            preload_thumbnail_etag: str | None = None,
+            preload_verified_at: float | None = None,
+            timings: MediaReadTimings | None = None,
+            use_preloaded_snapshot: bool = False,
+            bypass_cache_on_contention: bool = False,
+        ) -> tuple[bytes, str]:
+            """Hold one thumbnail and one obsolete detail read by exact ID.
 
             Args:
                 gallery_id (int): Requested gallery identity.
@@ -3073,14 +3855,57 @@ class NativeGalleryViewerTests(unittest.TestCase):
                 preload_verified_at (float | None): Admin proof time.
                 timings (MediaReadTimings | None): Optional timing record.
                 use_preloaded_snapshot (bool): Full-read saved-snapshot request.
+                bypass_cache_on_contention (bool): Foreground detail cache-lock
+                    bypass policy; false for thumbnail requests.
 
             Returns:
-                tuple[bytes, str]: Existing synthetic image and its media type.
+                tuple[bytes, str]: Fixture bytes authorized for this exact read.
+
+            Raises:
+                TimeoutError: A held physical owner misses fixture release.
+                AssertionError: A different foreground photo is requested.
             """
-            if thumbnail and not first_thumbnail_started.is_set():
-                first_thumbnail_started.set()
+            if thumbnail and not thumbnail_entered.is_set():
+                thumbnail_entered.set()
                 if not release_thumbnail.wait(TEST_GUI_WAIT_SECONDS):
                     raise TimeoutError('Foreground test did not release its read')
+            if not thumbnail:
+                with detail_lock:
+                    detail_active[0] += 1
+                    detail_peak[0] = max(detail_peak[0], detail_active[0])
+                    detail_requests.append((
+                        gallery_id, image_id, cancelled, {
+                            'thumbnail': thumbnail,
+                            'cache_eligible': cache_eligible,
+                            'thumbnail_etag': thumbnail_etag,
+                            'thumbnail_verified_at': thumbnail_verified_at,
+                            'preload_eligible': preload_eligible,
+                            'preload_thumbnail_etag': preload_thumbnail_etag,
+                            'preload_verified_at': preload_verified_at,
+                            'use_preloaded_snapshot': use_preloaded_snapshot,
+                            'bypass_cache_on_contention': bypass_cache_on_contention,
+                        },
+                    ))
+                try:
+                    if image_id == photos[0].image_id:
+                        first_detail_entered.set()
+                        if not release_first_detail.wait(TEST_GUI_WAIT_SECONDS):
+                            raise TimeoutError(
+                                'Obsolete detail owner did not receive release.',
+                            )
+                        raise SystemExit('private stale detail fixture exit')
+                    elif image_id == photos[1].image_id:
+                        latest_detail_entered.set()
+                        if not release_latest_detail.wait(TEST_GUI_WAIT_SECONDS):
+                            raise TimeoutError(
+                                'Latest detail owner did not receive release.',
+                            )
+                        return detail_bodies[image_id], 'image/png'
+                    else:
+                        raise AssertionError('Unexpected foreground detail ID.')
+                finally:
+                    with detail_lock:
+                        detail_active[0] -= 1
             return original_read(
                 gallery_id, image_id, thumbnail, cancelled,
                 cache_eligible=cache_eligible,
@@ -3091,32 +3916,212 @@ class NativeGalleryViewerTests(unittest.TestCase):
                 preload_verified_at=preload_verified_at,
                 timings=timings,
                 use_preloaded_snapshot=use_preloaded_snapshot,
+                bypass_cache_on_contention=bypass_cache_on_contention,
             )
 
-        session.media_photo.side_effect = hold_first_thumbnail
+        session.media_photo.side_effect = held_thumbnail_and_detail_reads
         viewer = self._open_viewer(
             session,
             LinkedGallery(TEST_GALLERY_ID, TEST_PARENT_GALLERY_ID, 'Foreground'),
         )
         self._wait_until(
-            first_thumbnail_started.is_set,
+            thumbnail_entered.is_set,
             'The initial thumbnail read did not start.',
         )
-        viewer._select_photo(0)
+        self.assertIsNotNone(viewer._worker)
+        thumbnail_worker = viewer._worker
+        with (
+            mock.patch.object(viewer, '_queue_adjacent_prefetch'),
+            mock.patch.object(
+                viewer, '_prepare_detail', wraps=viewer._prepare_detail,
+            ) as prepare_detail,
+        ):
+            viewer._select_photo(0)
+            original_show_error = viewer._lightbox.show_error
+            viewer._lightbox.show_error = mock.Mock(
+                wraps=original_show_error,
+            )
+            self._wait_until(
+                first_detail_entered.is_set,
+                'Tk did not admit the selected detail beside the held thumbnail.',
+            )
+            self.assertFalse(release_thumbnail.is_set())
+            self.assertTrue(thumbnail_worker.is_alive())
+            self.assertIsNotNone(viewer._detail_worker)
+            first_detail_worker = viewer._detail_worker
+            self.assertTrue(first_detail_worker.is_alive())
+            self.assertEqual(TEST_FOREGROUND_DETAIL_OWNER_LIMIT, detail_peak[0])
+            self.assertEqual(
+                TEST_FOREGROUND_OVERLAP_OWNER_LIMIT,
+                int(thumbnail_worker.is_alive())
+                + int(first_detail_worker.is_alive()),
+            )
+            self.assertEqual(1, len(detail_requests))
+            first_cancelled = detail_requests[0][2]
+            self.assertIsNotNone(first_cancelled)
+            assert first_cancelled is not None
+            self.assertFalse(first_cancelled.is_set())
+
+            viewer._select_photo(1)
+            self.assertTrue(first_cancelled.is_set())
+            self.assertTrue(first_detail_worker.is_alive())
+            self.assertFalse(latest_detail_entered.is_set())
+            self.assertFalse(release_thumbnail.is_set())
+            release_first_detail.set()
+            self._wait_until(
+                latest_detail_entered.is_set,
+                'The latest detail did not start after the stale owner retired.',
+            )
+            self.assertFalse(first_detail_worker.is_alive())
+            self.assertTrue(thumbnail_worker.is_alive())
+            self.assertFalse(release_thumbnail.is_set())
+            self.assertEqual(
+                TEST_FOREGROUND_OVERLAP_OWNER_LIMIT,
+                int(thumbnail_worker.is_alive())
+                + int(viewer._detail_worker is not None
+                      and viewer._detail_worker.is_alive()),
+            )
+            release_latest_detail.set()
+            self._wait_until(
+                lambda: (
+                    viewer._lightbox is not None
+                    and viewer._lightbox._photo is not None
+                    and ImageTk.getimage(
+                        viewer._lightbox._photo,
+                    ).getpixel((0, 0))[:3]
+                    == (20, 70, 230)
+                ),
+                'The latest selected detail did not replace the stale selection.',
+            )
+            self.assertEqual(1, prepare_detail.call_count)
+            self.assertEqual(TEST_FOREGROUND_DETAIL_OWNER_LIMIT, detail_peak[0])
+            self.assertEqual(TEST_FOREGROUND_DETAIL_READ_LIMIT, len(detail_requests))
+            self.assertEqual(
+                [photos[0].image_id, photos[1].image_id],
+                [request[1] for request in detail_requests],
+            )
+            self.assertTrue(all(
+                request[0] == TEST_GALLERY_ID
+                and request[3]['thumbnail'] is False
+                for request in detail_requests
+            ))
+            self.assertTrue(all(
+                request[3]['use_preloaded_snapshot']
+                for request in detail_requests
+            ))
+            self.assertTrue(all(
+                request[3]['bypass_cache_on_contention']
+                for request in detail_requests
+            ))
+            latest_cancelled = detail_requests[1][2]
+            self.assertIsNotNone(latest_cancelled)
+            assert latest_cancelled is not None
+            self.assertFalse(latest_cancelled.is_set())
+            viewer._lightbox.show_error.assert_not_called()
+
         release_thumbnail.set()
         self._wait_until(
             lambda: viewer._worker is None
+            and viewer._detail_worker is None
             and viewer._pending_detail_index is None
-            and any(not call.kwargs.get('thumbnail', False)
-                    for call in session.media_photo.call_args_list),
-            'The selected detail did not receive the next serialized read.',
+            and detail_active[0] == 0,
+            'Both foreground detail and thumbnail owners did not retire.',
         )
+        self.assertEqual(1, sum(
+            bool(call.kwargs.get('thumbnail'))
+            for call in session.media_photo.call_args_list
+        ))
+        self.assertEqual(TEST_FOREGROUND_DETAIL_READ_LIMIT, len(detail_requests))
+        viewer.close()
+
+    def test_dead_detail_worker_without_terminal_shows_scoped_retry(self) -> None:
+        """Surface a missing terminal without replaying an uncertain read.
+
+        Returns:
+            None: One detail read can end without a result; the retained grid
+                stays intact and the existing explicit Retry action is shown.
+        """
+        page, presentation, image_bytes = self._gallery_data()
+        session = self._session(page, presentation, image_bytes)
+        viewer = self._open_viewer(
+            session,
+            LinkedGallery(TEST_GALLERY_ID, None, 'Missing detail terminal'),
+        )
+        self._wait_until(
+            lambda: viewer._worker is None and all(viewer._photo_images),
+            'The fixture viewer did not finish its initial thumbnails.',
+        )
+        retained_thumbnail = viewer._photo_images[0]
+        lightbox = viewer._ensure_lightbox()
+        original_show_error = lightbox.show_error
+        lightbox.show_error = mock.Mock(wraps=original_show_error)
+
+        def terminal_ready() -> bool:
+            """Check every user-visible and physical retirement condition.
+
+            Returns:
+                bool: The owner retired and the current detail shows Retry.
+            """
+            return bool(
+                viewer._worker is None
+                and str(viewer.retry_button.cget('state')) == 'normal'
+                and lightbox.show_error.call_count == 1
+            )
+
+        def terminal_snapshot() -> str:
+            """Describe only bounded owner and widget state on timeout.
+
+            Returns:
+                str: Safe test-only predicate observations without user data.
+            """
+            worker = viewer._worker
+            terminal = viewer._active_media_terminal_published
+            cancelled = viewer._active_media_cancelled
+            return (
+                f'worker_present={worker is not None}; '
+                f'worker_alive={bool(worker is not None and worker.is_alive())}; '
+                f'worker_kind={viewer._worker_kind!r}; '
+                f'retry_state={str(viewer.retry_button.cget("state"))!r}; '
+                f'show_error_calls={lightbox.show_error.call_count}; '
+                f'events={viewer._events.qsize()}; '
+                f'cancelled={bool(cancelled is not None and cancelled.is_set())}; '
+                f'terminal_published={bool(terminal is not None and terminal.is_set())}'
+            )
+
+        with (
+            mock.patch.object(
+                viewer, '_prepare_detail',
+                side_effect=SystemExit('private fixture detail failure'),
+            ) as prepare_detail,
+            self.assertLogs(native_gallery_viewer.__name__, level='WARNING') as logs,
+        ):
+            viewer._select_photo(0)
+            try:
+                self._wait_until(
+                    terminal_ready,
+                    'A dead detail owner without a result stayed active.',
+                )
+            except AssertionError:
+                raise AssertionError(
+                    'A dead detail owner without a result stayed active; '
+                    + terminal_snapshot(),
+                ) from None
+
+        self.assertEqual(1, prepare_detail.call_count)
+        detail_reads = [
+            call for call in session.media_photo.call_args_list
+            if not call.kwargs.get('thumbnail', False)
+        ]
         self.assertEqual(
-            1, sum(bool(call.kwargs.get('thumbnail'))
-                   for call in session.media_photo.call_args_list),
+            TEST_MISSING_TERMINAL_DETAIL_READ_LIMIT, len(detail_reads),
         )
-        self.assertTrue(session.media_photo.call_args_list[0].kwargs['thumbnail'])
-        self.assertFalse(session.media_photo.call_args_list[1].kwargs['thumbnail'])
+        self.assertIs(retained_thumbnail, viewer._photo_images[0])
+        self.assertEqual('detail', viewer._retry_kind)
+        lightbox.show_error.assert_called_once_with(
+            viewer._text('linking_media_image_error'),
+        )
+        self.assertIn('phase=media-apply kind=detail', '\n'.join(logs.output))
+        self.assertNotIn('private fixture detail failure', '\n'.join(logs.output))
         viewer.close()
 
     def test_disk_lane_reuses_inflight_identity_after_departure(self) -> None:
@@ -4339,6 +5344,7 @@ class NativeGalleryViewerTests(unittest.TestCase):
             preload_verified_at: float | None = None,
             timings: MediaReadTimings | None = None,
             use_preloaded_snapshot: bool = False,
+            bypass_cache_on_contention: bool = False,
         ) -> tuple[bytes, str]:
             """Return one synthetic photo through the real viewer worker.
 
@@ -4356,6 +5362,8 @@ class NativeGalleryViewerTests(unittest.TestCase):
                 timings (MediaReadTimings | None): Optional read timing record.
                 use_preloaded_snapshot (bool): Whether the full-read caller
                     authorizes same-account use of its verified saved snapshot.
+                bypass_cache_on_contention (bool): Whether a foreground detail
+                    may skip optional disk-cache work under lock contention.
 
             Returns:
                 tuple[bytes, str]: In-memory PNG body and its image media type.
@@ -6201,6 +7209,118 @@ class NativeGalleryViewerTests(unittest.TestCase):
         self.assertIsNone(workspace._catalogue_after)
         workspace.destroy()
 
+    def test_repeated_photos_retry_releases_callbacks(self) -> None:
+        """Recover and retire repeated Photos views without owner growth.
+
+        Returns:
+            None: A real retry fires once. Reopened views cancel pending
+                retries on teardown without retaining their Tcl callbacks.
+        """
+        session = cast(LinkingSession, mock.Mock())
+        lifecycle_samples: list[tuple[int, int]] = []
+
+        for cycle in range(TEST_PHOTOS_ENDURANCE_CYCLES):
+            self.root.update()
+            timers_before = set(self.root.tk.splitlist(
+                self.root.tk.call('after', 'info'),
+            ))
+            workspace = photos_workspace.PhotosWorkspace(
+                self.root, lambda: None, mock.Mock(), lambda: 'en',
+            )
+            workspace.pack(fill='both', expand=True)
+            self.root.update()
+            workspace._session = session
+            workspace._session_provider = lambda: session
+            workspace._next_after = TEST_GALLERY_ID
+            request_page = mock.Mock()
+            workspace._request_page = request_page
+
+            workspace._accept_page(
+                None, throttled=True,
+                retry_after_seconds=TEST_PHOTOS_ENDURANCE_RETRY_SECONDS,
+                cursor=TEST_GALLERY_ID,
+            )
+            retry_after_id = workspace._catalogue_after
+            self.assertIsNotNone(retry_after_id)
+            self.assertIn(
+                retry_after_id,
+                self.root.tk.splitlist(self.root.tk.call('after', 'info')),
+            )
+
+            widget_stack = [workspace]
+            callback_ids: set[str] = set()
+            callback_registry_bytes = 0
+            while widget_stack:
+                widget = widget_stack.pop()
+                widget_stack.extend(widget.winfo_children())
+                registrations = getattr(widget, '_tclCommands', None)
+                if registrations is None:
+                    continue
+                callback_registry_bytes += sys.getsizeof(registrations)
+                callback_ids.update(registrations)
+                callback_registry_bytes += sum(
+                    sys.getsizeof(command_id)
+                    for command_id in registrations
+                )
+            lifecycle_samples.append((
+                len(callback_ids), callback_registry_bytes,
+            ))
+            self.assertGreater(len(callback_ids), 0)
+            self.assertGreater(callback_registry_bytes, 0)
+
+            if cycle == 0:
+                # The first journey observes real time. Later cycles retire
+                # the view while its registered callback is still waiting.
+                self._wait_until(
+                    lambda: request_page.call_count == 1,
+                    'The real Photos Retry-After callback did not recover its page.',
+                )
+                request_page.assert_called_once_with(TEST_GALLERY_ID)
+                self.assertIsNone(workspace._catalogue_after)
+                self.assertNotIn(
+                    retry_after_id,
+                    self.root.tk.splitlist(self.root.tk.call('after', 'info')),
+                )
+            widget_stack = [workspace]
+            while widget_stack:
+                widget = widget_stack.pop()
+                widget_stack.extend(widget.winfo_children())
+                registrations = getattr(widget, '_tclCommands', None)
+                if registrations is not None:
+                    callback_ids.update(registrations)
+            # The last inspected child retains its parent through Tkinter.
+            del widget
+
+            workspace_ref = weakref.ref(workspace)
+            workspace.destroy()
+            self.assertIsNone(workspace._context_surface)
+            self.root.update()
+            timers_after = set(self.root.tk.splitlist(
+                self.root.tk.call('after', 'info'),
+            ))
+            self.assertFalse(
+                timers_after - timers_before,
+                'Photos teardown left newly owned Tk timers registered.',
+            )
+            if cycle:
+                request_page.assert_not_called()
+            commands_after = set(self.root.tk.splitlist(
+                self.root.tk.call('info', 'commands'),
+            ))
+            self.assertFalse(callback_ids.intersection(commands_after))
+            # The autospecced fixture records the workspace in its call arguments.
+            self._storage_poll_mock.reset_mock()
+            del workspace
+            gc.collect()
+            self.assertIsNone(workspace_ref(), 'Photos workspace survived Tk teardown.')
+
+        self.assertTrue(lifecycle_samples)
+        self.assertTrue(
+            all(sample == lifecycle_samples[0] for sample in lifecycle_samples),
+            f'Photos callback registry grew across reopen cycles: '
+            f'{lifecycle_samples!r}',
+        )
+
     def test_catalogue_http_429_fences_cancelled_timers_and_caps_retries(self) -> None:
         """Reject stale retry callbacks and refuse repeated 429 retry storms.
 
@@ -6580,6 +7700,174 @@ class NativeGalleryViewerTests(unittest.TestCase):
         workspace.destroy()
         self.assertNotIn(pending, self.root.tk.call('after', 'info'))
 
+    def test_context_callback_failure_does_not_strand_later_results(self) -> None:
+        """Keep the Tk result poll alive after a completion callback fails.
+
+        Returns:
+            None: One safe diagnostic records the failed callback while a later
+                accepted completion runs in the same poll without worker restart.
+        """
+        workspace = photos_workspace.PhotosWorkspace(
+            self.root, lambda: None, mock.Mock(), lambda: 'en',
+        )
+        workspace.pack(fill='both', expand=True)
+        self.root.update()
+        completed: list[str] = []
+        private_detail = 'private-context-detail'
+
+        def fail_completion() -> None:
+            """Raise a private detail that must not enter diagnostics.
+
+            Returns:
+                None: This injected callback represents a failed UI application.
+            """
+            raise RuntimeError(private_detail)
+
+        def finish_completion() -> None:
+            """Record that the next accepted completion reached Tk.
+
+            Returns:
+                None: The retained result is applied once in the current poll.
+            """
+            completed.append('finished')
+
+        workspace._context_busy = True
+        workspace._context_results.put((None, fail_completion))
+        workspace._context_results.put((None, finish_completion))
+        with mock.patch.object(
+            photos_workspace_catalogue_mixin.PHOTOS_WORKSPACE_LOGGER,
+            'warning',
+        ) as warning:
+            workspace._poll_events()
+
+        self.assertEqual(['finished'], completed)
+        self.assertFalse(workspace._context_busy)
+        self.assertTrue(workspace._context_results.empty())
+        warning.assert_called_once()
+        self.assertNotIn(private_detail, str(warning.call_args))
+        workspace.destroy()
+
+    def test_cache_worker_start_failures_retain_request_and_physical_owner(self) -> None:
+        """Retain cache work after refused or late-reported worker starts.
+
+        Returns:
+            None: A refused start keeps one delayed retry and its request; a
+                target that entered before the wrapper raised remains owned.
+        """
+        session = mock.Mock()
+        workspace = photos_workspace.PhotosWorkspace(
+            self.root, lambda: session, mock.Mock(), lambda: 'en',
+        )
+        workspace.pack(fill='both', expand=True)
+        self.root.update()
+        workspace._session = session
+        workspace._cache_pending[TEST_GALLERY_ID] = ((), False)
+        original_start = threading.Thread.start
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def refuse_start(worker: threading.Thread) -> None:
+            """Refuse the initial cache worker before target entry.
+
+            Args:
+                worker (threading.Thread): Exact local cache reader.
+            Returns:
+                None: The first start is rejected without target admission.
+            """
+            if worker.name == 'GalleryCacheStatus':
+                raise RuntimeError('fixture pre-entry refusal')
+            original_start(worker)
+
+        try:
+            with mock.patch.object(
+                threading, 'Thread', side_effect=RuntimeError('fixture construction refusal'),
+            ):
+                workspace._start_cache_probe()
+            self.assertIsNone(workspace._cache_worker)
+            self.assertIn(TEST_GALLERY_ID, workspace._cache_pending)
+            self.assertIsNotNone(workspace._cache_after)
+
+            with mock.patch.object(threading.Thread, 'start', new=refuse_start):
+                workspace._start_cache_probe()
+            self.assertIsNone(workspace._cache_worker)
+            self.assertIn(TEST_GALLERY_ID, workspace._cache_pending)
+            self.assertIsNotNone(workspace._cache_after)
+            retry_id = workspace._cache_after
+            workspace.after_cancel(retry_id)
+            workspace._cache_after = None
+
+            entered = threading.Event()
+
+            def read_probe(
+                requested_session: LinkingSession, gallery_id: int,
+                photos: tuple[LinkedPhoto, ...] | None, complete: bool,
+                cancelled: threading.Event,
+            ) -> tuple[None, int, int, bool, None]:
+                """Hold the admitted probe until its wrapper reports failure.
+
+                Args:
+                    requested_session (LinkingSession): Owner of the retry.
+                    gallery_id (int): Original gallery selected for the probe.
+                    photos (tuple[LinkedPhoto, ...] | None): Captured photo rows.
+                    complete (bool): Whether the captured snapshot is complete.
+                    cancelled (threading.Event): Original generation's stop signal.
+                Returns:
+                    tuple[None, int, int, bool, None]: One completed unknown
+                        cache observation for the requested gallery.
+                Raises:
+                    TimeoutError: The fixture did not release the active probe.
+                """
+                witnessed(gallery_id, requested_session, photos, complete, cancelled)
+                entered.set()
+                if not release.wait(TEST_GUI_WAIT_SECONDS):
+                    raise TimeoutError('Held cache probe was not released.')
+                return (None, 0, 0, False, None)
+
+            def start_then_raise(worker: threading.Thread) -> None:
+                """Report a start error after the target owns the probe.
+
+                Args:
+                    worker (threading.Thread): Exact local cache reader.
+                Returns:
+                    None: The admitted target remains the physical owner.
+                """
+                if worker.name != 'GalleryCacheStatus':
+                    original_start(worker)
+                    return
+                original_start(worker)
+                if not entered.wait(TEST_GUI_WAIT_SECONDS):
+                    raise TimeoutError('Cache probe did not enter.')
+                raise RuntimeError('fixture post-entry start exception')
+
+            witnessed = mock.Mock()
+            with mock.patch.object(
+                photos_workspace_details_mixin,
+                'probe_gallery_cache_status', new=read_probe,
+            ), mock.patch.object(
+                threading.Thread, 'start', new=start_then_raise,
+            ):
+                workspace._start_cache_probe()
+                admitted = workspace._cache_worker
+                self.assertIsNotNone(admitted)
+                self.assertTrue(admitted.is_alive())
+                self.assertNotIn(TEST_GALLERY_ID, workspace._cache_pending)
+                witnessed.assert_called_once_with(
+                    TEST_GALLERY_ID, session, (), False, workspace._cancel,
+                )
+                release.set()
+                self._wait_until(
+                    lambda: workspace._cache_worker is None
+                    and workspace._cache_results.empty(),
+                    'The admitted cache owner did not publish and drain.',
+                )
+            self.assertNotIn(TEST_GALLERY_ID, workspace._cache_pending)
+        finally:
+            release.set()
+            worker = workspace._cache_worker
+            if worker is not None and worker.is_alive():
+                worker.join(TEST_WORKER_JOIN_SECONDS)
+            workspace.destroy()
+
     def test_stale_creation_receipt_cannot_admit_a_watcher_gallery(self) -> None:
         """Reject a late create receipt after its live connection changes.
 
@@ -6788,6 +8076,125 @@ class NativeGalleryViewerTests(unittest.TestCase):
         self.assertEqual(gallery.title, manager.create_photos_gallery.call_args.args[1])
         workspace.destroy()
 
+    def test_context_start_failures_keep_one_create_owner(self) -> None:
+        """Fence denied late entry and retain a started mutation through terminal.
+
+        Returns:
+            None: One refused start performs no create; a start exception after
+                entry keeps the exact operation busy until its receipt arrives.
+        """
+        parent = LinkedGallery(TEST_PARENT_GALLERY_ID, None, 'Parent')
+        first = LinkedGallery(801, parent.gallery_id, 'First mutation')
+        second = LinkedGallery(802, parent.gallery_id, 'Second mutation')
+        manager = mock.Mock()
+        entered = threading.Event()
+        release = threading.Event()
+        self.addCleanup(release.set)
+        create_titles: list[str] = []
+
+        def create(
+            session: LinkingSession, title: str, parent_id: int | None,
+            dispatch: CreateDispatch,
+        ) -> BoundCreateReceipt:
+            """Hold the first admitted mutation and return exact receipts.
+
+            Args:
+                session (LinkingSession): Exact submitted Photos grant.
+                title (str): User-entered gallery title.
+                parent_id (int | None): Captured direct parent or web root.
+                dispatch (CreateDispatch): Cancellation gate for this request.
+            Returns:
+                BoundCreateReceipt: Fresh receipt matching the submitted title.
+            """
+            create_titles.append(title)
+            if title == first.title:
+                entered.set()
+                if not release.wait(TEST_GUI_WAIT_SECONDS):
+                    raise TimeoutError('Held create was not released.')
+            gallery = first if title == first.title else second
+            receipt_id = 'f' * 64 if gallery is first else 'a' * 64
+            return BoundCreateReceipt(gallery, receipt_id)
+
+        manager.create_photos_gallery.side_effect = create
+        workspace, session, card = self._photos_create_context(manager, parent)
+        original_start = threading.Thread.start
+        workers: list[threading.Thread] = []
+
+        def refuse_then_raise(worker: threading.Thread) -> None:
+            """Refuse once before entry, then raise after a real entry.
+
+            Args:
+                worker (threading.Thread): Exact Photos context worker.
+            Returns:
+                None: The second worker owns its operation before the injected
+                    start exception is raised.
+            """
+            if worker.name != 'photos-context':
+                original_start(worker)
+                return
+            workers.append(worker)
+            if len(workers) == 1:
+                raise RuntimeError('fixture refused context start')
+            original_start(worker)
+            if len(workers) == 2:
+                if not entered.wait(TEST_GUI_WAIT_SECONDS):
+                    raise TimeoutError('Context operation did not enter.')
+                raise RuntimeError('fixture raised after context entry')
+
+        try:
+            with mock.patch.object(
+                threading.Thread, 'start', new=refuse_then_raise,
+            ):
+                workspace._create_gallery(
+                    card, session, parent.gallery_id, 'Refused mutation',
+                )
+                self.assertFalse(workspace._context_busy)
+                self.assertEqual([], create_titles)
+                self.assertEqual(1, len(workers))
+                workers[0].run()
+                self.assertEqual([], create_titles)
+
+                workspace._create_gallery(
+                    card, session, parent.gallery_id, first.title,
+                )
+                self.assertTrue(workspace._context_busy)
+                first_dispatch = workspace._create_dispatch
+                self.assertIsNotNone(first_dispatch)
+                self.assertTrue(entered.is_set())
+                self.assertEqual([first.title], create_titles)
+
+                workspace._create_gallery(
+                    card, session, parent.gallery_id, second.title,
+                )
+                self.assertIs(first_dispatch, workspace._create_dispatch)
+                self.assertTrue(workspace._context_busy)
+                self.assertEqual([first.title], create_titles)
+
+                release.set()
+                self._wait_until(
+                    lambda: not workspace._context_busy
+                    and first.gallery_id in workspace._galleries,
+                    'The admitted create did not deliver its one receipt.',
+                )
+                workspace._create_gallery(
+                    card, session, parent.gallery_id, second.title,
+                )
+                self._wait_until(
+                    lambda: not workspace._context_busy
+                    and second.gallery_id in workspace._galleries,
+                    'The context owner was not reusable after its terminal.',
+                )
+        finally:
+            release.set()
+            for worker in workers:
+                if worker.is_alive():
+                    worker.join(TEST_WORKER_JOIN_SECONDS)
+            workspace.destroy()
+            self.root.update_idletasks()
+
+        self.assertEqual([first.title, second.title], create_titles)
+        self.assertEqual(3, len(workers))
+
     def test_cache_icons_update_from_viewer_without_information_request(self) -> None:
         """Observe local coverage automatically from loaded viewer metadata.
 
@@ -6993,6 +8400,144 @@ class NativeGalleryViewerTests(unittest.TestCase):
         diagnostic_callback('phase=preload-fetch stale-session')
         self.assertNotIn('stale-session', workspace.diagnostics_snapshot())
         workspace.destroy()
+
+    def test_preload_start_refusal_retries_same_explicit_action_once(self) -> None:
+        """Retry one exact preload after a proven pre-entry thread refusal.
+
+        Returns:
+            None: The actual workspace callback retries the same captured
+                session/gallery once, and only the admitted worker reads media.
+        """
+        page, presentation, image_bytes = self._gallery_data()
+        session = self._session(page, presentation, image_bytes)
+        session.gallery_pinned.return_value = False
+        session.supports_admin_preload.return_value = False
+        preload_reads: list[int] = []
+
+        def verify_preload_read(
+            gallery_id: int, _after: int | None = None,
+            _cancelled: threading.Event | None = None, **_options: object,
+        ) -> LinkedMediaPage:
+            """Record media reads from the actual admitted preload worker.
+
+            Args:
+                gallery_id (int): Exact selected gallery authority.
+                _after (int | None): Optional cursor for a subsequent page.
+                _cancelled (threading.Event | None): Calling worker's lifetime signal.
+                **_options (object{}): Optional read metrics and transport preferences.
+            Returns:
+                LinkedMediaPage: An authorized empty page for that gallery.
+            """
+            if isinstance(threading.current_thread(), photos_workspace.GalleryPreloadWorker):
+                preload_reads.append(gallery_id)
+            return LinkedMediaPage(gallery_id, None, (), None)
+
+        session.media_page.side_effect = verify_preload_read
+        gallery = LinkedGallery(TEST_GALLERY_ID, None, 'Start retry album')
+        session.gallery_page.return_value = LinkedGalleryPage((gallery,), None)
+        workspace = photos_workspace.PhotosWorkspace(
+            self.root, lambda: session, mock.Mock(), lambda: 'en',
+        )
+        workspace.pack(fill='both', expand=True)
+        self._wait_until(
+            lambda: TEST_GALLERY_ID in workspace._gallery_pins,
+            'Local pin preference did not become available.',
+        )
+        event = mock.Mock()
+        event.widget = workspace.tree
+        event.x_root = workspace.tree.winfo_rootx() + 20
+        event.y_root = workspace.tree.winfo_rooty() + 20
+        original_start = threading.Thread.start
+        start_count = 0
+
+        def refuse_once(worker: threading.Thread) -> None:
+            """Refuse only the first preload before its target enters.
+
+            Args:
+                worker (threading.Thread): Exact worker submitted by the UI.
+
+            Returns:
+                None: Other workers start normally; the retry enters once.
+            """
+            nonlocal start_count
+            if isinstance(worker, photos_workspace.GalleryPreloadWorker):
+                start_count += 1
+                if start_count == 1:
+                    raise RuntimeError('fixture start refusal')
+            original_start(worker)
+
+        try:
+            with mock.patch.object(threading.Thread, 'start', new=refuse_once):
+                workspace._gallery_context(TEST_GALLERY_ID, event)
+                preload = next(
+                    widget for widget in workspace._context_card.winfo_children()
+                    if widget.winfo_class() == 'TButton'
+                    and widget.cget('text') == workspace._text('preload')
+                )
+                preload.invoke()
+                self._wait_until(
+                    lambda: (
+                        workspace._preload_worker is not None
+                        and not workspace._preload_worker.is_alive()
+                        and workspace._preload_worker.snapshot().phase
+                        in ('complete', 'partial', 'error')
+                        and workspace._text('preload_complete') in workspace._preload_text.get()
+                    ),
+                    'The same explicit preload did not settle after start refusal.',
+                )
+                self.assertEqual(2, start_count)
+                self.assertEqual([TEST_GALLERY_ID], preload_reads)
+                self.assertIsNone(workspace._context_card)
+                self.assertIn(
+                    workspace._text('preload_complete'),
+                    workspace._preload_text.get(),
+                )
+
+                def exit_without_terminal(
+                    worker: photos_workspace.GalleryPreloadWorker,
+                ) -> None:
+                    """Exit a real physical worker without publishing state.
+
+                    Args:
+                        worker (GalleryPreloadWorker): Exact started owner.
+
+                    Returns:
+                        None: Simulates a missing worker terminal publication.
+                    """
+
+                workspace._gallery_context(TEST_GALLERY_ID, event)
+                preload = next(
+                    widget for widget in workspace._context_card.winfo_children()
+                    if widget.winfo_class() == 'TButton'
+                    and widget.cget('text') == workspace._text('preload')
+                )
+                with mock.patch.object(
+                    photos_workspace.GalleryPreloadWorker,
+                    'run', new=exit_without_terminal,
+                ):
+                    preload.invoke()
+                    dead_worker = workspace._preload_worker
+                    self._wait_until(
+                        lambda: (
+                            workspace._preload_worker is None
+                            and workspace._preload_text.get()
+                            .find(workspace._text('preload_error')) >= 0
+                        ),
+                        'A dead preload owner without a terminal result remained active.',
+                    )
+                self.assertIsNotNone(dead_worker)
+                self.assertFalse(dead_worker.is_alive())
+                self.assertIn(
+                    'reason=terminal-missing', workspace.diagnostics_snapshot(),
+                )
+                self.assertEqual([TEST_GALLERY_ID], preload_reads)
+        finally:
+            worker = workspace._preload_worker
+            if worker is not None and worker.is_alive():
+                worker.join(TEST_WORKER_JOIN_SECONDS)
+            workspace.destroy()
+            self.root.update_idletasks()
+
 
     def test_preload_terminal_status_is_scoped_to_selected_gallery(self) -> None:
         """Hide one album's terminal error while another album is selected.
@@ -8345,6 +9890,7 @@ class NativeGalleryViewerTests(unittest.TestCase):
         viewer._worker = None
         viewer._worker_kind = None
         started_events: list[threading.Event | None] = []
+        parallel_admissions: list[bool] = []
 
         def capture_launch(
             _kind: str,
@@ -8356,6 +9902,7 @@ class NativeGalleryViewerTests(unittest.TestCase):
             *,
             error_payload: tuple[int, int, None, None, None] | None = None,
             operation_cancelled: threading.Event | None = None,
+            allow_thumbnail_parallel: bool = False,
         ) -> bool:
             """Capture the cancellation signal for the foreground launch.
 
@@ -8366,16 +9913,20 @@ class NativeGalleryViewerTests(unittest.TestCase):
                 error_payload (tuple[int, int, None, None, None] | None):
                     Optional unused failure identity.
                 operation_cancelled (threading.Event | None): Per-operation stop signal.
+                allow_thumbnail_parallel (bool): Whether the detail may share
+                    admission with a physically retiring thumbnail batch.
 
             Returns:
                 bool: The mocked worker accepts the request.
             """
             started_events.append(operation_cancelled)
+            parallel_admissions.append(allow_thumbnail_parallel)
             return True
 
         with mock.patch.object(viewer, '_launch', side_effect=capture_launch):
             viewer._dispatch_pending_work()
         self.assertEqual(1, len(started_events))
+        self.assertEqual([False], parallel_admissions)
         self.assertIsNotNone(started_events[0])
         self.assertIsNot(started_events[0], old_cancelled)
         self.assertFalse(started_events[0].is_set())
@@ -9453,6 +11004,7 @@ class NativeGalleryViewerTests(unittest.TestCase):
             preload_verified_at: float | None = None,
             timings: MediaReadTimings | None = None,
             use_preloaded_snapshot: bool = False,
+            bypass_cache_on_contention: bool = False,
         ) -> tuple[bytes, str]:
             """Fail only the second original while retaining its thumbnail.
 
@@ -9469,6 +11021,8 @@ class NativeGalleryViewerTests(unittest.TestCase):
                 preload_verified_at (float | None): Admin proof time.
                 timings (MediaReadTimings | None): Optional read timing record.
                 use_preloaded_snapshot (bool): Full-read saved-snapshot request.
+                bypass_cache_on_contention (bool): Foreground detail cache-lock
+                    bypass policy; false for thumbnail requests.
             Returns:
                 tuple[bytes, str]: Normal fixture bytes for successful reads.
             """
@@ -9484,6 +11038,7 @@ class NativeGalleryViewerTests(unittest.TestCase):
                 preload_verified_at=preload_verified_at,
                 timings=timings,
                 use_preloaded_snapshot=use_preloaded_snapshot,
+                bypass_cache_on_contention=bypass_cache_on_contention,
             )
 
         session.media_photo.side_effect = read_photo
@@ -10062,6 +11617,7 @@ class NativeGalleryViewerTests(unittest.TestCase):
             preload_verified_at: float | None = None,
             timings: MediaReadTimings | None = None,
             use_preloaded_snapshot: bool = False,
+            bypass_cache_on_contention: bool = False,
         ) -> tuple[bytes, str]:
             """Hold the first detail response while a newer selection arrives.
 
@@ -10078,6 +11634,8 @@ class NativeGalleryViewerTests(unittest.TestCase):
                 preload_verified_at (float | None): Admin proof time.
                 timings (MediaReadTimings | None): Optional read timing record.
                 use_preloaded_snapshot (bool): Full-read saved-snapshot request.
+                bypass_cache_on_contention (bool): Whether the foreground detail
+                    may skip optional disk-cache work under lock contention.
             Returns:
                 tuple[bytes, str]: Fixture PNG body with its image media type.
             """

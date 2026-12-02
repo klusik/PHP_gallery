@@ -115,11 +115,11 @@ ForceFinishAdmission = Literal[
 # Consumers: WatcherThread._run_owned. Rationale: bounded responsiveness while
 # keeping update pause independent from drain_event and stop_event.
 WATCHER_UPDATE_PAUSE_POLL_SECONDS = 0.1
-# Purpose: Publish ownership diagnostics while a producer or request is still live.
+# Purpose: Space retained-owner observations and the one startup sharing retry.
 # Type: float. Units: seconds. Scope: one retained Watcher worker wait.
 # Consumers: WatcherThread._run_owned, WatcherThread._record_failure.
 # Rationale: A quarter second keeps observation responsive without busy polling;
-# the worker retains its leases until the physical owner actually ends.
+# the same owner retains its leases while a transient Windows reader can close.
 WATCHER_OWNER_WAIT_POLL_SECONDS = 0.25
 # Require the host to durably consume a one-use update checkpoint before a
 # resumed watcher may begin its first scan or dispatch.
@@ -212,6 +212,7 @@ class WatcherThread(threading.Thread):
         self._gui_admission = gui_admission
         self._watch_folder_override = watch_folder_override
         self._watch_recursive_override = watch_recursive_override
+        self._fresh_start = False
         self.events = events
         self.stop_event = threading.Event()
         self.update_pause_event = threading.Event()
@@ -270,6 +271,7 @@ class WatcherThread(threading.Thread):
         self._presentation_event_drop_warned = False
         self._capacity_warning_emitted = False
         self._retry_monotonic_deadlines: dict[str, float] = {}
+        self._reported_retry: tuple[str, str, str, int | None, str] | None = None
         self._producer_heartbeat_monotonic: float | None = None
         self._producer_started_monotonic: float | None = None
         self._producer_phase: str | None = None
@@ -307,6 +309,8 @@ class WatcherThread(threading.Thread):
         ] | None = None
         self._active_queue_item: WatchQueueItem | None = None
         self._watch_dispatch_started = False
+        self._dispatch_permitted: Callable[[], bool] | None = None
+        self._dispatch_refused_for_intent = threading.Event()
         self._dispatch_observer: Optional[Callable[[], None]] = None
         self._ack_observer: Optional[Callable[[Dict[str, JsonValue]], None]] = None
         self._last_upload_payload: Dict[str, JsonValue] = {}
@@ -469,6 +473,7 @@ class WatcherThread(threading.Thread):
     def configure_drain(
         self, directory: Path, initial: Iterable[Path] | None,
         resume: bool = False, *, continuation: bool = False,
+        fresh_start: bool = False,
     ) -> None:
         """Persist photograph admission before starting the watcher thread.
 
@@ -480,6 +485,8 @@ class WatcherThread(threading.Thread):
                 recapturing exclusions or inventing a Finish cutoff.
             continuation (bool): Restore an exact unfinished update continuation
                 while retaining its unfrozen original admission boundary.
+            fresh_start (bool): Admit a new Qt capture after its complete initial
+                scan, while preserving historical queue evidence separately.
 
         Returns:
             None: Binds a durable queue without scanning historical files.
@@ -490,6 +497,9 @@ class WatcherThread(threading.Thread):
         """
         if continuation and not resume:
             raise ValueError('Update continuation requires an existing drain manifest.')
+        if fresh_start and resume:
+            raise ValueError('A fresh capture cannot resume an older queue.')
+        self._fresh_start = fresh_start
         continuation_row: Dict[str, Any] | None = None
         if continuation:
             manifest = directory / "watch-drain.json"
@@ -588,6 +598,7 @@ class WatcherThread(threading.Thread):
                     watcher_state.CONFIG_DIR, directory, binding,
                     self._queue.scope, folder, recursive,
                     str(self._queue.data.get('session_id', '')),
+                    allow_historical_overlap=fresh_start,
                 )
             if not resume and initial is not None:
                 observations = [
@@ -649,6 +660,7 @@ class WatcherThread(threading.Thread):
             raise ValueError('Only the oldest accepted photograph can be acknowledged.')
         journal.update(item, state='acknowledged', reason='', next_retry_at=0.0,
                        disposition=disposition)
+        self._reported_retry = None
         self._last_terminal_monotonic = time.monotonic()
         self._last_terminal_wall = time.time()
         self._last_terminal_sequence = item.sequence
@@ -822,6 +834,7 @@ class WatcherThread(threading.Thread):
                 ),
                 consumer_heartbeat_monotonic=self._consumer_heartbeat_monotonic,
                 head_state=head.state if head is not None else 'idle',
+                head_phase=head.phase if head is not None else None,
                 pending_count=sum(
                     item.state not in ('acknowledged', 'skipped') for item in items
                 ),
@@ -2325,7 +2338,14 @@ class WatcherThread(threading.Thread):
         folder = (getattr(self, '_watch_folder_override', None)
                   or Path(self.config.watched_folder))
         if self._queue is not None and self._queue.data.get('initial_captured') is True:
-            self._queue.restore()
+            try:
+                self._queue.restore()
+            except PermissionError:
+                # Windows readers can briefly deny atomic replacement. Retry
+                # strict verification once with the same physical leases.
+                if self.stop_event.wait(WATCHER_OWNER_WAIT_POLL_SECONDS):
+                    return
+                self._queue.restore()
             self._retained_stop_durable = (
                 self._queue.data.get('retained_stop') is True
             )
@@ -2383,7 +2403,7 @@ class WatcherThread(threading.Thread):
             return
         if not self.initial_captured:
             try:
-                if capacity_handoff_overlaps(
+                if not self._fresh_start and capacity_handoff_overlaps(
                     watcher_state.CONFIG_DIR, folder.absolute(), recursive,
                     active_session_id=(
                         str(self._queue.data.get('session_id', ''))
@@ -2689,15 +2709,17 @@ class WatcherThread(threading.Thread):
         if item.state == 'blocked':
             return
         monotonic_deadline = self._retry_monotonic_deadlines.get(item.item_id)
-        if (time.time() < item.next_retry_at
-                or monotonic_deadline is not None
-                and time.monotonic() < monotonic_deadline):
+        if monotonic_deadline is not None:
+            if time.monotonic() < monotonic_deadline:
+                return
+        elif time.time() < item.next_retry_at:
             return
         self._retry_monotonic_deadlines.pop(item.item_id, None)
         if self.stop_event.is_set() or self._update_pause_requested():
             return
         self._active_queue_item = item
         self._watch_dispatch_started = False
+        self._dispatch_refused_for_intent.clear()
         acknowledged = False
         try:
             self._set_diagnostic_phase('candidate')
@@ -2828,6 +2850,13 @@ class WatcherThread(threading.Thread):
             if acknowledged:
                 # Optional cleanup/logging cannot undo a confirmed disposition.
                 self.emit('warning', gettext_noop('Confirmed upload retained; optional cleanup failed.'))
+            elif (self._dispatch_refused_for_intent.is_set()
+                  and not self._watch_dispatch_started):
+                # Both transports may wrap the local refusal. Preserve any
+                # remaining physical owner without spending a retry or attempt.
+                finished = getattr(failure, 'operation_finished', None)
+                if isinstance(finished, threading.Event):
+                    self._pending_transport = finished
             else:
                 self._handle_watch_failure(item, failure, 'upload' if
                                            self._watch_dispatch_started else 'preparation')
@@ -2931,6 +2960,8 @@ class WatcherThread(threading.Thread):
         Raises:
             ValueError: The current head or immutable source generation changed.
             OSError: Required durable write-ahead evidence cannot be saved.
+            UploadPreparationError: Stop or an exact operator command withdrew
+                dispatch authority before the write-ahead marker.
         """
         item = self._active_queue_item
         if item is None or not item.sha256:
@@ -2939,6 +2970,9 @@ class WatcherThread(threading.Thread):
             raise UploadPreparationError(
                 'Stop was requested before this upload began.'
             )
+        if self._dispatch_permitted is not None and not self._dispatch_permitted():
+            self._dispatch_refused_for_intent.set()
+            raise UploadPreparationError('Import dispatch was paused or cancelled.')
         if (self._pending_transport is not None
                 and self._pending_transport.is_set()):
             self._pending_transport = None
@@ -2983,7 +3017,8 @@ class WatcherThread(threading.Thread):
             phase (str): Inventory, preparation or upload stage reached by this item.
 
         Returns:
-            None: Persists retry, authentication or uncertainty and keeps B blocked.
+            None: Persists retry, authentication or uncertainty, keeping later
+                items blocked and reporting each unchanged retry fault once.
         """
         journal = self._queue
         current = journal.head()
@@ -3030,19 +3065,32 @@ class WatcherThread(threading.Thread):
                 journal.update(current, state='blocked', phase=phase, http_status=status,
                                reason='Server refused this photograph; review required.' + diagnosis)
             else:
+                wall_anchor = journal.clock()
                 deferred = journal.defer(
                     current,
                     ('Rate limit; waiting to retry the same photograph.' if status == 429
                      else 'Temporary failure; retrying the same photograph automatically.')
                     + diagnosis,
-                    phase, status, retry_after,
+                    phase, status, retry_after, wall_anchor=wall_anchor,
                 )
-                if status == 429:
-                    remaining = max(0.0, deferred.next_retry_at - time.time())
-                    self._retry_monotonic_deadlines[item.item_id] = (
-                        time.monotonic() + remaining
-                    )
+                # Anchor the live retry to the exact jittered journal interval,
+                # including its Retry-After floor, before wall time can jump.
+                delay = max(0.0, deferred.next_retry_at - wall_anchor)
+                self._retry_monotonic_deadlines[item.item_id] = (
+                    time.monotonic() + delay
+                )
         state = journal.head()
+        if state is None:
+            return
+        if state.state == 'retry_wait':
+            # The journal and Health keep every attempt and its live deadline.
+            # Activity needs a new warning only when the exact condition changes.
+            fault = (state.item_id, state.source.signature, phase, status, state.reason)
+            if self._reported_retry == fault:
+                return
+            self._reported_retry = fault
+        else:
+            self._reported_retry = None
         self.emit('warning', f'Upload queue: item={state.item_id}; seq={state.sequence}; '
                   f'phase={phase}; http={status}; state={state.state}; '
                   f'retry_at={state.next_retry_at:.3f}; {state.reason}')

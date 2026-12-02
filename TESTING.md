@@ -1,5 +1,60 @@
 # Testing Guide
 
+## WinApp verification priorities
+
+Apply the [Qt-first support policy](docs/WINAPP_GUI_BACKENDS.md#development-and-support-policy).
+Run shared domain cases through their owning layer. Exercise the affected Qt
+entry points for new native behavior, including the user goal, exact
+intervention count, failure and recovery, preserved context and outcome.
+Qualify optional stress and endurance journeys primarily in Qt.
+
+Keep the existing Tk regressions and mandatory upgrade, fallback and
+backend-switch checks in hosted GitHub Actions. Add focused Tk evidence for
+critical fixes, regressions or changed shared contracts that affect its
+adapter. Record deferred Tk parity and physical or manual limits alongside
+the exact candidate's results.
+
+The Qt Manage link regressions use native controls and blocked provider reads to
+check the event-loop heartbeat, the captured issuer and scope, and the original
+credential owner. Close and changed-authority cases assert zero browser or vault
+effects before admission. The Disconnect and Forget cases also keep the exact
+physical owner while Exit or Restart waits once for release.
+The Admin approval fixtures hold the original mode read and the actual vault
+publication independently. They verify responsive close before browser consent
+and one atomic publication for the unchanged account and gallery.
+The saved-link reapproval fixtures exercise its direct Photos action and the
+startup prompt. They hold the credential provider and browser result in turn,
+check that the page remains usable, and verify that Exit withdraws preflight
+or waits for the admitted write. Only the original account, gallery and scope
+can be selected after approval.
+The first Photos connection fixture uses the ordinary Connect dialog, holds the
+native vault, and exits before the provider returns. No authorization request
+or browser handoff follows the late result.
+The Qt capture fixture verifies the saved Flight preferences when
+startup has no snapshot, including closure, first use, a temporary read
+refusal and disappearance during retry. The shared Import
+Resume fixture injects temporary native read refusals in the job state, target
+binding and FIFO and checks the exact paused bytes and lease release on retry.
+The running Import fixtures interrupt the shared worker immediately after the
+dispatch marker or after the exact receipt write. They reopen the job and FIFO
+from disk, require no replay of the confirmed head, and verify that the next
+proven unsent source keeps its order and that a confirmed Cancel survives.
+Native Qt recovery tests hold late startup reads and measure one automatic
+handoff with the same page and selection. Exit during preparation withdraws
+the handoff.
+The linked recovery port proves the original local FIFO before restoring the
+saved consent. A changed mode or an ambiguous first item admits no reconnect.
+A source replaced after preparation must still fail actual worker admission
+with the accepted job and FIFO unchanged.
+The saved-report receipt case interrupts local sync after remote acknowledgement
+and verifies one status-only retry. Oversized, malformed, duplicate-key and
+conflicting sidecars are preserved before any remote request. A previously
+acknowledged edition allows only its original receipt to be reconciled.
+The Qt Import restart fixture also holds two consecutive losses of the same
+pre-send inventory read. It checks the real retry journal, one live Import
+worker, Settings and Photos heartbeats, and exact FIFO and dispatch counts.
+The fixture uses controlled transport faults in GitHub Actions.
+
 ## Flight completion overlays and PDF titles
 
 The existing central owners cover this batch. `test_watch_recovery_ui.py`
@@ -1245,11 +1300,12 @@ site-root Referer, same-origin fetch metadata, session cookie and CSRF
 payload. It also checks approval layout at desktop and narrow widths and
 the absence of Referer on the loopback navigation. Hosted Linux runs with
 the runner's Firefox installation exercise the same markup through GeckoDriver.
-The fixture starts its fresh Firefox session at a blank document with home and
-welcome content disabled, then opens the loopback page explicitly under the
-same journey deadline. The private profile root is removed after the driver
-exits. The central audit runs this cross-browser fixture behind its serial
-barrier to give browser startup exclusive resources on the runner.
+The fixture starts Firefox at a blank document with home and welcome content
+disabled. The driver has a separate startup deadline before the timed loopback
+journey. Session deletion and driver exit have fresh teardown deadlines, and
+the private profile root is removed after the driver exits. The central audit
+runs this cross-browser fixture behind its serial barrier to give browser
+startup exclusive resources on the runner.
 The fixture endpoints stand in for storage and token exchange.
 No TeX manual impact. This transport correction preserves the documented
 approval and revocation procedures.
@@ -1811,7 +1867,7 @@ migration ledger, administrator password verification, fresh layout defaults,
 lock release, and HTTP 403 after completion. The disposable workflow wrapper
 requires its PASS; an ordinary audit without that fixture reports explicit SKIP.
 
-This guide applies to PHP Gallery Version 1.8.8. Release verification uses the
+This guide applies to PHP Gallery Version 1.8.9. Release verification uses the
 central audit runner's `release` profile as the single authoritative automated
 qualification pass, plus any material environment-dependent/manual coverage
 reported by that profile and the retained Version 0.97 coverage: recoverable
@@ -2124,8 +2180,13 @@ onedir setup from Gallery release `v_1.8.0`; neither predecessor is rebuilt or
 version-overlaid from the candidate source. The central audit owns the installed
 update cases and keeps each scenario's report: authentic predecessor installs,
 Tk and Qt candidate upgrades, restore/refusal paths and active-Watcher
-continuation. Both jobs verify the event SHA and immutable `origin/main`
-merge-base even when no visual baseline is supplied. Selecting both inputs runs
+continuation. A tracked target higher than 2.0.8 also requires separate Tk and
+Qt helper upgrades from the authenticated published 2.0.8 onedir setup in
+Gallery release `v_1.8.8`. The report records the pinned predecessor, exact
+target and both outcomes. It records `NOT_APPLICABLE` for this predecessor
+when the tracked target is still 2.0.8. Both jobs verify the event SHA and
+immutable `origin/main` merge-base even when no visual baseline is supplied.
+Selecting both inputs runs
 the ordinary before/after visual capture and the installed upgrade lane;
 selecting only `installed_updates` skips those unrelated suites and runs one
 candidate setup build plus installed lifecycle. Artifacts and installed
@@ -2526,11 +2587,66 @@ The `WinApp diagnostics` workflow's `watcher-recovery` profile has an opt-in
 It runs the exact centrally declared `winapp-watcher-liveness` suite, requires
 both native toolkits and fails if any selected test or fixture skips. The normal
 profile continues to run the complete Linux/Windows recovery partitions.
+Focused process-restart cases run in separate Qt and Tk jobs on the same SHA.
+This keeps the native restart, tray and retry timing within the existing audit
+limits and retains every selected test.
 When a selected audit case belongs to a native Qt fixture class, the delegated
 child receives the same validated selected-ID file and executes only that class's
 requested canonical IDs. Full discovery still runs the complete class. Both modes
 require an exact child report, so the delegation cannot widen a bounded selection
 or count missing child cases as success.
+The focused selection exercises partial Photos thumbnail recovery in the native
+viewports. The Qt case keeps both fixture cards in the native grid, opens two
+successive details while physical completion is held, and retries the missing
+thumbnail after the Lightbox closes and the previous owner releases. The Tk
+case verifies a real detail pixel while a deferred batch's physical witness is
+still held. The legacy no-delay throttle retains its manual path. A virtual
+clock verifies monotonic wait, physical completion, coalescing and capped
+backoff at the shared retry owner.
+The native Qt catalogue regression holds a typed transport release, retries the
+same authorized album, and checks that a new row leaves the open Lightbox and
+current selection intact. The status shows the next retry and then the held
+prior read. Changing albums drops the earlier retry.
+Qt Support exercises a held update check and installer checkpoint. It reads a
+bounded current phase and age, keeps the previous sanitized failure after a
+new check, and excludes raw exception messages. A blocked installer checkpoint
+keeps its exact helper ticket and prevents launch.
+Optional cleanup of a superseded Qt installer session uses its same marked
+directory on a separate lane. A native held cleanup checks that exit and other
+pages remain available, the exact old private session is eventually removed,
+and an installer already handed to the shell stays available.
+The focused Qt Reset fixture confirms once and holds an injected SimConnect
+setter under the current UTC manager. It verifies a native heartbeat, fenced
+corrections and exact original bytes before the setter releases. Only then can
+the actual Watcher command finish removing the owned queue. Windows filesystem
+identity uses the platform loader while only the UTC module sees the simulated DLL.
+The Qt backend and language tests each hold and refuse one local preference
+write. The native event loop services a heartbeat while the previous saved
+value stays effective until exact readback. Later preserves the running Qt
+session, and Cancel restores the saved backend through the same writer.
+A permanent language preference refusal retains the exact saved file and the
+editable selection with one inline message.
+The restarted native Qt Import also holds the exact next upload response while
+the independent thumbnail preference encounters and recovers from sharing
+refusals. Photos and Activity each service a heartbeat with both owners alive.
+The fixture samples cached Support at two virtual Import ages, records exact
+FIFO bytes and dispatch count throughout the hold, and proves the preference
+can verify before the transport releases. Retry and GUI clocks stay real.
+The Qt startup Import check injects a temporary refusal at the strict state
+reader. The native shell holds its recheck while Photos stays selected, then
+makes the exact paused job available without an upload admission or page
+switch. Permanent and malformed refusals retain the existing safe boundary.
+The native Flight preference case holds post-command readback outside Qt,
+checks a heartbeat and keeps the last known selection after an unreadable
+result. An unrelated capture command performs zero preference reads.
+Shared Flight settings also test a refused file sync with exact old bytes, a
+replace that succeeds before its reply is lost, and denied or missing reads.
+Qt Support samples the existing profile recheck's scope, age, physical reader
+and next observation while storage is held. The same field clears on success.
+The focused selection keeps both zero-interaction mixed restart journeys and
+the Qt ambiguous-upload journey. The core-only Windows discovery runs the Tk
+ambiguous-upload journey and the historical virtual mixed workload within the
+existing partition limits.
 For a pre-fix comparison, the optional `watcher_workload_baseline` dispatch input
 accepts a full ancestor SHA only with `watcher-recovery` and `watcher_liveness`.
 Its separate Windows job checks out that runtime, replaces only
@@ -2542,7 +2658,7 @@ native job and uses a separate concurrency group. Run the ordinary candidate
 selection independently on the same candidate SHA. The replay is diagnostic
 only and does not qualify or replace candidate results.
 
-The selected synthetic liveness workload admits 52 source generations in 13
+The synthetic liveness workload admits 52 source generations in 13
 rolling four-source waves over three virtual capture hours. The real producer
 admits the first wave before an injected discovery outage; one later wave is
 admitted while the first synthetic transport remains held, and the remaining
@@ -2576,8 +2692,10 @@ Startup filesystem inspection is held by an Event in the integration fixture;
 canceling that preparation cannot start the Watcher or release ownership for an
 operation that is still running. A durable startup receipt also prevents late
 completion from reviving a cancelled start. Capacity handoff fixtures verify
-that retained originals remain outside the retired queue and block a new
-overlapping capture scope; unreadable handoff evidence fails closed.
+the retained source boundary used by strict overlap checks. Qt Start checks
+cover a fresh capture while older source evidence remains on disk, an explicit
+request retained behind an active Import writer, and transfer of the exact
+temporary key from the Photos gallery action.
 
 The opt-in `watcher_capacity_benchmark` input runs the separate
 `winapp-watcher-capacity` central suite on Windows. It measures valid synthetic
@@ -3479,15 +3597,576 @@ embedded runtime. These tests run through the central WinApp regression suite.
 OPEN identities, UTC epoch/calendar conversion, the 60/61-second boundary,
 ordinal date setters, fresh readback, bounded ignored/rejected setters, queued
 flight changes, pause/active pause, menus and non-1x states, malformed/foreign
-packets, cancellation and saved watcher/tray admission. The manager retains
-draining workers for application/update shutdown. `test_runtime_check.py` and
+packets, cancellation and saved watcher/tray admission. Held native calls and
+injected thread startup faults exercise the single UTC owner, rejection of late
+entry, nonblocking stop and automatic reconciliation of the latest eligible
+request. Application and update shutdown observe the draining owner's real
+lifetime. `test_runtime_check.py` and
 build fixtures cover x64 CPython 3.14.patch attestation, early frozen reporting
 and refusal before installer publication. Central discovery owns these fixtures;
 YAML adds no test registry.
 
+`test_watcher_utc_preference.py` exercises the shared live UTC choice, failed
+atomic saves, passive retry, thread-start refusal and latest OFF/ON intent.
+It restores a workspace-scoped OFF from a controlled relaunch while the
+last verified file still says ON. The Tk Tcl toggle and Qt native switch
+fixtures turn UTC off while the same Watcher and recorder are active. They
+check the native write gate, persistent save failure, continued capture
+ownership and the protected configuration boundary. The exact native transport
+fixture holds an already-admitted time setter so subsequent setters must stop
+while the GUI still responds. These deterministic cases inject native and
+storage failures. They do not model an abrupt process loss that also prevented
+the last local save.
+
+The Tk and Qt Windows startup switch fixtures hold the Settings writer and
+observe the GUI loop advance before its result is delivered. A local save
+refusal restores the previous choice. A simulated registry refusal after
+verified readback retains the saved choice, leaves unrelated editing intact and
+reports the separate failure. The registry fixtures use injected calls.
+
+The Qt Photos refresh fixtures exercise one exact catalogue read, same-session
+row and selection retention, gallery and session replacement, and an authorized
+throttle retry held by the previous read lane. The native Qt profile includes
+these cases alongside the actual thumbnail and Photos interaction fixtures.
+
+The Import control regression holds the shared worker just before the
+write-ahead dispatch marker. Pause then resumes the same head with one attempt.
+Cancel leaves the original and a cancelled row with zero dispatches. Both cases
+assert that withdrawing the prepared request creates no automatic retry wait.
+The saved Import outcome fixture checks that a confirmed label with an invalid
+receipt and an inventory-only duplicate leave the original, incomplete job and
+exact FIFO unchanged. Neither reaches the next dispatch. No TeX manual impact
+for this internal validation of a retained queue.
+
+The Qt Watcher folder picker fixture holds the existing Settings writer while
+the native loop advances. It verifies the narrow field delta, a read-back path
+that differs from the selected input and preservation of the prior path after
+refusal. It also checks that the picker does not reload the config on Qt.
+
+The Qt connection test fixture holds the authoritative mode read. Connection
+labels use the separately cached mode and Qt keeps processing events. The
+fresh linked selection prevents the legacy test request despite an older
+API-key label. No TeX manual impact for moving the existing check off Qt.
+
+After hosted native run 46783194371 lost an optional Activity publication,
+the Activity fixture injects one `PermissionError` before and after the atomic
+replace. The writer reuses the already composed snapshot under the same owner.
+It verifies one copy of each event and unchanged accepted-work bytes. No TeX
+manual impact for this bounded retry of optional history.
+
+The complete WinApp inventory keeps test classes whole. The hosted Windows
+reports for run 46771158582 measured roughly 40 seconds for the two real Tk
+restart journeys, 11 seconds for WatchDrain and six seconds for native Review.
+The partition coordinator weights those groups by observed cost. The original
+child and whole-run deadlines and exact discovery proof still apply. No TeX
+manual impact for this audit scheduling adjustment.
+
+Windows run 46781221955 recorded 649 of 653 tests before its ninth child
+reached the deadline. The coordinator weights the measured Import, thumbnail
+cache, backend preference and native process classes with their observed cost.
+Whole-class assignment and complete discovery still apply. No TeX manual
+impact for this audit scheduling adjustment.
+
+Windows run 46804172626 measured 9.67 seconds for the Flight Report class
+and reached the same shard deadline while the long Watcher workload was
+still producing its original waves. The weights now distribute those two
+durable filesystem workloads across the existing shards. The deadlines and
+exact test inventory still apply. No TeX manual impact for the assignment.
+
+Ordinary Windows WinApp diagnostics run the same fourteen canonical child
+partitions on two independent Actions runners with six and eight children. The
+first runs two native viewer slices and the four isolated media benchmarks.
+The second runs the remaining classes and native restart cases.
+Runs 46806763111 and 46807958882 reached the 480-second
+serial coordinator cap without individual test failures. Each runner keeps
+the 90-second child cap and 480-second coordinator cap. The collection job
+checks the exact source SHA, immutable base and assigned segment in both audit
+records. It matches every original child report to its canonical selection and
+requires the complete disjoint union. The existing serial and protected audit
+modes retain their original scope.
+
+Windows run 46810258461 exposed a Photos slideshow variable that still looked
+up a default Tk root when opening an embedded viewer. The native batch probe
+now opens the viewer with only its explicit host. No TeX manual impact for
+binding the existing tooltip to its own window.
+
+The focused Watcher projection case interrupts a separate Python process
+immediately after the exact damaged bytes have been verified as a witness,
+and again after replacement of the primary before readback. A fresh owner
+checks the exact FIFO, saved Finish, witness and both original files. No TeX
+manual impact for this extension of the existing projection fault fixture.
+
+SimBrief dispatch fixtures cover HTTP 429 alongside gateway failures. They
+verify the same pilot and endpoint on both GET attempts, use the shared HTTP
+date and delta parser, and reject a delay that exceeds the original fetch
+deadline. Malformed hints use the existing bounded fallback. No TeX manual
+impact for the internal retry budget behind the existing Load SimBrief action.
+
+Updater discovery shares its monotonic budget between the release API and
+the same-release digest manifest. The focused fixture spends most of the
+budget on the API page, observes the remaining manifest open timeout, then
+holds partial reads past it. No installer is offered. No TeX manual impact
+for the internal deadline on existing metadata reads.
+The installer download fixture advances the same absolute transfer deadline
+during open and during a partial body read. Each case records a timeout, no
+second request and no promoted installer. The budget remains finite at the
+maximum accepted installer size.
+
+Native Tk Photos fixtures refuse a viewer thread before entry and observe
+one automatic attempt on the same live read. The thumbnail test exercises
+both the serial and framed HTTP batch owners, with the original pending
+rows and zero user clicks. No TeX manual impact for recovering worker
+admission through the existing Photos retry.
+
+Tk Photos support fixtures count host callbacks for repeated diagnostic summaries.
+An identical consecutive summary in the same session and generation uses one
+history entry and one callback. A distinct summary or observed recovery allows
+a new entry. A replaced session cannot publish into the current history.
+
+Windows run 46814846787 exposed an optional Tk catalogue write racing the
+saved-link fixture's temporary profile teardown. The fixture closes the
+workspace and waits for its read workers and catalogue publisher before
+removing the profile. It also waits for the optional Activity writer after
+the window closes so a live history lock cannot race temporary-directory
+removal. No TeX manual impact for test cleanup.
+
+Qt Photos opens an authorized detail while the preceding thumbnail request's
+physical-release witness is held. An obsolete detail cannot replace the new
+selection. Closing the Lightbox re-arms the existing thumbnail retry without
+issuing it before the physical release. The fixture verifies the same missing
+row and the bounded view resources afterward. No TeX manual impact for the
+retry ownership behind the existing Lightbox controls.
+
+The legacy key revocation fixture keeps its optional recorder and UTC
+barriers held until explicit fixture cleanup. Its existing bounded wait for
+the revoke dispatch remains in force. No TeX manual impact for synchronizing
+the fixture's independent owners.
+
+The focused Qt UTC close case holds an actual UTC worker in its native setter
+seam. It checks timer delivery, a newer Exit superseding a queued Restart, and
+the physical reservation releasing before the shell exits. A paused recorder
+still counts as another owner. No TeX manual impact for applying the existing
+retained-close behavior to the Qt UTC drain.
+
 Portable SimConnect UTC fixtures emulate Windows only inside the transport
 module. Host profile/path lookup and the real diagnostic redactor remain active
 through disconnect/reconnect coverage on Linux and Windows runners.
+The held native open/close fixture sends 100 start/stop pairs across both fake
+DLL barriers. It verifies the same physical thread throughout both holds, then
+observes the latest capture open its own connection after the first thread exits.
+The native Qt AI close fixture holds a real heartbeat thread at its request
+boundary. The Qt timer keeps running after explicit Exit. A verified claim
+completion and the release of the physical heartbeat are observed before close.
+The native Tk recorder case holds the external simulator close on a real
+recorder thread, then exercises the Import tab, Photos browser action and
+visible Activity. The bounded partner fixture verifies the same independent
+surfaces in Qt. Flight Report completion still requires the recorder checkpoint.
+In both toolkits the held saved-link test uses existing exact consent, checks
+independent local Photos work, and verifies that the passive retry resumes the
+same account without opening a new consent prompt. Tk uses its ordinary startup
+and Qt its normal saved browsing path.
+
+The Qt AI Settings fixture holds the shared RuntimeSettings writer and checks
+Activity navigation, the exact retry draft and deferred AI Start. Fresh reads
+for unchanged preferences never write the profile. The Import restart fixture
+uses the normal worker entry point with a missing queue. Attempted or
+inconclusive histories keep their exact bytes and never reach dispatch. It
+also covers the single unattempted predecessor and a fresh multi-file FIFO.
+
+`test_import_pause_native.ImportPauseNativeTests` drives each real native
+window across two separate Windows processes. One Pause click fences the next
+item while the first request can settle. The reopened window processes events
+with the same job paused, zero automatic dispatches and zero prompts. One
+Resume click finishes the original FIFO. The parent compares the accepted job,
+binding, item sequence, wire attempts and original bytes. The deterministic
+response fixture replaces the HTTP boundary and leaves production admission,
+persistence and native controls in the path.
+The portable exact-admission case also compares durable bytes after a discarded
+preparation, a missing or reordered FIFO, a changed target, and a superseded
+pause revision. Legacy rows remain readable but cannot authorize Resume.
+An injected transient sharing refusal retries the same prepared Resume only
+after the previous mode owner releases. Cancellation before the next read
+leaves the pause and FIFO untouched.
+During the held native request, both Support reports show the active Import
+worker and its phase age from cached facts. The legacy transport status stays
+unknown until its response provides evidence. After the worker retires the
+reports show it as idle. The original credential is absent.
+
+`test_import_pause_endurance.ImportPauseEnduranceTests` advances six virtual
+days across seven physical worker lifetimes. Two safe inventory failures retain
+the same head without dispatch. Successive explicit Resumes keep the original
+five-file FIFO and target, with one dispatch per source and one admitted worker
+at any time. The artifact records oldest pending age, durable bytes and worker
+counts against the existing storage envelopes.
+It also loses confirmation after the first Pause is durably written. Exact
+readback adopts that revision with a single publication.
+The Qt mailbox regression tags the existing retained events at admission and
+measures their age when native polling consumes them after three virtual days
+of saturation. It records the queue's high-water count, the native heartbeat
+and the empty mailbox after its final drain.
+
+`test_import_pause_native.ImportPauseNativeTests.test_qt_import_multi_day_failures_remain_bounded`
+runs one real Windows Qt window for six virtual days on the same admitted
+Import. Each original hits one controlled pre-send inventory failure. The
+fixture observes the real FIFO retry deadline, advances the Import and Watcher
+clocks and keeps Qt timers on the real clock. A held optional Activity write
+overlaps the repeated failures. One Start admits the work. Recovery requires
+zero further upload actions or prompts. The `winapp-qt-import-endurance.json`
+artifact records event queue and FIFO depths, waiting age, last verified
+progress, worker and child process counts, timers, cache and retained files at
+each checkpoint. The final state must drain and every source must receive one
+receipt in its original order with matching bytes.
+
+`test_recovery_retry_owners.RecoveryRetryOwnerTests` injects distinct samples
+into independent Photos and FIFO backoffs. It checks spread at the local cap,
+short and long server floors, and removal of the retry status after recovery.
+The SimBrief case compares bounded per-invocation spread, explicit zero and
+positive Retry-After values, and the same monotonic request deadline.
+The native Tk preload fixture also covers a proven start refusal followed by
+one automatic retry, then retirement of a separate worker that exits without
+reporting an outcome. No new media request starts after the unknown result.
+
+`test_ui_layout_writer.AsyncLayoutWriterTests` observes real profile lease
+ordering. A successor can wait while an outgoing writer is already publishing.
+Sealing withdraws the queued old sample, and only the successor can publish
+after the old lease releases. The fixture also tests coalescing, a refused
+thread start and a failed optional write. The Tk/Qt Import restart fixtures
+hold the real final geometry write after Resume and observe an event-loop
+turn before verifying the released geometry and ordinary Exit.
+
+The same native Tk and Qt journeys select a thumbnail batch size once, hold
+the first preference write and inject two temporary sharing refusals. An
+event-loop callback still runs, the old size remains effective while held,
+and the third write saves the selected size. Focused preference tests also
+check cancellation and retained drafts after terminal refusal.
+After Resume and preference readback, both native children also repeat six
+Settings, Photos and Activity cycles. The artifact records live Python
+threads, retained worker handles, Tk callbacks or Qt widgets and timers, and
+the owned profile's byte sizes at each completed checkpoint. The six virtual
+days are measured by the separate durable Import fixture.
+
+The Tk Photos foreground regression holds the original thumbnail owner
+while two Lightbox selections exercise one active detail and one pending
+replacement. It checks the original photo identity, the latest pixels, and
+physical retirement. The fixture injects the hold at the media read boundary.
+Shared transport tests continue to measure actual authenticated FIFO admission.
+The Tk linked picker fixtures hold the Settings worker and check publication
+after readback, stale-mode refusal, and stale picker results.
+The Tcl Stop case holds a SimConnect transmit at the native adapter boundary,
+routes one production Watcher Stop through Tcl, and observes an independent
+event while the exact UTC owner drains. It checks release before replacement.
+
+The native updater cases exercise one accepted button activation while the
+checkpoint is held. Tk observes failure cleanup without handing control to
+the helper. Qt records the existing confirmation once and launches the
+prepared helper only after release. Separate Tk worker cases inject an
+admitted abort and physical exit without a terminal, verifying the retained
+offer, the existing scoped status and absence of automatic installer replay.
+
+The late Tk restart case shortens only the initial Finish inspection window
+and holds the exact armed journal outside the session. It visits Photos and
+Activity after expiry while no Finish or upload is admitted. Restoring the
+original bytes lets the same window finish the original session. Probe
+navigation is measured separately from the zero recovery actions. The Qt
+late recovery case independently verifies the same restored-session outcome.
+
+The installed upgrade artifact retains fixed setup stage codes when a helper
+stays open. The recorded stages distinguish runtime owner recheck, either
+runtime rename, file copying, post-install and confirmed Setup completion.
+The artifact leaves the raw Windows setup log in its disposable profile.
+
+`test_app_linking.LinkingTransportTests` also advances virtual time through
+multiple cancellation polls with the linked transport slot held. It verifies
+that each poll keeps the same FIFO ticket, deadline expiry withdraws it and
+the physical owner retains the slot. A separate gate fixture verifies that a
+later preload cannot jump waiting requests.
+The sustained-contention fixture holds the actual shared slot and checks the
+same foreground ticket across repeated cancellation-poll slices while later
+preloads enter the real fair queue. On release the foreground is served first,
+then the preloads in admission order. This measures transport admission rather
+than acceptance order of original files in a capture.
+
+`test_redesign.WatcherActionTests` exercises Tk event delivery with a paused
+consumer. One fixture drives 1,000 live queue projections from an accepted
+source through `WatcherThread.emit_queue_snapshot()`, interleaved with terminal
+controls and Activity tuples. Only the latest projection survives, with its
+original worker identity and accepted count. Every control and Activity tuple
+retains its publication order. A background producer fixture verifies that
+publication returns with no consumer, and the worker-rotation case fences
+late projections from the previous capture.
+
+Tk updater and ordinary close fixtures hold or refuse checkpoint preparation.
+The install gate precedes dispatch. The ordinary close keeps its generation
+through the verified primary and mirror restart records, and a refused late
+target cannot publish their terminal result. Helper staging still follows
+writer drain and readback.
+The held updater identity fixture also checks the normal Tk poll before that
+dependency releases. Source mode opens the exact verified cached installer
+through Tk after the identity result, without pausing the Watcher.
+The Tk ordinary close regression holds real workspace lease verification and
+the prepared continuation's publication. Tcl serves a heartbeat through both
+holds. A duplicate close cannot create another writer or repeat layout
+persistence. The native Qt close test opens Activity while the same prepared
+publication is held and confirms that the lease remains exclusive. Both
+paths wait for matching primary and mirror records with the original
+session and nonce before closing. The queue stays byte-identical across
+publication. The Tk case also compares the original source bytes.
+
+Tk and Qt's saved API-key fixtures hold the mode publication callback after
+one explicit selection. The existing Settings lifetime keeps the command
+owned and fences competing changes. Qt navigates to Activity while it waits.
+Only verified saved mode is presented, and the previous browser grant stays
+separate from the selected upload mode.
+
+Tk and Qt close fixtures hold Watcher startup and check that one Exit or
+Restart survives its physical ownership. The Tk case changes the startup
+generation and observes cancellation of the old intent. The Qt case injects
+an initial cancellation request before startup registration and observes the
+background recheck without a second click.
+The Tk ordinary-close regression holds the UTC owner through the shutdown
+deadline while Tcl keeps serving its heartbeat. The exact Exit completes after
+physical release without another action, a UI-thread join or a modal prompt.
+The companion Force Finish scenario keeps the previously retained upload
+transport fenced and only skips that explicitly retained owner.
+The close-to-tray fixture explicitly withdraws a draining Exit and verifies
+the retained update offer. Secondary Flight actions and updater installation
+also respect final close admission.
+
+The native Tk cache probe fixture refuses construction and start separately
+and verifies that the accepted cache observation survives on one timer. A
+start exception after entry leaves one physical reader until its result drains.
+An exception in a Tk Photos completion callback leaves the result poll active.
+The native fixture verifies delivery of the next result and redaction of the
+failed callback's diagnostic.
+The Import presentation fixture verifies a cached source-availability wait,
+normal clearing and the priority of explicit Pause.
+The Tk AI entry fixture observes verified Settings delivery and a Stop that
+withdraws a pending AI launch. The linked response-header case observes the
+expired caller, the held physical transport, and progress by the next caller
+after release. It verifies a single dispatch for each authorized request.
+The Canvas preference fixture checks verified asynchronous save, a passive
+restart hint, protected-owner refusals, and retention of the running renderer.
+The Watcher repair tests compare literal journal bytes, including formatting,
+and exercise failures before the witness and before the primary replace. A
+fresh owner reuses the same FIFO and preserves the exact damaged witness. The
+native Tk and Qt restart cases compare its SHA-256 with the injected corruption.
+The Qt saved-browse fixture holds the credential transaction at the request
+boundary, proves that an unrelated account can persist its local Photos
+preferences, and releases a proven pre-dispatch failure. It checks the exact
+saved issuer, account, scope and refresh bytes and records zero consent actions.
+The physical HTTP slot has its own held-response-header fixture.
+The DNS, TCP and TLS cases hold the real admission path at separate phases.
+When the first caller expires, later work still observes the same slot. A
+late TCP completion cannot enter TLS or dispatch the expired request.
+The confined upload fixture distinguishes interruption after the first body
+fragment from a lost reply after full receipt. Each yields exactly one
+dispatch with an unresolved result and a physically completed client request.
+The recorder fixture restarts several seconds into a verified dense rollout.
+It preserves the exact pre-restart telemetry, records each new frame through
+taxi confirmation, and returns to the ordinary sparse cadence. A gap in the
+saved evidence keeps the ordinary startup cadence.
+
+A real FlightRecorder and Finish fixture holds native close. The exact
+Finish stays in drain until terminal readback succeeds. Analysis then runs
+under the same Finish. Empty telemetry still produces no flight report.
+
+The updater cancellation fixture holds fsync with a byte-exact owned `.part`.
+Cancel and Tk polling return while that writer remains alive. The target
+remains unverified until the writer unwinds. Terminal cancellation retires
+only the owned partial, with no install or helper handoff.
+
+`test_activity_writer.ActivityWriterTests` holds Activity sidecar publication
+while a real `JobStateStore.save_job` completes. It checks exact ledger bytes,
+legacy inline seed and fallback, and refusal to overwrite a malformed sidecar.
+`test_app_linking.NativeMediaSessionTests` holds thumbnail fsync and verifies
+authorized foreground full-photo bytes can arrive before it releases, with
+no cache write receipt or change to the old full-photo entry.
+
+Legacy transport fixtures cover bounded metadata and streaming responses,
+oversized routing responses without fallback, partial asset cleanup, and
+suppression of a second AI completion after an ambiguous reply.
+The AI worker fixtures distinguish an explicit empty queue, malformed claim
+responses, and a verified pre-dispatch failure. A missing completion reply
+keeps uncertainty and ends further claims under the legacy protocol. The
+recovery-capable protocol starts two fresh interpreter processes with one
+profile. The replacement accepts the original work only after exact status
+confirms the scope and job. The fixture records one simulated committed claim
+and zero repeat or contradictory submissions. The HTTP probe fixture decodes
+the old server's exact 400 response and refuses lookalikes. A separate bounded
+wait fixture verifies one passive status, Retry-After precedence and automatic
+continuation after 429 and 503 without creating a claim.
+The legacy metadata URL-error fixture distinguishes DNS/refusal before body
+dispatch from a reset whose outcome remains ambiguous. SimBrief fixtures
+exercise a slow drip, an eligible identical-GET retry under the same deadline,
+overflow, and a terminal provider error behind virtual time.
+The Ollama fixture accepts a valid body at its metadata size cap and refuses
+an oversized body with the same valid JSON prefix.
+The Flight Delivery slow-body fixture combines the production reader and
+receipt-status client with a virtual clock. It verifies that a deadline
+after a committed upload leads to one status reconciliation rather than
+multipart replay. The framing fixture checks complete and truncated bodies.
+
+Qt Settings saves have native held-save and failed-save fixtures. Event-loop
+and unrelated navigation progress are observed while the save owner is held.
+Only its verified result can close the sheet or continue Save and Test.
+An actual Qt Exit during a held Settings save also retains one request.
+Successful readback closes once. A failed save keeps the exact draft editable.
+Explicit Exit supersedes a queued Restart, and a new Photos owner cancels
+the deferred action. Tk covers the same Settings boundary through its event
+pump and normal checkpoint owner.
+Separate Tk and Qt fixtures keep one explicit close behind an admitted Finish.
+They verify the latest visible choice, physical release and withdrawal on
+changed or unsuccessful Finish. Tk exercises a close before cutoff publication
+has entered its draining phase and withdrawal when the user explicitly hides
+to the tray. Qt keeps waiting while the capture command remains busy after
+Finish reports completion.
+The contextual-gallery cases retain the exact close through key verification,
+the pending server operation and an uncertain result. They replace the key
+owner as a negative control and confirm a close chosen after Finish completes
+still waits for the original access to detach.
+The Qt Photos fixture also closes a live Music menu, disposes that exact
+native popup, and exercises late close and toggle without stale widget calls.
+Tk Settings fixtures hold the captured save, keep a Tcl heartbeat moving,
+and verify that only the delivered readback changes the live configuration.
+The native Tk credential fixture exercises the editor's failure and retry,
+keeps its controls alive while the writer is held and verifies that Save & Test
+receives the read-back configuration.
+A separate Tcl heartbeat fixture holds the follow-up save of the endpoint that
+passed an explicit test. It checks readback publication, protection for a newer
+unsaved edit and handoff of the existing deferred-close intent to the same Settings
+generation.
+The saved-link fixtures hold a discovery read or refresh operation, then allow
+one same-scope retry after physical release. Refresh retry requires evidence
+that dispatch never started and that the original credential fence rolled back.
+The Qt startup fixture observes independent local work during that wait and
+records zero browser consent or new permission requests.
+The Qt AI close fixture holds a real worker thread behind the AI worker port
+and verifies the continued event loop and eventual explicit close after release.
+
+The Watcher readback fixtures distinguish a transient I/O error followed by
+exact confirmation from a mismatched row and from a failed restore. The
+normalizing read-only restore fixture compares a later write against the
+literal disk row. The Tk Finish fixture injects a temporary read failure and
+retains the original cutoff and source bytes until one automatic admission.
+It temporarily moves the exact journal away, verifies the active-scope
+restriction, and restores the literal file before the existing timer retries.
+Qt shares the Finish verification rule in its command owner. Startup candidate
+tests use durable plans and refuse retained Stop, force Finish and multiple
+sessions. The Qt profile fixture also verifies exact admission after a missing
+journal returns. The native startup timer fixture keeps one held inspection
+across the startup deadline. The late-recovery journey restores the literal
+journal after the restricted Qt window has presented Photos and Activity. It
+checks that the same open window retains the selected page, that eligible
+upload controls attach once, and that the exact original Finish completes
+without an extra command or prompt. A separate native fixture holds the reader
+through explicit Exit or a replacement authority and checks that the result
+cannot mount upload commands. The regular Finish command timer separately
+checks a transient failure without a confirmation.
+The portable saved-authorization cases exercise the real configuration and
+capture owners. A missing live grant can be restored using the exact saved
+record. Replaced evidence, a changed scope or cancellation refuses that path.
+The queue fault fixtures reject offline, hard-linked and replaced file handles.
+They inject disk exhaustion at witness synchronization and permission denial at
+the primary replace. A fresh owner restores exact order and the retry deadline,
+with original source bytes and the forensic witness intact. The Import job and
+continuation fixtures each require one synchronized replace and an exact
+readback, and also exercise a divergent or still-unavailable case.
+The portable admission fixture verifies the effect of cancellation before the
+claim and the retained owner when cancellation arrives after the claim.
+
+The native Qt close fixture holds real optional Activity writes while driving
+the event loop. It checks the latest Exit or Restart, the bounded timeout, and
+an intervening protected owner that refuses closure while Activity stays
+writable. The close timer is created only when there is pending Activity.
+The Tk counterpart withholds a cancelled startup wake behind one full event
+batch. The first drain retains the exact startup owner and close request.
+The next scheduled drain recovers its terminal result and completes the same
+Exit or Restart once. The optional map fixture advances a fake clock between
+partial tile reads. A late response produces the offline map without caching
+partial provider data.
+
+The native Tk Photos endurance fixture follows one real Retry-After callback
+and reopens and retires the view four more times while the retry is pending.
+It measures the Tkinter callback registration count and shallow bytes in each
+view and checks Tcl commands, `after` timers and workspace references after
+teardown. On the repeated Qt cycles the test advances the retry deadline while
+continuing to hold the physical transport.
+The paired Qt Photos fixture changes galleries between three held thumbnail
+recoveries. It checks release before retry, only the missing row on the retry,
+and the same reader and retry timer across cycles. It compares current texture
+bytes and checks retired keys, queued values and pending results after each cycle.
+
+The catalogue cache fixture holds a real optional fsync in a child process.
+Normal child exit leaves the previous complete catalogue readable and ignores
+the unfinished staging file. One process-wide owner coalesces pending writes.
+
+The Flight Recorder publication fixture stops a terminal metadata replace
+after a complete chronological JSONL row has been flushed. Restart uses the
+original session and full sample, keeps the exact canonical and staging bytes,
+and marks the next sample with the restart gap. The staged terminal checkpoint
+cannot authorize report analysis.
+
+Installed profile comparison validates the exact roaming Activity sidecar and
+the ordered presence of prior events after restart. New optional Activity rows
+can appear while the app resumes. Other inventoried files retain the same
+byte checks, with the original separate Import and continuation checks.
+
+Native recorder fixtures inject failed `SimConnect_Close` and a throwing
+warning callback. They verify the same handle remains owned, sampling and
+opening stay fenced, and the recorder can publish a terminal checkpoint only
+after confirmed native close. The report dependency is distinct from a
+photo-only Finish.
+
+The restarted-queue workload retains one explicit Finish and one saved
+Retry-After across real Watcher worker and lease replacement. An injected
+dispatched lost reply remains uncertain, with the original's SHA-256, cutoff
+and queue identity unchanged. This workload has no GUI prompt owner and does
+not measure prompts or prove that this ambiguous request committed remotely.
+
+A separate successful mixed-fault restart uses one exact Watcher source. It
+holds the real optional Activity writer while an Import save and an independent
+queue projection complete. It injects a temporary readback failure into the
+saved Retry-After transition. A replacement Watcher owner reads its original
+Finish, reaches the injected confirmation without another Finish action, and
+verifies the literal terminal journal. The fixture records synthetic dispatch
+counts and source hashes. GUI prompts and live Gallery HTTP require distinct
+coverage. The existing 13-wave virtual workload retains its original scope.
+
+The native restart cases use two separate processes per journey. The first
+process uses the production Watcher to accept photos and persist Finish. The
+next process starts the real Tk or Qt shell with the same profile, exact linked
+selection, journal and cutoff. Its local Gallery fixture reads the real
+multipart requests and checks their original bytes and FIFO order.
+The linked profile owner admits Windows and macOS paths. These cases are
+mandatory in the hosted Windows selection. Linux discovery records explicit
+platform skips and continues to exercise the portable queue and Tk owners.
+
+In the two-photo lost-reply journey, the loopback server stores the first photo and
+closes the socket without a response. After restart, a matching inventory
+observation leaves receipt confirmation disabled. Native Activity can be
+visited while the first row is uncertain. Only the exact Review and Skip
+action releases the later item. The first source stays on disk and the queue
+records it as skipped. The later photo encounters an HTTP 429 before storage,
+honors a Retry-After above the local retry floor, and receives one fresh
+insertion receipt. Each native driver observes the same startup finalizer at
+admission and durable completion. The native Watcher also receives one
+temporary permission failure during initial journal verification. The physical
+owner retries once before permitting dispatch.
+
+The three-photo unattended journey restarts after the first receipt and the
+second photo's durable Retry-After. After the first process exits, the fixture
+reverses the two remaining paths in the saved `pending` list and preserves the
+item records. The restarted store must synchronize and read back the exact
+original journal hash while Activity is held and before sending the retry.
+After the second receipt, the server drops a read-only inventory response for
+the third photo. The client must retry inventory before uploading that photo
+once. Both journeys exercise a held optional Activity sidecar and one
+interrupted retry-row readback. The native drivers count button actions and
+blocking prompts and verify the terminal queue and exact flight plan. The
+four selected tests publish redacted JSON, including original hashes, request
+order and the damaged and repaired journal hashes for the unattended case.
+Portable fixtures also verify read-only inspection and refusal when membership
+or order evidence is invalid. The hosted profile uses loopback transport.
 
 Live MSFS 2020 and MSFS 2024 remain separate acceptance: record exact build,
 before/after UTC in two distinct flights, pause/rate transitions, checkbox/tray
@@ -5074,6 +5753,11 @@ can be reproduced deterministically.
   writes
   and its Phase 11 action handler does not return or log raw service/database
   exception text;
+- the optional AI claim recovery capability distinguishes an old schema from
+  failed inspection. Recovery verifies exact API credential and gallery scope
+  and rejects a different attempt, worker or model. PHP and WinApp fixtures
+  exercise duplicate or missing replies, the durable empty result, expiry,
+  restart with a pending completion, and backward-compatible standard claims;
 - Picture Game bulk mutation uses the exact Picture Game status instead of the
   old
   unrelated `admin_feature_schema_ready()` aggregate;
@@ -9124,9 +9808,29 @@ from deliberately corrupted ownership indexes.
 WinApp updater controller regressions require helper preparation despite active
 GamePresence, uploads, key revocation and dependency repair. Helper failure must
 leave the app open; only acknowledged readiness calls the common close owner
-with update intent. Shutdown tests require termination of all app-owned child
+with update intent. The controller fixture also injects worker construction
+and pre-start failures, plus a start wrapper that raises after admission
+(before and after operation completion). It checks that only a proven
+non-start receives synthetic error/completion, that the prepared gate and
+continuation follow ordinary cleanup, and that admitted work retains one
+terminal result. A delayed refused target is invoked while a replacement
+phase is active to prove it cannot modify that phase or publish a stale
+terminal result. The admitted-start fixture uses real workers and Event
+barriers rather than a synthetic thread identity.
+Shutdown tests require termination of all app-owned child
 processes and whole-process exit without thread joins, a tray prompt or updater
 recursion, including an already-exited child. Normal Exit tests remain intact.
+
+The linked transport and native Qt read-lane fixtures cover worker-entry
+ownership independently of the return value of `Thread.start()`.
+The transport cases hold a dispatched request, cancel its caller after an
+admitted start exception, and verify that the physical slot and completion
+witness remain owned until the request actually ends. A late target after a
+refused start cannot dispatch; an already completed worker retains its exact
+reply. Qt cases cover failed construction, refused delayed entry, held reads
+and start exceptions after completion; they require one ordered terminal
+result and reusable foreground admission. The existing pre-start and
+cancellation regressions remain intact.
 
 Consistency presentation fixtures render the real PHP result view, require
 per-photo variant grouping, exact category totals, bounded examples, escaped
@@ -9707,6 +10411,26 @@ preference remains enabled. `test_flight_watch_drain.py` retains the separate
 Watcher control for exact-snapshot deletion after a confirmed fresh upload and
 source retention on inventory match. These source fixtures do not establish
 installed-client prevalence or live-gallery behavior.
+
+Tk Import uses cached FIFO health in its existing status poll. Its regression
+checks a localized inventory reason and retry time, automatic clearing and
+preservation of Pause without a job write. The Qt native timer test checks the
+same status lifetime and preserves a later explicit Cancel. The shared consumer
+test verifies that identical retry faults advance the durable deadline while
+emitting one Activity warning, and that a changed fault remains visible.
+
+The accepted Import state tests inject full-snapshot capacity and file-sync
+refusals into initial admission, later job saves and the shared legacy Watcher
+merge. They compare the previous bytes, verify binding-first ownership and
+retry under the same evidence. The repeated history case runs the real store
+and binding owners with large synthetic jobs and records the saved snapshot
+sizes and cumulative bytes. This measures the ledger's writes. The separate
+FIFO and restart fixtures exercise dispatch and physical owners.
+
+The Tk and Qt updater regressions hold the actual preparation callback while
+the native event loop progresses and the existing progress indicator uses
+its indeterminate mode. The Tk path verifies failure cleanup. The Qt path
+verifies that one successful handoff clears the indicator before exit.
 
 The Windows-only mode fixture uses the real Credential Manager and a temporary
 config: explicit linked selection, unchanged saved API key, refused switching
@@ -10463,17 +11187,28 @@ own SHA-bound directory. These modes never publish a release asset.
 The three installed qualification jobs consume the same SHA-bound candidate
 setup in independent Windows VMs and keep distinct native outcomes.
 The Qt fixture runs consecutive cohorts of up to 16 original test IDs on
-macOS and 24 on Windows. Hosted runs on both systems finished the cases but
-hit the 35-second process deadline during shutdown, including a 24-case macOS
-cohort. Each child owns one QApplication and must exit and return its complete
-result. The 35-second process limit and 90-second parent partition limit remain
-in effect. On macOS the monitor samples a child that remains alive two seconds
-after its report appears, within the same exit deadline.
-The native Qt case releases its widget wrappers after the registered owner
-cleanups. Qt dispatches deferred deletion while the GUI thread still owns
-the application, and the fixture collects wrapper cycles before the next
-case. A hosted Apple sample identified Shiboken wrapper traversal during
-CPython finalization after the native cases had finished.
+macOS and eight on Windows. A 24-case macOS cohort hit the 35-second process
+deadline during shutdown. Windows runs observed mismatched native hide-event
+callbacks and access violations in longer cohorts. The 16-case Windows
+cohort in run 46804171948 stopped at its eleventh scene. Fault handling is
+enabled from interpreter startup. Each child owns one QApplication and must
+exit and return its complete result. The 35-second process and 90-second parent partition limits
+remain in effect. On macOS the monitor samples a child still alive two seconds
+after its report appears.
+The native Qt case releases its UI after the registered owner cleanups.
+Only independent Python-owned widgets are sent to deferred deletion, and
+their wrappers remain referenced until Qt handles it. Native parents retire
+their own dialogs. macOS explicitly collects wrapper cycles following a
+hosted Shiboken sample. Windows run 46810258640 instead crashed in this
+manual collection after the close fixture. Run 46811774270 then observed a
+failure during final interpreter collection after an explicit application
+shutdown. The Windows fixture uses the ordinary Qt quit lifecycle and keeps
+the single application alive through wrapper cleanup. It still has to return
+its structured report and exit normally under the same deadline.
+Each Qt wait retires its own timer connection before the test releases its
+window. The native close path disconnects its final deferred-close observer
+after the normal owner checks. Both scopes retain the real native process
+exit requirement.
 
 The issue #362 Windows feature job selects `winapp-partitioned`, which still
 discovers the canonical complete `test_*.py` inventory. Based on hosted timeout
@@ -10524,7 +11259,28 @@ The audit owner installs both WinApp source and test import roots explicitly;
 selected children cannot depend on another module alphabetically bootstrapping
 `uploader` imports. The dense-return class shares the native viewer setup and
 retains its cache, transport and measurement assertions.
-The 480-second whole-run cap is retained with eight bounded children.
+The 480-second whole-run cap was also retained when the coordinator first used
+eight bounded children. The complete suite now uses fourteen serial children.
+Windows runs `46875760768` and `46877731130` each reached the existing
+90-second limit in different final cases of the 140-ID native viewer child.
+Two consecutive slices retain normal selected-child discovery and fixtures.
+Both report under the same child deadline and exact full-inventory proof.
+Run `46882130908` completed both viewer slices and exceeded the unchanged
+child limit in a separate remainder group after 650 of 726 IDs. The other
+two remainder children took 70.2 and 78.3 seconds. A fourth whole-class
+remainder bucket distributes this work while leaving the exact inventory,
+normal fixtures and deadlines in force.
+The two attempts of Windows run `46786222307` reached the unchanged 90-second
+limit in the same child during a native Watcher restart. Isolation reduced the
+aggregate cost. In Windows run `46889997728`, the isolated restart class still
+hit its original limit after finishing Tk late recovery, lost reply and retry
+in 27.191, 20.005 and 19.297 seconds. Tk tray exit was in progress and the
+three Qt identities were environment skips. One native restart child now owns
+late recovery and Tk tray exit. The other owns ordinary retry and ambiguous
+upload recovery. Both use the same fixtures, assertions and individual limits.
+The four remainder shards still preserve classes. The exact canonical proof
+binds both restart subgroups and every other identity. The thirteen-child
+nonvisual suite delegates only the existing visual class.
 
 The issue #361 functional workflow also runs the existing central `php-fast`
 suite in a separate required Linux job. That registered suite includes
@@ -10542,13 +11298,22 @@ child; the parent's complete disjoint ID proof and the existing 90/480-second
 limits remain authoritative. Portable fixtures cover scoped loading, refusal
 cases and real selected-child report publication without a second full scan.
 
-Issue #455's focused Watcher liveness profile uses canonical selected test IDs.
+The focused Watcher liveness profile uses canonical selected test IDs.
+The focused Windows Actions workflow gives paced native restarts, two slices
+of Qt widget tests, and the remaining tests separate runners. Each focused
+Qt widget opens a fresh interpreter, QApplication and wrapper graph. Hosted
+run 46805848233 recorded an access violation in a QWidget constructor after two
+earlier close scenes in the same child. All four jobs retain the 150-second
+per-job audit deadline and require complete selected-ID reports for the same
+source SHA and base. The audit-runner fixture verifies their disjoint union
+against the complete registry. A pinned baseline replay still uses the
+original indivisible registry on its pinned runtime.
 The audit parent validates the full ordered allowlist and passes a selected-ID
 file to the native Qt child; the child filters the discovered class by those
 exact identities while retaining strict child report validation. The
-`test_qt_start_capacity_handoff_refuses_before_creating_session` fixture checks
-that Qt refuses an overlapping or unreadable capacity handoff before creating
-a session or starting `WatcherThread`. Tk held-startup cancellation and durable
+`test_qt_start_rebinds_retained_capture_and_excludes_initial_files` fixture checks
+that Qt starts a fresh `WatcherThread` over an existing source scope, preserves
+the old journal and excludes its source from new admission. Tk held-startup cancellation and durable
 startup-receipt cancellation have separate selected cases. These scoped
 fixtures do not establish the full startup, close/restart, provider-stall or
 cross-backend interaction matrix.

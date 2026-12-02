@@ -11,6 +11,7 @@
 """Capture corresponding production workspaces for hosted visual review."""
 
 import argparse
+import base64
 from contextlib import ExitStack
 from hashlib import sha256
 import json
@@ -41,9 +42,10 @@ for _source_path in (str(WINAPP_DIR), str(TESTS_DIR)):
 from test_redesign import MAIN
 from uploader.linking import (
     LegacyThumbnailPublication, LinkedGallery, LinkedGalleryTree,
-    LinkedIdentity, LinkedMediaPage, LinkedPhoto, LinkedPresentation,
-    LinkingAttempt, LinkingError,
-    LinkingSession,
+    LinkedGalleryPage, LinkedIdentity, LinkedMediaPage, LinkedPhoto,
+    LinkedPresentation,
+    LinkingAttempt, LinkingError, LinkingResponseError,
+    LinkingSession, ROLLING_GALLERIES_SCOPE,
     MediaReadTimings, PushedAuthorization,
     ThumbnailBatchStats,
     ThumbnailPublication,
@@ -51,7 +53,9 @@ from uploader.linking import (
 from uploader.gallery_view_preferences import (
     PHOTO_CARD_FORMATS, PhotosTreePreferences, load_photos_tree_preferences,
     photos_account_tree_path, save_gallery_photo_order,
+    save_photos_tree_preferences,
 )
+from uploader.gallery_catalogue_cache import GalleryCatalogueWriter
 from uploader.config import load_ui_language, save_ui_language
 from uploader.desktop_connection import DesktopLinkedSite
 from uploader.diagnostics import redact_text
@@ -60,6 +64,13 @@ from uploader.flight_jobs import FlightPreferences, SessionPlan, connection_bind
 from uploader.flight_report_translations import tr
 from uploader.gui_backend_profile import inspect_gui_profile_work
 from uploader.models import ActivityEvent, ImportJob, JsonValue
+from uploader import offline_linking
+from uploader.linking.ui.manager import LinkingManager
+from uploader.offline_linking import (
+    OfflineBinding, offline_binding_path, save_offline_binding,
+    store_approved_refresh,
+)
+from test_loopback_linked_switch_fixture import _MemoryCredentialStore
 from uploader.state_store import (
     JobStateStore, save_recent_gallery_addresses,
 )
@@ -7099,6 +7110,385 @@ def main() -> int:
     report = capture(args.profile, args.output)
     args.report.write_text(json.dumps(report, indent=2), encoding="utf-8")
     return 1 if report.get("status") == "FAIL" else 0
+
+
+class NativeTkSavedLinkTests(unittest.TestCase):
+    """Exercise passive saved Photos recovery in the native Tk startup path."""
+
+    def _wait_for_catalogue_writer(self) -> None:
+        """Join the process-wide optional Photos cache publisher.
+
+        Returns:
+            None: No queued catalogue snapshot can recreate files under the
+                temporary profile after the native Tk fixture is removed.
+
+        Raises:
+            AssertionError: The bounded optional writer does not settle.
+        """
+        deadline = time.monotonic() + VISUAL_OPERATION_TIMEOUT_SECONDS
+        writer_type = GalleryCatalogueWriter
+        while True:
+            with writer_type._process_lock:
+                worker = writer_type._process_worker
+                pending = writer_type._process_pending
+            if worker is None:
+                self.assertIsNone(
+                    pending,
+                    'Photos catalogue snapshot remained queued without an owner.',
+                )
+                return
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                self.fail('Photos catalogue writer exceeded its shutdown bound.')
+            worker.join(remaining)
+            self.assertFalse(
+                worker.is_alive(),
+                'Photos catalogue writer remained active during profile cleanup.',
+            )
+
+    def _seal_and_wait_for_layout_writer(self, app: MAIN.WatcherApp) -> None:
+        """Retire the optional layout owner before deleting its profile.
+
+        Args:
+            app (MAIN.WatcherApp): Native Tk shell with its profile-scoped
+                asynchronous layout writer.
+        Returns:
+            None: No writer thread can continue touching the temporary profile.
+        """
+        writer = app._ui_layout_writer
+        worker = writer._thread
+        writer.seal()
+        if worker is not None:
+            worker.join(VISUAL_OPERATION_TIMEOUT_SECONDS)
+            self.assertFalse(
+                worker.is_alive(),
+                'Tk layout writer remained active during profile cleanup.',
+            )
+        self.assertIsNone(
+            writer._thread,
+            'Sealed Tk layout writer retained a physical thread owner.',
+        )
+
+    @unittest.skipUnless(
+        sys.platform in ('win32', 'darwin'),
+        'The native Tk saved-link profile runs on Windows/macOS hosts.',
+    )
+    def test_tk_saved_link_retries_after_passive_wait(self) -> None:
+        """Retry one released transient refresh through real Tk startup.
+
+        The test starts the production WatcherApp and Photos workspace with an
+        exact existing recent-link grant. No user action is issued while the
+        refresh is held or when the original credential succeeds on retry.
+
+        Returns:
+            None: The exact account becomes browsable, local Photos preferences
+                remain usable during the wait, and browser consent stays absent.
+        """
+        issuer = 'https://visual-fixture.invalid'
+        account_id = VISUAL_PHOTOS_ACCOUNT
+        scope = ROLLING_GALLERIES_SCOPE
+        identity = LinkedIdentity(account_id, 'visual-fixture-admin')
+        refresh_token = 'pglr_' + base64.urlsafe_b64encode(
+            bytes(range(32)),
+        ).rstrip(b'=').decode('ascii')
+        replacement_refresh = 'pglr_' + base64.urlsafe_b64encode(
+            b'r' * 32,
+        ).rstrip(b'=').decode('ascii')
+        access_token = 'pgla_' + base64.urlsafe_b64encode(
+            b'a' * 32,
+        ).rstrip(b'=').decode('ascii')
+        binding = OfflineBinding(issuer, account_id, scope)
+        self._wait_for_catalogue_writer()
+        store = _MemoryCredentialStore()
+        transaction = mock.MagicMock()
+        transaction.__enter__.return_value = transaction
+        transaction.__exit__.return_value = False
+        transaction.read_current.side_effect = lambda: store.record
+        transaction.begin_rotation.side_effect = lambda: setattr(
+            store, 'pending', True,
+        )
+        transaction.abort_unstarted_rotation.side_effect = lambda: setattr(
+            store, 'pending', False,
+        )
+        transaction.commit_rotated.side_effect = lambda payload: (
+            setattr(store, 'record', payload), setattr(store, 'pending', False),
+        )
+        refresh_entered = Event()
+        release_refresh = Event()
+        physical_release = Event()
+        refresh_requests: list[tuple[str, str, str | None]] = []
+        response = {
+            'access_token': access_token, 'token_type': 'Bearer',
+            'expires_in': offline_linking.OFFLINE_ACCESS_MAX_SECONDS,
+            'scope': scope, 'refresh_token': replacement_refresh,
+            'refresh_expires_in': offline_linking.OFFLINE_REFRESH_MAX_SECONDS,
+        }
+        session = mock.create_autospec(
+            LinkingSession, instance=True, spec_set=True,
+        )
+        session.available.return_value = True
+        session.identity.return_value = identity
+        session.approved_scope.return_value = scope
+        session.matches_issuer.side_effect = lambda value: value == issuer
+        session.can_list_galleries.return_value = True
+        session.supports_gallery_tree.return_value = False
+        session.gallery_page.return_value = LinkedGalleryPage((), None)
+
+        def fake_refresh_request(
+            requested_issuer: str, route: str, method: str,
+            body: bytes | None, bearer: str | None, *, cancelled: Event,
+        ) -> dict[str, JsonValue]:
+            """Serve the held, released pre-dispatch failure and exact retry.
+
+            Args:
+                requested_issuer (str): Issuer captured by the saved binding.
+                route (str): Exact identity or token endpoint selected by restore.
+                method (str): HTTP method selected by the real offline helper.
+                body (bytes | None): Captured refresh form for the token route.
+                bearer (str | None): Current access bearer for identity reads.
+                cancelled (Event): Operation cancellation owner.
+
+            Returns:
+                dict[str, JsonValue]: Verified token or identity response.
+
+            Raises:
+                LinkingResponseError: First refresh proves no token dispatch.
+                TimeoutError: The native test did not release its held request.
+            """
+            self.assertEqual(issuer, requested_issuer)
+            self.assertFalse(cancelled.is_set())
+            if route == 'app_linking_identity':
+                self.assertEqual('GET', method)
+                self.assertIsNone(body)
+                self.assertEqual(access_token, bearer)
+                return {
+                    'user': {'id': account_id, 'username': identity.username},
+                    'scope': scope,
+                }
+            self.assertEqual('app_linking_token', route)
+            self.assertEqual('POST', method)
+            self.assertIsNotNone(body)
+            expected_body = (
+                'grant_type=refresh_token&refresh_token='
+                + refresh_token + '&client_id='
+                + offline_linking.CLIENT_ID
+            ).encode('ascii')
+            self.assertEqual(expected_body, body)
+            self.assertIsNone(bearer)
+            refresh_requests.append((requested_issuer, route, refresh_token))
+            if len(refresh_requests) == 1:
+                refresh_entered.set()
+                if not release_refresh.wait(VISUAL_OPERATION_TIMEOUT_SECONDS):
+                    raise TimeoutError('Held saved Photos refresh was not released.')
+                error = LinkingResponseError(
+                    'linking', route, None, 'other', 'connect_failure',
+                    request_started=False, operation_finished=physical_release,
+                )
+                try:
+                    raise error
+                finally:
+                    # The transport owner is released before retry admission.
+                    physical_release.set()
+            self.assertTrue(physical_release.is_set())
+            return response
+
+        with tempfile.TemporaryDirectory(prefix='tk-photos-saved-link-') as folder:
+            profile = Path(folder).resolve()
+            credential_profile = profile / 'PHPGalleryUploader'
+            offline_path = offline_binding_path(
+                credential_profile / 'offline-link.json', issuer,
+            )
+            save_offline_binding(offline_path, binding)
+            store_approved_refresh(
+                store, issuer, account_id, scope, refresh_token,
+                offline_linking.OFFLINE_REFRESH_MAX_SECONDS,
+            )
+            save_recent_gallery_addresses(
+                credential_profile / 'recent-gallery-links.json', (issuer,),
+            )
+            patches = ExitStack()
+            if sys.platform == 'win32':
+                patches.enter_context(mock.patch.dict(
+                    os.environ, {'APPDATA': str(profile)},
+                ))
+            else:
+                patches.enter_context(mock.patch.object(
+                    Path, 'home', return_value=profile,
+                ))
+            for name, value in (
+                ('CONFIG_DIR', profile), ('CONFIG_PATH', profile / 'config.json'),
+                ('STATE_PATH', profile / 'upload_state.json'),
+                ('LOG_PATH', profile / 'watcher.log'),
+                ('STAGING_ROOT', profile / 'staging'),
+            ):
+                patches.enter_context(mock.patch.object(watcher_state, name, value))
+            mode_store_name = (
+                'MacUploadModeStore' if sys.platform == 'darwin'
+                else 'WindowsUploadModeStore'
+            )
+            patches.enter_context(mock.patch.object(
+                watcher_app_module, mode_store_name,
+                return_value=visual_mode_vault(),
+            ))
+            patches.enter_context(mock.patch.object(
+                MAIN.WatcherApp, 'start_tray_icon', return_value=None,
+            ))
+            patches.enter_context(mock.patch.object(
+                watcher_app_module.GamePresence, 'start', return_value=None,
+            ))
+            patches.enter_context(mock.patch.object(
+                watcher_app_module, 'synchronize_startup', return_value=None,
+            ))
+            patches.enter_context(mock.patch.object(
+                LinkingManager, '_native_offline_store', return_value=store,
+            ))
+            patches.enter_context(mock.patch.object(
+                store, 'refresh_transaction', return_value=transaction,
+            ))
+            patches.enter_context(mock.patch.object(
+                offline_linking, 'discover_linking_capabilities',
+                return_value=frozenset({'rolling_access'}),
+            ))
+            patches.enter_context(mock.patch.object(
+                offline_linking, '_request_json', side_effect=fake_refresh_request,
+            ))
+            patches.enter_context(mock.patch.object(
+                offline_linking, 'LinkingSession', return_value=session,
+            ))
+            app: MAIN.WatcherApp | None = None
+            try:
+                with mock.patch.object(
+                        LinkingAttempt, 'push_request',
+                        side_effect=AssertionError(
+                            'Passive saved-link retry requested new consent.'
+                        )) as consent_request, \
+                        mock.patch(
+                            'uploader.linking.ui.manager.webbrowser.open',
+                        ) as browser_open:
+                    app = MAIN.WatcherApp(
+                        config_store=MAIN.ConfigStore(profile / 'config.json'),
+                    )
+                    app.root.geometry('960x640+10+10')
+                    app.root.deiconify()
+                    wait_tk(
+                        app.root, lambda: app._gui_mode_ready,
+                        'ordinary saved-link startup mode initialization',
+                    )
+                    app.select_tab('photos')
+                    manager = app.linking_manager
+                    photos = app.photos_workspace
+                    self.assertEqual((issuer,), manager._recent_links)
+                    wait_tk(
+                        app.root, refresh_entered.is_set,
+                        'held exact saved Photos refresh',
+                    )
+                    self.assertTrue(photos.connect_view.winfo_viewable())
+                    self.assertEqual(binding, manager._offline_binding)
+                    self.assertIsNone(manager._address_prompt)
+                    self.assertFalse(physical_release.is_set())
+
+                    other_issuer = 'https://other.example/local-preferences'
+                    other_account = account_id + 1
+                    local_preferences = photos_account_tree_path(
+                        profile, other_issuer, other_account,
+                    )
+                    self.assertTrue(save_photos_tree_preferences(
+                        local_preferences, selected=VISUAL_GALLERY_ID,
+                    ))
+                    self.assertEqual(
+                        VISUAL_GALLERY_ID,
+                        load_photos_tree_preferences(local_preferences).selected,
+                    )
+
+                    release_refresh.set()
+                    wait_tk(
+                        app.root,
+                        lambda: (
+                            manager._session is session
+                            and manager._session_issuer == issuer
+                            and manager._session_user_id == account_id
+                            and photos._session is session
+                            and manager._worker is not None
+                            and not manager._worker.is_alive()
+                        ),
+                        'original saved Photos grant restored after safe retry',
+                    )
+                    self.assertFalse(photos.connect_view.winfo_viewable())
+                    self.assertTrue(photos.panes.winfo_viewable())
+                    self.assertEqual(scope, session.approved_scope())
+                    self.assertEqual(2, len(refresh_requests))
+                    self.assertTrue(physical_release.is_set())
+                    self.assertEqual(
+                        binding,
+                        offline_linking.load_offline_binding(offline_path, issuer),
+                    )
+                    self.assertEqual(
+                        replacement_refresh,
+                        offline_linking._unpack_refresh(store.record, scope),
+                    )
+                    self.assertIsNone(manager._address_prompt)
+                    consent_request.assert_not_called()
+                    browser_open.assert_not_called()
+            finally:
+                release_refresh.set()
+                try:
+                    if app is not None:
+                        app.close()
+                        if app._ordinary_restart_closing:
+                            wait_tk(
+                                app.root,
+                                lambda: not app._ordinary_restart_closing,
+                                'ordinary Tk shutdown after saved-link recovery',
+                            )
+                        # The window may close before optional Activity
+                        # finishes. A disposable profile still needs the file
+                        # owner to release before the test removes its root.
+                        app.activity_writer.close(VISUAL_OPERATION_TIMEOUT_SECONDS)
+                        self.assertIsNotNone(
+                            app.activity_writer.poll_close(),
+                            'Activity still owns files in the temporary profile.',
+                        )
+                        self._seal_and_wait_for_layout_writer(app)
+                        manager_worker = app.linking_manager._worker
+                        if manager_worker is not None:
+                            manager_worker.join(VISUAL_OPERATION_TIMEOUT_SECONDS)
+                            self.assertFalse(manager_worker.is_alive())
+                        photos_workspace = app.photos_workspace
+                        photos_workers = (
+                            photos_workspace._worker,
+                            photos_workspace._cache_worker,
+                            photos_workspace._preload_worker,
+                            photos_workspace._storage_worker,
+                            photos_workspace._inspector_worker,
+                        )
+                        for worker in photos_workers:
+                            if worker is not None:
+                                worker.join(VISUAL_OPERATION_TIMEOUT_SECONDS)
+                                self.assertFalse(
+                                    worker.is_alive(),
+                                    'Photos workspace worker remained active during profile cleanup.',
+                                )
+                        flight_workers = (
+                            app.flights.recorder,
+                            app.flights.operation,
+                            app.flights.automatic_operation,
+                            app.flights.abandon_previous,
+                            app.flights.dispatch_worker,
+                            app.flights._capture_recovery_worker,
+                            *app.flights.resume_workers,
+                        )
+                        self.assertFalse(any(
+                            worker is not None and worker.is_alive()
+                            for worker in flight_workers
+                        ))
+                        lease = app.flights.lease
+                        if lease is not None:
+                            lease.release()
+                            app.flights.lease = None
+                        self._wait_for_catalogue_writer()
+                finally:
+                    patches.close()
+
 
 
 if __name__ == "__main__":

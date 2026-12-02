@@ -7,7 +7,7 @@
 #   - Isolate snapshots by verified issuer, account and exact approved scope.
 #   - Validate local integrity and every saved gallery descriptor.
 #   - Protect Windows titles with user-scoped DPAPI and replace files atomically.
-#   - Drain accepted local metadata independently of Tk and network teardown.
+#   - Keep optional display-cache writes bounded and independent of Tk teardown.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 """Last-known local gallery structure; saved rows never grant server access."""
@@ -549,23 +549,25 @@ class GalleryCatalogueCache:
 
 
 class GalleryCatalogueWriter:
-    """Drain accepted display metadata without retaining any Tk objects."""
+    """Keep one process-wide daemon writer for optional display metadata."""
+
+    _process_lock = threading.Lock()
+    _process_worker: threading.Thread | None = None
+    _process_pending: tuple[
+        GalleryCatalogueCache, GalleryCatalogueSnapshot,
+    ] | None = None
 
     def __init__(self) -> None:
-        """Prepare one serialized writer and one newest pending snapshot slot.
+        """Prepare a handle to the process-wide bounded writer.
 
         Returns:
             None: No thread or file access starts until metadata is submitted.
         """
-        self._lock = threading.Lock()
-        self._worker: threading.Thread | None = None
-        self._pending: tuple[
-            GalleryCatalogueCache, GalleryCatalogueSnapshot,
-        ] | None = None
+        return None
 
     def submit(
         self, cache: GalleryCatalogueCache, snapshot: GalleryCatalogueSnapshot,
-    ) -> None:
+    ) -> bool:
         """Accept immutable metadata for an already verified cache binding.
 
         Args:
@@ -573,28 +575,34 @@ class GalleryCatalogueWriter:
             snapshot (GalleryCatalogueSnapshot): Known navigation hints accepted
                 by the UI while its originating session was current.
         Returns:
-            None: One local writer drains the latest accepted metadata even
-                after the originating UI closes, without accessing Tk or HTTP.
+            bool: True when a daemon writer accepted the work or its latest
+                pending replacement; False when starting an idle writer failed.
+                True does not promise that disk publication completed.
         """
-        with self._lock:
-            if self._worker is not None:
-                self._pending = (cache, snapshot)
-                return
-            self._worker = threading.Thread(
-                target=self._write,
+        writer_type = GalleryCatalogueWriter
+        with writer_type._process_lock:
+            if writer_type._process_worker is not None:
+                writer_type._process_pending = (cache, snapshot)
+                return True
+            writer_type._process_pending = None
+            worker = threading.Thread(
+                target=writer_type._write,
                 args=(cache, snapshot),
                 name='photos-catalogue-cache',
-                # Normal process exit must finish accepted local metadata;
-                # network cancellation cannot erase already visible galleries.
-                daemon=False,
+                daemon=True,
             )
+            writer_type._process_worker = worker
             try:
-                self._worker.start()
+                worker.start()
             except RuntimeError:
-                self._worker = None
+                if writer_type._process_worker is worker:
+                    writer_type._process_worker = None
+                return False
+            return True
 
+    @classmethod
     def _write(
-        self, cache: GalleryCatalogueCache, snapshot: GalleryCatalogueSnapshot,
+        cls, cache: GalleryCatalogueCache, snapshot: GalleryCatalogueSnapshot,
     ) -> None:
         """Save accepted snapshots serially, retaining only the newest wait.
 
@@ -602,16 +610,23 @@ class GalleryCatalogueWriter:
             cache (GalleryCatalogueCache): Bound storage for the first write.
             snapshot (GalleryCatalogueSnapshot): First immutable accepted tree.
         Returns:
-            None: Atomic saves drain without retaining the UI or its session.
+            None: One daemon thread drains the newest pending snapshot; process
+                shutdown may interrupt publication before atomic replacement.
         """
         current: tuple[GalleryCatalogueCache, GalleryCatalogueSnapshot] | None = (
             cache, snapshot,
         )
-        while current is not None:
-            current_cache, current_snapshot = current
-            current_cache.save(current_snapshot)
-            with self._lock:
-                current = self._pending
-                self._pending = None
-                if current is None:
-                    self._worker = None
+        try:
+            while current is not None:
+                current_cache, current_snapshot = current
+                current_cache.save(current_snapshot)
+                with cls._process_lock:
+                    current = cls._process_pending
+                    cls._process_pending = None
+                    if current is None:
+                        cls._process_worker = None
+        finally:
+            with cls._process_lock:
+                if cls._process_worker is threading.current_thread():
+                    cls._process_worker = None
+                    cls._process_pending = None

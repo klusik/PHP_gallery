@@ -10,6 +10,7 @@
 """Exercise backend composition without requiring optional Qt libraries."""
 
 from dataclasses import asdict
+import errno
 import hashlib
 import json
 import os
@@ -24,6 +25,7 @@ import unittest
 from unittest.mock import MagicMock, call, patch
 
 from uploader import gui_backend, launcher
+from uploader import state_store
 from uploader.linking import (
     ADMIN_DELETE_SCOPE_SUFFIX, ADMIN_PRESENTATION_SCOPE_SUFFIX, GALLERY_EDIT_SCOPE_SUFFIX,
     GALLERY_SEARCH_SUFFIX, LinkedIdentity, LinkingError, LinkingSession,
@@ -32,6 +34,10 @@ from uploader.linking import (
     ROLLING_UPLOAD_SCOPE,
 )
 from uploader.credential_store import WindowsCredentialStore
+from uploader.config import (
+    LANGUAGE_FILE, THUMBNAIL_BATCH_FILE, save_thumbnail_batch_size,
+    save_ui_language,
+)
 from uploader.desktop_connection import (
     open_saved_upload_session, persist_browser_gallery_grant,
     persist_browser_scope_upgrade, persist_browser_upload_grant,
@@ -41,7 +47,10 @@ from uploader.flight_jobs import (
     ImportBindings, ReportRevision, SessionPlan, WatcherContinuation, WorkspaceLease,
     pending_sessions,
 )
-from uploader.gui_backend_profile import inspect_gui_profile_work
+from uploader.gui_backend_profile import (
+    GuiProfileRetryTarget,
+    inspect_gui_profile_work,
+)
 from uploader.import_commands import ImportSource
 from uploader.linked_upload import LinkedUploadTarget
 from uploader.models import ImportItem, ImportJob, JsonValue
@@ -55,7 +64,16 @@ from uploader.mode_coordinator import GuiModeOwner, ModeCoordinatorError
 from uploader.flight_workflow import WatchedReportTarget
 from uploader.watcher import desktop as watcher_desktop
 from uploader.watcher import runtime as watcher_runtime, state as watcher_state
-from uploader.watcher.queue import WatchQueueStore, observe_watch_source
+from uploader.watcher.capture_session import StartupFinishCandidate
+from uploader.watcher.queue import (
+    WATCH_QUEUE_REPAIR_WITNESS_NAME,
+    WatchQueueStore,
+    observe_watch_source,
+)
+from uploader.watcher.profile import (
+    WATCHER_ACTIVE_CAPTURE_DIRECTORY,
+    arm_active_capture_scope,
+)
 from test_redesign import MAIN
 
 # Purpose: Keep child crash/hang checks bounded inside the normal WinApp suite.
@@ -154,6 +172,146 @@ class BackendPreferenceTests(unittest.TestCase):
                     preference.write_bytes(raw)
                     self.assertEqual("pyside6", gui_backend.load_gui_backend(profile))
                     self.assertEqual(raw, preference.read_bytes())
+
+    def test_preference_writers_resolve_late_replace_errors_without_retry(self) -> None:
+        """Use exact destination readback after an ambiguous replace result.
+
+        Returns:
+            None: Exact committed values resolve late errors; an unchanged
+                competing value remains a refusal without a retry.
+        """
+        with tempfile.TemporaryDirectory() as folder:
+            profile = Path(folder)
+            backend_path = profile / gui_backend.GUI_BACKEND_FILE
+            language_path = profile / LANGUAGE_FILE
+            batch_path = profile / THUMBNAIL_BATCH_FILE
+            replace_calls: list[Path] = []
+            original_replace = Path.replace
+            original_lstat = Path.lstat
+            denied_reads = 0
+
+            def replace_then_raise(source: Path, target: Path) -> None:
+                """Commit the staged file and simulate a late filesystem error.
+
+                Args:
+                    source (Path): Complete same-directory staged document.
+                    target (Path): Preference destination after replacement.
+                Returns:
+                    None: The exact payload is present when OSError is raised.
+                """
+                replace_calls.append(target)
+                original_replace(source, target)
+                raise OSError('synthetic late replace error')
+
+            def deny_one_backend_readback(path: Path) -> os.stat_result:
+                """Inject one transient failure before exact backend readback.
+
+                Args:
+                    path (Path): Named preference or parent being inspected.
+                Returns:
+                    os.stat_result: Stable metadata after the one denied read.
+                Raises:
+                    OSError: One transient denial for the backend destination.
+                """
+                nonlocal denied_reads
+                if path == backend_path and denied_reads == 0:
+                    denied_reads += 1
+                    raise OSError('synthetic transient readback denial')
+                return original_lstat(path)
+
+            with (
+                patch.object(Path, 'replace', new=replace_then_raise),
+                patch.object(Path, 'lstat', new=deny_one_backend_readback),
+            ):
+                gui_backend.save_gui_backend(profile, 'tkinter')
+                save_ui_language(profile, 'cs')
+                save_thumbnail_batch_size(profile, 16)
+
+            self.assertEqual(1, denied_reads)
+            self.assertCountEqual(
+                [backend_path, language_path, batch_path], replace_calls,
+            )
+            self.assertEqual(
+                {'backend': 'tkinter'}, json.loads(backend_path.read_text('utf-8')),
+            )
+            self.assertEqual(
+                {'language': 'cs'}, json.loads(language_path.read_text('utf-8')),
+            )
+            self.assertEqual(
+                {'batch_size': 16}, json.loads(batch_path.read_text('utf-8')),
+            )
+
+            gui_backend.save_gui_backend(profile, 'pyside6')
+            save_ui_language(profile, 'en')
+            save_thumbnail_batch_size(profile, 24)
+            previous_documents = {
+                path: path.read_bytes()
+                for path in (backend_path, language_path, batch_path)
+            }
+            refused_calls: list[Path] = []
+
+            def replace_then_restore_previous(
+                source: Path, target: Path,
+            ) -> None:
+                """Simulate a competing value after this replace commits.
+
+                Args:
+                    source (Path): Complete same-directory staged document.
+                    target (Path): Preference destination after replacement.
+                Returns:
+                    None: Restores the competing bytes before reporting failure.
+                """
+                refused_calls.append(target)
+                original_replace(source, target)
+                target.write_bytes(previous_documents[target])
+                raise OSError('synthetic late error with mismatched readback')
+
+            with patch.object(
+                    Path, 'replace', new=replace_then_restore_previous,
+            ):
+                for save in (
+                    lambda: gui_backend.save_gui_backend(profile, 'tkinter'),
+                    lambda: save_ui_language(profile, 'cs'),
+                    lambda: save_thumbnail_batch_size(profile, 16),
+                ):
+                    with self.assertRaises(OSError):
+                        save()
+
+            self.assertCountEqual(
+                [backend_path, language_path, batch_path], refused_calls,
+            )
+            self.assertEqual(
+                previous_documents,
+                {path: path.read_bytes() for path in previous_documents},
+            )
+
+            deceptive_calls: list[Path] = []
+
+            def report_replace_success_without_change(
+                source: Path, target: Path,
+            ) -> Path:
+                """Report successful replacement while retaining old bytes.
+
+                Args:
+                    source (Path): Staged preference file left for cleanup.
+                    target (Path): Existing preference destination.
+                Returns:
+                    Path: Existing target despite the requested mismatch.
+                """
+                deceptive_calls.append(target)
+                return target
+
+            with patch.object(
+                    Path, 'replace', new=report_replace_success_without_change,
+            ):
+                with self.assertRaises(OSError):
+                    gui_backend.save_gui_backend(profile, 'tkinter')
+
+            self.assertEqual([backend_path], deceptive_calls)
+            self.assertEqual(
+                previous_documents,
+                {path: path.read_bytes() for path in previous_documents},
+            )
 
     def test_cli_override_keeps_saved_choice(self) -> None:
         """Verify the stable override reaches Tk without writing the preference.
@@ -326,7 +484,8 @@ class BackendPreferenceTests(unittest.TestCase):
 
         Returns:
             None: Ordinary and unverified update restarts open Qt with the
-                local evidence intact and no admitted capture or import writer.
+                local evidence intact, with fresh explicit Watcher controls
+                but no old automatic resume or Import writer.
         """
         with tempfile.TemporaryDirectory() as folder:
             profile = Path(folder).resolve()
@@ -363,6 +522,7 @@ class BackendPreferenceTests(unittest.TestCase):
                     with self.subTest(after_update=bool(restart)):
                         run_qt.reset_mock()
                         report.reset_mock()
+                        capture.reset_mock()
                         self.assertEqual(0, launcher.main([
                             '--config', str(store.return_value.path),
                             *restart, '--gui-child', child_nonce,
@@ -370,15 +530,20 @@ class BackendPreferenceTests(unittest.TestCase):
                         run_qt.assert_called_once()
                         options = run_qt.call_args.kwargs
                         self.assertIsNotNone(options['connections'])
-                        self.assertIsNone(options['runtime_settings'])
+                        self.assertIsNotNone(options['runtime_settings'])
                         self.assertIsNone(options['import_actions'])
-                        self.assertIsNone(options['capture'])
+                        self.assertIs(options['capture'], capture.return_value)
+                        self.assertTrue(callable(options['capture'].start))
+                        self.assertTrue(callable(options['capture'].start_contextual))
+                        self.assertTrue(callable(options['capture'].reset_watcher))
                         self.assertFalse(options['resume_capture'])
+                        self.assertIsNone(options['retry_startup_work'])
                         self.assertEqual((), options['recoverable_imports'])
+                        capture.assert_called_once()
+                        imports.assert_not_called()
                         options['ready']()
                         report.assert_called_once_with(handshake, child_nonce, 'ready')
                         self.assertEqual(retained, marker.read_bytes())
-                capture.assert_not_called()
                 imports.assert_not_called()
                 legacy.assert_not_called()
 
@@ -502,6 +667,57 @@ class BackendPreferenceTests(unittest.TestCase):
             queue.initialize([])
             queue.reconcile([observe_watch_source(source, time.time())])
             queued = path.read_bytes()
+            job.paused = True
+            job.pause_revision = 1
+            job.pause_client_thumbnails = True
+            store.save_job(job, expected_pause_revision=0)
+            native_open = state_store.os.open
+            refusal = OSError(errno.EBUSY, 'temporary Import read refusal')
+
+            def refuse_primary_read(
+                path: str | Path, flags: int, mode: int | None = None, *,
+                dir_fd: int | None = None,
+            ) -> int:
+                """Inject the selected native refusal at the strict state-file read.
+
+                Args:
+                    path (str | Path): Exact local entry requested by the parser.
+                    flags (int): Native open flags owned by the parser.
+                    mode (int | None): Optional file creation mode forwarded.
+                    dir_fd (int | None): Optional directory descriptor.
+                Returns:
+                    int: Open descriptor for all entries except the injected refusal.
+                Raises:
+                    OSError: The selected primary read refusal.
+                """
+                if Path(path) == store.path:
+                    raise refusal
+                if dir_fd is None:
+                    if mode is None:
+                        return native_open(path, flags)
+                    return native_open(path, flags, mode)
+                if mode is None:
+                    return native_open(path, flags, dir_fd=dir_fd)
+                return native_open(path, flags, mode, dir_fd=dir_fd)
+
+            with patch.object(state_store.os, 'open', side_effect=refuse_primary_read):
+                transient = inspect_gui_profile_work(
+                    profile, legacy_import_binding=binding,
+                )
+            self.assertTrue(transient.blocked)
+            self.assertEqual('import', transient.refusal_stage)
+            self.assertTrue(transient.retryable_io)
+            self.assertEqual((), transient.paused_imports)
+
+            paused = inspect_gui_profile_work(profile, legacy_import_binding=binding)
+            self.assertFalse(paused.blocked)
+            self.assertEqual((job.id,), paused.recoverable_imports)
+            self.assertEqual((job.id,), paused.paused_imports)
+            self.assertEqual(queued, path.read_bytes())
+            job.paused = False
+            job.pause_revision = 2
+            store.save_job(job, expected_pause_revision=1)
+
             eligible = inspect_gui_profile_work(profile, legacy_import_binding=binding)
             self.assertFalse(eligible.blocked)
             self.assertEqual((job.id,), eligible.recoverable_imports)
@@ -526,6 +742,20 @@ class BackendPreferenceTests(unittest.TestCase):
             self.assertEqual((job.id,), exact.recoverable_imports)
             self.assertEqual(pending, path.read_bytes())
             self.assertEqual('dispatching', WatchQueueStore.read_journal(path)['items'][0]['state'])
+
+            for refusal in (
+                FileNotFoundError(errno.ENOENT, 'raced Import state replacement'),
+                PermissionError(errno.EACCES, 'permanent Import access refusal'),
+                OSError(errno.EIO, 'unclassified Import storage failure'),
+            ):
+                with self.subTest(refusal=type(refusal).__name__), patch.object(
+                    state_store.os, 'open', side_effect=refuse_primary_read,
+                ):
+                    refused = inspect_gui_profile_work(
+                        profile, legacy_import_binding=binding,
+                    )
+                    self.assertTrue(refused.blocked)
+                    self.assertFalse(refused.retryable_io)
 
     def test_interrupted_local_report_keeps_its_stopped_flight_in_qt(self) -> None:
         """Keep a verified partial report readable in the alternate backend.
@@ -554,6 +784,7 @@ class BackendPreferenceTests(unittest.TestCase):
 
         Returns:
             None: Original FIFO, cutoff and plan bytes survive backend selection.
+                Missing-journal retry requires the sole armed ordinary Finish.
         """
         with tempfile.TemporaryDirectory() as folder:
             profile = Path(folder).resolve()
@@ -578,6 +809,226 @@ class BackendPreferenceTests(unittest.TestCase):
             self.assertTrue(inspect_gui_profile_work(profile).blocked)
             self.assertEqual(saved, path.read_bytes())
             self.assertEqual(plan, SessionPlan.load(session))
+
+            retry_profile = profile / 'missing-journal-retry'
+            retry_flights = retry_profile / 'flights'
+            retry_source_folder = retry_profile / 'photos'
+            retry_flights.mkdir(parents=True)
+            retry_source_folder.mkdir()
+            retry_source = retry_source_folder / 'original.jpg'
+            retry_source.write_bytes(b'original accepted photo')
+            retry_binding = 'c' * 64
+            retry_session_id = 'missing-primary-journal'
+            retry_session = retry_flights / retry_session_id
+            retry_session.mkdir()
+            retry_plan = SessionPlan(retry_session, retry_binding, (), False)
+            retry_plan.save()
+            retry_journal_path = retry_session / 'watch-drain.json'
+            retry_journal = WatchQueueStore(
+                retry_journal_path, retry_binding, retry_source_folder, False,
+            )
+            retry_journal.initialize([])
+            arm_active_capture_scope(
+                retry_profile, retry_session, retry_binding, '',
+                retry_source_folder, False, retry_session_id,
+            )
+            retry_journal.reconcile([observe_watch_source(retry_source, time.time())])
+            retry_journal.finish(time.time())
+            original_journal = retry_journal_path.read_bytes()
+            marker_path = (
+                retry_profile / WATCHER_ACTIVE_CAPTURE_DIRECTORY
+                / f'{retry_session_id}.json'
+            )
+            original_marker = marker_path.read_bytes()
+            retry_journal_path.unlink()
+
+            missing = inspect_gui_profile_work(
+                retry_profile, capture_binding=retry_binding,
+            )
+            expected_target = GuiProfileRetryTarget(
+                'armed_missing_capture_journal', retry_binding,
+                retry_session_id, retry_session,
+            )
+            self.assertTrue(missing.blocked)
+            self.assertEqual('flight_journal', missing.refusal_stage)
+            self.assertEqual(expected_target, missing.retry_target)
+            self.assertFalse(missing.retry_target_verified)
+            self.assertFalse(retry_journal_path.exists())
+
+            with patch(
+                'uploader.gui_backend_profile.accepted_work_owner',
+                side_effect=RuntimeError(
+                    'Another process owns accepted work or its lock is unavailable.',
+                ),
+            ):
+                owner_busy = inspect_gui_profile_work(
+                    retry_profile, capture_binding=retry_binding,
+                    expected_retry_target=expected_target,
+                )
+            self.assertTrue(owner_busy.blocked)
+            self.assertEqual(expected_target, owner_busy.retry_target)
+            self.assertTrue(owner_busy.retryable_io)
+
+            with patch(
+                'uploader.gui_backend_profile.accepted_work_owner',
+                side_effect=RuntimeError('unclassified profile failure'),
+            ):
+                owner_failed = inspect_gui_profile_work(
+                    retry_profile, capture_binding=retry_binding,
+                    expected_retry_target=expected_target,
+                )
+            self.assertTrue(owner_failed.blocked)
+            self.assertIsNone(owner_failed.retry_target)
+            self.assertFalse(owner_failed.retryable_io)
+
+            marker_path.unlink()
+            without_marker = inspect_gui_profile_work(
+                retry_profile, capture_binding=retry_binding,
+            )
+            self.assertTrue(without_marker.blocked)
+            self.assertIsNone(without_marker.retry_target)
+
+            mismatched_marker = json.loads(original_marker)
+            mismatched_marker['binding'] = 'd' * 64
+            marker_path.write_text(json.dumps(mismatched_marker), encoding='utf-8')
+            wrong_marker = inspect_gui_profile_work(
+                retry_profile, capture_binding=retry_binding,
+            )
+            self.assertTrue(wrong_marker.blocked)
+            self.assertIsNone(wrong_marker.retry_target)
+
+            marker_path.write_text('{broken', encoding='utf-8')
+            invalid_marker = inspect_gui_profile_work(
+                retry_profile, capture_binding=retry_binding,
+            )
+            self.assertTrue(invalid_marker.blocked)
+            self.assertIsNone(invalid_marker.retry_target)
+
+            marker_path.write_bytes(original_marker)
+            (retry_session / WATCH_QUEUE_REPAIR_WITNESS_NAME).write_bytes(
+                b'prior repair evidence',
+            )
+            witness_present = inspect_gui_profile_work(
+                retry_profile, capture_binding=retry_binding,
+            )
+            self.assertTrue(witness_present.blocked)
+            self.assertIsNone(witness_present.retry_target)
+            (retry_session / WATCH_QUEUE_REPAIR_WITNESS_NAME).unlink()
+
+            other_source_folder = retry_profile / 'other-photos'
+            other_source_folder.mkdir()
+            second_session_id = 'second-missing-primary'
+            second_session = retry_flights / second_session_id
+            second_session.mkdir()
+            SessionPlan(second_session, retry_binding, (), False).save()
+            second_journal_path = second_session / 'watch-drain.json'
+            WatchQueueStore(
+                second_journal_path, retry_binding, other_source_folder, False,
+            ).initialize(None)
+            arm_active_capture_scope(
+                retry_profile, second_session, retry_binding, '',
+                other_source_folder, False, second_session_id,
+            )
+            second_journal_path.unlink()
+            multiple = inspect_gui_profile_work(
+                retry_profile, capture_binding=retry_binding,
+            )
+            self.assertTrue(multiple.blocked)
+            self.assertIsNone(multiple.retry_target)
+
+            second_marker = (
+                retry_profile / WATCHER_ACTIVE_CAPTURE_DIRECTORY
+                / f'{second_session_id}.json'
+            )
+            second_marker.unlink()
+            (second_session / 'completion.json').unlink()
+
+            other_source_folder.mkdir(exist_ok=True)
+            second_session_id = 'second-frozen-pending'
+            second_session = retry_flights / second_session_id
+            second_session.mkdir()
+            SessionPlan(second_session, retry_binding, (), False).save()
+            second_journal_path = second_session / 'watch-drain.json'
+            second_queue = WatchQueueStore(
+                second_journal_path, retry_binding, other_source_folder, False,
+            )
+            second_queue.initialize([])
+            arm_active_capture_scope(
+                retry_profile, second_session, retry_binding, '',
+                other_source_folder, False, second_session_id,
+            )
+            second_queue.finish(time.time())
+            marker_path.write_bytes(original_marker)
+            competing_initial = inspect_gui_profile_work(
+                retry_profile, capture_binding=retry_binding,
+            )
+            self.assertTrue(competing_initial.blocked)
+            self.assertIsNone(competing_initial.retry_target)
+
+            retry_journal_path.write_bytes(original_journal)
+            competing_restored = inspect_gui_profile_work(
+                retry_profile, capture_binding=retry_binding,
+                expected_retry_target=expected_target,
+            )
+            self.assertTrue(competing_restored.blocked)
+            self.assertFalse(competing_restored.retry_target_verified)
+
+            second_marker = (
+                retry_profile / WATCHER_ACTIVE_CAPTURE_DIRECTORY
+                / f'{second_session_id}.json'
+            )
+            second_marker.unlink()
+            (second_session / 'completion.json').unlink()
+            second_journal_path.unlink()
+            retry_journal_path.unlink()
+            marker_path.write_bytes(original_marker)
+            retry_journal_path.write_bytes(b'{broken')
+            corrupt_primary = inspect_gui_profile_work(
+                retry_profile, capture_binding=retry_binding,
+            )
+            self.assertTrue(corrupt_primary.blocked)
+            self.assertIsNone(corrupt_primary.retry_target)
+
+            retry_journal_path.write_bytes(original_journal)
+            marker_path.unlink()
+            restored_without_marker = inspect_gui_profile_work(
+                retry_profile, capture_binding=retry_binding,
+                expected_retry_target=expected_target,
+            )
+            self.assertTrue(restored_without_marker.blocked)
+            self.assertFalse(restored_without_marker.retry_target_verified)
+
+            marker_path.write_bytes(original_marker)
+            (retry_session / WATCH_QUEUE_REPAIR_WITNESS_NAME).write_bytes(
+                b'late repair evidence',
+            )
+            restored_with_witness = inspect_gui_profile_work(
+                retry_profile, capture_binding=retry_binding,
+                expected_retry_target=expected_target,
+            )
+            self.assertTrue(restored_with_witness.blocked)
+            self.assertFalse(restored_with_witness.retry_target_verified)
+            (retry_session / WATCH_QUEUE_REPAIR_WITNESS_NAME).unlink()
+
+            restored = inspect_gui_profile_work(
+                retry_profile, capture_binding=retry_binding,
+                expected_retry_target=expected_target,
+            )
+            self.assertFalse(restored.blocked)
+            self.assertTrue(restored.recoverable_capture)
+            self.assertEqual(expected_target, restored.retry_target)
+            self.assertTrue(restored.retry_target_verified)
+            restored_journal = WatchQueueStore.read_journal(retry_journal_path)
+            restored_cutoff = restored_journal['cutoff']
+            self.assertIs(type(restored_cutoff), float)
+            self.assertEqual(
+                StartupFinishCandidate(
+                    retry_binding, retry_session_id, restored_cutoff,
+                ),
+                restored.retry_finish,
+            )
+            self.assertEqual(b'original accepted photo', retry_source.read_bytes())
+            self.assertEqual(original_journal, retry_journal_path.read_bytes())
 
     def test_pre_force_finish_local_flight_is_archived_in_both_backends(self) -> None:
         """Recognize an older closed flight with unsubmitted photos still on disk.
@@ -981,6 +1432,82 @@ class BackendPreferenceTests(unittest.TestCase):
                 missing = launcher.desktop_import_actions(store, config, lambda: mode, lambda: None)
                 with self.assertRaises(ModeCoordinatorError):
                     missing.prepare(source, Queue())
+
+    def test_running_import_reconnects_only_the_verified_original_link(self) -> None:
+        """Keep the startup command bound to the exact saved linked gallery.
+
+        Returns:
+            None: Ambiguous local evidence and a replaced saved mode cannot
+                refresh credentials or prepare uploads. One exact recheck may
+                restore the old grant and submit the original work identity.
+        """
+        with tempfile.TemporaryDirectory() as folder:
+            profile = Path(folder).resolve()
+            store = watcher_state.ConfigStore(profile / 'config.json')
+            config = store.load()
+            store.save(config)
+            issuer = 'https://linked.example.test'
+            account, gallery = 3, 9  # Native preflight's synthetic account and gallery.
+            record = ModeRecord('a' * 32, 'b' * 32, 'linked', 'c' * 64,
+                                issuer, account, ROLLING_UPLOAD_SCOPE, gallery)
+            disconnected = SimpleNamespace(state='linked_disconnected', record=record)
+            connected = SimpleNamespace(state='linked_active', record=record)
+            mode = MagicMock(spec=GuiModeOwner)
+            mode.view.return_value = disconnected
+            target = LinkedUploadTarget(MagicMock(), issuer, account, gallery, 'Original')
+            original = ImportJob.create('files', 'Original selection', 'Original gallery')
+            source = profile / 'retained.jpg'
+            cancel, events = Event(), Queue()
+            fingerprint = target.binding()
+            prepared = MagicMock()
+
+            def activate_original(
+                _record: ModeRecord, _binding: str, _scope: str, _cancelled: Event,
+            ) -> None:
+                """Present the linked result after the controlled native callback.
+
+                Args:
+                    _record (ModeRecord): Exact original disconnected selection.
+                    _binding (str): Original issuer, account and gallery fingerprint.
+                    _scope (str): Scope already stored and approved for the exact FIFO.
+                    _cancelled (Event): Current cold-start preparation lifetime.
+                Returns:
+                    None: Only the fixture's original link becomes current.
+                """
+                mode.view.return_value = connected
+
+            with (
+                patch.multiple(watcher_state, CONFIG_DIR=profile, STATE_PATH=profile / 'upload_state.json'),
+                patch.object(launcher, 'read_running_import_recovery') as read,
+                patch.object(launcher, 'prepare_running_import_recovery', return_value=(prepared, 0)) as admit,
+            ):
+                restore = MagicMock(side_effect=activate_original)
+                actions = launcher.desktop_import_actions(
+                    store, config, lambda: mode, lambda: target, restore_link=restore,
+                )
+                assert actions.recover is not None
+                read.return_value = original, [], 1
+                self.assertEqual((None, 1), actions.recover(original.id, events, cancel))
+                restore.assert_not_called()
+                admit.assert_not_called()
+
+                read.side_effect = [(original, [source], 0)]
+                mode.view.side_effect = [disconnected, SimpleNamespace(**vars(disconnected))]
+                with self.assertRaises(ModeCoordinatorError):
+                    actions.recover(original.id, events, cancel)
+                restore.assert_not_called()
+                admit.assert_not_called()
+
+                read.side_effect = None
+                read.return_value = original, [source], 0
+                mode.view.side_effect = None
+                self.assertEqual((prepared, 0), actions.recover(original.id, events, cancel))
+                restore.assert_called_once_with(record, fingerprint, ROLLING_UPLOAD_SCOPE, cancel)
+                self.assertEqual('reconnect', read.call_args.args[2])
+                self.assertEqual(fingerprint, read.call_args.kwargs['binding'])
+                self.assertEqual(ROLLING_UPLOAD_SCOPE, read.call_args.kwargs['scope'])
+                self.assertEqual(original.id, admit.call_args.args[4])
+                self.assertIs(target, admit.call_args.args[5])
 
     def test_fresh_rolling_grant_keeps_exact_native_binding(self) -> None:
         """Persist one browser-proved upload grant without exposing its refresh token.

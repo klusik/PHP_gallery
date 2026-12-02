@@ -10,23 +10,50 @@
 # License: MIT License (see LICENSE file in repository)
 """Optional SimBrief dispatch snapshots without gallery credentials."""
 
+import http.client
 import json
 import math
+import random
 import re
+import time
 from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 from xml.etree import ElementTree
 
 from uploader.state_store import atomic_write_json
 from uploader.models import JsonValue
+from uploader.linking.core import validated_retry_after
+from uploader.retry_timing import bounded_retry_delay
 
 # Bound an explicit interactive fetch, independently of flight acquisition.
 # Type: int; Units: seconds; Scope: SimBrief transport.
 # Consumers: fetch_dispatch. Rationale: 20 seconds bounds a failed request.
 FETCH_TIMEOUT = 20
+# Purpose: Permit one replay-safe SimBrief GET retry within the total deadline.
+# Type: int; Units: attempts; Scope: one explicit SimBrief fetch.
+# Consumers: fetch_dispatch. Rationale: One retry handles a transient provider
+# reset without turning an optional dispatch lookup into a persistent poll.
+FETCH_MAX_ATTEMPTS = 2
+# Purpose: Space a transient SimBrief GET retry when no valid server delay exists.
+# Type: float; Units: seconds; Scope: one explicit SimBrief fetch retry.
+# Consumers: fetch_dispatch. Rationale: One second gives transient provider
+# failures a brief recovery window within the shared 20-second budget.
+FETCH_RETRY_DELAY_SECONDS = 1.0
+# Purpose: Recognize HTTP conditions eligible for one identical SimBrief GET.
+# Type: frozenset[int]. Units: HTTP status codes. Scope: optional dispatch lookup.
+# Consumers: fetch_dispatch. Rationale: 429 gives a server throttle deadline;
+# gateway and temporary service errors 502, 503 and 504 can clear within budget.
+FETCH_RETRY_STATUSES = frozenset({429, 502, 503, 504})
+# Purpose: Limit response buffering and deadline checks to small chunks.
+# Type: int; Units: bytes; Scope: one SimBrief response read.
+# Consumers: _read_simbrief_response. Rationale: 64 KiB bounds transient memory
+# and allows the shared monotonic deadline to be rechecked during slow delivery.
+OFP_READ_CHUNK_BYTES = 64 * 1024
 # Bound decoded public dispatch data before JSON allocation.
 # Type: int; Units: bytes; Scope: one OFP response.
 # Consumers: fetch_dispatch. Rationale: 4 MiB accommodates detailed navlogs.
@@ -345,11 +372,19 @@ def parse_dispatch(payload: dict[str, JsonValue]) -> DispatchPlan:
     return plan
 
 
-def fetch_dispatch(identity: str) -> DispatchPlan:
+def fetch_dispatch(
+    identity: str, *, retry_jitter_sample: Callable[[], float] | None = None,
+) -> DispatchPlan:
     """Fetch the latest explicit OFP using TLS and bounded transport.
+
+    The 20-second monotonic budget covers retries and response reads. urllib's
+    active resolver call remains synchronous and cannot be safely cancelled by
+    this function; the remaining budget is applied to each socket operation.
 
     Args:
         identity (str): Pilot ID or username; never a Gallery credential.
+        retry_jitter_sample (Callable[[], float] | None): Optional per-call
+            sample seam; production creates an independent random source.
     Returns:
         DispatchPlan: Validated optional dispatch snapshot.
     Raises:
@@ -358,14 +393,118 @@ def fetch_dispatch(identity: str) -> DispatchPlan:
     """
     url = "https://www.simbrief.com/api/xml.fetcher.php?" + urlencode(identity_query(identity))
     request = Request(url, headers={"User-Agent": "PHPGalleryUploader/0.6.0 (+https://github.com/klusik/PHP_gallery)"})
-    with urlopen(request, timeout=FETCH_TIMEOUT) as response:
-        raw = response.read(OFP_MAX_BYTES + 1)
-    if len(raw) > OFP_MAX_BYTES:
-        raise ValueError("SimBrief OFP is too large.")
+    deadline = time.monotonic() + FETCH_TIMEOUT
+    jitter_sample = retry_jitter_sample or random.Random().random
+    raw: bytes | None = None
+    last_error: OSError | http.client.HTTPException | None = None
+    for attempt in range(FETCH_MAX_ATTEMPTS):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            if last_error is not None:
+                raise last_error
+            raise TimeoutError("SimBrief fetch deadline expired.")
+        try:
+            with urlopen(request, timeout=remaining) as response:
+                raw = _read_simbrief_response(response, deadline)
+            break
+        except HTTPError as exc:
+            exc.close()
+            if (exc.code not in FETCH_RETRY_STATUSES
+                    or attempt + 1 >= FETCH_MAX_ATTEMPTS):
+                raise
+            last_error = exc
+            retry_values = (
+                exc.headers.get_all("Retry-After", [])
+                if exc.headers is not None else []
+            )
+            retry_after = validated_retry_after(
+                retry_values, allow_zero=True, maximum_seconds=None,
+            )
+            if retry_after == 0:
+                # Preserve the provider's explicit immediate-retry instruction.
+                delay = 0.0
+            else:
+                delay = bounded_retry_delay(
+                    FETCH_RETRY_DELAY_SECONDS, FETCH_TIMEOUT,
+                    0.0 if retry_after is None else float(retry_after),
+                    repeated=True, jitter_sample=jitter_sample(),
+                )
+        except (OSError, http.client.HTTPException) as exc:
+            if attempt + 1 >= FETCH_MAX_ATTEMPTS:
+                raise
+            last_error = exc
+            delay = bounded_retry_delay(
+                FETCH_RETRY_DELAY_SECONDS, FETCH_TIMEOUT, 0.0,
+                repeated=True, jitter_sample=jitter_sample(),
+            )
+        remaining = deadline - time.monotonic()
+        if delay >= remaining:
+            if last_error is not None:
+                raise last_error
+            raise TimeoutError("SimBrief fetch deadline expired.")
+        time.sleep(delay)
+    if raw is None:
+        if last_error is not None:
+            raise last_error
+        raise TimeoutError("SimBrief fetch deadline expired.")
     payload = json.loads(raw)
     if not isinstance(payload, dict):
         raise ValueError("SimBrief returned no OFP object.")
     return parse_dispatch(payload)
+
+
+def _read_simbrief_response(
+    response: http.client.HTTPResponse, deadline: float,
+) -> bytes:
+    """Read a bounded OFP response in chunks under the shared fetch deadline.
+
+    Args:
+        response (http.client.HTTPResponse): Provider response with bounded
+            binary reads and an optional exposed socket for timeout updates.
+        deadline (float): Absolute monotonic deadline shared by attempts.
+
+    Returns:
+        bytes: Complete JSON response no larger than OFP_MAX_BYTES.
+
+    Raises:
+        TimeoutError: The response body exceeded the fetch deadline.
+        OSError: The provider stream failed during response reading.
+        ValueError: The response body exceeded OFP_MAX_BYTES.
+
+    A wrapper without an exposed socket still gets checks between reads; its
+    own blocking read timeout controls how quickly one read can return.
+    """
+    body = bytearray()
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("SimBrief fetch deadline expired.")
+        response_socket = None
+        try:
+            response_socket = response.fp.raw._sock
+        except (AttributeError, OSError):
+            pass
+        if response_socket is not None:
+            try:
+                response_socket.settimeout(remaining)
+            except OSError:
+                response_socket = None
+        amount = min(OFP_READ_CHUNK_BYTES, OFP_MAX_BYTES - len(body) + 1)
+        reader = getattr(type(response), "read1", None)
+        if callable(reader):
+            chunk = reader(response, amount)
+        else:
+            chunk = response.read(amount)
+        if time.monotonic() > deadline:
+            raise TimeoutError("SimBrief fetch deadline expired.")
+        if not chunk:
+            remaining_length = getattr(response, "length", None)
+            if type(remaining_length) is int and remaining_length > 0:
+                raise http.client.IncompleteRead(b"", remaining_length)
+            return bytes(body)
+        body.extend(chunk)
+        if len(body) > OFP_MAX_BYTES:
+            raise ValueError("SimBrief OFP is too large.")
 
 
 def load_dispatch(directory: Path) -> DispatchPlan | None:

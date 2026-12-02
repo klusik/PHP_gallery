@@ -14,9 +14,11 @@ import sys
 import tempfile
 import tkinter as tk
 from tkinter import ttk
+from threading import Event, current_thread, main_thread
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Callable
 from unittest import mock
 from PIL import ImageGrab
 
@@ -58,6 +60,12 @@ SHELL_TEST_GEOMETRY = '840x500'
 # Consumers: EmbeddedShellTests. Rationale: 1024 by 640 fits the hosted desktop;
 # 840 by 500 exercises the launcher minimum and its footer.
 SHELL_VISUAL_SIZES = ((1024, 640), (840, 500))
+
+# Purpose: Bound the held updater checkpoint and its native worker cleanup.
+# Type: float. Units: seconds. Scope: one updater-indicator GUI regression.
+# Consumers: EmbeddedShellTests.test_updater_indicator_animates_during_checkpoint_and_stops_on_failure.
+# Rationale: Five seconds matches the native shell watchdog and fails promptly.
+SHELL_UPDATE_WAIT_SECONDS = 5.0
 
 # Purpose: Retain hosted native visual evidence with the central audit reports.
 # Type: Path. Units: repository-relative directory. Scope: Windows shell fixture.
@@ -304,6 +312,141 @@ class EmbeddedShellTests(unittest.TestCase):
                 controller.later()
                 self.assertEqual(normal, self.capture_root(f'{width}-restored'))
                 self.assertTrue(all(not layer.winfo_ismapped() for layer in shadows))
+
+    def test_updater_indicator_animates_during_checkpoint_and_stops_on_failure(self) -> None:
+        """Keep the native Tk updater visibly active through a held checkpoint.
+
+        Returns:
+            None: One native action admits one checkpoint. Tk continues
+                dispatching until failure clears its indeterminate bar.
+        """
+        # This nonmodal panel's checkpoints use their own native watchdogs.
+        # The synchronous prompt watchdog must not destroy the live progress UI.
+        self.root.after_cancel(self.deadline)
+        configure_theme(self.root)
+        with tempfile.TemporaryDirectory() as directory:
+            entered, release = Event(), Event()
+
+            def prepare_checkpoint(target_version: str) -> None:
+                """Hold the real updater worker in its admitted checkpoint step.
+
+                Args:
+                    target_version (str): Verified installer version selected by
+                        the visible Update action.
+                Returns:
+                    None: Raises a synthetic failure after explicit release.
+                Raises:
+                    TimeoutError: The fixture did not release its held checkpoint.
+                    RuntimeError: The fixture releases its expected failure.
+                """
+                self.assertEqual('1.2.3', target_version)
+                self.assertIsNot(current_thread(), main_thread())
+                entered.set()
+                if not release.wait(SHELL_UPDATE_WAIT_SECONDS):
+                    raise TimeoutError('Fixture did not release its held checkpoint.')
+                raise RuntimeError('fixture checkpoint refusal')
+
+            host = SimpleNamespace(
+                root=self.root,
+                exiting=False,
+                tray_thread=None,
+                ai_worker_stop_requested=False,
+                write_log=mock.Mock(),
+                stop_tray_icon=mock.Mock(),
+                open_local_path=mock.Mock(),
+                close=mock.Mock(),
+                set_update_available=mock.Mock(),
+                prepare_update_checkpoint=mock.Mock(side_effect=prepare_checkpoint),
+                wait_for_update_checkpoint=mock.Mock(),
+                bind_update_checkpoint=mock.Mock(),
+                cancel_update_checkpoint=mock.Mock(),
+            )
+            with mock.patch.dict(os.environ, {'LOCALAPPDATA': directory}):
+                controller = UpdateController(host, '1.0.0')
+            controller.asset = SimpleNamespace(version='1.2.3')
+            controller.installer = Path(directory) / 'fixture-setup.exe'
+            controller.show()
+            self.root.update()
+
+            def wait_for(condition: Callable[[], bool]) -> None:
+                """Pump native Tk turns until the supplied owner state appears.
+
+                Args:
+                    condition (Callable[[], bool]): Current phase observation.
+                Returns:
+                    None: The owning Tk event loop runs during every wait turn.
+                """
+                changed = tk.BooleanVar(master=self.root, value=False)
+
+                def observe() -> None:
+                    """Complete the wait or schedule another native event turn.
+
+                    Returns:
+                        None: Publishes only the fixture's current condition.
+                    """
+                    if condition():
+                        changed.set(True)
+                    else:
+                        self.root.after(SHELL_KEY_POLL_MS, observe)
+
+                timeout = self.root.after(
+                    SHELL_TEST_DEADLINE_MS, lambda: changed.set(True),
+                )
+                self.root.after_idle(observe)
+                self.root.wait_variable(changed)
+                self.root.after_cancel(timeout)
+                self.assertTrue(condition())
+
+            try:
+                with mock.patch(
+                    'uploader.update_helper.installed_identity',
+                    return_value=Path('PHPGalleryUploader.exe'),
+                ):
+                    self.assertEqual('normal', str(controller.action.cget('state')))
+                    controller.action.invoke()
+                    wait_for(entered.is_set)
+                    self.assertTrue(controller.gate.active)
+                    self.assertTrue(controller.busy)
+                    self.assertEqual('disabled', str(controller.action.cget('state')))
+                    self.assertEqual(
+                        'indeterminate', str(controller.progress['mode']),
+                        'Tk did not enter indeterminate mode during checkpoint preparation.',
+                    )
+                    self.assertTrue(controller.progress.winfo_ismapped())
+                    beat_count = [0]
+
+                    def heartbeat() -> None:
+                        """Count GUI turns while checkpoint I/O remains held.
+
+                        Returns:
+                            None: Schedules the next observation until release.
+                        """
+                        beat_count[0] += 1
+                        if controller.busy:
+                            self.root.after(SHELL_KEY_POLL_MS, heartbeat)
+
+                    self.root.after_idle(heartbeat)
+                    wait_for(lambda: beat_count[0] >= 2)
+                    self.assertTrue(entered.is_set())
+                    self.assertTrue(controller.busy)
+                    release.set()
+                    wait_for(lambda: not controller.busy)
+                self.assertFalse(controller.gate.active)
+                self.assertEqual(
+                    'determinate', str(controller.progress['mode']),
+                    'Tk did not restore determinate progress after preparation failed.',
+                )
+                self.assertEqual(0, float(controller.progress['value']))
+                host.prepare_update_checkpoint.assert_called_once_with('1.2.3')
+                host.cancel_update_checkpoint.assert_called_once_with()
+                host.close.assert_not_called()
+            finally:
+                release.set()
+                controller.app.exiting = True
+                if controller.worker is not None:
+                    controller.worker.join(SHELL_UPDATE_WAIT_SECONDS)
+                if controller.window is not None and controller.window.winfo_exists():
+                    controller.window.destroy()
 
     def test_flight_saved_reports_render_actions_in_embedded_footer(self) -> None:
         """Build the actual report controls inside an embedded application host.

@@ -570,7 +570,10 @@ class ReportsMixin:
                 an active recorder must first use Finish flight and create PDF.
                 An already loaded OFP is attached to this explicitly selected
                 flight before rendering without a second confirmation.
+                An admitted ordinary exit blocks new report work.
         """
+        if getattr(self.host, 'exiting', False) is True:
+            return
         self._consume_trigger_reason("local_report")
         trigger_reason = "local_report"
         if self.busy():
@@ -815,8 +818,10 @@ class ReportsMixin:
 
         Returns:
             None: Starts delivery with the running Watcher's authority after
-                target confirmation; another flight remains active.
+                target confirmation. An admitted ordinary exit blocks new delivery.
         """
+        if getattr(self.host, 'exiting', False) is True:
+            return
         if self.busy():
             self.show_progress()
             return

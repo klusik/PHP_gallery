@@ -145,7 +145,7 @@ class PartitionProcess(TypedDict):
 
 
 class PartitionCoverageProof(TypedDict):
-    """Bind the canonical full inventory to unique child-reported test IDs."""
+    """Bind a partition inventory to its child-reported test identities."""
 
     partition_count: int
     complete: bool
@@ -155,6 +155,7 @@ class PartitionCoverageProof(TypedDict):
     total_duration_seconds: float
     delegated_test_ids: NotRequired[list[str]]
     canonical_test_ids: NotRequired[list[str]]
+    windows_segment: NotRequired[str]
 
 
 class AuditTextTestResult(unittest.TextTestResult):

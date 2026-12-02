@@ -5,11 +5,13 @@
 # Purpose: Render recorded or planned routes over OpenStreetMap tiles.
 # Responsibilities:
 #   - Project coordinates with antimeridian wrapping and explicit track breaks.
+#   - Bound each tile response body by the tile and complete-render deadlines.
 #   - Cache only displayed tiles and preserve an offline route fallback.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 """Bounded on-demand OpenStreetMap report maps with disk tile caching."""
 
+import http.client
 import io
 import math
 import time
@@ -45,6 +47,12 @@ MAP_NETWORK_SECONDS = 45.0
 # Type: float; Units: seconds; Scope: one OSM request.
 # Consumers: render_map. Rationale: 3 seconds limits an unavailable tile's delay.
 TILE_TIMEOUT_SECONDS = 3.0
+# Read tile bodies in bounded chunks so one response can honor its absolute
+# deadline even when the provider keeps the connection active with slow bytes.
+# Type: int; Units: bytes; Scope: one OSM tile response.
+# Consumers: _read_tile_response. Rationale: 64 KiB bounds transient buffering
+# while allowing the per-tile deadline to be rechecked between socket reads.
+TILE_READ_CHUNK_BYTES = 64 * 1024
 # Retain tiles at least seven days as required by the OSM tile policy.
 # Type: int; Units: seconds; Scope: tile cache.
 # Consumers: render_map. Rationale: avoid repeated tile downloads across editions.
@@ -65,6 +73,52 @@ MAX_MAP_ZOOM = 18
 # Type: float; Units: degrees; Scope: map projection.
 # Consumers: project. Rationale: 85.05112878 is the standard tile latitude edge.
 MERCATOR_EDGE = 85.05112878
+
+
+def _read_tile_response(
+    response: http.client.HTTPResponse, deadline: float,
+) -> bytes:
+    """Read one capped tile body under its absolute monotonic deadline.
+
+    Args:
+        response (http.client.HTTPResponse): Provider response after headers.
+        deadline (float): Earlier of the per-tile and complete-render deadlines.
+
+    Returns:
+        bytes: Complete tile body, bounded to one byte beyond TILE_MAX_BYTES.
+
+    Raises:
+        OSError: The provider stream failed or exceeded its deadline.
+        ValueError: The response was incomplete or exceeded the tile size cap.
+    """
+    body = bytearray()
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Map tile response deadline elapsed.")
+        response_socket = None
+        try:
+            response_socket = response.fp.raw._sock
+        except (AttributeError, OSError):
+            pass
+        if response_socket is not None:
+            response_socket.settimeout(remaining)
+        amount = min(TILE_READ_CHUNK_BYTES, TILE_MAX_BYTES + 1 - len(body))
+        reader = getattr(type(response), "read1", None)
+        chunk = (
+            reader(response, amount) if callable(reader)
+            else response.read(amount)
+        )
+        if time.monotonic() > deadline:
+            raise TimeoutError("Map tile response deadline elapsed.")
+        if not chunk:
+            remaining_length = getattr(response, "length", None)
+            if type(remaining_length) is int and remaining_length > 0:
+                raise ValueError("Map tile response was incomplete.")
+            return bytes(body)
+        body.extend(chunk)
+        if len(body) > TILE_MAX_BYTES:
+            raise ValueError("Map tile exceeds limit")
 
 
 @dataclass
@@ -212,12 +266,17 @@ def render_map(
                 fresh = path is not None and path.exists() and time.time() - path.stat().st_mtime < TILE_CACHE_SECONDS
                 remaining = deadline - time.monotonic()
                 if path is not None and not fresh and remaining > 0:
+                    tile_deadline = min(
+                        deadline,
+                        time.monotonic() + TILE_TIMEOUT_SECONDS,
+                    )
                     request = Request(f"https://tile.openstreetmap.org/{zoom}/{wrapped}/{ty}.png",
                         headers={"User-Agent": "PHPGalleryUploader/0.6.1 (+https://github.com/klusik/PHP_gallery)"})
-                    with urlopen(request, timeout=min(TILE_TIMEOUT_SECONDS, remaining)) as response:
-                        downloaded = response.read(TILE_MAX_BYTES + 1)
-                    if len(downloaded) > TILE_MAX_BYTES:
-                        raise ValueError("Map tile exceeds limit")
+                    with urlopen(request, timeout=min(
+                            TILE_TIMEOUT_SECONDS, remaining)) as response:
+                        downloaded = _read_tile_response(
+                            response, tile_deadline,
+                        )
                     with Image.open(io.BytesIO(downloaded)) as tile:
                         if tile.size != (256, 256):
                             raise ValueError("Unexpected map tile size")
@@ -229,7 +288,7 @@ def render_map(
                         temporary.replace(path)
                     except OSError:
                         pass
-            except (OSError, ValueError):
+            except (OSError, ValueError, http.client.HTTPException):
                 # A failed provider must not multiply its timeout across a
                 # high-resolution viewport. Cached tiles remain usable and a
                 # later explicit render may retry the provider normally.

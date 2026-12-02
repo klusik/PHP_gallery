@@ -13,8 +13,10 @@ import importlib.machinery
 import importlib.util
 import json
 from pathlib import Path
+import queue
 import sys
 import tempfile
+import threading
 import time
 import tkinter as tk
 from tkinter import font as tkfont, ttk
@@ -27,6 +29,8 @@ if str(WINAPP_DIR) not in sys.path:
     sys.path.insert(0, str(WINAPP_DIR))
 
 from uploader.watcher.ui import shell as watcher_ui_shell
+from uploader import support_report as support_report_owner
+from uploader.watcher import state as watcher_state
 from uploader.ui_shell import EmbeddedWindow, initialize_shell
 from uploader.app_header import CompactAppHeader
 from uploader.ui_theme import Button, configure_theme
@@ -43,6 +47,12 @@ SETTINGS_FIXTURE_ROWS = 48
 # Consumers: ApplicationShellTests.test_switching_keeps_retained_navigation.
 # Rationale: 12 cycles exposes repeat scheduling while keeping CI bounded.
 SETTINGS_SWITCH_CYCLES = 12
+
+# Purpose: Bound the held optional support-log reader journey.
+# Type: float. Units: seconds. Scope: one support-preview fixture.
+# Consumers: ApplicationShellTests.test_support_log_reader_coalesces_and_fences_old_generation.
+# Rationale: Allows two real background completions without hanging hosted Tk.
+SUPPORT_READER_WAIT_SECONDS = 5.0
 
 
 def load_launcher() -> ModuleType:
@@ -128,6 +138,10 @@ class ApplicationShellTests(unittest.TestCase):
         self.app.updates = SimpleNamespace(check=mock.Mock())
         self.app.select_tab = mock.Mock()
         self.app.support_report = mock.Mock(return_value="Synthetic report\nphase=ready")
+        self.app._capture_support_report_inputs = mock.Mock(return_value=(
+            "safe in-memory state", {}, {}, (),
+        ))
+        self.app._request_support_report_log = mock.Mock()
         self.root.update()
 
     def tearDown(self) -> None:
@@ -138,6 +152,20 @@ class ApplicationShellTests(unittest.TestCase):
         """
         if hasattr(self, "root"):
             self.root.destroy()
+
+    def _new_support_reader_app(self) -> MAIN.WatcherApp:
+        """Create the minimal live owner required by the support reader.
+
+        Returns:
+            MAIN.WatcherApp: Tk-bound owner with an isolated control queue.
+        """
+        app = object.__new__(MAIN.WatcherApp)
+        app.root = self.root
+        app.config = SimpleNamespace(to_dict=lambda: {"api_key": "secret"})
+        app.api_key_var = SimpleNamespace(get=lambda: "secret")
+        app.events = queue.Queue()
+        app.exiting = False
+        return app
 
     def test_menu_routes_to_existing_view_owner(self) -> None:
         """Expose the conventional menu labels and preserve navigation ownership.
@@ -349,3 +377,185 @@ class ApplicationShellTests(unittest.TestCase):
         self.assertFalse(any(isinstance(widget, tk.Toplevel) for widget in descendants(self.root)))
         buttons["Refresh report"].invoke()
         self.assertEqual(preview.get("1.0", "end-1c"), "New unreviewed report")
+
+    def test_support_log_reader_coalesces_and_fences_old_generation(self) -> None:
+        """Keep the immediate Tk snapshot usable while one log read is held.
+
+        Returns:
+            None: One reader coalesces a newer request, performs no widget calls,
+                and only the current panel generation receives its result.
+        """
+        app = self.app
+        app.config = SimpleNamespace(to_dict=lambda: {"api_key": "secret"})
+        app.api_key_var = SimpleNamespace(get=lambda: "secret")
+        app.events = queue.Queue()
+        entered = threading.Event()
+        release = threading.Event()
+        completed = threading.Event()
+        invocations = 0
+        captured_secrets: list[tuple[str, ...]] = []
+
+        def held_support_log_reader(
+            log_path: Path,
+            secrets: tuple[str, ...],
+        ) -> tuple[str, str]:
+            """Hold the first exact optional log read and return safe excerpt.
+
+            Args:
+                log_path (Path): Known local log path supplied by production.
+                secrets (tuple[str, ...]): Credentials supplied for redaction.
+            Returns:
+                tuple[str, str]: Deterministic inclusion status and safe excerpt.
+            """
+            nonlocal invocations
+            invocations += 1
+            captured_secrets.append(secrets)
+            if invocations == 1:
+                entered.set()
+                release.wait(SUPPORT_READER_WAIT_SECONDS)
+            else:
+                completed.set()
+            return "status: included; bytes=22; truncated=no", "safe log excerpt"
+
+        with mock.patch.object(
+            MAIN.WatcherApp, "diagnostic_snapshot", return_value="safe in-memory state",
+        ), mock.patch.object(
+            support_report_owner, "read_support_log", side_effect=held_support_log_reader,
+        ):
+            snapshot = MAIN.WatcherApp._capture_support_report_inputs(app)
+            MAIN.WatcherApp._request_support_report_log(app, 1, snapshot)
+            self.assertTrue(entered.wait(SUPPORT_READER_WAIT_SECONDS))
+            MAIN.WatcherApp._request_support_report_log(app, 2, snapshot)
+            self.assertEqual(invocations, 1)
+            MAIN.WatcherApp.copy_diagnostics(app)
+            copied = self.root.clipboard_get()
+            self.assertIn("status: not requested", copied)
+            self.assertNotIn("safe log excerpt", copied)
+            panel = ttk.Frame(self.root)
+            preview = tk.Text(panel)
+            status = tk.StringVar(self.root)
+            app._support_panel = panel
+            app._support_report_generation = 2
+            app._support_report_preview = preview
+            app._support_report_status = status
+            MAIN.WatcherApp._accept_support_report_result(
+                app, {"generation": 1, "report": "stale report"},
+            )
+            self.assertEqual(preview.get("1.0", "end-1c"), "")
+            release.set()
+            self.assertTrue(completed.wait(SUPPORT_READER_WAIT_SECONDS))
+            results = [
+                app.events.get(timeout=SUPPORT_READER_WAIT_SECONDS)
+                for _ in range(2)
+            ]
+            for event in results:
+                MAIN.WatcherApp._accept_support_report_result(app, event["payload"])
+        self.assertEqual(invocations, 2)
+        self.assertEqual(captured_secrets, [("secret",), ("secret",)])
+        self.assertIn("safe log excerpt", preview.get("1.0", "end-1c"))
+        self.assertIn("Report ready", status.get())
+
+    def test_support_reader_start_refusal_fences_late_target(self) -> None:
+        """Release a refused reader slot and reject a target that arrives late.
+
+        Returns:
+            None: One terminal failure is published and the invalidated target
+                cannot read, publish or retain the reader slot.
+        """
+        app = self._new_support_reader_app()
+        refusal = mock.Mock()
+        refusal.start.side_effect = RuntimeError("thread start refused")
+        with (
+            mock.patch.object(watcher_state.threading, "Thread", return_value=refusal) as factory,
+            mock.patch.object(
+                MAIN.WatcherApp, "diagnostic_snapshot", return_value="safe state",
+            ),
+            mock.patch.object(support_report_owner, "read_support_log") as read_log,
+        ):
+            snapshot = MAIN.WatcherApp._capture_support_report_inputs(app)
+            MAIN.WatcherApp._request_support_report_log(app, 7, snapshot)
+            target = factory.call_args.kwargs["target"]
+            arguments = factory.call_args.kwargs["args"]
+            target(*arguments)
+        self.assertFalse(app._support_report_reader_active)
+        self.assertIsNone(app._support_report_pending)
+        read_log.assert_not_called()
+        terminal = app.events.get_nowait()
+        self.assertEqual(terminal["payload"], {
+            "generation": 7, "failure": "RuntimeError",
+        })
+        self.assertTrue(app.events.empty())
+
+    def test_support_reader_start_exception_after_entry_retains_owner(self) -> None:
+        """Keep the entered reader slot through a late start-call exception.
+
+        Returns:
+            None: A newer request coalesces behind the physically entered read
+                and both exact generations complete through the same reader.
+        """
+        app = self._new_support_reader_app()
+        entered = threading.Event()
+        release = threading.Event()
+        real_thread_type = threading.Thread
+        actual_threads: list[threading.Thread] = []
+        fake_thread = mock.Mock()
+        factory = mock.Mock(return_value=fake_thread)
+
+        def held_log_reader(
+            log_path: Path, secrets: tuple[str, ...],
+        ) -> tuple[str, str]:
+            """Hold the first read until both requests share its owner.
+
+            Args:
+                log_path (Path): Known local log path supplied by production.
+                secrets (tuple[str, ...]): Credentials supplied for redaction.
+            Returns:
+                tuple[str, str]: Safe synthetic inclusion status and excerpt.
+            """
+            entered.set()
+            release.wait(SUPPORT_READER_WAIT_SECONDS)
+            return "status: included; bytes=1; truncated=no", "safe"
+
+        def start_then_raise() -> None:
+            """Start the real target, then model a wrapper's late exception.
+
+            Returns:
+                None: The caller observes failure after the reader entered.
+            """
+            arguments = factory.call_args.kwargs["args"]
+            target = factory.call_args.kwargs["target"]
+            actual = real_thread_type(
+                target=target, args=arguments, daemon=True,
+            )
+            actual_threads.append(actual)
+            actual.start()
+            if not entered.wait(SUPPORT_READER_WAIT_SECONDS):
+                raise RuntimeError("reader did not enter")
+            raise RuntimeError("start wrapper failed after entry")
+
+        fake_thread.start.side_effect = start_then_raise
+        with (
+            mock.patch.object(watcher_state.threading, "Thread", factory),
+            mock.patch.object(
+                MAIN.WatcherApp, "diagnostic_snapshot", return_value="safe state",
+            ),
+            mock.patch.object(
+                support_report_owner, "read_support_log", side_effect=held_log_reader,
+            ),
+        ):
+            snapshot = MAIN.WatcherApp._capture_support_report_inputs(app)
+            MAIN.WatcherApp._request_support_report_log(app, 1, snapshot)
+            self.assertTrue(app._support_report_reader_active)
+            MAIN.WatcherApp._request_support_report_log(app, 2, snapshot)
+            self.assertTrue(app._support_report_reader_active)
+            release.set()
+            actual_threads[0].join(SUPPORT_READER_WAIT_SECONDS)
+            self.assertFalse(actual_threads[0].is_alive())
+            results = [
+                app.events.get(timeout=SUPPORT_READER_WAIT_SECONDS)
+                for _ in range(2)
+            ]
+        self.assertEqual(
+            [event["payload"]["generation"] for event in results], [1, 2],
+        )
+        self.assertFalse(app._support_report_reader_active)

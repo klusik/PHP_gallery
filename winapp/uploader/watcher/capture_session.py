@@ -9,12 +9,13 @@
 
 """Toolkit-independent capture admission and presentation contracts."""
 
+from collections import OrderedDict
 from contextlib import ExitStack
 from dataclasses import dataclass
 import math
 from pathlib import Path
 from queue import Full, Queue
-from threading import Event
+from threading import Event, Lock, Thread
 from typing import Callable, Literal, Protocol
 
 from ..discovery import inspect_folder_counts
@@ -30,6 +31,9 @@ from .queue import WatchQueueStore
 from .recovery import WatchRecoveryRemote, WatchRecoverySnapshot
 from .health import WatchHealthSnapshot
 from .profile import (
+    ActiveCaptureJournalWitness,
+    active_capture_journal_witness,
+    active_capture_expects_journal,
     release_pristine_active_capture_scope,
     require_capacity_handoff_resolved,
 )
@@ -38,6 +42,117 @@ CaptureDecision = Literal['receipt', 'skip', 'approve', 'earlier', 'continue', '
 CaptureEvent = tuple[str, str] | dict[str, object]
 CaptureEvents = Queue[CaptureEvent]
 
+
+class TkCaptureEventQueue(Queue[CaptureEvent]):
+    """Coalesce only current Watcher queue projections for the Tk consumer."""
+
+    def __init__(self) -> None:
+        """Create an unbounded control FIFO with one replaceable snapshot slot.
+
+        Returns:
+            None: Initializes Queue-compatible storage and no current worker.
+        """
+        super().__init__()
+        self._current_worker: Thread | None = None
+        self._watch_queue_observation: object | None = None
+
+    def _init(self, maxsize: int) -> None:
+        """Use keyed FIFO storage to remove one observation without a scan.
+
+        Args:
+            maxsize (int): Standard Queue capacity, unbounded for this owner.
+        Returns:
+            None: Allocates the initially empty event storage.
+        """
+        self.queue: OrderedDict[object, CaptureEvent] = OrderedDict()
+
+    def _put(self, item: CaptureEvent) -> None:
+        """Append a lossless control while the Queue lock is held.
+
+        Args:
+            item (CaptureEvent): Event handed to the regular Queue producer.
+        Returns:
+            None: Retains the exact event at the end of the FIFO.
+        """
+        self.queue[object()] = item
+
+    def _get(self) -> CaptureEvent:
+        """Consume the oldest event while the Queue lock is held.
+
+        Returns:
+            CaptureEvent: The next lossless control or current snapshot.
+        """
+        key, event = self.queue.popitem(last=False)
+        if key is self._watch_queue_observation:
+            self._watch_queue_observation = None
+        return event
+
+    def set_current_worker(self, worker: Thread | None) -> None:
+        """Bind coalescing to the exact worker currently presented by Tk.
+
+        Args:
+            worker (Thread | None): Current Watcher thread identity, or None
+                while no worker owns the Watcher presentation.
+        Returns:
+            None: Removes any queued projection belonging to a retired worker.
+        """
+        with self.not_full:
+            if worker is self._current_worker:
+                return
+            self._current_worker = worker
+            prior = self._watch_queue_observation
+            if prior is not None:
+                del self.queue[prior]
+                self._watch_queue_observation = None
+                self.unfinished_tasks -= 1
+                if self.unfinished_tasks == 0:
+                    self.all_tasks_done.notify_all()
+
+    def offer_observation(self, event: CaptureEvent) -> bool:
+        """Coalesce only a current worker's replaceable queue projection.
+
+        Args:
+            event (CaptureEvent): Watcher projection or ordinary event. Other
+                event types are retained losslessly in the control FIFO.
+        Returns:
+            bool: True if handled without backpressure. Obsolete projections
+                are discarded as stale, not because the queue reached capacity.
+        """
+        if not self._is_watch_queue_event(event):
+            self.put_nowait(event)
+            return True
+        payload = event.get('payload')
+        worker = payload.get('worker') if isinstance(payload, dict) else None
+        with self.not_full:
+            if worker is not self._current_worker:
+                return True
+            prior = self._watch_queue_observation
+            if prior is None:
+                self.unfinished_tasks += 1
+            else:
+                del self.queue[prior]
+            key = object()
+            self.queue[key] = event
+            self._watch_queue_observation = key
+            self.not_empty.notify()
+            return True
+
+    @staticmethod
+    def _is_watch_queue_event(event: CaptureEvent) -> bool:
+        """Identify the sole event whose current projection is replaceable.
+
+        Args:
+            event (CaptureEvent): Event emitted by a Watcher producer.
+        Returns:
+            bool: True only for the current queue snapshot kind.
+        """
+        payload = event.get('payload') if isinstance(event, dict) else None
+        return (
+            isinstance(event, dict)
+            and event.get('kind') == 'watch_queue'
+            and isinstance(payload, dict)
+            and payload.get('worker') is not None
+        )
 
 class CaptureEventMailbox(Queue[CaptureEvent]):
     """Keep replaceable UI telemetry out of reserved control capacity.
@@ -114,12 +229,13 @@ def offer_capture_observation(events: CaptureEvents, event: CaptureEvent) -> boo
     """Offer replaceable presentation data without waiting for the GUI.
 
     Args:
-        events (CaptureEvents): Bounded Qt mailbox or the unbounded Tk queue.
+        events (CaptureEvents): Tk coalescing queue, bounded Qt mailbox, or
+            an ordinary Queue-compatible event destination.
         event (CaptureEvent): Status or current queue projection, not a command
             completion or decision result.
     Returns:
-        bool: True when the event entered the mailbox; False when a bounded
-            desktop mailbox is full and the caller must rely on current owner state.
+        bool: True when the mailbox handled the event without backpressure.
+            False means a bounded mailbox has no room for the observation.
     """
     publisher = getattr(events, 'offer_observation', None)
     if callable(publisher):
@@ -170,10 +286,34 @@ class CaptureStatus:
     interrupt_available: bool = False
     capturing: bool = False
     finishing: bool = False
+    # Type: bool. Units: finalizer intent. Scope: the current live finalizer.
+    # Consumers: Qt shell close admission. Rationale: distinguish the exact
+    # ordinary Finish owner from revoke, abandonment and independent reports.
+    ordinary_finish: bool = False
     recording: bool = False
     samples: int = 0
     utc: str = ''
     utc_enabled: bool = False
+    # Type: int. Units: in-process demand generation. Scope: one UTC manager.
+    # Consumers: Qt retained-close owner. Rationale: Reject a replacement UTC
+    # demand even if it starts and drains between shell timer observations.
+    utc_generation: int = 0
+    # Type: int. Units: in-process reservation generation. Scope: one physical
+    # UTC owner. Consumers: Qt retained-close owner. Rationale: Match the
+    # exact native owner whose release was observed when Exit or Restart began.
+    utc_owner_identity: int = 0
+    # Type: bool. Units: physical owner state. Scope: current UTC reservation.
+    # Consumers: Qt retained-close owner. Rationale: Keep the shell open until
+    # the exact native thread and any pending startup admission have released.
+    utc_owner_alive: bool = False
+    # Type: bool. Units: close-admission fact. Scope: current capture owners.
+    # Consumers: Qt retained-close owner. Rationale: Recheck the same physical
+    # and temporary-authority fences after UTC release as before admission.
+    utc_close_uncontested: bool = False
+    # Type: bool. Units: sole physical owner. Scope: active native lifetimes.
+    # Consumers: Qt retained-close admission. Rationale: Centralize the
+    # capture owner's proof that no other Watcher resource remains active.
+    utc_only_owner: bool = False
     finalizer_identity: int = 0
     error: str = ''
     telemetry: tuple[float | None, float | None, float | None] | None = None
@@ -183,6 +323,10 @@ class CaptureStatus:
     restart_saved: bool = False
     resume_available: bool = False
     context_cleanup_failed: bool = False
+    # Type: int. Units: in-process generation. Scope: one contextual
+    # Watcher key owner. Consumers: Qt deferred Finish close. Rationale: Keep
+    # the exact temporary authority fenced until confirmed local detachment.
+    contextual_target_identity: int = 0
     revocation_cleanup_pending: bool = False
     legacy_mode: bool = False
     linked_mode: bool = False
@@ -301,6 +445,231 @@ def inspect_retained_queue(
     return RetainedQueueSummary(len(plans), len(pending), head_name)
 
 
+@dataclass(frozen=True)
+class StartupFinishCandidate:
+    """Identify one exact ordinary Finish eligible for quiet Qt resumption.
+
+    Attributes:
+        binding (str): Verified saved upload destination fingerprint.
+        session_id (str): Exact unfinished durable flight plan identity.
+        cutoff (float): Positive Finish cutoff already persisted to its journal.
+        scope (str): Exact saved linked upload scope, when present.
+    """
+
+    binding: str
+    session_id: str
+    cutoff: float
+    scope: str = ''
+
+
+@dataclass(frozen=True)
+class PendingFinishCaptureWitness:
+    """Pin one plan and active source scope while its journal is unavailable.
+
+    Attributes:
+        plan (SessionPlan): Equality snapshot of every persisted plan field.
+        active_capture (ActiveCaptureJournalWitness): Exact durable source
+            marker; it can authorize observation only, never Finish by itself.
+    """
+
+    plan: SessionPlan
+    active_capture: ActiveCaptureJournalWitness
+
+
+def inspect_pending_finish_capture(
+    plan: SessionPlan, binding: str,
+) -> PendingFinishCaptureWitness | None:
+    """Capture exact plan and active-scope evidence during Finish inspection.
+
+    The returned witness permits same-owner observation, not a Finish
+    dispatch. Callers still require ``inspect_finish_plan`` to return a real,
+    frozen journal candidate before they can authorize Finish.
+
+    Args:
+        plan (SessionPlan): The single unfinished plan observed for this binding.
+        binding (str): Freshly verified destination fingerprint.
+    Returns:
+        PendingFinishCaptureWitness | None: Exact plan and active-scope copy,
+            or None when no eligible plan and matching marker remain. The same
+            projection can be compared when the journal later becomes readable.
+    Raises:
+        OSError: A present active scope marker is unsafe or unreadable.
+    """
+    if (plan.binding != binding or plan.completed or plan.local_only
+            or plan.abandoned):
+        return None
+    active_capture = active_capture_journal_witness(plan.directory, binding)
+    if (active_capture is None or active_capture.session_id != plan.session_id):
+        return None
+    captured_plan = SessionPlan(
+        directory=plan.directory, binding=plan.binding,
+        languages=tuple(plan.languages), reports_enabled=plan.reports_enabled,
+        completed=plan.completed, local_only=plan.local_only,
+        abandoned=plan.abandoned, receipts=dict(plan.receipts), error=plan.error,
+    )
+    return PendingFinishCaptureWitness(captured_plan, active_capture)
+
+
+@dataclass(frozen=True)
+class StartupFinishAttempt:
+    """Carry a retry outcome and the first verified destination binding.
+
+    Attributes:
+        binding (str | None): Exact binding pinned across transient retries.
+        admitted (bool): Whether the existing Finish owner was admitted.
+        retry_io (bool): Whether transient read-side I/O may be retried.
+    """
+
+    binding: str | None
+    admitted: bool
+    retry_io: bool = False
+
+
+class StartupFinishIntent:
+    """Arbitrate explicit cancellation against the first Finish side effect.
+
+    Cancellation succeeds only before the command claims admission. The lock
+    protects two booleans only and is never held during persistence or worker IO.
+
+    Attributes:
+        expected_candidate (StartupFinishCandidate | None): Optional exact
+            profile-admitted session and cutoff required at command admission.
+        cancellation (Event): Pre-claim cancellation observed by native access.
+    """
+
+    def __init__(
+        self, expected_candidate: StartupFinishCandidate | None = None,
+    ) -> None:
+        """Create a cancellable startup Finish intent with an optional exact pin.
+
+        Args:
+            expected_candidate (StartupFinishCandidate | None): Exact binding,
+                session and cutoff already verified by profile admission.
+
+        Returns:
+            None: Initializes the short admission arbitration state.
+        """
+        self._lock = Lock()
+        self.cancellation = Event()
+        self._claimed = False
+        self.expected_candidate = expected_candidate
+
+    def is_set(self) -> bool:
+        """Return whether pre-claim cancellation fenced this intent.
+
+        Returns:
+            bool: True only when cancellation won before admission claim.
+        """
+        return self.cancellation.is_set()
+
+    def claim(self) -> bool:
+        """Claim the existing Finish owner unless cancellation already won.
+
+        Returns:
+            bool: True when this command crossed the admission boundary.
+        """
+        with self._lock:
+            if self.cancellation.is_set() or self._claimed:
+                return False
+            self._claimed = True
+            return True
+
+    def cancel(self) -> bool:
+        """Cancel before claim, or report that accepted work owns the intent.
+
+        Returns:
+            bool: True when cancellation won; False after admission was claimed.
+        """
+        with self._lock:
+            if self._claimed:
+                return False
+            self.cancellation.set()
+            return True
+
+
+def inspect_startup_finish(
+    root: Path, binding: str, cancelled: Event | StartupFinishIntent, *,
+    expected_candidate: StartupFinishCandidate | None = None,
+) -> StartupFinishCandidate | None:
+    """Return only one exact, durable, ordinary Finish candidate.
+
+    Retained Stop, force Finish, completed and ambiguous work remain available
+    to explicit Review. This function only reads existing plan and journal data.
+    A missing journal for an independently armed capture is a retryable read,
+    since the original file may become available again.
+
+    Args:
+        root (Path): Current profile's flight workspace.
+        binding (str): Freshly verified saved upload destination fingerprint.
+        cancelled (Event | StartupFinishIntent): UI lifetime/cancellation fence.
+        expected_candidate (StartupFinishCandidate | None): Exact binding,
+            session and cutoff that a late profile admission already verified.
+    Returns:
+        StartupFinishCandidate | None: One eligible exact Finish, or None.
+    Raises:
+        OSError: Plan or journal evidence could not be read safely.
+        ValueError: Matching evidence is malformed or inconclusive.
+    """
+    if cancelled.is_set():
+        return None
+    if (expected_candidate is not None
+            and expected_candidate.binding != binding):
+        return None
+    plans = pending_sessions(root, binding)
+    if cancelled.is_set() or len(plans) != 1:
+        return None
+    candidate = inspect_finish_plan(plans[0], binding)
+    if expected_candidate is not None and candidate != expected_candidate:
+        return None
+    return None if cancelled.is_set() else candidate
+
+
+def inspect_finish_plan(plan: SessionPlan, binding: str) -> StartupFinishCandidate | None:
+    """Verify the same saved Finish for either desktop startup owner.
+
+    Args:
+        plan (SessionPlan): The single pending plan supplied by the current owner.
+        binding (str): Freshly verified destination fingerprint.
+    Returns:
+        StartupFinishCandidate | None: Exact saved Finish or no admissible intent.
+    Raises:
+        OSError: Expected journal or scope evidence is unavailable.
+        ValueError: The journal cannot be decoded safely.
+    """
+    if plan.binding != binding or plan.completed or plan.abandoned or plan.local_only:
+        return None
+    try:
+        journal = WatchQueueStore.read_journal(
+            plan.directory / 'watch-drain.json',
+        )
+    except FileNotFoundError:
+        if active_capture_expects_journal(plan.directory, binding):
+            raise
+        return None
+    cutoff = journal.get('cutoff')
+    scope = journal.get('scope', '')
+    if (
+        journal.get('schema_version') != 2
+        or journal.get('binding') != binding
+        or journal.get('session_id') != plan.session_id
+        or journal.get('frozen') is not True
+        or journal.get('completed') is not False
+        or journal.get('retained_stop', False) is not False
+        or journal.get('force_finished', False) is not False
+        or not isinstance(scope, str)
+        or type(cutoff) not in (int, float)
+        or cutoff <= 0
+    ):
+        return None
+    try:
+        verified_cutoff = float(cutoff)
+    except OverflowError:
+        return None
+    if not math.isfinite(verified_cutoff):
+        return None
+    return StartupFinishCandidate(binding, plan.session_id, verified_cutoff, scope)
+
+
 def inspect_watch_folder(
     folder: Path, supported_suffixes: set[str], recursive: bool,
     cancelled: Event,
@@ -370,11 +739,16 @@ class CaptureCommands(Protocol):
                 or crossed the durable publication boundary.
         """
 
-    def start_contextual(self, target: LinkedUploadTarget) -> None:
+    def start_contextual(
+        self, target: LinkedUploadTarget, *,
+        select_target: Callable[[], None] | None = None,
+    ) -> None:
         """Start Watcher with a registered temporary key for this Photos gallery.
 
         Args:
             target (LinkedUploadTarget): Currently verified selected target and key.
+            select_target (Callable[[], None] | None): Selects that exact target
+                after the previous Watcher writer has stopped.
         Returns:
             None: Transfers the key to the admitted worker when startup succeeds.
         """
@@ -391,6 +765,18 @@ class CaptureCommands(Protocol):
 
         Returns:
             None: Starts the common finalization worker.
+        """
+
+    def resume_pending_finish(
+        self, intent: StartupFinishIntent, expected_binding: str | None = None,
+    ) -> StartupFinishAttempt:
+        """Resume only an exact ordinary persisted Finish after startup.
+
+        Args:
+            intent (StartupFinishIntent): Shared cancellation/admission arbitration.
+            expected_binding (str | None): Binding pinned by an earlier retry.
+        Returns:
+            StartupFinishAttempt: Exact authority and admission outcome.
         """
 
     def force_finish(self) -> bool:
@@ -566,15 +952,14 @@ class CaptureCommands(Protocol):
         """
 
     def set_utc_sync(self, enabled: bool) -> bool:
-        """Persist and apply the Watcher UTC preference through its owner.
+        """Publish the Watcher UTC preference through its runtime owner.
 
         Args:
             enabled (bool): Requested opt-in state.
         Returns:
-            bool: The accepted saved preference.
+            bool: The immediately applied runtime preference.
         Raises:
-            OSError: The current configuration owner could not save the choice.
-            RuntimeError: Finalization or reset prevents a safe change.
+            RuntimeError: Finalization, reset or shutdown prevents enabling.
         """
 
     def load_saved_dispatch(self, session: Path, identity: str) -> str:
@@ -637,12 +1022,15 @@ class CaptureCommands(Protocol):
             FinalizationWorker: Existing worker for creation and delivery as one action.
         """
 
-    def reconcile_workers(self, *, retire_context: bool = True) -> None:
-        """Stop source acquisition after the photograph owner has truly reached exit.
+    def reconcile_workers(
+        self, *, retire_context: bool = True, start_utc: bool = True,
+    ) -> None:
+        """Reconcile source acquisition with the exact photograph owner.
 
         Args:
             retire_context (bool): No dependent report or gallery writer still
                 owns the stopped capture's temporary access.
+            start_utc (bool): Lifecycle admission permits a pending UTC start.
         Returns:
             None: Keeps the recorder and UTC lifetime tied to the exact capture.
         """

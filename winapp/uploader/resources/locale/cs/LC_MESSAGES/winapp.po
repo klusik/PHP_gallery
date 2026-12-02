@@ -15,9 +15,6 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=(n == 1 ? 0 : n >= 2 && n <= 4 ? 1 : 2);\n"
 
-msgid "\n\nKeep the application running in the tray instead of forcing it closed?"
-msgstr "\n\nNechat aplikaci běžet v oznamovací oblasti? Druhá možnost ji vynuceně ukončí."
-
 msgid " · progress "
 msgstr " · průběh "
 
@@ -240,6 +237,12 @@ msgstr "Ověřuji schválený účet…"
 msgid "Checking the saved gallery connection…"
 msgstr "Ověřuji uložené připojení ke galerii…"
 
+msgid "Checking the gallery connection…"
+msgstr "Ověřuji připojení ke galerii…"
+
+msgid "Loading Flight preferences…"
+msgstr "Načítám nastavení letu…"
+
 msgid "Checking the securely saved connection…"
 msgstr "Ověřuji bezpečně uložené připojení…"
 
@@ -332,6 +335,9 @@ msgstr "Konfigurace"
 
 msgid "Configuration changed; run preflight again. Sources were retained."
 msgstr "Nastavení se změnilo. Spusťte kontrolu před importem znovu. Zdroje zůstaly uložené."
+
+msgid "Configuration draft is invalid."
+msgstr "Rozpracované nastavení není platné."
 
 msgid "Configuration error"
 msgstr "Chyba nastavení"
@@ -650,9 +656,6 @@ msgstr "Dokončuje se rozpracovaná práce"
 
 msgid "Finishing setup…"
 msgstr "Dokončuji nastavení…"
-
-msgid "Finishing the current upload before updating…"
-msgstr "Před aktualizací dokončuji probíhající nahrávání…"
 
 msgid "First use may download model files locally."
 msgstr "Při prvním použití se mohou stáhnout soubory modelu."
@@ -1077,6 +1080,15 @@ msgstr "Pozastavit import po dokončení probíhajících požadavků"
 msgid "Pause/resume current import"
 msgstr "Pozastavit nebo obnovit aktuální import"
 
+msgid "Pausing import…"
+msgstr "Pozastavuji import…"
+
+msgid "Preparing the paused import"
+msgstr "Připravuji pokračování importu"
+
+msgid "This import is paused. Use Resume to continue it."
+msgstr "Import je pozastavený. Zvolte Pokračovat."
+
 msgid "PDF unavailable; refresh the list."
 msgstr "PDF není dostupné. Obnovte seznam."
 
@@ -1248,9 +1260,6 @@ msgstr "Obnovuji výchozí nastavení Sledovátka…"
 msgid "Restart now"
 msgstr "Restartovat teď"
 
-msgid "Restart required"
-msgstr "Vyžaduje restart"
-
 msgid "Restart to apply the selected language."
 msgstr "Restartujte WinApp, aby se změna jazyka projevila."
 
@@ -1349,6 +1358,9 @@ msgstr "Vybráno uložené připojení přes API klíč."
 
 msgid "saved flight PDF upload is running"
 msgstr "probíhá nahrávání uloženého letového PDF"
+
+msgid "Saved connection changed before the test could start."
+msgstr "Uložené připojení se změnilo před zahájením testu."
 
 msgid "Saved gallery access expired. Approve the link again."
 msgstr "Platnost uloženého přístupu ke galerii vypršela. Znovu schvalte propojení."
@@ -1728,8 +1740,17 @@ msgstr "Aktualizace {version}"
 msgid "Update canceled before installation."
 msgstr "Aktualizace byla před instalací zrušena."
 
-msgid "Update postponed: current work could not be safely checkpointed. The application remains open; see diagnostics."
-msgstr "Aktualizace byla odložena, protože se nepodařilo bezpečně uložit stav probíhající práce. Aplikace zůstává otevřená. Podrobnosti jsou v diagnostice."
+msgid "The installer download timed out."
+msgstr "Stahování instalátoru trvalo příliš dlouho."
+
+msgid "Changing gallery connection…"
+msgstr "Měním připojení ke galerii…"
+
+msgid "Saved API-key mode could not be verified."
+msgstr "Připojení s uloženým klíčem API se nepodařilo ověřit."
+
+msgid "The saved connection changed before selection."
+msgstr "Uložené připojení se mezitím změnilo."
 
 msgid "Update stopped: {detail}"
 msgstr "Aktualizace zastavena: {detail}"
@@ -1776,8 +1797,35 @@ msgstr "Synchronizace UTC"
 msgid "UTC sync stopped"
 msgstr "Synchronizace UTC zastavena"
 
-msgid "UTC synchronization"
-msgstr "Synchronizace UTC"
+msgid "UTC preference could not be saved. Retrying…"
+msgstr "Volbu synchronizace UTC se nepodařilo uložit. Zkouším to znovu…"
+
+msgid "UTC preference save pending"
+msgstr "Volba synchronizace UTC čeká na uložení"
+
+msgid "Saving settings…"
+msgstr "Ukládám nastavení…"
+
+msgid "AI job claim was not confirmed. The worker stopped."
+msgstr "Převzetí úlohy AI se nepodařilo potvrdit. Worker se zastavil."
+
+msgid "AI completion was not confirmed. The claim is retained."
+msgstr "Dokončení úlohy AI se nepodařilo potvrdit. Stav převzetí zůstává zachovaný."
+
+msgid "AI heartbeat authority could not be verified; job stopped."
+msgstr "Oprávnění heartbeat úlohy AI se nepodařilo ověřit; úloha byla zastavena."
+
+msgid "AI job claim was rejected or could not be verified; no result was reported."
+msgstr "Převzetí úlohy AI bylo odmítnuto nebo se je nepodařilo ověřit; výsledek nebyl odeslán."
+
+msgid "UTC sync is stopping"
+msgstr "Synchronizace UTC se zastavuje"
+
+msgid "UTC sync is starting"
+msgstr "Synchronizace UTC se spouští"
+
+msgid "UTC sync will retry after a startup failure"
+msgstr "Po chybě spuštění se synchronizace UTC zkusí spustit znovu"
 
 msgid "validating"
 msgstr "probíhá ověření"
@@ -2097,9 +2145,6 @@ msgstr "Před zahájením sledování počkejte na dokončení aktualizace."
 msgid "Wait for the current Watcher operation to finish."
 msgstr "Počkejte na dokončení aktuální operace Watcheru."
 
-msgid "Capture cannot start while another operation is active."
-msgstr "Sledování nelze zahájit, dokud probíhá jiná operace."
-
 msgid "Pending uploads could not be retained safely."
 msgstr "Čekající nahrávání se nepodařilo bezpečně zachovat."
 
@@ -2150,6 +2195,9 @@ msgstr "Potvrzené nahrání zůstalo zachováno. Volitelný úklid se nezdařil
 
 msgid "Manual import paused. In-flight requests may still finish."
 msgstr "Ruční import je pozastavený. Probíhající požadavky se ještě mohou dokončit."
+
+msgid "Manual import paused after the current upload settled."
+msgstr "Ruční import byl pozastaven po vyřízení právě probíhajícího nahrávání."
 
 msgid "Manual import resumed."
 msgstr "Ruční import pokračuje."
@@ -2406,9 +2454,6 @@ msgstr "Uložené zprávy se nepodařilo načíst."
 msgid "Select a saved flight."
 msgstr "Vyberte uložený let."
 
-msgid "Some photos could not be loaded. Use Refresh to retry."
-msgstr "Některé fotky se nepodařilo načíst. Zkuste volbu Obnovit."
-
 msgid "Select upload gallery"
 msgstr "Vybrat galerii pro nahrávání"
 
@@ -2469,6 +2514,18 @@ msgstr "Dostupná aktualizace: {version}"
 
 msgid "WinApp is up to date."
 msgstr "WinApp je aktuální."
+
+msgid "WinApp will exit after Settings finishes."
+msgstr "WinApp se ukončí po dokončení operace v Nastavení."
+
+msgid "WinApp will restart after Settings finishes."
+msgstr "WinApp se restartuje po dokončení operace v Nastavení."
+
+msgid "WinApp will exit when the current work is complete."
+msgstr "WinApp se po dokončení rozpracované práce ukončí."
+
+msgid "WinApp will restart when the current work is complete."
+msgstr "WinApp se po dokončení rozpracované práce restartuje."
 
 msgid "Finish the current work in Legacy Tk before switching to Qt."
 msgstr "Před přepnutím na Qt dokončete rozpracovanou práci v režimu Legacy Tk."
@@ -2565,3 +2622,71 @@ msgstr "Připojení k nahrávání se během přípravy Watcheru změnilo. Znovu
 
 msgid "Linked gallery access expired or changed. Reconnect before starting Watcher."
 msgstr "Přístup k propojené galerii vypršel nebo se změnil. Před spuštěním Watcheru se znovu připojte."
+
+msgid "Settings are still saving"
+msgstr "Nastavení se ještě ukládá"
+
+msgid "Wait for the current settings save to finish before closing."
+msgstr "Před zavřením počkejte na dokončení ukládání nastavení."
+
+msgid "Will retry reading the saved Finish request."
+msgstr "Načtení uloženého požadavku na dokončení se zopakuje."
+
+msgid "Pending Finish inspection could not verify retained work."
+msgstr "Při kontrole požadavku na dokončení se nepodařilo ověřit uloženou práci."
+
+msgid "Waiting for SimConnect to release the flight recorder."
+msgstr "Čeká se, až SimConnect uvolní záznam letu."
+
+msgid "The setting was saved. Windows startup could not be updated."
+msgstr "Nastavení se uložilo. Automatické spuštění ve Windows se nepodařilo změnit."
+
+msgid "Could not verify upload access for the selected gallery. Reconnect the linked account and try again."
+msgstr "Nepodařilo se ověřit oprávnění k nahrávání do vybrané galerie. Znovu propojte účet a zkuste to znovu."
+
+msgid "Watcher reset accepted. It will continue when the active operation finishes."
+msgstr "Požadavek na reset Watcheru byl přijat. Po dokončení aktivní operace bude pokračovat."
+
+msgid "Watcher startup is already in progress."
+msgstr "Spuštění Watcheru již probíhá."
+
+msgid "Watcher start accepted. {reason} It will continue automatically."
+msgstr "Požadavek na spuštění Watcheru byl přijat. {reason} Bude automaticky pokračovat."
+
+msgid "Previous temporary gallery access could not be closed."
+msgstr "Předchozí dočasný přístup ke galerii se nepodařilo ukončit."
+
+msgid "Watcher is unavailable in this app session."
+msgstr "Watcher není v této relaci aplikace dostupný."
+
+msgid "This linked gallery does not allow uploads. Reconnect with upload access."
+msgstr "Tato propojená galerie nepovoluje nahrávání. Znovu ji propojte s oprávněním k nahrávání."
+
+msgid "Watcher could not be queued while this Photos operation is active. Try again when it finishes."
+msgstr "Watcher nelze zařadit do fronty, dokud v aplikaci Fotky probíhá tato operace. Zkuste to znovu po jejím dokončení."
+
+msgid "The current Watcher operation is finishing."
+msgstr "Dokončuje se aktuální operace Watcheru."
+
+msgid "Reconnect the linked gallery before starting Watcher."
+msgstr "Před spuštěním Watcheru znovu propojte galerii."
+
+msgid "The selected gallery changed. Reopen its menu and try again."
+msgstr "Vybraná galerie se změnila. Otevřete její nabídku znovu a zkuste to znovu."
+
+msgid "Watcher start cancelled while the previous upload finished."
+msgstr "Spuštění Watcheru bylo zrušeno, zatímco se dokončovalo předchozí nahrávání."
+
+msgid "Watcher reset is already queued."
+msgstr "Reset Watcheru již čeká ve frontě."
+msgid "The photo renderer setting could not be saved."
+msgstr "Nastavení vykreslování fotek se nepodařilo uložit."
+
+msgid "AI processing stopped because WinApp could not check the task with the gallery."
+msgstr "Zpracování pomocí AI se zastavilo, protože WinApp nemohl ověřit úlohu u galerie."
+
+msgid "WinApp is waiting for the gallery to confirm the previous AI task. It will check again."
+msgstr "WinApp čeká, až galerie potvrdí předchozí úlohu AI. Za chvíli ji zkontroluje znovu."
+
+msgid "The gallery is unavailable for AI processing. WinApp will check again."
+msgstr "Galerie je pro zpracování pomocí AI dočasně nedostupná. WinApp to zkusí znovu."

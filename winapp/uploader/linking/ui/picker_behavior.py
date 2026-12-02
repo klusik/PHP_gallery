@@ -217,6 +217,7 @@ class LinkingPickerBehaviorMixin:
             nonlocal saved
             own_request = self._owns_website_request()
             busy = ((self._worker is not None and self._worker.is_alive())
+                    or getattr(self, '_linked_target_selection_owner', None) is not None
                     or ((own_request or submitted) and not self._events.empty()))
             if saved is None and not busy and self._recent_link_path is not None:
                 saved = saved_desktop_gallery_addresses(

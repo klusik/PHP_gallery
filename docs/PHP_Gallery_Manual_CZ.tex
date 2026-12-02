@@ -65,8 +65,8 @@
 
 % Metadata vydání jsou zde, takže aktualizace vydání vyžaduje jedinou úpravu
 % verze.
-\newcommand{\version}{1.8.8}
-\newcommand{\manualdate}{1.~prosince~2026}
+\newcommand{\version}{1.8.9}
+\newcommand{\manualdate}{2.~prosince~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -1833,7 +1833,13 @@ nahrát do~galerie běžícího Watcheru.
 Na~Windows můžete ve~fotografiích také propojit účet pro~nahrávání a~vybrat
 galerii. S~příslušným oprávněním tam také vytvoříte galerii nebo upravíte metadata.
 Po~restartu se ověřený nedokončený import otevře k~prohlédnutí a~ručnímu
-opakování. Qt se otevře i~tehdy, když rozpracované úlohy vyžadují další ověření.
+opakování. Import, který už zkusil odeslat soubor, potřebuje pro další pokus
+původní žurnál fronty. Pokud chybí, WinApp zachová úlohu a~soubory ke kontrole.
+Běžící import ukazuje důvod a~známý čas bezpečného automatického opakování.
+V~naplánovaný čas pokračuje sám. Pozastavení i~zrušení zůstávají dostupné.
+Qt může dokončit vyžádaný restart po~uložení nastavení nebo testu připojení.
+Nová operace nebo výslovné ukončení má přednost.
+Qt se otevře i~tehdy, když rozpracované úlohy vyžadují další ověření.
 Při~selhání startu Qt se~otevře Legacy Tk. Volba \codeword{--gui-backend tkinter}
 platí pro~jedno spuštění. Čekající změnu můžete zrušit v~\ui{Nastavení}.
 
@@ -1866,16 +1872,37 @@ acknowledgement. Fotografická fronta může čekat déle než pět minut.
 Pasivní kontrola čte poslední potvrzený obraz fronty a~nečeká na pomalý zápis.
 Rozhodnutí se odmítne bez čekání, pokud writer nebo nedokončený či neznámý
 transport drží zámek změn; původní vlastník ponechá své leases až do skutečného
-konce requestu. Po serverovém 429 chrání živé čekání také monotonic deadline
-vedle trvalého termínu a~\ui{Přeskočit fotografii} jej nemůže obejít.
+konce requestu. Změny systémového času za běhu WinApp nemění délku známého
+serverového čekání. Po~restartu platí uložený termín. \ui{Přeskočit fotografii}
+nemůže obejít serverový limit.
 Vedle stávajícího výslovného přeskočení přesné zachované nejisté, blokované nebo
 neautorizované hlavy nabízí kontrola Skip také pro nestabilní generaci nebo
 místní předodesílací opakování zdroje, stability či přípravy. Znovu ověří
 stejnou session, hlavu, generaci zdroje a~cíl; odmítne je při aktivním requestu,
 uloženém rozhodnutí obnovy nebo starší nejisté značce. Hlava s~limitem zachová
 uložený termín a~pokračuje stejným retry; přeskočení čekání neobejde.
+Při volbě ukončení nebo restartu během dokončování Tk i~Qt zobrazí, co se stane
+po úspěšném dokončení a~uvolnění rozpracované práce. Pokud se dokončení nezdaří
+nebo ho zrušíte, WinApp zůstane otevřený.
+Pokud Watcher používá dočasný přístup ke galerii, WinApp zůstane otevřený, dokud
+galerie nepotvrdí jeho uzavření. Při nejistém výsledku je dostupná volba obnovy.
+Pokud je zapnuté zavírání do oznamovací oblasti a~oblast je dostupná, zavření
+okna nahradí čekající ukončení či restart a~WinApp poběží dál na pozadí.
 Po restartu pokračuje ověřený Finish stejného cíle automaticky;
 odvolání legacy klíče zachovává samostatné nové potvrzení.
+Tk i~Qt znovu zkusí načíst dočasně nedostupný požadavek na dokončení pro
+stejnou galerii. Pokud deník při otevření okna Qt stále chybí, Fotky a~místní
+historie zůstávají dostupné a~WinApp ověřuje původní požadavek na pozadí. Po
+ověření přesné relace pokračuje dokončení ve stejném okně bez dalšího kliknutí.
+Otevřená stránka zůstane na místě. Při chybějícím deníku zůstávají původní
+snímky uložené a~relace čeká na kontrolu. Nový ruční Start v~Qt použije vlastní
+frontu. Zastavené, vynuceně dokončené a~nejednoznačné relace zůstávají ke kontrole.
+Pokud je seznam čekajících snímků uložený v~nesprávném pořadí, Watcher obnoví
+pořadí podle ověřené fronty, pokud seznam obsahuje stejné snímky. Před výměnou
+journalu uloží přesnou diagnostickou kopii poškozeného souboru. Rozdíl
+v~seznamu snímků vyžaduje kontrolu.
+Neznámý výsledek prvního uploadu lze posoudit v~kontrole obnovené fronty.
+Po uložení rozhodnutí může stejný Finish pokračovat v~rámci své lhůty.
 Nové lety v~propojeném režimu přikládají PDF rozbory do původní upload galerie
 přes živé oprávnění propojeného účtu. Dokončení vyžaduje potvrzený checksum
 každé jazykové verze. Chyba zachová lokální PDF pro opakování; starší server
@@ -1900,7 +1927,8 @@ schváleným připojením k~webu. Pokud přístup není k~dispozici, fronta zůs
 pozastavená s~originály, reporty a~historií uploadu. Start Watcher vytvoří
 novou hranici capture.
 Běžný Finish čeká na~vlastní fronty a~závěrečný scan. Na~záznamník čeká jen
-u~aktivních reportů stejné relace; photo-only a~opuštěné relace dokončí bez
+u~aktivních reportů stejné relace. Pokud SimConnect ještě neuvolnil záznam
+letu, report čeká na jeho závěrečný checkpoint. Photo-only a~opuštěné relace dokončí bez
 čtení telemetrie. Nečeká na~cizí idle Watcher ani na~dobíhající UTC čtení
 a~neopakuje prázdné automatické dokončování. Diagnostika rozlišuje
 relaci capture od~fronty pracovníka.
@@ -1943,8 +1971,8 @@ před odesláním. Nové nalinkování ani smazání místních souborů histori
 nevymaže. Kontrola rozlišuje starší nejistou operaci od aktuální
 neodeslané fotky; review starší operace nepotvrzuje upload nové.
 Odmítne-li kapacita fronty zdroj, originál zůstane mimo přijatou FIFO a scan
-nemůže potvrdit úplný závěrečný výsledek. Malý profilový záznam blokuje novou
-capture ve stejné nebo překrývající se fyzické složce, i po odstranění staré
+nemůže potvrdit úplný závěrečný výsledek. V~Tk profilový záznam blokuje nové
+sledování ve stejné nebo překrývající se složce, i~po odstranění staré
 fronty nebo změně cíle. Dokončete či zkontrolujte přesně původní session a
 zachovejte všechny přijaté nebo nejisté originály. Chcete-li pokračovat se
 soubory prokazatelně nepřijatými do fronty, spusťte Watcher v jiné prázdné
@@ -2074,7 +2102,9 @@ zneplatní. Výběr alba ve~Fotkách nenahradí název upload cíle.
 Horní ovládání API klíče otevře
 kompaktní dialog se skrytým klíčem a~volbou
 \ui{Save \& Test}; toto ovládání zůstává v~záhlaví dostupné na každé
-obrazovce. Neuložené změny nenahradí uložený klíč. Hlavička aplikace
+obrazovce. Neuložené změny nenahradí uložený klíč. V~Tk se údaje ukládají
+na~pozadí. Při chybě zůstane návrh v~dialogu k~opravě. Volba
+\ui{Save \& Test} spustí test připojení až po~ověření uložených údajů. Hlavička aplikace
 nabízí také Nastavení, aktualizace a~nápovědu. Obrazovka Watcher zobrazuje
 cílovou galerii, vybranou cestu složky, stav sledování a~varování před smazáním
 zdrojů.
@@ -2142,6 +2172,12 @@ ve Watcher i~Importu. Tři tečky ukážou další možnosti. Křížek
 účtu a~galerii znovu vyberte. Rozšířená oprávnění najdete v~Nastavení pod
 \ui{Manage link…}. Upload přes API používá vlastní \ui{Gallery URL}
 a~klíč omezený na galerii.
+Qt ověřuje vybrané připojení na~pozadí. Zavřením dialogu během ověřování
+zrušíte čekající akci. Volba \ui{Zapomenout uložené propojení} vyžaduje
+potvrzení odebrání místních přihlašovacích údajů pro zobrazený web.
+Pokud běží už jen zápis propojení, ukončení nebo restart počká, až doběhne.
+Qt ověřuje a~ukládá rozšířená oprávnění správce pro Fotky na~pozadí
+a~zachová vybranou galerii pro nahrávání.
 V~Qt spustíte Watcher jedním kliknutím na \ui{Spustit watcher pro tuto galerii},
 pokud už propojení umožňuje nahrávat. Připojení, odpojení, výběr cílové
 galerie a~spuštění Watcheru ukončují přednačítání do~cache.
@@ -2329,8 +2365,8 @@ místní obnovu. Čekající originály a~historie cíle zůstávají zachované
 
 Fotografie a~náhledy mají
 samostatný limit 600 požadavků na IP a~3\,600 celkem za pět minut.
-Při HTTP~429 aplikace zobrazí upozornění a~pozastaví načítání dopředu do
-volby \ui{Retry}. Při spuštění ze zdrojů musí být Pillow ve stejném
+Při HTTP~429 bez použitelné prodlevy může být potřeba volba \ui{Zkusit znovu}.
+Při spuštění ze zdrojů musí být Pillow ve stejném
 interpretu Pythonu. Volba \ui{Zkusit znovu}
 načte obsah, který se~nepodařilo načíst. Kolečkem, posunem dvěma prsty nebo
 klávesami + a~\ensuremath{-} měníte přiblížení. Klávesa 0 pohled obnoví a~tažením fotku
@@ -2371,6 +2407,10 @@ ruční akce \ui{Retry}. Uložené náhledy mají přednost. Indikátor zmizí p
 prvního použitelného viewportu, zatímco další čtení pokračují na pozadí. Stejné
 chování platí pro vykreslení Canvas i~nativní; zrušení a~kontrola generace
 session blokují zastaralé výsledky a~zveřejnění v~Tk zůstává ve vlákně GUI.
+Při dočasném výpadku spojení Qt samo zopakuje načtení aktuálního alba.
+Stav ukáže čas dalšího pokusu nebo čekání na~dokončení předchozího čtení.
+Výběr a~otevřený Lightbox zachová, pokud je fotka stále dostupná a~její
+ověřená oprávnění a~údaje o~obsahu se nezměnily.
 Nedávná metadata alba se zobrazí ihned ze stejné živé session a~současně se
 obnoví ze serveru, bez dalšího filtrování viditelnosti v~klientovi. Nezměněná
 obnova zachová dlaždice a~aktualizuje stáří ověření. Velké varianty náhledů JPEG
@@ -2395,10 +2435,10 @@ aktualizace pohledu. Jde o~lokální pozorování; plynulost vyžaduje ruční o
 Jeden worker předává hotové náhledy v~omezených sériových dávkách bez čekání
 na samostatný GUI polling mezi fotkami. Hotové výsledky a~zásahy dekódované
 cache se připojují po malých částech v~GUI; přednostní akce a~změna pohledu
-přeruší zbývající čtení. Krátká místní pauza po přechodné chybě transportu
-znovu spustí čekající náhledy až po jejím uplynutí a~ukončení předchozího
-požadavku; HTTP~429 dál čeká na stávající ruční volbu \ui{Zkusit znovu}. Request gate
-session nadále řídí schválený transport.
+přeruší zbývající čtení. Tk i~Qt po dočasné chybě automaticky zkusí načíst
+chybějící náhledy v~otevřené galerii. Už zobrazené náhledy zůstanou na místě.
+Další pokus počká na dokončení předchozího požadavku a~dodrží platnou
+prodlevu z~HTTP~429. Request gate session nadále řídí schválený transport.
 Diagnostika odděluje disk, čekání na gate, obnovu přihlášení, transport médií,
 dekódování, čekání ve frontě a~aplikaci v~Tk. Studené a~teplé procházení
 porovnávejte zvlášť; tato měření neprokazují FPS.
@@ -2425,6 +2465,10 @@ Nabídka cache má volbu \textbf{Přednačíst pouze náhledy} vybrané přímé
 Pokračuje z~aktuální schválené cache, ustupuje procházení, respektuje Retry-After
 a~nestahuje full photos ani podgalerie. Dokončení neznamená připravený lightbox;
 původní \textbf{Přednačíst galerii} nadále zahrnuje obě varianty.
+Když se v~Qt přednačítání vůbec nerozběhne, aplikace to u~stejné galerie
+zkusí ještě jednou. Opakované odmítnutí se zobrazí ve stavu přednačítání.
+Při obnově stejné oprávněné galerie zůstane v~Qt vidět seznam i~výběr.
+Pokud server pošle platný Retry-After, načtení seznamu se po čekání zopakuje.
 První otevření použije sjednaný ověřovaný přenos Admin fotek přímo;
 ukládání plných soukromých fotek stále vyžaduje výslovnou místní volbu přednačtení.
 Novější ověřená stránka se stejným snímkem a~silným validátorem může potvrdit
@@ -2465,7 +2509,9 @@ Neúspěšné zápisy a~no-store nepotvrzují úplnost náhledů. Sériové FIFO
 zachovává prostor viewportu a~Watcheru; spekulativní fronty neblokují preload.
 Rychlost hostingu a~skutečná varianta vyžadují domluvený živý test.
 Pravý inspector ukládá samostatnou požadovanou šířku pro skrytí, restart
-a~resize. RAM je working set tohoto Windows procesu nebo RSS v~macOS bez
+a~resize. Rozměry a~poloha okna i~šířky panelů se ukládají na pozadí. Při
+běžném ukončení dostane poslední poloha krátký čas na uložení.
+RAM je working set tohoto Windows procesu nebo RSS v~macOS bez
 child processes; per-process VRAM zůstává neznámá. Decoded RAM má limit 256~MiB.
 Velké fotky nevytlačují náhledy. Uchování galerií a~volby soukromého přednačtení
 zůstávají společné. Vypnutí uchování nejprve ověří kapacitu všech cílových kopií.
@@ -2481,6 +2527,8 @@ neověřený stav. Část katalogu neprokazuje úplné pokrytí. Ikona v~záhlav
 otevře nabídku galerie.
 \ui{Přednačíst galerii} připraví přímé fotky, náhledy i~snímky pro lightbox,
 na pozadí s~průběhem a~možností zrušení. Podgalerie jsou samostatné cíle.
+Pokud se pokus o~spuštění v~Tk vůbec nerozběhne, aplikace ho jednou zopakuje.
+Při skončení bez výsledku zobrazí chybu a~už připravené fotky ponechá.
 \ui{Uchovat přednačtenou} ponechá úspěšně připravená data mimo běžné čištění
 i~limity počtu a~velikosti, také po restartu. Vypnutí vrátí galerii pod běžná
 pravidla cache, která mohou přebytečná data uvolnit. Zrušení ponechá hotové
@@ -2693,15 +2741,24 @@ končí před zápisem migračního checkpointu runnerem.
 Samostatná volba zapamatování ve Windows přes HTTPS používá starší offline
 oprávnění. Vyprší po 30~dnech nebo sedmi dnech nečinnosti podle toho, co
 nastane dříve. WinApp může schválené uložené propojení obnovit po restartu.
+Tk i~Qt po dočasném selhání ověření serveru a~ukončení spojení zkusí ověření
+ještě jednou. Obnovu tokenu zopakují pouze tehdy, když původní požadavek nezačal
+a~uložený přístup zůstává ověřený.
 Ověření lze spustit i~volbou \ui{Reconnect saved link}.
 Klient údaj jednou obmění a~ověří identitu serveru. Pokud stejný ověřený
 server výslovně odmítne vypršelý nebo odvolaný obnovovací údaj, WinApp tento
 uložený údaj odstraní. Nové propojení schvalte v~prohlížeči po volbě
 \ui{Připojit web}. Při spuštění zůstává schválení na vás. Nejistá odpověď
-nebo chyba úložiště zablokuje použití původního údaje. Pokud při spuštění
+nebo chyba úložiště zablokuje použití původního údaje. WinApp odstraní značku
+čekající obnovy pouze po dokončeném transportu, který potvrzuje, že požadavek
+na obnovu tokenu vůbec nezačal; ověří původní údaj a~zachová stejné schválení
+pro další pokus. Požadavek, který mohl dorazit na server, zůstává zablokovaný
+a~nikdy se neopakuje. Pokud při spuštění
 nedokončená obnova blokuje uložené připojení k~nahrávání, Galerie v~Qt nabídne
 \ui{Znovu schválit uložené propojení} pro stejný účet, galerii a~rozsah
-oprávnění. Zkontrolujte propojení
+oprávnění. Qt uložené propojení ověřuje na~pozadí a~ponechá vám otevřený
+pohled ve~Fotkách. Ukončení aplikace stáhne čekající kontrolu nebo vyčká
+na~již zahájený zápis přihlašovacího údaje. Zkontrolujte propojení
 na serveru a~případně použijte \ui{Forget saved link} před novým propojením.
 Místní zapomenutí neruší serverový grant a~současná relace může zůstat aktivní.
 Uložený klíč \texttt{pgu\_} zůstává nezávislý. Skutečné Windows a~obnova po
@@ -2750,8 +2807,11 @@ souborů, metadat simulátoru
 a~volitelného mazání zdrojů. Při běžícím sledování nelze nastavení měnit;
 nejprve
 je nutné sledování zastavit. \ui{Choose folder…} uloží složku přímo ve
-Watcheru. \ui{Start Watcher} upozorní, pokud složka chybí.
+Watcheru. V~Qt se složka ukládá na pozadí a~zobrazí se po ověření zápisu.
+\ui{Start Watcher} upozorní, pokud složka chybí.
 \ui{Save watcher settings} uloží nastavení Watcheru pro příští spuštění.
+Tk i~Qt ukládají na pozadí a~panel zavřou po ověření zápisu. Při chybě zůstanou
+rozepsané hodnoty k~opravě nebo opakování.
 \ui{Cancel}, klávesa Escape nebo zavření okna obnoví původní cestu,
 počet ignorovaných souborů, čas kontroly a~nastavení.
 \ui{Sync UTC time} zůstává volitelná a~je vedle hlavních tlačítek.
@@ -2793,10 +2853,31 @@ handle ověří identitu a~bajty původního souboru a~smaže tentýž otevřen�
 Změněné, přesměrované, hardlinkované či obsazené soubory zůstanou s~varováním.
 Shoda inventáře ani nejistý upload mazání nepovolí. Ostatní platformy, ruční
 importy a~zdrojové ZIPy zdroje zachovávají. Přepínač mazání Watcheru platí
-jen pro sledované snímky; nemaže soubory vybrané pro ruční Import. Odvolání
-API klíče
+jen pro sledované snímky; nemaže soubory vybrané pro ruční Import. Pozastavení
+nebo zrušení importu zabrání odeslání připraveného požadavku. Již odeslaný
+požadavek může doběhnout. Jakmile Import zobrazí stav Pozastaveno, zůstane
+pozastavený i~po restartu. Pokračovat naváže další položkou stejné fronty. Při
+krátkém výpadku čtení úložiště zkusí pokračování znovu samo. Když
+Qt při startu dočasně nemůže ověřit uložený Import, zkusí to znovu na pozadí.
+Ověřený pozastavený Import pak zpřístupní bez přepnutí otevřené stránky.
+Po~přerušení může Qt navázat na~již běžící Import ve~stejné galerii a~frontě.
+Pokračuje položkami, u~nichž ověří, že~se~neodeslaly, a~použije odpovídající
+uložená potvrzení. Potvrzené zrušení platí i~po restartu. Při nejistém
+výsledku zůstanou původní soubory dostupné k~posouzení.
+Odvolání API klíče
 z~letového workflow je dočasně nedostupné. Ochrana režimu GUI a~obnova po pádu
 se stále dokončují a~nejsou kvalifikované.
+
+Ve Fotkách se může vybraná fotka připravovat v~prohlížeči, i~když se v~mřížce
+ještě načítají náhledy. Zvolená velikost dávky náhledů začne platit po uložení.
+Během ukládání můžete aplikaci dál používat.
+Nastavení letu se použije po ověření uloženého souboru. Qt ho kontroluje na
+pozadí. Pokud se ověření nepodaří, zobrazí poslední známou volbu.
+Pokud Qt při startu ještě nemá ověřenou kopii, zpřístupní úpravy po ověření.
+
+Pokud je úložiště už známé relace Watcheru dočasně nedostupné, nechte WinApp
+otevřenou. Jakmile se uložená fronta vrátí a~lze ji ověřit, WinApp automaticky
+naváže na původní dokončení.
 
 \subsection{Start s~Windows a~jedna běžící instance}
 
@@ -2804,8 +2885,10 @@ Nainstalovaný uploader se ve výchozím stavu spustí po přihlášení do Wind
 rovnou minimalizovaný v~oznamovací oblasti. Přepínač
 \ui{Start with Windows (minimized to tray)} v~\ui{Settings > App \&
 integrations}
-se uloží okamžitě. Vypnutí odstraní autostart aktuálního uživatele; aktualizace
-volbu zachovají. Instalátor nastavení použije i~při zrušeném závěrečném spuštění
+se začne ukládat na pozadí. Vypnutí odstraní autostart aktuálního uživatele.
+Aktualizace volbu zachovají. Pokud Windows změnu autostartu odmítne, uložená
+volba zůstane vybraná. Nové uložení nastavení zopakuje registraci.
+Instalátor nastavení použije i~při zrušeném závěrečném spuštění
 aplikace. Zdrojové spuštění přes Python autostart Windows nemění. Sledování
 a~ruční import z~nečinného stavu vyžadují výslovné spuštění.
 Aktivní Watcher může pokračovat po běžném Quit a~novém spuštění. Ukončení
@@ -2813,7 +2896,9 @@ nejprve dokončí práci přijatých zapisujících vláken, ověří původní 
 a~frontu a~potvrdí uzavření starého dočasného klíče. Teprve pak uloží samostatný
 obnovovací záznam bez přihlašovacích údajů. Během jeho stávající platnosti
 24~hodin aplikace obnoví přesný web/účet/galerii, ověří oprávnění a~naváže
-na stejnou frontu a~záznam s~novým dočasným přístupem. Stop, Finish a~odpojení
+na stejnou frontu a~záznam s~novým dočasným přístupem. Tk záznam připravuje
+a~ověřuje na pozadí při ukončení, restartu i~aktualizaci. Nové sledování se
+během přípravy nepřijímá. Stop, Finish a~odpojení
 tento záměr zruší; zastavené sledování se samo nespustí.
 Spuštění počká na připravenost režimu. Dočasná chyba čtení checkpointu nebo
 ověření galerie zachová stejný záměr pro omezené opakování; neplatný stav,
@@ -2849,9 +2934,15 @@ opakuje pouze toto rozhodnutí a~nevytváří nové schválení. Když příkaz 
 jiný aktivní místní vlastník, stav uvede jeho název a~další bezpečný krok.
 Nezávislé čtení nezabírá zapisovací vlastnictví Watcheru.
 
+V~Qt má \ui{Start Watcher} přednost před automatickou obnovou. Zastaví předchozí
+Watcher a~spustí sledování pro vybranou galerii, jakmile se uvolní předchozí
+zápis uploadu. Úvodní scan vyloučí existující soubory i~při použití stejné
+složky. Starší fronty zůstávají svázané s~původní galerií.
+
 V~kartě Watcher volba \ui{Watcher factory reset…} po potvrzení zastaví
 sledování a~obnoví výchozí nastavení. Zapomene cílovou galerii, složku,
-fronty i~záměr pokračovat po restartu. Již odeslaný upload může dorazit
+fronty i~záměr pokračovat po restartu. Qt odstraní i~staré ochranné záznamy
+složek. Již odeslaný upload může dorazit
 na server. Snímky, reporty, logy i~nastavení ostatních karet se zachovají.
 Pro nový start zvolte \ui{Connect Watcher…} a~vyberte složku.
 Do logu se zapíše výsledek resetu i~obnovené nastavení.
@@ -2879,6 +2970,8 @@ V~\ui{Nastavení > Rozhraní > Backend rozhraní} je~pro~profil bez platné ulo�
 výchozí \ui{Qt / PySide6}. K~dispozici je také \ui{Legacy Tk}.
 Běžný instalátor Windows zahrnuje Qt. Při~běhu ze~zdrojů použijte Qt závislosti
 z~kompletních požadavků.
+Qt ukládá volbu backendu i~jazyka pro~příští start na~pozadí. Při dočasném
+zamčení souboru zápis zopakuje. Restart s~novou volbou nabídne po~ověření.
 Volba se projeví po~\ui{Restartovat WinApp}. Rozpracovaná úloha musí skončit
 nebo mít ověřený záznam pro~pokračování. Obě rozhraní sdílejí stejný profil.
 Pokud Qt nemůže ověřit uložený stav úloh, Fotky a~místní historie zůstanou
@@ -2914,7 +3007,8 @@ pro nové profily a~starší profily bez uloženého klíče; výslovně uložen
 nadále zvolí nativní widgety. Volba se~vyhodnotí při startu ještě před otevřením
 jakéhokoli vieweru Fotek. Nápověda zní přesně:
 “Use experimental virtualized Canvas rendering for photo galleries.
-Requires application restart.” Změna vyžaduje restart aplikace. Volitelná
+Requires application restart.” WinApp uloží volbu na pozadí a~po ověření
+zobrazí ve stavovém řádku upozornění na restart. Volitelná
 proměnná \codeword{PHP_GALLERY_CANVAS_GRID} má přednost: bez ní platí uložená
 volba; přesné \codeword{1} zapne Canvas; přesné \codeword{0} i~jakákoli jiná
 přítomná hodnota zvolí nativní widgety. Rozhodnutí vlastníka z~2026-11-17
@@ -2956,6 +3050,10 @@ Neúspěšná síťová kontrola zachová ověřenou nabídku v~mezipaměti i~po
 před obnovením se nabídka znovu ověří. Úspěšná kontrola bez aktuální nabídky
 skryje banner, označení v~hlavičce i~odznak tray.
 
+Stažení instalátoru má časový limit podle zveřejněné velikosti souboru.
+Po~jeho uplynutí WinApp oznámí, že~stahování trvalo příliš dlouho.
+Otevřít lze pouze úplný a~ověřený instalátor.
+
 Aktualizace automaticky zapisují fázi, krok, výsledek a~dobu trvání do
 \path{watcher.log}. Síťové chyby zachovají stav HTTP a~typ přenosové příčiny;
 u~přenosu je uveden známý počet bajtů. Kontrolní bod, předání pomocníkovi
@@ -2968,6 +3066,10 @@ technické podrobnosti jsou v~běžném logu bez zapínání ladicího režimu.
 úspěšné kontrole. Obsahuje také chyby Fotek v~aktuálním propojení a~rozlišuje
 čtení katalogu, přenos náhledu a~dekódování obrázku. Přepnutí alba tyto údaje
 zachová; změna schváleného aktivního propojení přehled chyb Fotek vymaže.
+Diagnostika podpory v~Qt ukáže aktuální fázi aktualizace, její dobu trvání
+a~poslední zaznamenaný krok připojení nebo instalace i~během čekání.
+Qt lze zavřít během úklidu starší stažené aktualizace. Příští stahování
+prověří starší označené složky. Instalátor otevřený mimo WinApp zůstane dostupný.
 Chyby preloadu se také zapisují do běžného logu, viditelného Logu
 i~kopírovatelné diagnostiky; rozlišují výpis, kontrolu cache, přenos
 a~závěrečné ověření. Výsledek uvádí počty zpracovaných, uložených
@@ -2979,17 +3081,21 @@ Ekvivalentní opakované nebo rozdělené direktivy cache jsou podporované při
 zachování autorizačních značek a~soukromého ověřování. Další delší stáří
 neprodlouží místní limit 60 sekund; neslučitelná pravidla ukládání nepovolí
 a~prohlížení s~no-store zůstává dočasné.
-Události pracovníků zachovávají pořadí FIFO. GUI předá řízení mezi dokončenými
+GUI zachovává pořadí FIFO pro dokončení a~logy. Tk uchovává jen nejnovější
+čekající přehled aktuální fronty Watcheru. GUI předá řízení mezi dokončenými
 událostmi po~nejvýše 64 zprávách nebo osmi milisekundách práce a~pokračuje
 za~16~ms; prázdná fronta zachová interval 200~ms. Jedna pomalá událost může
-tento kooperativní rozpočet překročit. Historie a~ukládání aktivity zůstávají
-okamžité, ale překreslení tabulky se~slučují. Kopírovaná diagnostika uvádí počty
+tento kooperativní rozpočet překročit. Historie Activity se ukládá vlastní
+frontou na pozadí a~překreslení tabulky se slučují. Import a~Watcher mohou
+ukládat přijatou práci i~při výpadku souboru Activity. Kopírovaná diagnostika uvádí počty
 a~trvání dávek pro ruční měření, nikoli zaručenou odezvu obrazovky.
 
 \subsection{Poloha simulátoru ve Windows}
 
 \ui{Sync UTC time} u~ovládání sledované složky je ve výchozím stavu vypnuté
-a~ukládá vlastní předvolbu. Při sledování samostatný pracovní proces kontroluje
+a~ukládá vlastní předvolbu odděleně od nastavení režimu nahrávání. Starší profil
+Watcheru určuje výchozí volbu jen do chvíle, než existuje novější místní
+předvolba. Při sledování samostatný pracovní proces kontroluje
 MSFS 2020 i~2024 každých 10 sekund. Porovnává celé datum a~čas UTC simulátoru
 s~Windows UTC; pouze absolutní odchylka nad 60 sekund vyvolá nastavení roku,
 pořadového dne v~roce, hodiny a~minuty a~následné nové čtení výsledku.
@@ -2997,6 +3103,14 @@ Vyžaduje načtený nepozastavený let, rychlost 1x a~pět sekund ustáleného s
 Menu, načítání, pauza a~jiné rychlosti zápisy pozastaví. Zastavení z~okna či
 traye
 a~úplné ukončení práci UTC zruší; skrytí do traye ji zachová. Volba se pamatuje.
+Vypnutí synchronizace okamžitě zablokuje další zápisy UTC. Již přijaté volání
+SimConnect může doběhnout. Aplikace do skutečného ukončení workeru zobrazuje stav
+zastavování. Sledování složky, fronta nahrávání a~záznam letu pokračují. Když se
+místní předvolbu nepodaří uložit, přepínač zachová zvolený stav a~aplikace
+uložení zkusí znovu na pozadí. Opětovné zapnutí během aktivního sledování
+automaticky obnoví synchronizaci po ukončení předchozího workeru, pokud ji
+sledování stále povoluje.
+Dokončení sledování nebo ukončení aplikace čekající spuštění zruší.
 Tři neověřené opravy s~odstupem 30 sekund pozastaví dané spojení do opětovného
 připojení. Nahrávání a~získávání polohy fotografie zůstávají nezávislé.
 
@@ -3050,7 +3164,18 @@ vyžaduje SHA256 ze souboru GitHubu nebo odpovídajícího
 aktualizaci odmítnou; shodné instalátory ve více vydáních CMS jsou přijímány.
 Přihlašovací údaje galerie se na GitHub neposílají.
 
+Pokud je uložení nastavení nebo test připojení jedinou překážkou, WinApp
+po~dokončení operace sám provede zadané ukončení nebo restart. Pokud uložení
+selže, okno s~rozepsaným nastavením zůstane otevřené.
+Pokud se pouze připravuje start Watcheru, WinApp požádá o~jeho zrušení.
+Po uvolnění přípravy naváže původním ukončením nebo restartem.
+Při závěrečném ukončování v~Legacy Tk okno reaguje i~během čekání
+na~ukončení nezbytných operací. Poté WinApp dokončí zadané ukončení nebo restart.
+Pokud je zapnuté zavírání do oznamovací oblasti, lze je během čekání zvolit
+a~ponechat tam WinApp i~nabídku aktualizace.
+
 Volba \ui{Update} stáhne a~ověří instalátor s~průběhem a~možností zrušit stahování.
+Při přípravě instalace Tk i~Qt zobrazují animovaný indikátor průběhu.
 Při aktualizaci v~klidu se znovu otevře zvolené rozhraní. Aktivní Watcher
 se obnoví pouze z~checkpointu odpovídajícího lístku instalátoru.
 Aktivní Watcher dokončí právě nahrávaný snímek včetně potvrzení, uloží frontu
@@ -3282,7 +3407,9 @@ zastaveném Watcheru. Výběr potvrdí cíl a~ukáže revize, datum a~jazyky.
 Pomocí Ctrl/Shift vyberete více revizí
 nebo jednotlivá PDF jednoho letu. Odešlou se~uložené soubory a~jiný let
 může pokračovat. Samostatný \filepath{upload-receipts.json} zachová
-potvrzené kontrolní součty; opakování ověřuje stav na~serveru. Staré plány,
+potvrzené kontrolní součty. Opakování ověřuje stav na~serveru. Pokud nelze
+ověřit původní potvrzení nebo je~jeho soubor poškozený, WinApp ponechá soubor
+i~PDF k~posouzení. Staré plány,
 vazby klíčů a~surová data zůstanou zachované. Zrušení ponechá dokončené verze.
 Chyby protokolu uvádějí anonymizovanou akci, HTTP stav, typ obsahu a~krátký
 výpis odpovědi.
@@ -3328,6 +3455,8 @@ například 020/05, a~jeho složkami; neodhaduje osu dráhy. Klesání pod~100~f
 AGL aktivuje uložení každého přijatého vzorku až~do~10~s souvislého pojíždění
 na~zemi rychlostí nejvýše 15~kt. Dřívější hustý záznam pod~300~m zůstává;
 stoupání nad~500~m ukončí detail při nezdařeném přiblížení. Cíl zůstává 20~Hz.
+Po restartu pokračuje hustý záznam ověřeného souvislého dojezdu. WinApp
+vyznačí přerušení a~znovu ověří dobu pojíždění.
 PDF klient používá zavedenou identifikaci uploaderu; HTML 401/403 od~ochranné
 brány se hlásí zvlášť. Úspěch vyžaduje potvrzené ID a~checksum serveru. Palivo
 je výchozí v~kg, Boeing/PMDG v~lb a~běžné lehké GA
@@ -5075,6 +5204,12 @@ bodu automatizace nahrávání. Tento pracovní proces je oddělený od lidskýc
 popisků. Při zastavení si pracovní proces AI ponechá vlastníka režimu až do
 skutečného dokončení heartbeat požadavku; opožděná informace o stavu jej
 nezruší. Blokované HTTP nebo DNS mohou čekání prodloužit nad limit socketu.
+Pracovní proces pokračuje pouze tehdy, když server potvrdí heartbeat stejné
+úlohy. Odmítnutý nebo nejednoznačný heartbeat po dokončení fyzického požadavku
+zastaví odeslání výsledku i~chyby. Při chybějící nebo nejednoznačné odpovědi
+na převzetí či dokončení přestane worker žádat o~další úlohy. Neúspěšný
+požadavek na převzetí zopakuje jen při ověřeném selhání před odesláním.
+Nový proces potřebuje nové převzetí od serveru.
 Akce \ui{Vynutit opětovné generování metadat AI} na úrovni galerie
 vymaže uložené generované řádky a~starý stav fronty pro danou větev a~zařadí
 novou práci; náročná analýza nadále probíhá v~pracovním procesu Windows.
@@ -9106,6 +9241,13 @@ workeru. Před nimi stále platí společné odmítnutí autentizace/funkce uplo
 odpověď přidělení neopravňuje dokončit jinou úlohu: držení dokládá jen přijatý claim token.
 Níže popsané opakování dokončení nezajišťuje idempotenci uploadu fotografií.
 
+Po volitelné migraci může WinApp ověřit podporu obnovy akcí
+\codeword{ai_claim_status} před převzetím úlohy. Po dočasném výpadku spojení
+kontrolu zopakuje a~dodrží platnou pauzu požadovanou serverem. Se stejným klíčem galerie,
+workerem a~modelem ověří nebo zopakuje původní \codeword{claim_attempt_id}.
+Po přerušeném dokončení čeká na výsledek od serveru, než požádá o~další práci.
+Místní záznam obnovy uchovává identitu pokusu bez tokenu, fotky a~analýzy.
+
 \subsection{\texorpdfstring{Převzetí jedné AI úlohy: \codeword{ai_next_job}}{Převzetí jedné AI úlohy: ai\_next\_job}}
 
 \label{api352:ai-next-job}
@@ -9206,6 +9348,10 @@ je samostatná akce. \\
 
 HTTP 200 potvrzuje prodloužení; neplatné či expirované převzetí vrací 409 s~ok=false/error.
 Platí i~společné AI chyby.
+Pracovní proces přijímá odpověď pouze se stejným celočíselným \codeword{job_id}.
+Heartbeat i~koncové změny uzamknou nadřazený snímek a~přesné živé převzetí ještě
+před změnou metadat či fronty. Nahrazený, vypršený ani cizí token nemůže
+prodloužit pronájem jiného pracovníka ani zveřejnit svůj výsledek.
 
 \subsection{\texorpdfstring{Dokončení či selhání AI úlohy: \codeword{ai_complete}}{Dokončení či selhání AI úlohy: ai\_complete}}
 
@@ -10293,6 +10439,10 @@ Unicode/tabulátorů a~cílené příklady popisuje
 \filepath{docs/CODE_READABILITY.md}; volitelný centrální profil auditu
 je~\codeword{readability}. Povinná kvalifikace zůstává stejná.
 
+\filepath{AGENTS.md} stanoví User Experience First jako závazné pravidlo pro
+návrh, implementaci a~kontrolu změn. Měřitelné výsledky pro uživatele,
+interakci a~obnovu ověřujte podle \filepath{docs/PRODUCT_DESIGN_PRINCIPLES.md}.
+
 Kanonický \filepath{AGENTS.md} vyžaduje pojmenovanou deklaraci a~její úplnou
 dokumentaci ve~stejné úpravě. Před značkami uveďte věcný účel, popište každý
 explicitní parametr včetně výchozích a~přidaných parametrů, skutečné návratové
@@ -10479,8 +10629,11 @@ Koordinátor částí WinApp jednou zjistí úplný seznam testů. Každý díl�
 načte pouze přidělené místní moduly a~musí vykázat každou vybranou identitu.
 Zůstávají zachovány fixtures modulů a~tříd, úplný důkaz nepřekrývajícího se
 pokrytí i~dosavadní časové limity procesů a~koordinátoru.
-Devět sériových skupin zachovává šest výhradních skupin: prohlížeč, čtyři
-měřené třídy a~párovou nativní vizuální sadu. Zbývající třídy se~rozdělí do~tří
+Čtrnáct sériových procesů dělí testy prohlížeče do~dvou skupin. Čtyři měřené
+třídy, párová nativní vizuální sada a~třída ověřující fokus v~Tk mají vlastní
+proces. Restart Watcheru má dvě skupiny. První pokrývá pozdní obnovu a~ukončení
+z~oznamovací oblasti, druhá běžné opakování a~obnovu nepotvrzeného uploadu.
+Zbývající třídy se~rozdělí do~čtyř
 deterministických shardů. Každý proces má výslovně připravené
 importy zdrojů a~testů.
 
@@ -10632,15 +10785,13 @@ měřením paměti celého procesu; skutečná systémová schránka a~kontroly
 Firefoxu/Safari zůstávají ruční.
 
 Podle důkazů o~vypršení limitu v~hostovaném běhu používá Windows feature job
-příkaz \codeword{php scripts/audit.php --suite=winapp-partitioned}. Zařadí
-všechny třídy z~\codeword{test_native_gallery_viewer.py} do~prvního procesu,
-třídy \codeword{ThumbnailCacheSmallBenchmarkTests} a~
-\codeword{ThumbnailCacheLargeBenchmarkTests} do~samostatných procesů
-a~třídu \codeword{GalleryPreloadWorkerTests} do~čtvrtého a~přesný zbytek sady
-do~pátého. Všech pět sériových procesů zachovává stávající limit 90~sekund;
+příkaz \codeword{php scripts/audit.php --suite=winapp-partitioned}. Testy
+prohlížeče rozdělí do~dvou procesů a~měřené třídy běží samostatně. Dvě skupiny
+restartů a~čtyři další procesy pokrývají zbývající testy.
+Všech čtrnáct sériových procesů má stávající limit 90~sekund.
 centrální koordinátor má limit 480~sekund
 pro~tyto procesy a~zpracování inventáře a~reportů. Audit ověřuje všechny
-reporty schématu 1 všech pěti procesů a~úplné disjunktní sjednocení ID testů
+reporty schématu 1 a~úplné disjunktní sjednocení ID testů
 před sloučením skutečných výsledků.
 Chybějící, neúplný, chybný, duplicitní, neúspěšný či překročený proces znamená
 neúspěch. Běžný vlastník úplné sady zachovává dosavadní samostatný proces
@@ -10655,7 +10806,7 @@ Volitelná sada \codeword{winapp-watcher-capacity} měří syntetické žurnály
 1~000 do~19~900 položek včetně trvalého zápisu, reconciliation, čekání
 consumeru na~zámek, Tk event loop a~paměti. Nepoužívá síť; měření Tk není
 vykreslení celé aplikace.
-Po~odmítnutí kvůli kapacitě uloží profil trvalý záznam, který brání nové relaci
+Po~odmítnutí kvůli kapacitě brání v~Tk trvalý záznam v~profilu nové relaci
 se~stejnou nebo překrývající se složkou, i~při změně cíle. Zachovejte původní
 session a~její přijaté či nejisté originály. Chcete-li pokračovat s~fotografiemi
 prokazatelně nepřijatými do~fronty, spusťte Watcher v~jiné prázdné složce,
@@ -10672,6 +10823,7 @@ i~Windows profil \codeword{ui-regression} ověří nativní UI a~profil
 zdrojů. Na~Windows lze volbou \codeword{watcher_liveness} spustit místo
 úplných recovery partition pouze přesně vybrané nativní regresní testy Tk/Qt;
 chybějící toolkit nebo přeskočený test kvalifikaci zablokuje.
+Scénáře restartu Qt a~Tk běží v~samostatných úlohách se stejnými limity auditu.
 Profil \codeword{browser-diagnostics} spustí pouze centrální
 \codeword{php scripts/audit.php --suite=browser-map} a~uchová reporty
 i~screenshoty. Každý profil má na~větvi vlastní concurrency group.

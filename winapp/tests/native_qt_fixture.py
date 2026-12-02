@@ -31,10 +31,18 @@ from scripts.audit_winapp_report import SELECTED_TEST_IDS_FILE_ENV, TestReport
 NATIVE_QT_FIXTURE_SECONDS = 35
 # Purpose: Bound the number of native scenes owned by one Windows process.
 # Type: int. Units: exact tests. Scope: one Windows Qt fixture process.
-# Consumers: NativeQtTestCase._run_native_group. Rationale: Two cohorts cover
-# the observed 41-case class while retaining each 35 s process deadline and
-# the canonical 90 s parent partition deadline.
-NATIVE_QT_CASES_PER_DESKTOP_PROCESS = 24
+# Consumers: NativeQtTestCase._run_native_group. Rationale: Windows run
+# 46804171948 had a native access violation at the eleventh scene of a
+# 16-case cohort. Shorter cohorts limit long native wrapper reuse while
+# keeping each exact case and the 35 s process and 90 s partition limits.
+NATIVE_QT_CASES_PER_DESKTOP_PROCESS = 8
+# Purpose: Keep focused Windows widget scenes in independent Qt processes.
+# Type: int. Units: exact tests. Scope: focused Windows widget liveness jobs.
+# Consumers: NativeQtTestCase._run_native_group. Rationale: Run 46805848233
+# stopped at QWidget construction after just two earlier close scenes even
+# in a shorter cohort. Each focused Windows widget case needs a fresh wrapper
+# graph. Separate jobs retain the original audit and process deadlines.
+NATIVE_QT_FOCUSED_WIDGETS_PER_DESKTOP_PROCESS = 1
 # Purpose: Limit macOS native Qt scene ownership per process.
 # Type: int. Units: exact tests. Scope: one macOS Qt fixture process.
 # Consumers: NativeQtTestCase._run_native_group. Rationale: Three cohorts
@@ -123,7 +131,12 @@ class NativeQtTestCase(unittest.TestCase):
         if sys.platform == 'darwin':
             cohort_size = NATIVE_QT_CASES_PER_DARWIN_PROCESS
         elif sys.platform == 'win32':
-            cohort_size = NATIVE_QT_CASES_PER_DESKTOP_PROCESS
+            partition = os.environ.get('PHP_GALLERY_WATCH_LIVENESS_PARTITION')
+            cohort_size = (
+                NATIVE_QT_FOCUSED_WIDGETS_PER_DESKTOP_PROCESS
+                if partition in ('qt-first', 'qt-second')
+                else NATIVE_QT_CASES_PER_DESKTOP_PROCESS
+            )
         else:
             return cls._run_native_child(ids)
         if len(ids) <= cohort_size:
@@ -189,7 +202,9 @@ class NativeQtTestCase(unittest.TestCase):
         Raises:
             AssertionError: The child failed its process or evidence contract.
         """
-        environment = dict(os.environ, PHP_GALLERY_NATIVE_QT_FIXTURES='1')
+        environment = dict(
+            os.environ, PHP_GALLERY_NATIVE_QT_FIXTURES='1', PYTHONFAULTHANDLER='1',
+        )
         root = Path(__file__).resolve().parents[2]
         with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryFile(mode='w+b') as log:
             ids_path = Path(folder) / 'ids.json'

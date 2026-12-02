@@ -27,6 +27,8 @@ import uploader.flight.ui.dispatch as flight_ui_dispatch
 import uploader.flight.ui.lifecycle as flight_ui_lifecycle
 import uploader.flight.ui.progress as flight_ui_progress
 import uploader.flight.ui.reports as flight_ui_reports
+from uploader import flight_recorder as flight_recorder_module
+from uploader.flight_recorder import FlightRecorder
 from uploader.flight_jobs import (
     FlightPreferences, SavedFlight, SessionPlan, connection_binding,
     ImportBindings, ReportFileDetails,
@@ -35,8 +37,8 @@ from uploader.flight_report_translations import tr
 from uploader.linked_upload import UploadPipelineLease
 from uploader.flight_simbrief import DispatchPlan, load_dispatch
 from uploader.game_context import GameContext
-from uploader.models import ImportItem, ImportJob
-from uploader.state_store import JobStateStore
+from uploader.models import ActivityEvent, ImportItem, ImportJob
+from uploader.state_store import ActivityWriter, JobStateStore
 
 
 # Type: float; Units: seconds; Scope: flight UI worker race tests.
@@ -47,6 +49,23 @@ EVENT_WAIT_SECONDS = 3.0
 
 class FlightUITests(unittest.TestCase):
     """Exercise adapter behavior through unbound methods and fake app hosts."""
+
+    def test_admitted_exit_blocks_new_flight_work(self) -> None:
+        """Keep new flight writes outside an already accepted ordinary Exit.
+
+        Returns:
+            None: SimBrief, OFP, report, Finish and preference actions respect
+                the shutdown fence before acquiring unrelated resources.
+        """
+        flight = SimpleNamespace(
+            host=SimpleNamespace(exiting=True), restore_preferences=Mock(),
+        )
+        flight_ui.FlightUI.load_simbrief(flight)
+        flight_ui.FlightUI.attach_ofp_file(flight)
+        flight_ui.FlightUI.create_local_pdf(flight)
+        flight_ui.FlightUI.begin(flight)
+        self.assertFalse(flight_ui.FlightUI.save_preferences(flight))
+        flight.restore_preferences.assert_called_once_with()
 
     def test_analysis_wait_requires_live_recorder_terminal_checkpoint(self) -> None:
         """Keep Tk report analysis behind the exact recorder readback proof.
@@ -1944,6 +1963,102 @@ class FlightUITests(unittest.TestCase):
             release.set()
             recorder.join(EVENT_WAIT_SECONDS)
             utc.join(EVENT_WAIT_SECONDS)
+
+    def test_tk_photo_only_finish_and_import_activity_ignore_held_recorder_close(self) -> None:
+        """Keep the Tk Finish owner independent from recorder close release.
+
+        Returns:
+            None: The exact FlightRecorder stays in its native-close retry while
+                photo-only Finish, durable local Import and Activity succeed.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            profile = Path(temporary)
+            flights = profile / 'flights'
+            flights.mkdir()
+            source = profile / 'import-source.jpg'
+            source.write_bytes(b'local import fixture')
+            close_entered = threading.Event()
+            release_close = threading.Event()
+
+            class HeldRecorderClient:
+                """Stub only the provider-owned native close boundary."""
+
+                def stop(self) -> None:
+                    """Hold SimConnect release until independent work finishes.
+
+                    Returns:
+                        None: Releases when the test opens the barrier.
+                    Raises:
+                        TimeoutError: The explicit release did not arrive.
+                    """
+                    close_entered.set()
+                    if not release_close.wait(EVENT_WAIT_SECONDS):
+                        raise TimeoutError('Held recorder close was not released.')
+
+            recorder = FlightRecorder(
+                flights, 'fixture gallery', '', lambda _level, _message: None,
+            )
+            recorder.stop()
+            plan = SessionPlan(recorder.directory, 'b' * 64, (), False)
+            ui = self._ui(self._host())
+            ui.recorder = recorder
+            ui.operation = SimpleNamespace(
+                plans=[plan], wants_revoke=False, update=Mock(),
+            )
+            state_path = profile / 'upload_state.json'
+            store = JobStateStore(state_path)
+            client = HeldRecorderClient()
+
+            with patch.object(
+                flight_recorder_module, 'SimConnectFlightClient',
+                return_value=client,
+            ):
+                recorder.start()
+                try:
+                    self.assertTrue(close_entered.wait(EVENT_WAIT_SECONDS))
+                    self.assertTrue(recorder.is_alive())
+                    self.assertFalse(recorder.completed)
+
+                    # This is the same worker barrier used by Tk Finish. A
+                    # no-report plan has no dependency on the retired recorder.
+                    flight_ui_progress.ProgressMixin.wait_for_workers(
+                        ui, threading.Event(),
+                        time.monotonic() + EVENT_WAIT_SECONDS,
+                    )
+                    self.assertTrue(recorder.is_alive())
+
+                    job = ImportJob.create('files', str(source), 'fixture gallery')
+                    job.items = [ImportItem.create(source)]
+                    store.save_job(job)
+                    saved_job = JobStateStore(state_path, read_only=True).get_job(job.id)
+                    self.assertIsNotNone(saved_job)
+                    assert saved_job is not None
+                    self.assertEqual('discovered', saved_job.items[0].state)
+                    self.assertEqual(0, saved_job.items[0].attempt_count)
+                    self.assertFalse(saved_job.items[0].server_result)
+
+                    writer = ActivityWriter(store)
+                    event = ActivityEvent(
+                        level='info', message='held recorder Activity fixture',
+                        operation='system',
+                    )
+                    try:
+                        self.assertTrue(writer.submit(event))
+                    finally:
+                        self.assertTrue(writer.close(EVENT_WAIT_SECONDS))
+                    self.assertTrue(any(
+                        row.message == event.message
+                        for row in JobStateStore(
+                            state_path, read_only=True,
+                        ).list_events()
+                    ))
+                    self.assertTrue(recorder.is_alive())
+                finally:
+                    release_close.set()
+                    recorder.join(EVENT_WAIT_SECONDS)
+
+            self.assertFalse(recorder.is_alive())
+            self.assertTrue(recorder.completed)
 
     def test_empty_exact_watcher_waits_for_cutoff_scan_completion(self) -> None:
         """Keep an exact captured Watcher blocked until scan completion persists.

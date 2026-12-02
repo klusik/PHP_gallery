@@ -37,3 +37,15 @@ UPDATE_CONTINUATION_LINK_SECONDS = 60.0
 # Consumers: WatcherApp._continue_update_resume. Rationale: 64 characters are
 # enough for locally authored class names while excluding arbitrary payloads.
 UPDATE_RESUME_EXCEPTION_CLASS_MAX_CHARS = 64
+
+# Purpose: Space repeat reads of the same durable Finish intent after local I/O fails.
+# Type: float. Units: seconds. Scope: Tk and Qt startup Finish inspection.
+# Consumers: WatcherApp._accept_pending_finish_inspection, QtCapture,
+# and qt_application._recover_startup_work.
+# Rationale: Two seconds avoids retrying on every existing FlightUI tick.
+FINISH_INSPECTION_RETRY_SECONDS = 2.0
+# Purpose: Bound unattended inspection of one startup Finish binding.
+# Type: float. Units: seconds. Scope: One verified saved Watcher destination.
+# Consumers: WatcherApp.resume_pending_finish and _accept_pending_finish_inspection.
+# Rationale: One minute matches the supported automatic continuation window.
+FINISH_INSPECTION_WINDOW_SECONDS = 60.0
