@@ -430,7 +430,7 @@ class PhotosWorkspace(ttk.Frame, PhotosWorkspaceLayoutMixin, PhotosWorkspaceCata
         self._cache_pin_button: ttk.Checkbutton | None = None
         self._context_card: GlassCard | None = None
         self._context_origin: tk.Misc | None = None
-        self._context_surface: tk.Misc = self
+        self._context_surface: tk.Misc | None = None
         self._context_xy = (0, 0)
         self._context_bindings: list[tuple[str, str]] = []
         self._context_bindtag = "PhotosContext" + str(id(self))

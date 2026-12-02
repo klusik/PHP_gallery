@@ -11,17 +11,18 @@
 """Own Qt presentation and delegate profile operations to their shared owners."""
 
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 import logging
 import os
 from pathlib import Path
 import platform
 import sys
+import time
 from threading import Event
-from typing import Callable, Iterator
+from typing import Callable, Iterator, Literal
 
 from PySide6.QtCore import (
-    QMessageLogContext, QObject, QtMsgType, QSize, Qt, QTimer, QUrl, Slot,
+    QEventLoop, QMessageLogContext, QObject, QtMsgType, QSize, Qt, QTimer, QUrl, Slot,
     qInstallMessageHandler, qVersion,
 )
 from PySide6.QtGui import (
@@ -34,12 +35,14 @@ from PySide6.QtWidgets import (
     QSystemTrayIcon, QTabWidget, QVBoxLayout, QWidget,
 )
 
-from .watcher.capture_session import CaptureCommands
+from .watcher.capture_session import CaptureCommands, CaptureStatus
 from .config import load_ui_language
-from .desktop_connection import ConnectionActions, DependencyActions, RuntimeSettings
+from .desktop_connection import ConnectionActions, DependencyActions, RuntimeSettings, RuntimeValues
+from .flight_jobs import FlightPreferences
 from .import_commands import ImportActions
 from .flight_report_translations import tr
 from .game_presence import GamePresence
+from .gui_backend_profile import GuiProfileWork
 from .localization import configure_language, current_language, gettext
 from .models import ActivityEvent
 from .qt_ai import AiWorkerFactory, QtAiWorker
@@ -48,6 +51,7 @@ from .qt_flight_reports import QtFlightReports
 from .qt_import import QtImport
 from .qt_operator_views import QtOperatorViews
 from .qt_photos import QtPhotos
+from .photos.qt.support import LinkWriteOwner
 from .qt_read_lane import QtReadLane
 from .qt_settings import QtSettings
 from .qt_shell import QtAppHeader
@@ -55,16 +59,18 @@ from .qt_theme import ActionButton, apply_qt_theme, qt_icon
 from .qt_update import QtUpdater
 from .state_store import ActivityWriter, JobStateStore
 from .support_report import (
-    build_support_report, format_live_support_snapshot, redact_support_text,
-    save_support_report,
+    build_support_report, format_live_support_snapshot,
+    format_utc_preference_support, redact_support_text, save_support_report,
 )
+from .translation_catalog.watcher_translation_catalog import recovery_text
 from .ui_layout import (
     HEADER_WORKSPACE_GAP, PHOTOS_TREE_WIDTH, SHELL_ICON_BUTTON_EDGE, SHELL_INSETS, SHELL_RAIL_GAP,
-    UI_LAYOUT_SAVE_DELAY_MS, WATCHER_HEADER_METRIC_MIN_CELLS,
+    UI_LAYOUT_CLOSE_FLUSH_SECONDS, UI_LAYOUT_SAVE_DELAY_MS, WATCHER_HEADER_METRIC_MIN_CELLS,
     WATCHER_WINDOW_GEOMETRY, WATCHER_WINDOW_MINIMUM,
-    ViewLayoutState, _clamp_ui_layout_state, _read_ui_layout, _write_ui_layout,
+    AsyncLayoutWriter, ViewLayoutState, _clamp_ui_layout_state, _read_ui_layout,
 )
 from .ui_palette import PALETTE
+from .watcher.update_policy import FINISH_INSPECTION_RETRY_SECONDS
 from .windows_startup import ACTIVATION_POLL_MS
 
 _ICON_PATH = Path(__file__).resolve().parents[1] / "assets" / "tray-icon.png"
@@ -115,11 +121,31 @@ SHELL_FOOTER_ACTION_EDGE = 24
 # Type: tuple[int, int, int, int]. Units: logical pixels. Scope: metric layout.
 # Consumers: QtWindow. Rationale: Shared card footprint and vertical rhythm.
 SHELL_BADGE_INSETS = (8, 4, 8, 4)
-# Purpose: Flush pending recent Activity records before releasing the profile.
+# Purpose: Cap the optional Activity flush delay before shell close.
 # Type: float. Units: seconds. Scope: final Qt shell shutdown.
-# Consumers: QtWindow.shutdown.
-# Rationale: A one-second bound covers the local writer's 50 ms batch window.
+# Consumers: QtWindow.closeEvent and QtWindow._poll_activity_close.
+# Rationale: A one-second ceiling covers the local writer's 50 ms batch window.
 QT_ACTIVITY_FLUSH_SECONDS = 1.0
+# Purpose: Keep Qt's final optional-write observation responsive without busy polling.
+# Type: int. Units: milliseconds. Scope: Qt Activity and layout flushes at close.
+# Consumers: QtWindow._schedule_activity_close_poll and QtWindow.__init__.
+# Rationale: A 25 ms observation keeps the event loop responsive and close bounded.
+QT_ACTIVITY_CLOSE_POLL_MS = 25
+# Purpose: Limit repeat reads while an exact startup journal is unavailable.
+# Type: int. Units: milliseconds. Scope: one Qt child before its first frame.
+# Consumers: _recover_startup_work. Rationale: A half-second cadence spaces
+# complete profile rechecks and leaves time for normal startup supervision.
+QT_PROFILE_RECHECK_MS = 500
+# Purpose: Limit repeated local reads during a long Watcher storage outage.
+# Type: float. Units: seconds. Scope: one open Qt profile recovery owner.
+# Consumers: QtProfileRecovery._finish_check. Rationale: A 30-second ceiling
+# keeps unattended recovery responsive after backoff without a tight retry loop.
+QT_PROFILE_RECHECK_MAX_SECONDS = 30.0
+# Purpose: Space successive rechecks while the original queue is unavailable.
+# Type: int. Units: multiplier. Scope: one open Qt profile recovery owner.
+# Consumers: QtProfileRecovery._finish_check. Rationale: Doubling reduces
+# repeated full profile reads quickly while preserving the bounded ceiling.
+QT_PROFILE_RECHECK_BACKOFF_FACTOR = 2
 # Purpose: Coalesce visible Activity reloads while workers continuously publish.
 # Type: int. Units: milliseconds. Scope: one visible Activity refresh batch.
 # Consumers: QtWindow._record_activity. Rationale: Five seconds keeps the
@@ -182,6 +208,220 @@ def _qt_log_capture() -> Iterator[None]:
         qInstallMessageHandler(previous_handler)
 
 
+@dataclass(frozen=True)
+class _DeferredClose:
+    """Keep the original close choice while one exact command finishes.
+
+    Attributes:
+        generation (int): Exact Settings generation or retained owner identity.
+        relaunch (bool): Whether the operator selected Restart.
+        notice (str): Exact status text owned by this deferred close.
+        watcher_start (bool): Whether the close waits for canceled startup work.
+        finish_identity (int | None): Exact ordinary Finish owner, if any.
+        contextual_target_identity (int): Captured temporary upload target identity.
+        utc_generation (int): Exact UTC command generation, if any.
+        utc_owner_identity (int): Exact physical UTC owner identity, if any.
+        capture_commands_identity (int): Capture command owner identity for UTC.
+        link_write_owner (LinkWriteOwner | None): Exact accepted Photos link token.
+    """
+
+    generation: int
+    relaunch: bool
+    notice: str
+    watcher_start: bool = False
+    finish_identity: int | None = None
+    contextual_target_identity: int = 0
+    utc_generation: int = 0
+    utc_owner_identity: int = 0
+    capture_commands_identity: int = 0
+    link_write_owner: LinkWriteOwner | None = None
+
+
+@dataclass(frozen=True)
+class RecoveredQtStartupWork:
+    """Carry verified commands and the exact recovery presentation choice.
+
+    Attributes:
+        work (GuiProfileWork): Complete read-only profile admission result.
+        capture (CaptureCommands | None): Existing capture commands, absent for
+            an Import-only review result.
+        import_actions (ImportActions): Shared commands for the current profile.
+        runtime_settings (RuntimeSettings): Existing settings owner.
+        is_current (Callable[[], bool] | None): Lock-free publication veto.
+        settings_values (RuntimeValues | None): Exact checked settings snapshot.
+        flight_preferences (FlightPreferences | None): Checked flight preferences.
+        recovery_kind (Literal['finish', 'import_review']): UI path to apply
+            without granting a new worker admission.
+    """
+
+    work: GuiProfileWork
+    capture: CaptureCommands | None
+    import_actions: ImportActions
+    runtime_settings: RuntimeSettings
+    is_current: Callable[[], bool] | None = None
+    settings_values: RuntimeValues | None = None
+    flight_preferences: FlightPreferences | None = None
+    recovery_kind: Literal['finish', 'import_review'] = 'finish'
+
+
+QtStartupWorkProbe = Callable[[], RecoveredQtStartupWork | Literal[False] | None]
+
+
+class QtProfileRecovery(QObject):
+    """Keep one exact profile inspection through startup and the open shell."""
+
+    def __init__(self, verify: QtStartupWorkProbe) -> None:
+        """Bind the complete launcher recheck before opening any upload owner.
+
+        Args:
+            verify (QtStartupWorkProbe): Background verifier returning current
+                commands, False on permanent refusal, or None to retry.
+        Returns:
+            None: One empty read lane follows the same startup recovery intent.
+        """
+        super().__init__()
+        self._verify = verify
+        self._result: RecoveredQtStartupWork | Literal[False] | None = None
+        self._pending = True
+        self._window_open = False
+        self._reading = Event()
+        self._started_at = time.monotonic()
+        self._next_probe = 0.0
+        self._retry_delay = FINISH_INSPECTION_RETRY_SECONDS
+        self._lane = QtReadLane[RecoveredQtStartupWork | Literal[False]](
+            self._receive, self._finish_check, self,
+        )
+
+    def pending(self) -> bool:
+        """Report whether the original profile observation is still owned.
+
+        Returns:
+            bool: True while it can retry or publish an eligible admission.
+        """
+        return self._pending
+
+    def support_snapshot(self, *, import_review: bool) -> str:
+        """Report the cached lifetime of this exact background verification.
+
+        Args:
+            import_review (bool): True for an Import recheck, False for a
+                retained Watcher Finish verification.
+        Returns:
+            str: Fixed scope, age, physical read state and next observation.
+        """
+        now = time.monotonic()
+        scope = 'paused Import' if import_review else 'Watcher Finish'
+        reading = self._reading.is_set()
+        if self._lane.busy():
+            phase = 'reading' if reading else 'settling'
+            next_check = 'after the current observation'
+        else:
+            phase = 'waiting'
+            next_check = f'{max(0.0, self._next_probe - now):.1f}s'
+        return (
+            f'Local profile recheck: {scope}, {phase}, age {now - self._started_at:.1f}s, '
+            f'physical read: {"live" if reading else "idle"}, next check: {next_check}'
+        )
+
+    def poll(self, *, admit: bool = True, window_open: bool = False) -> RecoveredQtStartupWork | None:
+        """Observe an ordered completion and admit only current verified work.
+
+        Args:
+            admit (bool): The shell has no competing protected owner.
+            window_open (bool): The first-frame budget has yielded to live recovery.
+        Returns:
+            RecoveredQtStartupWork | None: Complete current commands at most
+                once, or None while these commands are unavailable.
+        """
+        if not self._pending:
+            return None
+        self._window_open = window_open
+        self._lane.observe()
+        if self._lane.busy():
+            return None
+        result, self._result = self._result, None
+        if result is False:
+            self.close()
+            return None
+        if (result is not None and admit
+                and (result.is_current is None or result.is_current())):
+            self.close()
+            return result
+        if admit and time.monotonic() >= self._next_probe:
+            self._lane.submit(self._inspect)
+        return None
+
+    def close(self) -> None:
+        """Withdraw admission without treating a held local call as cancelled.
+
+        Returns:
+            None: A late physical read can finish but cannot mount commands.
+        """
+        self._pending = False
+        self._result = None
+        self._lane.close()
+
+    def _inspect(
+        self, cancelled: Event,
+        publish: Callable[[RecoveredQtStartupWork | Literal[False]], None],
+    ) -> None:
+        """Reopen owned storage on the same bounded background read lane.
+
+        Args:
+            cancelled (Event): Publication fence for the current inspection.
+            publish (Callable[[RecoveredQtStartupWork | Literal[False]], None]):
+                Receiver for an exact admission or a final refusal.
+        Returns:
+            None: Publishes a current decision after the verification returns.
+        """
+        if cancelled.is_set():
+            return
+        self._reading.set()
+        try:
+            result = self._verify()
+        finally:
+            self._reading.clear()
+        if result is not None and not cancelled.is_set():
+            publish(result)
+
+    def _receive(self, result: RecoveredQtStartupWork | Literal[False]) -> None:
+        """Retain the result until the original read retires in FIFO order.
+
+        Args:
+            result (RecoveredQtStartupWork | Literal[False]): Exact worker decision.
+        Returns:
+            None: Defers all widget changes to the shell's admission poll.
+        """
+        self._result = result
+
+    def _finish_check(self, failure: str) -> None:
+        """Space completed attempts without creating another physical reader.
+
+        Args:
+            failure (str): Sanitized exception class from the read lane, if any.
+        Returns:
+            None: Sets the next observation time on a monotonic clock.
+        """
+        if failure:
+            logging.debug('Could not recheck saved desktop work: %s', failure)
+        if self._window_open:
+            self._next_probe = time.monotonic() + self._retry_delay
+            self._retry_delay = min(
+                QT_PROFILE_RECHECK_MAX_SECONDS,
+                self._retry_delay * QT_PROFILE_RECHECK_BACKOFF_FACTOR,
+            )
+
+
+@dataclass(frozen=True)
+class _CapturePresentation:
+    """Keep the most recent folder and destination labels separate from authority."""
+
+    target_label: str
+    linked_selected: bool
+    delete_uploaded: bool | None
+    report_target: tuple[str, str] | None
+
+
 class QtWindow(QMainWindow):
     """Own the visible Qt shell and its restart and tray lifecycle."""
 
@@ -194,6 +434,7 @@ class QtWindow(QMainWindow):
         runtime_settings: RuntimeSettings | None = None, connections: ConnectionActions | None = None,
         dependencies: DependencyActions | None = None,
         import_state_unverified: bool = False,
+        capture_queue_unavailable: bool = False,
     ) -> None:
         """Compose native pages and restore shared window geometry.
 
@@ -217,6 +458,8 @@ class QtWindow(QMainWindow):
             dependencies (DependencyActions | None): Existing runtime diagnostics and repair operations.
             import_state_unverified (bool): Retained Import failed the local
                 work verification and upload commands were withheld at startup.
+            capture_queue_unavailable (bool): A known Watcher journal remained
+                unavailable through the startup recheck.
         Returns:
             None: Creates the Qt shell without automatically resuming a writer.
         """
@@ -228,8 +471,14 @@ class QtWindow(QMainWindow):
         self._exiting = False
         self._shutdown_done = False
         self._exit_after_ai = False
+        self._deferred_close: _DeferredClose | None = None
+        self._profile_recovery: QtProfileRecovery | None = None
+        self._profile_recovery_import_review = False
+        self._history_limit = history_limit
         self._runtime_settings = runtime_settings
         self._connections = connections
+        self.capture: QtCapture | None = None
+        self._game_presence: GamePresence | None = None
         self._edit_focus: QWidget | None = None
         self._support_dialog: QDialog | None = None
         self._saved_reports_dialog: QDialog | None = None
@@ -243,21 +492,43 @@ class QtWindow(QMainWindow):
         self._monitor_indicator: QLabel | None = None
         self._header_has_link = False
         self._support_lane = QtReadLane[str](self._show_support_report, self._finish_support_report, self)
+        self._capture_presentation_lane = QtReadLane[_CapturePresentation](
+            self._show_capture_context, lambda _failure: None, self,
+        )
+        self._report_presentation: tuple[str, str] | None = None
+        self._presentation_capture_busy = False
         self._activity_timer = QTimer(self)
         self._activity_timer.setSingleShot(True)
         self._activity_timer.setInterval(QT_ACTIVITY_REFRESH_MS)
         self._activity_timer.timeout.connect(self._refresh_visible_activity)
+        self._deferred_close_timer = QTimer(self)
+        self._deferred_close_timer.setSingleShot(True)
+        self._deferred_close_timer.setInterval(ACTIVATION_POLL_MS)
+        self._deferred_close_timer.timeout.connect(self._continue_waiting_close)
         self._sanitize_worker = redact_ai or (lambda message: message)
         self._activity_writer = (
             ActivityWriter(JobStateStore(profile / 'upload_state.json', history_limit))
             if ai_factory is not None or import_actions is not None or capture is not None else None
         )
+        self._activity_close_timer: QTimer | None = None
+        self._activity_close_deadline: float | None = None
+        self._activity_close_ready = False
+        self._activity_close_reported = False
         self._layout_path = profile / "ui-layout.json"
+        self._layout_writer = AsyncLayoutWriter(self._layout_path)
+        self._layout_generation = 0  # No optional placement save has been submitted.
+        self._layout_close_deadline: float | None = None
+        self._layout_close_timer = QTimer(self)
+        self._layout_close_timer.setSingleShot(True)
+        self._layout_close_timer.setInterval(QT_ACTIVITY_CLOSE_POLL_MS)
+        self._layout_close_timer.timeout.connect(self.close)
         self._layout_timer = QTimer(self)
         self._layout_timer.setInterval(UI_LAYOUT_SAVE_DELAY_MS)
         self._layout_timer.setSingleShot(True)
         self._layout_timer.timeout.connect(self._save_layout)
         self._tray: QSystemTrayIcon | None = None
+        self._import_menu_actions: list[QAction] = []
+        self._capture_menu_actions: list[QAction] = []
         self._layout: ViewLayoutState | None = None
         name = gettext("PHP Gallery uploader")
         self.setWindowTitle(f"{name} {version}")
@@ -320,6 +591,9 @@ class QtWindow(QMainWindow):
             ),
         )
         self.photos.splitter_moved.connect(self._schedule_layout_save)
+        self.photos.watcher_start_requested.connect(
+            self._cancel_profile_recovery_for_user_action,
+        )
         self.operator = QtOperatorViews(
             profile, history_limit, self,
             open_import=lambda: self.show_page('import'), retry_import=self._retry_import_from_activity,
@@ -340,25 +614,7 @@ class QtWindow(QMainWindow):
             if import_state_unverified else ''
         )
         if import_actions is not None:
-            self.import_flow = QtImport(
-                import_actions, self.operator.show_import_snapshot, self.operator.selected_import_id,
-                self._sanitize_worker, self._review_pending_uploads,
-            )
-            self.import_flow.connection_settings_requested.connect(self._open_connection_settings)
-            self.import_flow.busy_changed.connect(self.operator.set_import_busy)
-            self.import_flow.busy_changed.connect(
-                lambda active: self._set_background_activity('import', active),
-            )
-            self.import_flow.finished.connect(self.operator.refresh)
-            self.import_flow.activity.connect(self._import_event)
-            for history_widget in (
-                self.operator.imports.notice, self.operator.imports.refresh_button,
-                self.operator.imports.table, self.operator.imports.status,
-                self.operator.import_table, self.operator.import_summary,
-            ):
-                history_widget.hide()
-            self.operator.imports.layout_body.addWidget(self.import_flow)
-            self.operator.imports.layout_body.addStretch()
+            self._attach_import(import_actions)
         elif import_notice:
             self.operator.imports.notice.setText(import_notice)
         import_scroll = QScrollArea()
@@ -386,66 +642,17 @@ class QtWindow(QMainWindow):
         ai_scroll.setWidgetResizable(True)
         ai_scroll.setFrameShape(QFrame.Shape.NoFrame)
         ai_scroll.setWidget(ai_host)
-        self.capture: QtCapture | None = None
-        self._game_presence: GamePresence | None = None
-        if capture is not None:
-            if os.name == 'nt':
-                self._game_presence = GamePresence(
-                    lambda: str(runtime_settings.load().get('simconnect_dll_path', ''))
-                    if runtime_settings is not None else '',
-                    profile, active_by_default=False,
-                )
-                self._game_presence.start()
-            self.capture = QtCapture(
-                capture, profile / 'flights', self.capture_command_busy,
-                self._sanitize_worker, self.operator.selected_flight_directory,
-                recoverable_capture, presence=self._game_presence,
-                start_blocked=self.capture_start_busy,
-                start_block_reason=self.capture_start_blocker,
-                command_block_reason=self.capture_command_block_reason,
-            )
-            self.capture.activity.connect(self._watcher_event)
-            self.capture.finished.connect(self.operator.refresh)
-            self.capture.busy_changed.connect(self._capture_busy)
-            self.capture.import_admission_changed.connect(self._capture_busy)
-            self.capture.watcher_activity_changed.connect(
-                lambda active: self._set_background_activity('watcher', active),
-            )
-            self.capture.replay_watcher_activity()
-            self.capture.capture_target_changed.connect(self.photos.set_capture_target)
-            self.capture.replay_capture_target()
-            self.capture.capture_actions_changed.connect(self._sync_import_capture_actions)
-            self.capture.restart_ready.connect(self._restart_ready)
-            self.capture.queue_waiting.connect(self.photos.set_upload_pipeline_waiting)
-            self._capture_busy(False)
-            self.operator.configure_saved_report_actions(
-                upload=lambda: self.flight_reports.upload_selected(
-                    *self.operator.saved_report_upload_selection(),
-                ),
-                load_dispatch=lambda flight: self.capture.load_saved_dispatch(
-                    flight, parent=self.flight_reports,
-                ),
-                attach_dispatch=self.capture.attach_dispatch,
-                finish=self.capture.finish,
-                report_busy=self.flight_reports.busy,
-                report_target=capture.report_target,
-            )
-            self.updater.capture_checkpoint = lambda: (
-                capture.checkpoint_update if capture.snapshot().can_checkpoint else None
-            )
-            self.operator.flights.notice.setText(gettext('Select a saved flight.'))
-            watcher = self.capture
-        else:
-            watcher = QWidget()
-            watcher_layout = QVBoxLayout(watcher)
-            watcher_note = QLabel(import_notice or gettext('Gallery connection is unavailable.'))
-            watcher_note.setObjectName('notice')
-            watcher_note.setWordWrap(True)
-            watcher_layout.addWidget(watcher_note)
-            watcher_layout.addStretch()
         self.settings = QtSettings(
             profile, self.restart, runtime_settings, self.settings_protected, connections=connections,
         )
+        self.settings.interface_preference_blocked = lambda: (
+            self.updater.gate.active or self._exiting or self._deferred_close is not None
+            or self._exit_after_ai or self._layout_close_deadline is not None
+            or self._activity_close_deadline is not None
+        )
+        self.settings.runtime_values_changed.connect(self.ai.accept_runtime_values)
+        self.ai.accept_runtime_values(self.settings.cached_runtime_values())
+        self.ai.set_runtime_save_handler(self.settings.submit_ai_runtime_draft)
         if dependencies is not None:
             self.settings.show_runtime_dependencies(self.ai.dependency_status(), self.ai.repair_dependencies)
             self.ai.runtime_changed.connect(self.settings.refresh_dependency_status)
@@ -453,44 +660,27 @@ class QtWindow(QMainWindow):
         self.settings.runtime_changed.connect(self._settings_applied)
         self.settings.manage_links_requested.connect(self.photos.manage_link)
         self.settings.revoke_requested.connect(self._request_key_revocation)
-        if self.capture is not None:
-            self.capture.reset_finished.connect(self.settings.reload_watcher)
-            self.capture.reset_finished.connect(self._refresh_capture_context)
-            self.capture.folder_settings_requested.connect(self._open_watcher_settings)
-            self.capture.connection_settings_requested.connect(self._open_connection_settings)
-            self.capture.begin_connection_requested.connect(self._begin_connection_setup)
-            self.capture.reconnect_gallery_requested.connect(self._reconnect_capture_gallery)
-            self.capture.choose_folder_requested.connect(self._choose_watcher_folder)
-            self.capture.reports_requested.connect(self._show_saved_flight_reports)
-            self.capture.saved_dispatch_attached.connect(self.operator.refresh)
-            self.capture.dispatch_status_changed.connect(self._show_operation_status)
-            self.capture.dispatch_status_changed.connect(self.flight_reports.show_dispatch_status)
-            self.capture.credentials_changed.connect(self.settings.reload_saved_connection)
-            self.capture.credentials_changed.connect(self._refresh_capture_context)
-            self.photos.gallery_context_changed.connect(self._photos_presence_context_changed)
-            self.photos.connection_changed.connect(self._refresh_capture_context)
-            self.settings.connection_changed.connect(self._refresh_capture_context)
-            self.photos.simbrief_available = self.capture.simbrief_available
-            self.photos.simbrief_action = self.capture.photos_simbrief_action
-            self.photos.load_simbrief_action = self.capture.load_simbrief
-            self.capture.simbrief_route_changed.connect(self.photos.set_simbrief_route)
-            self.capture.replay_simbrief_route()
-            self.capture.simbrief_context_changed.connect(
-                self.photos.update_simbrief_context,
-            )
-            self.photos.update_simbrief_context(self.capture.simbrief_available())
-            self._sync_import_capture_actions()
         if self.import_flow is None:
             self.operator.activity.retry.hide()
         watcher_host = QWidget()
-        watcher_body = QVBoxLayout(watcher_host)
-        watcher_body.setContentsMargins(0, 0, 0, 0)
-        watcher_body.addWidget(watcher)
-        watcher_body.addStretch()
+        self._watcher_body = QVBoxLayout(watcher_host)
+        self._watcher_body.setContentsMargins(0, 0, 0, 0)
+        self._watcher_body.addStretch()
         self._watcher_scroll = QScrollArea()
         self._watcher_scroll.setWidgetResizable(True)
         self._watcher_scroll.setFrameShape(QFrame.Shape.NoFrame)
         self._watcher_scroll.setWidget(watcher_host)
+        self._watcher_notice: QLabel | None = None
+        if capture is None:
+            watcher_notice = import_notice or gettext('Gallery connection is unavailable.')
+            if capture_queue_unavailable:
+                watcher_notice = recovery_text(
+                    current_language(), 'watch_health_reason_journal_unavailable',
+                )
+            self._watcher_notice = QLabel(watcher_notice)
+            self._watcher_notice.setObjectName('notice')
+            self._watcher_notice.setWordWrap(True)
+            self._watcher_body.insertWidget(0, self._watcher_notice)
         self.operator.flights.setObjectName("workspace-flight")
         self._pages = {
             "photos": self.photos,
@@ -535,14 +725,289 @@ class QtWindow(QMainWindow):
         self._build_header()
         self._footer = self._build_footer()
         layout.addWidget(self._footer)
+        if capture is not None:
+            self._attach_capture(capture, recoverable_capture)
         self.photos.lightbox_state_changed.connect(self._show_lightbox_shell)
         self.tabs.currentChanged.connect(self._page_changed)
         self._nav_buttons[0].setChecked(True)
         self._make_menu()
         self._make_tray(icon)
+        self._sync_recovered_actions()
         self._restore_layout()
         self._refresh_capture_context()
         self.operator.refresh()
+
+    def _attach_import(self, actions: ImportActions) -> None:
+        """Install the verified Import owner into the existing workspace.
+
+        Args:
+            actions (ImportActions): Shared Import command port for the current profile.
+        Returns:
+            None: Connects the same native Import surface during startup or recovery.
+        """
+        if self.import_flow is not None:
+            return
+        panel = QtImport(
+            actions, self.operator.show_import_snapshot, self.operator.selected_import_id,
+            self._sanitize_worker, self._review_pending_uploads,
+            self._startup_import_recovery_allowed,
+        )
+        self.import_flow = panel
+        panel.connection_settings_requested.connect(self._open_connection_settings)
+        panel.pause_terminal.connect(self.operator.mark_import_paused)
+        panel.paused_job_ready.connect(self.operator.review_startup_import)
+        self.operator.set_import_pause_observer(panel.set_history_paused)
+        panel.busy_changed.connect(self.operator.set_import_busy)
+        panel.busy_changed.connect(lambda active: self._set_background_activity('import', active))
+        panel.finished.connect(self.operator.refresh)
+        panel.activity.connect(self._import_event)
+        for history_widget in (
+            self.operator.imports.notice, self.operator.imports.refresh_button,
+            self.operator.imports.table, self.operator.imports.status,
+            self.operator.import_table, self.operator.import_summary,
+        ):
+            history_widget.hide()
+        self.operator.imports.layout_body.addWidget(panel)
+        self.operator.imports.layout_body.addStretch()
+        self.operator.activity.retry.show()
+        self._sync_recovered_actions()
+
+    def _startup_import_recovery_allowed(self) -> bool:
+        """Recheck shell and competing owners before recovered Import starts.
+
+        Returns:
+            bool: True while the exact startup worker may enter its normal lane.
+        """
+        return bool(
+            not self._exiting and self._deferred_close is None
+            and not self._exit_after_ai and not self._shutdown_done
+            and not self.updater.busy() and not self.updater.gate.active
+            and not self.ai.has_work()
+            and (self.capture is None or not self.capture.busy())
+            and not self.settings.writes_storage()
+            and not self.settings.writes_connection_test()
+            and not self.flight_reports.busy() and not self.photos.busy()
+        )
+
+    def _attach_capture(
+        self, commands: CaptureCommands, pending: bool,
+        *, preferences: FlightPreferences | None = None,
+    ) -> None:
+        """Install one Watcher owner without changing the existing tab or window.
+
+        Args:
+            commands (CaptureCommands): Shared verified Watcher command port.
+            pending (bool): Exact unfinished capture is available to this owner.
+            preferences (FlightPreferences | None): Settings already read by
+                the recovery worker, or None to use the normal initial load.
+        Returns:
+            None: Connects Watcher, Photos, reports, Import and the updater once.
+        """
+        if self.capture is not None:
+            return
+        runtime = self._runtime_settings
+        if os.name == 'nt':
+            self._game_presence = GamePresence(
+                lambda: str(runtime.load().get('simconnect_dll_path', ''))
+                if runtime is not None else '',
+                self.profile, active_by_default=False,
+            )
+            self._game_presence.start()
+        panel = QtCapture(
+            commands, self.profile / 'flights', self.capture_command_busy,
+            self._sanitize_worker, self.operator.selected_flight_directory,
+            pending, presence=self._game_presence,
+            start_blocked=self.capture_start_busy,
+            start_block_reason=self.capture_start_blocker,
+            command_block_reason=self.capture_command_block_reason,
+            preferences=preferences,
+        )
+        self.capture = panel
+        self.flight_reports.attach_capture(commands)
+        self.photos.start_contextual = commands.start_contextual
+        panel.header_changed.connect(self._update_watcher_header)
+        panel.activity.connect(self._watcher_event)
+        panel.finished.connect(self.operator.refresh)
+        panel.busy_changed.connect(self._capture_busy)
+        panel.start_requested.connect(self._cancel_profile_recovery_for_user_action)
+        panel.reset_requested.connect(self._cancel_profile_recovery_for_user_action)
+        self.photos.watcher_start_requested.connect(
+            panel.cancel_pending_startup_finish,
+        )
+        panel.import_admission_changed.connect(self._capture_busy)
+        panel.watcher_activity_changed.connect(lambda active: self._set_background_activity('watcher', active))
+        panel.replay_watcher_activity()
+        panel.capture_target_changed.connect(self.photos.set_capture_target)
+        panel.replay_capture_target()
+        panel.capture_actions_changed.connect(self._sync_import_capture_actions)
+        panel.restart_ready.connect(self._restart_ready)
+        panel.queue_waiting.connect(self.photos.set_upload_pipeline_waiting)
+        self.operator.configure_saved_report_actions(
+            upload=lambda: self.flight_reports.upload_selected(
+                *self.operator.saved_report_upload_selection(),
+            ),
+            load_dispatch=lambda flight: panel.load_saved_dispatch(flight, parent=self.flight_reports),
+            attach_dispatch=panel.attach_dispatch,
+            finish=panel.finish,
+            report_busy=self.flight_reports.busy,
+            report_target=lambda: self._report_presentation,
+        )
+        self.updater.capture_checkpoint = lambda: (
+            commands.checkpoint_update if commands.snapshot().can_checkpoint else None
+        )
+        self.operator.flights.notice.setText(gettext('Select a saved flight.'))
+        panel.reset_finished.connect(self.settings.reload_watcher)
+        panel.reset_finished.connect(self._invalidate_capture_context)
+        panel.folder_settings_requested.connect(self._open_watcher_settings)
+        panel.connection_settings_requested.connect(self._open_connection_settings)
+        panel.begin_connection_requested.connect(self._begin_connection_setup)
+        panel.reconnect_gallery_requested.connect(self._reconnect_capture_gallery)
+        panel.choose_folder_requested.connect(self._choose_watcher_folder)
+        panel.reports_requested.connect(self._show_saved_flight_reports)
+        panel.saved_dispatch_attached.connect(self.operator.refresh)
+        panel.dispatch_status_changed.connect(self._show_operation_status)
+        panel.dispatch_status_changed.connect(self.flight_reports.show_dispatch_status)
+        panel.credentials_changed.connect(self.settings.reload_saved_connection)
+        panel.credentials_changed.connect(self._invalidate_capture_context)
+        self.photos.gallery_context_changed.connect(self._photos_presence_context_changed)
+        self.photos.connection_changed.connect(self._invalidate_capture_context)
+        self.settings.connection_changed.connect(self._invalidate_capture_context)
+        self.photos.simbrief_available = panel.simbrief_available
+        self.photos.simbrief_action = panel.photos_simbrief_action
+        self.photos.load_simbrief_action = panel.load_simbrief
+        panel.simbrief_route_changed.connect(self.photos.set_simbrief_route)
+        panel.replay_simbrief_route()
+        panel.simbrief_context_changed.connect(self.photos.update_simbrief_context)
+        self.photos.update_simbrief_context(panel.simbrief_available())
+        if self._watcher_notice is not None:
+            self._watcher_notice.hide()
+            self._watcher_body.removeWidget(self._watcher_notice)
+            self._watcher_notice.deleteLater()
+            self._watcher_notice = None
+        self._watcher_body.insertWidget(0, panel)
+        self._capture_busy(False)
+        self._sync_import_capture_actions()
+        self._sync_recovered_actions()
+
+    def _sync_recovered_actions(self) -> None:
+        """Expose the existing menu and tray commands when their port is mounted.
+
+        Returns:
+            None: Restricted views retain inert actions until exact admission.
+        """
+        for actions, enabled in (
+            (self._import_menu_actions, self.import_flow is not None),
+            (self._capture_menu_actions, self.capture is not None),
+        ):
+            for action in actions:
+                action.setVisible(enabled)
+                action.setEnabled(enabled)
+
+    def continue_profile_recovery(
+        self, recovery: QtProfileRecovery, *, import_review: bool = False,
+    ) -> None:
+        """Keep the original startup inspection in this visible Qt shell.
+
+        Args:
+            recovery (QtProfileRecovery): The same serialized pre-frame observer.
+            import_review (bool): Keep an Import-only transient read refusal
+                separate from Watcher Finish status.
+        Returns:
+            None: Adopts its lifetime while the startup journal is unavailable.
+        """
+        if recovery.pending():
+            recovery.setParent(self)
+            self._profile_recovery = recovery
+            self._profile_recovery_import_review = import_review
+            if self._watcher_notice is not None and not import_review:
+                self._watcher_notice.setText(gettext('Will retry reading the saved Finish request.'))
+
+    def observe_profile_recovery(self) -> None:
+        """Admit verified work once without changing the open workspace.
+
+        Returns:
+            None: Keeps browsing independent and leaves close or existing
+                protected operations in control until they settle.
+        """
+        recovery = self._profile_recovery
+        if recovery is None or self._shutdown_done:
+            return
+        admit = (not self._exiting and self._deferred_close is None
+                 and not self._exit_after_ai and not self.operator_busy()
+                 and not self.ai.has_work())
+        recovered = recovery.poll(admit=admit, window_open=True)
+        if not recovery.pending():
+            self._profile_recovery = None
+        if recovered is None:
+            if (not recovery.pending() and self._watcher_notice is not None
+                    and not self._profile_recovery_import_review):
+                self._watcher_notice.setText(gettext(
+                    'Pending Finish inspection could not verify retained work.',
+                ))
+            return
+        if recovered.recovery_kind == 'import_review':
+            if recovered.is_current is not None and not recovered.is_current():
+                return
+            self._attach_import(recovered.import_actions)
+            if self._watcher_notice is not None:
+                self._watcher_notice.setText(gettext('Gallery connection is unavailable.'))
+            paused_imports = recovered.work.recoverable_imports
+            running_imports = recovered.work.running_imports
+            auto_recovery = (
+                len(running_imports) == 1
+                and callable(getattr(recovered.import_actions, 'recover', None))
+            )
+            if len(paused_imports) == 1 and not auto_recovery:
+                self.operator.review_startup_import(paused_imports[0])
+                if self.import_flow is not None:
+                    self.import_flow.status.setText(gettext('Recover unfinished import'))
+            elif paused_imports and not auto_recovery:
+                self.operator.refresh()
+            if auto_recovery and self.import_flow is not None:
+                self.import_flow.recover_running(running_imports[0])
+            self._profile_recovery_import_review = False
+            logging.info('Qt verified saved Import rows after opening the window.')
+            return
+        finish = recovered.work.retry_finish
+        values = recovered.settings_values
+        if finish is None or values is None:
+            logging.warning('Qt profile recheck did not return the exact saved Finish and settings.')
+            return
+        runtime = recovered.runtime_settings
+        if (self._runtime_settings is not runtime
+                and (not self.settings.attach_runtime(runtime, values)
+                     or not self.ai.attach_runtime(runtime))):
+            logging.warning('Qt profile recheck could not attach the existing settings views.')
+            return
+        self._runtime_settings = runtime
+        if self._activity_writer is None:
+            self._activity_writer = ActivityWriter(
+                JobStateStore(self.profile / 'upload_state.json', self._history_limit),
+            )
+        self._attach_import(recovered.import_actions)
+        self._attach_capture(
+            recovered.capture, recovered.work.recoverable_capture,
+            preferences=recovered.flight_preferences,
+        )
+        self._refresh_capture_context()
+        self.operator.refresh()
+        assert self.capture is not None
+        self.capture.resume_pending_finish(finish)
+        logging.info('Qt verified the saved Watcher journal after opening the window.')
+
+    def _cancel_profile_recovery_for_user_action(self) -> None:
+        """Retire optional startup recovery when the user requests Watcher work.
+
+        Returns:
+            None: Prevents an older automatic recovery from overriding the
+                user's explicit Start or Reset request.
+        """
+        recovery, self._profile_recovery = self._profile_recovery, None
+        if recovery is not None:
+            recovery.close()
+        self._profile_recovery_import_review = False
+        if self._watcher_notice is not None:
+            self._watcher_notice.clear()
 
     def _build_header(self) -> None:
         """Fill the link and action groups with their existing desktop commands.
@@ -648,8 +1113,6 @@ class QtWindow(QMainWindow):
             ):
                 action.setFixedSize(SHELL_ICON_BUTTON_EDGE, SHELL_ICON_BUTTON_EDGE)
                 action.setIconSize(QSize(SHELL_HEADER_ICON_SIZE, SHELL_HEADER_ICON_SIZE))
-        if self.capture is not None:
-            self.capture.header_changed.connect(self._update_watcher_header)
         self._update_watcher_header("–", "–:–", "stopped", False)
         self._refresh_header_link()
 
@@ -1009,12 +1472,20 @@ class QtWindow(QMainWindow):
         """
         # Tk exposes the first character of each translated title as a mnemonic.
         file_menu = self.menuBar().addMenu("&" + gettext("File"))
-        if self.import_flow is not None:
-            files = file_menu.addAction(gettext("Import files…"), self.import_flow.choose_files)
-            files.setShortcut(QKeySequence.StandardKey.Open)
-            file_menu.addAction(gettext("Import folder…"), self.import_flow.choose_folder)
-            file_menu.addAction(gettext("Import ZIP archive…"), self.import_flow.choose_archive)
-            file_menu.addSeparator()
+        files = file_menu.addAction(gettext("Import files…"), lambda: (
+            self.import_flow.choose_files() if self.import_flow is not None else None
+        ))
+        files.setShortcut(QKeySequence.StandardKey.Open)
+        self._import_menu_actions.extend((
+            files,
+            file_menu.addAction(gettext("Import folder…"), lambda: (
+                self.import_flow.choose_folder() if self.import_flow is not None else None
+            )),
+            file_menu.addAction(gettext("Import ZIP archive…"), lambda: (
+                self.import_flow.choose_archive() if self.import_flow is not None else None
+            )),
+            file_menu.addSeparator(),
+        ))
         file_menu.addAction(gettext("Open watched folder"), self._open_watched_folder)
         file_menu.addAction(gettext("Open log folder"), lambda: self.open_local(self.profile))
         file_menu.addSeparator()
@@ -1041,8 +1512,11 @@ class QtWindow(QMainWindow):
         tools.addAction(backend_action)
         tools.addSeparator()
         tools.addAction(gettext("Watcher settings…"), self._open_watcher_settings)
-        if self.capture is not None:
-            tools.addAction(gettext("Refresh upload queue"), self.capture.refresh)
+        self._capture_menu_actions.append(tools.addAction(
+            gettext("Refresh upload queue"), lambda: (
+                self.capture.refresh() if self.capture is not None else None
+            ),
+        ))
         tools.addAction("&" + gettext("Gallery connections…"), lambda: self._open_links())
         tools.addAction(gettext("API-key connection…"), self._edit_api_connection)
         tools.addAction(gettext("Check for updates…"), self.check_updates)
@@ -1138,14 +1612,19 @@ class QtWindow(QMainWindow):
         menu.addAction(gettext('Open activity'), lambda: self.show_page('activity'))
         if self._connections is not None:
             menu.addAction(gettext('Connection / API key...'), self._edit_api_connection)
-            if self.capture is not None:
-                menu.addAction(gettext('Revoke API key...'), self._request_key_revocation)
-        if self.import_flow is not None:
-            menu.addAction(gettext('Pause/resume current import'), self._toggle_tray_import)
+            self._capture_menu_actions.append(menu.addAction(
+                gettext('Revoke API key...'), self._request_key_revocation,
+            ))
+        self._import_menu_actions.append(menu.addAction(
+            gettext('Pause/resume current import'), self._toggle_tray_import,
+        ))
         menu.addSeparator()
-        if self.capture is not None:
-            menu.addAction(gettext('Start watching'), self.capture.start_button.click)
-            menu.addAction(gettext('Stop watching'), self._finish_watcher_from_header)
+        self._capture_menu_actions.extend((
+            menu.addAction(gettext('Start watching'), lambda: (
+                self.capture.start_button.click() if self.capture is not None else None
+            )),
+            menu.addAction(gettext('Stop watching'), self._finish_watcher_from_header),
+        ))
         if not self.ai.isHidden():
             menu.addAction(gettext('Start AI metadata worker'), self._start_tray_ai)
             menu.addAction(gettext('Stop AI metadata worker'), self.ai.stop)
@@ -1262,23 +1741,33 @@ class QtWindow(QMainWindow):
         self.settings.open_watcher_settings()
 
     def _choose_watcher_folder(self) -> None:
-        """Choose a folder and persist it through the shared Watcher configuration owner.
+        """Choose a folder and keep the verified path until its save finishes.
 
         Returns:
-            None: Changes the watched path only after explicit selection and writer checks.
+            None: Submits the exact selection to the existing Settings writer.
         """
         if self._runtime_settings is None or self.settings_protected():
             self.statusBar().showMessage(gettext('Wait for the current operation to finish.'))
             return
-        try:
-            current = str(self._runtime_settings.load().get('watched_folder', ''))
-            selected = QFileDialog.getExistingDirectory(self, gettext('Choose folder…'), current)
-            if selected and not self.settings_protected():
-                self._runtime_settings.save({'watched_folder': selected})
-                self.settings.reload_watcher()
-                self._refresh_capture_context()
-        except (OSError, RuntimeError, ValueError):
-            self.statusBar().showMessage(gettext('Configuration error'))
+        current = str(self.settings.cached_runtime_values().get('watched_folder', ''))
+        selected = QFileDialog.getExistingDirectory(self, gettext('Choose folder…'), current)
+        if selected and not self.settings_protected() and self.settings.submit_watched_folder(
+            selected, self._watcher_folder_saved,
+            lambda: self._show_operation_status(gettext('Configuration error')),
+        ):
+            self.statusBar().showMessage(gettext('Saving settings…'))
+
+    def _watcher_folder_saved(self, folder: str) -> None:
+        """Apply the verified folder to the Watcher label without new reads.
+
+        Args:
+            folder (str): Exact path from the completed Settings writer.
+        Returns:
+            None: Updates the Watcher workspace and shows saved status.
+        """
+        if self.capture is not None:
+            self.capture.set_watched_folder(folder)
+        self._show_operation_status(gettext('Configuration saved.'))
 
     def _request_key_revocation(self) -> None:
         """Admit the legacy key command against its actual writers and mode.
@@ -1297,40 +1786,83 @@ class QtWindow(QMainWindow):
             self.show_page('watcher')
 
     def _refresh_capture_context(self) -> None:
-        """Project the selected destination and folder after accepted changes.
+        """Show the cached folder and read target context off the Qt event loop.
 
         Returns:
-            None: Updates display labels without transmitting profile data.
+            None: Schedules the latest projection without granting command authority.
         """
-        folder = ''
-        target_label = ''
-        linked_selected = False
-        try:
-            if self._runtime_settings is not None:
-                folder = str(self._runtime_settings.load().get('watched_folder', ''))
-            if self._connections is not None:
-                target = self._connections.active()
-                saved = self._connections.saved()
-                linked_selected = target is not None or saved is not None and saved.mode == 'linked'
-                if target is not None:
-                    target_label = self._sanitize_worker(target.title)
-                elif saved is not None and saved.mode == 'legacy':
-                    target_label = gettext('API key')
-        except (OSError, RuntimeError, ValueError):
-            # A missing or changing profile must never leave a stale target label.
-            pass
+        commands = self.capture.commands if self.capture is not None else None
+        if commands is None and self.import_flow is None:
+            return
         if self.capture is not None:
-            self.capture.set_context(target_label, folder)
-            self.capture.set_linked_upload_selected(linked_selected)
+            self.capture.set_watched_folder(str(
+                self.settings.cached_runtime_values().get('watched_folder', ''),
+            ))
+        connections = self._connections
+        sanitize = self._sanitize_worker
+
+        def read(cancelled: Event, publish: Callable[[_CapturePresentation], None]) -> None:
+            """Collect one display snapshot under the current lane generation.
+
+            Args:
+                cancelled (Event): Fence for a replaced view or destination.
+                publish (Callable[[_CapturePresentation], None]): Native queued receiver.
+            Returns:
+                None: Leaves the Qt controls independent of local profile reads.
+            """
+            if cancelled.is_set():
+                return
+            target_label, linked_selected = '', False
             try:
-                delete_uploaded_files = self.capture.commands.delete_uploaded_after_upload()
+                if connections is not None:
+                    target = connections.active()
+                    saved = connections.saved()
+                    linked_selected = target is not None or saved is not None and saved.mode == 'linked'
+                    if target is not None:
+                        target_label = sanitize(target.title)
+                    elif saved is not None and saved.mode == 'legacy':
+                        target_label = gettext('API key')
             except (OSError, RuntimeError, ValueError):
-                delete_uploaded_files = None
-            self.capture.set_source_disposition(delete_uploaded_files)
+                pass
+            delete_uploaded, report_target = None, None
+            if commands is not None and not cancelled.is_set():
+                try:
+                    delete_uploaded = commands.delete_uploaded_after_upload()
+                    report_target = commands.report_target()
+                except (OSError, RuntimeError, ValueError):
+                    pass
+            if not cancelled.is_set():
+                publish(_CapturePresentation(target_label, linked_selected, delete_uploaded, report_target))
+
+        self._capture_presentation_lane.submit(read)
+
+    def _invalidate_capture_context(self) -> None:
+        """Withdraw the displayed destination when a connection changes.
+
+        Returns:
+            None: Rechecks the new presentation without reusing an old upload label.
+        """
+        self._show_capture_context(_CapturePresentation('', False, None, None))
+        self._refresh_capture_context()
+
+    def _show_capture_context(self, view: _CapturePresentation) -> None:
+        """Show the current destination and source disposition.
+
+        Args:
+            view (_CapturePresentation): Current presentation-only worker result.
+        Returns:
+            None: Paints the retained widgets without any mode or file reads.
+        """
+        self._report_presentation = view.report_target
+        if self.capture is not None:
+            folder = str(self.settings.cached_runtime_values().get('watched_folder', ''))
+            self.capture.set_context(view.target_label, folder)
+            self.capture.set_linked_upload_selected(view.linked_selected)
+            self.capture.set_source_disposition(view.delete_uploaded)
             self.operator.refresh_flight_target()
         if self.import_flow is not None:
             self.import_flow.target.setText(
-                gettext('Upload gallery: ') + target_label if target_label
+                gettext('Upload gallery: ') + view.target_label if view.target_label
                 else gettext('Upload gallery: not set'),
             )
 
@@ -1456,6 +1988,9 @@ class QtWindow(QMainWindow):
         self.flight_reports.setEnabled(not exclusive)
         self.flight_reports.set_capture_busy(capture_owned)
         self.operator.refresh_flight_target()
+        if self._presentation_capture_busy != capture_owned:
+            self._presentation_capture_busy = capture_owned
+            self._refresh_capture_context()
         if self.import_flow is not None:
             self.import_flow.setEnabled(not exclusive)
             self.import_flow.set_admission_locked(capture_writer_owned)
@@ -1481,7 +2016,7 @@ class QtWindow(QMainWindow):
         """
         self.photos.gallery_address = address
         self.close_to_tray = close_to_tray
-        self._refresh_capture_context()
+        self._invalidate_capture_context()
 
     def settings_protected(self) -> bool:
         """Check current writers before admitting a profile change.
@@ -1562,7 +2097,8 @@ class QtWindow(QMainWindow):
             None: Acts only when a close or restart is already pending.
         """
         if self._exit_after_ai:
-            self.exit_window()
+            self._exit_after_ai = False
+            self._restart_ready(self.restart_requested)
 
     def _screen_bounds(self) -> tuple[int, int, int, int]:
         """Return the nearest available desktop rectangle in logical pixels.
@@ -1631,9 +2167,10 @@ class QtWindow(QMainWindow):
         """Save only current ordinary window placement via the common owner.
 
         Returns:
-            None: Publishes a valid layout without storing maximized dimensions.
+            None: Queues a valid layout without storing maximized dimensions.
         """
-        if self._layout is None or self.isMinimized() or self.isFullScreen():
+        if (self._layout is None or not self.isVisible()
+                or self.isMinimized() or self.isFullScreen()):
             return
         geometry = self.normalGeometry() if self.isMaximized() else self.geometry()
         state = _clamp_ui_layout_state(replace(
@@ -1643,13 +2180,14 @@ class QtWindow(QMainWindow):
             photos_tree_width=self.photos.tree_width() or self._layout.photos_tree_width,
             photos_info_width=self.photos.preferred_inspector_width,
         ), self._screen_bounds(), QT_WINDOW_MINIMUM)
-        if state == self._layout:
+        if state == self._layout and self._layout_writer.poll(self._layout_generation) is not False:
             return
         try:
-            _write_ui_layout(self._layout_path, state)
-            self._layout = state
-        except OSError:
-            logging.warning("Qt window layout could not be saved.")
+            self._layout_generation = self._layout_writer.submit(state)
+        except RuntimeError:
+            logging.debug("Qt window layout could not be queued.")
+            return
+        self._layout = state
 
     def restore_window(self) -> None:
         """Activate the current window without creating a second UI owner.
@@ -1737,6 +2275,7 @@ class QtWindow(QMainWindow):
             if capture is not None else None
         )
         import_flow = self.import_flow
+        recovery = self._profile_recovery
         settings = getattr(self, 'settings', None)
         photos_busy = getattr(self.photos, 'busy', None)
         states: dict[str, str] = {
@@ -1768,6 +2307,14 @@ class QtWindow(QMainWindow):
             f'Qt: {qVersion()} ({QApplication.platformName()})',
             f'Qt Quick API: {self.graphics_api()}',
             format_live_support_snapshot(states, health),
+            format_utc_preference_support(
+                getattr(capture.commands, 'utc_preference', None)
+                if capture is not None else None,
+            ),
+            import_flow.support_health() if import_flow is not None else 'Import health: unavailable',
+            recovery.support_snapshot(import_review=self._profile_recovery_import_review)
+            if recovery is not None else 'Local profile recheck: idle',
+            self.updater.support_snapshot(),
         ))
 
     def _open_log(self) -> None:
@@ -1940,6 +2487,8 @@ class QtWindow(QMainWindow):
         Returns:
             None: Shows the single update surface for this application.
         """
+        if self.capture is not None:
+            self.capture.cancel_pending_startup_finish()
         self.updater.present()
 
     def _update_offer(self, version: str) -> None:
@@ -1964,13 +2513,321 @@ class QtWindow(QMainWindow):
         Returns:
             None: The launcher retains its profile owner through Qt teardown.
         """
-        if self.capture is not None and self.capture.can_checkpoint() and not self.updater.busy():
+        self._cancel_waiting_close()
+        if self.import_flow is not None:
+            self.import_flow.cancel_startup_recovery()
+        if self.capture is not None:
+            self.capture.cancel_pending_startup_finish()
+        self.photos.close_scope_link()
+        link_owner = self.photos.link_write_owner()
+        link_write_active = link_owner is not None and link_owner.active()
+        if (self.capture is not None and self.capture.can_checkpoint()
+                and not self.updater.busy() and not link_write_active):
             self.capture.checkpoint_restart()
-        elif self.operator_busy():
-            logging.info('Desktop restart deferred; backend=pyside6; reason=owned_work')
-            self.statusBar().showMessage(gettext('Wait for the current operation to finish.'))
+            return
+        finish = self._finish_retaining_close()
+        if finish is not None or self.operator_busy():
+            if not self._request_deferred_close(relaunch=True, finish=finish):
+                logging.info('Desktop restart deferred; backend=pyside6; reason=owned_work')
+                self.statusBar().showMessage(
+                    gettext('Wait for the current operation to finish.'),
+                )
         else:
             self._restart_ready()
+
+    def _deferred_close_conflict(
+        self, watcher_start: bool, waiting_for_finish: bool = False,
+        waiting_for_utc: bool = False, waiting_for_link: bool = False,
+    ) -> bool:
+        """Check physical owners outside the command this close is waiting for.
+
+        Args:
+            watcher_start (bool): True while waiting for an exact startup command.
+            waiting_for_finish (bool): The caller has verified the exact
+                ordinary finalizer and will wait for capture ownership to end.
+            waiting_for_utc (bool): The caller has verified that only the exact
+                physical UTC owner remains active.
+            waiting_for_link (bool): The caller has captured the exact active
+                Photos link writer and will continue checking its token.
+        Returns:
+            bool: True if other work requires its own normal close admission.
+        """
+        return (
+            self.updater.busy() or self.updater.gate.active or self.ai.has_work()
+            or (not (watcher_start or waiting_for_finish or waiting_for_utc)
+                and self.capture is not None and self.capture.busy())
+            or ((watcher_start or waiting_for_finish or waiting_for_utc
+                 or waiting_for_link) and (
+                self.settings.writes_storage() or self.settings.writes_connection_test()
+            ))
+            or (self.import_flow is not None and self.import_flow.busy())
+            or self.flight_reports.busy()
+            or (self.photos.busy() and not waiting_for_link)
+        )
+
+    def _utc_release_state(
+        self, *, expected_generation: int | None = None,
+        expected_identity: int | None = None,
+        expected_commands_identity: int | None = None,
+    ) -> CaptureStatus | None:
+        """Return a snapshot proving UTC is the sole current physical owner.
+
+        Args:
+            expected_generation (int | None): Captured manager generation while
+                a close waits, or None when admitting a new wait.
+            expected_identity (int | None): Captured reservation identity, or
+                None when admitting a new wait.
+            expected_commands_identity (int | None): Captured command-owner
+                identity, or None when admitting a new wait.
+
+        Returns:
+            CaptureStatus | None: Exact UTC-only owner projection, or None when
+                another lifecycle owner, command, or generation is present.
+        """
+        capture = self.capture
+        close_wait_idle = getattr(capture, 'close_wait_idle', None)
+        if capture is None or not callable(close_wait_idle) or not close_wait_idle():
+            return None
+        commands = getattr(capture, 'commands', None)
+        if (commands is None or expected_commands_identity is not None
+                and id(commands) != expected_commands_identity):
+            return None
+        snapshot = getattr(commands, 'snapshot', None)
+        if not callable(snapshot):
+            return None
+        state = snapshot()
+        if not isinstance(state, CaptureStatus):
+            return None
+        if (expected_generation is not None
+                and state.utc_generation != expected_generation):
+            return None
+        if (expected_identity is not None
+                and state.utc_owner_identity not in (0, expected_identity)):
+            return None
+        if (state.utc_generation <= 0 or state.utc_owner_identity <= 0
+                and state.utc_owner_alive):
+            return None
+        if expected_identity is None:
+            return state if state.utc_only_owner else None
+        if state.utc_owner_alive:
+            return (
+                state if state.utc_only_owner
+                and state.utc_owner_identity == expected_identity
+                else None
+            )
+        return (
+            state if not state.alive and state.utc_close_uncontested
+            else None
+        )
+
+    def _finish_retaining_close(self) -> CaptureStatus | None:
+        """Capture the ordinary Finish that still owns work or temporary access.
+
+        Returns:
+            CaptureStatus | None: Exact finish projection eligible to defer
+                close, including its pending contextual key after completion.
+        """
+        commands = getattr(self.capture, 'commands', None)
+        if commands is None:
+            return None
+        state = commands.snapshot()
+        if (isinstance(state, CaptureStatus) and state.ordinary_finish
+                and state.finalizer_identity > 0
+                and (state.finishing or (state.phase == 'completed'
+                                         and state.contextual_target_identity))):
+            return state
+        return None
+
+    def _request_deferred_close(
+        self, *, relaunch: bool, finish: CaptureStatus | None = None,
+    ) -> bool:
+        """Keep one explicit close while a supported operation drains.
+
+        Args:
+            relaunch (bool): Whether the operator requested Restart or Exit.
+            finish (CaptureStatus | None): Exact eligible Finish projected at
+                this close command's admission, when present.
+        Returns:
+            bool: True when the current command generation owns this wait.
+        """
+        capture = self.capture
+        settings_wait = (
+            self.settings.writes_storage() or self.settings.writes_connection_test()
+        )
+        finish_identity = finish.finalizer_identity if finish is not None else None
+        contextual_target_identity = finish.contextual_target_identity if finish is not None else 0
+        utc_state = (
+            self._utc_release_state()
+            if not settings_wait and finish_identity is None else None
+        )
+        waiting_for_utc = utc_state is not None
+        link_owner = self.photos.link_write_owner()
+        waiting_for_link = bool(
+            not settings_wait and finish_identity is None and not waiting_for_utc
+            and link_owner is not None and link_owner.active()
+        )
+        watcher_start = (
+            not settings_wait and finish_identity is None and not waiting_for_utc
+            and not waiting_for_link
+        )
+        if self._deferred_close_conflict(
+                watcher_start, finish_identity is not None, waiting_for_utc,
+                waiting_for_link):
+            return False
+        if watcher_start:
+            if capture is None:
+                return False
+            generation, running = capture.watcher_start_work()
+            if not running:
+                return False
+            capture.cancel_start()
+            notice = gettext(
+                'Cancellation requested. Waiting for the current local operation to finish.',
+            )
+        elif finish_identity is not None:
+            generation = finish_identity
+            notice = (
+                gettext('WinApp will restart when the current work is complete.')
+                if relaunch else
+                gettext('WinApp will exit when the current work is complete.')
+            )
+        elif waiting_for_utc:
+            assert utc_state is not None
+            generation = utc_state.utc_owner_identity
+            notice = (
+                gettext('WinApp will restart when the current work is complete.')
+                if relaunch else
+                gettext('WinApp will exit when the current work is complete.')
+            )
+        elif waiting_for_link:
+            assert link_owner is not None
+            generation = id(link_owner)
+            notice = (
+                gettext('WinApp will restart when the current work is complete.')
+                if relaunch else
+                gettext('WinApp will exit when the current work is complete.')
+            )
+        else:
+            generation, failed = self.settings.close_work()
+            if failed:
+                return False
+            notice = (
+                gettext('WinApp will restart after Settings finishes.')
+                if relaunch else gettext('WinApp will exit after Settings finishes.')
+            )
+        self._deferred_close = _DeferredClose(
+            generation, relaunch, notice, watcher_start, finish_identity,
+            contextual_target_identity,
+            utc_state.utc_generation if waiting_for_utc else 0,
+            utc_state.utc_owner_identity if waiting_for_utc else 0,
+            id(capture.commands) if waiting_for_utc and capture is not None else 0,
+            link_owner if waiting_for_link else None,
+        )
+        self.statusBar().showMessage(notice)
+        self._deferred_close_timer.start()
+        return True
+
+    def _continue_waiting_close(self) -> None:
+        """Re-enter ordinary close only after the retained command settles.
+
+        Returns:
+            None: Keeps waiting while that owner is live, or performs the
+                original action once after verified completion.
+        """
+        pending = self._deferred_close
+        if pending is None:
+            return
+        if self._exiting or self._shutdown_done:
+            self._cancel_waiting_close()
+            return
+        capture = self.capture
+        if pending.watcher_start:
+            if capture is None:
+                self._cancel_waiting_close()
+                return
+            generation, running = capture.watcher_start_work()
+            failed = False
+        elif pending.finish_identity is not None:
+            if capture is None:
+                self._cancel_waiting_close()
+                return
+            state = capture.commands.snapshot()
+            generation = state.finalizer_identity
+            if (state.contextual_target_identity
+                    and state.contextual_target_identity
+                    != pending.contextual_target_identity):
+                self._cancel_waiting_close()
+                return
+            failed = (not state.ordinary_finish or state.phase in {'error', 'cancelled'}
+                      or (not state.finishing and state.phase != 'completed'))
+            # The capture poll starts key cleanup. A retained target keeps the
+            # intent pending before a worker starts and after an uncertain reply.
+            running = bool(state.finishing or state.alive
+                           or state.contextual_target_identity or capture.busy())
+        elif pending.utc_owner_identity:
+            state = self._utc_release_state(
+                expected_generation=pending.utc_generation,
+                expected_identity=pending.utc_owner_identity,
+                expected_commands_identity=pending.capture_commands_identity,
+            )
+            if state is None:
+                self._cancel_waiting_close()
+                self.statusBar().showMessage(
+                    gettext('Wait for the current operation to finish.'),
+                )
+                return
+            generation = pending.utc_owner_identity
+            failed = False
+            running = state.utc_owner_alive
+        elif pending.link_write_owner is not None:
+            current_owner = self.photos.link_write_owner()
+            if current_owner is not pending.link_write_owner:
+                self._cancel_waiting_close()
+                self.statusBar().showMessage(
+                    gettext('Wait for the current operation to finish.'),
+                )
+                return
+            generation = id(current_owner)
+            failed = False
+            running = current_owner.active()
+        else:
+            generation, failed = self.settings.close_work()
+            running = self.settings.writes_storage() or self.settings.writes_connection_test()
+        if failed or generation != pending.generation:
+            self._cancel_waiting_close()
+            return
+        if self._deferred_close_conflict(
+                pending.watcher_start, pending.finish_identity is not None,
+                bool(pending.utc_owner_identity),
+                bool(pending.link_write_owner is not None
+                     and pending.link_write_owner.active())):
+            self._cancel_waiting_close()
+            self.statusBar().showMessage(
+                gettext('Wait for the current operation to finish.'),
+            )
+            return
+        if running:
+            if pending.watcher_start and capture is not None:
+                capture.cancel_start()
+            self._deferred_close_timer.start()
+            return
+        self._cancel_waiting_close()
+        if pending.relaunch:
+            self.restart()
+        else:
+            self.exit_window()
+
+    def _cancel_waiting_close(self) -> None:
+        """Withdraw the pending close and its own status text.
+
+        Returns:
+            None: Preserves any newer status published by another operation.
+        """
+        pending = self._deferred_close
+        self._deferred_close = None
+        self._deferred_close_timer.stop()
+        if pending is not None and self.statusBar().currentMessage() == pending.notice:
+            self.statusBar().clearMessage()
 
     def _restart_ready(self, relaunch: bool = True) -> None:
         """Exit only after the live capture releases its workspace.
@@ -1980,8 +2837,12 @@ class QtWindow(QMainWindow):
         Returns:
             None: The launcher applies the saved backend if a restart is requested.
         """
+        self._cancel_waiting_close()
+        if self.import_flow is not None:
+            self.import_flow.cancel_startup_recovery()
         self.restart_requested = relaunch
-        self.exit_window()
+        self._exiting = True
+        self.close()
 
     def exit_window(self) -> None:
         """Exit explicitly even when ordinary close would hide to tray.
@@ -1989,8 +2850,7 @@ class QtWindow(QMainWindow):
         Returns:
             None: Runs the same final close path used by a visible window.
         """
-        self._exiting = True
-        self.close()
+        self._restart_ready(relaunch=False)
 
     def operator_busy(self) -> bool:
         """Check each active desktop writer before exiting or restarting.
@@ -2013,12 +2873,13 @@ class QtWindow(QMainWindow):
                 or self.flight_reports.busy() or self.photos.busy() or self.updater.gate.active)
 
     def capture_start_busy(self) -> bool:
-        """Guard capture Start against an actual Import or update writer.
+        """Guard capture Start against a writer or a retiring credential.
 
         Returns:
             bool: True while shared upload admission or updater ownership is held.
         """
         return ((self.import_flow is not None and self.import_flow.blocks_capture())
+                or self.photos.removing_link()
                 or self.updater.gate.active)
 
     def capture_command_busy(self) -> bool:
@@ -2094,17 +2955,34 @@ class QtWindow(QMainWindow):
         Returns:
             None: Hides a tray-enabled window or accepts coordinated exit.
         """
+        self._cancel_waiting_close()
+        self.photos.close_scope_link()
+        link_owner = self.photos.link_write_owner()
+        link_write_active = link_owner is not None and link_owner.active()
         if not self._exiting and self.close_to_tray and self._tray is not None and self._tray.isVisible():
+            self._layout_close_timer.stop()
+            self._layout_close_deadline = None
             self.hide_to_tray()
             event.ignore()
             return
-        if self.capture is not None and self.capture.can_checkpoint() and not self.updater.busy():
+        if self.import_flow is not None:
+            self.import_flow.cancel_startup_recovery()
+        if self.capture is not None:
+            self.capture.cancel_pending_startup_finish()
+        if (self.capture is not None and self.capture.can_checkpoint()
+                and not self.updater.busy() and not link_write_active):
             self.capture.checkpoint_restart(relaunch=False)
             event.ignore()
             return
-        if self.operator_busy():
+        finish = self._finish_retaining_close()
+        if finish is not None or self.operator_busy():
+            self._cancel_activity_close_wait()
+            self._layout_close_deadline = None
+            relaunch = self._exiting and self.restart_requested
             self._exiting = False
-            self.statusBar().showMessage(gettext('Wait for the current operation to finish.'))
+            self.restart_requested = False
+            if not self._request_deferred_close(relaunch=relaunch, finish=finish):
+                self.statusBar().showMessage(gettext('Wait for the current operation to finish.'))
             event.ignore()
             return
         self.ai.stop()
@@ -2113,8 +2991,98 @@ class QtWindow(QMainWindow):
             self.statusBar().showMessage(gettext("Wait for the current operation to finish."))
             event.ignore()
             return
+        if self._profile_recovery is not None:
+            # An optional flush cannot admit startup work after an accepted Exit.
+            self._profile_recovery.close()
+            self._profile_recovery = None
+        if self._activity_writer is not None and not self._activity_close_ready:
+            flushed = self._activity_writer.poll_flush()
+            if flushed is None:
+                if self._activity_close_deadline is None:
+                    self._activity_close_deadline = (
+                        time.monotonic() + QT_ACTIVITY_FLUSH_SECONDS
+                    )
+                if time.monotonic() < self._activity_close_deadline:
+                    self._schedule_activity_close_poll()
+                    event.ignore()
+                    return
+            closed = self._activity_writer.poll_close()
+            self._activity_close_ready = True
+            self._cancel_activity_close_wait()
+            if flushed is not True or closed is False:
+                self._log_activity_close_timeout()
+        # Optional placement has a separate owner. The final captured sample
+        # gets a bounded event-loop observation before the outgoing writer seals.
+        self._save_layout()
+        if self._layout_writer.poll(self._layout_generation) is None:
+            if self._layout_close_deadline is None:
+                self._layout_close_deadline = time.monotonic() + UI_LAYOUT_CLOSE_FLUSH_SECONDS
+            if time.monotonic() < self._layout_close_deadline:
+                self._layout_close_timer.start()
+                event.ignore()
+                return
         self.shutdown()
         event.accept()
+
+    def _schedule_activity_close_poll(self) -> None:
+        """Start the optional close timer only when Activity needs a wait.
+
+        Returns:
+            None: One Qt timer observes the pending close without joining.
+        """
+        timer = self._activity_close_timer
+        if timer is None:
+            timer = QTimer(self)
+            timer.setInterval(QT_ACTIVITY_CLOSE_POLL_MS)
+            timer.timeout.connect(self._poll_activity_close)
+            self._activity_close_timer = timer
+        if not timer.isActive():
+            timer.start()
+
+    def _poll_activity_close(self) -> None:
+        """Retain Qt close while the optional Activity writer flushes.
+
+        Returns:
+            None: Rechecks the writer on the Qt event loop and resumes the same
+                latest close choice after completion or the existing deadline.
+        """
+        timer = self._activity_close_timer
+        if timer is None:
+            return
+        writer = self._activity_writer
+        if writer is None or self._shutdown_done:
+            timer.stop()
+            return
+        flushed = writer.poll_flush()
+        if (flushed is None and self._activity_close_deadline is not None
+                and time.monotonic() < self._activity_close_deadline):
+            return
+        timer.stop()
+        # _exiting and restart_requested remain owned by the latest explicit
+        # close choice while the window observes the nonterminal flush.
+        self.close()
+
+    def _cancel_activity_close_wait(self) -> None:
+        """Withdraw only the optional flush observation after owner conflict.
+
+        Returns:
+            None: Leaves the shared writer open for work admitted after this
+                close was deferred and resets the close's optional deadline.
+        """
+        if self._activity_close_timer is not None:
+            self._activity_close_timer.stop()
+        self._activity_close_deadline = None
+
+    def _log_activity_close_timeout(self) -> None:
+        """Record an optional Activity flush that did not finish in time.
+
+        Returns:
+            None: Emits the existing bounded shutdown warning once.
+        """
+        if self._activity_close_reported:
+            return
+        self._activity_close_reported = True
+        logging.warning('Recent Activity history did not finish flushing before exit.')
 
     def shutdown(self) -> None:
         """Withdraw view ownership before the Qt event loop returns.
@@ -2125,11 +3093,22 @@ class QtWindow(QMainWindow):
         if self._shutdown_done:
             return
         self._shutdown_done = True
+        if self._profile_recovery is not None:
+            self._profile_recovery.close()
+            self._profile_recovery = None
+        self._cancel_waiting_close()
+        self._deferred_close_timer.timeout.disconnect(self._continue_waiting_close)
+        self._cancel_activity_close_wait()
+        timer = self._activity_close_timer
+        if timer is not None:
+            timer.timeout.disconnect(self._poll_activity_close)
         self._layout_timer.stop()
+        self._layout_close_timer.stop()
+        self._layout_writer.seal()
         self._activity_timer.stop()
-        self._save_layout()
         self.photos.shutdown()
         self._support_lane.close()
+        self._capture_presentation_lane.close()
         self.operator.close()
         if self.capture is not None:
             self.capture.close_view()
@@ -2143,10 +3122,60 @@ class QtWindow(QMainWindow):
         self.ai.close_view()
         self.settings.close_view()
         self.updater.shutdown()
-        if self._activity_writer is not None and not self._activity_writer.close(QT_ACTIVITY_FLUSH_SECONDS):
-            logging.warning('Recent Activity history did not finish flushing before exit.')
+        if self._activity_writer is not None and not self._activity_close_ready:
+            flushed = self._activity_writer.poll_flush()
+            closed = self._activity_writer.poll_close()
+            self._activity_close_ready = closed is not None
+            if flushed is not True or closed is False:
+                self._log_activity_close_timeout()
         if self._tray is not None:
             self._tray.hide()
+
+
+def _recover_startup_work(
+    recovery: QtProfileRecovery,
+) -> RecoveredQtStartupWork | None:
+    """Observe an exact startup recheck while Qt remains able to process events.
+
+    Args:
+        recovery (QtProfileRecovery): The same owner that can continue with an
+            open window if its current inspection does not finish in time.
+    Returns:
+        RecoveredQtStartupWork | None: Verified commands within the startup
+            budget, or None to open the existing restricted workspace.
+    """
+    loop = QEventLoop()
+    timer = QTimer(loop)
+    timer.setInterval(QT_PROFILE_RECHECK_MS)
+    deadline = QTimer(loop)
+    deadline.setSingleShot(True)
+    recovered: RecoveredQtStartupWork | None = None
+
+    def poll() -> None:
+        """Observe an exact decision before the first-frame budget yields.
+
+        Returns:
+            None: Delivers a current result or leaves the same read to the shell.
+        """
+        nonlocal recovered
+        if deadline.isActive():
+            recovered = recovery.poll()
+            if recovered is not None or not recovery.pending():
+                loop.quit()
+
+    timer.timeout.connect(poll)
+    deadline.timeout.connect(loop.quit)
+    # Convert the shared Finish retry interval in seconds to Qt milliseconds.
+    deadline.start(int(FINISH_INSPECTION_RETRY_SECONDS * 1000))
+    timer.start()
+    try:
+        loop.exec()
+    finally:
+        timer.stop()
+        deadline.stop()
+        timer.timeout.disconnect(poll)
+        deadline.timeout.disconnect(loop.quit)
+    return recovered
 
 
 @_qt_log_capture()
@@ -2157,12 +3186,14 @@ def run_qt(
     ai_factory: AiWorkerFactory | None = None, redact_ai: Callable[[str], str] | None = None,
     import_actions: ImportActions | None = None,
     recoverable_imports: tuple[str, ...] = (),
+    running_imports: tuple[str, ...] = (),
     capture: CaptureCommands | None = None, recoverable_capture: bool = False,
     runtime_settings: RuntimeSettings | None = None, connections: ConnectionActions | None = None,
     resume_capture: bool = False,
     reset_watcher: bool = False,
     dependencies: DependencyActions | None = None,
     import_state_unverified: bool = False,
+    retry_startup_work: QtStartupWorkProbe | None = None,
 ) -> bool:
     """Start a single Qt event loop and confirm the first retained scene frame.
 
@@ -2182,6 +3213,8 @@ def run_qt(
             when the saved mode and profile support them.
         recoverable_imports (tuple[str, ...]): Newest-first legacy recovery
             rows verified against the saved profile before application startup.
+        running_imports (tuple[str, ...]): Exact unpaused and deliberately
+            armed Import jobs safe for one unattended startup recovery.
         capture (CaptureCommands | None): Shared Watcher owner for the saved mode.
         recoverable_capture (bool): An exact pending capture is available.
         runtime_settings (RuntimeSettings | None): Current application config owner.
@@ -2191,6 +3224,8 @@ def run_qt(
         dependencies (DependencyActions | None): Shared runtime diagnostics and repair commands.
         import_state_unverified (bool): Import verification withheld the upload
             commands on the current profile.
+        retry_startup_work (QtStartupWorkProbe | None): Optional exact profile
+            recheck that remains eligible after an unavailable first frame.
     Returns:
         bool: True if a Settings or menu action requested an ordinary relaunch.
     Raises:
@@ -2201,13 +3236,42 @@ def run_qt(
     app.setApplicationName("PHP Gallery uploader")
     app.setApplicationVersion(version)
     apply_qt_theme(app)
+    capture_queue_unavailable = False
+    recovery = None
+    recovered = None
+    if retry_startup_work is not None:
+        recovery = QtProfileRecovery(retry_startup_work)
+        recovered = _recover_startup_work(recovery)
+        if recovered is None:
+            capture_queue_unavailable = not import_state_unverified
+        elif recovered.recovery_kind == 'import_review':
+            capture = None
+            import_actions = recovered.import_actions
+            recoverable_capture = False
+            recoverable_imports = recovered.work.recoverable_imports
+            running_imports = recovered.work.running_imports
+            import_state_unverified = False
+            logging.info('Qt verified saved Import rows during startup.')
+        else:
+            capture = recovered.capture
+            import_actions = recovered.import_actions
+            runtime_settings = recovered.runtime_settings
+            recoverable_capture = recovered.work.recoverable_capture
+            recoverable_imports = recovered.work.recoverable_imports
+            running_imports = recovered.work.running_imports
+            logging.info('Qt verified the saved Watcher journal during startup.')
     window = QtWindow(
         profile, version, gallery_address, history_limit, close_to_tray,
         ai_factory=ai_factory, redact_ai=redact_ai, import_actions=import_actions,
         capture=capture, recoverable_capture=recoverable_capture,
         runtime_settings=runtime_settings, connections=connections,
         dependencies=dependencies, import_state_unverified=import_state_unverified,
+        capture_queue_unavailable=capture_queue_unavailable,
     )
+    if recovery is not None:
+        window.continue_profile_recovery(
+            recovery, import_review=import_state_unverified,
+        )
     window.photos.prepare_graphics_readiness()
     startup_opacity = window.windowOpacity()
     window.setWindowOpacity(0.0)
@@ -2244,10 +3308,19 @@ def run_qt(
             window.show_page("watcher")
             if resume_capture:
                 window.capture.resume_checkpoint()
+            else:
+                window.capture.resume_pending_finish(
+                    recovered.work.retry_finish if recovered is not None else None,
+                )
+        elif (len(running_imports) == 1 and window.import_flow is not None
+              and callable(getattr(import_actions, 'recover', None))):
+            window.import_flow.recover_running(running_imports[0])
         elif recoverable_imports and window.import_flow is not None:
             window.tabs.setCurrentWidget(window.operator.imports)
-            window.operator.review_startup_import(recoverable_imports[0])
-            window.import_flow.status.setText(gettext('Recover unfinished import'))
+            if (recovered is None or recovered.recovery_kind != 'import_review'
+                    or len(recoverable_imports) == 1):
+                window.operator.review_startup_import(recoverable_imports[0])
+                window.import_flow.status.setText(gettext('Recover unfinished import'))
         if start_minimized:
             window.hide_to_tray()
         window.photos.resume_saved_browse()
@@ -2264,6 +3337,9 @@ def run_qt(
         except OSError:
             logging.warning("Qt instance activation could not be observed.")
         window.photos.check_link()
+        window._capture_presentation_lane.observe()
+        if live:
+            window.observe_profile_recovery()
 
     def scene_error(_error: QQuickWindow.SceneGraphError, _message: str) -> None:
         """Exit correctly if rendering fails before or after startup.

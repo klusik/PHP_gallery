@@ -157,6 +157,8 @@ class QtReadLane(QObject, Generic[ReadValue]):
 
         Returns:
             None: At most one worker has permission to perform this lane's I/O.
+                Failed admission retires the lane; admitted work delivers its
+                own ordered terminal record even if Thread.start raises.
         """
         task = self._pending
         if task is None or self._active or self._closed.is_set():
@@ -164,15 +166,37 @@ class QtReadLane(QObject, Generic[ReadValue]):
         self._pending = None
         self._active = True
         self._cancelled = Event()
-        thread = Thread(
-            target=self._run, args=(self._generation, self._cancelled, task),
-            daemon=True, name="PHPGalleryQtRead",
-        )
+        generation, cancelled = self._generation, self._cancelled
+        # The target and failed-start path compete only for admission, never
+        # for a lock covering I/O, callbacks or Qt result delivery.
+        admission_lock = Lock()
+        entered = False
+        rejected = False
+
+        def run() -> None:
+            """Acquire this generation's admission before performing any I/O.
+
+            Returns:
+                None: Runs the captured task or ignores a withdrawn late start.
+            """
+            nonlocal entered
+            with admission_lock:
+                if rejected:
+                    return
+                entered = True
+            self._run(generation, cancelled, task)
+
         try:
+            thread = Thread(
+                target=run, daemon=True, name="PHPGalleryQtRead",
+            )
             thread.start()
         except Exception as error:
-            if thread.is_alive():
-                return
+            with admission_lock:
+                if entered:
+                    # Even a completed worker owns its buffered terminal.
+                    return
+                rejected = True
             self._active = False
             if not self._closed.is_set():
                 try:

@@ -14,9 +14,11 @@
 import hashlib
 import os
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 import sys
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -26,6 +28,20 @@ if str(WINAPP_DIR) not in sys.path:
 
 from uploader.linking import LinkedGallery
 from uploader import gallery_catalogue_cache as catalogue
+
+# Purpose: Bound writer coordination in deterministic held-save fixtures.
+# Type: float. Units: seconds. Scope: one event wait or child-process exit.
+# Consumers: GalleryCatalogueCacheTests writer lifecycle regressions.
+# Rationale: Two seconds schedules a local worker and promptly detects a
+#   non-daemon process-retaining writer on a loaded hosted runner.
+CATALOGUE_WRITER_TEST_WAIT_SECONDS = 2.0
+
+# Purpose: Bound polling for the process-wide writer's terminal owner state.
+# Type: float. Units: seconds. Scope: one writer fixture cleanup observation.
+# Consumers: GalleryCatalogueCacheTests.test_writer_coalesces_process_wide.
+# Rationale: Ten milliseconds allows the just-finished worker to publish its
+#   terminal state without adding an appreciable delay.
+CATALOGUE_WRITER_POLL_SECONDS = 0.01
 
 
 class GalleryCatalogueCacheTests(unittest.TestCase):
@@ -155,6 +171,226 @@ class GalleryCatalogueCacheTests(unittest.TestCase):
                 self.assertEqual(empty, cache.load())
             cache._path.write_bytes(b'x' * (catalogue.CATALOGUE_CACHE_MAX_BYTES + 1))
             self.assertIsNone(cache.load())
+
+    def test_writer_coalesces_process_wide_behind_one_daemon(self) -> None:
+        """Keep one held save and only the newest later display snapshot.
+
+        Returns:
+            None: Distinct workspace writer handles share one daemon owner and
+                one pending slot, so a held fsync cannot accumulate workers.
+        """
+        first = catalogue.GalleryCatalogueSnapshot((
+            LinkedGallery(1, None, 'First'),
+        ))
+        middle = catalogue.GalleryCatalogueSnapshot((
+            LinkedGallery(1, None, 'Middle'),
+        ))
+        newest = catalogue.GalleryCatalogueSnapshot((
+            LinkedGallery(1, None, 'Newest'),
+        ))
+        entered = threading.Event()
+        release = threading.Event()
+        newest_saved = threading.Event()
+        state_lock = threading.Lock()
+        active = 0
+        maximum_active = 0
+        saved: list[catalogue.GalleryCatalogueSnapshot] = []
+
+        def held_save(
+            _cache: catalogue.GalleryCatalogueCache,
+            snapshot: catalogue.GalleryCatalogueSnapshot,
+        ) -> bool:
+            """Hold first save and track process-wide concurrent ownership.
+
+            Args:
+                _cache (GalleryCatalogueCache): Ignored cache fixture owner.
+                snapshot (GalleryCatalogueSnapshot): Accepted immutable value.
+            Returns:
+                bool: True after the test-controlled save phase completes.
+            """
+            nonlocal active, maximum_active
+            with state_lock:
+                active += 1
+                maximum_active = max(maximum_active, active)
+                saved.append(snapshot)
+            try:
+                if snapshot == first:
+                    entered.set()
+                    if not release.wait(CATALOGUE_WRITER_TEST_WAIT_SECONDS):
+                        return False
+                if snapshot == newest:
+                    newest_saved.set()
+                return True
+            finally:
+                with state_lock:
+                    active -= 1
+
+        with TemporaryDirectory() as directory:
+            cache = catalogue.GalleryCatalogueCache(
+                Path(directory) / 'catalogue', hashlib.sha256(b'fixture').hexdigest(),
+            )
+            first_writer = catalogue.GalleryCatalogueWriter()
+            second_writer = catalogue.GalleryCatalogueWriter()
+            third_writer = catalogue.GalleryCatalogueWriter()
+            with mock.patch.object(
+                catalogue.GalleryCatalogueCache, 'save', new=held_save,
+            ):
+                self.assertTrue(first_writer.submit(cache, first))
+                self.assertTrue(entered.wait(CATALOGUE_WRITER_TEST_WAIT_SECONDS))
+                process_worker = catalogue.GalleryCatalogueWriter._process_worker
+                self.assertIsNotNone(process_worker)
+                self.assertTrue(process_worker.daemon)
+                self.assertTrue(second_writer.submit(cache, middle))
+                self.assertTrue(third_writer.submit(cache, newest))
+                with state_lock:
+                    self.assertEqual([first], saved)
+                    self.assertEqual(1, maximum_active)
+                release.set()
+                self.assertTrue(newest_saved.wait(
+                    CATALOGUE_WRITER_TEST_WAIT_SECONDS,
+                ))
+            deadline = time.monotonic() + CATALOGUE_WRITER_TEST_WAIT_SECONDS
+            while (catalogue.GalleryCatalogueWriter._process_worker is not None
+                   and time.monotonic() < deadline):
+                threading.Event().wait(CATALOGUE_WRITER_POLL_SECONDS)
+            self.assertIsNone(catalogue.GalleryCatalogueWriter._process_worker)
+            with state_lock:
+                self.assertEqual([first, newest], saved)
+                self.assertEqual(1, maximum_active)
+
+    def test_writer_start_failure_is_rejected_without_stale_admission(self) -> None:
+        """Report failed worker start and permit a later fresh admission.
+
+        Returns:
+            None: A rejected thread start leaves no owner or pending snapshot
+                that could later be mistaken for accepted persistence.
+        """
+        snapshot = catalogue.GalleryCatalogueSnapshot(())
+        writer = catalogue.GalleryCatalogueWriter()
+        with TemporaryDirectory() as directory:
+            cache = catalogue.GalleryCatalogueCache(
+                Path(directory) / 'catalogue',
+                hashlib.sha256(b'fixture').hexdigest(),
+            )
+            with mock.patch.object(
+                threading.Thread, 'start',
+                side_effect=RuntimeError('start refused'),
+            ):
+                self.assertFalse(writer.submit(cache, snapshot))
+            self.assertIsNone(catalogue.GalleryCatalogueWriter._process_worker)
+            self.assertIsNone(catalogue.GalleryCatalogueWriter._process_pending)
+            saved = threading.Event()
+
+            def accepted_save(
+                _cache: catalogue.GalleryCatalogueCache,
+                _snapshot: catalogue.GalleryCatalogueSnapshot,
+            ) -> bool:
+                """Complete a later admission without touching fixture storage.
+
+                Args:
+                    _cache (GalleryCatalogueCache): Ignored cache owner.
+                    _snapshot (GalleryCatalogueSnapshot): Ignored snapshot.
+                Returns:
+                    bool: True after signaling completion.
+                """
+                saved.set()
+                return True
+
+            with mock.patch.object(
+                catalogue.GalleryCatalogueCache, 'save', new=accepted_save,
+            ):
+                self.assertTrue(writer.submit(cache, snapshot))
+                self.assertTrue(saved.wait(CATALOGUE_WRITER_TEST_WAIT_SECONDS))
+            deadline = time.monotonic() + CATALOGUE_WRITER_TEST_WAIT_SECONDS
+            while (catalogue.GalleryCatalogueWriter._process_worker is not None
+                   and time.monotonic() < deadline):
+                threading.Event().wait(CATALOGUE_WRITER_POLL_SECONDS)
+            self.assertIsNone(catalogue.GalleryCatalogueWriter._process_worker)
+
+    def test_held_optional_save_does_not_keep_process_alive(self) -> None:
+        """Exit with a held fsync while preserving the prior atomic snapshot.
+
+        Returns:
+            None: The subprocess exits normally with its daemon cache write
+                blocked before replace, and the previous complete file remains
+                readable while one inert owned temporary file may remain.
+        """
+        binding = hashlib.sha256(b'fixture binding').hexdigest()
+        prior = catalogue.GalleryCatalogueSnapshot((
+            LinkedGallery(1, None, 'Prior complete snapshot'),
+        ))
+        newer = catalogue.GalleryCatalogueSnapshot((
+            LinkedGallery(2, None, 'Interrupted display snapshot'),
+        ))
+        script = '''
+import os
+import sys
+import threading
+from pathlib import Path
+from uploader.gallery_catalogue_cache import (
+    GalleryCatalogueCache, GalleryCatalogueSnapshot, GalleryCatalogueWriter,
+)
+from uploader.linking import LinkedGallery
+
+def hold_fsync(_descriptor: int) -> None:
+    """Stop the optional writer before its atomic replacement.
+
+    Args:
+        _descriptor (int): Open temporary cache descriptor.
+    Returns:
+        None: Remains blocked until interpreter shutdown.
+    """
+    entered.set()
+    threading.Event().wait()
+
+directory = Path(sys.argv[1])
+binding = sys.argv[2]
+cache = GalleryCatalogueCache(directory / 'catalogue', binding)
+prior = GalleryCatalogueSnapshot((LinkedGallery(1, None, 'Prior complete snapshot'),))
+newer = GalleryCatalogueSnapshot((LinkedGallery(2, None, 'Interrupted display snapshot'),))
+if not cache.save(prior):
+    raise RuntimeError('Could not write prior fixture snapshot.')
+entered = threading.Event()
+os.fsync = hold_fsync
+writer = GalleryCatalogueWriter()
+if not writer.submit(cache, newer):
+    raise RuntimeError('Could not admit optional fixture save.')
+if not entered.wait(float(sys.argv[3])):
+    raise RuntimeError('Optional save did not reach held fsync.')
+print('OPTIONAL_WRITE_HELD', flush=True)
+'''
+        environment = os.environ.copy()
+        prior_pythonpath = environment.get('PYTHONPATH', '')
+        environment['PYTHONPATH'] = os.pathsep.join(
+            value for value in (str(WINAPP_DIR), prior_pythonpath) if value
+        )
+        with TemporaryDirectory() as directory:
+            process = subprocess.Popen(
+                [
+                    sys.executable, '-c', script, directory, binding,
+                    str(CATALOGUE_WRITER_TEST_WAIT_SECONDS),
+                ],
+                env=environment, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, text=True,
+            )
+            try:
+                stdout, stderr = process.communicate(
+                    timeout=CATALOGUE_WRITER_TEST_WAIT_SECONDS,
+                )
+            except subprocess.TimeoutExpired:
+                process.kill()
+                stdout, stderr = process.communicate()
+                self.fail(
+                    'Held optional cache writer retained its process: '
+                    + stderr[-400:]
+                )
+            self.assertEqual(0, process.returncode, stderr)
+            self.assertIn('OPTIONAL_WRITE_HELD', stdout)
+            cache = catalogue.GalleryCatalogueCache(
+                Path(directory) / 'catalogue', binding,
+            )
+            self.assertEqual(prior, cache.load())
+            self.assertEqual(1, len(tuple(cache._directory.glob('.catalogue-*.tmp'))))
 
 
 if __name__ == '__main__':

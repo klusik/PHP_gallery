@@ -1540,6 +1540,13 @@ Transport-specific observations:
   is not a universal upload-mode fence. Linked recovery requires matching
   marker identity before publishing a local observation; it does not mutate
   or silently resolve the original pending upload.
+  An AI heartbeat preserves local processing authority only after a successful
+  response identifies the same job. A server rejection or ambiguous heartbeat
+  reply stops result and failure publication after the physical request ends;
+  PHP serializes heartbeat and terminal mutations under the exact live claim
+  row lock. The client does not infer lease expiry from local time. Lost claim
+  and completion replies are not replayed, and restart recovery requires a
+  fresh server claim.
 
 ### Crash/restart and persistence matrix
 

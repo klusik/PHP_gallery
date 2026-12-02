@@ -36,6 +36,7 @@ from uploader.flight_data import (
     analyze_session,
 )
 from uploader.simconnect_flight import SimConnectFlightClient
+from uploader.localization import gettext_noop
 from uploader.windows_game_processes import msfs_running
 from uploader.windows_file_identity import FILE_ATTRIBUTE_REPARSE_POINT
 
@@ -47,12 +48,33 @@ FLIGHT_RECONNECT_INITIAL_SECONDS = 2.0
 # Type: float. Units: seconds. Scope: consecutive connection failures.
 # Consumers: FlightRecorder.run. Rationale: bounded quiet recovery without busy spin.
 FLIGHT_RECONNECT_MAX_SECONDS = 30.0
+# Retry failed native close while retaining the recorder's real owner.
+# Type: float. Units: seconds. Scope: one flight recorder closing one handle.
+# Consumers: FlightRecorder.run. Rationale: retry transient close failures
+# without releasing native ownership or spinning the recorder loop.
+FLIGHT_NATIVE_CLOSE_RETRY_INITIAL_SECONDS = 1.0
+# Bound the delay between retries of the same unconfirmed native close.
+# Type: float. Units: seconds. Scope: one flight recorder closing one handle.
+# Consumers: FlightRecorder.run. Rationale: preserve physical ownership while
+# limiting wakeups if the simulator remains unavailable.
+FLIGHT_NATIVE_CLOSE_RETRY_MAX_SECONDS = 30.0
 # Limit accepted frame samples to twenty per second; SimConnect supplies the
 # newest core packet from a bounded queue drain at this requested cadence.
 # Type: float. Units: seconds. Scope: one recorder thread.
 # Consumers: FlightRecorder.run. Rationale: preserve touchdown evidence while
 # bounding file growth below the simulator's native visual-frame frequency.
 FLIGHT_SAMPLE_INTERVAL_SECONDS = 0.05
+# Require uninterrupted dense persisted rows before restoring rollout capture.
+# Type: float. Units: seconds. Scope: one resumed flight session.
+# Consumers: FlightRecorder.from_session.
+# Rationale: three acquisition intervals tolerate scheduling jitter while
+# excluding the ordinary one-second cruise samples.
+FLIGHT_RESUME_DENSE_GAP_LIMIT_SECONDS = FLIGHT_SAMPLE_INTERVAL_SECONDS * 3.0
+# Require several observations after a proven airborne-to-ground transition.
+# Type: int. Units: samples. Scope: verified rollout capture on resume.
+# Consumers: FlightRecorder.from_session.
+# Rationale: three dense ground observations exclude an isolated ground row.
+FLIGHT_RESUME_ROLLOUT_GROUND_SAMPLES = 3
 # Expire compact live readings when acquisition stalls rather than show stale
 # instrument values as current flight data.
 # Type: float. Units: seconds. Scope: recorder telemetry display snapshot.
@@ -144,8 +166,12 @@ def _canonical_session_id(value: str) -> bool:
 class _FlightPersistencePolicy:
     """Bound raw frame retention while preserving approach and contact detail."""
 
-    def __init__(self) -> None:
-        """Create a five-second pre-event buffer and cruise cadence state.
+    def __init__(self, *, rollout_elapsed: float | None = None) -> None:
+        """Create the pre-event buffer and establish the initial cadence.
+
+        Args:
+            rollout_elapsed (float | None): Last elapsed seconds in verified
+                dense rollout history, or None for a fresh sparse policy.
 
         Returns:
             None: The policy is ready for chronological raw frame input.
@@ -153,14 +179,18 @@ class _FlightPersistencePolicy:
         self.raw_ring: deque[FlightSample] = deque(
             maxlen=FLIGHT_RAW_RING_SAMPLES
         )
-        self.airborne_seen = False
-        self.high_resolution = False
-        self.last_cruise_persist = -FLIGHT_CRUISE_PERSIST_INTERVAL_SECONDS
-        self.rollout_capture_active = False
-        self.rollout_capture_done = False
+        resumed_rollout = rollout_elapsed is not None
+        self.airborne_seen = resumed_rollout
+        self.high_resolution = resumed_rollout
+        self.last_cruise_persist = (
+            -FLIGHT_CRUISE_PERSIST_INTERVAL_SECONDS
+            if rollout_elapsed is None else rollout_elapsed
+        )
+        self.rollout_capture_active = resumed_rollout
+        self.rollout_capture_done = resumed_rollout
         self.final_approach = False
         self.taxi_since: float | None = None
-        self.last_persisted_elapsed = -1.0
+        self.last_persisted_elapsed = -1.0 if rollout_elapsed is None else rollout_elapsed
 
     def samples_to_persist(self, sample: FlightSample) -> list[FlightSample]:
         """Choose durable frames for one newly acquired simulator observation.
@@ -319,6 +349,7 @@ class FlightRecorder(threading.Thread):
         self._activity_candidate: str | None = None
         self._activity_candidate_count = 0
         self._activity_phase: str | None = None
+        self._verified_rollout_elapsed: float | None = None
 
     @classmethod
     def from_session(
@@ -423,6 +454,7 @@ class FlightRecorder(threading.Thread):
         sample_count = 0
         checkpoint_sample_count = metadata["sample_count"]
         last_sample: FlightSample | None = None
+        dense_ground_rows = 0
         if sample_path.exists() or sample_path.is_symlink():
             try:
                 sample_info = sample_path.lstat()
@@ -467,6 +499,21 @@ class FlightRecorder(threading.Thread):
                             raise ValueError("Flight sample time needs review.") from None
                         if recorded.utcoffset() is None:
                             raise ValueError("Flight sample time needs review.")
+                        if (
+                            last_sample is not None and sample.on_ground is True
+                            and (dense_ground_rows or last_sample.on_ground is False)
+                            and not (
+                                last_sample.discontinuity_before or sample.discontinuity_before
+                            )
+                            and 0.0 < (sample.session_elapsed_seconds
+                                       - last_sample.session_elapsed_seconds)
+                            <= FLIGHT_RESUME_DENSE_GAP_LIMIT_SECONDS
+                        ):
+                            dense_ground_rows = min(
+                                dense_ground_rows + 1, FLIGHT_RESUME_ROLLOUT_GROUND_SAMPLES,
+                            )
+                        else:
+                            dense_ground_rows = 0
                         sample_count += 1
                         last_sample = sample
                     after_info = os.fstat(stream.fileno())
@@ -505,6 +552,8 @@ class FlightRecorder(threading.Thread):
         recorder._detail_max_gap_seconds = detail_gap_value
         recorder._last_sample = last_sample
         if last_sample is not None:
+            if dense_ground_rows >= FLIGHT_RESUME_ROLLOUT_GROUND_SAMPLES:
+                recorder._verified_rollout_elapsed = last_sample.session_elapsed_seconds
             recorder._last_simulator_elapsed = last_sample.simulator_elapsed_seconds
             recorder._last_utc = datetime.fromisoformat(last_sample.recorded_utc)
             utc_gap = max(
@@ -514,6 +563,17 @@ class FlightRecorder(threading.Thread):
             recorder._elapsed_offset = last_sample.session_elapsed_seconds + utc_gap
             recorder._pending_discontinuity = "application resumed after restart"
         return recorder
+
+    def _new_persistence_policy(self) -> _FlightPersistencePolicy:
+        """Create the capture policy and restore only proven rollout state.
+
+        Returns:
+            _FlightPersistencePolicy: Fresh policy, or one conservatively
+                resumed from the verified durable sample tail.
+        """
+        policy = _FlightPersistencePolicy(rollout_elapsed=self._verified_rollout_elapsed)
+        self._verified_rollout_elapsed = None
+        return policy
 
     def stop(self) -> None:
         """Request graceful stop and wake the cadence wait.
@@ -847,14 +907,18 @@ class FlightRecorder(threading.Thread):
         """Wait for MSFS 2020/2024, then acquire and checkpoint frame samples.
 
         Returns:
-            None: Closes the connection and persists final session metadata.
+            None: Retains ownership through confirmed native close, then
+                persists the read-back terminal session metadata.
+
+        Raises:
+            OSError: Initial storage or the final durable checkpoint fails.
         """
         self._initialize_storage_budget()
         self.directory.mkdir(parents=True, exist_ok=True)
         self.started_monotonic = time.monotonic()
         self._checkpoint()
         client = SimConnectFlightClient(self.dll_path, self.emit)
-        persistence = _FlightPersistencePolicy()
+        persistence = self._new_persistence_policy()
         failure_count = 0
         retry_delay = FLIGHT_RECONNECT_INITIAL_SECONDS
         self.emit(
@@ -965,7 +1029,35 @@ class FlightRecorder(threading.Thread):
                 )
                 self.stop_event.wait(max(0.01, remaining))
         finally:
-            client.stop()
+            close_delay = FLIGHT_NATIVE_CLOSE_RETRY_INITIAL_SECONDS
+            previous_close_error = ""
+            while True:
+                try:
+                    client.stop()
+                    break
+                except OSError:
+                    close_error = gettext_noop(
+                        "Waiting for SimConnect to release the flight recorder."
+                    )
+                    if close_error != previous_close_error:
+                        self.warnings.append(close_error)
+                        self.warnings = self.warnings[-MAX_SESSION_WARNINGS:]
+                        previous_close_error = close_error
+                        try:
+                            self.emit("warning", close_error)
+                        except Exception:
+                            try:
+                                logging.warning(
+                                    "Flight recorder close warning callback failed.",
+                                    exc_info=True,
+                                )
+                            except Exception:
+                                pass
+                    threading.Event().wait(close_delay)
+                    close_delay = min(
+                        FLIGHT_NATIVE_CLOSE_RETRY_MAX_SECONDS,
+                        close_delay * 2.0,
+                    )
             self._checkpoint(ended=True)
             self.completed = True
             self.emit(

@@ -24,7 +24,7 @@ import time
 from contextlib import ExitStack
 from dataclasses import replace
 from pathlib import Path
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, List, Literal, Optional, Tuple
 
 from . import http_transport, update_helper
 from .ai import dependencies as ai_dependencies
@@ -33,7 +33,9 @@ from .config import load_ui_language
 from .credential_store import WindowsUploadModeStore
 from .desktop_connection import DependencyActions
 from .diagnostics import format_watch_recovery_diagnostic, redact_text
-from .flight_jobs import ImportBindings, WorkspaceLease, connection_binding
+from .flight_jobs import (
+    FlightPreferences, ImportBindings, WorkspaceLease, connection_binding,
+)
 from .gui_backend import (
     GUI_BACKENDS,
     GUI_CHILD_OPTION,
@@ -49,20 +51,26 @@ from .gui_backend import (
     supervise_gui_startup,
 )
 from .gui_backend_labels import fallback_notice
-from .gui_backend_profile import inspect_gui_profile_work
+from .gui_backend_profile import GuiProfileRetryTarget, GuiProfileWork, inspect_gui_profile_work
 from .import_commands import (
     ImportActions, ImportApproval, ImportEvents, ImportSource,
     admit_reviewed_import, read_verified_import_retry, select_retry_sources,
 )
-from .imports.manual_upload import ManualUploadThread, create_import_worker
+from .imports.manual_upload import (
+    ManualUploadThread, create_import_worker, prepare_paused_import_resume,
+    prepare_running_import_recovery, read_running_import_recovery,
+)
 from .imports.preflight import ImportPreflightThread
 from .linked_upload import LinkedUploadTarget, UploadPipelineLease, linked_target_binding
 from .localization import configure_language, gettext
 from .macos_mode import MacUploadModeStore, assert_local_macos_profile
 from .media import detect_suffix_capabilities
 from .mode_admission import LEGACY_UPLOAD_STATES, WorkKind
-from .mode_coordinator import GuiModeOwner, ModeCoordinator, ModeCoordinatorError
-from .state_store import JobStateStore
+from .mode_coordinator import (
+    GuiModeOwner, ModeCoordinator, ModeCoordinatorError, ModeView,
+)
+from .upload_mode import ModeRecord
+from .state_store import JobStateStore, is_transient_local_read_error
 from .models import ImportJob, RECOVERABLE_ITEM_STATES
 from .watcher import runtime, state as watcher_state
 from .watcher.configuration import DesktopConfiguration
@@ -87,7 +95,7 @@ LinkedAiModeRefusal = RuntimeError
 if GUI_CHILD_OPTION in sys.argv[1:] and gui_startup_directory() is not None:
     try:
         configure_frozen_qt_environment()
-        from .qt_application import run_qt
+        from .qt_application import RecoveredQtStartupWork, run_qt
         from .qt_ai import LinkedAiModeRefusal
     except (ImportError, OSError):
         pass
@@ -115,8 +123,10 @@ def setup_logging() -> None:
 def desktop_import_actions(
     store: watcher_state.ConfigStore, config: watcher_state.WatcherConfig | Callable[[], watcher_state.WatcherConfig],
     mode: Callable[[], GuiModeOwner], linked: Callable[[], LinkedUploadTarget | None] | None = None,
+    *,
+    restore_link: Callable[[ModeRecord, str, str, threading.Event], None] | None = None,
 ) -> ImportActions:
-    """Adapt explicit native Import commands to the existing upload worker.
+    """Adapt native Import commands to the existing accepted-work owner.
 
     Args:
         store (ConfigStore): One owner for the loaded desktop configuration.
@@ -125,6 +135,8 @@ def desktop_import_actions(
         mode (Callable[[], GuiModeOwner]): Lazy shared profile mode owner.
         linked (Callable[[], LinkedUploadTarget | None] | None): Current
             server-verified linked destination, if the frontend supports it.
+        restore_link (Callable[[ModeRecord, str, str, threading.Event], None] | None):
+            Restore only the exact saved native grant for a verified running job.
     Returns:
         ImportActions: Shared discovery, admission, retry and retirement commands.
     """
@@ -199,6 +211,7 @@ def desktop_import_actions(
         return create_import_worker(
             store, captured, owner, job_store, job, paths, target,
             local and runtime.local_thumbnail_supported(), events,
+            record_initial_run=True,
         )
 
     def retry(job_id: str, local: bool, events: ImportEvents) -> tuple[ManualUploadThread | None, int]:
@@ -231,12 +244,85 @@ def desktop_import_actions(
             local and runtime.local_thumbnail_supported(), events,
         ), selected.uncertain
 
+    def resume(
+        job_id: str, events: ImportEvents,
+        cancelled: threading.Event | None = None,
+    ) -> tuple[ManualUploadThread | None, int]:
+        """Prepare only the explicitly selected durable paused Import.
+
+        Args:
+            job_id (str): Exact history identity selected by the operator.
+            events (ImportEvents): Current native worker event queue.
+            cancelled (threading.Event | None): Current UI preparation fence.
+        Returns:
+            tuple[ManualUploadThread | None, int]: Unstarted resumed worker and
+                excluded uncertain count from the shared resume owner.
+        """
+        owner, captured, _binding, target, _kind = saved_connection()
+        return prepare_paused_import_resume(
+            store, captured, owner, job_store, job_id, target, events,
+            cancelled=cancelled,
+        )
+
+    def recover(
+        job_id: str, events: ImportEvents, cancelled: threading.Event | None,
+    ) -> tuple[ManualUploadThread | None, int]:
+        """Recover one verified running Import through its original destination.
+
+        Args:
+            job_id (str): Exact job observed by the current startup inspection.
+            events (ImportEvents): Current recovery worker's ordered event queue.
+            cancelled (threading.Event | None): Withdrawn native preparation fence.
+        Returns:
+            tuple[ManualUploadThread | None, int]: Unstarted exact worker or
+                no worker, with the number of unresolved attempted items.
+        Raises:
+            ValueError: Running intent, immutable sources, scope or target changed.
+            ModeCoordinatorError: Current upload authority no longer matches.
+        """
+        fence = cancelled if cancelled is not None else threading.Event()
+        if fence.is_set():
+            return None, 0
+        owner = mode()
+        view = owner.view()
+        record = view.record
+        if view.state == 'linked_disconnected' and restore_link is not None:
+            if (record is None or record.mode != 'linked' or not record.issuer
+                    or record.account_id is None or record.gallery_id is None
+                    or not record.scope or not record.scope.endswith(' offline_access')):
+                raise ModeCoordinatorError('The original saved gallery grant is unavailable.')
+            binding = linked_target_binding(record.issuer, record.account_id, record.gallery_id)
+            captured = capture_worker_config(current())
+            # A native refresh is an authenticated effect. First prove there
+            # is an exact running job that can continue with the same scope.
+            _job, paths, uncertain = read_running_import_recovery(
+                owner, store.mode_port(captured), 'reconnect', job_store, job_id,
+                binding=binding, scope=record.scope, generation=captured._snapshot_token,
+                cancelled=fence,
+            )
+            if not paths or fence.is_set():
+                return None, uncertain
+            if owner.view() is not view:
+                raise ModeCoordinatorError('Saved upload mode changed during Import recovery.')
+            restore_link(record, binding, record.scope, fence)
+        if fence.is_set():
+            return None, 0
+        current_owner, captured, _binding, target, _kind = saved_connection()
+        if current_owner is not owner or current_owner.view().record != record:
+            raise ModeCoordinatorError('Saved upload mode changed during Import recovery.')
+        return prepare_running_import_recovery(
+            store, captured, current_owner, job_store, job_id, target, events,
+            cancelled=fence,
+        )
+
     return ImportActions(
         prepare, admit, retry,
         lambda job_id: bindings.discard_unbound_preflight(job_store, job_id),
         current().manual_thumbnail_mode == 'local',
         local_thumbnail_available=runtime.local_thumbnail_supported(),
         media_capabilities=detect_suffix_capabilities(watcher_state.SUPPORTED_SUFFIXES, runtime.Image),
+        resume=resume,
+        recover=recover,
     )
 
 
@@ -562,6 +648,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             connections = None
             capture_binding = None
             capture_scope = ''
+            startup_linked_record = None
             installer_restart = None
             desktop: DesktopConfiguration | None = None
             api_url = http_transport.normalize_upload_url(config.gallery_url)
@@ -583,6 +670,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                         capture_binding = import_binding
                     elif view.record is not None and view.record.mode == 'linked':
                         record = view.record
+                        startup_linked_record = record
                         assert record.issuer is not None and record.account_id is not None and record.gallery_id is not None
                         capture_binding = linked_target_binding(record.issuer, record.account_id, record.gallery_id)
                         capture_scope = record.scope or ''
@@ -604,30 +692,350 @@ def main(argv: Optional[List[str]] = None) -> int:
                 args.after_update is None or installer_restart is not None
             ):
                 restart_version = runtime.APP_VERSION
-            start_work = inspect_gui_profile_work(
-                watcher_state.CONFIG_DIR, legacy_import_binding=import_binding,
-                capture_binding=capture_binding, capture_scope=capture_scope,
-                restart_version=restart_version,
-                installer_restart=installer_restart,
-                linked_history_recovery=connections is not None and connections.recovery is not None,
-            )
+
+            def inspect_profile(expected: GuiProfileRetryTarget | None = None) -> GuiProfileWork:
+                """Verify all startup work against the existing saved authority.
+
+                Args:
+                    expected (GuiProfileRetryTarget | None): Exact missing
+                        capture to recheck, or None for initial inspection.
+                Returns:
+                    GuiProfileWork: Work available after complete admission,
+                        or a fixed refusal with any eligible startup recheck.
+                """
+                return inspect_gui_profile_work(
+                    watcher_state.CONFIG_DIR, legacy_import_binding=import_binding,
+                    capture_binding=capture_binding, capture_scope=capture_scope,
+                    restart_version=restart_version,
+                    installer_restart=installer_restart,
+                    linked_history_recovery=connections is not None and connections.recovery is not None,
+                    expected_retry_target=expected,
+                )
+
+            def current_profile_authority() -> tuple[
+                str | None, str | None, str, GuiModeOwner, ModeView,
+                watcher_state.WatcherConfig, LinkedUploadTarget | None,
+            ]:
+                """Resolve current local binding and scope from verified owners.
+
+                Returns:
+                    tuple[str | None, str | None, str, GuiModeOwner, ModeView, watcher_state.WatcherConfig, LinkedUploadTarget | None]:
+                        Current bindings, scope and identity snapshots used by
+                        the full check.
+                Raises:
+                    ModeCoordinatorError: The current saved mode is unavailable.
+                """
+                if desktop is None:
+                    raise ModeCoordinatorError('Saved upload mode is unavailable.')
+                current_config = desktop.current()
+                mode_owner = saved_gui_mode()
+                current_view = mode_owner.view()
+                current_target = desktop.target
+                if (mode_owner.presentation_view() is not current_view
+                        or desktop.current() is not current_config
+                        or desktop.target is not current_target):
+                    raise ModeCoordinatorError('Saved upload mode changed during inspection.')
+                if current_view.state in LEGACY_UPLOAD_STATES:
+                    upload_url = http_transport.normalize_upload_url(
+                        current_config.gallery_url,
+                    )
+                    api_key = current_config.api_key.strip()
+                    if not upload_url or not api_key:
+                        return (
+                            None, None, '', mode_owner, current_view,
+                            current_config, current_target,
+                        )
+                    binding = connection_binding(
+                        upload_url, api_key,
+                    )
+                    return (
+                        binding, binding, '', mode_owner, current_view,
+                        current_config, current_target,
+                    )
+                record = current_view.record
+                if record is None or record.mode != 'linked':
+                    return (
+                        None, None, '', mode_owner, current_view,
+                        current_config, current_target,
+                    )
+                if (record.issuer is None or record.account_id is None
+                        or record.gallery_id is None):
+                    return (
+                        None, None, '', mode_owner, current_view,
+                        current_config, current_target,
+                    )
+                return (
+                    None,
+                    linked_target_binding(
+                        record.issuer, record.account_id, record.gallery_id,
+                    ),
+                    record.scope or '',
+                    mode_owner, current_view, current_config, current_target,
+                )
+
+            def make_capture(
+                config_owner: DesktopConfiguration, work: GuiProfileWork,
+                expected_record: ModeRecord | None = None,
+            ) -> DesktopCapture:
+                """Prepare the capture port only after full profile admission.
+
+                Args:
+                    config_owner (DesktopConfiguration): Current desktop configuration owner.
+                    work (GuiProfileWork): Complete verified local admission.
+                    expected_record (ModeRecord | None): Exact linked record that
+                        authorizes a profile-admitted startup Finish restore.
+                Returns:
+                    DesktopCapture: Idle commands bound to the saved mode and continuation.
+                Raises:
+                    OSError: An existing Watcher profile cannot be loaded.
+                """
+                admitted = DesktopCapture(
+                    store, config_owner.current, saved_gui_mode(), config_owner.active,
+                    config_owner.restore_capture_access, config_owner.persist_revoked_config,
+                    config_owner.persist_abandoned_config,
+                    startup_finish_restore=(
+                        (lambda candidate, cancelled: config_owner.restore_capture_access(
+                            expected_record=expected_record,
+                            expected_binding=candidate.binding,
+                            expected_scope=candidate.scope,
+                            cancelled=cancelled,
+                        )) if expected_record is not None and expected_record.mode == 'linked' else None
+                    ),
+                )
+                admitted.restart_record = work.restart
+                admitted.restart_ordinary = installer_restart is None
+                return admitted
+
+            def make_import_actions(config_owner: DesktopConfiguration) -> ImportActions:
+                """Provide Import with the existing exact native grant restore.
+
+                Args:
+                    config_owner (DesktopConfiguration): Verified current profile.
+                Returns:
+                    ImportActions: Shared Import commands with Qt startup recovery.
+                """
+                def restore_link(
+                    record: ModeRecord, binding: str, scope: str,
+                    cancelled: threading.Event,
+                ) -> None:
+                    """Reactivate only the original saved upload authorization.
+
+                    Args:
+                        record (ModeRecord): Exact original saved mode and grant scope.
+                        binding (str): Verified original target fingerprint.
+                        scope (str): Verified exact scope of the Import FIFO.
+                        cancelled (threading.Event): Current recovery's withdrawal fence.
+                    Returns:
+                        None: Admits the same native grant or refuses without a browser prompt.
+                    """
+                    config_owner.restore_capture_access(
+                        expected_record=record, expected_binding=binding,
+                        expected_scope=scope, cancelled=cancelled,
+                    )
+
+                return desktop_import_actions(
+                    store, config_owner.current, saved_gui_mode, config_owner.active,
+                    restore_link=restore_link,
+                )
+
+            start_work = inspect_profile()
+            retry_startup = None
             # An unverified journal can withhold its upload writers. Photos
             # and local history can still use the selected Qt frontend.
             if start_work.blocked:
                 logging.warning('Qt retained work unavailable: %s', start_work.refusal_stage)
+                import_review_retry = (
+                    start_work.refusal_stage == 'import'
+                    and start_work.retryable_io
+                    and start_work.retry_target is None
+                )
+                if desktop is not None and (
+                    start_work.retry_target is not None or import_review_retry
+                ):
+                    config_owner = desktop
+                    retry_target = start_work.retry_target
+
+                    def recheck_startup_work() -> (
+                            RecoveredQtStartupWork | Literal[False] | None):
+                        """Recheck exact work under current saved authority.
+
+                        Returns:
+                            RecoveredQtStartupWork | Literal[False] | None:
+                                Verified commands, False for a terminal refusal,
+                                or None while the exact retry remains safe.
+                        """
+                        try:
+                            authority_before = (
+                                current_profile_authority()
+                            )
+                        except OSError as error:
+                            return None if (
+                                not import_review_retry
+                                or is_transient_local_read_error(error)
+                            ) else False
+                        except ModeCoordinatorError:
+                            return None if not import_review_retry else False
+                        except ValueError:
+                            return False
+                        (fresh_import_binding, fresh_binding, fresh_scope,
+                         mode_owner, fresh_mode_view, fresh_config,
+                         cached_target) = authority_before
+                        if (fresh_binding != capture_binding
+                                or fresh_scope != capture_scope
+                                or fresh_import_binding != import_binding
+                                or (startup_linked_record is not None
+                                    and fresh_mode_view.record != startup_linked_record)):
+                            return False
+                        try:
+                            work = inspect_gui_profile_work(
+                                watcher_state.CONFIG_DIR,
+                                legacy_import_binding=fresh_import_binding,
+                                capture_binding=fresh_binding,
+                                capture_scope=fresh_scope,
+                                restart_version=restart_version,
+                                installer_restart=installer_restart,
+                                linked_history_recovery=(
+                                    connections is not None
+                                    and connections.recovery is not None
+                                ),
+                                expected_retry_target=retry_target,
+                            )
+                        except OSError as error:
+                            return None if (
+                                not import_review_retry
+                                or is_transient_local_read_error(error)
+                            ) else False
+                        if work.retryable_io:
+                            return None
+                        if import_review_retry:
+                            if (work.blocked or work.retry_target is not None
+                                    or work.recoverable_capture or work.restart is not None
+                                    or work.reset_pending
+                                    or not (work.paused_imports or work.running_imports)):
+                                return False
+                            observed_imports = set(work.paused_imports + work.running_imports)
+                            work = replace(
+                                work, recoverable_imports=tuple(
+                                    job_id for job_id in work.recoverable_imports
+                                    if job_id in observed_imports
+                                ),
+                            )
+                        else:
+                            if (work.blocked or work.retry_target != retry_target
+                                    or not work.retry_target_verified):
+                                if (work.blocked and work.retry_target == retry_target
+                                        and not work.retry_target_verified):
+                                    return None
+                                return False
+                            if (work.retry_finish is None
+                                    or work.retry_finish.binding != fresh_binding
+                                    or work.retry_finish.scope != fresh_scope
+                                    or work.retry_finish.session_id != retry_target.session_id):
+                                return False
+                        try:
+                            fresh_active_target = config_owner.active()
+                            if import_review_retry:
+                                settings_values = None
+                                flight_preferences = None
+                                admitted_capture = None
+                            else:
+                                settings_values = config_owner.settings.load()
+                                flight_preferences = FlightPreferences.load(
+                                    watcher_state.CONFIG_DIR / 'flights',
+                                )
+                                admitted_capture = make_capture(
+                                    config_owner, work,
+                                    expected_record=fresh_mode_view.record,
+                                )
+                            admitted_imports = make_import_actions(config_owner)
+                        except OSError as error:
+                            return None if (
+                                not import_review_retry
+                                or is_transient_local_read_error(error)
+                            ) else False
+                        except ModeCoordinatorError:
+                            return None if not import_review_retry else False
+                        except (RuntimeError, ValueError):
+                            return False
+                        if fresh_mode_view.record is not None:
+                            if fresh_mode_view.record.mode == 'linked':
+                                if (fresh_mode_view.state == 'linked_active'
+                                        and (fresh_active_target is not None or import_review_retry)):
+                                    active_target_matches = (
+                                        fresh_active_target is not None
+                                        and fresh_active_target is cached_target
+                                        and fresh_active_target.binding() == fresh_binding
+                                        and fresh_active_target.session.approved_scope()
+                                        == fresh_scope
+                                    )
+                                    if not active_target_matches:
+                                        return None if not import_review_retry else False
+                                if (fresh_mode_view.state not in (
+                                        'linked_active', 'linked_disconnected',
+                                    )):
+                                    return None if not import_review_retry else False
+                        try:
+                            authority_after = current_profile_authority()
+                        except OSError as error:
+                            return None if (
+                                not import_review_retry
+                                or is_transient_local_read_error(error)
+                            ) else False
+                        except ModeCoordinatorError:
+                            return None if not import_review_retry else False
+                        except ValueError:
+                            return False
+                        if authority_after[:3] != authority_before[:3]:
+                            return False
+                        if any(
+                            authority_after[index] is not authority_before[index]
+                            for index in range(3, 7)
+                        ):
+                            return None
+
+                        def is_current() -> bool:
+                            """Veto UI publication after a checked owner changes.
+
+                            Returns:
+                                bool: True while verified mode, config and
+                                    linked-target identities remain current.
+                            """
+                            return (
+                                mode_owner.presentation_view()
+                                is fresh_mode_view
+                                and config_owner.current() is fresh_config
+                                and config_owner.target is cached_target
+                            )
+
+                        return RecoveredQtStartupWork(
+                            work, admitted_capture, admitted_imports,
+                            config_owner.settings,
+                            is_current=is_current,
+                            settings_values=settings_values,
+                            flight_preferences=flight_preferences,
+                            recovery_kind=(
+                                'import_review' if import_review_retry else 'finish'
+                            ),
+                        )
+
+                    retry_startup = recheck_startup_work
             elif desktop is not None:
                 try:
-                    capture = DesktopCapture(
-                        store, desktop.current, saved_gui_mode(), desktop.active,
-                        desktop.restore_capture_access, desktop.persist_revoked_config,
-                        desktop.persist_abandoned_config, desktop.save_watcher_preference,
-                    )
-                    import_actions = desktop_import_actions(
-                        store, desktop.current, saved_gui_mode, desktop.active,
-                    )
+                    capture = make_capture(desktop, start_work)
+                    import_actions = make_import_actions(desktop)
                     settings = desktop.settings
                 except OSError:
                     logging.warning('Qt local upload workers could not be initialized.')
+            if desktop is not None and capture is None and start_work.refusal_stage in (
+                    'watcher_profile', 'watcher_restart', 'flight_journal',
+                    'once_journal', 'upload_history'):
+                # These checks admit old recovery work. Explicit Watcher Start
+                # and Reset verify their own workspace and upload authority.
+                try:
+                    capture = make_capture(desktop, start_work, startup_linked_record)
+                    settings = desktop.settings
+                except OSError:
+                    logging.warning('Qt Watcher controls could not be initialized.')
             resume_capture = (
                 start_work.restart is not None
                 and start_work.restart.phase == 'prepared'
@@ -639,9 +1047,6 @@ def main(argv: Optional[List[str]] = None) -> int:
                 logging.info(
                     'Qt update restart accepted with Watcher resume disabled.'
                 )
-            if capture is not None:
-                capture.restart_record = start_work.restart
-                capture.restart_ordinary = installer_restart is None
             restart = run_qt(
                 profile=watcher_state.CONFIG_DIR,
                 version=runtime.APP_VERSION,
@@ -654,11 +1059,13 @@ def main(argv: Optional[List[str]] = None) -> int:
                 ai_factory=prepare_ai if desktop is not None else None,
                 import_actions=import_actions,
                 recoverable_imports=start_work.recoverable_imports,
+                running_imports=start_work.running_imports,
                 import_state_unverified=start_work.refusal_stage == 'import',
                 capture=capture,
                 recoverable_capture=start_work.recoverable_capture,
                 resume_capture=resume_capture,
                 reset_watcher=start_work.reset_pending,
+                retry_startup_work=retry_startup,
                 runtime_settings=settings,
                 connections=connections,
                 dependencies=DependencyActions(

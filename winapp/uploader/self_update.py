@@ -20,7 +20,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from pathlib import Path
 from types import TracebackType
-from typing import Callable, Iterator, Optional, Any, Protocol
+from typing import Callable, Iterator, Optional, Any, Protocol, TypeVar
 import hashlib
 import uuid
 import math
@@ -40,6 +40,7 @@ import urllib.request
 from .models import JsonValue
 from .windows_file_identity import reject_reparse_path
 
+HandoffResult = TypeVar('HandoffResult')
 REPOSITORY = "klusik/PHP_gallery"
 API_URL = "https://api.github.com/repos/" + REPOSITORY + "/releases"
 MAX_INSTALLER_SIZE = 1024 * 1024 * 1024
@@ -47,6 +48,26 @@ MAX_JSON_SIZE = 4 * 1024 * 1024
 MAX_PAGES = 20
 DISCOVERY_BUDGET_SECONDS = 120
 TIMEOUT = 30
+# Purpose: Permit slow but usable installer transfers under one total deadline.
+# Type: int. Units: bytes per second. Scope: one installer download.
+# Consumers: _installer_download_budget_seconds. Rationale: Match linked upload's
+# conservative minimum transfer rate so large installers remain practical.
+INSTALLER_MIN_RATE_BYTES_PER_SECOND = 32768
+# Purpose: Allow network setup and local finalization beyond transfer time.
+# Type: int. Units: seconds. Scope: one installer download.
+# Consumers: _installer_download_budget_seconds. Rationale: Match linked upload's
+# setup grace for DNS, TLS and final local work.
+INSTALLER_SETUP_GRACE_SECONDS = 30
+# Purpose: Preserve a useful deadline for small installer downloads.
+# Type: int. Units: seconds. Scope: one installer download.
+# Consumers: _installer_download_budget_seconds. Rationale: Match linked upload's
+# minimum request window while remaining finite for stalled transfers.
+INSTALLER_MIN_DOWNLOAD_BUDGET_SECONDS = 180
+# Purpose: Limit each updater metadata read so its deadline can be rechecked.
+# Type: int. Units: bytes. Scope: one release API or manifest read operation.
+# Consumers: _json. Rationale: 64 KiB bounds each blocking read while retaining
+# the existing larger total JSON cap.
+UPDATE_JSON_READ_CHUNK_BYTES = 64 * 1024
 # Purpose: Recognize HTTP status integers under the HTTP protocol range.
 # Type: int. Units: status code. Scope: updater diagnostics only.
 # Consumers: _safe_exception_facts, _record_update_diagnostic and formatter.
@@ -156,6 +177,14 @@ class UpdateError(RuntimeError):
 
 class UpdateCancelled(UpdateError):
     """The caller cancelled a download before its verified completion."""
+
+
+class _UpdateDeadlineExceeded(UpdateError):
+    """The shared public update request deadline has expired."""
+
+
+class InstallerDownloadTimedOut(UpdateError):
+    """The owned installer download reached its overall time limit."""
 
 
 @dataclass(frozen=True)
@@ -426,6 +455,38 @@ def report_update_diagnostic(
     )
 
 
+def run_update_handoff_step(
+    stage: str, operation: Callable[[], HandoffResult], *, source: str,
+) -> HandoffResult:
+    """Record safe timing and outcome around an existing installer handoff step.
+
+    Args:
+        stage (str): Fixed stage in the updater diagnostic allowlist.
+        operation (Callable[[], HandoffResult]): Existing authoritative worker step.
+        source (str): Fixed diagnostic label for the calling updater.
+    Returns:
+        HandoffResult: The operation's original result on successful completion.
+    Raises:
+        Exception: Re-raises the original error after recording the safe failure.
+    """
+    started = time.monotonic()
+    report_update_diagnostic(
+        'handoff', stage, 'local', 'local', 'started', source=source, started=started,
+    )
+    try:
+        result = operation()
+    except Exception as error:
+        report_update_diagnostic(
+            'handoff', stage, 'local', 'local', 'failed', error=error,
+            source=source, started=started,
+        )
+        raise
+    report_update_diagnostic(
+        'handoff', stage, 'local', 'local', 'succeeded', source=source, started=started,
+    )
+    return result
+
+
 def format_update_diagnostic(diagnostic: UpdateDiagnostic) -> str:
     """Render one diagnostic while isolating malformed event fields.
 
@@ -456,7 +517,8 @@ def _format_update_diagnostic(diagnostic: UpdateDiagnostic) -> str:
             'http_open', 'metadata_read', 'installer_verify', 'installer_download',
             'partial_remove', 'update_worker', 'previous_installer_cleanup',
             'download_session_cleanup', 'install_gate', 'helper_handoff',
-            'worker_operation', 'checkpoint_wait', 'helper_prepare',
+            'worker_operation', 'worker_start', 'checkpoint_prepare',
+            'checkpoint_wait', 'helper_prepare',
             'helper_bind', 'helper_launch', 'installed_identity',
             'checkpoint_cancel',
         },
@@ -486,6 +548,7 @@ def _format_update_diagnostic(diagnostic: UpdateDiagnostic) -> str:
             'update_ui.UpdateController.handoff',
             'update_ui.UpdateController.install',
             'update_ui.UpdateController.poll',
+            'qt_update.QtUpdater.install',
         },
     }
 
@@ -684,7 +747,68 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def _open(url: str, opener: _UpdateOpener | None) -> _UpdateResponse:
+def _update_deadline_remaining(deadline: float | None) -> float | None:
+    """Return the shared update time left or refuse work after its deadline.
+
+    Args:
+        deadline (float | None): Absolute monotonic cutoff for bounded request work.
+
+    Returns:
+        float | None: Positive remaining seconds, or None without a cutoff.
+
+    Raises:
+        _UpdateDeadlineExceeded: The request budget has expired.
+    """
+    if deadline is None:
+        return None
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise _UpdateDeadlineExceeded(
+            "GitHub update request exceeded its time budget; please retry later."
+        )
+    return remaining
+
+
+def _set_response_timeout(response: _UpdateResponse, timeout: float) -> None:
+    """Apply a remaining-time cap to urllib's exposed response socket.
+
+    Args:
+        response (_UpdateResponse): Open HTTP response with optional urllib socket.
+        timeout (float): Maximum seconds allowed for the next socket read.
+
+    Returns:
+        None: Exposed sockets receive the timeout; opaque wrappers remain bounded
+            by their own read behavior and are checked immediately afterward.
+    """
+    try:
+        response_socket = response.fp.raw._sock
+    except (AttributeError, OSError, TypeError):
+        return
+    try:
+        response_socket.settimeout(timeout)
+    except (OSError, TypeError, ValueError):
+        return
+
+
+def _installer_download_budget_seconds(size: int) -> int:
+    """Return one size-aware deadline for the installer request and body.
+
+    Args:
+        size (int): Validated published installer size in bytes.
+
+    Returns:
+        int: Whole seconds allowed for setup, transfer and local finalization.
+    """
+    transfer_seconds = math.ceil(size / INSTALLER_MIN_RATE_BYTES_PER_SECOND)
+    return max(
+        INSTALLER_MIN_DOWNLOAD_BUDGET_SECONDS,
+        transfer_seconds + INSTALLER_SETUP_GRACE_SECONDS,
+    )
+
+
+def _open(
+    url: str, opener: _UpdateOpener | None, *, deadline: float | None = None,
+) -> _UpdateResponse:
     """Open one trusted bounded-time public request and record safe facts.
 
     Args:
@@ -692,6 +816,8 @@ def _open(url: str, opener: _UpdateOpener | None) -> _UpdateResponse:
         opener (_UpdateOpener | None): Optional request opener implementing
             ``open(urllib.request.Request, timeout)``. None selects urllib's
             default opener with the trusted redirect handler.
+        deadline (float | None): Shared monotonic discovery or installer
+            transfer cutoff, or None for an unbudgeted internal request.
 
     Returns:
         _UpdateResponse: Context-managed response providing ``read(size)``,
@@ -720,11 +846,23 @@ def _open(url: str, opener: _UpdateOpener | None) -> _UpdateResponse:
         "User-Agent": "PHPGalleryUploader-self-update",
     })
     try:
-        response = (opener or urllib.request.build_opener(_Redirects())).open(request, timeout=TIMEOUT)
+        remaining = _update_deadline_remaining(deadline)
+        timeout = min(TIMEOUT, remaining) if remaining is not None else TIMEOUT
+        response = (opener or urllib.request.build_opener(_Redirects())).open(
+            request, timeout=timeout,
+        )
         final_url = response.geturl()
         if not _trusted_url(final_url):
             response.close()
             raise UpdateError("Untrusted final update address.")
+        try:
+            _update_deadline_remaining(deadline)
+        except _UpdateDeadlineExceeded:
+            try:
+                response.close()
+            except Exception:
+                pass
+            raise
         final_endpoint, final_host = _endpoint_facts(final_url)
         try:
             getcode = getattr(response, 'getcode', None)
@@ -739,6 +877,12 @@ def _open(url: str, opener: _UpdateOpener | None) -> _UpdateResponse:
             http_status=status, source='self_update._open',
         )
         return response
+    except _UpdateDeadlineExceeded as exc:
+        _record_update_diagnostic(
+            'network', 'http_open', endpoint, host, 'failed', started,
+            category='timeout', error=exc, source='self_update._open',
+        )
+        raise
     except UpdateError as exc:
         _record_update_diagnostic(
             'network', 'http_open', endpoint, host, 'failed', started,
@@ -757,6 +901,7 @@ def _open(url: str, opener: _UpdateOpener | None) -> _UpdateResponse:
 
 def _json(
     url: str, opener: _UpdateOpener | None, limit: int = MAX_JSON_SIZE,
+    *, deadline: float | None = None,
 ) -> JsonValue:
     """Read bounded response bytes and decode JSON with safe diagnostics.
 
@@ -766,6 +911,8 @@ def _json(
             ``open(urllib.request.Request, timeout)``; None selects urllib's
             default opener and the existing trusted redirect handler.
         limit (int): Maximum response bytes accepted before decoding.
+        deadline (float | None): Shared monotonic cutoff for page and manifest
+            discovery, or None for an unbudgeted internal metadata read.
 
     Returns:
         JsonValue: JSON null, bool, int, float or str; a list containing further
@@ -781,9 +928,14 @@ def _json(
         source='self_update._json',
     )
     status: int | None = None
-    data = b''
+    data = bytearray()
     try:
-        with _open(url, opener) as response:
+        _update_deadline_remaining(deadline)
+        with _open(url, opener, deadline=deadline) as response:
+            # HTTPResponse.read1 yields after at most one buffered read, so a
+            # slow stream cannot keep refilling one request past its deadline.
+            read_once = getattr(response, 'read1', None)
+            read_chunk = read_once if callable(read_once) else response.read
             try:
                 getcode = getattr(response, 'getcode', None)
                 observed_status = getcode() if callable(getcode) else None
@@ -793,7 +945,23 @@ def _json(
                     status = observed_status
             except Exception:
                 status = None
-            data = response.read(limit + 1)
+            while len(data) <= limit:
+                remaining = _update_deadline_remaining(deadline)
+                read_size = min(
+                    UPDATE_JSON_READ_CHUNK_BYTES,
+                    limit + 1 - len(data),
+                )
+                _set_response_timeout(
+                    response,
+                    min(TIMEOUT, remaining) if remaining is not None else TIMEOUT,
+                )
+                chunk = read_chunk(read_size)
+                _update_deadline_remaining(deadline)
+                if not chunk:
+                    break
+                if len(chunk) > read_size:
+                    raise UpdateError('GitHub update metadata exceeded the allowed read size.')
+                data.extend(chunk)
         if len(data) > limit:
             error = UpdateError("GitHub update metadata exceeds the size limit.")
             _record_update_diagnostic(
@@ -804,6 +972,7 @@ def _json(
             )
             raise error
         decoded = json.loads(data)
+        _update_deadline_remaining(deadline)
         _record_update_diagnostic(
             'discovery', 'metadata_read', endpoint, host, 'succeeded', started,
             bytes_received=len(data), http_status=status,
@@ -814,6 +983,7 @@ def _json(
         _record_update_diagnostic(
             'discovery', 'metadata_read', endpoint, host, 'failed', started,
             bytes_received=len(data), http_status=status, error=exc,
+            category='timeout' if isinstance(exc, _UpdateDeadlineExceeded) else None,
             source='self_update._json',
         )
         raise
@@ -830,7 +1000,7 @@ def _json(
 
 
 def _digest(asset: dict[str, JsonValue], release: dict[str, JsonValue], version: str,
-            opener: _UpdateOpener | None) -> str:
+            opener: _UpdateOpener | None, *, deadline: float | None = None) -> str:
     """Resolve an asset digest from release metadata or its trusted manifest.
 
     Args:
@@ -842,6 +1012,8 @@ def _digest(asset: dict[str, JsonValue], release: dict[str, JsonValue], version:
             asset records having the fields documented above.
         version (str): Strict version parsed from the installer filename.
         opener (_UpdateOpener | None): Existing update HTTP owner for manifests.
+        deadline (float | None): Original discovery cutoff shared with the
+            selected release's manifest request.
 
     Returns:
         str: Lowercase SHA256 digest for this exact installer asset.
@@ -862,7 +1034,7 @@ def _digest(asset: dict[str, JsonValue], release: dict[str, JsonValue], version:
         url = _asset_url(manifest.get("browser_download_url"), "winapp-update.json")
         if url.rsplit("/", 1)[0] != asset["browser_download_url"].rsplit("/", 1)[0]:
             raise UpdateError("Update manifest does not belong to the installer's release.")
-        document = _json(url, opener, 64 * 1024)
+        document = _json(url, opener, 64 * 1024, deadline=deadline)
         # Same-release manifest schema: {"assets": [{"name", "version", "size", "sha256"}]}.
         if isinstance(document, dict) and isinstance(document.get("assets"), list):
             entries = [entry for entry in document["assets"] if isinstance(entry, dict)
@@ -885,8 +1057,9 @@ def find_update(
     The installer filename supplies the version; discovery does not trust a
     CMS version or a repository ``latest`` value. It uses no token or account
     setting. The search is limited to ``MAX_PAGES`` pages and
-    ``DISCOVERY_BUDGET_SECONDS`` overall, with each in-flight request bounded
-    by ``TIMEOUT`` seconds.
+    ``DISCOVERY_BUDGET_SECONDS`` overall. Each request receives at most
+    ``TIMEOUT`` seconds of socket inactivity allowance. An opaque operation
+    that returns late cannot produce a successful discovery.
 
     Args:
         current_version (str): Strict semantic version of this uploader.
@@ -904,9 +1077,11 @@ def find_update(
     candidates: list[tuple[tuple[int, int, int], dict[str, Any], dict[str, Any], str]] = []
     deadline = time.monotonic() + DISCOVERY_BUDGET_SECONDS
     for page in range(1, MAX_PAGES + 1):
-        if time.monotonic() >= deadline:
-            raise UpdateError("GitHub update discovery exceeded its time budget; please retry later.")
-        releases = _json(f"{API_URL}?per_page=100&page={page}", opener)
+        _update_deadline_remaining(deadline)
+        releases = _json(
+            f"{API_URL}?per_page=100&page={page}", opener,
+            deadline=deadline,
+        )
         if not isinstance(releases, list) or len(releases) > 100:
             raise UpdateError("GitHub returned an invalid release list.")
         if not releases:
@@ -934,11 +1109,13 @@ def find_update(
                 _asset_url(asset.get("browser_download_url"), asset["name"])
                 if numeric > current:
                     candidates.append((numeric, asset, release, version))
+        _update_deadline_remaining(deadline)
         if len(releases) < 100:
             break
     else:
         raise UpdateError("GitHub release pagination exceeded the safety limit.")
     if not candidates:
+        _update_deadline_remaining(deadline)
         return None
     highest = max(item[0] for item in candidates)
     winners = [item for item in candidates if item[0] == highest]
@@ -946,11 +1123,15 @@ def find_update(
     # Resolve every highest-version digest before accepting this duplication.
     resolved = []
     for _, candidate, release, version in winners:
-        if time.monotonic() >= deadline:
-            raise UpdateError("GitHub update discovery exceeded its time budget; please retry later.")
-        resolved.append((candidate, release, version, _digest(candidate, release, version, opener)))
+        _update_deadline_remaining(deadline)
+        resolved.append((
+            candidate, release, version,
+            _digest(candidate, release, version, opener, deadline=deadline),
+        ))
+        _update_deadline_remaining(deadline)
     if len({(item[0]["size"], item[3]) for item in resolved}) != 1:
         raise UpdateError("Published installers with the same uploader version contain different bytes.")
+    _update_deadline_remaining(deadline)
     asset, release, version, digest = max(resolved, key=lambda item: (item[1]["id"], item[0]["id"]))
     return ReleaseAsset(version, asset["name"], asset["browser_download_url"],
                         asset["size"], digest,
@@ -1165,10 +1346,11 @@ def verify_installer(path: Path, asset: ReleaseAsset) -> None:
 def download_update(asset: ReleaseAsset, directory: Path,
                     progress: Callable[[int, int], None], cancel: threading.Event,
                     *, opener: _UpdateOpener | None = None) -> Path:
-    """Stream to a unique owned partial file, verify, then atomically finalize.
+    """Stream under one size-aware deadline, verify, then atomically finalize.
 
     The returned unique filename is session-owned. Failures delete only the
-    partial file created by this call, preserving every preexisting file.
+    partial file created by this call, preserving every preexisting file. The
+    deadline covers HTTP open, every body read and local completion checks.
 
     Args:
         asset (ReleaseAsset): Metadata validated against the public release.
@@ -1184,7 +1366,7 @@ def download_update(asset: ReleaseAsset, directory: Path,
 
     Raises:
         UpdateCancelled: User requested cancellation before finalization.
-        UpdateError: Transport, storage, size or digest validation failed.
+        UpdateError: Deadline, transport, storage, size or digest validation failed.
     """
     started = time.monotonic()
     total = 0
@@ -1199,6 +1381,7 @@ def download_update(asset: ReleaseAsset, directory: Path,
     partial: Optional[Path] = None
     try:
         _validate(asset)
+        deadline = started + _installer_download_budget_seconds(asset.size)
         if cancel.is_set():
             raise UpdateCancelled("Update download cancelled.")
         directory.mkdir(parents=True, exist_ok=True)
@@ -1210,13 +1393,28 @@ def download_update(asset: ReleaseAsset, directory: Path,
             os.close(descriptor)
             raise
         digest = hashlib.sha256()
-        with os.fdopen(descriptor, "wb") as stream, _open(asset.download_url, opener) as response:
+        with os.fdopen(descriptor, "wb") as stream, _open(
+            asset.download_url, opener, deadline=deadline,
+        ) as response:
             endpoint, host = _endpoint_facts(response.geturl())
             progress(0, asset.size)
+            read_once = getattr(response, 'read1', None)
+            read_chunk = read_once if callable(read_once) else response.read
             while True:
                 if cancel.is_set():
                     raise UpdateCancelled("Update download cancelled.")
-                block = response.read(128 * 1024)
+                remaining = _update_deadline_remaining(deadline)
+                assert remaining is not None
+                _set_response_timeout(response, min(TIMEOUT, remaining))
+                try:
+                    block = read_chunk(128 * 1024)
+                except (socket.timeout, TimeoutError) as exc:
+                    if time.monotonic() >= deadline:
+                        raise _UpdateDeadlineExceeded(
+                            "Installer download exceeded its time budget; please retry later."
+                        ) from exc
+                    raise
+                _update_deadline_remaining(deadline)
                 if not block:
                     break
                 total += len(block)
@@ -1225,10 +1423,14 @@ def download_update(asset: ReleaseAsset, directory: Path,
                 stream.write(block)
                 digest.update(block)
                 progress(total, asset.size)
+                _update_deadline_remaining(deadline)
+            _update_deadline_remaining(deadline)
             stream.flush()
             os.fsync(stream.fileno())
+            _update_deadline_remaining(deadline)
         if cancel.is_set():
             raise UpdateCancelled("Update download cancelled.")
+        _update_deadline_remaining(deadline)
         if total != asset.size or digest.hexdigest() != asset.sha256.lower():
             raise UpdateError("Installer download failed size or SHA256 verification.")
         final = partial.with_suffix(".exe")
@@ -1237,6 +1439,7 @@ def download_update(asset: ReleaseAsset, directory: Path,
         if final.exists():
             raise UpdateError("Update download destination already exists.")
         _record_download_file(directory, final.name)
+        _update_deadline_remaining(deadline)
         partial.rename(final)
         partial = None
         _record_update_diagnostic(
@@ -1254,6 +1457,15 @@ def download_update(asset: ReleaseAsset, directory: Path,
             source='self_update.download_update',
         )
         raise
+    except _UpdateDeadlineExceeded as exc:
+        primary_failed = True
+        _record_update_diagnostic(
+            'download', 'installer_download', endpoint, host,
+            'failed', started, bytes_received=total,
+            category='timeout', error=exc,
+            source='self_update.download_update',
+        )
+        raise InstallerDownloadTimedOut('Installer download exceeded its time budget.') from exc
     except UpdateError as exc:
         primary_failed = True
         _record_update_diagnostic(

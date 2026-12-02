@@ -40,6 +40,12 @@ _CacheAdmissionRefusal: TypeAlias = Literal[
 # Consumers: GalleryPreloadWorker._list_photos. Rationale: 100,000 admits
 # large galleries while bounding descriptor memory and two-rendition work.
 PRELOAD_MAX_PHOTOS = 100_000
+# Purpose: Keep an accepted preload after the platform refuses thread entry.
+# Type: int. Units: retries. Scope: one user-requested gallery preload.
+# Consumers: Qt and Tk Photos preload admission.
+# Rationale: A proven pre-entry refusal has performed no preload work. One
+# attempt with the same scope preserves intent without an unbounded retry.
+PHOTOS_PRELOAD_START_REFUSAL_RETRY_LIMIT = 1
 # Purpose: Name the shared cache-status result state set.
 # Type: Literal. Units: fixed status names. Scope: one loaded gallery snapshot.
 # Consumers: GalleryCacheProbeRow and probe_gallery_cache_status.

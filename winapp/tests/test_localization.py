@@ -17,6 +17,7 @@ import gc
 import json
 import os
 from pathlib import Path
+from queue import Queue
 from string import Formatter
 import tempfile
 import tkinter as tk
@@ -48,6 +49,12 @@ from uploader.photos_workspace import PhotosWorkspace
 from uploader.support_report import build_support_report
 from uploader.ui_shell import active_panel, initialize_shell
 from uploader.ui_theme import SmoothIconButton
+
+# Purpose: Wait for one real preference owner in the isolated Settings fixture.
+# Type: float. Units: seconds. Scope: one batch-size selection in the fixture.
+# Consumers: NativeLocalizationTests._exercise_settings. Rationale: Convert the
+# native fixture's existing deadline for Queue.get and Thread.join.
+SETTINGS_PREFERENCE_DEADLINE_SECONDS = SHELL_TEST_DEADLINE_MS / 1000
 
 
 class WatcherRestartFixture(SimpleNamespace):
@@ -232,10 +239,11 @@ class LocalizationTests(unittest.TestCase):
                 )
 
     def test_language_restart_defers_accepted_background_work(self) -> None:
-        """Keep manual uploads, import review and flight work running on restart.
+        """Keep protected workers running while restart admission is refused.
 
         Returns:
-            None: Exercises each independent admission fence in every language.
+            None: Checks localized refusals for Import, Flight and a prepared
+                restart that still owns protected AI work.
         """
         for locale in LANGUAGE_NAMES:
             self.assertEqual(locale, configure_language(locale))
@@ -248,6 +256,7 @@ class LocalizationTests(unittest.TestCase):
                         _force_finished_workers=set(), _force_finished_operations=set(),
                         api_key_revoke_running=False, exiting=False, worker=None,
                         manual_worker=None, preflight_worker=None, ai_worker=None,
+                          _ordinary_restart_prepared=name == "ai_worker",
                         flights=SimpleNamespace(
                             dispatch_worker=None, busy=mock.Mock(return_value=name == "flight"),
                             is_alive=mock.Mock(return_value=name == "flight"), stop=mock.Mock(),
@@ -438,12 +447,13 @@ class NativeLocalizationTests(unittest.TestCase):
         app.exiting = False
         app._saved_ui_language = locale
         app._thumbnail_batch_size = load_thumbnail_batch_size(profile)
+        app.events = Queue()
         app.updates = SimpleNamespace(check=mock.Mock())
         app.select_tab = mock.Mock()
         callbacks = (
             "save_and_test_connection", "open_connection_dialog", "revoke_api_key",
             "manage_gallery_link", "repair_dependencies", "browse_simconnect_dll",
-            "save_startup_preference", "save_canvas_renderer_preference", "save_config",
+            "save_startup_preference", "save_canvas_renderer_preference", "request_settings_save",
             "select_manual_files", "select_manual_folder", "select_manual_zip",
             "refresh_connection_controls", "close",
         )
@@ -492,6 +502,14 @@ class NativeLocalizationTests(unittest.TestCase):
                 for size in THUMBNAIL_BATCH_CHOICES:
                     batch.set(str(size))
                     batch.event_generate("<<ComboboxSelected>>")
+                    if size != app._thumbnail_batch_size:
+                        worker = app._thumbnail_batch_worker
+                        self.assertIsNotNone(worker)
+                        event = app.events.get(timeout=SETTINGS_PREFERENCE_DEADLINE_SECONDS)
+                        worker.join(SETTINGS_PREFERENCE_DEADLINE_SECONDS)
+                        self.assertFalse(worker.is_alive())
+                        self.assertEqual('thumbnail_preference_result', event['kind'])
+                        app.finish_thumbnail_batch_preference(event['payload'])
                     self.assertEqual(size, app._thumbnail_batch_size)
                     self.assertEqual(size, load_thumbnail_batch_size(profile))
                 pending = app.interface_language_pending
@@ -546,7 +564,7 @@ class NativeLocalizationTests(unittest.TestCase):
             ("Manage link…", app.manage_gallery_link),
             ("Repair dependencies", app.repair_dependencies),
             ("Choose", app.browse_simconnect_dll),
-            ("✓  Save settings", app.save_config),
+            ("✓  Save settings", app.request_settings_save),
         ):
             buttons[gettext(label)].invoke()
             callback.assert_called_once_with()
@@ -584,7 +602,7 @@ class NativeLocalizationTests(unittest.TestCase):
                 self.assertEqual(label, picker.get())
                 self.assertEqual(0 if index == 0 else int(label), MAIN.parse_worker_choice(label))
         self._buttons(advanced)[gettext("✓  Save settings")].invoke()
-        self.assertEqual(2, app.save_config.call_count)
+        self.assertEqual(2, app.request_settings_save.call_count)
         checks[gettext("Advanced import and archive settings")].invoke()
         self.assertFalse(advanced.grid_info())
 
@@ -620,7 +638,9 @@ class NativeLocalizationTests(unittest.TestCase):
         app.open_watched_folder = mock.Mock()
         app.refresh_watch_delete_warning = mock.Mock()
         app.current_watcher_config = mock.Mock()
-        with mock.patch.object(MAIN.WatcherApp, "_save_watcher_preferences") as save:
+        with mock.patch.object(
+            MAIN.WatcherApp, "_request_watcher_preferences_save",
+        ) as save:
             app.open_watcher_settings()
             panel = active_panel(self.root)
             self.assertIsNotNone(panel)
@@ -648,7 +668,11 @@ class NativeLocalizationTests(unittest.TestCase):
             app.open_watcher_settings()
             panel = active_panel(self.root)
             self._buttons(panel)[gettext("Save watcher settings")].invoke()
-            save.assert_called_once_with(app, app.current_watcher_config.return_value)
+            save.assert_called_once()
+            self.assertIs(save.call_args.args[0], app)
+            self.assertIs(save.call_args.args[1], app.current_watcher_config.return_value)
+            self.assertIsNotNone(active_panel(self.root))
+            save.call_args.kwargs["on_success"]()
             self.assertIsNone(active_panel(self.root))
 
     def _exercise_ai_preferences(self) -> None:

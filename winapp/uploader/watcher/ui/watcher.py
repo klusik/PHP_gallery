@@ -27,7 +27,12 @@ from .event_delivery import (
 )
 from uploader.ai.dependencies import install_semantic_ai_dependencies_for_current_runtime
 from uploader.ai.worker import create_ai_worker
-from uploader.watcher.capture_session import persist_retained_capture_closure
+from uploader.watcher.capture_session import (
+    PendingFinishCaptureWitness,
+    inspect_finish_plan,
+    inspect_pending_finish_capture,
+    persist_retained_capture_closure,
+)
 from uploader.config import BYTES_PER_GIB
 from uploader.config import ai_backend_labels
 from uploader.diagnostics import format_watch_recovery_diagnostic
@@ -40,7 +45,7 @@ from uploader.flight_jobs import connection_binding
 from uploader.flight_jobs import read_document
 from uploader.flight_report_translations import recovery_text
 from uploader.linked_upload import UploadPipelineLease
-from uploader.mode_admission import LEGACY_UPLOAD_STATES
+from uploader.mode_admission import LEGACY_UPLOAD_STATES, ModeView
 from uploader.models import RECOVERABLE_ITEM_STATES
 from uploader.ui_shell import help_button
 from uploader.ui_theme import Button
@@ -60,8 +65,10 @@ from uploader.watcher.workers.watcher import WATCHER_CONTINUATION_ADMISSION_TIME
 from uploader.watcher.profile import WATCHER_ONCE_LOCK
 from uploader.watcher.profile import WATCHER_PREFERENCE_TYPES
 from uploader.watcher.profile import WatcherProfile
+from uploader.watcher.utc_preference import UtcPreference
 from uploader.watcher.profile import capacity_handoff_overlaps
 from uploader.watcher.startup import WatcherStartPayload
+from uploader.watcher.update_policy import FINISH_INSPECTION_WINDOW_SECONDS
 from uploader.watcher.profile import discard_capture_queues
 from uploader.watcher.profile import discard_once_queues
 import logging
@@ -407,6 +414,10 @@ class WatcherPageMixin:
         """
         if self._watcher_reset_running or self.exiting:
             return
+        if (getattr(self, '_settings_save_pending', False) is True
+                or getattr(self, '_thumbnail_batch_save_pending', False) is True):
+            self.status_var.set(gettext('Settings are still saving'))
+            return
         if getattr(self, '_watch_start_pending', False) is True:
             self.cancel_watcher_start()
             self.status_var.set(gettext('Wait for the current Watcher operation to finish.'))
@@ -440,6 +451,10 @@ class WatcherPageMixin:
                 'Wait for the current Watcher operation to finish.',
             ))
             return
+        if (getattr(self, '_settings_save_pending', False) is True
+                or getattr(self, '_thumbnail_batch_save_pending', False) is True):
+            self.status_var.set(gettext('Settings are still saving'))
+            return
         if self.updates.blocked():
             self.write_log(format_watch_recovery_diagnostic(
                 'factory_reset', 'update_in_progress',
@@ -472,6 +487,10 @@ class WatcherPageMixin:
         self._watcher_profile = profile
         self._watcher_profile_invalid = False
         self._watcher_reset_running = True
+        preference = getattr(self, 'utc_preference', None)
+        if isinstance(preference, UtcPreference):
+            preference.reset()
+            self.sync_utc_time_var.set(preference.enabled)
         self._watcher_reset_waiting = ''
         self._update_resume_cancelled = True
         self._update_resume_generation += 1
@@ -620,6 +639,9 @@ class WatcherPageMixin:
             self.refresh_watcher_action()
             return
         self._watcher_profile = profile
+        preference = getattr(self, 'utc_preference', None)
+        if isinstance(preference, UtcPreference):
+            preference.reset()
         self.worker = None
         self._update_continuation = None
         self._update_resume_preparing = False
@@ -627,7 +649,10 @@ class WatcherPageMixin:
         self._ordinary_restart_prepared = False
         self._ordinary_restart_closing = False
         self._finish_resume_checked = None
+        self._finish_resume_checked_mode = None
         self._finish_resume_inspecting = False
+        self._finish_resume_retry_at = None
+        self._finish_resume_waiting_witness = None
         self._finish_resume_attempted_sessions.clear()
         self._watcher_key_closing = False
         self._contextual_watch_is_flight = False
@@ -683,13 +708,19 @@ class WatcherPageMixin:
             attach_sim_camera_metadata=bool(self.attach_sim_camera_metadata_var.get()),
             delete_uploaded_files=bool(self.delete_uploaded_files_var.get()),
             watch_recursive=bool(self.watch_recursive_var.get()),
-            sync_utc_time=bool(self.sync_utc_time_var.get()),
         )
 
 
-    def current_config(self) -> watcher_state.WatcherConfig:
+    def current_config(
+        self, connection_override: tuple[str, str] | None = None,
+    ) -> watcher_state.WatcherConfig:
         """
         Read and validate the current UI values.
+
+        Args:
+            connection_override (tuple[str, str] | None): Exact canonical URL
+                and API key captured by the protected credential editor. Other
+                fields still come from the current primary form.
 
         Returns:
             WatcherConfig: WatcherConfig built from the current form state.
@@ -736,7 +767,10 @@ class WatcherPageMixin:
                 "Timing, worker, archive-safety, and AI numeric settings must contain valid numbers."
             )) from exc
 
-        gallery_url = self.gallery_url_var.get().strip()
+        gallery_url = (
+            connection_override[0] if connection_override is not None
+            else self.gallery_url_var.get().strip()
+        )
         if gallery_url:
             gallery_url = watcher_state.normalize_upload_url(gallery_url)
             if not gallery_url:
@@ -746,10 +780,12 @@ class WatcherPageMixin:
             watcher,
             schema_version=watcher_state.CONFIG_SCHEMA_VERSION,
             gallery_url=gallery_url,
-            api_key=self.api_key_var.get().strip(),
+            api_key=(
+                connection_override[1] if connection_override is not None
+                else self.api_key_var.get().strip()
+            ),
             create_thumbnails=bool(self.create_thumbnails_var.get()),
             simconnect_dll_path=self.simconnect_dll_path_var.get().strip(),
-            sync_utc_time=watcher.sync_utc_time if isolated else self.sync_utc_time_var.get(),
             manual_thumbnail_mode="local" if self.manual_local_thumbnails_var.get() else "server",
             manual_thumbnail_workers=thumbnail_workers,
             manual_upload_workers=upload_workers,
@@ -1852,6 +1888,7 @@ class WatcherPageMixin:
         if (type(self).watcher_reset_blocked(self)
                 or getattr(self, '_ordinary_restart_closing', False) is True):
             return
+        self.utc_sync.stop()
         self._cancel_ordinary_restart_for_action()
         self._resume_retry_available = False
         self._set_watcher_recording(False)
@@ -1893,8 +1930,11 @@ class WatcherPageMixin:
         """Cancel both restart records before an explicit Stop, Finish or unlink.
 
         Returns:
-            None: Revokes ordinary consent while leaving session data intact.
+            None: Revokes automatic startup continuations and preserves data.
         """
+        self._finish_resume_cancelled = True
+        self._finish_resume_checked_mode = None
+        self._finish_resume_waiting_witness = None
         self._update_resume_cancelled = True
         self._update_resume_generation += 1
         self._discard_update_resume_intent(explicit=True)
@@ -2034,29 +2074,26 @@ class WatcherPageMixin:
 
 
     def toggle_utc_sync(self) -> None:
-        """Persist just the checkbox and apply it to the active watcher.
+        """Apply the checkbox immediately and queue its durable preference.
 
         Returns:
-            None: Keeps unsaved connection/settings edits out of persistence.
+            None: Keeps the runtime choice authoritative while persistence retries.
         """
-        saved = type(self)._saved_watcher_config(self)
-        if self.exiting or self.updates.blocked() or type(self).watcher_reset_blocked(self):
-            self.sync_utc_time_var.set(saved.sync_utc_time)
+        preference = self.utc_preference
+        enabled = bool(self.sync_utc_time_var.get())
+        if enabled and (
+            self.exiting or self.updates.blocked()
+            or type(self).watcher_reset_blocked(self)
+        ):
+            self.sync_utc_time_var.set(preference.enabled)
             return
-        enabled = self.sync_utc_time_var.get()
-        # Revoke writes immediately, before even attempting a disk save.
-        if not enabled:
-            self.utc_sync.stop()
-        try:
-            type(self)._save_watcher_preferences(
-                self, watcher_state.replace(saved, sync_utc_time=enabled), first_setup=False,
-            )
-        except (OSError, watcher_state.ModeCoordinatorError) as exc:
-            self.sync_utc_time_var.set(saved.sync_utc_time)
+        preference.set_enabled(enabled)
+        if enabled:
             self.refresh_utc_sync()
-            runtime.messagebox.showerror(gettext("UTC synchronization"), str(exc))
-            return
-        self.refresh_utc_sync()
+        else:
+            self.utc_sync.stop()
+            if not self.exiting:
+                self.refresh_contextual_watcher_copy()
 
 
     def refresh_utc_sync(self) -> None:
@@ -2066,15 +2103,27 @@ class WatcherPageMixin:
             None: Starts selected work or cancels all prior UTC admission.
         """
         worker = self.worker
-        if (
-            type(self)._saved_watcher_config(self).sync_utc_time and not self.exiting
-            and not type(self).watcher_reset_blocked(self)
-            and worker is not None and worker.is_alive()
-            and not worker.stop_event.is_set()
-        ):
+        preference = getattr(self, 'utc_preference', None)
+
+        def allowed() -> bool:
+            """Check cached UTC intent and published Watcher lifecycle facts.
+
+            Returns:
+                bool: True while the exact Watcher can still correct UTC.
+            """
+            return (
+                worker is not None and self.worker is worker and worker.is_alive()
+                and isinstance(preference, UtcPreference) and preference.enabled
+                and not worker.stop_event.is_set() and not worker.drain_event.is_set()
+                and not worker._update_pause_requested()
+                and not self.exiting and not type(self).watcher_reset_blocked(self)
+                and getattr(self, '_ordinary_restart_closing', False) is not True
+                and self.updates.gate.active is not True
+            )
+
+        if worker is not None and allowed():
             self.utc_sync.start(
-                worker.config.simconnect_dll_path,
-                lambda: worker.is_alive() and not worker.stop_event.is_set(),
+                worker.config.simconnect_dll_path, allowed, owner=worker,
             )
         else:
             self.utc_sync.stop()
@@ -2095,11 +2144,19 @@ class WatcherPageMixin:
             self, "watch_utc_visible", row, flight_detected,
             row.grid if flight_detected else row.grid_remove,
         )
+        preference = getattr(self, 'utc_preference', None)
+        if isinstance(preference, UtcPreference):
+            preference.poll()
         status = self.utc_sync.status()
         if (not flight_detected
                 and status.startswith("UTC sync awaiting simulator:")):
             status = ""
-        _publish_watcher_text(self, "utc_sync_status_var", utc_status_caption(status))
+        caption = (
+            gettext('UTC preference save pending')
+            if isinstance(preference, UtcPreference) and preference.pending
+            else utc_status_caption(status)
+        )
+        _publish_watcher_text(self, "utc_sync_status_var", caption)
 
 
     def start_manual_upload(self) -> None:
@@ -2236,14 +2293,16 @@ class WatcherPageMixin:
 
 
     def start_ai_worker(self) -> None:
-        """
-        Start the optional AI metadata worker using current shared connection fields.
-
+        """Start AI after the current Settings owner accepts the connection.
 
         Returns:
-            None: Applies this action only after lifecycle admission succeeds.
+            None: Queues changed settings off Tk and starts only the verified
+                generation. An unchanged saved config goes directly to the
+                worker's fresh mode admission.
         """
-        if getattr(self, '_ordinary_restart_closing', False) is True:
+        if (getattr(self, '_ordinary_restart_closing', False) is True
+                or getattr(self, '_deferred_close_active', False) is True
+                or getattr(self, '_ai_waiting_for_settings', False) is True):
             return
         if getattr(self, "updates", None) is not None and self.updates.blocked():
             return
@@ -2263,25 +2322,82 @@ class WatcherPageMixin:
             self.write_log("AI metadata worker is already running.")
             return
 
+        if getattr(self, "_settings_save_pending", False) is True:
+            self.ai_status_var.set(gettext("Settings are still saving"))
+            return
         try:
             config = self.current_config()
-            if not self.connection_change_allowed(config):
-                return
-            config = self._save_owned_config(config)
-            self.config = config
         except Exception as exc:  # noqa: BLE001
             runtime.messagebox.showerror(gettext("Configuration error"), str(exc))
             return
-
         if not config.ai_worker_enabled:
             runtime.messagebox.showwarning(gettext("AI metadata worker"), gettext("Enable the AI metadata worker before starting it."))
             return
         if not watcher_state.normalize_upload_url(config.gallery_url) or not config.api_key.strip():
             runtime.messagebox.showerror(gettext("Connection"), gettext("Gallery URL and API key are required before starting the AI worker."))
             return
+        if config == self.config:
+            self._launch_ai_worker(self.config)
+            return
+
+        def start_saved_worker() -> None:
+            """Start the AI worker after the captured settings are saved.
+
+            Returns:
+                None: Starts only while lifecycle and connection choices remain
+                    eligible after asynchronous persistence completes.
+            """
+            if not self._ai_waiting_for_settings:
+                return
+            self._ai_waiting_for_settings = False
+            if (self.config is not config
+                    or getattr(self, '_ordinary_restart_closing', False) is True
+                    or getattr(self, '_deferred_close_active', False) is True
+                    or self.linking_manager.linked_upload_mode_selected()
+                    or self.api_key_revoke_running
+                    or (self.ai_worker and self.ai_worker.is_alive())
+                    or (getattr(self, 'updates', None) is not None
+                        and self.updates.blocked())):
+                return
+            self._launch_ai_worker(self.config)
+
+        def finish_failed_save(error: str) -> None:
+            """Report one failure while the AI start still owns its request.
+
+            Args:
+                error (str): Settings worker's failure for this exact draft.
+            Returns:
+                None: Releases AI startup and keeps the existing draft available.
+            """
+            if not self._ai_waiting_for_settings:
+                return
+            self._ai_waiting_for_settings = False
+            runtime.messagebox.showerror(
+                gettext('Configuration error'), gettext(error), parent=self.root,
+            )
+
+        self._ai_waiting_for_settings = True
+        if not type(self)._start_settings_save(
+            self, config, check_connection=True,
+            on_success=start_saved_worker, on_failure=finish_failed_save,
+        ):
+            self._ai_waiting_for_settings = False
+
+    def _launch_ai_worker(self, config: watcher_state.WatcherConfig) -> None:
+        """Start one AI metadata worker from verified saved settings.
+
+        Args:
+            config (WatcherConfig): Exact settings object accepted by the save
+                owner before this callback runs.
+
+        Returns:
+            None: Starts the worker and publishes its running state to Tk.
+        """
 
         self.ai_worker_stop_requested = False
-        self.ai_worker = create_ai_worker(self.config_store, config, self.mode_owner, self.events)
+        self.ai_worker = create_ai_worker(
+            self.config_store, config, self.mode_owner, self.events,
+        )
         self.ai_worker.start()
         self.ai_status_var.set(gettext("AI metadata worker running"))
         self.ai_activity_var.set("AI: running")
@@ -2292,13 +2408,13 @@ class WatcherPageMixin:
 
 
     def stop_ai_worker(self) -> None:
-        """
-        Request the optional AI metadata worker to stop after current work is safely reported.
-
+        """Withdraw AI startup or stop the running worker after its owned work.
 
         Returns:
-            None: Applies this action only after lifecycle admission succeeds.
+            None: Cancels a pending launch without discarding the Settings save,
+                or leaves the active request with its existing AI owner.
         """
+        self._ai_waiting_for_settings = False
         if self.ai_worker and self.ai_worker.is_alive():
             self.ai_worker.stop()
             self.ai_worker_stop_requested = True
@@ -2332,65 +2448,212 @@ class WatcherPageMixin:
         """Recover durable screenshot Finish intent after verified startup binding.
 
         Returns:
-            None: Checks unfinished Finish sessions once per binding, keeping
-                explicit interruptions paused until the user continues them.
+            None: Checks unfinished Finish sessions for the exact saved binding.
+                A pinned active capture may continue read-only observation
+                after the normal window. Explicitly interrupted or uncertain
+                work remains retained.
         """
-        if (not type(self)._watcher_connection_selected(self)
-                or self.exiting or self.updates.blocked() or self.flights.busy()
+        if (self.exiting or getattr(self, '_finish_resume_cancelled', False) is True
+                or getattr(self, '_ordinary_restart_closing', False) is True
+                or getattr(self, '_settings_save_pending', False) is True
+                or type(self).watcher_reset_blocked(self)
+                or self.updates.gate.active is True or self.flights.busy()
                 or self.worker is not None and self.worker.is_alive()
                 or getattr(self, '_finish_resume_inspecting', False)):
             return
+        now = watcher_state.time.monotonic()
+        checked = getattr(self, '_finish_resume_checked', None)
+        retry_at = getattr(self, '_finish_resume_retry_at', None)
+        if checked is not None and retry_at is None:
+            return
+        if retry_at is not None and now < retry_at:
+            return
+        if not type(self)._watcher_connection_selected(self):
+            return
         try:
-            mode = self.mode_owner.view()
-            if (mode.state not in LEGACY_UPLOAD_STATES
-                    and mode.state != 'linked_active'):
-                return
-            if (mode.state == 'linked_active'
-                    and self.linking_manager.selected_upload_target() is None):
-                return
             binding = self.flights.binding()
         except (ValueError, watcher_state.ModeCoordinatorError):
             return
-        if getattr(self, '_finish_resume_checked', None) == binding:
+        authority = self._finish_resume_current_authority(binding)
+        if authority is None:
             return
+        mode_view, scope = authority
+        waiting_witness = getattr(
+            self, '_finish_resume_waiting_witness', None,
+        )
+        if not isinstance(waiting_witness, PendingFinishCaptureWitness):
+            waiting_witness = None
+        if checked is not None:
+            if checked != binding:
+                self._finish_resume_retry_at = None
+                self._finish_resume_waiting_witness = None
+                self._finish_resume_checked_mode = None
+                return
+            if getattr(self, '_finish_resume_checked_mode', None) is not mode_view:
+                self._finish_resume_retry_at = None
+                self._finish_resume_waiting_witness = None
+                self.write_log(gettext(
+                    'Pending Finish inspection could not verify retained work.',
+                ), 'warning')
+                return
+            if (isinstance(waiting_witness, PendingFinishCaptureWitness)
+                    and waiting_witness.active_capture.scope != scope):
+                self._finish_resume_retry_at = None
+                self._finish_resume_waiting_witness = None
+                self.write_log(gettext(
+                    'Pending Finish inspection could not verify retained work.',
+                ), 'warning')
+                return
+            if (now >= self._finish_resume_retry_until
+                    and not isinstance(
+                        waiting_witness, PendingFinishCaptureWitness,
+                    )):
+                self._finish_resume_retry_at = None
+                self.write_log(gettext(
+                    'Pending Finish inspection could not verify retained work.',
+                ), 'warning')
+                return
+        else:
+            self._finish_resume_retry_until = now + FINISH_INSPECTION_WINDOW_SECONDS
+            self._finish_resume_checked_mode = mode_view
         self._finish_resume_checked = binding
         self._finish_resume_inspecting = True
         self._finish_resume_generation += 1
         generation = self._finish_resume_generation
+        lock = watcher_state.threading.Lock()
+        entered = False
+        rejected = False
 
         def inspect() -> None:
-            """Read only same-target Finish evidence without starting an HTTP request.
+            """Observe only the pinned same-session Finish without HTTP.
 
             Returns:
-                None: Queues exact-session continuation or a bounded discovery failure.
+                None: Queues a frozen-journal candidate or exact missing-journal
+                    witness for paced read-only observation.
             """
+            nonlocal entered
+            with lock:
+                if rejected:
+                    return
+                entered = True
             try:
                 plans = self.flights.pending(binding=binding)
-                eligible = []
-                for plan in plans:
-                    manifest = plan.directory / 'watch-drain.json'
-                    if not manifest.exists():
-                        continue
-                    row = read_document(manifest)
-                    if (row.get('schema_version') == 2
-                            and row.get('binding') == binding
-                            and row.get('force_finished') is not True
-                            and row.get('retained_stop') is not True
-                            and type(row.get('cutoff')) in (int, float)
-                            and row['cutoff'] > 0 and row.get('completed') is not True):
-                        eligible.append(plan.session_id)
-                self.events.put({'kind': 'watch_finish_resume_ready', 'payload': {
-                    'binding': binding, 'sessions': eligible,
+                candidate = None
+                observed_waiting = None
+                if len(plans) == 1:
+                    plan = plans[0]
+                    try:
+                        candidate = inspect_finish_plan(plan, binding)
+                    except FileNotFoundError:
+                        observed_waiting = inspect_pending_finish_capture(
+                            plan, binding,
+                        )
+                        if observed_waiting is None:
+                            raise OSError(
+                                'Active capture witness changed during Finish inspection.',
+                            )
+                    if (observed_waiting is not None
+                            and (observed_waiting.active_capture.scope != scope
+                                 or (waiting_witness is not None
+                                     and observed_waiting != waiting_witness))):
+                        observed_waiting = None
+                    if candidate is not None:
+                        if candidate.scope != scope:
+                            candidate = None
+                        elif waiting_witness is not None:
+                            observed_waiting = inspect_pending_finish_capture(
+                                plan, binding,
+                            )
+                            if (observed_waiting != waiting_witness
+                                    or candidate.binding != binding
+                                    or candidate.session_id
+                                    != waiting_witness.plan.session_id
+                                    or candidate.scope
+                                    != waiting_witness.active_capture.scope):
+                                candidate = None
+                                observed_waiting = None
+                is_waiting = candidate is None and observed_waiting is not None
+                result_kind = (
+                    'watch_finish_resume_failed'
+                    if is_waiting
+                    else 'watch_finish_resume_ready'
+                )
+                payload = {
+                    'binding': binding,
+                    'sessions': [] if candidate is None else [candidate.session_id],
                     'unambiguous': len(plans) == 1,
+                    'candidate_scope': (
+                        None if candidate is None else candidate.scope
+                    ),
+                    'waiting_witness': observed_waiting,
+                    'retryable': is_waiting,
                     'generation': generation,
-                }})
-            except (OSError, ValueError, RuntimeError):
+                }
+                self.events.put({'kind': result_kind, 'payload': payload})
+            except FileNotFoundError:
                 self.events.put({'kind': 'watch_finish_resume_failed', 'payload': {
                     'binding': binding,
                     'generation': generation,
+                    'retryable': True,
+                    'waiting_witness': None,
+                }})
+            except (OSError, ValueError, RuntimeError) as error:
+                self.events.put({'kind': 'watch_finish_resume_failed', 'payload': {
+                    'binding': binding,
+                    'generation': generation,
+                    'retryable': isinstance(error, OSError) or (
+                        isinstance(error, ValueError)
+                        and isinstance(error.__cause__, OSError)
+                    ),
+                    'waiting_witness': None,
                 }})
 
-        watcher_state.threading.Thread(target=inspect, name='PHPGalleryFinishRecovery', daemon=True).start()
+        try:
+            watcher_state.threading.Thread(
+                target=inspect, name='PHPGalleryFinishRecovery', daemon=True,
+            ).start()
+        except Exception:
+            with lock:
+                if entered:
+                    return
+                rejected = True
+            self.events.put({'kind': 'watch_finish_resume_failed', 'payload': {
+                'binding': binding, 'generation': generation, 'retryable': True,
+                'waiting_witness': None,
+            }})
+
+
+    def _finish_resume_current_authority(
+        self, binding: str,
+    ) -> tuple[ModeView, str] | None:
+        """Return the exact current mode view and same-binding Finish scope.
+
+        Args:
+            binding (str): Captured saved destination fingerprint.
+        Returns:
+            tuple[ModeView, str] | None: Exact owner-issued mode view and its
+                legacy or linked scope, or None when either is unconfirmed.
+        """
+        try:
+            if self.flights.binding() != binding:
+                return None
+            mode = self.mode_owner.view()
+            if mode.state in LEGACY_UPLOAD_STATES:
+                return mode, ''
+            if mode.state != 'linked_active':
+                return None
+            target = self.linking_manager.selected_upload_target()
+            if target is None or target.binding() != binding:
+                return None
+            scope = target.session.approved_scope()
+        except (
+            AttributeError, OSError, RuntimeError, ValueError,
+            watcher_state.ModeCoordinatorError,
+        ):
+            return None
+        if not isinstance(scope, str) or not scope:
+            return None
+        return mode, scope
 
 
     def refresh_upload_queue(self) -> None:
@@ -2863,6 +3126,7 @@ class WatcherPageMixin:
                 self._watch_retained_stop_pending.pop(worker_key, None)
             notify_callbacks(True)
             return True
+        self.utc_sync.stop()
         self._set_watcher_recording(False)
         self.status_var.set(recovery_text(
             self.flights.ui_language.get(), 'watch_stop_stopping',
@@ -2967,6 +3231,7 @@ class WatcherPageMixin:
             on_result('failed')
             return False
         if capture_workers:
+            self.utc_sync.stop()
             self._set_watcher_recording(False)
         self._queue_recovery_finish_requested = False
         self._finish_resume_generation += 1

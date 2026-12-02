@@ -266,6 +266,8 @@ class LinkingPollingMixin:
                         and isinstance(payload[6], threading.Event)
                         and self._apply_verified_upload_target(*payload)):
                     self._close_window()
+            elif kind == 'upload_target_workspace':
+                self._gallery_status.set(self._text('linking_upload_workspace'))
             elif kind == 'upload_target_error':
                 self._gallery_status.set(
                     gettext(

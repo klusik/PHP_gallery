@@ -263,6 +263,15 @@ class ImportJob:
         source_zip (str): Optional original ZIP path.
         delete_source_zip_after_success (bool): Whether the original archive
             may be deleted after all accepted entries succeed.
+        paused (bool): Whether the accepted Import was durably parked by Pause.
+        pause_revision (int): Monotonic compare-and-set revision for pause changes.
+        pause_client_thumbnails (bool | None): Client-thumbnail choice captured
+            when the Import was durably paused, or None before its first pause.
+        restart_state (str | None): Strict cold-recovery intent recorded only
+            for a verified first run and its confirmed cancel/finish boundary.
+            None denotes legacy or unqualified history.
+        restart_client_thumbnails (bool | None): Initial accepted thumbnail
+            choice for strict cold recovery, absent for legacy rows.
     """
 
     id: str
@@ -279,6 +288,11 @@ class ImportJob:
     staging_dir: str = ""
     source_zip: str = ""
     delete_source_zip_after_success: bool = False
+    paused: bool = False
+    pause_revision: int = 0
+    pause_client_thumbnails: bool | None = None
+    restart_state: str | None = None
+    restart_client_thumbnails: bool | None = None
 
     @classmethod
     def create(cls, source_kind: str, source_label: str, target_gallery_label: str) -> "ImportJob":
@@ -329,7 +343,7 @@ class ImportJob:
                 the job cannot be treated as an undispatched preview.
         """
         return bool(
-            self.started_at or self.finished_at or self.bytes_sent
+            self.started_at or self.finished_at or self.bytes_sent or self.pause_revision
             or any(
                 item.attempt_count or item.server_result
                 or item.state not in (
@@ -348,9 +362,75 @@ class ImportJob:
         data["items"] = [item.to_dict() for item in self.items]
         return data
 
+    @staticmethod
+    def read_pause_state(data: Dict[str, JsonValue]) -> tuple[bool, int, bool | None]:
+        """Decode the complete pause marker while allowing older Import rows.
+
+        Args:
+            data (Dict[str, JsonValue]): Serialized job fields. The optional
+                pause fields contain a Boolean, a revision and a thumbnail choice.
+        Returns:
+            tuple[bool, int, bool | None]: Pause state, exact revision and saved
+                thumbnail choice. Missing legacy evidence has revision zero.
+        Raises:
+            ValueError: A partial or contradictory pause marker needs review.
+        """
+        names = ('paused', 'pause_revision', 'pause_client_thumbnails')
+        if all(name not in data for name in names):
+            return False, 0, None
+        if not all(name in data for name in names):
+            raise ValueError('Import pause state requires manual review.')
+        paused, revision, thumbnails = (data[name] for name in names)
+        if (type(paused) is not bool or type(revision) is not int or revision < 0
+                or paused != bool(revision % 2)
+                or (revision == 0 and thumbnails is not None)
+                or (revision > 0 and type(thumbnails) is not bool)):
+            raise ValueError('Import pause state requires manual review.')
+        return paused, revision, thumbnails
+
+    @staticmethod
+    def read_restart_state(
+        data: Dict[str, JsonValue],
+    ) -> tuple[str | None, bool | None]:
+        """Decode the optional strict cold-restart intent without guessing.
+
+        Args:
+            data (Dict[str, JsonValue]): Serialized job fields containing both
+                restart fields or neither for an older unqualified row.
+        Returns:
+            tuple[str | None, bool | None]: Exact run state and accepted
+                thumbnail choice, or (None, None) for legacy evidence.
+        Raises:
+            ValueError: The restart marker is partial or outside its fixed states.
+        """
+        state_present = 'restart_state' in data
+        thumbnails_present = 'restart_client_thumbnails' in data
+        if not state_present and not thumbnails_present:
+            return None, None
+        if not state_present or not thumbnails_present:
+            raise ValueError('Import restart state requires manual review.')
+        state = data['restart_state']
+        thumbnails = data['restart_client_thumbnails']
+        if state is None and thumbnails is None:
+            return None, None
+        if (state not in ('running', 'cancelled', 'finished')
+                or type(thumbnails) is not bool):
+            raise ValueError('Import restart state requires manual review.')
+        return state, thumbnails
+
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "ImportJob":
-        """Build a job from persisted JSON data."""
+        """Build one typed accepted job from its persisted JSON object.
+
+        Args:
+            data (Dict[str, Any]): Serialized ImportJob fields and item objects.
+        Returns:
+            ImportJob: Reconstructed mutable job with legacy pause defaults.
+        Raises:
+            ValueError: Pause metadata is malformed or incomplete.
+        """
+        paused, pause_revision, pause_client_thumbnails = cls.read_pause_state(data)
+        restart_state, restart_client_thumbnails = cls.read_restart_state(data)
         raw_items = data.get("items", [])
         items = [ImportItem.from_dict(row) for row in raw_items if isinstance(row, dict)] if isinstance(raw_items, list) else []
         return cls(
@@ -368,6 +448,11 @@ class ImportJob:
             staging_dir=str(data.get("staging_dir", "") or ""),
             source_zip=str(data.get("source_zip", "") or ""),
             delete_source_zip_after_success=bool(data.get("delete_source_zip_after_success", False)),
+            paused=paused,
+            pause_revision=pause_revision,
+            pause_client_thumbnails=pause_client_thumbnails,
+            restart_state=restart_state,
+            restart_client_thumbnails=restart_client_thumbnails,
         )
 
 

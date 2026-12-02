@@ -92,6 +92,13 @@ class LinkingManager(LinkingDialogMixin, LinkingPollingMixin, LinkingConnectionM
         saved_upload_identity: Callable[[], tuple[str, str] | None] | None = None,
         diagnostic_callback: Callable[[str], None] | None = None,
         saved_api_address: Callable[[], str] | None = None,
+        start_saved_api_key_selection: Callable[
+            [Callable[[str | None], None]], bool,
+        ] | None = None,
+        start_linked_target_selection: Callable[
+            [LinkedUploadTarget, str, threading.Event,
+             Callable[[str | None], None]], bool | None,
+        ] | None = None,
     ) -> None:
         """Create an idle manager bound to the application's Tk thread.
 
@@ -125,6 +132,12 @@ class LinkingManager(LinkingDialogMixin, LinkingPollingMixin, LinkingConnectionM
                 receiver for the latest fixed-field linking diagnostic summary.
             saved_api_address (Callable[[], str] | None): Saved API endpoint
                 for the address prompt, or empty when no key is configured.
+            start_saved_api_key_selection (Callable[[Callable[[str | None], None]], bool] | None):
+                Start one Settings-owned saved-key mode command and deliver its
+                refusal or success on the Tk thread.
+            start_linked_target_selection (Callable[[LinkedUploadTarget, str, threading.Event, Callable[[str | None], None]], bool | None] | None):
+                Start one Settings-owned explicit target publication. None
+                retains the separate first-setup path.
 
         Returns:
             None: Initializes one app-wide linking owner.
@@ -138,6 +151,11 @@ class LinkingManager(LinkingDialogMixin, LinkingPollingMixin, LinkingConnectionM
         self._upload_workspace_ready = upload_workspace_ready
         self._saved_upload_identity = saved_upload_identity
         self._saved_api_address = saved_api_address
+        self._start_saved_api_key_selection = start_saved_api_key_selection
+        self._start_linked_target_selection = start_linked_target_selection
+        self._saved_api_key_owner: object | None = None
+        self._linked_target_selection_owner: object | None = None
+        self._linked_target_selection_close_requested = False
         self._diagnostic_callback = diagnostic_callback
         self._diagnostics_snapshot = ''
         self._latest_diagnostic = ''
@@ -349,6 +367,9 @@ class LinkingManager(LinkingDialogMixin, LinkingPollingMixin, LinkingConnectionM
             bool: True when this action handles the link or conveys failure;
                 false when the caller should start ordinary browser approval.
         """
+        if getattr(self, '_linked_target_selection_owner', None) is not None:
+            self._status.set(gettext('Changing gallery connection…'))
+            return True
         canonical = linking_issuer(issuer)
         if not canonical or (self._worker is not None and self._worker.is_alive()):
             return False
@@ -2087,6 +2108,95 @@ class LinkingManager(LinkingDialogMixin, LinkingPollingMixin, LinkingConnectionM
                 ),
             )
             return False
+        start_selection = getattr(self, '_start_linked_target_selection', None)
+        if start_selection is not None:
+            owner = object()
+            self._linked_target_selection_owner = owner
+            self._linked_target_selection_close_requested = False
+
+            def finish_selection(result: str | None) -> None:
+                """Apply one exact Settings result while retaining picker authority.
+
+                Args:
+                    result (str | None): Fixed refusal, or None after readback.
+                Returns:
+                    None: Publishes only the current target and closes only after
+                        the admitted mode transaction has settled.
+                """
+                if self._linked_target_selection_owner is not owner:
+                    return
+                self._linked_target_selection_owner = None
+                same_selection = False
+                try:
+                    current_index = self._gallery_choice.current()
+                    same_selection = (
+                        not self._shutting_down and result is None
+                        and self._gallery_cancel is cancelled
+                        and not cancelled.is_set()
+                        and self._session is session
+                        and self._session_issuer == issuer == self._current_issuer
+                        and self._session_user_id == account
+                        and session.available() and session.can_upload()
+                        and session.matches_issuer(issuer)
+                        and session.approved_scope() == scope
+                        and self._gallery_page is page
+                        and 0 <= current_index < len(page.galleries)
+                        and page.galleries[current_index] is gallery
+                    )
+                except Exception:
+                    same_selection = False
+                if same_selection:
+                    self._active_upload_target = target
+                    self._selected_gallery = gallery
+                    self._gallery_status.set(
+                        gettext('Upload gallery: ') + _gallery_label(gallery),
+                    )
+                    try:
+                        self._notify_target_changed()
+                    except Exception:
+                        self._gallery_status.set(
+                            gettext(
+                                "Upload mode was activated, but the display did not refresh. "
+                                "Reopen the connection view to verify the target."
+                            ),
+                        )
+                else:
+                    # The persistent owner may have changed; never restore an
+                    # old in-memory target as though publication were certain.
+                    self._active_upload_target = None
+                    self._selected_gallery = None
+                    try:
+                        self._notify_target_changed()
+                    except Exception:  # noqa: BLE001
+                        pass
+                    self._gallery_status.set(
+                        gettext(
+                            "Linked upload mode is unconfirmed. Reconnect and verify the "
+                            "saved mode before attempting any upload."
+                        ),
+                    )
+                close_requested = self._linked_target_selection_close_requested
+                self._linked_target_selection_close_requested = False
+                if close_requested or same_selection:
+                    self._close_window()
+
+            try:
+                admitted = start_selection(
+                    target, scope, cancelled, finish_selection,
+                )
+            except Exception:  # noqa: BLE001
+                admitted = False
+            if admitted is not None:
+                if (admitted
+                        and self._linked_target_selection_owner is owner):
+                    self._gallery_status.set(gettext('Changing gallery connection…'))
+                elif self._linked_target_selection_owner is owner:
+                    self._linked_target_selection_owner = None
+                    self._gallery_status.set(gettext('Wait for the current operation to finish.'))
+                return False
+            self._linked_target_selection_owner = None
+        # Older hosts and first setup still use their verified initialization
+        # path. The current Settings command makes this check on its worker.
         refusal = self._target_refusal(target.binding())
         if refusal is not None:
             self._gallery_status.set(refusal)
@@ -2148,7 +2258,8 @@ class LinkingManager(LinkingDialogMixin, LinkingPollingMixin, LinkingConnectionM
             None: Selects an approved upload target or a listing-only preference;
                 a refused or unsupported target is not activated.
         """
-        if (self._session is None or self._session_issuer != self._current_issuer
+        if (getattr(self, '_linked_target_selection_owner', None) is not None
+                or self._session is None or self._session_issuer != self._current_issuer
                 or not self._session.can_list_galleries() or self._gallery_page is None):
             return
         selected_index = self._gallery_choice.current()
@@ -2164,8 +2275,6 @@ class LinkingManager(LinkingDialogMixin, LinkingPollingMixin, LinkingConnectionM
                     ),
                 )
                 return
-            if not self._check_upload_workspace():
-                return
             if getattr(self, '_commit_linked_target', None) is None:
                 self._gallery_status.set(
                     gettext('The application cannot safely commit a linked upload mode.'),
@@ -2180,6 +2289,7 @@ class LinkingManager(LinkingDialogMixin, LinkingPollingMixin, LinkingConnectionM
             issuer = self._session_issuer
             account = self._session_user_id
             scope = session.approved_scope()
+            check_workspace = getattr(self, '_upload_workspace_ready', None)
             owner = object()
             cancel = threading.Event()
             self._owner = owner
@@ -2192,9 +2302,15 @@ class LinkingManager(LinkingDialogMixin, LinkingPollingMixin, LinkingConnectionM
                 """Verify a remote target without blocking the Tk thread.
 
                 Returns:
-                    None: Queues the exact result or a generic refusal.
+                    None: Queues the exact verified result, workspace refusal
+                        or a generic verification failure.
                 """
                 try:
+                    if cancel.is_set():
+                        return
+                    if check_workspace is not None and not check_workspace():
+                        self._events.put((owner, 'upload_target_workspace', None))
+                        return
                     target = verify_linked_upload_target(
                         session, issuer, account, scope, gallery.gallery_id, cancel,
                     )
@@ -2222,13 +2338,52 @@ class LinkingManager(LinkingDialogMixin, LinkingPollingMixin, LinkingConnectionM
             self._gallery_status.set(self._text('linking_upload_approval_needed'))
         self._refresh(self._current_issuer)
 
-    def use_saved_api_key(self) -> str | None:
+    def use_saved_api_key(
+        self, on_result: Callable[[str | None], None] | None = None,
+    ) -> str | None:
         """Explicitly return to the preserved API-key connection when safe.
 
+        Args:
+            on_result (Callable[[str | None], None] | None): Optional Tk-thread
+                completion for the asynchronous Settings-owned command.
         Returns:
             str | None: Reason the mode could not change, or None if the saved
-                API-key mode is already selected or has just been activated.
+                API-key mode is selected or an asynchronous result is pending.
         """
+        if on_result is not None and self._start_saved_api_key_selection is not None:
+            if self._saved_api_key_owner is not None:
+                return 'Changing gallery connection…'
+            owner = object()
+            self._saved_api_key_owner = owner
+
+            def finish(refusal: str | None) -> None:
+                """Apply one current mode result on the Tk owner thread.
+
+                Args:
+                    refusal (str | None): Fixed refusal reason, or None on success.
+                Returns:
+                    None: Updates manager state only for this exact operation.
+                """
+                if self._saved_api_key_owner is not owner:
+                    return
+                self._saved_api_key_owner = None
+                try:
+                    if refusal is None:
+                        self._active_upload_target = None
+                        self._notify_target_changed()
+                        self._refresh(self._current_issuer)
+                finally:
+                    on_result(refusal)
+
+            try:
+                started = self._start_saved_api_key_selection(finish)
+            except Exception:  # noqa: BLE001
+                self._saved_api_key_owner = None
+                return 'Saved API-key mode could not be verified.'
+            if not started:
+                self._saved_api_key_owner = None
+                return 'Saved API-key mode could not be verified.'
+            return None
         if not self.linked_upload_mode_selected():
             return None
         refusal = self._target_refusal(None)
@@ -2254,6 +2409,10 @@ class LinkingManager(LinkingDialogMixin, LinkingPollingMixin, LinkingConnectionM
         Returns:
             None: Closes the dialog while leaving a confirmed identity in memory.
         """
+        if getattr(self, '_linked_target_selection_owner', None) is not None:
+            self._linked_target_selection_close_requested = True
+            self._gallery_status.set(gettext('Changing gallery connection…'))
+            return
         self._abandon_link_attempt()
         self._cancel_gallery_search()
         self._detail_snapshot = None

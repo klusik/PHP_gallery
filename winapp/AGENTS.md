@@ -8,6 +8,26 @@ packaging changes also require [.github rules](../.github/AGENTS.md) and
 For source ownership and focused test discovery, use the
 [WinApp CODEMAP](../CODEMAP.md#winapp-source-ownership).
 
+## Backend priorities
+
+Internal safety mechanisms must preserve the user's ability to perform the
+application's primary function. Historical state, recoverable inconsistencies
+and unrelated operations must not indefinitely block new user intent. Automatic
+recovery and isolation of unresolved historical work are preferred over
+transferring internal state management to the user.
+
+Follow the [binding backend strategy](../docs/WINAPP_GUI_BACKENDS.md#development-and-support-policy).
+Design new GUI workflows, long-running recovery and richer diagnostics for
+Qt/PySide6. Implement queue, persistence, transport, authorization, SimConnect,
+AI and other domain changes in the shared owner and qualify its behavior
+directly. Keep both adapters compatible with those contracts.
+
+Maintain Tk for critical faults, application freezes, data safety, security,
+authorization, shared changes, real regressions and safe updates or backend
+transitions. Keep existing Tk regressions in GitHub Actions. Apply focused Tk
+evidence when an affected contract warrants it. Document other Tk gaps as
+deferred. Preserve the supported startup, selection and fallback paths.
+
 Never use Python `from __future__ import annotations` or function-local
 imports. Put optional or platform-specific imports in module-level guards.
 Resolve dependency cycles by moving ownership to an independent module.
@@ -18,7 +38,7 @@ all parameters, concrete structures and return variants. Preserve comments and
 complete native headers. Extend the existing owner instead of duplicating
 policy.
 
-All action buttons, native dialogs, in-window dialog surfaces and range controls
+Tk action buttons, native dialogs, in-window dialog surfaces and range controls
 must use the inherited components in `uploader/ui_theme.py`: `Button`,
 `SmoothIconButton`, `Dialog`, `DialogSurface`/`OverlayPanel` and `Slider`.
 Only that library defines ttk styles, material artwork and native corner
@@ -29,6 +49,7 @@ surfaces expose the actual parent outside their outline; there is no per-caller
 corner opt-in. The portable `test_ui_library.py` guard and native pixel/state/
 fallback tests enforce this contract. Platform file/message dialogs retain
 their operating-system appearance.
+Qt uses its existing native presentation owners and toolkit controls.
 
 For callbacks without explicit parameters, omit `Args:` and document `None`
 only under `Returns:`. List only parameters present in the native signature.

@@ -44,9 +44,13 @@ from uploader.gui_backend import (
 )
 from uploader.gui_backend_profile import inspect_gui_profile_work
 from uploader.gallery_media_cache import GalleryMediaCache, MEDIA_CACHE_MAX_BYTES
-from uploader.models import ActivityEvent, ImportJob
+from uploader.models import ActivityEvent, ImportJob, JsonValue
 from uploader.state_store import (
-    JobStateStore, load_recent_gallery_addresses, save_recent_gallery_addresses,
+    JobStateStore, _ACTIVITY_HISTORY_MAX_BYTES,
+    _ACTIVITY_HISTORY_MAX_EVENTS, _ACTIVITY_HISTORY_SCHEMA_VERSION,
+    _is_valid_activity_row, _reject_mode_history_constant,
+    _strict_mode_history_float, _strict_mode_history_object,
+    load_recent_gallery_addresses, save_recent_gallery_addresses,
 )
 from uploader.update_helper import (
     UPDATE_RUNTIME_PROOF_CHUNK_BYTES, UPDATE_RUNTIME_PROOF_MAX_BYTES,
@@ -102,6 +106,30 @@ PUBLIC_ONEDIR_SIZE = 59139690
 # Type: str. Units: lowercase hexadecimal digest. Scope: public 2.0.0 release validation.
 # Consumers: fetch_public_onedir_asset. Rationale: Match the verified live release asset.
 PUBLIC_ONEDIR_SHA256 = "4c68f3ed79546d927bbf09f5435ba14d5e7f8e791597997904ab908f7957b971"
+# Purpose: Identify the immutable published current onedir predecessor.
+# Type: str. Units: GitHub release tag. Scope: optional current-version migration.
+# Consumers: fetch_public_current_onedir_asset. Rationale: Qualify authentic 2.0.8 upgrades.
+PUBLIC_CURRENT_ONEDIR_TAG = "v_1.8.8"
+# Purpose: Bind the current predecessor tag to its released source commit.
+# Type: str. Units: Git commit SHA. Scope: published 2.0.8 source authentication.
+# Consumers: fetch_public_current_onedir_asset. Rationale: Reject a retargeted release.
+PUBLIC_CURRENT_ONEDIR_COMMIT = "9779d8a8e44a810109eab6fc78568d571bddfce6"
+# Purpose: Identify the published current onedir application's version.
+# Type: str. Units: semantic version. Scope: optional installed migration baseline.
+# Consumers: qualify_updates. Rationale: Use the authentic current 2.0.8 predecessor.
+PUBLIC_CURRENT_ONEDIR_VERSION = "2.0.8"
+# Purpose: Name the authentic published current onedir installer.
+# Type: str. Units: GitHub release asset. Scope: current predecessor authentication.
+# Consumers: fetch_public_current_onedir_asset. Rationale: Bind the common 2.0.8 binary.
+PUBLIC_CURRENT_ONEDIR_ASSET = "PHPGalleryUploader-2.0.8-Setup.exe"
+# Purpose: Pin the released 2.0.8 setup to its observed public byte count.
+# Type: int. Units: bytes. Scope: current predecessor release validation.
+# Consumers: fetch_public_current_onedir_asset. Rationale: Reject replaced or truncated bytes.
+PUBLIC_CURRENT_ONEDIR_SIZE = 59575444
+# Purpose: Pin the released 2.0.8 setup to its immutable public SHA-256 digest.
+# Type: str. Units: lowercase hexadecimal digest. Scope: current predecessor release validation.
+# Consumers: fetch_public_current_onedir_asset. Rationale: Match the authenticated release bytes.
+PUBLIC_CURRENT_ONEDIR_SHA256 = "5a554ae66338706cdbec961590db21eb2eb1d31624452a3a28f87ae460f05280"
 # Purpose: Require one canonical setup filename for every published flavor.
 # Type: str. Units: filename template. Scope: internal and public qualification setups.
 # Consumers: _require_standard_setup. Rationale: one release asset contains both backends.
@@ -214,6 +242,11 @@ SYNTHETIC_WATCHER_TARGET_VERSION = "2.0.0"
 # Type: int. Units: bytes. Scope: synthetic hosted profile's shared thumbnail cache.
 # Consumers: _seed_durable_profile_state. Rationale: 8 MiB is enough for the tiny fixture.
 SYNTHETIC_THUMBNAIL_LIMIT_BYTES = 8 * 1024 * 1024
+# Purpose: Keep seeded installed-update profiles on one ordinary batch preference.
+# Type: int. Units: thumbnails. Scope: synthetic hosted profile settings.
+# Consumers: qualify_updates and _qualify_current_onedir_migration.
+# Rationale: 24 is the existing supported preference exercised by installed journeys.
+SYNTHETIC_THUMBNAIL_BATCH_SIZE = 24
 # Purpose: Bound pre/post snapshots of durable profile state used by F3.
 # Type: int. Units: filesystem entries. Scope: app and local data profile roots.
 # Consumers: _snapshot_durable_profile_state. Rationale: synthetic state stays small.
@@ -465,6 +498,31 @@ def fetch_public_onedir_asset(destination: Path, *, api_token: str = "") -> tupl
         asset_name=PUBLIC_ONEDIR_ASSET, maximum_bytes=PUBLIC_ONEDIR_MAX_BYTES,
         expected_size=PUBLIC_ONEDIR_SIZE,
         expected_sha256=PUBLIC_ONEDIR_SHA256, api_token=api_token,
+    )
+
+
+def fetch_public_current_onedir_asset(
+    destination: Path, *, api_token: str = "",
+) -> tuple[int, str]:
+    """Download and authenticate the published common WinApp 2.0.8 setup.
+
+    Args:
+        destination (Path): Exact runner-owned destination under the scratch root.
+        api_token (str): Hosted token limited to this repository's metadata requests.
+    Returns:
+        tuple[int, str]: Pinned byte size and lowercase SHA-256 digest.
+    Raises:
+        RuntimeError: The tag, release, asset metadata or downloaded bytes differ.
+    """
+    return fetch_public_release_asset(
+        destination, tag=PUBLIC_CURRENT_ONEDIR_TAG,
+        expected_commit=PUBLIC_CURRENT_ONEDIR_COMMIT,
+        version=PUBLIC_CURRENT_ONEDIR_VERSION,
+        asset_name=PUBLIC_CURRENT_ONEDIR_ASSET,
+        maximum_bytes=PUBLIC_ONEDIR_MAX_BYTES,
+        expected_size=PUBLIC_CURRENT_ONEDIR_SIZE,
+        expected_sha256=PUBLIC_CURRENT_ONEDIR_SHA256,
+        api_token=api_token,
     )
 
 
@@ -1981,12 +2039,13 @@ def _observed_update_bytes(roots: tuple[Path, ...]) -> int | None:
 
 
 def _observed_setup_preflight(path: Path) -> str:
-    """Return bounded setup preflight codes without copying any path or log line.
+    """Return bounded installer phase codes without copying any path or log line.
 
     Args:
         path (Path): Exact Inno log from this isolated helper ticket.
     Returns:
-        str: Comma-separated known codes, or a fixed unavailable/not-logged status.
+        str: Comma-separated known preflight, retirement and install phase codes,
+            or a fixed unavailable/not-logged status.
     """
     try:
         with path.open('rb') as stream:
@@ -2006,6 +2065,15 @@ def _observed_setup_preflight(path: Path) -> str:
         observed.append('uploader-still-running')
     if 'Uploader shutdown verification unavailable' in facts:
         observed.append('uploader-identity-unavailable')
+    for reason in ('owner-recheck', 'unified-runtime-rename', 'legacy-qt-runtime-rename'):
+        if f'WinApp runtime retirement refused: {reason}' in facts:
+            observed.append('retirement-' + reason)
+    if 'WinApp setup phase: copying-files' in facts:
+        observed.append('copying-files')
+    if 'WinApp setup phase: post-install' in facts:
+        observed.append('post-install')
+    if 'WinApp setup phase: completed' in facts:
+        observed.append('setup-completed')
     return ', '.join(observed) or 'no-preflight-error-recorded'
 
 
@@ -2492,6 +2560,41 @@ def _snapshot_durable_profile_state(
     return result
 
 
+def _activity_rows_from_snapshot(contents: bytes) -> list[dict[str, JsonValue]]:
+    """Strictly validate one snapshotted optional Activity sidecar.
+
+    Args:
+        contents (bytes): Exact bytes captured by the profile inventory.
+    Returns:
+        list[dict[str, JsonValue]]: Valid display-only event rows with the
+            existing timestamp, level, summary and optional context fields.
+    Raises:
+        RuntimeError: The sidecar is malformed or outside its bounded schema.
+    """
+    if len(contents) > _ACTIVITY_HISTORY_MAX_BYTES:
+        raise RuntimeError("Activity history sidecar exceeds its safe size.")
+    try:
+        document = json.loads(
+            contents.decode("utf-8"),
+            object_pairs_hook=_strict_mode_history_object,
+            parse_constant=_reject_mode_history_constant,
+            parse_float=_strict_mode_history_float,
+        )
+    except (UnicodeError, TypeError, ValueError, OverflowError, RecursionError):
+        raise RuntimeError("Activity history sidecar needs review.") from None
+    rows = document.get("events") if isinstance(document, dict) else None
+    if (not isinstance(document, dict)
+            or set(document) != {"schema_version", "events"}
+            or type(document.get("schema_version")) is not int
+            or document["schema_version"] != _ACTIVITY_HISTORY_SCHEMA_VERSION
+            or not isinstance(rows, list)
+            or len(rows) > _ACTIVITY_HISTORY_MAX_EVENTS
+            or any(not isinstance(row, dict) or not _is_valid_activity_row(row)
+                   for row in rows)):
+        raise RuntimeError("Activity history sidecar needs review.")
+    return rows
+
+
 def _assert_durable_profile_preserved(
     snapshot: dict[str, bytes], profile: Path, local_profile: Path,
     *, resumed_session_id: str | None = None,
@@ -2531,6 +2634,22 @@ def _assert_durable_profile_preserved(
         allowed_mutable_paths.add("roaming/" + GUI_BACKEND_FILE)
     for relative, contents in snapshot.items():
         if relative in allowed_mutable_paths:
+            continue
+        if relative == "roaming/upload_state.activity.json":
+            current = after.get(relative)
+            if current is None:
+                raise RuntimeError("Update removed optional Activity history.")
+            original_rows = _activity_rows_from_snapshot(contents)
+            current_rows = _activity_rows_from_snapshot(current)
+            # Activity may append while the app resumes. Preserve every seeded
+            # row in order; accepted-work checks remain independent of this
+            # optional display document.
+            cursor = 0
+            for row in current_rows:
+                if cursor < len(original_rows) and row == original_rows[cursor]:
+                    cursor += 1
+            if cursor != len(original_rows):
+                raise RuntimeError("Update removed prior optional Activity history.")
             continue
         if after.get(relative) != contents:
             raise RuntimeError("Update changed durable profile state: " + relative)
@@ -2657,12 +2776,108 @@ def _assert_durable_profile_preserved(
         raise RuntimeError("Settings backend preference did not match the explicit selection.")
 
 
+def _qualify_current_onedir_migration(
+    predecessor_setup: Path, target_setup: Path, target_version: str,
+    work: Path, backend: GuiBackend, evidence: list[dict[str, str]],
+    staging_metrics: list[dict[str, int | str]],
+) -> None:
+    """Update one isolated authentic 2.0.8 installation through the real helper.
+
+    Args:
+        predecessor_setup (Path): Authenticated published 2.0.8 common setup.
+        target_setup (Path): Exact frozen target setup selected by the central audit.
+        target_version (str): Version embedded in the target setup and updater ticket.
+        work (Path): New private root for this backend's installation and profile.
+        backend (GuiBackend): Native frontend selected in this independent profile.
+        evidence (list[dict[str, str]]): Shared sanitized scenario report rows.
+        staging_metrics (list[dict[str, int | str]]): Shared helper staging measurements.
+
+    Returns:
+        None: The exact 2.0.8 installation updates and retains seeded user state.
+
+    Raises:
+        RuntimeError: Source identity, install, helper handoff or profile retention differs.
+    """
+    if (work.exists() or backend not in ("tkinter", "pyside6")
+            or tuple(map(int, target_version.split(".")))
+            <= tuple(map(int, PUBLIC_CURRENT_ONEDIR_VERSION.split(".")))):
+        raise RuntimeError("Current-predecessor migration requires a fresh native profile.")
+    scenario = "tk" if backend == "tkinter" else "qt"
+    name = f"current-onedir-{scenario}-update"
+    profile_root = work / "roaming"
+    local_root = work / "local"
+    environment = {
+        **os.environ,
+        "APPDATA": str(profile_root),
+        "LOCALAPPDATA": str(local_root),
+        "PYINSTALLER_RESET_ENVIRONMENT": "1",
+    }
+    profile = profile_root / "PHPGalleryUploader"
+    local_profile = local_root / "PHPGalleryUploader"
+    synthetic_folder = profile_root / "synthetic-watch-folder"
+    account_id = int(uuid4().hex[:15], 16)
+    binding = connection_binding(SYNTHETIC_WATCHER_URL, SYNTHETIC_WATCHER_KEY)
+    save_gui_backend(profile, backend)
+    save_ui_language(profile, "en")
+    save_thumbnail_batch_size(profile, SYNTHETIC_THUMBNAIL_BATCH_SIZE)
+    job_id, cache_key = _seed_durable_profile_state(
+        profile, local_profile, synthetic_folder, binding, account_id,
+    )
+    install = work / "install"
+    _mark_evidence(
+        evidence, name, "RUNNING",
+        f"Updating authenticated {PUBLIC_CURRENT_ONEDIR_VERSION} onedir in {scenario.upper()}.",
+    )
+    with predecessor_setup.open("rb") as stream:
+        predecessor_digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    if (predecessor_setup.stat().st_size != PUBLIC_CURRENT_ONEDIR_SIZE
+            or predecessor_digest != PUBLIC_CURRENT_ONEDIR_SHA256):
+        raise RuntimeError("Current predecessor setup changed after release authentication.")
+    with target_setup.open("rb") as stream:
+        target_digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    _run_setup(predecessor_setup, install, work / "predecessor-setup")
+    executable = install / "PHPGalleryUploader.exe"
+    if _installed_version(executable) != PUBLIC_CURRENT_ONEDIR_VERSION:
+        raise RuntimeError("Authenticated current predecessor installed another version.")
+    _run_real_helper(
+        target_setup, target_version, install, environment, work / "update",
+        resume_capture=True, active_backend=backend,
+        staging_metrics=staging_metrics,
+    )
+    if (_installed_version(executable) != target_version
+            or not (install / "_internal").is_dir()
+            or load_gui_backend(profile) != backend):
+        raise RuntimeError("Current-predecessor update lost its target version or backend.")
+    state_store = JobStateStore(profile / "upload_state.json")
+    media_cache = GalleryMediaCache(
+        local_profile / "photo-cache", MEDIA_CACHE_MAX_BYTES, thumbnails=True,
+    )
+    if (state_store.get_job(job_id) is None or media_cache.read(cache_key) is None
+            or not any(
+                event.message == "Synthetic update qualification activity"
+                for event in state_store.list_events()
+            )):
+        raise RuntimeError("Current-predecessor update lost synthetic profile state.")
+    with predecessor_setup.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != predecessor_digest:
+            raise RuntimeError("Published current predecessor setup changed during qualification.")
+    with target_setup.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != target_digest:
+            raise RuntimeError("Frozen target setup changed during current migration qualification.")
+    _mark_evidence(
+        evidence, name, "PASS",
+        f"Published {PUBLIC_CURRENT_ONEDIR_VERSION} updated to {target_version}; "
+        "the real helper consumed its handoff and retained isolated profile state.",
+    )
+
+
 def qualify_updates(
     target_installer: Path, target_version: str, work: Path,
     evidence: list[dict[str, str]],
     staging_metrics: list[dict[str, int | str]],
     backend_switch_results: list[dict[str, str]],
     linked_switch_result: dict[str, str], *, evidence_dir: Path,
+    current_onedir_migration: dict[str, JsonValue],
 ) -> tuple[tuple[int, str], tuple[int, str]]:
     """Run published onefile and onedir update journeys through the real helper.
 
@@ -2677,9 +2892,12 @@ def qualify_updates(
         linked_switch_result (dict[str, str]): Sanitized linked-profile restart,
             native vault and explicit target reconnection evidence.
         evidence_dir (Path): Runner-owned report directory for native linked screenshots.
+        current_onedir_migration (dict[str, JsonValue]): Report fields for the
+            2.0.8 predecessor identity, target version, status and journey IDs.
     Returns:
         tuple[tuple[int, str], tuple[int, str]]: Authenticated onefile and
-            onedir asset size/digest pairs, in that order.
+            2.0.0 onedir asset size/digest pairs, in that order. The current
+            predecessor metadata is updated with NOT_APPLICABLE or PASS state.
     Raises:
         RuntimeError: Any public identity, install or update assertion fails.
     """
@@ -2689,6 +2907,31 @@ def qualify_updates(
             or tuple(map(int, target_version.split(".")))
             <= tuple(map(int, PUBLIC_ONEDIR_VERSION.split(".")))):
         raise RuntimeError("Candidate setup version must increase above released 2.0.0.")
+    run_current_onedir_migration = (
+        tuple(map(int, target_version.split(".")))
+        > tuple(map(int, PUBLIC_CURRENT_ONEDIR_VERSION.split(".")))
+    )
+    current_onedir_migration.update({
+        "status": "RUNNING" if run_current_onedir_migration else "NOT_APPLICABLE",
+        "reason": (
+            "target_version_higher_than_predecessor" if run_current_onedir_migration
+            else "target_version_not_higher_than_predecessor"
+        ),
+        "target_version": target_version,
+        "predecessor": {
+            "tag": PUBLIC_CURRENT_ONEDIR_TAG,
+            "commit": PUBLIC_CURRENT_ONEDIR_COMMIT,
+            "version": PUBLIC_CURRENT_ONEDIR_VERSION,
+            "asset": PUBLIC_CURRENT_ONEDIR_ASSET,
+            "expected_size": PUBLIC_CURRENT_ONEDIR_SIZE,
+            "expected_sha256": PUBLIC_CURRENT_ONEDIR_SHA256,
+            "authenticated": False,
+        },
+        "journeys": (
+            ["current-onedir-tk-update", "current-onedir-qt-update"]
+            if run_current_onedir_migration else []
+        ),
+    })
     _require_standard_setup(target_installer, target_version, "Target-version")
     work.mkdir(parents=True)
     public_assets = work / "published-assets"
@@ -2719,6 +2962,35 @@ def qualify_updates(
         evidence, "public-onedir-release", "PASS",
         f"{PUBLIC_ONEDIR_TAG} {onedir_size} bytes sha256={onedir_hash}",
     )
+    current_onedir_installer = public_assets / PUBLIC_CURRENT_ONEDIR_ASSET
+    current_onedir_size: int | None = None
+    current_onedir_hash: str | None = None
+    if run_current_onedir_migration:
+        _mark_evidence(
+            evidence, "public-current-onedir-release", "RUNNING",
+            "Authenticating the published 2.0.8 common onedir setup.",
+        )
+        current_onedir_size, current_onedir_hash = fetch_public_current_onedir_asset(
+            current_onedir_installer, api_token=api_token,
+        )
+        _require_standard_setup(
+            current_onedir_installer, PUBLIC_CURRENT_ONEDIR_VERSION,
+            "Published current onedir predecessor",
+        )
+        if (current_onedir_size != PUBLIC_CURRENT_ONEDIR_SIZE
+                or current_onedir_hash != PUBLIC_CURRENT_ONEDIR_SHA256):
+            raise RuntimeError("Published 2.0.8 setup differs from its pinned source identity.")
+        predecessor_metadata = current_onedir_migration["predecessor"]
+        if not isinstance(predecessor_metadata, dict):
+            raise RuntimeError("Current predecessor report metadata is malformed.")
+        predecessor_metadata["authenticated"] = True
+        predecessor_metadata["size"] = current_onedir_size
+        predecessor_metadata["sha256"] = current_onedir_hash
+        _mark_evidence(
+            evidence, "public-current-onedir-release", "PASS",
+            f"{PUBLIC_CURRENT_ONEDIR_TAG} {current_onedir_size} bytes "
+            f"sha256={current_onedir_hash}",
+        )
 
     profile = work / "profile"
     local = work / "local"
@@ -2761,7 +3033,7 @@ def qualify_updates(
     if (state / GUI_BACKEND_FILE).exists():
         raise RuntimeError("The published onefile profile unexpectedly contains a GUI preference.")
     save_ui_language(state, "en")
-    save_thumbnail_batch_size(state, 24)
+    save_thumbnail_batch_size(state, SYNTHETIC_THUMBNAIL_BATCH_SIZE)
     credential_store = WindowsCredentialStore()
     credential_issuer = "https://" + uuid4().hex + ".qualification.example/gallery"
     credential_account = int(uuid4().hex[:15], 16)
@@ -2837,7 +3109,7 @@ def qualify_updates(
     tk_profile = Path(tk_environment["APPDATA"]) / "PHPGalleryUploader"
     save_gui_backend(tk_profile, "tkinter")
     save_ui_language(tk_profile, "en")
-    save_thumbnail_batch_size(tk_profile, 24)
+    save_thumbnail_batch_size(tk_profile, SYNTHETIC_THUMBNAIL_BATCH_SIZE)
     tk_job_id, tk_cache_key = _seed_durable_profile_state(
         tk_profile, Path(tk_environment["LOCALAPPDATA"]) / "PHPGalleryUploader",
         Path(tk_environment["APPDATA"]) / "synthetic-watch-folder",
@@ -2878,7 +3150,7 @@ def qualify_updates(
     recovery_local = Path(recovery_environment['LOCALAPPDATA']) / 'PHPGalleryUploader'
     save_gui_backend(recovery_profile, 'pyside6')
     save_ui_language(recovery_profile, 'en')
-    save_thumbnail_batch_size(recovery_profile, 24)
+    save_thumbnail_batch_size(recovery_profile, SYNTHETIC_THUMBNAIL_BATCH_SIZE)
     recovery_job, recovery_cache_key = _seed_durable_profile_state(
         recovery_profile, recovery_local,
         Path(recovery_environment['APPDATA']) / 'synthetic-watch-folder',
@@ -2916,7 +3188,7 @@ def qualify_updates(
     qt_profile = Path(qt_environment["APPDATA"]) / "PHPGalleryUploader"
     save_gui_backend(qt_profile, "pyside6")
     save_ui_language(qt_profile, "en")
-    save_thumbnail_batch_size(qt_profile, 24)
+    save_thumbnail_batch_size(qt_profile, SYNTHETIC_THUMBNAIL_BATCH_SIZE)
     qt_job_id, qt_cache_key = _seed_durable_profile_state(
         qt_profile, Path(qt_environment["LOCALAPPDATA"]) / "PHPGalleryUploader",
         Path(qt_environment["APPDATA"]) / "synthetic-watch-folder",
@@ -3005,7 +3277,7 @@ def qualify_updates(
     refusal_local = Path(launch_refusal_environment['LOCALAPPDATA']) / 'PHPGalleryUploader'
     save_gui_backend(refusal_profile, 'pyside6')
     save_ui_language(refusal_profile, 'en')
-    save_thumbnail_batch_size(refusal_profile, 24)
+    save_thumbnail_batch_size(refusal_profile, SYNTHETIC_THUMBNAIL_BATCH_SIZE)
     refusal_job, refusal_cache_key = _seed_durable_profile_state(
         refusal_profile, refusal_local, refusal_roaming / 'synthetic-watch-folder',
         synthetic_binding, int(uuid4().hex[:15], 16),
@@ -3040,6 +3312,19 @@ def qualify_updates(
     )
     if linked_error is not None:
         raise RuntimeError('Installed linked switch qualification failed.') from linked_error
+    if run_current_onedir_migration:
+        if current_onedir_size is None or current_onedir_hash is None:
+            raise RuntimeError("Published current predecessor was not authenticated.")
+        for backend, label in (("tkinter", "tk"), ("pyside6", "qt")):
+            _qualify_current_onedir_migration(
+                current_onedir_installer, target_installer, target_version,
+                work / f"current-onedir-{label}", backend,
+                evidence, staging_metrics,
+            )
+        with current_onedir_installer.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != current_onedir_hash:
+                raise RuntimeError("Published 2.0.8 setup changed during migration qualification.")
+        current_onedir_migration["status"] = "PASS"
     return (stable_size, stable_hash), (onedir_size, onedir_hash)
 
 
@@ -3065,6 +3350,7 @@ def main() -> int:
     staging_metrics: list[dict[str, int | str]] = []
     backend_switch_results: list[dict[str, str]] = []
     linked_switch_result: dict[str, str] = {}
+    current_onedir_migration: dict[str, JsonValue] = {}
     report: dict[str, object] = {
         "schema_version": 1,
         "status": "RUNNING",
@@ -3081,8 +3367,10 @@ def main() -> int:
             "version": PUBLIC_ONEDIR_VERSION,
             "asset": PUBLIC_ONEDIR_ASSET,
         },
+        "current_onedir_migration": current_onedir_migration,
         "qualification_versions": {
             "earlier_installer": PUBLIC_ONEDIR_VERSION,
+            "current_predecessor": PUBLIC_CURRENT_ONEDIR_VERSION,
             "target_installer": arguments.target_version,
         },
         "dependencies": dependency_versions(),
@@ -3099,6 +3387,7 @@ def main() -> int:
             arguments.target_version, arguments.work, evidence, staging_metrics,
             backend_switch_results, linked_switch_result,
             evidence_dir=arguments.report.parent,
+            current_onedir_migration=current_onedir_migration,
         )
         size, digest = onefile_source
         onedir_size, onedir_hash = onedir_source
@@ -3119,6 +3408,9 @@ def main() -> int:
     except Exception as exc:
         print("Installed update qualification failed: " + str(exc), file=sys.stderr)
         report["status"] = "FAIL"
+        if current_onedir_migration.get("status") == "RUNNING":
+            current_onedir_migration["status"] = "FAIL"
+            current_onedir_migration["failure_type"] = type(exc).__name__
         report["helper_staging"] = staging_metrics
         running_rows = [row for row in evidence if row["status"] == "RUNNING"]
         for row in running_rows:

@@ -8,6 +8,10 @@
 # License: MIT License (see LICENSE file in repository)
 """Native gallery viewer behavior mixin."""
 
+from math import ceil
+
+from ....gallery_thumbnail_retry import ThumbnailRetry
+
 from .support import (
     Button,
     Callable,
@@ -52,6 +56,7 @@ from .support import (
     _WorkerPayload,
     _attach_tooltip,
     _log_safe_media_failure,
+    thumbnail_read_retry_seconds,
     detect_black_matte_crop,
     io,
     queue,
@@ -64,6 +69,107 @@ from .support import (
 
 class NativeGalleryQueueMixin:
     """Own this cohesive native gallery viewer behavior domain."""
+
+    def _start_owned_worker(
+        self,
+        kind: str,
+        generation: int,
+        target: Callable[[], None],
+        *,
+        name: str,
+        owner: Literal['primary', 'foreground_detail'] = 'primary',
+        error_payload: _WorkerPayload = None,
+        on_refusal: Callable[[], None] | None = None,
+    ) -> bool:
+        """Start one fenced worker and distinguish refusal from late failure.
+
+        Args:
+            kind (str): Event kind owned by the worker result consumer.
+            generation (int): Result generation captured before admission.
+            target (Callable[[], None]): Worker-only operation to admit.
+            name (str): Stable diagnostic name for this worker.
+            owner (Literal['primary', 'foreground_detail']): Physical worker
+                slot; only a selected full detail may use its separate slot.
+            error_payload (_WorkerPayload): Payload for the existing error UI.
+            on_refusal (Callable[[], None] | None): Optional Tk-thread handling
+                for a refused start, such as retaining thumbnail retry state.
+
+        Returns:
+            bool: True when the thread was admitted or is physically starting;
+                False when start was refused before any worker admission.
+        """
+        admission_lock = threading.Lock()
+        admission_closed = False
+        admitted = False
+
+        def guarded_target() -> None:
+            """Fence target entry against a confirmed pre-entry refusal.
+
+            Returns:
+                None: The exact admitted operation runs at most once.
+            """
+            nonlocal admitted
+            with admission_lock:
+                if admission_closed:
+                    return
+                admitted = True
+            target()
+
+        worker_attribute = (
+            '_detail_worker' if owner == 'foreground_detail' else '_worker'
+        )
+        worker: threading.Thread | None = None
+        try:
+            worker = threading.Thread(
+                target=guarded_target, name=name, daemon=True,
+            )
+            setattr(self, worker_attribute, worker)
+            if owner == 'primary':
+                self._worker_kind = kind
+            worker.start()
+        except Exception:
+            with admission_lock:
+                physically_starting = (
+                    admitted or (worker is not None and (
+                        worker.ident is not None or worker.is_alive()
+                    ))
+                )
+                if not physically_starting:
+                    admission_closed = True
+                    if (worker is not None
+                            and getattr(self, worker_attribute) is worker):
+                        setattr(self, worker_attribute, None)
+                        if owner == 'primary':
+                            self._worker_kind = None
+            if not physically_starting:
+                if on_refusal is None:
+                    def publish_refusal() -> None:
+                        """Publish the terminal refusal without blocking Tk.
+
+                        Returns:
+                            None: A full mailbox defers this one marker by one
+                                bounded poll interval.
+                        """
+                        if self._closed or generation != self._generation:
+                            return
+                        try:
+                            self._events.put_nowait((
+                                generation, kind + '_error', error_payload,
+                            ))
+                        except queue.Full:
+                            self._schedule_queue_poll()
+                            self.window.after(
+                                MEDIA_QUEUE_ACTIVE_POLL_MS, publish_refusal,
+                            )
+                            return
+                        self._schedule_queue_poll()
+
+                    publish_refusal()
+                else:
+                    on_refusal()
+                return False
+        self._schedule_queue_poll()
+        return True
 
     def _close_music_on_escape(self, _event: tk.Event) -> str:
         """Close the music panel when Escape is pressed inside it.
@@ -133,6 +239,7 @@ class NativeGalleryQueueMixin:
         *,
         error_payload: _WorkerPayload = None,
         operation_cancelled: threading.Event | None = None,
+        allow_thumbnail_parallel: bool = False,
     ) -> bool:
         """Run one operation and return its result through the Tk queue.
 
@@ -142,9 +249,12 @@ class NativeGalleryQueueMixin:
             error_payload (_WorkerPayload): Optional identity attached to failure.
             operation_cancelled (threading.Event | None): Per-operation
                 supersession signal; a cancelled operation publishes no error.
+            allow_thumbnail_parallel (bool): Permit one selected detail to use
+                its separate physical slot while a thumbnail batch retires.
 
         Returns:
-            bool: True when a daemon worker was started; otherwise False.
+            bool: True when a worker was admitted or is physically starting;
+                otherwise False, with refusal reported through the owner path.
         """
         if (self._closed or self._cancelled.is_set()
                 or (operation_cancelled is not None
@@ -153,17 +263,57 @@ class NativeGalleryQueueMixin:
         if not self.session.can_read_media():
             self.close()
             return False
-        if self._worker is not None:
+        parallel_detail = bool(
+            allow_thumbnail_parallel and kind == 'detail'
+            and self._worker is not None
+            and self._worker_kind == 'thumbnail_batch'
+        )
+        if self._worker is not None and not parallel_detail:
             self.status.configure(text=self._text('linking_media_loading'))
             return False
+        if getattr(self, '_detail_worker', None) is not None:
+            self.status.configure(text=self._text('linking_media_loading'))
+            return False
+        owner: Literal['primary', 'foreground_detail'] = (
+            'foreground_detail' if parallel_detail else 'primary'
+        )
+        if parallel_detail:
+            self._detail_worker_cancelled = operation_cancelled
         self._generation += 1
         generation = self._generation
+        terminal_published = (
+            threading.Event() if kind == 'detail' else None
+        )
+        terminal_attribute = (
+            '_detail_worker_terminal_published'
+            if owner == 'foreground_detail'
+            else '_active_media_terminal_published'
+        )
+        if terminal_published is not None:
+            setattr(self, terminal_attribute, terminal_published)
+
         def run() -> None:
             """Execute the supplied operation and publish its result.
 
             Returns:
                 None: A result or failure marker enters the owned queue.
             """
+            def publish_terminal(
+                event_kind: str, payload: _WorkerPayload,
+            ) -> None:
+                """Publish one outcome and mark its exact detail owner.
+
+                Args:
+                    event_kind (str): Fixed queue event kind.
+                    payload (_WorkerPayload): Bounded result or error identity.
+
+                Returns:
+                    None: Queue insertion precedes the owner's terminal mark.
+                """
+                self._events.put((generation, event_kind, payload))
+                if terminal_published is not None:
+                    terminal_published.set()
+
             try:
                 result = operation()
                 if (self._cancelled.is_set()
@@ -171,12 +321,12 @@ class NativeGalleryQueueMixin:
                             and operation_cancelled.is_set())):
                     self._release_worker_result(result, kind)
                     return
-                self._events.put((generation, kind, result))
+                publish_terminal(kind, result)
             except LinkingRevisionUnsupported:
                 if (not self._cancelled.is_set()
                         and (operation_cancelled is None
                              or not operation_cancelled.is_set())):
-                    self._events.put((generation, kind + '_unsupported', error_payload))
+                    publish_terminal(kind + '_unsupported', error_payload)
             except LinkingMediaUnavailable as exc:
                 if (self._cancelled.is_set()
                         or (operation_cancelled is not None
@@ -186,7 +336,7 @@ class NativeGalleryQueueMixin:
                     'media-fetch', kind, exc,
                     diagnostic_callback=self._diagnostic_callback,
                 )
-                self._events.put((generation, kind + '_unavailable', error_payload))
+                publish_terminal(kind + '_unavailable', error_payload)
             except LinkingMediaThrottled as exc:
                 if (self._cancelled.is_set()
                         or (operation_cancelled is not None
@@ -200,7 +350,7 @@ class NativeGalleryQueueMixin:
                     self._queue_load_wait(
                         generation, exc.retry_after_seconds, False,
                     )
-                self._events.put((generation, kind + '_throttled', error_payload))
+                publish_terminal(kind + '_throttled', error_payload)
             except Exception as exc:
                 if (self._cancelled.is_set()
                         or (operation_cancelled is not None
@@ -213,9 +363,7 @@ class NativeGalleryQueueMixin:
                         and exc.status == 404):
                     # Optional presentation settings may be absent on older
                     # galleries. Their absence does not make the photos fail.
-                    self._events.put((
-                        generation, 'presentation_unavailable', error_payload,
-                    ))
+                    publish_terminal('presentation_unavailable', error_payload)
                     return
                 phase = (
                     "page-fetch"
@@ -240,17 +388,38 @@ class NativeGalleryQueueMixin:
                         ) else 'decode-failed'
                     )
                     failure_payload = (*error_payload, decode_reason)
-                self._events.put((generation, kind + '_error', failure_payload))
+                publish_terminal(kind + '_error', failure_payload)
 
-        self._worker = threading.Thread(
-            target=run,
-            name='linked-gallery-' + kind,
-            daemon=True,
+        worker_name = 'linked-gallery-' + kind
+        if self._start_owned_worker(
+            kind, generation, run, name=worker_name, owner=owner,
+            on_refusal=lambda: None,
+        ):
+            return True
+        if (self._cancelled.is_set() or (operation_cancelled is not None
+                                        and operation_cancelled.is_set())):
+            if (terminal_published is not None
+                    and getattr(self, terminal_attribute) is terminal_published):
+                setattr(self, terminal_attribute, None)
+            return False
+        if not self.session.can_read_media():
+            self.close()
+            if (terminal_published is not None
+                    and getattr(self, terminal_attribute) is terminal_published):
+                setattr(self, terminal_attribute, None)
+            return False
+        # A local admission refusal never ran the read. Keep this one retry
+        # in the same Tk turn so callers hold the original cancellation token.
+        started = self._start_owned_worker(
+            kind, generation, run,
+            name=worker_name,
+            owner=owner,
+            error_payload=error_payload,
         )
-        self._worker_kind = kind
-        self._worker.start()
-        self._schedule_queue_poll()
-        return True
+        if (not started and terminal_published is not None
+                and getattr(self, terminal_attribute) is terminal_published):
+            setattr(self, terminal_attribute, None)
+        return started
     def _schedule_revision_check(self) -> None:
         """Schedule one bounded background check for the selected viewer.
 
@@ -629,6 +798,7 @@ class NativeGalleryQueueMixin:
             None: Any queued callback becomes stale and releases its owner data.
         """
         self._thumbnail_resume_serial += 1
+        self._thumbnail_retry_owner.cancel()
         if self._thumbnail_resume_after_id is not None:
             try:
                 self.window.after_cancel(self._thumbnail_resume_after_id)
@@ -636,31 +806,37 @@ class NativeGalleryQueueMixin:
                 pass
         self._thumbnail_resume_after_id = None
     def _schedule_thumbnail_resume(
-        self, delay_seconds: int,
+        self, delay_seconds: float,
         operation_finished: threading.Event | None,
-    ) -> None:
-        """Resume unsettled visible thumbnails after the current cooldown.
+        *,
+        worker_start_retry: bool = False,
+    ) -> float:
+        """Resume unsettled visible thumbnails through the shared retry owner.
 
         Args:
-            delay_seconds (int): Nonnegative cooldown remainder from the session
-                owner, in seconds; zero means its delay has already elapsed.
-            operation_finished (threading.Event | None): Prior transport worker
-                completion signal that must be set before another request.
+            delay_seconds (float): Shared classifier's minimum delay in seconds.
+            operation_finished (threading.Event | None): Prior physical read
+                witness that must be set before the next request.
+            worker_start_retry (bool): Mark the one automatic retry following
+                a pre-entry thread start refusal.
 
         Returns:
-            None: One viewer/session/gallery-bound Tk wakeup resumes current
-                admitted work through normal foreground-first dispatch.
+            float: Chosen delay after local backoff, while one viewer/session/
+                gallery-bound Tk wakeup resumes current work when ready.
         """
-        if type(delay_seconds) is not int or delay_seconds < 0:
-            return
+        if type(delay_seconds) not in (int, float) or delay_seconds < 0:
+            return 0.0
         self._cancel_thumbnail_resume()
+        delay_seconds = self._thumbnail_retry_owner.start(
+            ThumbnailRetry(delay_seconds, operation_finished),
+            now=time.monotonic(),
+        )
         serial = self._thumbnail_resume_serial
         gallery_id = self.gallery.gallery_id
         session = self.session
-        deadline = time.monotonic() + delay_seconds
 
         def resume() -> None:
-            """Check the existing cooldown and wake only its live viewer.
+            """Check the shared retry deadline and wake only its live viewer.
 
             Returns:
                 None: A ready owner dispatches normally; stale owners are dropped.
@@ -677,35 +853,24 @@ class NativeGalleryQueueMixin:
                 self._cancel_thumbnail_resume()
                 self.close()
                 return
-            if self._worker_kind == 'thumbnail_batch':
-                remaining = LINKING_CANCELLATION_POLL_SECONDS
-                delay_ms = max(
-                    MEDIA_THUMBNAIL_RESULT_CONTINUATION_MS,
-                    int(remaining * 1000),
-                )
+            wait_ms = self._thumbnail_retry_owner.wait_milliseconds(
+                now=time.monotonic(),
+                prior_view_worker_active=(self._worker_kind == 'thumbnail_batch'),
+            )
+            if wait_ms is not None:
                 self._thumbnail_resume_after_id = self.window.after(
-                    delay_ms, resume,
+                    max(MEDIA_THUMBNAIL_RESULT_CONTINUATION_MS, wait_ms),
+                    resume,
                 )
                 return
-            if (operation_finished is not None
-                    and not operation_finished.is_set()):
-                remaining = max(0.0, deadline - time.monotonic())
-                if remaining <= 0:
-                    remaining = LINKING_CANCELLATION_POLL_SECONDS
-                # The session constant is seconds; Tk's after() accepts ms.
-                delay_ms = max(
-                    MEDIA_THUMBNAIL_RESULT_CONTINUATION_MS,
-                    int(remaining * 1000),
-                )
-                self._thumbnail_resume_after_id = self.window.after(
-                    delay_ms, resume,
-                )
-                return
+            self._thumbnail_retry_owner.cancel()
             # A viewport change can cancel the completed batch just before its
             # completion is drained. Keep that fence until prior I/O is over,
             # then recompute work from the current admitted rows.
             if self._thumbnail_cancelled.is_set():
                 self._thumbnail_cancelled.clear()
+            if worker_start_retry:
+                self._thumbnail_start_retry_attempted = True
             for index in self._http_batch_retry_indices:
                 self._thumbnail_loaded.discard(index)
                 if (index in self._admitted_thumbnail_indices
@@ -724,13 +889,16 @@ class NativeGalleryQueueMixin:
                 indicator.resume()
             self._dispatch_pending_work()
 
-        # Cooldown seconds come from the already validated session result.
-        # Convert seconds to the millisecond unit required by Tk after().
+        wait_ms = self._thumbnail_retry_owner.wait_milliseconds(
+            now=time.monotonic(),
+            prior_view_worker_active=(self._worker_kind == 'thumbnail_batch'),
+        )
         delay_ms = max(
             MEDIA_THUMBNAIL_RESULT_CONTINUATION_MS,
-            delay_seconds * 1000,
+            wait_ms or 0,
         )
         self._thumbnail_resume_after_id = self.window.after(delay_ms, resume)
+        return delay_seconds
     def _read_photo_page(
         self, after_id: int | None = None,
         cancelled: threading.Event | None = None,
@@ -1271,6 +1439,15 @@ class NativeGalleryQueueMixin:
             )
         except LinkingMediaThrottled:
             raise
+        except LinkingError as exc:
+            if thumbnail_read_retry_seconds(exc) is not None:
+                raise
+            if not self._thumbnail_cancelled.is_set() and not self._cancelled.is_set():
+                _log_safe_media_failure(
+                    'media-fetch', 'thumbnail', exc,
+                    diagnostic_callback=self._diagnostic_callback,
+                )
+            return index, None, 0.0
         except Exception as exc:
             if not self._thumbnail_cancelled.is_set() and not self._cancelled.is_set():
                 _log_safe_media_failure(
@@ -1315,7 +1492,7 @@ class NativeGalleryQueueMixin:
         outcome = 'ok'
         physical_complete = True
         decode_failures = 0
-        deferred_seconds: int | None = None
+        deferred_seconds: float | None = None
         deferred_source: Literal[
             'transient', 'server_retry_after', 'unknown',
         ] = 'unknown'
@@ -1397,11 +1574,16 @@ class NativeGalleryQueueMixin:
                 retry_wait=retry_wait,
             )
         except LinkingMediaThrottled as error:
-            deferred_seconds = error.retry_after_seconds
             prior_operation_finished = error.operation_finished
-            outcome = 'throttled'
+            minimum = thumbnail_read_retry_seconds(error)
+            if minimum is None:
+                outcome = 'throttled'
+                deferred_seconds = error.retry_after_seconds
+            else:
+                deferred_source = 'server_retry_after'
+                deferred_seconds = minimum
+                outcome = 'deferred_transient'
         except LinkingThumbnailBatchDeferred as error:
-            deferred_seconds = error.retry_after_seconds
             prior_operation_finished = error.operation_finished
             if physical.http_requests > 0:
                 physical_complete = bool(
@@ -1414,18 +1596,28 @@ class NativeGalleryQueueMixin:
                     and error.operation_finished is None)
                 else error.cooldown_source
             )
-            outcome = (
-                'deferred_transient'
-                if deferred_source == 'transient'
-                else 'deferred_wait'
-            )
+            minimum = thumbnail_read_retry_seconds(error)
+            if minimum is not None:
+                deferred_seconds = minimum
+                outcome = 'deferred_transient'
+            else:
+                deferred_seconds = error.retry_after_seconds
+                outcome = 'deferred_wait'
         except LinkingThumbnailProofChanged:
             outcome = 'proof_changed'
         except LinkingError as error:
-            outcome = 'error'
             finished = getattr(error, 'operation_finished', None)
             physical_complete = finished is None or finished.is_set()
-            if not cancelled.is_set() and not self._cancelled.is_set():
+            minimum = thumbnail_read_retry_seconds(error)
+            if minimum is not None:
+                deferred_source = 'transient'
+                deferred_seconds = minimum
+                prior_operation_finished = finished
+                outcome = 'deferred_transient'
+            else:
+                outcome = 'error'
+            if (minimum is None and not cancelled.is_set()
+                    and not self._cancelled.is_set()):
                 _log_safe_media_failure(
                     'media-fetch', 'thumbnail', error,
                     diagnostic_callback=self._diagnostic_callback,
@@ -1535,15 +1727,26 @@ class NativeGalleryQueueMixin:
         if use_http_batch:
             self._thumbnail_batch_count += 1
             self._thumbnail_batch_indices = indices
-            self._worker = threading.Thread(
-                target=lambda: self._run_http_thumbnail_batch(
+            def run_http_batch() -> None:
+                """Run the selected HTTP batch under the viewer owner.
+
+                Returns:
+                    None: Results remain tagged with the captured generation.
+                """
+                self._run_http_thumbnail_batch(
                     generation, gallery_id, indices, descriptors,
                     thumbnail_cancelled,
-                ), name='linked-gallery-thumbnail-batch', daemon=True,
+                )
+
+            started = self._start_owned_worker(
+                'thumbnail_batch', generation, run_http_batch,
+                name='linked-gallery-thumbnail-batch',
+                on_refusal=lambda: self._retain_refused_thumbnail_batch(
+                    indices,
+                ),
             )
-            self._worker_kind = 'thumbnail_batch'
-            self._worker.start()
-            self._schedule_queue_poll()
+            if started:
+                self._thumbnail_start_retry_attempted = False
             return
 
         def run_batch() -> None:
@@ -1552,65 +1755,141 @@ class NativeGalleryQueueMixin:
             Returns:
                 None: Bounded image results enter the queue with captured identity.
             """
-            try:
-                for index, descriptor in zip(indices, descriptors):
-                    if (thumbnail_cancelled.is_set()
-                            or session_cancelled.is_set()):
+            def defer_failure(error: LinkingError, position: int) -> bool:
+                """Save one safe cooldown and the exact still-unsent suffix.
+
+                Args:
+                    error (LinkingError): Typed observation from this read.
+                    position (int): First descriptor not yet published.
+
+                Returns:
+                    bool: True when a classified passive retry was recorded.
+                """
+                source: Literal[
+                    'transient', 'server_retry_after', 'unknown',
+                ] = 'transient'
+                if isinstance(error, LinkingMediaThrottled):
+                    source = 'server_retry_after'
+                elif isinstance(error, LinkingThumbnailBatchDeferred):
+                    source = error.cooldown_source
+                minimum = thumbnail_read_retry_seconds(error)
+                if minimum is None:
+                    return False
+                finished = getattr(error, 'operation_finished', None)
+                completion = _HttpBatchCompletion(
+                    generation, 'deferred_transient', tuple(indices[position:]),
+                    ThumbnailBatchStats(), MediaReadTimings(), 0.0,
+                    finished is None or finished.is_set(), 0,
+                    minimum, source, finished,
+                )
+                with result_lock:
+                    self._http_batch_completion = completion
+                return True
+
+            for position, (index, descriptor) in enumerate(
+                zip(indices, descriptors),
+            ):
+                if (thumbnail_cancelled.is_set()
+                        or session_cancelled.is_set()):
+                    break
+                timings = MediaReadTimings()
+                decode_ms = 0.0
+                photo_index = index
+                image: 'Image.Image | None' = None
+                try:
+                    photo_index, image, decode_ms = self._load_thumbnails(
+                        photos, index, timings, gallery_id,
+                    )
+                except LinkingMediaThrottled as error:
+                    if defer_failure(error, position):
                         break
-                    timings = MediaReadTimings()
-                    decode_ms = 0.0
-                    try:
-                        photo_index, image, decode_ms = self._load_thumbnails(
-                            photos, index, timings, gallery_id,
-                        )
-                    finally:
-                        self._observe_thumbnail_read(timings, decode_ms)
+                    with result_lock:
+                        if (not session_cancelled.is_set()
+                                and not thumbnail_cancelled.is_set()):
+                            self._events.put_nowait((
+                                generation, 'thumbnail_batch_throttled', index,
+                            ))
+                    break
+                except LinkingError as error:
+                    if defer_failure(error, position):
+                        break
+                finally:
+                    self._observe_thumbnail_read(timings, decode_ms)
+                if thumbnail_cancelled.is_set() or session_cancelled.is_set():
+                    with self._thumbnail_metrics_lock:
+                        self._thumbnail_cancelled_read_count += 1
+                    if image is not None:
+                        image.close()
+                    break
+                result = _ThumbnailResult(
+                    gallery_id, photo_index, descriptor, image, timings,
+                    decode_ms, time.perf_counter(),
+                )
+                with result_lock:
                     if thumbnail_cancelled.is_set() or session_cancelled.is_set():
                         with self._thumbnail_metrics_lock:
                             self._thumbnail_cancelled_read_count += 1
                         if image is not None:
                             image.close()
                         break
-                    result = _ThumbnailResult(
-                        gallery_id, photo_index, descriptor, image, timings,
-                        decode_ms, time.perf_counter(),
-                    )
-                    with result_lock:
-                        if thumbnail_cancelled.is_set() or session_cancelled.is_set():
-                            with self._thumbnail_metrics_lock:
-                                self._thumbnail_cancelled_read_count += 1
-                            if image is not None:
-                                image.close()
-                            break
-                        try:
-                            self._events.put_nowait((
-                                generation, 'thumbnail_batch_item', result,
-                            ))
-                        except queue.Full:
-                            if image is not None:
-                                image.close()
-                            break
-                    if thumbnail_cancelled.is_set():
-                        break
-            except LinkingMediaThrottled:
-                throttled_index = index
-                with result_lock:
-                    if (not session_cancelled.is_set()
-                            and not thumbnail_cancelled.is_set()):
-                        # Throttling replaces an item in the same batch, so
-                        # its control marker fits the existing result bound.
+                    try:
                         self._events.put_nowait((
-                            generation, 'thumbnail_batch_throttled',
-                            throttled_index,
+                            generation, 'thumbnail_batch_item', result,
                         ))
+                    except queue.Full:
+                        if image is not None:
+                            image.close()
+                        break
+                if thumbnail_cancelled.is_set():
+                    break
+            else:
+                completion = _HttpBatchCompletion(
+                    generation, 'ok', (), ThumbnailBatchStats(),
+                    MediaReadTimings(), 0.0, True, 0,
+                )
+                with result_lock:
+                    self._http_batch_completion = completion
 
         self._thumbnail_batch_count += 1
         self._thumbnail_batch_indices = indices
-        self._worker = threading.Thread(
-            target=run_batch,
+
+        started = self._start_owned_worker(
+            'thumbnail_batch', generation, run_batch,
             name='linked-gallery-thumbnail-batch',
-            daemon=True,
+            on_refusal=lambda: self._retain_refused_thumbnail_batch(indices),
         )
-        self._worker_kind = 'thumbnail_batch'
-        self._worker.start()
-        self._schedule_queue_poll()
+        if started:
+            self._thumbnail_start_retry_attempted = False
+
+    def _retain_refused_thumbnail_batch(self, indices: tuple[int, ...]) -> None:
+        """Retain exact pending rows and recover one refused worker start.
+
+        Args:
+            indices (tuple[int, ...]): Exact visible FIFO selected for this
+                batch; no media request was admitted for these rows.
+
+        Returns:
+            None: One bounded passive retry is scheduled, then persistent
+                refusal reaches the existing scoped manual retry action.
+        """
+        self._thumbnail_batch_count -= 1
+        self._thumbnail_batch_indices = ()
+        self._http_batch_retry_indices = indices
+        self._retry_kind = 'thumbnail'
+        if not getattr(self, '_thumbnail_start_retry_attempted', False):
+            self.status.pack(anchor='w', pady=(4, 8))
+            self.status.configure(text=self._text('linking_media_retry_wait'))
+            self.retry_button.configure(state='disabled')
+            self.retry_button.pack_forget()
+            self._schedule_thumbnail_resume(
+                MEDIA_QUEUE_ACTIVE_POLL_MS / 1000.0,
+                None,
+                worker_start_retry=True,
+            )
+            return
+        self._thumbnail_start_retry_attempted = False
+        self._http_thumbnail_failure_latched = True
+        self.status.pack(anchor='w', pady=(4, 8))
+        self.status.configure(text=self._text('linking_media_error'))
+        self.retry_button.configure(state='normal')
+        self.retry_button.pack(side='left', padx=(8, 0))

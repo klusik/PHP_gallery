@@ -12,6 +12,7 @@
 
 """Desktop connection and shared settings commands."""
 
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 import sys
@@ -204,6 +205,16 @@ class ConnectionActions:
             the unchanged selected target.
         recovery (LinkedRecoveryActions | None): Observe or review an explicitly
             selected target's uncertain outcome through the existing owner.
+        present_mode (Callable[[], ModeRecord | None] | None): Cached selection
+            for connection labels. Commands retain their authoritative checks.
+        present_target (Callable[[], LinkedUploadTarget | None] | None): Cached
+            live owner for discarding late presentation results by identity.
+        hold_link_authority (Callable[[ModeRecord | None, LinkedUploadTarget | None],
+            AbstractContextManager[None]] | None): Retain the verified selection
+            while an explicit link command settles on the native owner.
+        select_reapproved (Callable[[LinkedUploadTarget, ModeRecord, LinkedUploadTarget | None, OfflineBinding | None], None] | None):
+            Activate a freshly verified grant only for its original saved selection
+            and prior active owner, with its exact verified native hint.
     """
 
     select: Callable[[LinkedUploadTarget], None]
@@ -215,6 +226,14 @@ class ConnectionActions:
         ModeRecord, LinkedUploadTarget, LinkedUploadTarget,
     ], bool] | None = None
     recovery: LinkedRecoveryActions | None = None
+    present_mode: Callable[[], ModeRecord | None] | None = None
+    hold_link_authority: Callable[[
+        ModeRecord | None, LinkedUploadTarget | None,
+    ], AbstractContextManager[None]] | None = None
+    select_reapproved: Callable[[
+        LinkedUploadTarget, ModeRecord, LinkedUploadTarget | None, OfflineBinding | None,
+    ], None] | None = None
+    present_target: Callable[[], LinkedUploadTarget | None] | None = None
 
 
 @dataclass(frozen=True)
@@ -223,6 +242,21 @@ class RuntimeSettings:
 
     load: Callable[[], RuntimeValues]
     save: Callable[[RuntimeValues], RuntimeValues]
+
+
+class StartupRegistrationFailure(OSError):
+    """Keep verified settings available when Windows registration fails."""
+
+    def __init__(self, values: RuntimeValues) -> None:
+        """Retain the values already read back from the settings owner.
+
+        Args:
+            values (RuntimeValues): Complete current settings after publication.
+        Returns:
+            None: Carries the verified values and a safe failure reason.
+        """
+        super().__init__('Windows startup registration failed.')
+        self.values = dict(values)
 
 
 @dataclass(frozen=True)
@@ -397,7 +431,8 @@ def restore_desktop_transient_link(
 
 
 def restore_desktop_gallery_link(
-    profile: Path, issuer: str, cancelled: Event,
+    profile: Path, issuer: str, cancelled: Event, *,
+    retry_safe_transients: bool = False,
 ) -> DesktopLinkedSite | None:
     """Restore native Photos browsing without selecting an upload destination.
 
@@ -405,6 +440,9 @@ def restore_desktop_gallery_link(
         profile (Path): Current user profile holding the existing binding hint.
         issuer (str): Exact canonical address from the recent list or mode.
         cancelled (Event): Lifetime of the owning Photos read.
+        retry_safe_transients (bool): Allow one retry only for a completed
+            transient discovery read or refresh proven not to have dispatched.
+            False preserves the existing one-shot contract for other callers.
     Returns:
         DesktopLinkedSite | None: Verified browsing authority, or no saved grant.
     Raises:
@@ -423,7 +461,8 @@ def restore_desktop_gallery_link(
         if store is None:
             raise CredentialStoreUnavailable('Saved gallery access is unavailable.')
         restored = restore_saved_offline_session(
-            store, saved_offline_hint_path(path, issuer, binding.scope), binding, cancelled,
+            store, saved_offline_hint_path(path, issuer, binding.scope), binding,
+            cancelled, retry_safe_transients=retry_safe_transients,
         )
         if restored is None and not cancelled.is_set():
             raise LinkingError('The securely saved gallery connection is unavailable.')
@@ -699,12 +738,17 @@ def open_saved_upload_session(
     return session
 
 
-def forget_browser_upload_grant(profile: Path, record: ModeRecord) -> None:
+def forget_browser_upload_grant(
+    profile: Path, record: ModeRecord, *,
+    expected_binding: OfflineBinding | None = None,
+) -> None:
     """Forget exactly the selected account's local offline grant.
 
     Args:
         profile (Path): Current per-user profile holding the bound hint.
         record (ModeRecord): Existing linked choice approved for local removal.
+        expected_binding (OfflineBinding | None): Exact hint captured by an
+            asynchronous command, or None for a synchronous caller's selection.
     Returns:
         None: Removes the matching local hint and credential without revocation.
     Raises:
@@ -712,6 +756,8 @@ def forget_browser_upload_grant(profile: Path, record: ModeRecord) -> None:
         RuntimeError: The native store could not finish removal safely.
     """
     path, binding = _saved_upload_binding(profile, record)
+    if expected_binding is not None and binding != expected_binding:
+        raise LinkingError('Saved gallery credential changed.')
     store = desktop_upload_vault(profile)
     if store is None:
         raise LinkingError('The securely saved gallery connection is unavailable.')

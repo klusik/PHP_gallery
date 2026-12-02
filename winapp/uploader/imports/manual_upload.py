@@ -15,6 +15,7 @@ from dataclasses import replace
 import copy
 import logging
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -25,17 +26,23 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from .. import http_transport
 from ..http_transport import GalleryKeyRedirectError, LINKED_INVENTORY_BATCH_SIZE, LocalThumbnail
-from ..flight_jobs import connection_binding
-from ..import_ui_snapshot import ImportProgressSnapshot, new_worker_generation
+from ..flight_jobs import ImportBindings, connection_binding
+from ..import_ui_snapshot import ImportItemView, ImportProgressSnapshot, new_worker_generation
 from ..linked_upload import LinkedTargetLease, LinkedThumbnail, LinkedUploadTarget, UploadPipelineLease, capture_linked_source, verify_linked_source
 from ..localization import gettext_noop
-from ..mode_coordinator import GuiModeOwner, ModeConfigPort, ModeCoordinatorError
-from ..import_commands import ImportEvents
+from ..mode_admission import WorkKind
+from ..mode_coordinator import CoordinatedWork, GuiModeOwner, ModeConfigPort, ModeCoordinatorError
+from ..import_commands import (
+    ImportEvents, can_rebuild_import_queue, read_verified_import_retry,
+)
 from ..models import (
     ImportItem, ImportJob, ITEM_ACTIVE_STATES, LEGACY_UPLOAD_UNCERTAIN_REASON,
     LINKED_UPLOAD_UNCERTAIN_REASON, RECOVERABLE_ITEM_STATES, JsonValue,
 )
-from ..state_store import JobStateStore
+from ..state_store import (
+    JobStateStore, TransientImportReadError, is_transient_local_read_error,
+)
+from ..watcher.health import WatchHealthFacts
 from ..watcher.queue import WatchQueueStore, WatchSource, observe_watch_source
 from ..watcher import runtime, state as watcher_state
 from ..watcher.state import ConfigStore, WatcherConfig, capture_worker_config
@@ -48,6 +55,33 @@ from .policy import WATCHER_IMPORT_TREE_ROW_LIMIT
 # Consumers: ManualUploadThread.consume_upload_fifo.
 # Rationale: A quarter second keeps the waiting worker supervised without busy polling.
 IMPORT_TRANSPORT_OWNER_WAIT_POLL_SECONDS = 0.25
+
+# Purpose: Bound exact pause checkpoint retries after an uncertain local readback.
+# Type: int. Units: save attempts. Scope: one Import worker's durable Pause.
+# Consumers: ManualUploadThread._persist_requested_pause.
+# Rationale: JobStateStore already retries one transient readback; two more exact
+#   CAS attempts cover brief profile contention without repeating a verified write.
+IMPORT_PAUSE_SAVE_ATTEMPTS = 3
+
+# Purpose: Pace retries of an unconfirmed Import pause checkpoint.
+# Type: float. Units: seconds. Scope: one persistent Pause operation.
+# Consumers: ManualUploadThread._persist_requested_pause.
+# Rationale: A quarter-second pause avoids a hot loop while keeping Pause responsive.
+IMPORT_PAUSE_SAVE_RETRY_SECONDS = 0.25
+
+# Purpose: Bound retries of transient reads for one exact Import recovery.
+# Type: int. Units: read attempts. Scope: one Import recovery preparation.
+# Consumers: prepare_paused_import_resume and read_running_import_recovery.
+# Rationale: Three complete state, binding and FIFO observations cover two
+#   short sharing interruptions without admitting missing or divergent evidence.
+IMPORT_RESUME_READ_ATTEMPTS = 3
+
+# Purpose: Pace transient exact-Import read retries while file owners release.
+# Type: tuple[float, ...]. Units: seconds. Scope: one Import recovery preparation.
+# Consumers: prepare_paused_import_resume and read_running_import_recovery.
+# Rationale: Increasing 100 ms and 200 ms waits cover state, binding or FIFO reads.
+IMPORT_RESUME_READ_RETRY_DELAYS_SECONDS = (0.1, 0.2)
+
 
 class ManualUploadThread(threading.Thread):
     """
@@ -66,11 +100,14 @@ class ManualUploadThread(threading.Thread):
         client_thumbnails: bool,
         thumbnail_workers: int,
         upload_workers: int,
-        events: "queue.Queue[Any]",
+        events: ImportEvents,
         job: Optional[ImportJob] = None,
         job_store: Optional[JobStateStore] = None,
         linked_target: Optional[LinkedUploadTarget] = None,
         gui_admission: Optional[Tuple[GuiModeOwner, ModeConfigPort]] = None,
+        resume_paused: bool = False,
+        resume_running: bool = False,
+        record_initial_run: bool = False,
     ) -> None:
         """
         Create a manual upload worker.
@@ -86,8 +123,8 @@ class ManualUploadThread(threading.Thread):
                 work.
             upload_workers (int): Thread count used for concurrent HTTP
                 uploads.
-            events (queue.Queue[Any]): Thread-safe queue used to send status
-                messages to the GUI.
+            events (ImportEvents): Thread-safe destination for status and
+                structured lifecycle events.
             job (Optional[ImportJob]): Worker-owned durable job copy used for
                 progress and restart recovery.
             job_store (Optional[JobStateStore]): Shared state store for job and
@@ -96,6 +133,12 @@ class ManualUploadThread(threading.Thread):
                 gallery, or None for the saved gallery API-key connection.
             gui_admission (Optional[Tuple[GuiModeOwner, ModeConfigPort]]): GUI
                 owner and exact immutable worker configuration port.
+            resume_paused (bool): Whether the operator explicitly authorized
+                this worker to revalidate and resume the saved pause revision.
+            resume_running (bool): Whether strict cold recovery admitted the
+                exact previously running job and retained FIFO.
+            record_initial_run (bool): Whether the exact newly admitted GUI Start
+                may create the first cold-run marker after FIFO durability.
 
         Returns:
             None: Create a manual upload worker.
@@ -119,6 +162,19 @@ class ManualUploadThread(threading.Thread):
         self.stop_event = threading.Event()
         self._redirect_refused = threading.Event()
         self.pause_event = threading.Event()
+        self._persistent_pause_requested = threading.Event()
+        self._pause_committed = False
+        self._resume_paused = resume_paused
+        self._resume_running = resume_running
+        if record_initial_run and (
+                gui_admission is None or job_store is None or job is None
+                or job.started_at != 0 or job.restart_state is not None
+                or job.paused or resume_paused or resume_running):
+            raise ValueError('Only a fresh admitted Import Start can record run intent.')
+        self._initial_start_pending = record_initial_run
+        self._cancel_requested = False
+        self._cancel_committed = False
+        self._dispatch_intent_lock = threading.Lock()
         self.uploaded = 0
         self.failed = 0
         self.skipped_existing = 0
@@ -137,6 +193,8 @@ class ManualUploadThread(threading.Thread):
         self._progress_snapshot: ImportProgressSnapshot | None = None
         self._progress_rows: dict[int, ImportItemView] = {}
         self._dirty_job_items: set[int] = set()
+        self._fifo_rebuild_allowed = False
+        self._fifo_consumer: WatcherThread | None = None
         self.item_by_path: Dict[str, ImportItem] = {}
         self._job_item_indices: dict[int, int] = {}
         if self.job is not None:
@@ -185,11 +243,16 @@ class ManualUploadThread(threading.Thread):
         self.emit('error', reason + '; import sources are retained.')
 
     def stop(self) -> None:
+        """Cancel new dispatch while letting the current request settle.
+
+        Returns:
+            None: Signals cancellation of this exact Import worker.
         """
-        Request the manual upload worker to stop after the current item.
-        """
-        self.stop_event.set()
-        self.pause_event.clear()
+        with self._dispatch_intent_lock:
+            self._cancel_requested = True
+            self.stop_event.set()
+            self.pause_event.clear()
+            self._persistent_pause_requested.clear()
 
     def pause(self) -> None:
         """Pause submission of new work while in-flight requests finish.
@@ -223,16 +286,50 @@ class ManualUploadThread(threading.Thread):
         Returns:
             None: Updates only the shared worker flag, without staging another event.
         """
-        if paused:
+        with self._dispatch_intent_lock:
+            if paused:
+                self.pause_event.set()
+            elif not self._persistent_pause_requested.is_set():
+                self.pause_event.clear()
+
+    def request_persistent_pause(self) -> bool:
+        """Stop dispatch and request durable parking at the next FIFO boundary.
+
+        Returns:
+            bool: True when one persistent pause request was admitted.
+        """
+        if (self.job is None or self.job_store is None or self.job.paused
+                or not self.job.recoverable()):
+            return False
+        with self._dispatch_intent_lock:
+            if (self.stop_event.is_set()
+                    or self._persistent_pause_requested.is_set()):
+                return False
+            self._persistent_pause_requested.set()
             self.pause_event.set()
-        else:
-            self.pause_event.clear()
+        return True
+
+    def _can_dispatch_current_import(self) -> bool:
+        """Observe the exact operator intent before writing a dispatch marker.
+
+        Returns:
+            bool: True when this worker may admit its prepared head. Only
+                the in-memory intent is protected by this short lock.
+        """
+        with self._dispatch_intent_lock:
+            return not (self.stop_event.is_set() or self.pause_event.is_set())
 
     def wait_if_paused(self) -> bool:
-        """Wait while paused and return False when cancellation was requested."""
-        while self.pause_event.is_set() and not self.stop_event.is_set():
+        """Hold a volatile pause until the next accepted control command.
+
+        Returns:
+            bool: True to continue or false to finish cancellation or save Pause.
+        """
+        while (self.pause_event.is_set() and not self.stop_event.is_set()
+               and not self._persistent_pause_requested.is_set()):
             self.stop_event.wait(0.1)
-        return not self.stop_event.is_set()
+        return (not self.stop_event.is_set()
+                and not self._persistent_pause_requested.is_set())
 
     def emit_structured(self, kind: str, payload: Dict[str, Any]) -> None:
         """Send one structured UI event without letting worker threads touch Tk widgets."""
@@ -264,27 +361,172 @@ class ManualUploadThread(threading.Thread):
             return
         with self.job_lock:
             self.job_store.save_job(self.job)
-            previous = self._progress_snapshot
-            # The first revision seeds both detail views. Changes made by
-            # multiple upload threads before this save belong to this revision.
-            snapshot = ImportProgressSnapshot.from_job(
-                self.job,
-                self.import_generation,
-                previous.revision + 1 if previous is not None else 1,
-                WATCHER_IMPORT_TREE_ROW_LIMIT,
-                None if complete_rows or previous is None else frozenset(
-                    self._dirty_job_items,
-                ),
+            self._publish_progress_snapshot(complete_rows=complete_rows)
+
+    def _publish_progress_snapshot(self, *, complete_rows: bool) -> None:
+        """Publish the current persisted job without making another disk write.
+
+        Args:
+            complete_rows (bool): Include the full visible prefix when true.
+        Returns:
+            None: Queues one immutable progress revision for the UI owner.
+        """
+        if self.job is None:
+            return
+        previous = self._progress_snapshot
+        snapshot = ImportProgressSnapshot.from_job(
+            self.job,
+            self.import_generation,
+            previous.revision + 1 if previous is not None else 1,
+            WATCHER_IMPORT_TREE_ROW_LIMIT,
+            None if complete_rows or previous is None else frozenset(
+                self._dirty_job_items,
+            ),
+        )
+        with self._progress_lock:
+            if snapshot.complete_rows:
+                self._progress_rows.clear()
+            self._progress_rows.update(
+                (row.source_index, row) for row in snapshot.items
             )
-            with self._progress_lock:
-                if snapshot.complete_rows:
-                    self._progress_rows.clear()
-                self._progress_rows.update(
-                    (row.source_index, row) for row in snapshot.items
+            self._progress_snapshot = snapshot
+        self._dirty_job_items.clear()
+        self.emit_structured("job_progress", {"snapshot": snapshot})
+
+    def _persist_requested_pause(self) -> bool:
+        """Write and verify one exact paused snapshot after the FIFO settles.
+
+        Returns:
+            bool: True only when the exact pause revision is durable.
+        Raises:
+            OSError: A bounded exact write retry could not be completed.
+            RuntimeError: Pause readback conflicts with the expected job snapshot.
+            ValueError: Pause metadata or the accepted job changed.
+        """
+        if (self.job is None or self.job_store is None
+                or not self._persistent_pause_requested.is_set()
+                or self.stop_event.is_set()):
+            return False
+        with self.job_lock:
+            before = self.job
+            if before.paused or not before.recoverable():
+                return False
+            if type(self.client_thumbnails) is not bool:
+                raise ValueError('Import thumbnail preference is malformed.')
+            # The physical FIFO is settled. Its sole writer can reuse the
+            # immutable item collection through the status-only replacement.
+            expected_revision = before.pause_revision
+            candidate = replace(
+                before, paused=True, pause_revision=expected_revision + 1,
+                pause_client_thumbnails=self.client_thumbnails,
+            )
+
+        confirmed = False
+        last_error: Exception | None = None
+        for attempt in range(IMPORT_PAUSE_SAVE_ATTEMPTS):
+            try:
+                self.job_store.save_job(
+                    candidate, expected_pause_revision=expected_revision,
                 )
-                self._progress_snapshot = snapshot
-            self._dirty_job_items.clear()
-            self.emit_structured("job_progress", {"snapshot": snapshot})
+                confirmed = True
+                break
+            except Exception as exc:  # noqa: BLE001
+                last_error = exc
+                try:
+                    # The normal history loader can quarantine invalid JSON.
+                    # Reconciliation must keep the literal accepted ledger in
+                    # place when it cannot prove this exact durable checkpoint.
+                    observed = next((
+                        row for row in self.job_store.inspect_jobs_for_target_change()
+                        if row.id == candidate.id
+                    ), None)
+                except Exception:  # noqa: BLE001
+                    observed = None
+                if observed is not None and observed.to_dict() == candidate.to_dict():
+                    confirmed = True
+                    break
+                if observed is not None and observed.to_dict() != before.to_dict():
+                    raise RuntimeError(
+                        'Import pause state changed before it could be confirmed.',
+                    ) from None
+                if attempt + 1 < IMPORT_PAUSE_SAVE_ATTEMPTS:
+                    time.sleep(IMPORT_PAUSE_SAVE_RETRY_SECONDS)
+        if not confirmed:
+            raise OSError('Import pause could not be confirmed.') from last_error
+
+        with self.job_lock:
+            self.job = candidate
+            self._publish_progress_snapshot(complete_rows=True)
+            self._pause_committed = True
+        return True
+
+    def _commit_explicit_resume(self, binding: str) -> None:
+        """Clear Pause only under the worker's real upload and mode admission.
+
+        Args:
+            binding (str): Fingerprint of the currently admitted destination.
+        Returns:
+            None: The exact paused job is verified and reopened for dispatch.
+        Raises:
+            OSError: Accepted state cannot be read or published.
+            ValueError: The paused revision, original order or source changed.
+            RuntimeError: Admission or the persisted transition is unconfirmed.
+        """
+        if self.job is None or self.job_store is None or self._gui_work is None:
+            raise ValueError('Resume requires the original accepted Import owner.')
+        self._gui_work.checkpoint()
+        saved = read_verified_import_retry(
+            self.job_store, ImportBindings(watcher_state.CONFIG_DIR / 'flights'),
+            self.job.id, binding=binding, generation=self.config._snapshot_token,
+            approval=None, allow_paused=True,
+        )
+        # A failed validation leaves the existing Pause visible after teardown.
+        self._pause_committed = saved.paused
+        if not saved.paused or saved.to_dict() != self.job.to_dict():
+            raise ValueError('The original Import pause changed before Resume.')
+        paths, _uncertain = _verified_paused_import_sources(saved, binding, self.linked_target)
+        if paths != self.paths or self.stop_event.is_set():
+            raise ValueError('The original Import sources could not be resumed.')
+        expected = saved.pause_revision
+        saved.paused = False
+        saved.pause_revision = expected + 1
+        saved.finished_at = 0.0
+        self.job_store.save_job(saved, expected_pause_revision=expected)
+        # The accepted source objects and indices remain stable in this worker.
+        self.job.paused = False
+        self.job.pause_revision = saved.pause_revision
+        self.job.finished_at = 0.0
+        self._pause_committed = False
+
+    def _recheck_running_import(self, upload_url: str) -> None:
+        """Revalidate cold-run intent after the worker acquires all real owners.
+
+        Args:
+            upload_url (str): Exact normalized legacy endpoint or linked issuer.
+        Returns:
+            None: Keeps dispatch closed unless the accepted job and FIFO still match.
+        Raises:
+            OSError: Accepted job, binding or FIFO cannot be read.
+            ValueError: The accepted running identity or source order changed.
+        """
+        if self.job is None or self.job_store is None:
+            raise ValueError('Cold Import recovery requires its accepted job.')
+        binding = (self.linked_target.binding() if self.linked_target is not None
+                   else connection_binding(upload_url, self.config.api_key.strip()))
+        scope = (self.linked_target.session.approved_scope()
+                 if self.linked_target is not None else '')
+        fresh = read_verified_import_retry(
+            self.job_store, ImportBindings(watcher_state.CONFIG_DIR / 'flights'),
+            self.job.id, binding=binding,
+            generation=self.config._snapshot_token, approval=None,
+            allow_running=True,
+        )
+        paths, uncertain = verified_running_import_sources(fresh, binding, scope)
+        expected_paths = [Path(item.path) for item in fresh.items]
+        if (uncertain or fresh.to_dict() != self.job.to_dict()
+                or paths != expected_paths or self.paths != expected_paths
+                or fresh.restart_client_thumbnails is not self.client_thumbnails):
+            raise ValueError('The original running Import changed before dispatch.')
 
     def latest_import_projection(self) -> ImportProgressSnapshot | None:
         """Recover the complete bounded projection after a GUI revision gap.
@@ -300,6 +542,28 @@ class ManualUploadThread(threading.Thread):
             return replace(
                 snapshot, items=tuple(self._progress_rows.values()), complete_rows=True,
             )
+
+    def latest_import_retry_health(self) -> WatchHealthFacts | None:
+        """Project a live Import retry without reading its durable queue.
+
+        Returns:
+            WatchHealthFacts | None: Cached exact-head retry facts while the
+                same active Import owns the retry, otherwise None.
+        """
+        if self.pause_event.is_set() or self.stop_event.is_set():
+            return None
+        facts = self.latest_import_health()
+        return facts if facts is not None and facts.head_state == 'retry_wait' else None
+
+    def latest_import_health(self) -> WatchHealthFacts | None:
+        """Read cached FIFO health even while Pause is draining a request.
+
+        Returns:
+            WatchHealthFacts | None: Immutable worker observations without disk,
+                queue locks or transport calls, or None before FIFO admission.
+        """
+        consumer = self._fifo_consumer
+        return consumer.health_snapshot() if consumer is not None else None
 
     def update_item(
         self,
@@ -370,9 +634,30 @@ class ManualUploadThread(threading.Thread):
         """
         if self.job is None:
             return
+        if self.job_store is None:
+            return
         with self.job_lock:
+            previous_finished_at = self.job.finished_at
+            previous_restart_state = self.job.restart_state
             self.job.finished_at = time.time()
-        self.persist_job()
+            transition = None
+            if self.job.restart_state == 'running':
+                transition = 'cancel' if self._cancel_requested else 'finish'
+                self.job.restart_state = (
+                    'cancelled' if self._cancel_requested else 'finished'
+                )
+            try:
+                if transition is None:
+                    self.job_store.save_job(self.job)
+                else:
+                    self.job_store.save_job(self.job, run_transition=transition)
+            except Exception:
+                self.job.finished_at = previous_finished_at
+                self.job.restart_state = previous_restart_state
+                raise
+            self._publish_progress_snapshot(complete_rows=True)
+            if self._cancel_requested:
+                self._cancel_committed = True
         # A local confirmed/duplicate state does not attest a durable
         # server image-operation receipt or prove absent historical work.
         # Keep extracted originals even when every item looks successful.
@@ -463,11 +748,14 @@ class ManualUploadThread(threading.Thread):
                     logging.exception('Import ownership cleanup report was lost.')
             if self.import_job_id:
                 last_saved = self._progress_snapshot
+                paused = self._pause_committed and not cleanup_errors
                 self.emit_structured("job_completed", {
                     "generation": self.import_generation,
-                    "cancelled": self.stop_event.is_set(),
+                    "cancelled": self._cancel_requested and self._cancel_committed,
+                    "paused": paused,
                     "needs_review": (
-                        not completed or last_saved is None or not last_saved.finished_at
+                        not completed or last_saved is None
+                        or not paused and not last_saved.finished_at
                     ),
                 })
 
@@ -476,6 +764,9 @@ class ManualUploadThread(threading.Thread):
 
         Returns:
             None: Records item outcomes without retrying ambiguous transfers.
+        Raises:
+            OSError: Accepted queue or receipt persistence could not be verified.
+            ValueError: Accepted source, order or upload outcome needs review.
         """
         upload_url = (self.linked_target.issuer if self.linked_target is not None
                       else http_transport.normalize_upload_url(self.config.gallery_url))
@@ -483,11 +774,15 @@ class ManualUploadThread(threading.Thread):
                 or (self.linked_target is None and not self.config.api_key.strip())
                 or (self.linked_target is not None
                     and not self.linked_target.session.can_upload())):
+            if self._resume_running:
+                raise ValueError(
+                    'The original Import authorization is unavailable; review is required.',
+                )
             reason = ('Linked gallery session expired; reconnect before continuing.'
                       if self.linked_target is not None
                       else 'Gallery URL and API key are required.')
             self.emit('error', reason)
-            if self.job is not None:
+            if self.job is not None and not self._resume_paused:
                 for path in self.paths:
                     self.update_item(
                         path, 'failed_retryable' if self.linked_target is not None
@@ -495,6 +790,10 @@ class ManualUploadThread(threading.Thread):
                     )
                 self.finalize_job()
             return
+        if self.job is not None and self.job.paused and not self._resume_paused:
+            raise ValueError('This Import requires explicit Resume.')
+        if self._resume_running:
+            self._recheck_running_import(upload_url)
         if (self.linked_target is not None and (
                 self.job is None or self.job_store is None
                 or any(self.item_for_path(path) is None for path in self.paths))):
@@ -509,10 +808,30 @@ class ManualUploadThread(threading.Thread):
                 self.finalize_job()
             return
 
-        self._fifo_existing_job = self.job is not None and self.job.started_at > 0
+        if self._resume_paused:
+            binding = (self.linked_target.binding() if self.linked_target is not None
+                       else connection_binding(upload_url, self.config.api_key.strip()))
+            self._commit_explicit_resume(binding)
+
         if self.job is not None:
+            # Capture pre-dispatch authority before marking this invocation
+            # started. Starting a fresh batch must not invalidate its order.
+            self._fifo_rebuild_allowed = can_rebuild_import_queue(self.job)
+            journal_path = (
+                watcher_state.CONFIG_DIR / 'import-queues' / self.job.id
+                / 'watch-drain.json'
+            )
+            if (not journal_path.exists()
+                    and not self._fifo_rebuild_allowed):
+                self.emit(
+                    'error', 'Import queue order is missing; accepted sources '
+                    'remain saved for review.',
+                )
+                return
+
+        if self.job is not None and not self._resume_running:
             with self.job_lock:
-                if self.job.started_at <= 0:
+                if self.job.started_at <= 0 and not self._initial_start_pending:
                     self.job.started_at = time.time()
                 self.job.finished_at = 0.0
                 for path in self.paths:
@@ -527,16 +846,23 @@ class ManualUploadThread(threading.Thread):
 
         try:
             self._run_fifo_import(upload_url)
+            if (self._persistent_pause_requested.is_set()
+                    and self._persist_requested_pause()):
+                self.emit('info', gettext_noop(
+                    'Manual import paused after the current upload settled.',
+                ))
+                return
         except (GalleryKeyRedirectError, ModeCoordinatorError) as exc:
             self._redirect_refused.set()
             self.stop_event.set()
             reason = ('Upload mode could not be verified' if isinstance(exc, ModeCoordinatorError)
                       else 'Gallery API redirect was refused')
             self.emit('error', reason + '; import sources are retained.')
-        finally:
-            if self.stop_event.is_set():
-                self.mark_remaining_cancelled()
-            self.finalize_job()
+        # A refused durable witness must leave the accepted job unfinished.
+        # Only a settled FIFO or an explicit stop reaches terminal publication.
+        if self.stop_event.is_set():
+            self.mark_remaining_cancelled()
+        self.finalize_job()
 
         if self.stop_event.is_set():
             self.emit("info", f"Manual upload stopped: uploaded={self.uploaded}, skipped_existing={self.skipped_existing}, failed={self.failed}.")
@@ -564,19 +890,14 @@ class ManualUploadThread(threading.Thread):
             raise ValueError('Import requires a durable accepted job.')
         binding = (self.linked_target.binding() if self.linked_target is not None
                    else connection_binding(upload_url, self.config.api_key.strip()))
-        selected = tuple(item.path for item in self.job.items)
-        directory = watcher_state.CONFIG_DIR / 'import-queues' / self.job.id
-        journal = WatchQueueStore(
-            directory / 'watch-drain.json', binding, watcher_state.CONFIG_DIR.absolute(), False,
-            allowed_paths=selected,
-            scope=(self.linked_target.session.approved_scope()
-                   if self.linked_target is not None else ''),
-        )
+        scope = (self.linked_target.session.approved_scope()
+                 if self.linked_target is not None else '')
+        journal = _import_queue_for_binding(self.job, binding, self.linked_target)
         if journal.path.exists():
             journal.restore()
         else:
-            if self._fifo_existing_job and len(self.paths) > 1:
-                raise ValueError('Earlier import has no durable FIFO order; repeat local preflight.')
+            if not self._fifo_rebuild_allowed:
+                raise ValueError('Accepted Import order needs review before retry.')
             journal.initialize([])
             observations: List[WatchSource] = []
             for original in self.job.items:
@@ -588,6 +909,26 @@ class ManualUploadThread(threading.Thread):
                                            time.time(), 'accepted_import_order')
                 observations.append(observed)
             journal.reconcile(observations)
+        if self._initial_start_pending:
+            _verify_initial_import_fifo(self.job, journal)
+            if self.stop_event.is_set() and not self._cancel_requested:
+                raise ValueError('Import was stopped before its first durable run intent.')
+            with self.job_lock:
+                self.job.started_at = time.time()
+                self.job.finished_at = 0.0
+                self.job.restart_state = 'running'
+                self.job.restart_client_thumbnails = self.client_thumbnails
+                self.job_store.save_job(self.job, run_transition='start')
+                self._initial_start_pending = False
+                self._publish_progress_snapshot(complete_rows=True)
+        elif self._resume_running:
+            # The worker rechecked this exact job and FIFO under its ordinary
+            # physical, mode and destination leases before entering this method.
+            verified_paths, ambiguous = verified_running_import_sources(
+                self.job, binding, scope,
+            )
+            if ambiguous or verified_paths != self.paths:
+                raise ValueError('The running Import FIFO changed before dispatch.')
         # Import-selected originals are retained independently of the Watcher
         # preference. Keep the saved/shared config unchanged for later Watcher
         # sessions and give this consumer an Import-specific snapshot.
@@ -599,6 +940,7 @@ class ManualUploadThread(threading.Thread):
         consumer.state = self.linked_state
         consumer.remote_inventory = self.remote_inventory
         consumer.stop_event = self.stop_event
+        consumer._dispatch_permitted = self._can_dispatch_current_import
         consumer._client_thumbnail_preference = self.client_thumbnails
         consumer._expected_source_hashes = {item.path: item.sha256 for item in self.job.items}
         # The accepted static selection needs no second producer. This owning
@@ -648,16 +990,25 @@ class ManualUploadThread(threading.Thread):
                 source_item = self.item_for_path(Path(head.source.path))
                 if source_item is None:
                     raise ValueError('FIFO source is absent from the accepted import.')
-                if (source_item.state in ('confirmed', 'skipped_duplicate')
-                        and source_item.sha256
-                        and (not head.sha256 or head.sha256 == source_item.sha256)):
+                if source_item.state in ('confirmed', 'skipped_duplicate'):
+                    result = source_item.server_result
+                    uploaded, scanned = result.get('uploaded'), result.get('scanned')
+                    if (source_item.state != 'confirmed'
+                            or source_item.attempt_count <= 0
+                            or re.fullmatch(r'[0-9a-f]{64}', source_item.sha256) is None
+                            or (head.sha256 and head.sha256 != source_item.sha256)
+                            or type(uploaded) is not int or uploaded != 1
+                            or type(scanned) is not int or scanned < 0):
+                        raise ValueError(
+                            'The saved Import outcome lacks a matching upload receipt; '
+                            'review is required.',
+                        )
                     # The accepted job acknowledgement was saved before its
                     # queue acknowledgement. Recover it locally, never by
                     # starting another transfer or treating inventory as proof.
                     journal.update(
                         head, state='acknowledged', sha256=source_item.sha256,
-                        disposition=('uploaded' if source_item.state == 'confirmed'
-                                     else 'duplicate'), reason='', next_retry_at=0.0,
+                        disposition='uploaded', reason='', next_retry_at=0.0,
                     )
                     continue
                 if source_item.sha256 and head.sha256 and source_item.sha256 != head.sha256:
@@ -690,6 +1041,8 @@ class ManualUploadThread(threading.Thread):
                                      if current.state == 'uncertain' else current.reason,
                                      file_hash=current.sha256)
                     self.emit('error', current.reason)
+                    break
+                if self._persistent_pause_requested.is_set():
                     break
                 self.stop_event.wait(WATCHER_UPDATE_PAUSE_POLL_SECONDS)
         finally:
@@ -1267,7 +1620,9 @@ def create_import_worker(
     config_store: ConfigStore, config: WatcherConfig, owner: GuiModeOwner,
     job_store: JobStateStore, job: ImportJob, paths: list[Path],
     linked_target: LinkedUploadTarget | None, use_local_thumbnails: bool,
-    events: ImportEvents,
+    events: ImportEvents, *, resume_paused: bool = False,
+    resume_running: bool = False,
+    record_initial_run: bool = False,
 ) -> ManualUploadThread:
     """Construct the same upload worker from either desktop's admitted job.
 
@@ -1282,6 +1637,12 @@ def create_import_worker(
         use_local_thumbnails (bool): Accepted preference after runtime checks.
         events (ImportEvents): Presentation destination of worker status and
             structured lifecycle events.
+        resume_paused (bool): Require the exact persisted pause during worker
+            admission and clear it before dispatch.
+        resume_running (bool): Require the exact strict running job and FIFO
+            under this worker's physical admission before any dispatch.
+        record_initial_run (bool): Set only by exact newly reviewed GUI Start;
+            permits first-run intent after its durable FIFO is verified.
     Returns:
         ManualUploadThread: Unstarted existing worker with immutable settings.
     """
@@ -1292,4 +1653,436 @@ def create_import_worker(
         # The worker owns mutations. The UI can hold an independent review copy.
         job=copy.deepcopy(job), job_store=job_store, linked_target=linked_target,
         gui_admission=(owner, config_store.mode_port(captured)),
+        resume_paused=resume_paused,
+        resume_running=resume_running,
+        record_initial_run=record_initial_run,
     )
+
+
+def _import_queue_for_binding(
+    job: ImportJob, binding: str, linked_target: LinkedUploadTarget | None,
+    *, scope: str | None = None,
+) -> WatchQueueStore:
+    """Address the accepted FIFO with its original selection and scope.
+
+    Args:
+        job (ImportJob): Independently loaded accepted job and source selection.
+        binding (str): Current authorized destination fingerprint.
+        linked_target (LinkedUploadTarget | None): Authorized linked target or
+            None for the saved legacy gallery key.
+        scope (str | None): Exact already verified scope for a passive cold
+            read, or None to obtain it from the live linked target.
+    Returns:
+        WatchQueueStore: The exact queue owner, with no reads or writes yet.
+    """
+    directory = watcher_state.CONFIG_DIR / 'import-queues' / job.id
+    return WatchQueueStore(
+        directory / 'watch-drain.json', binding, watcher_state.CONFIG_DIR.absolute(), False,
+        allowed_paths=tuple(item.path for item in job.items),
+        scope=(scope if scope is not None else
+               linked_target.session.approved_scope()
+               if linked_target is not None else ''),
+    )
+
+
+def _verify_initial_import_fifo(
+    job: ImportJob, queue: WatchQueueStore,
+) -> None:
+    """Prove the newly accepted FIFO is pristine before recording first run.
+
+    Args:
+        job (ImportJob): Exact newly accepted preflight with no run marker.
+        queue (WatchQueueStore): Just initialized or restored exact FIFO owner.
+    Returns:
+        None: Permits the running marker only for this exact pre-dispatch queue.
+    Raises:
+        OSError: An accepted source identity cannot be read.
+        ValueError: The FIFO is not the complete immutable selection or contains
+            any evidence that dispatch may already have begun.
+    """
+    entries = queue.items()
+    if (queue.data.get('order_verified') is not True
+            or len(entries) != len(job.items)
+            or queue.data.get('cutoff') != 0
+            or queue.data.get('frozen') is not False
+            or queue.data.get('retained_stop') is not False
+            or queue.data.get('force_finished') is not False
+            or queue.data.get('completed') is not False
+            or queue.data.get('recovery_intent') is not None
+            or queue.data.get('approved_upload') is not None
+            or tuple(entry.source.path for entry in entries)
+            != tuple(item.path for item in job.items)):
+        raise ValueError('Initial Import FIFO does not match the accepted selection.')
+    for item, entry in zip(job.items, entries):
+        if (item.state not in ('discovered', 'validating', 'staged', 'hashing', 'queued')
+                or item.attempt_count != 0 or item.server_result
+                or item.reason and ('uncertain' in item.reason.lower()
+                                    or 'unconfirmed' in item.reason.lower())
+                or entry.state not in ('observed', 'stabilizing', 'preparing', 'inventory')
+                or entry.attempts != 0 or entry.sha256
+                or not re.fullmatch(r'[0-9a-f]{64}', item.sha256)):
+            raise ValueError('Initial Import FIFO contains prior dispatch evidence.')
+        path = Path(item.path)
+        observed = observe_watch_source(path, entry.source.first_seen)
+        if (observed.signature != entry.source.signature
+                or observed.size != item.size):
+            raise ValueError('An accepted Import source generation changed before Start.')
+
+
+def verified_running_import_sources(
+    job: ImportJob, binding: str, scope: str, *,
+    cancelled: threading.Event | None = None,
+) -> tuple[list[Path], int]:
+    """Read exact running Import/FIFO evidence without mutating either ledger.
+
+    Args:
+        job (ImportJob): Freshly read strict running job from the accepted ledger.
+        binding (str): Exact verified saved connection or linked gallery fingerprint.
+        scope (str): Exact linked upload scope, or an empty string for legacy mode.
+        cancelled (threading.Event | None): Optional passive preparation fence
+            checked before each source hash; it grants no state mutation.
+    Returns:
+        tuple[list[Path], int]: Original ordered item paths if every unresolved
+            head is provably pre-send, plus the number of ambiguous FIFO items.
+            A nonzero count means no worker may be admitted.
+    Raises:
+        OSError: The retained queue or an unresolved original source is unavailable.
+        ValueError: Job, FIFO order, source generation, receipt or dispatch state
+            does not match the exact accepted running intent.
+    """
+    if (not job.items or job.restart_state != 'running' or job.paused
+            or job.finished_at != 0
+            or job.started_at <= 0 or type(job.restart_client_thumbnails) is not bool
+            or not re.fullmatch(r'[0-9a-f]{64}', binding)
+            or not isinstance(scope, str)):
+        raise ValueError('The Import has no exact running recovery intent.')
+    queue = _import_queue_for_binding(job, binding, None, scope=scope)
+    queue.restore(read_only=True)
+    entries = queue.items()
+    if (queue.data.get('order_verified') is not True
+            or len(entries) != len(job.items)
+            or queue.data.get('cutoff') != 0
+            or queue.data.get('frozen') is not False
+            or queue.data.get('retained_stop') is not False
+            or queue.data.get('force_finished') is not False
+            or queue.data.get('completed') is not False
+            or queue.data.get('recovery_intent') is not None
+            or queue.data.get('approved_upload') is not None
+            or tuple(entry.source.path for entry in entries)
+            != tuple(item.path for item in job.items)):
+        raise ValueError('The original Import FIFO order could not be verified.')
+    ambiguous = 0
+    result: list[Path] = []
+    uncertain_item_ids = {
+        entry.item_id for entry in entries if entry.state == 'uncertain'
+    }
+    current_head = next((entry for entry in entries
+                         if entry.state not in ('acknowledged', 'skipped')), None)
+    for item, entry in zip(job.items, entries):
+        if cancelled is not None and cancelled.is_set():
+            return [], 0
+        if item.state == 'confirmed':
+            receipt = item.server_result
+            if (not re.fullmatch(r'[0-9a-f]{64}', item.sha256)
+                    or item.attempt_count < 1
+                    or entry.sha256 != item.sha256
+                    or not isinstance(receipt, dict)
+                    or type(receipt.get('uploaded')) is not int
+                    or receipt.get('uploaded') != 1
+                    or type(receipt.get('scanned')) is not int
+                    or receipt.get('scanned', -1) < 0):
+                raise ValueError('A confirmed Import item lacks its exact receipt.')
+            acknowledged = (entry.state == 'acknowledged'
+                            and entry.disposition == 'uploaded')
+            receipt_lag = (entry.state == 'uncertain' and current_head is not None
+                           and entry.item_id == current_head.item_id)
+            if not (acknowledged or receipt_lag):
+                raise ValueError('A confirmed Import receipt does not match its FIFO row.')
+            result.append(Path(item.path))
+            continue
+        if item.state == 'skipped_duplicate':
+            if (not re.fullmatch(r'[0-9a-f]{64}', item.sha256)
+                    or item.attempt_count != 0 or item.server_result
+                    or entry.sha256 != item.sha256
+                    or entry.state != 'acknowledged'
+                    or entry.disposition != 'duplicate'):
+                raise ValueError('A duplicate Import result lacks exact FIFO evidence.')
+            result.append(Path(item.path))
+            continue
+        if (entry.item_id in uncertain_item_ids
+                or item.state not in ('discovered', 'validating', 'staged', 'hashing', 'queued')
+                or item.attempt_count != 0 or item.server_result
+                or item.reason and ('uncertain' in item.reason.lower()
+                                    or 'unconfirmed' in item.reason.lower())):
+            ambiguous += 1
+            continue
+        safe_queue_state = entry.state in (
+            'observed', 'stabilizing', 'preparing', 'inventory',
+        ) or (entry.state == 'retry_wait' and entry.phase != 'upload')
+        if not safe_queue_state:
+            raise ValueError('The oldest Import FIFO outcome needs Review.')
+        if item.sha256 != entry.sha256 and entry.sha256:
+            raise ValueError('The accepted Import source hash changed in its FIFO.')
+        if not re.fullmatch(r'[0-9a-f]{64}', item.sha256):
+            raise ValueError('The accepted Import item has no exact source hash.')
+        path = Path(item.path)
+        before = observe_watch_source(path, entry.source.first_seen)
+        digest = http_transport.sha256_file(path)
+        after = observe_watch_source(path, entry.source.first_seen)
+        if (before.signature != entry.source.signature
+                or after.signature != before.signature
+                or before.size != item.size or digest != item.sha256):
+            raise ValueError('An accepted Import source generation changed.')
+        result.append(path)
+    return ([] if ambiguous else result), ambiguous
+
+
+def read_running_import_recovery(
+    owner: GuiModeOwner, config: ModeConfigPort, kind: WorkKind,
+    job_store: JobStateStore, job_id: str, *, binding: str, scope: str,
+    generation: object | None, cancelled: threading.Event | None = None,
+) -> tuple[ImportJob | None, list[Path], int]:
+    """Read exact Import recovery facts through bounded transient contention.
+
+    Args:
+        owner (GuiModeOwner): Existing desktop admission owner for this profile.
+        config (ModeConfigPort): Port for the exact saved config snapshot.
+        kind (WorkKind): Legacy upload, linked upload or saved-link reconnect.
+        job_store (JobStateStore): Accepted Import ledger for this profile.
+        job_id (str): Exact original running job requested by startup.
+        binding (str): Current verified destination fingerprint.
+        scope (str): Original linked scope or empty for a saved API key.
+        generation (object{} | None): Opaque saved config generation or no loaded config.
+        cancelled (threading.Event | None): Current preparation lifetime.
+    Returns:
+        tuple[ImportJob | None, list[Path], int]: Accepted job, its exact ordered
+            paths, and ambiguous attempt count. Cancellation returns no job or paths.
+    Raises:
+        OSError: Accepted state or original source/FIFO evidence is unavailable.
+        ValueError: The saved binding, running intent or original source differs.
+        RuntimeError: Authorized mode or accepted-work ownership is unavailable.
+    """
+    bindings = ImportBindings(watcher_state.CONFIG_DIR / 'flights')
+    for attempt in range(IMPORT_RESUME_READ_ATTEMPTS):
+        if cancelled is not None and cancelled.is_set():
+            return None, [], 0
+        try:
+            with owner.acquire(kind, config):
+                job = read_verified_import_retry(
+                    job_store, bindings, job_id, binding=binding,
+                    generation=generation, approval=None, allow_running=True,
+                )
+                paths, ambiguous = verified_running_import_sources(
+                    job, binding, scope, cancelled=cancelled,
+                )
+            if cancelled is not None and cancelled.is_set():
+                return None, [], 0
+            return job, paths, ambiguous
+        except (OSError, TransientImportReadError) as error:
+            transient = (
+                isinstance(error, TransientImportReadError)
+                or is_transient_local_read_error(error)
+            )
+            if not transient or attempt + 1 >= IMPORT_RESUME_READ_ATTEMPTS:
+                raise
+            delay = IMPORT_RESUME_READ_RETRY_DELAYS_SECONDS[attempt]
+            if cancelled is None:
+                time.sleep(delay)
+            elif cancelled.wait(delay):
+                return None, [], 0
+    raise OSError('Running Import FIFO could not be read.')
+
+
+def prepare_running_import_recovery(
+    config_store: ConfigStore, config: WatcherConfig, owner: GuiModeOwner,
+    job_store: JobStateStore, job_id: str,
+    linked_target: LinkedUploadTarget | None, events: ImportEvents, *,
+    cancelled: threading.Event | None = None,
+) -> tuple[ManualUploadThread | None, int]:
+    """Prepare one exact unpaused Import whose original run was interrupted.
+
+    The passive check holds mode admission only while reading the current saved
+    binding, job and FIFO. The returned worker repeats the check after acquiring
+    its actual pipeline, mode and linked-target leases before any dispatch.
+
+    Args:
+        config_store (ConfigStore): Host owner of the saved settings transaction.
+        config (WatcherConfig): Current immutable saved gallery configuration.
+        owner (GuiModeOwner): Shared desktop mode admission coordinator.
+        job_store (JobStateStore): Accepted Import ledger for this profile.
+        job_id (str): Exact previously running job identifier.
+        linked_target (LinkedUploadTarget | None): Current verified linked target,
+            or None for the saved API-key connection.
+        events (ImportEvents): Worker lifecycle destination.
+        cancelled (threading.Event | None): Caller-owned cancellation signal checked
+            before reading and before worker construction.
+    Returns:
+        tuple[ManualUploadThread | None, int]: Unstarted exact recovery worker and
+            ambiguous item count, or no worker when it is cancelled or unsafe.
+    Raises:
+        OSError: Accepted state or original source/FIFO evidence is unavailable.
+        ValueError: Saved binding, strict run marker or FIFO/source identity differs.
+        RuntimeError: Mode admission or accepted-work ownership is unavailable.
+    """
+    if cancelled is not None and cancelled.is_set():
+        return None, 0
+    captured = capture_worker_config(config)
+    kind = 'linked' if linked_target is not None else 'legacy'
+    binding = (
+        linked_target.binding() if linked_target is not None else
+        connection_binding(
+            http_transport.normalize_upload_url(captured.gallery_url),
+            captured.api_key.strip(),
+        )
+    )
+    scope = (linked_target.session.approved_scope()
+             if linked_target is not None else '')
+    job, paths, ambiguous = read_running_import_recovery(
+        owner, config_store.mode_port(captured), kind, job_store, job_id,
+        binding=binding, scope=scope, generation=captured._snapshot_token,
+        cancelled=cancelled,
+    )
+    if job is None or ambiguous:
+        return None, ambiguous
+    if type(job.restart_client_thumbnails) is not bool:
+        raise ValueError('The accepted thumbnail preference is malformed.')
+    return create_import_worker(
+        config_store, captured, owner, job_store, job, paths,
+        linked_target, job.restart_client_thumbnails, events,
+        resume_running=True,
+    ), 0
+
+
+def _verified_paused_import_sources(
+    job: ImportJob, binding: str, linked_target: LinkedUploadTarget | None,
+) -> tuple[list[Path], int]:
+    """Read exact paused FIFO evidence without changing the saved command.
+
+    Args:
+        job (ImportJob): Independently loaded paused accepted job.
+        binding (str): Current authorized destination fingerprint.
+        linked_target (LinkedUploadTarget | None): Authorized linked target or
+            None for the saved legacy gallery key.
+    Returns:
+        tuple[list[Path], int]: Ordered available sources and the number of
+            unresolved attempts. Any unresolved attempt holds the entire FIFO.
+    Raises:
+        OSError: The original journal could not be read.
+        ValueError: The pause, original order or current source is unverified.
+    """
+    if not job.paused or job.pause_revision < 1 or job.pause_client_thumbnails is None:
+        raise ValueError('This import has no verified durable Pause to resume.')
+    queue = _import_queue_for_binding(job, binding, linked_target)
+    queue.restore(read_only=True)
+    recorded = queue.items()
+    if (queue.data.get('order_verified') is not True
+            or tuple(entry.source.path for entry in recorded)
+            != tuple(item.path for item in job.items)):
+        raise ValueError('The original Import order changed; review is required.')
+    paths: list[Path] = []
+    uncertain = 0
+    for item, entry in zip(job.items, recorded):
+        if item.state == 'skipped_duplicate':
+            if (entry.state != 'acknowledged' or entry.disposition != 'duplicate'
+                    or not item.sha256 or item.sha256 != entry.sha256
+                    or item.attempt_count or entry.attempts):
+                raise ValueError('A saved duplicate needs exact original FIFO evidence.')
+        elif item.state != 'confirmed':
+            if (entry.state == 'uncertain'
+                    or item.reason in (LINKED_UPLOAD_UNCERTAIN_REASON, LEGACY_UPLOAD_UNCERTAIN_REASON)):
+                uncertain += 1
+                continue
+            path = Path(item.path)
+            if entry.state in ('acknowledged', 'blocked') or not path.is_file():
+                raise ValueError('An original Import source needs review before Resume.')
+            paths.append(path)
+    return ([] if uncertain else paths), uncertain
+
+
+def prepare_paused_import_resume(
+    config_store: ConfigStore, config: WatcherConfig, owner: GuiModeOwner,
+    job_store: JobStateStore, job_id: str,
+    linked_target: LinkedUploadTarget | None, events: ImportEvents, *,
+    cancelled: threading.Event | None = None,
+) -> tuple[ManualUploadThread | None, int]:
+    """Prepare one explicit resume of the exact durably paused Import.
+
+    The helper briefly owns mode admission for read-only validation. The
+    returned worker revalidates the original job and clears Pause under its
+    ordinary mode, pipeline and target leases once the caller starts it.
+
+    Args:
+        config_store (ConfigStore): Host-owned settings and mode transaction.
+        config (WatcherConfig): Current immutable saved gallery configuration.
+        owner (GuiModeOwner): Shared desktop mode admission coordinator.
+        job_store (JobStateStore): Accepted Import ledger for this profile.
+        job_id (str): Exact paused history identifier selected by the operator.
+        linked_target (LinkedUploadTarget | None): Current approved target, or
+            None for the saved legacy gallery key.
+        events (ImportEvents): Worker lifecycle destination.
+        cancelled (threading.Event | None): Caller-owned cancellation signal
+            checked before each observation and during bounded backoff.
+
+    Returns:
+        tuple[ManualUploadThread | None, int]: An unstarted worker and unknown
+            outcomes excluded from retry, no worker when nothing is safe, or
+            (None, 0) when the caller cancels preparation.
+
+    Raises:
+        OSError: Accepted state or its original FIFO evidence is unavailable.
+        ValueError: Binding, pause marker, sources or queue order is unverified.
+        RuntimeError: The mode or accepted-work owner cannot be acquired.
+    """
+    captured = capture_worker_config(config)
+    kind = 'linked' if linked_target is not None else 'legacy'
+    binding = (
+        linked_target.binding() if linked_target is not None else
+        connection_binding(
+            http_transport.normalize_upload_url(captured.gallery_url),
+            captured.api_key.strip(),
+        )
+    )
+    bindings = ImportBindings(watcher_state.CONFIG_DIR / 'flights')
+    for attempt in range(IMPORT_RESUME_READ_ATTEMPTS):
+        if cancelled is not None and cancelled.is_set():
+            return None, 0
+        mode_work = owner.acquire(kind, config_store.mode_port(captured))
+        retry_error: OSError | TransientImportReadError | None = None
+        try:
+            try:
+                job = read_verified_import_retry(
+                    job_store, bindings, job_id, binding=binding,
+                    generation=captured._snapshot_token, approval=None,
+                    allow_paused=True,
+                )
+                paths, uncertain = _verified_paused_import_sources(
+                    job, binding, linked_target,
+                )
+            except (OSError, TransientImportReadError) as error:
+                transient = (
+                    isinstance(error, TransientImportReadError)
+                    or is_transient_local_read_error(error)
+                )
+                if not transient or attempt + 1 >= IMPORT_RESUME_READ_ATTEMPTS:
+                    raise
+                retry_error = error
+            else:
+                if cancelled is not None and cancelled.is_set():
+                    return None, 0
+                if not paths:
+                    return None, uncertain
+                worker = create_import_worker(
+                    config_store, captured, owner, job_store, job, paths,
+                    linked_target, job.pause_client_thumbnails is True, events,
+                    resume_paused=True,
+                )
+                return worker, uncertain
+        finally:
+            # Never keep mode admission across a retry delay or next read.
+            mode_work.close()
+        if retry_error is not None:
+            if cancelled is None:
+                time.sleep(IMPORT_RESUME_READ_RETRY_DELAYS_SECONDS[attempt])
+            elif cancelled.wait(IMPORT_RESUME_READ_RETRY_DELAYS_SECONDS[attempt]):
+                return None, 0
+    raise OSError('Paused Import FIFO could not be read.') from retry_error

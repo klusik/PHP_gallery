@@ -118,6 +118,7 @@ class FakeFlightDLL:
         self.sent = 0
         self.calls = []
         self.closed = 0
+        self.close_result = 0
         self.rejected_definitions: set[int] = set()
         exports = {
             "Open": self.open,
@@ -198,7 +199,8 @@ class FakeFlightDLL:
             int: Successful fake HRESULT.
         """
         self.closed += 1
-        return self.next_send("close", ())
+        self.next_send("close", ())
+        return self.close_result
 
     def call_dispatch(
         self,
@@ -397,6 +399,49 @@ class FakeFlightDLL:
 
 class SimConnectFlightTests(unittest.TestCase):
     """Exercise native handshakes, frames and state events without MSFS."""
+
+    def test_failed_native_close_keeps_exact_handle_for_retry(self) -> None:
+        """Do not clear native ownership when Close returns a failed HRESULT.
+
+        Returns:
+            None: The same handle remains available until a later close succeeds.
+        """
+        provider, dll = self.provider(2024)
+        with (
+            mock.patch.object(flight, "WINDOWS_NATIVE_TRANSPORT", True),
+            mock.patch.object(flight.ctypes, "WinDLL", return_value=dll, create=True),
+        ):
+            provider.open()
+            self.assertEqual(77, provider.handle.value)
+            dll.close_result = -2147467259
+
+            with self.assertRaisesRegex(OSError, "E_FAIL"):
+                provider.close()
+
+            self.assertEqual(77, provider.handle.value)
+            self.assertEqual("Microsoft Flight Simulator 2024", provider.simulator)
+            self.assertEqual(1, dll.closed)
+
+            dispatches_before = sum(
+                name == "call_dispatch" for name, _arguments in dll.calls
+            )
+            opens_before = sum(name == "open" for name, _args in dll.calls)
+            self.assertIsNone(provider.sample())
+            self.assertTrue(provider._close_pending)
+            self.assertEqual(77, provider.handle.value)
+            self.assertEqual(
+                dispatches_before,
+                sum(name == "call_dispatch" for name, _args in dll.calls),
+            )
+            self.assertEqual(opens_before, sum(
+                name == "open" for name, _args in dll.calls
+            ))
+
+            dll.close_result = 0
+            provider.close()
+
+        self.assertIsNone(provider.handle.value)
+        self.assertEqual(3, dll.closed)
 
     def test_stalled_optional_read_keeps_single_physical_owner(self) -> None:
         """Bound callers while retaining ownership of a blocked native call.

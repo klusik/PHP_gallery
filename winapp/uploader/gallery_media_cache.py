@@ -907,6 +907,7 @@ class GalleryMediaCache:
     def read(
         self, key: str, now: int | None = None, *,
         gallery_key: str | None = None,
+        bypass_on_lock_contention: bool = False,
     ) -> PhotoCacheEntry | None:
         """Read verified media bytes and record access for eviction.
 
@@ -915,12 +916,21 @@ class GalleryMediaCache:
             now (int | None): Access time in Unix seconds, or None for the clock.
             gallery_key (str | None): Exact hashed gallery directory identity,
                 or None for legacy flat-cache behavior.
+            bypass_on_lock_contention (bool): Return a cache miss rather than
+                wait for an optional foreground cache read when busy.
 
         Returns:
             PhotoCacheEntry | None: Verified retained body or a cache miss.
         """
         if (_CACHE_KEY_PATTERN.fullmatch(key) is None
                 or not self._valid_gallery_key(gallery_key)):
+            return None
+        if type(bypass_on_lock_contention) is not bool:
+            return None
+        acquired = _CACHE_WRITE_LOCK.acquire(
+            blocking=not bypass_on_lock_contention,
+        )
+        if not acquired:
             return None
         try:
             with _CACHE_WRITE_LOCK:
@@ -969,6 +979,8 @@ class GalleryMediaCache:
                 return None
         except (OSError, ValueError, struct.error, sqlite3.Error):
             return None
+        finally:
+            _CACHE_WRITE_LOCK.release()
 
     def contains(
         self, key: str, etag: str | None = None, *,
@@ -1019,6 +1031,7 @@ class GalleryMediaCache:
         self, key: str, entry: PhotoCacheEntry, now: int | None = None, *,
         gallery_key: str | None = None,
         receipts: list[PhotoCacheReceipt] | None = None,
+        bypass_on_lock_contention: bool = False,
     ) -> bool:
         """Refresh the validation stamp of the exact file accepted by a 304.
 
@@ -1030,12 +1043,21 @@ class GalleryMediaCache:
                 for legacy flat-cache behavior.
             receipts (list[PhotoCacheReceipt] | None): Optional confirmed
                 publication witnesses captured from the open verified file.
+            bypass_on_lock_contention (bool): Skip optional stamp publication
+                rather than wait when a foreground cache access finds it busy.
 
         Returns:
             bool: True only when the exact file has the confirmed new stamp.
         """
         if (not self._valid_gallery_key(gallery_key)
                 or _CACHE_KEY_PATTERN.fullmatch(key) is None):
+            return False
+        if type(bypass_on_lock_contention) is not bool:
+            return False
+        acquired = _CACHE_WRITE_LOCK.acquire(
+            blocking=not bypass_on_lock_contention,
+        )
+        if not acquired:
             return False
         try:
             with _CACHE_WRITE_LOCK:
@@ -1082,6 +1104,8 @@ class GalleryMediaCache:
                     return True
         except (OSError, ValueError):
             return False
+        finally:
+            _CACHE_WRITE_LOCK.release()
 
     @staticmethod
     def _stamp(
@@ -1123,6 +1147,7 @@ class GalleryMediaCache:
         self, key: str, body: bytes, mime: str, etag: str,
         now: int | None = None, *, gallery_key: str | None = None,
         receipts: list[PhotoCacheReceipt] | None = None,
+        bypass_on_lock_contention: bool = False,
     ) -> bool:
         """Atomically retain one opt-in response using its active cache policy.
 
@@ -1136,6 +1161,8 @@ class GalleryMediaCache:
                 for legacy flat-cache behavior.
             receipts (list[PhotoCacheReceipt] | None): Optional cache-confirmed
                 file witnesses captured before releasing the mutation lock.
+            bypass_on_lock_contention (bool): Skip optional cache publication
+                rather than wait when a foreground access finds it busy.
 
         Returns:
             bool: True when the entry was atomically stored.
@@ -1153,6 +1180,13 @@ class GalleryMediaCache:
                 or not 0 < len(body) <= self._max_body_bytes
                 or mime not in _MIME_TO_CODE
                 or etag != body_digest):
+            return False
+        if type(bypass_on_lock_contention) is not bool:
+            return False
+        acquired = _CACHE_WRITE_LOCK.acquire(
+            blocking=not bypass_on_lock_contention,
+        )
+        if not acquired:
             return False
         try:
             with _CACHE_WRITE_LOCK:
@@ -1176,6 +1210,8 @@ class GalleryMediaCache:
                     )
         except (OSError, ValueError, struct.error, sqlite3.Error):
             return False
+        finally:
+            _CACHE_WRITE_LOCK.release()
 
     def _write_locked(
         self, key: str, body: bytes, mime: str, etag: str,

@@ -1569,27 +1569,41 @@ audit_test_assert(
 
 $partitionedWinappReport = $winappReport;
 $partitionedWinappReport['tests'] = [
-    array_replace($winappReport['tests'][0], ['id' => 'suite.NativeViewer.test_one']),
-    array_replace($winappReport['tests'][0], ['id' => 'suite.ThumbnailIndex.test_two']),
-    array_replace($winappReport['tests'][0], ['id' => 'suite.ThumbnailLarge.test_three']),
-    array_replace($winappReport['tests'][0], ['id' => 'suite.PreloadBenchmark.test_four']),
-    array_replace($winappReport['tests'][0], ['id' => 'suite.DenseReturn.test_five']),
-    array_replace($winappReport['tests'][0], ['id' => 'suite.Complement.test_six']),
-    array_replace($winappReport['tests'][0], ['id' => 'suite.OtherComplement.test_seven']),
-    array_replace($winappReport['tests'][0], ['id' => 'suite.LastComplement.test_eight']),
     array_replace($winappReport['tests'][0], [
-        'id' => 'test_ui_shell.EmbeddedShellTests.test_nine',
+        'id' => 'test_native_gallery_viewer.NativeGalleryViewerTests.test_one',
     ]),
     array_replace($winappReport['tests'][0], [
-        'id' => 'test_gui_visual_parity.VisualParityTests.test_ten',
+        'id' => 'test_native_gallery_viewer.NativeGalleryViewerTests.test_two',
+    ]),
+    array_replace($winappReport['tests'][0], ['id' => 'suite.ThumbnailIndex.test_three']),
+    array_replace($winappReport['tests'][0], ['id' => 'suite.ThumbnailLarge.test_four']),
+    array_replace($winappReport['tests'][0], ['id' => 'suite.PreloadBenchmark.test_five']),
+    array_replace($winappReport['tests'][0], ['id' => 'suite.DenseReturn.test_six']),
+    array_replace($winappReport['tests'][0], ['id' => 'suite.Complement.test_seven']),
+    array_replace($winappReport['tests'][0], ['id' => 'suite.OtherComplement.test_eight']),
+    array_replace($winappReport['tests'][0], ['id' => 'suite.LastComplement.test_nine']),
+    array_replace($winappReport['tests'][0], [
+        'id' => 'test_ui_shell.EmbeddedShellTests.test_ten',
+    ]),
+    array_replace($winappReport['tests'][0], [
+        'id' => 'test_watcher_restart_native.WatcherRestartNativeTests.test_qt_late_saved_finish_recovers_inside_responsive_shell',
+    ]),
+    array_replace($winappReport['tests'][0], [
+        'id' => 'test_watcher_restart_native.WatcherRestartNativeTests.test_qt_saved_retry_finishes_with_zero_interaction',
+    ]),
+    array_replace($winappReport['tests'][0], [
+        'id' => 'test_import_pause_native.ImportPauseNativeTests.test_thirteen',
+    ]),
+    array_replace($winappReport['tests'][0], [
+        'id' => 'test_gui_visual_parity.VisualParityTests.test_fourteen',
     ]),
 ];
 $partitionedWinappReport['counts'] = array_fill_keys(
     array_keys($winappReport['counts']),
     0,
 );
-$partitionedWinappReport['counts']['total'] = 10;
-$partitionedWinappReport['counts']['passed'] = 10;
+$partitionedWinappReport['counts']['total'] = 14;
+$partitionedWinappReport['counts']['passed'] = 14;
 $partitionedIds = array_column($partitionedWinappReport['tests'], 'id');
 $partitionedWinappReport['partition_processes'] = [
     [
@@ -1682,41 +1696,215 @@ $partitionedWinappReport['partition_processes'] = [
         'expected_test_ids' => [$partitionedIds[9]],
         'observed_test_ids' => [$partitionedIds[9]],
     ],
+    [
+        'partition' => 11, 'test_count' => 1, 'exit_code' => 0,
+        'timed_out' => false, 'duration_seconds' => 0.1,
+        'report_present' => true, 'report_valid' => true,
+        'report_successful' => true,
+        'coverage_complete' => true,
+        'expected_test_ids' => [$partitionedIds[10]],
+        'observed_test_ids' => [$partitionedIds[10]],
+    ],
+    [
+        'partition' => 12, 'test_count' => 1, 'exit_code' => 0,
+        'timed_out' => false, 'duration_seconds' => 0.1,
+        'report_present' => true, 'report_valid' => true,
+        'report_successful' => true,
+        'coverage_complete' => true,
+        'expected_test_ids' => [$partitionedIds[11]],
+        'observed_test_ids' => [$partitionedIds[11]],
+    ],
+    [
+        'partition' => 13, 'test_count' => 1, 'exit_code' => 0,
+        'timed_out' => false, 'duration_seconds' => 0.1,
+        'report_present' => true, 'report_valid' => true,
+        'report_successful' => true,
+        'coverage_complete' => true,
+        'expected_test_ids' => [$partitionedIds[12]],
+        'observed_test_ids' => [$partitionedIds[12]],
+    ],
+    [
+        'partition' => 14, 'test_count' => 1, 'exit_code' => 0,
+        'timed_out' => false, 'duration_seconds' => 0.1,
+        'report_present' => true, 'report_valid' => true,
+        'report_successful' => true,
+        'coverage_complete' => true,
+        'expected_test_ids' => [$partitionedIds[13]],
+        'observed_test_ids' => [$partitionedIds[13]],
+    ],
 ];
-// Ten synthetic 0.1-second children sum to 1.0 seconds. These structural
+// Fourteen synthetic 0.1-second children sum to 1.4 seconds. These structural
 // evidence values exercise report consistency and do not set execution limits.
 $partitionedWinappReport['partition_proof'] = [
-    'partition_count' => 10, 'complete' => true, 'exact_union' => true,
+    'partition_count' => 14, 'complete' => true, 'exact_union' => true,
     'expected_test_ids' => $partitionedIds,
     'observed_test_ids' => $partitionedIds,
-    'total_duration_seconds' => 1.0,
+    'total_duration_seconds' => 1.4,
 ];
 $partitionedWinappSuccess = audit_evaluate_winapp_report(
     json_encode($partitionedWinappReport),
-    ['exit_code' => 0, 'timed_out' => false, 'duration_seconds' => 1.0],
+    ['exit_code' => 0, 'timed_out' => false, 'duration_seconds' => 1.4],
     false,
     true,
 );
 audit_test_assert(
     $partitionedWinappSuccess['status'] === 'PASS'
-        && count($partitionedWinappSuccess['partition_processes']) === 10,
-    'Only exact, disjoint and successful ten-way partitions may qualify full discovery.',
+        && count($partitionedWinappSuccess['partition_processes']) === 14,
+    'Only exact, disjoint and successful fourteen-way partitions may qualify full discovery.',
 );
-$splitVisualReport = $partitionedWinappReport;
-$delegatedVisualId = $partitionedIds[9];
-array_pop($splitVisualReport['tests']);
-array_pop($splitVisualReport['partition_processes']);
-$splitVisualReport['counts']['total'] = 9;
-$splitVisualReport['counts']['passed'] = 9;
-$splitVisualReport['partition_proof'] = [
-    'partition_count' => 9,
+$firstSegmentCount = \PhpGallery\Audit\AUDIT_WINAPP_WINDOWS_FIRST_SEGMENT_PARTITION_COUNT;
+$firstSegmentIds = array_slice($partitionedIds, 0, $firstSegmentCount);
+$firstSegmentProcesses = array_slice(
+    $partitionedWinappReport['partition_processes'],
+    0,
+    $firstSegmentCount,
+);
+$firstSegmentDuration = array_sum(array_column(
+    $firstSegmentProcesses,
+    'duration_seconds',
+));
+$firstSegmentReport = $partitionedWinappReport;
+$firstSegmentReport['tests'] = array_slice(
+    $partitionedWinappReport['tests'],
+    0,
+    $firstSegmentCount,
+);
+$firstSegmentReport['counts'] = array_fill_keys(
+    array_keys($firstSegmentReport['counts']),
+    0,
+);
+$firstSegmentReport['counts']['total'] = $firstSegmentCount;
+$firstSegmentReport['counts']['passed'] = $firstSegmentCount;
+$firstSegmentReport['partition_processes'] = $firstSegmentProcesses;
+$firstSegmentReport['partition_proof'] = [
+    'partition_count' => $firstSegmentCount,
     'complete' => true,
     'exact_union' => true,
-    'expected_test_ids' => array_slice($partitionedIds, 0, 9),
-    'observed_test_ids' => array_slice($partitionedIds, 0, 9),
+    'expected_test_ids' => $firstSegmentIds,
+    'observed_test_ids' => $firstSegmentIds,
+    'total_duration_seconds' => $firstSegmentDuration,
+    'windows_segment' => 'first',
+];
+$firstSegmentWithoutScope = audit_evaluate_winapp_report(
+    json_encode($firstSegmentReport),
+    ['exit_code' => 0, 'timed_out' => false, 'duration_seconds' => $firstSegmentDuration],
+    false,
+    true,
+);
+$firstSegmentWrongScope = audit_evaluate_winapp_report(
+    json_encode($firstSegmentReport),
+    ['exit_code' => 0, 'timed_out' => false, 'duration_seconds' => $firstSegmentDuration],
+    false,
+    true,
+    false,
+    null,
+    \PhpGallery\Audit\AUDIT_WINAPP_WINDOWS_SECOND_SEGMENT_PARTITION_COUNT,
+    'second',
+);
+$firstSegmentExactScope = audit_evaluate_winapp_report(
+    json_encode($firstSegmentReport),
+    ['exit_code' => 0, 'timed_out' => false, 'duration_seconds' => $firstSegmentDuration],
+    false,
+    true,
+    false,
+    null,
+    $firstSegmentCount,
+    'first',
+);
+audit_test_assert(
+    $firstSegmentWithoutScope['status'] !== 'PASS'
+        && $firstSegmentWrongScope['status'] !== 'PASS'
+        && $firstSegmentExactScope['status'] === 'PASS'
+        && count($firstSegmentExactScope['partition_processes'])
+            === $firstSegmentCount,
+    'A partial Windows segment requires the exact count and segment identity, distinct from full-suite proof.',
+);
+$secondSegmentCount = \PhpGallery\Audit\AUDIT_WINAPP_WINDOWS_SECOND_SEGMENT_PARTITION_COUNT;
+$secondSegmentIds = array_slice($partitionedIds, $firstSegmentCount);
+$secondSegmentProcesses = array_slice(
+    $partitionedWinappReport['partition_processes'],
+    $firstSegmentCount,
+);
+foreach ($secondSegmentProcesses as $index => &$processRecord) {
+    $processRecord['partition'] = $index + 1;
+}
+unset($processRecord);
+$secondSegmentDuration = array_sum(array_column(
+    $secondSegmentProcesses,
+    'duration_seconds',
+));
+$secondSegmentReport = $partitionedWinappReport;
+$secondSegmentReport['tests'] = array_slice(
+    $partitionedWinappReport['tests'],
+    $firstSegmentCount,
+);
+$secondSegmentReport['counts'] = array_fill_keys(
+    array_keys($secondSegmentReport['counts']),
+    0,
+);
+$secondSegmentReport['counts']['total'] = $secondSegmentCount;
+$secondSegmentReport['counts']['passed'] = $secondSegmentCount;
+$secondSegmentReport['partition_processes'] = $secondSegmentProcesses;
+$secondSegmentReport['partition_proof'] = [
+    'partition_count' => $secondSegmentCount,
+    'complete' => true,
+    'exact_union' => true,
+    'expected_test_ids' => $secondSegmentIds,
+    'observed_test_ids' => $secondSegmentIds,
+    'total_duration_seconds' => $secondSegmentDuration,
+    'windows_segment' => 'second',
+];
+$secondSegmentExactScope = audit_evaluate_winapp_report(
+    json_encode($secondSegmentReport),
+    ['exit_code' => 0, 'timed_out' => false, 'duration_seconds' => $secondSegmentDuration],
+    false,
+    true,
+    false,
+    null,
+    $secondSegmentCount,
+    'second',
+);
+$secondSegmentWrongCount = audit_evaluate_winapp_report(
+    json_encode($secondSegmentReport),
+    ['exit_code' => 0, 'timed_out' => false, 'duration_seconds' => $secondSegmentDuration],
+    false,
+    true,
+    false,
+    null,
+    $firstSegmentCount,
+    'second',
+);
+audit_test_assert(
+    $secondSegmentExactScope['status'] === 'PASS'
+        && count($secondSegmentExactScope['partition_processes'])
+            === $secondSegmentCount
+        && $secondSegmentWrongCount['status'] !== 'PASS',
+    'The second Windows segment requires eight local children and its exact marker/count pair.',
+);
+$restartLateId = 'test_watcher_restart_native.WatcherRestartNativeTests.test_qt_late_saved_finish_recovers_inside_responsive_shell';
+$restartOtherId = 'test_watcher_restart_native.WatcherRestartNativeTests.test_qt_saved_retry_finishes_with_zero_interaction';
+audit_test_assert(
+    !in_array($restartLateId, $firstSegmentIds, true)
+        && !in_array($restartOtherId, $firstSegmentIds, true)
+        && in_array($restartLateId, $secondSegmentIds, true)
+        && in_array($restartOtherId, $secondSegmentIds, true),
+    'Windows segment one excludes the restart class and segment two carries both exact groups.',
+);
+$splitVisualReport = $partitionedWinappReport;
+$delegatedVisualId = $partitionedIds[13];
+array_pop($splitVisualReport['tests']);
+array_pop($splitVisualReport['partition_processes']);
+$splitVisualReport['counts']['total'] = 13;
+$splitVisualReport['counts']['passed'] = 13;
+$splitVisualReport['partition_proof'] = [
+    'partition_count' => 13,
+    'complete' => true,
+    'exact_union' => true,
+    'expected_test_ids' => array_slice($partitionedIds, 0, 13),
+    'observed_test_ids' => array_slice($partitionedIds, 0, 13),
     'delegated_test_ids' => [$delegatedVisualId],
     'canonical_test_ids' => $partitionedIds,
-    'total_duration_seconds' => 0.9,
+    'total_duration_seconds' => 1.3,
 ];
 foreach ($splitVisualReport['partition_processes'] as $index => &$processRecord) {
     $processRecord['partition'] = $index + 1;
@@ -1724,17 +1912,40 @@ foreach ($splitVisualReport['partition_processes'] as $index => &$processRecord)
 unset($processRecord);
 $splitVisualResult = audit_evaluate_winapp_report(
     json_encode($splitVisualReport),
-    ['exit_code' => 0, 'timed_out' => false, 'duration_seconds' => 0.9],
+    ['exit_code' => 0, 'timed_out' => false, 'duration_seconds' => 1.3],
     false,
     true,
     true,
 );
 audit_test_assert(
     $splitVisualResult['status'] === 'PASS'
-        && count($splitVisualResult['partition_processes']) === 9
+        && count($splitVisualResult['partition_processes']) === 13
         && $splitVisualResult['partition_proof']['delegated_test_ids']
             === [$delegatedVisualId],
-    'The split ordinary report must bind nine exact shards to its sole delegated visual identity.',
+    'The split ordinary report must bind thirteen exact shards to its sole delegated visual identity.',
+);
+$splitClassReport = $partitionedWinappReport;
+$splitClassIdentity = 'suite.ThumbnailLarge.test_three';
+$splitClassReport['tests'][2]['id'] = $splitClassIdentity;
+$splitClassReport['partition_processes'][2]['expected_test_ids'] = [
+    $splitClassIdentity,
+];
+$splitClassReport['partition_processes'][2]['observed_test_ids'] = [
+    $splitClassIdentity,
+];
+$splitClassReport['partition_proof']['expected_test_ids'][2] =
+    $splitClassIdentity;
+$splitClassReport['partition_proof']['observed_test_ids'][2] =
+    $splitClassIdentity;
+$splitClassEvaluation = audit_evaluate_winapp_report(
+    json_encode($splitClassReport),
+    ['exit_code' => 0, 'timed_out' => false, 'duration_seconds' => 1.2],
+    false,
+    true,
+);
+audit_test_assert(
+    $splitClassEvaluation['status'] !== 'PASS',
+    'The partition validator must keep non-viewer classes in one child.',
 );
 $misdelegatedVisual = $splitVisualReport;
 $misdelegatedVisual['partition_proof']['delegated_test_ids'] = [$partitionedIds[0]];
@@ -1774,6 +1985,20 @@ audit_test_assert(
     'The delegated visual suite must pass only for the exact selected child ID list.',
 );
 $livenessIds = \PhpGallery\Audit\AUDIT_WINAPP_WATCHER_LIVENESS_TEST_IDS;
+$livenessPartitions = \PhpGallery\Audit\audit_winapp_watcher_liveness_partitions();
+$livenessUnion = array_merge(...array_values($livenessPartitions));
+$livenessSortedIds = $livenessIds;
+sort($livenessUnion, SORT_STRING);
+sort($livenessSortedIds, SORT_STRING);
+audit_test_assert(
+    array_keys($livenessPartitions) === [
+        'core', 'qt-first', 'qt-second', 'restart-qt', 'restart-tk',
+    ]
+        && !in_array([], $livenessPartitions, true)
+        && $livenessSortedIds === $livenessIds
+        && $livenessUnion === $livenessSortedIds,
+    'The hosted native jobs must cover the ordered canonical liveness registry once.',
+);
 $livenessTemplate = $winappReport['tests'][0];
 $livenessReport = $winappReport;
 $livenessReport['tests'] = array_map(
@@ -1802,6 +2027,28 @@ audit_test_assert(
         && array_column($livenessResult['tests'], 'id') === $livenessIds,
     'Watcher liveness must accept only the centrally declared exact selection.',
 );
+foreach ($livenessPartitions as $partitionName => $partitionIds) {
+    $livenessPartitionReport = $livenessReport;
+    $livenessPartitionReport['tests'] = array_values(array_filter(
+        $livenessReport['tests'],
+        static fn (array $test): bool => in_array($test['id'], $partitionIds, true),
+    ));
+    $livenessPartitionReport['counts']['total'] = count($partitionIds);
+    $livenessPartitionReport['counts']['passed'] = count($partitionIds);
+    $livenessPartitionResult = audit_evaluate_winapp_report(
+        json_encode($livenessPartitionReport),
+        ['exit_code' => 0, 'timed_out' => false, 'duration_seconds' => 1.0],
+        false,
+        false,
+        false,
+        $partitionIds,
+    );
+    audit_test_assert(
+        $livenessPartitionResult['status'] === 'PASS'
+            && array_column($livenessPartitionResult['tests'], 'id') === $partitionIds,
+        'Each named liveness job must retain its exact report (' . $partitionName . ').',
+    );
+}
 $skippedLivenessReport = $livenessReport;
 $skippedLivenessReport['tests'][0]['status'] = 'SKIP';
 $skippedLivenessReport['tests'][0]['reason'] = 'Native dependency unavailable.';

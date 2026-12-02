@@ -14,7 +14,7 @@ import base64
 import tempfile
 import time
 from pathlib import Path
-from threading import Event
+from threading import Event, Thread, current_thread
 import unittest
 from types import TracebackType
 from unittest.mock import MagicMock, patch
@@ -25,6 +25,15 @@ from uploader.linking import attempt as linking_attempt
 from uploader.linking import session_lifecycle as linking_session_lifecycle
 from uploader import credential_store as credentials
 from uploader import offline_linking as offline
+from uploader.models import JsonValue
+
+# Purpose: Bound Event waits and worker joins in concurrency regressions.
+# Type: float
+# Units: seconds
+# Scope: WinApp offline-linking fixture workers.
+# Consumers: concurrent refresh and dispatch-failure tests.
+# Rationale: A broken owner must fail the fixture instead of hanging hosted CI.
+TEST_WORKER_JOIN_SECONDS = 5.0
 
 
 def _token(prefix: str, byte: bytes) -> str:
@@ -119,6 +128,15 @@ class _Transaction:
         if self.store.fail_commit:
             raise RuntimeError('private simulated storage failure')
         self.store.record = payload
+        self.store.pending = False
+
+    def abort_unstarted_rotation(self) -> None:
+        """Clear only the fixture fence when transport proves no dispatch.
+
+        Returns:
+            None: The original test credential remains stored and available.
+        """
+        self.store.events.append('abort_unstarted')
         self.store.pending = False
 
 
@@ -536,6 +554,479 @@ class OfflineLinkingTests(unittest.TestCase):
         self.assertEqual([self.access, renewed], [
             call.args[4] for call in request.call_args_list
         ])
+
+    def test_concurrent_expired_requests_share_one_verified_renewal(self) -> None:
+        """Coalesce callers on one exact-account renewal before dispatch.
+
+        Returns:
+            None: Both reads use the same verified renewed bearer and authority.
+        """
+        scope = linking.ROLLING_GALLERIES_SCOPE
+        session = linking.LinkingSession(
+            self.issuer, self.access, time.monotonic() + 100, scope,
+        )
+        self.addCleanup(session.close)
+        session._expires_at = time.monotonic() - 1
+        renewal_started = Event()
+        release_renewal = Event()
+        second_waiting_for_gate = Event()
+        renewed = _token('pgla_', b'd')
+        identity: dict[str, JsonValue] = {
+            'user': {'id': self.account, 'username': 'admin'}, 'scope': scope,
+        }
+        renewal_calls: list[tuple[str, int, str]] = []
+        request_bearers: list[str | None] = []
+        results: list[int] = []
+        failures: list[BaseException] = []
+
+        def renew(cancelled: Event) -> tuple[str, float]:
+            """Hold the first renewal while the second caller reaches admission.
+
+            Args:
+                cancelled (Event): Session-wide cancellation signal.
+
+            Returns:
+                tuple[str, float]: Same-scope access and its monotonic expiry.
+            """
+            self.assertFalse(cancelled.is_set())
+            renewal_calls.append((self.issuer, self.account, scope))
+            renewal_started.set()
+            if not release_renewal.wait(TEST_WORKER_JOIN_SECONDS):
+                raise TimeoutError('Fixture renewal release timed out.')
+            return renewed, time.monotonic() + 100
+
+        session.enable_renewal(renew)
+        gate = session._request_gate
+        acquire = gate.acquire
+
+        def observe_gate_acquire(
+            blocking: bool = True, timeout: float = -1, *,
+            cancelled: Event | None = None,
+        ) -> bool:
+            """Signal when caller two reaches the real session admission gate.
+
+            Args:
+                blocking (bool): Whether the request may wait for admission.
+                timeout (float): Maximum gate wait in seconds.
+                cancelled (Event | None): Optional operation cancellation.
+
+            Returns:
+                bool: Result from the real session gate owner.
+            """
+            if current_thread().name == 'refresh-caller-two':
+                second_waiting_for_gate.set()
+            return acquire(blocking, timeout, cancelled=cancelled)
+
+        def request(
+            _issuer: str, route: str, _method: str, _body: bytes | None,
+            bearer: str | None, *, cancelled: Event,
+        ) -> dict[str, JsonValue]:
+            """Record each protected identity read after renewal.
+
+            Args:
+                _issuer (str): Requested issuer.
+                route (str): Fixed request route.
+                _method (str): HTTP method.
+                _body (bytes | None): Optional request body.
+                bearer (str | None): Bearer admitted for the protected read.
+                cancelled (Event): Shared session lifetime for the identity read.
+
+            Returns:
+                dict[str, JsonValue]: Verified scope and user object with integer
+                    id and string username for the exact authorized account.
+            """
+            self.assertEqual(self.issuer, _issuer)
+            self.assertEqual('app_linking_identity', route)
+            self.assertFalse(cancelled.is_set())
+            request_bearers.append(bearer)
+            return identity
+
+        def first_call() -> None:
+            """Perform the first identity read and capture its result or error.
+
+            Returns:
+                None: Appends one terminal outcome to the fixture collections.
+            """
+            try:
+                results.append(session.identity().user_id)
+            except BaseException as error:
+                failures.append(error)
+
+        def second_call() -> None:
+            """Perform the concurrent identity read through the session gate.
+
+            Returns:
+                None: Appends one terminal outcome to the fixture collections.
+            """
+            first_call()
+
+        with (
+            patch.object(
+                linking_session_lifecycle, '_request_json', side_effect=request,
+            ),
+            patch.object(gate, 'acquire', side_effect=observe_gate_acquire),
+        ):
+            first = Thread(target=first_call, name='refresh-caller-one')
+            second = Thread(target=second_call, name='refresh-caller-two')
+            first.start()
+            self.assertTrue(renewal_started.wait(TEST_WORKER_JOIN_SECONDS))
+            second.start()
+            self.assertTrue(
+                second_waiting_for_gate.wait(TEST_WORKER_JOIN_SECONDS),
+            )
+            release_renewal.set()
+            first.join(TEST_WORKER_JOIN_SECONDS)
+            second.join(TEST_WORKER_JOIN_SECONDS)
+
+        self.assertFalse(first.is_alive())
+        self.assertFalse(second.is_alive())
+        self.assertEqual([], failures)
+        self.assertEqual([self.account, self.account], sorted(results))
+        self.assertEqual([(self.issuer, self.account, scope)], renewal_calls)
+        self.assertEqual([renewed, renewed], request_bearers)
+
+    def test_passive_restore_retries_only_after_discovery_owner_releases(self) -> None:
+        """Retry one completed transient discovery read for the same saved grant.
+
+        Returns:
+            None: One released discovery failure retries with the same issuer,
+                cancellation event and approved scope before any token exchange.
+        """
+        scope = linking.ROLLING_GALLERIES_SCOPE
+        binding = offline.OfflineBinding(self.issuer, self.account, scope)
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        path = offline.offline_binding_path(
+            Path(temporary.name) / 'offline-link.json', self.issuer,
+        )
+        offline.save_offline_binding(path, binding)
+        entered = Event()
+        release = Event()
+        physical_release = Event()
+        cancel_event = Event()
+        discovery_calls: list[tuple[str, Event]] = []
+        results: list[tuple[linking.LinkingSession, linking.LinkedIdentity] | None] = []
+        failures: list[BaseException] = []
+        store = _Store()
+        offline.store_approved_refresh(
+            store, self.issuer, self.account, scope, self.old,
+            offline.OFFLINE_REFRESH_MAX_SECONDS,
+        )
+        response = dict(self.response, scope=scope)
+        identity = {
+            'user': {'id': self.account, 'username': 'admin'}, 'scope': scope,
+        }
+
+        def discovery(
+            issuer: str, operation_cancelled: Event, *,
+            propagate_transport_errors: bool = False,
+        ) -> frozenset[str]:
+            """Hold the first read until its physical owner is released.
+
+            Args:
+                issuer (str): Exact saved issuer supplied to discovery.
+                operation_cancelled (Event): Restore operation lifetime.
+                propagate_transport_errors (bool): Recovery-only error delivery.
+            Returns:
+                frozenset[str]: Existing rolling capability on the retry.
+            Raises:
+                LinkingResponseError: First completed read failed after release.
+            """
+            self.assertEqual(self.issuer, issuer)
+            self.assertIs(cancel_event, operation_cancelled)
+            self.assertTrue(propagate_transport_errors)
+            discovery_calls.append((issuer, operation_cancelled))
+            if len(discovery_calls) == 1:
+                entered.set()
+                if not release.wait(TEST_WORKER_JOIN_SECONDS):
+                    raise TimeoutError('Discovery owner was not released.')
+                physical_release.set()
+                raise linking.LinkingResponseError(
+                    'linking', 'app_linking_discovery', None, 'other',
+                    'transport_failure', request_started=True,
+                    operation_finished=physical_release,
+                )
+            self.assertTrue(physical_release.is_set())
+            self.assertFalse(operation_cancelled.is_set())
+            return frozenset({'rolling_access'})
+
+        def restore() -> None:
+            """Restore the exact saved session and capture its terminal result.
+
+            Returns:
+                None: Appends one restored session or one worker exception.
+            """
+            try:
+                results.append(offline.restore_saved_offline_session(
+                    store, path, binding, cancel_event,
+                    retry_safe_transients=True,
+                ))
+            except BaseException as error:
+                failures.append(error)
+
+        with (
+            patch.object(offline, 'discover_linking_capabilities', side_effect=discovery) as read,
+            patch.object(offline, '_request_json', side_effect=[response, identity]) as send,
+            patch.object(linking_session_lifecycle, '_request_json', return_value=identity),
+            patch.object(store, 'binding_transaction', create=True,
+                         new_callable=MagicMock) as binding_lock,
+        ):
+            worker = Thread(target=restore, name='passive-discovery-restore')
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(TEST_WORKER_JOIN_SECONDS))
+                self.assertEqual(1, read.call_count)
+                send.assert_not_called()
+                self.assertFalse(cancel_event.is_set())
+            finally:
+                release.set()
+                worker.join(TEST_WORKER_JOIN_SECONDS)
+
+        self.assertFalse(worker.is_alive())
+        self.assertTrue(physical_release.is_set())
+        self.assertEqual([], failures)
+        self.assertEqual(2, len(discovery_calls))
+        self.assertEqual(self.issuer, discovery_calls[1][0])
+        self.assertIs(cancel_event, discovery_calls[1][1])
+        binding_lock.assert_called_once_with(self.issuer, self.account)
+        self.assertEqual(2, send.call_count)
+        exchange, verify = send.call_args_list
+        self.assertEqual('app_linking_token', exchange.args[1])
+        self.assertEqual('app_linking_identity', verify.args[1])
+        self.assertEqual({
+            'grant_type': ['refresh_token'],
+            'refresh_token': [self.old],
+            'client_id': [linking.CLIENT_ID],
+        }, parse_qs(exchange.args[3].decode('ascii'), strict_parsing=True))
+        self.assertIsNotNone(results[0])
+        restored, restored_identity = results[0]
+        self.assertEqual(self.account, restored_identity.user_id)
+        self.assertEqual(scope, restored.approved_scope())
+        restored.close()
+
+    def test_passive_restore_retries_only_proven_unstarted_refresh(self) -> None:
+        """Retry one exact refresh only after rollback and physical release.
+
+        Returns:
+            None: A completed no-dispatch failure reuses the original approved
+                issuer, account, scope and refresh value without browser consent.
+        """
+        scope = linking.ROLLING_GALLERIES_SCOPE
+        binding = offline.OfflineBinding(self.issuer, self.account, scope)
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        path = offline.offline_binding_path(
+            Path(temporary.name) / 'offline-link.json', self.issuer,
+        )
+        offline.save_offline_binding(path, binding)
+        entered = Event()
+        release = Event()
+        physical_release = Event()
+        cancel_event = Event()
+        requests: list[tuple[str, str, bytes | None, Event | None]] = []
+        results: list[tuple[linking.LinkingSession, linking.LinkedIdentity] | None] = []
+        failures: list[Exception] = []
+        store = _Store()
+        offline.store_approved_refresh(
+            store, self.issuer, self.account, scope, self.old,
+            offline.OFFLINE_REFRESH_MAX_SECONDS,
+        )
+        store.events.clear()
+        original_record = store.record
+        response = dict(self.response, scope=scope)
+        identity = {
+            'user': {'id': self.account, 'username': 'admin'}, 'scope': scope,
+        }
+
+        def request(
+            issuer: str, route: str, method: str, body: bytes | None,
+            bearer: str | None, *, cancelled: Event | None = None,
+        ) -> dict[str, JsonValue]:
+            """Hold one refresh, then return a verified same-scope rotation.
+
+            Args:
+                issuer (str): Exact binding issuer.
+                route (str): Fixed endpoint selected by offline rotation.
+                method (str): HTTP method selected by offline rotation.
+                body (bytes | None): Encoded refresh form body.
+                bearer (str | None): Optional bearer for this request.
+                cancelled (Event | None): Restore operation cancellation.
+            Returns:
+                dict[str, JsonValue]: Replacement tokens or exact identity.
+            Raises:
+                LinkingResponseError: First POST completed before dispatch.
+            """
+            self.assertEqual(self.issuer, issuer)
+            self.assertIs(cancel_event, cancelled)
+            self.assertFalse(cancel_event.is_set())
+            if route == 'app_linking_identity':
+                self.assertEqual('GET', method)
+                self.assertIsNone(body)
+                self.assertEqual(self.access, bearer)
+                self.assertTrue(store.pending)
+                return identity
+            self.assertEqual('app_linking_token', route)
+            self.assertEqual('POST', method)
+            self.assertIsNone(bearer)
+            requests.append((issuer, route, body, cancelled))
+            self.assertIsNotNone(body)
+            if body is not None:
+                fields = parse_qs(body.decode('ascii'), strict_parsing=True)
+                self.assertEqual({
+                    'grant_type': ['refresh_token'],
+                    'refresh_token': [self.old],
+                    'client_id': [linking.CLIENT_ID],
+                }, fields)
+            if len(requests) == 1:
+                self.assertTrue(store.pending)
+                entered.set()
+                if not release.wait(TEST_WORKER_JOIN_SECONDS):
+                    raise TimeoutError('Refresh owner was not released.')
+                physical_release.set()
+                raise linking.LinkingResponseError(
+                    'linking', 'app_linking_token', None, 'other',
+                    'connect_failure', request_started=False,
+                    operation_finished=physical_release,
+                )
+            self.assertTrue(physical_release.is_set())
+            self.assertEqual(original_record, store.record)
+            self.assertTrue(store.pending)
+            return response
+
+        def restore() -> None:
+            """Run the held saved-link check while the test observes ownership.
+
+            Returns:
+                None: Records the exact restored session or a worker error.
+            """
+            try:
+                results.append(offline.restore_saved_offline_session(
+                    store, path, binding, cancel_event,
+                    retry_safe_transients=True,
+                ))
+            except Exception as error:
+                failures.append(error)
+
+        with (
+            patch.object(offline, 'discover_linking_capabilities',
+                         return_value=frozenset({'rolling_access'})) as discovery,
+            patch.object(offline, '_request_json', side_effect=request) as send,
+            patch.object(linking_session_lifecycle, '_request_json', return_value=identity),
+            patch.object(store, 'binding_transaction', create=True,
+                         new_callable=MagicMock) as binding_lock,
+        ):
+            worker = Thread(target=restore, name='passive-token-restore')
+            worker.start()
+            try:
+                self.assertTrue(entered.wait(TEST_WORKER_JOIN_SECONDS))
+                self.assertEqual(1, len(requests))
+                self.assertTrue(store.pending)
+                self.assertEqual(original_record, store.record)
+            finally:
+                release.set()
+                worker.join(TEST_WORKER_JOIN_SECONDS)
+
+        self.assertFalse(worker.is_alive())
+        self.assertEqual([], failures)
+        self.assertEqual(1, discovery.call_count)
+        self.assertEqual(3, send.call_count)
+        self.assertEqual(2, len(requests))
+        self.assertTrue(physical_release.is_set())
+        self.assertFalse(cancel_event.is_set())
+        self.assertEqual(2, binding_lock.call_count)
+        binding_lock.assert_called_with(self.issuer, self.account)
+        self.assertFalse(store.pending)
+        self.assertNotEqual(original_record, store.record)
+        self.assertEqual(['enter', 'read', 'begin', 'abort_unstarted', 'exit',
+                          'enter', 'read', 'begin', 'commit', 'exit'], store.events)
+        self.assertEqual(1, len(results))
+        self.assertIsNotNone(results[0])
+        restored, restored_identity = results[0]
+        self.assertEqual(self.account, restored_identity.user_id)
+        self.assertEqual(scope, restored.approved_scope())
+        restored.close()
+
+    def test_pre_dispatch_renewal_failure_keeps_live_session_retryable(self) -> None:
+        """Keep exact rolling consent ready after completed no-dispatch proof.
+
+        Returns:
+            None: The next protected read renews the same account and scope
+                without closing the existing session or broadening consent.
+        """
+        scope = linking.ROLLING_GALLERIES_SCOPE
+        binding = offline.OfflineBinding(self.issuer, self.account, scope)
+        session = linking.LinkingSession(
+            self.issuer, self.access, time.monotonic() + 100, scope,
+        )
+        self.addCleanup(session.close)
+        session._expires_at = time.monotonic() - 1
+        finished = Event()
+        finished.set()
+        error = linking.LinkingResponseError(
+            'linking', 'app_linking_token', None, 'other', 'connect_failure',
+            request_started=False, operation_finished=finished,
+        )
+        renewed = _token('pgla_', b'e')
+        renewed_access = offline.OfflineAccess(
+            self.issuer, self.account, scope, time.monotonic() + 100,
+            renewed, 'admin',
+        )
+        identity = {
+            'user': {'id': self.account, 'username': 'admin'}, 'scope': scope,
+        }
+        with (
+            patch.object(
+                offline, 'rotate_saved_offline_access',
+                side_effect=[error, renewed_access],
+            ) as rotate,
+            patch.object(
+                linking_session_lifecycle, '_request_json',
+                return_value=identity,
+            ) as request,
+        ):
+            offline.enable_rolling_renewal(
+                session, self.store, Path('saved-link'), binding,
+            )
+            with self.assertRaises(linking.LinkingResponseError):
+                session.identity()
+            self.assertTrue(session.available())
+            self.assertEqual(self.account, session.identity().user_id)
+
+        self.assertEqual(2, rotate.call_count)
+        self.assertEqual(
+            (self.store, Path('saved-link'), binding, session._cancelled),
+            rotate.call_args.args,
+        )
+        request.assert_called_once()
+        self.assertEqual(renewed, request.call_args.args[4])
+
+    def test_proven_pre_dispatch_failure_releases_only_its_refresh_fence(self) -> None:
+        """Keep the old exact grant retryable when token dispatch never began.
+
+        Returns:
+            None: Verified pre-dispatch failure clears only its fence and the
+                next explicit refresh can rotate the same approved credential.
+        """
+        finished = Event()
+        finished.set()
+        refusal = linking.LinkingResponseError(
+            'linking', 'app_linking_token', None, 'other', 'connect_failure',
+            request_started=False, operation_finished=finished,
+        )
+        with patch.object(offline, '_request_json', side_effect=[
+            refusal, self.response, self.identity,
+        ]) as send:
+            with self.assertRaises(linking.LinkingResponseError) as caught:
+                self._rotate()
+            self.assertIs(refusal, caught.exception)
+            self.assertFalse(self.store.pending)
+            self.assertEqual(self.old, offline._unpack_refresh(
+                self.store.record, self.scope,
+            ))
+            result = self._rotate()
+
+        self.assertEqual(self.access, result.token)
+        self.assertEqual(3, send.call_count)
 
     def test_saved_rolling_refusal_alone_clears_credential_and_hint(self) -> None:
         """Keep a failed refresh fenced unless the server definitely refused it.

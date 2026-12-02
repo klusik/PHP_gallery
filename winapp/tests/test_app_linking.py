@@ -49,7 +49,9 @@ from uploader.linking import session_lifecycle as linking_session_lifecycle
 from uploader.linking import session_media_access as linking_session_media_access
 from uploader.linking import transport as linking_transport
 from uploader.models import JsonValue
-from uploader.gallery_media_cache import GalleryMediaCache, PHOTO_CACHE_FRESH_SECONDS
+from uploader.gallery_media_cache import (
+    GalleryMediaCache, PHOTO_CACHE_FRESH_SECONDS, PhotoCacheReceipt,
+)
 from uploader.passive_server_timing import PassiveServerTiming
 from uploader import gallery_media_cache, offline_linking, session_resume
 from uploader.credential_store import CredentialStoreUnavailable
@@ -91,6 +93,26 @@ TEST_REQUEST_DEADLINE_SECONDS = 0.25
 # Rationale: 0.15s confirms most of the 0.25s budget was observed; the existing
 # two-second worker wait remains the scheduling ceiling.
 TEST_ADMISSION_WAIT_MIN_SECONDS = 0.15
+
+# Purpose: Keep a fake physical response owner alive after its caller deadline.
+# Type: float. Units: seconds. Scope: one held response-header phase regression.
+# Consumers: The held-header/passive-link regression in LinkingDeliveryTests.
+# Rationale: Eight seconds leaves ample assertion time while remaining bounded.
+TEST_HELD_HEADER_OWNER_SECONDS = 4 * TEST_WORKER_WAIT_SECONDS
+
+# Purpose: Keep a TCP connect or TLS handshake owned beyond its caller deadline.
+# Type: float. Units: seconds. Scope: one HTTPS connection-phase regression.
+# Consumers: LinkingTransportTests TCP and TLS ownership regressions.
+# Rationale: Eight seconds leaves time to prove that a second caller cannot
+# start a competing connection or handshake.
+TEST_HELD_CONNECT_PHASE_SECONDS = 4 * TEST_WORKER_WAIT_SECONDS
+
+# Purpose: Keep one foreground request at queue head across repeated wakeups.
+# Type: int. Units: condition wake slices. Scope: one fair-gate contention test.
+# Consumers: LinkingTransportTests.test_foreground_stays_ahead_of_sustained_preloads.
+# Rationale: Six explicit notifications model repeated cancellation polls without
+# waiting for real-time poll intervals.
+TEST_FAIR_GATE_POLL_SLICES = 6
 
 # Type: str. Units: Base32 characters. Scope: one synthetic browser handoff.
 # Consumers: push-response tests. Rationale: canonical 128-bit value models
@@ -248,6 +270,171 @@ class LinkingTransportTests(unittest.TestCase):
         self.assertFalse(gate.locked())
         with self.assertRaises(ValueError):
             gate.release()
+
+    def test_foreground_stays_ahead_of_sustained_preloads(self) -> None:
+        """Keep one foreground transport pinned ahead across preload arrivals.
+
+        Returns:
+            None: One real foreground ticket survives six controlled poll slices;
+                later preload tickets follow it when the held slot is released.
+        """
+        gate = linking_core._FairRequestGate()
+        self.assertTrue(gate.acquire(blocking=False))
+        foreground_cancel = threading.Event()
+        registrations: queue.Queue[tuple[str, tuple[object, ...]]] = queue.Queue()
+        request_order: list[str] = []
+        outcomes: dict[str, object] = {}
+        errors: list[Exception] = []
+        owner_names = ["foreground"]
+        tickets: dict[str, object] = {}
+        workers: list[threading.Thread] = []
+        original_wait = gate._condition.wait
+        fixture_holds_slot = True
+
+        def observed_wait(timeout: float | None = None) -> bool:
+            """Record each real queued wait and its stable FIFO ticket.
+
+            Args:
+                timeout (float | None): Requested gate wait bound. The fixture
+                    drives wakeups explicitly so wall-clock scheduling cannot
+                    add a spurious registration between test steps.
+
+            Returns:
+                bool: Result of the original condition wait.
+            """
+            owner_name = threading.current_thread().name
+            registrations.put((owner_name, tuple(gate._waiters)))
+            return original_wait()
+
+        def start_request(
+            name: str, cancelled: threading.Event | None = None,
+        ) -> None:
+            """Run one actual linking transport owner on the shared fair gate.
+
+            Args:
+                name (str): Owner label recorded when its request is served.
+                cancelled (threading.Event | None): Foreground cancellation polls.
+
+            Returns:
+                None: Stores success or the owner exception for final assertions.
+            """
+            def request_once(
+                _control: linking_core._LinkingTransportControl,
+            ) -> dict[str, JsonValue]:
+                """Record service order after the transport owns the gate.
+
+                Args:
+                    _control (_LinkingTransportControl): Admitted request control.
+
+                Returns:
+                    dict[str, JsonValue]: Empty successful fixture response.
+                """
+                request_order.append(name)
+                return {}
+
+            def run() -> None:
+                """Execute and retain one result without leaking a thread error.
+
+                Returns:
+                    None: Captures this transport's terminal outcome.
+                """
+                try:
+                    outcomes[name] = linking_transport._run_linking_transport(
+                        request_once,
+                        cancelled,
+                        TEST_WORKER_WAIT_SECONDS,
+                        TEST_WORKER_WAIT_SECONDS,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    errors.append(exc)
+
+            worker = threading.Thread(target=run, name=name, daemon=True)
+            workers.append(worker)
+            worker.start()
+
+        def take_registration(expected_name: str) -> tuple[object, ...]:
+            """Wait for one owner to enter its real FIFO condition wait.
+
+            Args:
+                expected_name (str): Caller whose initial ticket is expected.
+
+            Returns:
+                tuple[object{}, ...]: Opaque gate tickets in current FIFO order.
+
+            Raises:
+                AssertionError: Another waiter registered first or no wait occurred.
+            """
+            try:
+                owner_name, ticket = registrations.get(
+                    timeout=TEST_WORKER_WAIT_SECONDS,
+                )
+            except queue.Empty as exc:
+                raise AssertionError("Transport did not register a gate ticket.") from exc
+            self.assertEqual(expected_name, owner_name)
+            return ticket
+
+        try:
+            with mock.patch.object(
+                linking_transport, "_LINKING_TRANSPORT_SLOTS", gate,
+            ), mock.patch.object(
+                gate._condition, "wait", observed_wait,
+            ):
+                start_request("foreground", foreground_cancel)
+                initial_foreground_waiters = take_registration("foreground")
+                self.assertEqual(1, len(initial_foreground_waiters))
+                foreground_ticket = initial_foreground_waiters[0]
+                tickets["foreground"] = foreground_ticket
+
+                for slice_index in range(TEST_FAIR_GATE_POLL_SLICES):
+                    preload_name = f"preload-{slice_index:02d}"
+                    owner_names.append(preload_name)
+                    start_request(preload_name)
+                    preload_waiters = take_registration(preload_name)
+                    self.assertEqual(owner_names[:-1], list(tickets))
+                    self.assertEqual(len(owner_names), len(preload_waiters))
+                    tickets[preload_name] = preload_waiters[-1]
+                    self.assertIs(gate._waiters[0], foreground_ticket)
+
+                    with gate._condition:
+                        gate._condition.notify_all()
+
+                    rewaited: set[str] = set()
+                    while rewaited != set(owner_names):
+                        try:
+                            owner_name, waiting_snapshot = registrations.get(
+                                timeout=TEST_WORKER_WAIT_SECONDS,
+                            )
+                        except queue.Empty as exc:
+                            raise AssertionError(
+                                "A queued request did not return to its wait slice."
+                            ) from exc
+                        self.assertIn(owner_name, owner_names)
+                        self.assertEqual(
+                            [tickets[name] for name in owner_names],
+                            list(waiting_snapshot),
+                        )
+                        rewaited.add(owner_name)
+                    self.assertIs(gate._waiters[0], foreground_ticket)
+                    self.assertEqual(
+                        [tickets[name] for name in owner_names],
+                        list(gate._waiters),
+                    )
+
+                gate.release()
+                fixture_holds_slot = False
+                for worker in workers:
+                    worker.join(TEST_WORKER_WAIT_SECONDS)
+        finally:
+            if fixture_holds_slot:
+                gate.release()
+            for worker in workers:
+                worker.join(TEST_WORKER_WAIT_SECONDS)
+
+        self.assertFalse(any(worker.is_alive() for worker in workers))
+        self.assertEqual([], errors)
+        self.assertEqual(owner_names, request_order)
+        self.assertEqual(set(owner_names), set(outcomes))
+        self.assertFalse(gate.locked())
 
     def setUp(self) -> None:
         """Provide a local listener whose requests are supplied by each test.
@@ -1708,17 +1895,20 @@ class LinkingTransportTests(unittest.TestCase):
         outcome: list[str] = []
         original_thread = threading.Thread
 
-        def acquire_wait(*, timeout: float) -> bool:
+        def acquire_wait(
+            *, timeout: float, cancelled: threading.Event | None = None,
+        ) -> bool:
             """Signal that the caller reached slot admission before waiting.
 
             Args:
-                timeout (float): Remaining bounded transport deadline slice.
+                timeout (float): Remaining bounded transport deadline.
+                cancelled (threading.Event | None): The caller's stop signal.
 
             Returns:
                 bool: Result from the real process-wide bounded semaphore.
             """
             waiting.set()
-            return slots.acquire(timeout=timeout)
+            return slots.acquire(timeout=timeout, cancelled=cancelled)
 
         def request_once(
             control: linking_transport._LinkingTransportControl,
@@ -1856,17 +2046,20 @@ class LinkingTransportTests(unittest.TestCase):
         outcome: list[str] = []
         original_thread = threading.Thread
 
-        def acquire_wait(*, timeout: float) -> bool:
+        def acquire_wait(
+            *, timeout: float, cancelled: threading.Event | None = None,
+        ) -> bool:
             """Observe a wait while delegating to the held real semaphore.
 
             Args:
-                timeout (float): Remaining deadline slice for this wait.
+                timeout (float): Remaining deadline for this admission.
+                cancelled (threading.Event | None): The caller's stop signal.
 
             Returns:
                 bool: Whether the real process-wide slot was admitted.
             """
             waiting.set()
-            return slots.acquire(timeout=timeout)
+            return slots.acquire(timeout=timeout, cancelled=cancelled)
 
         def call_transport() -> None:
             """Capture a fixed terminal marker for the waiting caller.
@@ -1925,17 +2118,20 @@ class LinkingTransportTests(unittest.TestCase):
         waiting = threading.Event()
         original_thread = threading.Thread
 
-        def acquire_wait(*, timeout: float) -> bool:
+        def acquire_wait(
+            *, timeout: float, cancelled: threading.Event | None = None,
+        ) -> bool:
             """Signal bounded admission and delegate to the held semaphore.
 
             Args:
-                timeout (float): Remaining total-request deadline slice.
+                timeout (float): Remaining total-request deadline.
+                cancelled (threading.Event | None): The caller's stop signal.
 
             Returns:
                 bool: Whether the fixture's real semaphore became available.
             """
             waiting.set()
-            return slots.acquire(timeout=timeout)
+            return slots.acquire(timeout=timeout, cancelled=cancelled)
 
         gate = mock.Mock()
         gate.acquire.side_effect = acquire_wait
@@ -1962,6 +2158,59 @@ class LinkingTransportTests(unittest.TestCase):
         self.assertLess(elapsed, TEST_WORKER_WAIT_SECONDS)
         thread_factory.assert_not_called()
         gate.release.assert_not_called()
+
+    def test_transport_keeps_its_fifo_ticket_across_cancellation_polls(self) -> None:
+        """Keep the registered place in line while a physical request is held.
+
+        Returns:
+            None: One ticket survives every cancellation poll and withdraws at
+                the virtual deadline without releasing the held request.
+        """
+        gate = linking_core._FairRequestGate()
+        self.assertTrue(gate.acquire(blocking=False))
+        tickets: list[object] = []
+        now = 0.0  # Virtual monotonic clock origin.
+        clock = mock.Mock(wraps=time)
+        clock.monotonic.side_effect = lambda: now
+        cancelled = threading.Event()
+        request = mock.Mock(return_value={})
+
+        def elapse(timeout: float | None = None) -> bool:
+            """Advance each real gate wait to its next virtual wakeup.
+
+            Args:
+                timeout (float | None): Gate wait in seconds, bounded here.
+            Returns:
+                bool: False because virtual time expired without notification.
+            """
+            nonlocal now
+            self.assertIsNotNone(timeout)
+            assert timeout is not None
+            tickets.append(gate._waiters[0])
+            now += timeout
+            return False
+
+        try:
+            with (
+                mock.patch.object(linking_transport, '_LINKING_TRANSPORT_SLOTS', gate),
+                mock.patch.object(linking_transport, 'time', clock),
+                mock.patch.object(linking_core, 'time', clock),
+                mock.patch.object(gate._condition, 'wait', elapse),
+                self.assertRaises(linking.LinkingResponseError) as raised,
+            ):
+                linking_transport._run_linking_transport(
+                    request, cancelled, TEST_REQUEST_DEADLINE_SECONDS,
+                    TEST_WORKER_WAIT_SECONDS,
+                )
+            self.assertEqual('slot', raised.exception.transport_step)
+            self.assertGreater(len(tickets), 1)
+            self.assertTrue(all(ticket is tickets[0] for ticket in tickets))
+            self.assertAlmostEqual(TEST_REQUEST_DEADLINE_SECONDS, now)
+            self.assertFalse(gate._waiters)
+            self.assertTrue(gate.locked())
+            request.assert_not_called()
+        finally:
+            gate.release()
 
     def test_json_header_timeout_keeps_its_observed_transport_step(self) -> None:
         """Report the JSON response-header wait without its issuer or error text.
@@ -1995,21 +2244,24 @@ class LinkingTransportTests(unittest.TestCase):
             None: The caller refuses before creating a transport worker.
         """
         slots = linking_core._LINKING_TRANSPORT_SLOTS
-        cancelled = threading.Event()
+        stop_signal = threading.Event()
         original_thread = threading.Thread
 
-        def acquire_then_cancel(*, timeout: float) -> bool:
+        def acquire_then_cancel(
+            *, timeout: float, cancelled: threading.Event | None = None,
+        ) -> bool:
             """Acquire the actual slot and set cancellation before returning.
 
             Args:
-                timeout (float): Remaining total-request deadline slice.
+                timeout (float): Remaining total-request deadline.
+                cancelled (threading.Event | None): Stop signal set upon admission.
 
             Returns:
                 bool: True after the actual semaphore grants its slot.
             """
-            acquired = slots.acquire(timeout=timeout)
+            acquired = slots.acquire(timeout=timeout, cancelled=cancelled)
             if acquired:
-                cancelled.set()
+                stop_signal.set()
             return acquired
 
         gate = mock.Mock()
@@ -2020,11 +2272,11 @@ class LinkingTransportTests(unittest.TestCase):
                 mock.patch.object(threading, 'Thread', thread_factory):
             with self.assertRaises(linking.LinkingError):
                 linking_transport._run_linking_transport(
-                    lambda _control: {}, cancelled, TEST_WORKER_WAIT_SECONDS,
+                    lambda _control: {}, stop_signal, TEST_WORKER_WAIT_SECONDS,
                     TEST_WORKER_WAIT_SECONDS,
                 )
 
-        self.assertTrue(cancelled.is_set())
+        self.assertTrue(stop_signal.is_set())
         thread_factory.assert_not_called()
         self.assertEqual(1, gate.release.call_count)
         self.assertTrue(slots.acquire(timeout=TEST_WORKER_WAIT_SECONDS))
@@ -2056,6 +2308,129 @@ class LinkingTransportTests(unittest.TestCase):
         self.assertEqual(1, gate.release.call_count)
         self.assertTrue(slots.acquire(timeout=TEST_WORKER_WAIT_SECONDS))
         slots.release()
+
+    def test_transport_failed_start_fences_delayed_target(self) -> None:
+        """Reject a late target after a refused start without any network work.
+
+        Returns:
+            None: The refused caller releases its slot exactly once and a
+                delayed entry cannot dispatch or publish a second completion.
+        """
+        slots = linking_core._FairRequestGate()
+        release = mock.Mock(wraps=slots.release)
+        request = mock.Mock(return_value={})
+        factory = mock.Mock()
+        factory.return_value.start.side_effect = RuntimeError('start refused')
+        with mock.patch.object(linking_transport, '_LINKING_TRANSPORT_SLOTS', slots), \
+                mock.patch.object(slots, 'release', release), \
+                mock.patch.object(threading, 'Thread', factory):
+            with self.assertRaises(linking.LinkingResponseError) as raised:
+                linking_transport._run_linking_transport(
+                    request, None, TEST_WORKER_WAIT_SECONDS,
+                    TEST_WORKER_WAIT_SECONDS,
+                )
+            self.assertTrue(raised.exception.operation_finished.is_set())
+            self.assertFalse(raised.exception.request_started)
+            self.assertFalse(slots.locked())
+            # Invoke the captured target only after the refusal released its
+            # slot, representing a native thread that entered Python late.
+            factory.call_args.kwargs['target']()
+            request.assert_not_called()
+            release.assert_called_once_with()
+            self.assertFalse(slots.locked())
+
+    def test_transport_start_exception_retains_admitted_worker(self) -> None:
+        """Exercise a start wrapper raising after a real worker enters.
+
+        Returns:
+            None: A cancelled caller cannot release a held request's slot
+                or mark physical completion early; an already completed
+                worker still supplies the exact response instead of a retry.
+        """
+        original_start = threading.Thread.start
+        for completed_before_raise in (False, True):
+            with self.subTest(completed=completed_before_raise):
+                slots = linking_core._FairRequestGate()
+                entered = threading.Event()
+                release = threading.Event()
+                cancelled = threading.Event()
+                workers: list[threading.Thread] = []
+                controls: list[linking_transport._LinkingTransportControl] = []
+                if completed_before_raise:
+                    release.set()
+
+                def request_once(
+                    control: linking_transport._LinkingTransportControl,
+                ) -> dict[str, JsonValue]:
+                    """Hold a dispatched request until its fixture releases it.
+
+                    Args:
+                        control (_LinkingTransportControl): Actual request owner.
+                    Returns:
+                        dict[str, JsonValue]: Exact synthetic successful reply.
+                    """
+                    controls.append(control)
+                    control.mark_request_started()
+                    entered.set()
+                    if not release.wait(TEST_WORKER_WAIT_SECONDS):
+                        raise TimeoutError('Fixture release was not observed.')
+                    return {'ok': True}
+
+                def start_then_raise(thread: threading.Thread) -> None:
+                    """Start a real worker, then fail its caller-side wrapper.
+
+                    Args:
+                        thread (threading.Thread): Exact transport worker.
+                    Returns:
+                        None: Raises after entry, optionally after completion.
+                    """
+                    workers.append(thread)
+                    original_start(thread)
+                    if not entered.wait(TEST_WORKER_WAIT_SECONDS):
+                        raise RuntimeError('Fixture entry was not observed.')
+                    if completed_before_raise:
+                        thread.join(TEST_WORKER_WAIT_SECONDS)
+                    else:
+                        cancelled.set()
+                    raise RuntimeError('Fixture start wrapper failed.')
+
+                with mock.patch.object(
+                    linking_transport, '_LINKING_TRANSPORT_SLOTS', slots,
+                ), mock.patch.object(threading.Thread, 'start', start_then_raise):
+                    try:
+                        if completed_before_raise:
+                            result = linking_transport._run_linking_transport(
+                                request_once, cancelled, TEST_WORKER_WAIT_SECONDS,
+                                TEST_WORKER_WAIT_SECONDS,
+                            )
+                            self.assertEqual({'ok': True}, result)
+                            self.assertFalse(workers[0].is_alive())
+                        else:
+                            with self.assertRaises(linking.LinkingResponseError) as raised:
+                                linking_transport._run_linking_transport(
+                                    request_once, cancelled, TEST_WORKER_WAIT_SECONDS,
+                                    TEST_WORKER_WAIT_SECONDS,
+                                )
+                            self.assertTrue(entered.is_set())
+                            self.assertTrue(raised.exception.request_started)
+                            self.assertIs(
+                                raised.exception.operation_finished,
+                                controls[0].operation_finished,
+                            )
+                            self.assertFalse(controls[0].operation_finished.is_set())
+                            self.assertTrue(slots.locked())
+                    finally:
+                        release.set()
+                        for worker in workers:
+                            worker.join(TEST_WORKER_WAIT_SECONDS)
+                    self.assertTrue(entered.is_set())
+                    self.assertEqual(1, len(workers))
+                    self.assertEqual(1, len(controls))
+                    self.assertFalse(workers[0].is_alive())
+                    self.assertTrue(controls[0].operation_finished.is_set())
+                    self.assertFalse(slots.locked())
+                    self.assertTrue(slots.acquire(blocking=False))
+                    slots.release()
 
     def test_late_dns_does_not_start_connection_and_bounds_new_workers(self) -> None:
         """Cancel DNS work and bound a later caller waiting for its worker slot.
@@ -2213,6 +2588,305 @@ class LinkingTransportTests(unittest.TestCase):
                 timeout=TEST_WORKER_WAIT_SECONDS,
             ))
             linking_core._LINKING_TRANSPORT_SLOTS.release()
+
+    def test_tcp_connect_deadline_keeps_owner_and_prevents_late_tls(self) -> None:
+        """Bound a caller while its exact native TCP connection still drains.
+
+        Returns:
+            None: One held connect retains the physical slot, an independent
+                issuer waits, and the expired attempt cannot enter TLS.
+        """
+        connect_entered = threading.Event()
+        release_connect = threading.Event()
+        context = mock.Mock()
+        addresses = [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('127.0.0.1', 443))]
+
+        def held_connect(address: tuple[str, int]) -> None:
+            """Hold the selected TCP peer beyond the caller deadline.
+
+            Args:
+                address (tuple[str, int]): Numeric test peer and HTTPS port.
+            Returns:
+                None: Releases the fake socket call after the deadline.
+            Raises:
+                TimeoutError: The fixture did not release its own barrier.
+            """
+            self.assertEqual(addresses[0][-1], address)
+            connect_entered.set()
+            if not release_connect.wait(TEST_HELD_CONNECT_PHASE_SECONDS):
+                raise TimeoutError('Held TCP connect was not released.')
+
+        self.listener.connect.side_effect = held_connect
+        self.addCleanup(release_connect.set)
+        with (
+            mock.patch.object(
+                linking_transport, 'LINKING_REQUEST_DEADLINE_SECONDS',
+                TEST_REQUEST_DEADLINE_SECONDS,
+            ),
+            mock.patch.object(socket, 'getaddrinfo', return_value=addresses),
+            mock.patch.object(ssl, 'create_default_context', return_value=context),
+        ):
+            try:
+                with self.assertRaises(linking.LinkingResponseError) as first:
+                    linking_transport._request_json(
+                        'https://gallery.example/Galerie',
+                        'app_linking_discovery', 'GET', None, None,
+                    )
+                self.assertTrue(connect_entered.is_set())
+                self.assertEqual('connect', first.exception.transport_step)
+                self.assertFalse(first.exception.request_started)
+                finished = first.exception.operation_finished
+                assert finished is not None
+                self.assertFalse(finished.is_set())
+                self.assertTrue(linking_core._LINKING_TRANSPORT_SLOTS.locked())
+                with self.assertRaises(linking.LinkingResponseError) as second:
+                    linking_transport._request_json(
+                        'https://other.example/Galerie',
+                        'app_linking_discovery', 'GET', None, None,
+                    )
+                self.assertEqual('slot', second.exception.transport_step)
+                self.assertFalse(second.exception.request_started)
+                socket.socket.assert_called_once()
+            finally:
+                release_connect.set()
+                self.assertTrue(linking_core._LINKING_TRANSPORT_SLOTS.acquire(
+                    timeout=TEST_WORKER_WAIT_SECONDS,
+                ))
+                linking_core._LINKING_TRANSPORT_SLOTS.release()
+
+            self.assertTrue(finished.is_set())
+            self.listener.connect.assert_called_once()
+            context.wrap_socket.assert_not_called()
+
+    def test_tls_handshake_deadline_retains_one_physical_owner_and_bounds_next_caller(
+        self,
+    ) -> None:
+        """Keep one TLS worker owner after its caller deadline expires.
+
+        Returns:
+            None: A second caller expires at slot admission without starting an
+                overlapping socket or handshake; release drains the original owner.
+        """
+        handshake_entered = threading.Event()
+        release_handshake = threading.Event()
+
+        def release_physical_handshake() -> None:
+            """Release the handshake and drain the original transport slot.
+
+            Returns:
+                None: No TLS worker remains to affect subsequent transport tests.
+            """
+            release_handshake.set()
+            if linking_core._LINKING_TRANSPORT_SLOTS.acquire(
+                    timeout=TEST_WORKER_WAIT_SECONDS):
+                linking_core._LINKING_TRANSPORT_SLOTS.release()
+
+        self.addCleanup(release_physical_handshake)
+        raw_socket = self.listener
+        tls_socket = mock.MagicMock()
+        context = mock.Mock()
+        context.wrap_socket.return_value = tls_socket
+        handshake_calls: list[None] = []
+
+        def hold_handshake() -> None:
+            """Hold the wrapped TLS socket until explicit test release.
+
+            Returns:
+                None: Models one native handshake that outlives its caller.
+            """
+            handshake_calls.append(None)
+            handshake_entered.set()
+            if not release_handshake.wait(TEST_HELD_CONNECT_PHASE_SECONDS):
+                raise TimeoutError('Held TLS handshake was not released.')
+
+        tls_socket.do_handshake.side_effect = hold_handshake
+        worker_starts: list[str] = []
+        original_start = threading.Thread.start
+
+        def count_transport_start(thread: threading.Thread) -> None:
+            """Count actual linker workers without changing thread behavior.
+
+            Args:
+                thread (threading.Thread): Worker candidate being started.
+
+            Returns:
+                None: Starts the thread only after recording transport ownership.
+            """
+            if thread.name == 'PHPGalleryLinkTransport':
+                worker_starts.append(thread.name)
+            original_start(thread)
+
+        addresses = [(socket.AF_INET, socket.SOCK_STREAM, 6, '', ('127.0.0.1', 443))]
+        with (
+            mock.patch.object(
+                linking_transport, 'LINKING_REQUEST_DEADLINE_SECONDS',
+                TEST_REQUEST_DEADLINE_SECONDS,
+            ),
+            mock.patch.object(socket, 'getaddrinfo', return_value=addresses),
+            mock.patch.object(ssl, 'create_default_context', return_value=context),
+            mock.patch.object(threading.Thread, 'start', count_transport_start),
+        ):
+            with self.assertRaises(linking.LinkingResponseError) as first:
+                linking_transport._request_json(
+                    'https://gallery.example/Galerie',
+                    'app_linking_discovery', 'GET', None, None,
+                )
+            self.assertTrue(handshake_entered.is_set())
+            self.assertEqual('tls', first.exception.transport_step)
+            self.assertFalse(first.exception.request_started)
+            operation_finished = first.exception.operation_finished
+            assert operation_finished is not None
+            self.assertFalse(operation_finished.is_set())
+            self.assertTrue(linking_core._LINKING_TRANSPORT_SLOTS.locked())
+
+            started = time.monotonic()
+            with self.assertRaises(linking.LinkingResponseError) as second:
+                linking_transport._request_json(
+                    'https://gallery.example/Galerie',
+                    'app_linking_discovery', 'GET', None, None,
+                )
+            elapsed = time.monotonic() - started
+            self.assertEqual('slot', second.exception.transport_step)
+            self.assertFalse(second.exception.request_started)
+            self.assertGreaterEqual(elapsed, TEST_ADMISSION_WAIT_MIN_SECONDS)
+            self.assertLess(elapsed, TEST_WORKER_WAIT_SECONDS)
+            self.assertEqual(['PHPGalleryLinkTransport'], worker_starts)
+            self.assertEqual(1, len(handshake_calls))
+            context.wrap_socket.assert_called_once_with(
+                raw_socket, server_hostname='gallery.example',
+                do_handshake_on_connect=False,
+            )
+            socket.socket.assert_called_once_with(
+                socket.AF_INET, socket.SOCK_STREAM, 6,
+            )
+
+            release_handshake.set()
+            self.assertTrue(operation_finished.wait(TEST_WORKER_WAIT_SECONDS))
+            self.assertTrue(linking_core._LINKING_TRANSPORT_SLOTS.acquire(
+                timeout=TEST_WORKER_WAIT_SECONDS,
+            ))
+            linking_core._LINKING_TRANSPORT_SLOTS.release()
+
+    def test_held_response_headers_retain_slot_until_next_caller_progresses(self) -> None:
+        """Keep one header-phase owner exclusive through its caller deadline.
+
+        Returns:
+            None: The expired request is never replayed, and the next admitted
+                request progresses only after physical response release.
+        """
+        headers_entered = threading.Event()
+        release_headers = threading.Event()
+        second_started = threading.Event()
+        second_finished = threading.Event()
+        self.addCleanup(release_headers.set)
+        controls: list[linking_transport._LinkingTransportControl] = []
+        connections = [mock.MagicMock(), mock.MagicMock()]
+        headers = Message()
+        headers['Content-Type'] = 'application/json'
+        headers['Cache-Control'] = 'no-store'
+        response = mock.MagicMock()
+        response.status = 201  # Pushed authorization uses Created.
+        response.headers = headers
+        response.read.return_value = b'{"ok":true}'
+        response.__enter__.return_value = response
+
+        def held_headers() -> mock.MagicMock:
+            """Hold the first worker between response headers and its body.
+
+            Returns:
+                MagicMock: The fixed successful JSON response after release.
+            """
+            headers_entered.set()
+            if not release_headers.wait(TEST_HELD_HEADER_OWNER_SECONDS):
+                raise TimeoutError('Held response headers were not released.')
+            return response
+
+        connections[0].getresponse.side_effect = held_headers
+        connections[1].getresponse.return_value = response
+
+        def connection_for_request(
+            parsed: SplitResult,
+            control: linking_transport._LinkingTransportControl,
+            *, context: ssl.SSLContext | None = None,
+        ) -> http.client.HTTPConnection:
+            """Bind each real transport worker to its separate fake connection.
+
+            Args:
+                parsed (SplitResult): Validated synthetic HTTPS issuer.
+                control (_LinkingTransportControl): Actual deadline owner.
+                context (SSLContext | None): Optional verification context.
+            Returns:
+                HTTPConnection: One ordered connection from this fixture.
+            """
+            del parsed, context
+            controls.append(control)
+            return connections[len(controls) - 1]
+
+        second_result: list[dict[str, JsonValue]] = []
+        second_errors: list[Exception] = []
+
+        def run_second_request() -> None:
+            """Run the already-authorized follow-up after the held request.
+
+            Returns:
+                None: Stores the exact result or surfaced transport exception.
+            """
+            second_started.set()
+            try:
+                second_result.append(linking_transport._request_json(
+                    'https://gallery.example', 'app_linking_push', 'POST',
+                    b'client_id=php-gallery-winapp', None,
+                ))
+            except Exception as exc:
+                second_errors.append(exc)
+            finally:
+                second_finished.set()
+
+        with (
+            mock.patch.object(
+                linking_transport, 'LINKING_REQUEST_DEADLINE_SECONDS',
+                TEST_REQUEST_DEADLINE_SECONDS,
+            ),
+            mock.patch.object(
+                linking_transport, '_linking_connection',
+                side_effect=connection_for_request,
+            ),
+        ):
+            with self.assertRaises(linking.LinkingResponseError) as first:
+                linking_transport._request_json(
+                    'https://gallery.example', 'app_linking_push', 'POST',
+                    b'client_id=php-gallery-winapp', None,
+                )
+            self.assertTrue(headers_entered.is_set())
+            first_finished = first.exception.operation_finished
+            assert first_finished is not None
+            self.assertFalse(first_finished.is_set())
+            self.assertTrue(linking_core._LINKING_TRANSPORT_SLOTS.locked())
+            connections[0].request.assert_called_once()
+
+            with mock.patch.object(
+                linking_transport, 'LINKING_REQUEST_DEADLINE_SECONDS',
+                TEST_HELD_HEADER_OWNER_SECONDS,
+            ):
+                second = threading.Thread(target=run_second_request, daemon=True)
+                second.start()
+                self.assertTrue(second_started.wait(TEST_WORKER_WAIT_SECONDS))
+                self.assertFalse(second_finished.wait(TEST_ADMISSION_WAIT_MIN_SECONDS))
+                self.assertTrue(linking_core._LINKING_TRANSPORT_SLOTS.locked())
+                self.assertEqual(1, len(controls))
+                connections[1].request.assert_not_called()
+
+                release_headers.set()
+                second.join(TEST_WORKER_WAIT_SECONDS)
+                self.assertFalse(second.is_alive())
+
+            self.assertTrue(first_finished.wait(TEST_WORKER_WAIT_SECONDS))
+            self.assertEqual([], second_errors)
+            self.assertEqual([{'ok': True}], second_result)
+            self.assertEqual(2, len(controls))
+            connections[0].request.assert_called_once()
+            connections[1].request.assert_called_once()
+            self.assertFalse(linking_core._LINKING_TRANSPORT_SLOTS.locked())
 
 
 class VisibilitySessionTests(unittest.TestCase):
@@ -2713,6 +3387,115 @@ class VisibilitySessionTests(unittest.TestCase):
 
 class NativeMediaSessionTests(unittest.TestCase):
     """Verify authorized media scope, cache reads and resource identities."""
+
+    def test_foreground_detail_bypasses_held_thumbnail_cache_lock(self) -> None:
+        """Return verified foreground bytes while thumbnail publication is held.
+
+        Returns:
+            None: A real thumbnail cache write pauses at fsync while a separate
+                authorized full-photo read skips cache access and returns its
+                transport-verified body before the thumbnail owner is released.
+        """
+        issuer = 'https://gallery.example/Galerie'
+        session = linking.LinkingSession(
+            issuer, 'pgla_' + 'A' * 43,
+            time.monotonic() + PHOTO_CACHE_FRESH_SECONDS,
+            linking.GALLERIES_SCOPE,
+        )
+        thumbnail_body = b'background thumbnail bytes'
+        thumbnail_etag = '"' + hashlib.sha256(thumbnail_body).hexdigest() + '"'
+        photo_body = b'foreground full photo bytes'
+        photo_etag = '"' + hashlib.sha256(photo_body).hexdigest() + '"'
+        prior_photo_body = b'prior full photo bytes'
+        prior_photo_etag = (
+            '"' + hashlib.sha256(prior_photo_body).hexdigest() + '"'
+        )
+        entered_fsync = threading.Event()
+        release_fsync = threading.Event()
+        writer_result: queue.Queue[bool] = queue.Queue()
+
+        def held_fsync(_descriptor: int) -> None:
+            """Hold the real cache writer at its durable publication boundary.
+
+            Args:
+                _descriptor (int): Ignored synthetic descriptor supplied by
+                    the cache's fsync call.
+            Returns:
+                None: Signals ownership and waits for deterministic release.
+            """
+            entered_fsync.set()
+            if not release_fsync.wait(TEST_WORKER_WAIT_SECONDS):
+                raise OSError('Timed out waiting to release held cache fsync.')
+
+        with TemporaryDirectory() as directory:
+            cache = GalleryMediaCache(
+                Path(directory), linking.NATIVE_MEDIA_MAX_BYTES,
+                thumbnails=True,
+            )
+            thumbnail_key = cache.key(issuer, 4, 70, True)
+            photo_key = cache.key(issuer, 4, 7, False)
+            self.assertTrue(cache.write(
+                photo_key, prior_photo_body, 'image/jpeg', prior_photo_etag,
+            ))
+            prior_entry = cache.read(photo_key)
+            self.assertIsNotNone(prior_entry)
+
+            def write_thumbnail() -> None:
+                """Publish the unrelated thumbnail through production cache code.
+
+                Returns:
+                    None: Places the cache result in the fixture-owned queue.
+                """
+                writer_result.put(cache.write(
+                    thumbnail_key, thumbnail_body, 'image/jpeg',
+                    thumbnail_etag,
+                ))
+
+            writer = threading.Thread(target=write_thumbnail, daemon=True)
+            with mock.patch.object(
+                gallery_media_cache.os, 'fsync', side_effect=held_fsync,
+            ), mock.patch.object(
+                GalleryMediaCache, 'for_current_user', return_value=cache,
+            ), mock.patch.object(
+                linking_session_media_access, '_run_linking_transport',
+                return_value=(photo_body, 'image/jpeg', photo_etag, True),
+            ) as transport:
+                writer.start()
+                self.assertTrue(entered_fsync.wait(TEST_WORKER_WAIT_SECONDS))
+                try:
+                    receipts: list[PhotoCacheReceipt] = []
+                    self.assertFalse(cache.revalidate(
+                        photo_key, prior_entry, receipts=receipts,
+                        bypass_on_lock_contention=True,
+                    ))
+                    self.assertEqual([], receipts)
+                    timings = linking.MediaReadTimings()
+                    receipts = []
+                    self.assertEqual(
+                        (photo_body, 'image/jpeg'),
+                        session.media_photo(
+                            4, 7, False, cache_eligible=True,
+                            timings=timings,
+                            cache_receipts=receipts,
+                            bypass_cache_on_contention=True,
+                        ),
+                    )
+                    self.assertEqual(
+                        photo_etag,
+                        '"' + hashlib.sha256(photo_body).hexdigest() + '"',
+                    )
+                    self.assertEqual('network', timings.source)
+                    self.assertFalse(timings.cache_stored)
+                    self.assertEqual(0, timings.stored_bytes)
+                    self.assertEqual([], receipts)
+                    transport.assert_called_once()
+                finally:
+                    release_fsync.set()
+                    writer.join(TEST_WORKER_WAIT_SECONDS)
+            self.assertFalse(writer.is_alive())
+            self.assertTrue(writer_result.get_nowait())
+            self.assertIsNotNone(cache.read(thumbnail_key))
+            self.assertEqual(prior_photo_body, cache.read(photo_key).body)
 
     def test_cover_page_legacy_fallback_preserves_thumbnail_validators(self) -> None:
         """Negotiate an older server once and retain normal cache admission.
@@ -5471,6 +6254,15 @@ class NativeMediaTransportTests(unittest.TestCase):
         self.assertEqual([context, context], contexts)
         pool.discard(close=True)
 
+    def test_loopback_upload_disconnect_mid_body_keeps_one_dispatch(self) -> None:
+        """Break an upload stream after the endpoint reads its first fragment.
+
+        Returns:
+            None: The physical request settles with an ambiguous result and
+                there is exactly one dispatch.
+        """
+        self._assert_interrupted_loopback_upload(read_complete_body=False)
+
     def test_loopback_upload_lost_reply_keeps_one_ambiguous_dispatch(self) -> None:
         """Keep a stored loopback request ambiguous when its reply is dropped.
 
@@ -5478,24 +6270,41 @@ class NativeMediaTransportTests(unittest.TestCase):
             None: One complete body reaches the local endpoint, but no receipt
                 arrives and the client never retries the mutation.
         """
-        body = b'--fixture-boundary\r\ncontent\r\n--fixture-boundary--\r\n'
+        self._assert_interrupted_loopback_upload(read_complete_body=True)
+
+    def _assert_interrupted_loopback_upload(self, *, read_complete_body: bool) -> None:
+        """Observe one exact upload through a real confined HTTP connection.
+
+        Args:
+            read_complete_body (bool): Read all bytes before dropping the reply,
+                or disconnect after the first staged fragment.
+        Returns:
+            None: The client sees no receipt and retains one ambiguous dispatch.
+        """
+        first_fragment = b'--fixture-boundary\r\ncontent'
+        remaining = b'\r\n--fixture-boundary--\r\n'
+        body = first_fragment + remaining
         received = threading.Event()
         observations: list[linking_core.LinkingTransportObservation] = []
 
         class LostReplyHandler(http.server.BaseHTTPRequestHandler):
-            """Read one complete upload body, then close without a receipt."""
+            """End the local request at the selected interruption boundary."""
 
             def do_POST(self) -> None:
-                """Record the exact body and drop the response after storage.
+                """Record the exact received fragment and close without a reply.
 
                 Returns:
-                    None: Simulates a completed mutation with a lost reply.
+                    None: Models a dropped body or a lost post-storage reply.
                 """
                 length = int(self.headers['Content-Length'])
-                payload = self.rfile.read(length)
+                self.server.declared_lengths.append(length)
+                requested_bytes = length if read_complete_body else len(first_fragment)
+                payload = self.rfile.read(requested_bytes)
                 self.server.received_bodies.append(payload)
-                received.set()
                 self.close_connection = True
+                if not read_complete_body:
+                    self.connection.shutdown(socket.SHUT_RDWR)
+                received.set()
 
             def log_message(
                 self, _format: str, *_args: str | int | float | None,
@@ -5517,6 +6326,7 @@ class NativeMediaTransportTests(unittest.TestCase):
         )
         server.daemon_threads = True
         server.received_bodies = []
+        server.declared_lengths = []
         serve_thread = threading.Thread(
             target=server.serve_forever, name='LinkingLostReplyFixture',
             daemon=True,
@@ -5552,19 +6362,36 @@ class NativeMediaTransportTests(unittest.TestCase):
             )
 
         issuer = f'http://localhost:{server.server_port}/Galerie'
+
+        def staged_body() -> Iterable[bytes]:
+            """Hold the suffix until the endpoint has interrupted the body.
+
+            Returns:
+                Iterable[bytes]: Exact multipart prefix and suffix.
+            Raises:
+                TimeoutError: The fixture did not shut down its local peer.
+            """
+            yield first_fragment
+            if not received.wait(TEST_WORKER_WAIT_SECONDS):
+                raise TimeoutError('Loopback peer did not read the initial upload.')
+            yield remaining
+
         try:
             with mock.patch.object(
                 socket, 'getaddrinfo', side_effect=resolve_fixture_host,
             ):
                 with self.assertRaises(linking.LinkingResponseError) as raised:
                     linking_transport._request_json(
-                        issuer, 'app_linking_upload', 'POST', body, 'fixture-token',
+                        issuer, 'app_linking_upload', 'POST',
+                        body if read_complete_body else staged_body(), 'fixture-token',
                         multipart_boundary='fixtureboundary1234',
                         content_length=len(body),
                         transport_observer=observations.append,
                     )
             self.assertTrue(received.wait(TEST_WORKER_WAIT_SECONDS))
-            self.assertEqual([body], server.received_bodies)
+            self.assertEqual([body if read_complete_body else first_fragment],
+                             server.received_bodies)
+            self.assertEqual([len(body)], server.declared_lengths)
             self.assertTrue(raised.exception.request_started)
             self.assertIsNotNone(raised.exception.operation_finished)
             self.assertTrue(raised.exception.operation_finished.is_set())
@@ -7073,6 +7900,234 @@ class LinkingDeliveryTests(unittest.TestCase):
                     manager.status.set.assert_called_with(
                         'Saved gallery access expired. Approve the link again.',
                     )
+
+    def test_pre_dispatch_refresh_failure_keeps_saved_link_retryable(self) -> None:
+        """Keep a proven unstarted refresh in the passive retry state.
+
+        Returns:
+            None: No new consent or credential deletion is implied before the
+                same saved issuer and scope are tried again.
+        """
+        issuer = 'https://gallery.example/Galerie'
+        binding = offline_linking.OfflineBinding(
+            issuer, 7, linking.ROLLING_GALLERIES_SCOPE,
+        )
+        finished = threading.Event()
+        finished.set()
+        error = linking.LinkingResponseError(
+            'linking', 'app_linking_token', None, 'other', 'connect_failure',
+            request_started=False, operation_finished=finished,
+        )
+        with (
+            mock.patch('uploader.linking.ui.picker_behavior.tk.StringVar',
+                       side_effect=lambda *_args, **_kwargs: mock.Mock()),
+            mock.patch('uploader.linking.ui.manager.load_recent_gallery_addresses',
+                       return_value=()),
+            mock.patch('uploader.linking.ui.manager.threading.Thread') as thread,
+            mock.patch(
+                'uploader.linking.ui.connection.restore_saved_offline_session',
+                side_effect=error,
+            ) as restore,
+        ):
+            thread.return_value.is_alive.return_value = False
+            manager = LinkingManager(mock.Mock())
+            manager._saved_offline_binding = mock.Mock(return_value=binding)
+            store = mock.Mock()
+            manager._native_offline_store = mock.Mock(return_value=store)
+            manager._offline_binding_path = mock.Mock(return_value=Path('saved-link'))
+            manager._schedule_poll = mock.Mock()
+
+            self.assertTrue(manager.resume_saved_link(issuer))
+            thread.call_args.kwargs['target']()
+            manager._poll()
+
+            status_message = manager.status.set.call_args.args[0]
+            self.assertIn('Try again when it is available', status_message)
+            self.assertNotIn(issuer, manager._reconnect_issuers)
+            self.assertEqual(binding, manager._offline_binding)
+            self.assertTrue(manager.resume_saved_link(issuer))
+            thread.call_args.kwargs['target']()
+            self.assertEqual(2, restore.call_count)
+
+    def test_discovery_transport_failure_does_not_request_new_consent(self) -> None:
+        """Keep a public capability-read outage separate from reauthorization.
+
+        Returns:
+            None: A failed read-only discovery leaves the same saved grant
+                available for a later explicit retry without a consent prompt.
+        """
+        issuer = 'https://gallery.example/Galerie'
+        binding = offline_linking.OfflineBinding(
+            issuer, 7, linking.ROLLING_GALLERIES_SCOPE,
+        )
+        finished = threading.Event()
+        finished.set()
+        error = linking.LinkingResponseError(
+            'linking', 'app_linking_discovery', None, 'other', 'dns_failure',
+            request_started=True, operation_finished=finished,
+        )
+        with (
+            mock.patch('uploader.linking.ui.picker_behavior.tk.StringVar',
+                       side_effect=lambda *_args, **_kwargs: mock.Mock()),
+            mock.patch('uploader.linking.ui.manager.load_recent_gallery_addresses',
+                       return_value=()),
+            mock.patch('uploader.linking.ui.manager.threading.Thread') as thread,
+            mock.patch(
+                'uploader.linking.ui.connection.restore_saved_offline_session',
+                side_effect=error,
+            ) as restore,
+        ):
+            thread.return_value.is_alive.return_value = False
+            manager = LinkingManager(mock.Mock())
+            manager._saved_offline_binding = mock.Mock(return_value=binding)
+            manager._native_offline_store = mock.Mock(return_value=mock.Mock())
+            manager._offline_binding_path = mock.Mock(return_value=Path('saved-link'))
+            manager._schedule_poll = mock.Mock()
+
+            self.assertTrue(manager.resume_saved_link(issuer))
+            thread.call_args.kwargs['target']()
+            manager._poll()
+
+            self.assertNotIn(issuer, manager._reconnect_issuers)
+            self.assertEqual(binding, manager._offline_binding)
+            self.assertTrue(manager.resume_saved_link(issuer))
+            thread.call_args.kwargs['target']()
+            self.assertEqual(2, restore.call_count)
+
+    def test_held_discovery_headers_keep_saved_link_passive_and_local_account_progressing(
+        self,
+    ) -> None:
+        """Keep renewal passive while a physical discovery owner holds headers.
+
+        Returns:
+            None: One saved account remains intact, a second local hint is saved,
+                and no browser-consent start occurs while HTTP ownership is held.
+        """
+        issuer = 'https://gallery.example/Galerie'
+        binding = offline_linking.OfflineBinding(
+            issuer, 7, linking.ROLLING_GALLERIES_SCOPE,
+        )
+        unrelated = offline_linking.OfflineBinding(
+            'https://other.example/Galerie', 9, linking.ROLLING_GALLERIES_SCOPE,
+        )
+        headers_entered = threading.Event()
+        release_headers = threading.Event()
+
+        def release_physical_owner() -> None:
+            """Release the fake response and drain its exact transport slot.
+
+            Returns:
+                None: No response worker remains to contaminate later tests.
+            """
+            release_headers.set()
+            if linking_core._LINKING_TRANSPORT_SLOTS.acquire(
+                    timeout=TEST_WORKER_WAIT_SECONDS):
+                linking_core._LINKING_TRANSPORT_SLOTS.release()
+
+        self.addCleanup(release_physical_owner)
+        response_headers = Message()
+        response_headers['Content-Type'] = 'application/json'
+        response_headers['Cache-Control'] = 'no-store'
+        response = mock.MagicMock()
+        response.status = 503
+        response.headers = response_headers
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"error":"temporarily_unavailable"}'
+        connection = mock.MagicMock()
+        controls: list[linking_transport._LinkingTransportControl] = []
+
+        def held_response() -> mock.MagicMock:
+            """Hold the real admitted transport worker at response headers.
+
+            Returns:
+                MagicMock: One structured temporary discovery refusal after release.
+            """
+            headers_entered.set()
+            if not release_headers.wait(TEST_HELD_HEADER_OWNER_SECONDS):
+                raise TimeoutError('Held header owner was not released.')
+            return response
+
+        connection.getresponse.side_effect = held_response
+
+        def connection_for_request(
+            parsed: SplitResult,
+            control: linking_transport._LinkingTransportControl,
+            *, context: ssl.SSLContext | None = None,
+        ) -> http.client.HTTPConnection:
+            """Attach the mocked response socket to the real transport control.
+
+            Args:
+                parsed (SplitResult): Validated synthetic HTTPS issuer.
+                control (_LinkingTransportControl): Real bounded request owner.
+                context (SSLContext | None): Optional session verification context.
+
+            Returns:
+                HTTPConnection: Mock connection with an interruptible socket witness.
+            """
+            del parsed, context
+            controls.append(control)
+            control.set_socket(connection.sock)
+            return connection
+
+        with (
+            TemporaryDirectory() as temporary,
+            mock.patch('uploader.linking.ui.picker_behavior.tk.StringVar',
+                       side_effect=lambda *_args, **_kwargs: mock.Mock()),
+            mock.patch('uploader.linking.ui.manager.load_recent_gallery_addresses',
+                       return_value=()),
+            mock.patch.object(
+                linking_transport, 'LINKING_REQUEST_DEADLINE_SECONDS',
+                TEST_REQUEST_DEADLINE_SECONDS,
+            ),
+            mock.patch.object(
+                linking_transport, '_linking_connection',
+                side_effect=connection_for_request,
+            ),
+        ):
+            manager = LinkingManager(mock.Mock())
+            manager._window = None
+            manager._saved_offline_binding = mock.Mock(return_value=binding)
+            manager._native_offline_store = mock.Mock(return_value=mock.Mock())
+            manager._offline_binding_path = mock.Mock(return_value=Path(temporary) / 'saved-link')
+            manager._schedule_poll = mock.Mock()
+            manager._refresh = mock.Mock()
+            manager._start = mock.Mock()
+            manager._remove_saved_link = mock.Mock()
+
+            self.assertTrue(manager.resume_saved_link(issuer))
+            self.assertTrue(headers_entered.wait(TEST_WORKER_WAIT_SECONDS))
+            self.assertTrue(linking_core._LINKING_TRANSPORT_SLOTS.locked())
+            worker = manager._worker
+            assert worker is not None
+            worker.join(TEST_WORKER_WAIT_SECONDS)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(1, len(controls))
+            self.assertFalse(controls[0].operation_finished.is_set())
+
+            unrelated_path = Path(temporary) / 'other-account-link.json'
+            offline_linking.save_offline_binding(unrelated_path, unrelated)
+            self.assertEqual(
+                unrelated,
+                offline_linking.load_offline_binding(
+                    unrelated_path, unrelated.issuer,
+                ),
+            )
+
+            manager._poll()
+            self.assertEqual(binding, manager._offline_binding)
+            manager._start.assert_not_called()
+            manager._remove_saved_link.assert_not_called()
+            self.assertTrue(linking_core._LINKING_TRANSPORT_SLOTS.locked())
+
+            release_headers.set()
+            self.assertTrue(controls[0].operation_finished.wait(
+                TEST_WORKER_WAIT_SECONDS,
+            ))
+            self.assertTrue(linking_core._LINKING_TRANSPORT_SLOTS.acquire(
+                timeout=TEST_WORKER_WAIT_SECONDS,
+            ))
+            linking_core._LINKING_TRANSPORT_SLOTS.release()
+            connection.request.assert_called_once()
 
     def test_inaccessible_saved_link_can_open_temporary_browser_consent(self) -> None:
         """Keep a denied saved grant while an explicit localhost Link uses consent.
@@ -9261,9 +10316,16 @@ class LinkingDeliveryTests(unittest.TestCase):
                 mock.patch('uploader.linking.ui.manager.verify_linked_upload_target',
                            return_value=verified_target) as verify:
             manager._select_gallery()
-            thread.assert_not_called()
-            self.assertIn('local app profile',
-                          manager._gallery_status.set.call_args.args[0])
+            thread.return_value.start.assert_called_once_with()
+            manager._upload_workspace_ready.assert_not_called()
+            thread.call_args.kwargs['target']()
+            verify.assert_not_called()
+            self.assertEqual(
+                (manager._owner, 'upload_target_workspace', None),
+                manager._events.get_nowait(),
+            )
+            manager._worker = None
+            thread.reset_mock()
             manager._upload_workspace_ready.return_value = True
             manager._select_gallery()
             thread.return_value.start.assert_called_once_with()

@@ -337,6 +337,7 @@ class SimConnectFlightClient:
         self.send_details: dict[int, str] = {}
         self.last_error = ""
         self.connection_lost = False
+        self._close_pending = False
         self._lock = threading.RLock()
 
     def _emit(self, level: str, message: str) -> None:
@@ -1102,8 +1103,15 @@ class SimConnectFlightClient:
 
         Returns:
             tuple[FlightSample, dict[str, str | None]] | None: New sample and
-                identity, or None for absent/unresponsive simulator.
+                identity, or None for absent/unresponsive simulator or while
+                a previous handle close remains pending.
         """
+        if self._close_pending:
+            try:
+                self.close()
+            except OSError as exc:
+                self.last_error = str(exc)
+                return None
         if not self.handle.value:
             self.last_error = ""
             try:
@@ -1151,18 +1159,34 @@ class SimConnectFlightClient:
         }
 
     def close(self) -> None:
-        """Close this owned handle and discard stale frame state.
+        """Close this owned handle before discarding its frame state.
 
         Returns:
-            None: The handle is closed if open.
+            None: The handle and cached frame state are cleared after a
+                successful native close or when no handle is open.
+
+        Raises:
+            OSError: Native close raises or returns a failed HRESULT; ownership
+                remains attached to this client for a safe retry.
         """
         with self._lock:
-            try:
-                if self.dll is not None and self.handle.value:
-                    self.dll.SimConnect_Close(self.handle)
-            except (OSError, AttributeError):
-                pass
+            if self.dll is not None and self.handle.value:
+                try:
+                    result = self.dll.SimConnect_Close(self.handle)
+                except (OSError, AttributeError) as exc:
+                    self._close_pending = True
+                    raise OSError(
+                        "SimConnect_Close could not confirm handle release: "
+                        + str(exc)
+                    ) from exc
+                if simconnect_hresult_failed(result):
+                    self._close_pending = True
+                    raise OSError(
+                        "SimConnect_Close failed: "
+                        + _hresult_description(result)
+                    )
             self.handle = ctypes.c_void_p()
+            self._close_pending = False
             self.latest_core = None
             self.values.clear()
             self.value_timestamps.clear()

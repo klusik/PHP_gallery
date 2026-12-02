@@ -8,6 +8,8 @@
 # License: MIT License (see LICENSE file in repository)
 """Photos workspace behavior mixin."""
 
+from ....gallery_preload import PHOTOS_PRELOAD_START_REFUSAL_RETRY_LIMIT
+
 from .support import (
     Button,
     Callable,
@@ -185,12 +187,14 @@ class PhotosWorkspaceDetailsMixin:
             card (GlassCard | None): The current surface, if one exists.
 
         Returns:
-            None: The panel stays visible at desktop and narrow window widths.
+            None: The active panel stays visible at desktop and narrow window
+                widths; a dismissed panel has no retained surface to place on.
         """
-        if card is None or card is not self._context_card:
+        surface = self._context_surface
+        if (card is None or card is not self._context_card
+                or surface is None):
             return
         x, y = self._context_xy
-        surface = self._context_surface
         width = max(card.winfo_reqwidth(), card.winfo_width())
         height = max(card.winfo_reqheight(), card.winfo_height())
         if self._context_origin is self._storage_button:
@@ -287,7 +291,8 @@ class PhotosWorkspaceDetailsMixin:
                 captured session when another gallery is selected meanwhile.
 
         Returns:
-            None: Admits at most one concurrent context operation.
+            None: Admits at most one concurrent context operation and keeps
+                its exact terminal owner after a post-entry start exception.
         """
         if self._context_busy or self._session_provider() is not self._session:
             return
@@ -300,18 +305,35 @@ class PhotosWorkspaceDetailsMixin:
             """Queue the completion without touching Tk from the worker.
 
             Returns:
-                None: Exactly one success or failure reaches the workspace queue.
+                None: One admitted result reaches the queue; denied late starts
+                    return without running the operation.
             """
+            nonlocal entered
+            with admission_lock:
+                if rejected:
+                    return
+                entered = True
             try:
                 completion = operation()
             except Exception:
                 completion = failure
             self._context_results.put((generation, completion))
 
-        worker = threading.Thread(target=work, name="photos-context", daemon=True)
+        admission_lock = threading.Lock()
+        entered = False
+        rejected = False
         try:
+            worker = threading.Thread(
+                target=work, name="photos-context", daemon=True,
+            )
             worker.start()
-        except RuntimeError:
+        except Exception:
+            with admission_lock:
+                if entered:
+                    # Preserve the admitted mutation and its sole terminal.
+                    self._schedule_poll()
+                    return
+                rejected = True
             self._context_busy = False
             failure()
             return
@@ -1396,6 +1418,7 @@ class PhotosWorkspaceDetailsMixin:
         Returns:
             None: Cancels the pending delayed invocation before an immediate
                 probe; one daemon reader publishes current-generation results.
+                A refused start returns current requests to the coalesced timer.
         """
         after_id = self._cache_after
         self._cache_after = None
@@ -1410,6 +1433,9 @@ class PhotosWorkspaceDetailsMixin:
             return
         requests, self._cache_pending = self._cache_pending, {}
         generation, cancel = self._generation, self._cancel
+        admission_lock = threading.Lock()
+        entered = False
+        rejected = False
 
         def read() -> None:
             """Read local metadata without loading another server catalogue.
@@ -1417,6 +1443,11 @@ class PhotosWorkspaceDetailsMixin:
             Returns:
                 None: Publishes state/count/completeness/pin rows for this batch.
             """
+            nonlocal entered
+            with admission_lock:
+                if rejected:
+                    return
+                entered = True
             rows: dict[int, _CacheRow] = {}
             for gallery_id, (photos, complete) in requests.items():
                 row = probe_gallery_cache_status(
@@ -1427,11 +1458,31 @@ class PhotosWorkspaceDetailsMixin:
                 rows[gallery_id] = row
             self._cache_results.put((generation, rows))
 
-        self._cache_worker = threading.Thread(
-            target=read, name='GalleryCacheStatus', daemon=True,
-        )
-        self._cache_worker.start()
+        try:
+            worker = threading.Thread(
+                target=read, name='GalleryCacheStatus', daemon=True,
+            )
+            self._cache_worker = worker
+            worker.start()
+        except Exception:
+            with admission_lock:
+                if entered:
+                    # The target owns the physical read despite the wrapper error.
+                    self._schedule_poll()
+                    return
+                rejected = True
+            self._cache_worker = None
+            if (generation == self._generation and session is self._session
+                    and not cancel.is_set()):
+                for gallery_id, request in requests.items():
+                    self._cache_pending.setdefault(gallery_id, request)
+                if self._cache_after is None and not self._destroyed:
+                    self._cache_after = self.after(
+                        PHOTOS_CACHE_REFRESH_MS, self._start_cache_probe,
+                    )
+            return
         self._schedule_poll()
+
     def _poll_cache_work(self) -> None:
         """Apply local cache observations and explicit preload progress on Tk.
 
@@ -1477,6 +1528,29 @@ class PhotosWorkspaceDetailsMixin:
         if worker is None or self._preload_generation != self._generation:
             return
         progress = worker.snapshot()
+        if (not worker.is_alive()
+                and progress.phase not in (
+                    'complete', 'partial', 'cancelled', 'error',
+                )):
+            # A physically returned worker without a terminal snapshot cannot
+            # keep the user's explicit preload presented as active forever.
+            self._preload_worker = None
+            progress = PreloadProgress(
+                'error', progress.gallery_id, progress.total,
+                progress.completed, progress.cached, progress.skipped,
+                progress.prepared_bytes, progress.pinned, '',
+                thumbnails_only=progress.thumbnails_only,
+                current_hits=progress.current_hits, stored=progress.stored,
+                stored_bytes=progress.stored_bytes,
+            )
+            session = self._session
+            if session is not None:
+                self._record_preload_diagnostic(
+                    session,
+                    'preload_phase=error; scope='
+                    + ('thumbnails' if progress.thumbnails_only else 'all')
+                    + '; reason=terminal-missing',
+                )
         if progress == self._preload_last:
             self._show_preload_progress(progress)
             return
@@ -1551,6 +1625,7 @@ class PhotosWorkspaceDetailsMixin:
     def _launch_preload(
         self, card: GlassCard, session: LinkingSession, gallery: LinkedGallery,
         *, pinned: bool | None = None, thumbnails_only: bool = False,
+        _start_refusal_retries: int = 0,
     ) -> None:
         """Start one explicit, cancellable preload for the captured gallery.
 
@@ -1561,6 +1636,8 @@ class PhotosWorkspaceDetailsMixin:
             pinned (bool | None): Set retention, or None to preserve it.
             thumbnails_only (bool): Explicitly fetch only direct thumbnails,
                 preserving the original full-preload completion semantics.
+            _start_refusal_retries (int): Proven pre-entry refusals already
+                retried for this exact user action.
 
         Returns:
             None: Starts work off Tk with a fresh, visible operation status;
@@ -1604,7 +1681,39 @@ class PhotosWorkspaceDetailsMixin:
         self._preload_bar.start(PHOTOS_CATALOG_POLL_MS)
         self._set_preload_activity(True)
         self._preload_cancel.state(['!disabled'])
-        self._preload_worker.start()
+        worker = self._preload_worker
+        try:
+            worker.start()
+        except Exception:
+            if worker.is_alive() or worker.ident is not None:
+                # The start call may have raised after target entry. Keep this
+                # exact owner and let its snapshot reach the normal poller.
+                self._dismiss_context()
+                self._schedule_poll()
+                return
+            if (_start_refusal_retries
+                    < PHOTOS_PRELOAD_START_REFUSAL_RETRY_LIMIT):
+                self._preload_worker = None
+                self._launch_preload(
+                    card, session, gallery, pinned=pinned,
+                    thumbnails_only=thumbnails_only,
+                    _start_refusal_retries=_start_refusal_retries + 1,
+                )
+                return
+            self._preload_worker = None
+            self._dismiss_context()
+            self._record_preload_diagnostic(
+                session,
+                'preload_phase=error; scope='
+                + ('thumbnails' if thumbnails_only else 'all')
+                + '; reason=worker-start-refused',
+            )
+            self._show_preload_progress(PreloadProgress(
+                'error', gallery.gallery_id, None, 0, 0, 0, 0,
+                bool(self._gallery_pins.get(gallery.gallery_id, False)), '',
+                thumbnails_only=thumbnails_only,
+            ))
+            return
         self._dismiss_context()
         self._schedule_poll()
     def _update_preload_priority(self) -> None:

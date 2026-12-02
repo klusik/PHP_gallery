@@ -8,7 +8,17 @@
 # License: MIT License (see LICENSE file in repository)
 """Qt Photos behavior mixin declarations."""
 
+from math import ceil
+
+from ...gallery_thumbnail_retry import (
+    THUMBNAIL_RETRY_PHYSICAL_POLL_MS, GalleryThumbnailRetry, ThumbnailRetry,
+)
+from ...linking import (
+    THUMBNAIL_BATCH_RETRY_SECONDS, thumbnail_read_retry_seconds,
+)
+
 from .support import (
+    AdminScopeUpgradeCommitted,
     Callable,
     DesktopLinkedSite,
     Event,
@@ -18,8 +28,11 @@ from .support import (
     LinkedGallery,
     LinkedPhoto,
     LinkedPhotos,
+    LinkPresentationFence,
     LinkingError,
+    LinkingResponseError,
     LinkingProgress,
+    LinkingSession,
     LinkingThumbnailProofChanged,
     LiveSiteCatalogue,
     MEDIA_HTTP_BATCH_INITIAL_SIZE,
@@ -29,11 +42,14 @@ from .support import (
     OfflineBinding,
     Path,
     PhotoCatalogue,
+    PhotoCatalogueRetry,
     PhotoFrame,
     PhotoRow,
     PhotosLoadResult,
     PhotosUploadUpgrade,
+    SavedLinkReapproved,
     QT_PHOTOS_LOGGER,
+    ReadCancelled,
     QRectF,
     QTreeWidgetItem,
     QUrl,
@@ -70,6 +86,73 @@ from .support import (
     verify_live_gallery_activity,
 )
 
+
+def _gallery_catalogue_task(
+    session: LinkingSession, gallery_id: int, *, after_retry: bool = False,
+) -> Callable[[Event, Callable[[PhotosLoadResult], None]], None]:
+    """Build one read-lane task fenced to its captured gallery authority.
+
+    Args:
+        session (LinkingSession): Exact existing linked authorization.
+        gallery_id (int): Selected physical gallery ID.
+        after_retry (bool): Preserve current view context after automatic retry.
+    Returns:
+        Callable[[Event, Callable[[PhotosLoadResult], None]], None]: Read task
+            which publishes a catalogue or validated temporary failure proof.
+    """
+    def read_catalogue(
+        cancelled: Event, publish: Callable[[PhotosLoadResult], None],
+    ) -> None:
+        """Read the selected catalogue and preserve only safe retry evidence.
+
+        Args:
+            cancelled (Event): Current lane generation's cancellation fence.
+            publish (Callable[[PhotosLoadResult], None]): Ordered Qt receiver.
+        Returns:
+            None: One terminal read publishes rows or a typed retry observation.
+        Raises:
+            LinkingError: The read failed without verified retry evidence.
+            ReadCancelled: The lane retired this read before completion.
+        """
+        try:
+            rows = read_gallery_photos(session, gallery_id, cancelled)
+        except LinkingResponseError as error:
+            delay = thumbnail_read_retry_seconds(error)
+            if (not cancelled.is_set() and error.phase == 'media'
+                    and error.route == 'app_linking_media' and delay is not None):
+                publish(PhotoCatalogueRetry(
+                    session, gallery_id,
+                    ThumbnailRetry(delay, error.operation_finished),
+                ))
+                return
+            raise
+        publish(PhotoCatalogue(rows, after_retry))
+
+    return read_catalogue
+
+
+def _same_catalogue_photo(prior: PhotoRow, current: PhotoRow) -> bool:
+    """Match one photo across a renewal of its metadata check times.
+
+    Args:
+        prior (PhotoRow): Descriptor held by the current view or read owner.
+        current (PhotoRow): Latest verified catalogue descriptor.
+    Returns:
+        bool: True when all content and authorization fields still match.
+    """
+    if prior == current:
+        return True
+    if (prior.identity != current.identity or prior.title != current.title
+            or not isinstance(prior.source, LinkedPhoto)
+            or not isinstance(current.source, LinkedPhoto)):
+        return False
+    return replace(
+        prior.source,
+        thumbnail_verified_at=current.source.thumbnail_verified_at,
+        preload_verified_at=current.source.preload_verified_at,
+    ) == current.source
+
+
 class QtPhotosMediaMixin:
     """Own one cohesive set of Qt Photos widget behaviors."""
 
@@ -80,8 +163,21 @@ class QtPhotosMediaMixin:
             result (PhotosLoadResult): Current authorization, catalogue or progress result.
         Returns:
             None: Mounts authorized rows, exact startup recovery or retains the
-                live viewer when only its tree labels or parent paths changed.
+                live viewer for tree-only changes; a typed catalogue retry
+                waits for its deadline and current read lane before retrying.
         """
+        if isinstance(result, PhotoCatalogueRetry):
+            self._schedule_catalogue_retry(result)
+            return
+        if isinstance(result, SavedLinkReapproved):
+            if result.current():
+                self._startup_saved_mode = None
+                self.link_button.setText(tr(self.language, 'linking_start'))
+                self.link_button.setEnabled(True)
+                self.status_message('Watcher gallery selected.')
+                self.link_action_reported.emit(self.status.text())
+            return
+        self._cancel_catalogue_retry()
         if isinstance(result, PhotosUploadUpgrade):
             self._finish_admin_upload_upgrade(result)
             return
@@ -126,7 +222,18 @@ class QtPhotosMediaMixin:
         if isinstance(result, PhotoCatalogue):
             if self._session is None or not self._session.available():
                 return
-            self._install_catalogue(result.rows)
+            same_view = (
+                result.after_retry and self._rendered_session is self._session
+                and self._rendered_gallery == self._gallery_id
+            )
+            if same_view and result.rows == self._tree_order:
+                self.progress.hide()
+                if self.status.text() == gettext('Loading photos…'):
+                    self.status.clear()
+            else:
+                if same_view:
+                    self._remember_viewport()
+                self._install_catalogue(result.rows, preserve_detail=same_view)
             self._queue_gallery_cache_probe(result.rows)
             self._gallery_has_photos = bool(result.rows)
             self._sync_folder_section()
@@ -135,12 +242,20 @@ class QtPhotosMediaMixin:
             if notice is not None and notice[0] == self._gallery_id:
                 self.status_message(notice[1])
             return
+        scope_fence = result.scope_fence
+        if scope_fence is not None and not scope_fence.current():
+            if result.owns_session:
+                result.session.close()
+            return
         same_tree_owner = (
             not result.owns_session and result.session is self._session
             and self._identity == (result.issuer, result.user_id) and result.session.available()
         )
-        same_writer_owner = False
-        if (not result.owns_session and not same_tree_owner
+        same_writer_owner = bool(
+            scope_fence is not None
+            and scope_fence.writer_session is result.session
+        )
+        if (scope_fence is None and not result.owns_session and not same_tree_owner
                 and not switching_site and self.connections is not None):
             try:
                 writer_target = self.connections.active()
@@ -175,8 +290,8 @@ class QtPhotosMediaMixin:
                 for site in self._parked_links
             )
         )
-        writer_session = None
-        if replacing_account and self.connections is not None:
+        writer_session = scope_fence.writer_session if scope_fence is not None else None
+        if (scope_fence is None and replacing_account and self.connections is not None):
             try:
                 writer = self.connections.active()
                 if writer is not None:
@@ -399,18 +514,25 @@ class QtPhotosMediaMixin:
             self._inspector_width = min(maximum, max(minimum, self.inspector_width()))
         self.splitter_moved.emit()
     def _finish_admin_upload_upgrade(self, upgrade: PhotosUploadUpgrade) -> None:
-        """Commit a same-target Admin renewal on the Qt owner thread.
+        """Commit a same-target Admin renewal on the protected maintenance lane.
 
         Args:
             upgrade (PhotosUploadUpgrade): Verified grant and captured owner snapshots.
         Returns:
-            None: Mounts the committed Photos grant or retains the previous view.
+            None: Queues the exact vault/mode transaction without blocking Qt.
         """
         connections = self.connections
+        scope_commit = (
+            connections.commit_scope_upgrade if connections is not None else None
+        )
         target, session = upgrade.target, upgrade.session
-        if (connections is None or connections.commit_scope_upgrade is None
+        previous_identity = self._identity
+        if (connections is None or scope_commit is None
                 or self._session is not upgrade.previous_session
-                or self._identity != (upgrade.binding.issuer, upgrade.binding.account_id)
+                or previous_identity is None
+                or previous_identity != (
+                    upgrade.binding.issuer, upgrade.binding.account_id,
+                )
                 or self.busy() or self.transfer_busy()
                 or not session.available() or not session.can_upload()
                 or not session.can_read_admin_media()
@@ -423,44 +545,100 @@ class QtPhotosMediaMixin:
             session.close()
             self.status_message('The selected gallery changed during approval.')
             return
-        try:
-            old_binding = OfflineBinding(
-                upgrade.binding.issuer, upgrade.binding.account_id,
-                upgrade.previous_scope,
+        profile = self.profile
+
+        def commit(cancelled: Event) -> AdminScopeUpgradeCommitted:
+            """Persist and publish only the captured same-target Admin grant.
+
+            Args:
+                cancelled (Event): Maintenance-lane cancellation fence.
+            Returns:
+                AdminScopeUpgradeCommitted: Exact durable commit for GUI delivery.
+            Raises:
+                LinkingError: The old target, binding or exchange is no longer current.
+                ReadCancelled: The lane was withdrawn before transaction admission.
+            """
+            try:
+                if cancelled.is_set():
+                    raise ReadCancelled
+                old_binding = OfflineBinding(
+                    upgrade.binding.issuer, upgrade.binding.account_id,
+                    upgrade.previous_scope,
+                )
+                if (connections.saved() != upgrade.previous_mode
+                        or connections.active() is not upgrade.previous_target
+                        or saved_desktop_gallery_binding(
+                            profile / 'offline-link.json', upgrade.binding.issuer,
+                        ) != old_binding):
+                    raise LinkingError('Saved gallery credential changed.')
+                hint = saved_offline_hint_path(
+                    profile / 'offline-link.json', upgrade.binding.issuer,
+                    upgrade.binding.scope,
+                )
+                remaining = int(upgrade.refresh_deadline - time.monotonic())
+                if remaining <= 0:
+                    raise LinkingError('The approved Photos connection expired.')
+                enable_rolling_renewal(session, upgrade.store, hint, upgrade.binding)
+                if cancelled.is_set():
+                    raise ReadCancelled
+                persist_browser_scope_upgrade(
+                    profile / 'offline-link.json', upgrade.store, upgrade.binding,
+                    upgrade.previous_scope, upgrade.refresh, remaining,
+                    commit=lambda: scope_commit(
+                        upgrade.previous_mode, upgrade.previous_target, target,
+                    ),
+                )
+            except Exception:
+                session.close()
+                raise
+
+            old_target_session = upgrade.previous_target.session
+            old_sessions = (old_target_session, upgrade.previous_session)
+            for index, old_session in enumerate(old_sessions):
+                if (old_session is session
+                        or index > 0 and old_session is old_sessions[0]):
+                    continue
+                try:
+                    old_session.disable_renewal()
+                except Exception as error:
+                    QT_PHOTOS_LOGGER.warning(
+                        'Qt Admin scope upgrade: stage=retire_previous; reason=%s',
+                        type(error).__name__,
+                    )
+            committed_mode = None
+            if connections.present_mode is not None:
+                try:
+                    projected = connections.present_mode()
+                except Exception:
+                    projected = None
+                expected_identity = (
+                    upgrade.binding.issuer, upgrade.binding.account_id,
+                    upgrade.binding.scope, target.gallery_id,
+                )
+                if (projected is not None
+                        and projected.profile_id == upgrade.previous_mode.profile_id
+                        and projected.profile_path_hash
+                        == upgrade.previous_mode.profile_path_hash
+                        and (projected.mode, projected.issuer,
+                             projected.account_id, projected.scope,
+                             projected.gallery_id)
+                        == ('linked', *expected_identity)):
+                    committed_mode = projected
+            return AdminScopeUpgradeCommitted(
+                target, connections, previous_identity,
+                upgrade.previous_session, upgrade.previous_mode,
+                committed_mode, upgrade.galleries, upgrade.tree_state,
             )
-            if (connections.saved() != upgrade.previous_mode
-                    or connections.active() is not upgrade.previous_target
-                    or saved_desktop_gallery_binding(
-                        self.profile / 'offline-link.json', upgrade.binding.issuer,
-                    ) != old_binding):
-                raise LinkingError('Saved gallery credential changed.')
-            hint = saved_offline_hint_path(
-                self.profile / 'offline-link.json', upgrade.binding.issuer,
-                upgrade.binding.scope,
-            )
-            remaining = int(upgrade.refresh_deadline - time.monotonic())
-            if remaining <= 0:
-                raise LinkingError('The approved Photos connection expired.')
-            enable_rolling_renewal(session, upgrade.store, hint, upgrade.binding)
-            persist_browser_scope_upgrade(
-                self.profile / 'offline-link.json', upgrade.store, upgrade.binding,
-                upgrade.previous_scope, upgrade.refresh, remaining,
-                commit=lambda: connections.commit_scope_upgrade(
-                    upgrade.previous_mode, upgrade.previous_target, target,
-                ),
-            )
-        except Exception:
+
+        admitted = self._run_gallery_action(
+            commit, '',
+            failure_caption=(
+                'The approved Photos connection could not be saved safely.'
+            ),
+            protects_link=True,
+        )
+        if not admitted:
             session.close()
-            self.status_message('The approved Photos connection could not be saved safely.')
-            return
-        old_target_session = upgrade.previous_target.session
-        old_target_session.disable_renewal()
-        if upgrade.previous_session is not old_target_session:
-            upgrade.previous_session.disable_renewal()
-        self._receive_catalogue(LinkedPhotos(
-            session, upgrade.binding.issuer, upgrade.binding.account_id,
-            upgrade.galleries, upgrade.tree_state, owns_session=False,
-        ))
     def _catalogue_finished(self, failure: str) -> None:
         """Expose a failed catalogue read without copying transport details.
 
@@ -471,6 +649,7 @@ class QtPhotosMediaMixin:
         """
         restoring, self._startup_browse = self._startup_browse, False
         authorization_failure, self._authorization_failure = self._authorization_failure, ''
+        self._scope_link_write = None
         if self._authorization_active:
             self._authorization_active = False
             self._attempt = None
@@ -479,6 +658,7 @@ class QtPhotosMediaMixin:
             self._selecting_saved_target = False
             self.work_changed.emit(False)
         if failure:
+            self._cancel_catalogue_retry()
             self._pending_live_site = None
             self.progress.hide()
             self.link_button.setEnabled(True)
@@ -621,27 +801,124 @@ class QtPhotosMediaMixin:
         """Replace stale photo metadata while keeping the same gallery binding.
 
         Returns:
-            None: Cancels old pixels before reading the selected catalogue.
+            None: Keeps rows and selected IDs only for the same rendered
+                gallery and session until a replacement is verified.
         """
         session, gallery = self._session, self._gallery_id
+        self._cancel_catalogue_retry()
         if session is None or gallery is None:
             self._install_catalogue(self._tree_order)
             return
         for key in tuple(self._photo_info_cache):
             if key[0] == gallery:
                 del self._photo_info_cache[key]
-        if self._rendered_gallery == gallery:
+        if (self._rendered_gallery == gallery
+                and self._rendered_session is session
+                and session.can_read_media()):
             self._remember_viewport()
+        else:
+            self._install_catalogue(())
         self._gallery_has_photos = None
-        self._install_catalogue(())
         self._sync_folder_section()
         self.status.setText(gettext("Loading photos…"))
         self._start_progress()
-        self._load.submit(lambda cancel, publish: publish(
-            PhotoCatalogue(read_gallery_photos(session, gallery, cancel)),
-        ))
+        self._submit_gallery_catalogue_read(session, gallery)
         self.playback.bind(session, gallery)
         self._update_preload_priority()
+
+    def _submit_gallery_catalogue_read(
+        self, session: LinkingSession, gallery_id: int, *, after_retry: bool = False,
+    ) -> None:
+        """Queue one exact authorized catalogue read on the existing lane.
+
+        Args:
+            session (LinkingSession): Exact current selected-gallery authority.
+            gallery_id (int): Physical selected gallery ID.
+            after_retry (bool): Keep the current view context on recovery.
+        Returns:
+            None: One serialized read publishes rows or typed retry proof.
+        """
+        self._load.submit(_gallery_catalogue_task(
+            session, gallery_id, after_retry=after_retry,
+        ))
+
+    def _schedule_catalogue_retry(self, result: PhotoCatalogueRetry) -> None:
+        """Wait for the proved delay and physical lane before one exact retry.
+
+        Args:
+            result (PhotoCatalogueRetry): Typed failure proof from the selected read.
+        Returns:
+            None: Stale authority is discarded without another request.
+        """
+        if (self._session is not result.session
+                or self._gallery_id != result.gallery_id
+                or not result.session.available()
+                or not result.session.can_read_media()):
+            self._cancel_catalogue_retry()
+            return
+        target = self._catalogue_retry_target
+        if target is not None and (
+            target[0] is not result.session or target[1] != result.gallery_id
+        ):
+            self._cancel_catalogue_retry()
+        self._catalogue_retry_target = (result.session, result.gallery_id)
+        self._catalogue_retry.start(result.retry, now=time.monotonic())
+        self._resume_catalogue_retry()
+
+    def _resume_catalogue_retry(self) -> None:
+        """Resume only the same read after its delay and prior lane completion.
+
+        Returns:
+            None: Changed session, gallery or media permission cancels the retry.
+        """
+        deadline = self._catalogue_retry.deadline
+        if deadline is None:
+            return
+        target = self._catalogue_retry_target
+        if target is None:
+            self._cancel_catalogue_retry()
+            return
+        session, gallery_id = target
+        if (self._session is not session or self._gallery_id != gallery_id
+                or not session.available() or not session.can_read_media()):
+            self._cancel_catalogue_retry()
+            return
+        now = time.monotonic()
+        wait_ms = self._catalogue_retry.wait_milliseconds(
+            now=now, prior_view_worker_active=self._load.busy(),
+        )
+        if self.status.text() in (self._catalogue_retry_caption, gettext('Loading photos…')):
+            if wait_ms is None:
+                caption = tr(self.language, 'linking_media_retrying')
+            elif now >= deadline:
+                caption = tr(self.language, 'linking_media_wait_ready')
+            else:
+                caption = tr(self.language, 'linking_media_wait_retry').format(
+                    seconds=ceil(deadline - now),
+                )
+            self._catalogue_retry_caption = caption
+            self.status.setText(caption)
+        if wait_ms is not None:
+            # One timer refreshes the wait caption and checks the physical owner.
+            self._catalogue_retry_timer.start(min(wait_ms, THUMBNAIL_RETRY_PHYSICAL_POLL_MS))
+            return
+        self._catalogue_retry_target = None
+        self._catalogue_retry.cancel()
+        self._submit_gallery_catalogue_read(session, gallery_id, after_retry=True)
+
+    def _cancel_catalogue_retry(self) -> None:
+        """Cancel the pending catalogue timer and reset its shared backoff.
+
+        Returns:
+            None: A later selected-gallery read begins with the base delay.
+        """
+        self._catalogue_retry_timer.stop()
+        self._catalogue_retry_target = None
+        self._catalogue_retry.reset()
+        if self._catalogue_retry_caption and self.status.text() == self._catalogue_retry_caption:
+            self.status.clear()
+        self._catalogue_retry_caption = ''
+
     def _remember_viewport(self) -> None:
         """Remember the last displayed viewport before refresh or navigation.
 
@@ -667,20 +944,57 @@ class QtPhotosMediaMixin:
         """
         self.progress.setRange(0, 0)
         self.progress.show()
-    def _install_catalogue(self, rows: tuple[PhotoRow, ...]) -> None:
+    def _renewed_detail_indices(
+        self, rows: tuple[PhotoRow, ...],
+    ) -> tuple[int, int | None] | None:
+        """Find the same requested and visible Lightbox rows after catalogue renewal.
+
+        Args:
+            rows (tuple[PhotoRow, ...]): Newly verified rows in current display order.
+        Returns:
+            tuple[int, int | None] | None: Remapped request and visible indices,
+                or None if either photo disappeared or changed relevant fields.
+        """
+        requested_index = self._detail_index
+        if requested_index is None:
+            return None
+        requested = self.model.rows[requested_index]
+        displayed_index = self._detail_display_index
+        displayed = self.model.rows[displayed_index] if displayed_index is not None else requested
+        current = {
+            row.identity: (index, row) for index, row in enumerate(rows)
+            if row.identity in (requested.identity, displayed.identity)
+        }
+        new_request = current.get(requested.identity)
+        new_display = current.get(displayed.identity)
+        if (new_request is None or new_display is None
+                or not _same_catalogue_photo(requested, new_request[1])
+                or not _same_catalogue_photo(displayed, new_display[1])):
+            return None
+        return new_request[0], new_display[0] if displayed_index is not None else None
+
+    def _install_catalogue(
+        self, rows: tuple[PhotoRow, ...], *, preserve_detail: bool = False,
+    ) -> None:
         """Replace the view's identity generation before publishing any new pixels.
 
         Args:
             rows (tuple[PhotoRow, ...]): Newest-first rows, or an empty replacement.
+            preserve_detail (bool): A recovered read may keep the active Lightbox
+                if its exact photos are still authorized and unchanged.
         Returns:
-            None: Resets state and queues the first visible thumbnail window.
+            None: Publishes current rows and queues the visible thumbnail window.
         """
+        order = rows if self._newest else rows[::-1]
+        detail = self._renewed_detail_indices(order) if preserve_detail else None
         self._cancel_thumbnail_group()
         self._dismiss_photo_context()
         self._dismiss_information()
-        self.dismissPhoto()
+        if detail is None:
+            self.dismissPhoto()
         self._revision += 1
         self._healthy = False
+        self._thumbnail_retry.reset()
         self._attempted.clear()
         self._anchor = None
         self._focused = None
@@ -691,11 +1005,15 @@ class QtPhotosMediaMixin:
         self._wanted = ()
         self._tree_order = rows
         self._rendered_gallery = self._gallery_id if rows else None
+        self._rendered_session = self._session if rows else None
         viewport = self._viewports.get(self._gallery_id) if rows else None
         self.model.replace(
-            rows if self._newest else rows[::-1],
+            order,
             selection=viewport.selection if viewport is not None else None,
         )
+        if detail is not None:
+            self._detail_index, self._detail_display_index = detail
+            self.detailChanged.emit()
         for key in retired:
             self.textures.discard(key)
         self.progress.hide()
@@ -757,14 +1075,24 @@ class QtPhotosMediaMixin:
             self._cancel_thumbnail_group()
         self.model.set_loading(self._loading_thumbnails.intersection(wanted).difference(self._tiles))
         self._start_group()
-    def _cancel_thumbnail_group(self) -> None:
+    def _cancel_thumbnail_group(self, *, retain_retry: bool = False) -> None:
         """Cancel thumbnail ownership and retire the group's loading indicators.
+
+        Args:
+            retain_retry (bool): Keep this gallery's known retry deadline and
+                physical witness while the Lightbox temporarily owns the view.
 
         Returns:
             None: Replaced and inactive work no longer drives scene animation.
         """
         self._thumbnails.cancel()
         self._group = ()
+        self._thumbnail_read_entered = None
+        self._thumbnail_retry_timer.stop()
+        self._thumbnail_group_retry = None
+        if not retain_retry:
+            self._thumbnail_retry.cancel()
+            self._thumbnail_retry_renew_proofs = False
         self._renewing_thumbnail_proofs = False
         self._thumbnail_proof_changed = False
         self._loading_thumbnails.clear()
@@ -777,7 +1105,8 @@ class QtPhotosMediaMixin:
         Returns:
             None: Maintains one thumbnail lane and an independent detail lane.
         """
-        if not self._photos_active or self._group or self.detailOpen or self._unlink_pending:
+        if (not self._photos_active or self._group or self.detailOpen
+                or self._unlink_pending or self._thumbnail_retry.deadline is not None):
             return
         limit = (self._batch_limit if self._healthy and not renew_proofs
                  else MEDIA_HTTP_BATCH_INITIAL_SIZE)
@@ -791,17 +1120,41 @@ class QtPhotosMediaMixin:
         self._group = wanted
         rows = tuple(self.model.rows[self.model.index_by_id[identity]] for identity in wanted)
         session, gallery = self._session, self._gallery_id
+        entered = Event()
+        self._thumbnail_read_entered = entered
+        self._thumbnail_group_retry = None
         self._renewing_thumbnail_proofs = renew_proofs
         self._thumbnail_proof_changed = False
-        if renew_proofs and session is not None and gallery is not None:
-            self._thumbnails.submit(lambda cancel, publish: stream_revalidated_thumbnails(
-                rows, session, gallery, cancel, publish,
-            ))
-        else:
-            self._thumbnails.submit(lambda cancel, publish: stream_thumbnails(
-                rows, session, gallery, cancel, publish,
-            ))
+
+        def read_group(cancelled: Event, publish: Callable[[ThumbnailEvent], None]) -> None:
+            """Read the captured group on the existing serialized thumbnail lane.
+
+            Args:
+                cancelled (Event): Current viewport generation's cancellation fence.
+                publish (Callable[[ThumbnailEvent], None]): Ordered frame, proof,
+                    activity or typed retry receiver.
+
+            Returns:
+                None: Transfers authorized frames and any safe retry observation.
+
+            Raises:
+                LinkingError: An unclassified or ineligible read failure.
+            """
+            entered.set()
+            try:
+                if renew_proofs and session is not None and gallery is not None:
+                    stream_revalidated_thumbnails(rows, session, gallery, cancelled, publish)
+                else:
+                    stream_thumbnails(rows, session, gallery, cancelled, publish)
+            except LinkingError as error:
+                delay = thumbnail_read_retry_seconds(error)
+                if delay is None:
+                    raise
+                if not cancelled.is_set():
+                    publish(ThumbnailRetry(delay, error.operation_finished))
+
         self._update_thumbnail_progress()
+        self._thumbnails.submit(read_group)
     def _receive_thumbnail(self, value: ThumbnailEvent) -> None:
         """Update visible loading indicators and admit still-authorized pixels.
 
@@ -813,6 +1166,9 @@ class QtPhotosMediaMixin:
         """
         if isinstance(value, ThumbnailGroup):
             self._healthy = value.healthy
+            return
+        if isinstance(value, ThumbnailRetry):
+            self._thumbnail_group_retry = value
             return
         if isinstance(value, ThumbnailProofPage):
             self._apply_thumbnail_proof_page(value)
@@ -960,23 +1316,45 @@ class QtPhotosMediaMixin:
         proof_changed = (failure == LinkingThumbnailProofChanged.__name__
                          or self._thumbnail_proof_changed)
         already_renewed = self._renewing_thumbnail_proofs
+        entered = self._thumbnail_read_entered
+        retry = self._thumbnail_group_retry
         self._group = ()
+        self._thumbnail_read_entered = None
+        self._thumbnail_group_retry = None
         self._renewing_thumbnail_proofs = False
         self._thumbnail_proof_changed = False
         self._loading_thumbnails.clear()
         self.model.set_loading(set())
-        if proof_changed and not missing:
+        if not missing:
+            self._thumbnail_retry.reset()
+            if failure and not proof_changed:
+                self.check_link()
             self._start_group()
             return
         session = self._session
-        if (proof_changed and not already_renewed and session is not None
-                and self._gallery_id is not None and session.can_read_media()):
+        authorized = (session is not None and self._gallery_id is not None
+                      and session.can_read_media())
+        if proof_changed and not already_renewed and authorized:
             self._healthy = False
             QT_PHOTOS_LOGGER.info('Photos renewing thumbnail proofs for visible rows.')
             self._start_group(renew_proofs=True)
             return
+        start_refused = bool(failure and entered is not None and not entered.is_set())
+        if authorized and retry is None and (proof_changed or start_refused):
+            retry = ThumbnailRetry(THUMBNAIL_BATCH_RETRY_SECONDS, None)
+        if authorized and retry is not None:
+            self._healthy = False
+            self.progress.hide()
+            now = time.monotonic()
+            self._thumbnail_retry.start(retry, now=now)
+            self._thumbnail_retry_renew_proofs = proof_changed or already_renewed
+            self._thumbnail_retry_timer.start(
+                self._thumbnail_retry.wait_milliseconds(now=now) or 0,
+            )
+            return
         # A group can finish after some of its original rows have left the
         # viewport. They need a new attempt when they enter the view again.
+        self._thumbnail_retry.reset()
         self._attempted.update(missing)
         if failure or proof_changed:
             self._healthy = False
@@ -985,10 +1363,31 @@ class QtPhotosMediaMixin:
                 'Photos thumbnail group stopped: failure=%s; visible_missing=%d',
                 failure or LinkingThumbnailProofChanged.__name__, len(missing),
             )
-            self.status.setText(gettext("Some photos could not be loaded. Use Refresh to retry."))
             self.check_link()
             return
         self._start_group()
+
+    def _resume_thumbnail_group(self) -> None:
+        """Retry the current gallery after its deadline and physical release.
+
+        Returns:
+            None: Re-arms one timer while waiting or admits current missing rows
+                through the same thumbnail lane.
+        """
+        if self.detailOpen or self._thumbnail_retry.deadline is None:
+            return
+        wait_ms = self._thumbnail_retry.wait_milliseconds(now=time.monotonic())
+        if wait_ms is not None:
+            self._thumbnail_retry_timer.start(wait_ms)
+            return
+        renew_proofs = self._thumbnail_retry_renew_proofs
+        self._thumbnail_retry.cancel()
+        self._thumbnail_retry_renew_proofs = False
+        session = self._session
+        if session is not None and session.can_read_media():
+            self._start_group(renew_proofs=renew_proofs)
+        else:
+            self.check_link()
     def _update_thumbnail_progress(self) -> None:
         """Count exact currently published visible thumbnails.
 
@@ -1009,7 +1408,7 @@ class QtPhotosMediaMixin:
             None: Switches the retained URL and metadata without rescaling.
         """
         index = self._detail_index
-        if index is None or frame.row != self.model.rows[index]:
+        if index is None or not _same_catalogue_photo(frame.row, self.model.rows[index]):
             return
         if self._session is not None and not self._session.available():
             return
@@ -1200,6 +1599,8 @@ class QtPhotosMediaMixin:
                 bindings are still owned and stops result publication.
         """
         self._dismiss_photo_context()
+        self.close_scope_link()
+        self._close_authorization_dialog()
         self._capture_pulse_timer.stop()
         if self._gallery_picker is not None:
             self._gallery_picker.reject()
@@ -1216,6 +1617,7 @@ class QtPhotosMediaMixin:
         for lane in (
             self._load, self._cache_probe, self._thumbnails, self._details, self._maintenance,
             self._information, self._inspector_read, self._keepalive, self._scope_discovery,
+            self._admin_authorization_preflight, self._saved_link_reapproval,
         ):
             lane.close()
         self.quick.setSource(QUrl())

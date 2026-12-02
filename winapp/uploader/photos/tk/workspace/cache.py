@@ -305,7 +305,7 @@ class PhotosWorkspaceCacheMixin:
 
         Returns:
             None: At most one writer runs and one newest snapshot waits behind
-                it. Already accepted local metadata finishes saving on exit.
+                it. App exit leaves the last fully published metadata readable.
         """
         cache = self._catalogue_cache
         session = self._session

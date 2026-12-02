@@ -123,7 +123,10 @@ def save_gui_backend(profile: Path, backend: GuiBackend) -> None:
     """
     if backend not in GUI_BACKENDS:
         raise ValueError("Unsupported GUI backend")
-    atomic_write_json(profile / GUI_BACKEND_FILE, {"backend": backend}, require_sync=True)
+    atomic_write_json(
+        profile / GUI_BACKEND_FILE, {"backend": backend}, require_sync=True,
+        verify_replace_result=True,
+    )
 
 
 def gui_startup_directory() -> Path | None:

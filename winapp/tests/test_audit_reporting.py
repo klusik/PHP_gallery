@@ -30,7 +30,10 @@ from scripts.audit_winapp_report import discover_canonical_suite, flatten_suite,
 from scripts.audit_winapp_report import discover_selected_suite
 from scripts import audit_winapp_report as reporting
 from scripts.audit_winapp_partitioned import (
-    merge_reports, partition_nonvisual_test_ids, partition_test_ids,
+    PARTITION_VIEWER_MODULE, PARTITION_WATCHER_RESTART_CLASS,
+    collect_windows_diagnostic, merge_reports,
+    partition_nonvisual_test_ids,
+    partition_test_ids, windows_diagnostic_segments,
 )
 from scripts.audit_winapp_partitioned import validate_child_report
 from winapp.tests.native_qt_fixture import NativeQtTestCase
@@ -386,11 +389,11 @@ class AuditReportingTests(unittest.TestCase):
             self.assertEqual(1, len(matching))
 
     def test_partition_isolates_slow_canonical_groups(self) -> None:
-        """Isolate costly groups and split only the class remainder.
+        """Split the viewer module and isolate costly classes.
 
         Returns:
-            None: Ten deterministic shards preserve every class and prove
-                exact disjoint coverage of the canonical test IDs.
+            None: Fourteen deterministic shards preserve exact disjoint
+                coverage, including two viewer slices and two restart groups.
         """
         viewer_ids = [
             'test_native_gallery_viewer.NativeGalleryViewerTests.test_one',
@@ -417,6 +420,15 @@ class AuditReportingTests(unittest.TestCase):
         embedded_shell_ids = [
             'test_ui_shell.EmbeddedShellTests.test_centered_panel_keeps_margins_without_compositing',
         ]
+        watcher_restart_ids = [
+            'test_watcher_restart_native.WatcherRestartNativeTests.test_qt_late_saved_finish_recovers_inside_responsive_shell',
+            'test_watcher_restart_native.WatcherRestartNativeTests.test_tk_late_saved_finish_recovers_inside_responsive_shell',
+            'test_watcher_restart_native.WatcherRestartNativeTests.test_tk_tray_exit_waits_for_exact_active_upload',
+            'test_watcher_restart_native.WatcherRestartNativeTests.test_qt_lost_reply_retains_exact_head_after_restart',
+            'test_watcher_restart_native.WatcherRestartNativeTests.test_qt_saved_retry_finishes_with_zero_interaction',
+            'test_watcher_restart_native.WatcherRestartNativeTests.test_tk_lost_reply_retains_exact_head_after_restart',
+            'test_watcher_restart_native.WatcherRestartNativeTests.test_tk_saved_retry_finishes_with_zero_interaction',
+        ]
         complement_ids = [
             'test_upload.UploadTests.test_eight',
             'test_sync.SyncTests.test_nine',
@@ -426,29 +438,37 @@ class AuditReportingTests(unittest.TestCase):
         weighted_ids = [
             'test_uploader_fifo.UploaderFifoTests.test_receipts',
             'test_localization.NativeLocalizationTests.test_messages',
+            'test_import_pause_native.ImportPauseNativeTests.test_pause',
+            'test_watcher_continuation.WatcherContinuationTests.test_resume',
         ]
         canonical_ids = (
             viewer_ids + small_benchmark_ids + large_benchmark_ids
             + preload_benchmark_ids + dense_return_ids + visual_ids
-            + embedded_shell_ids
+            + embedded_shell_ids + watcher_restart_ids
             + complement_ids
         )
 
-        shards = partition_test_ids(canonical_ids, 10)
+        shards = partition_test_ids(canonical_ids + weighted_ids, 14)
 
-        self.assertEqual(set(viewer_ids), set(shards[0]))
-        self.assertEqual(set(small_benchmark_ids), set(shards[1]))
-        self.assertEqual(set(large_benchmark_ids), set(shards[2]))
-        self.assertEqual(set(preload_benchmark_ids), set(shards[3]))
-        self.assertEqual(set(dense_return_ids), set(shards[4]))
-        self.assertEqual(set(visual_ids), set(shards[5]))
-        self.assertEqual(set(embedded_shell_ids), set(shards[6]))
-        # The repeated Upload class stays whole and retains canonical order.
-        self.assertEqual([complement_ids[0], complement_ids[2]], shards[7])
-        self.assertEqual([complement_ids[1]], shards[8])
-        self.assertEqual([complement_ids[3]], shards[9])
-        self.assertEqual(shards, partition_test_ids(canonical_ids, 10))
-        weighted_shards = partition_test_ids(canonical_ids + weighted_ids, 10)
+        self.assertEqual(viewer_ids[:2], shards[0])
+        self.assertEqual(viewer_ids[2:], shards[1])
+        self.assertEqual(set(small_benchmark_ids), set(shards[2]))
+        self.assertEqual(set(large_benchmark_ids), set(shards[3]))
+        self.assertEqual(set(preload_benchmark_ids), set(shards[4]))
+        self.assertEqual(set(dense_return_ids), set(shards[5]))
+        self.assertEqual(set(visual_ids), set(shards[6]))
+        self.assertEqual(set(embedded_shell_ids), set(shards[7]))
+        # The first three fixture methods are the late and tray journeys.
+        self.assertEqual(watcher_restart_ids[:3], shards[8])
+        self.assertEqual(watcher_restart_ids[3:], shards[9])
+        self.assertEqual(set(weighted_ids[:1]), set(shards[10]))
+        self.assertEqual(set(weighted_ids[1:2]), set(shards[11]))
+        self.assertEqual(set(weighted_ids[2:3]), set(shards[12]))
+        self.assertEqual(
+            set(complement_ids + weighted_ids[3:]), set(shards[13]),
+        )
+        self.assertEqual(shards, partition_test_ids(canonical_ids + weighted_ids, 14))
+        weighted_shards = partition_test_ids(canonical_ids + weighted_ids, 14)
         weighted_owners: set[int] = set()
         for identity in weighted_ids:
             owners = [index for index, shard in enumerate(weighted_shards) if identity in shard]
@@ -456,53 +476,66 @@ class AuditReportingTests(unittest.TestCase):
             weighted_owners.update(owners)
         self.assertEqual(len(weighted_ids), len(weighted_owners))
         flattened_ids = [test_id for shard in shards for test_id in shard]
-        self.assertEqual(set(canonical_ids), set(flattened_ids))
-        self.assertEqual(len(canonical_ids), len(flattened_ids))
+        expected_ids = canonical_ids + weighted_ids
+        self.assertEqual(set(expected_ids), set(flattened_ids))
+        self.assertEqual(len(expected_ids), len(flattened_ids))
         for class_id in {
             test_id.rpartition('.')[0] for test_id in canonical_ids
         }:
+            if class_id.startswith(PARTITION_VIEWER_MODULE + '.'):
+                continue
             owners = [
                 index for index, shard in enumerate(shards)
                 if any(test_id.rpartition('.')[0] == class_id for test_id in shard)
             ]
-            self.assertEqual(1, len(owners))
+            self.assertEqual(
+                2 if class_id == PARTITION_WATCHER_RESTART_CLASS else 1,
+                len(owners),
+            )
         incomplete_groups = [
             test_id for test_id in canonical_ids
             if not test_id.startswith((
                 'test_native_gallery_viewer.',
                 'test_gui_visual_parity.VisualParityTests.',
                 'test_ui_shell.EmbeddedShellTests.',
+                'test_watcher_restart_native.WatcherRestartNativeTests.',
             ))
         ]
         incomplete_groups.append('test_extra.ExtraTests.test_ten')
         with self.assertRaises(ValueError):
-            partition_test_ids(incomplete_groups, 10)
+            partition_test_ids(incomplete_groups, 14)
 
     def test_split_inventory_delegates_only_exact_visual_class_ids(self) -> None:
         """Keep the Windows Qt visual class out of the bounded ordinary run.
 
         Returns:
-            None: Nine class-preserving ordinary shards and one explicit
+            None: Thirteen ordinary shards and one explicit
                 delegated class form the exact disjoint canonical inventory.
         """
         canonical_ids = [
             'test_native_gallery_viewer.NativeGalleryViewerTests.test_viewer',
+            'test_native_gallery_viewer.NativeGalleryViewerTests.test_catalogue',
             'test_gallery_read_linking.ThumbnailCacheSmallBenchmarkTests.test_small',
             'test_gallery_read_linking.ThumbnailCacheLargeBenchmarkTests.test_large',
             'test_gallery_preload.GalleryPreloadWorkerTests.test_preload',
             'test_native_gallery_dense_return.NativeGalleryDenseReturnTests.test_dense',
             'test_ui_shell.EmbeddedShellTests.test_centered_panel_keeps_margins_without_compositing',
+            'test_watcher_restart_native.WatcherRestartNativeTests.test_qt_late_saved_finish_recovers_inside_responsive_shell',
+            'test_watcher_restart_native.WatcherRestartNativeTests.test_qt_saved_retry_finishes_with_zero_interaction',
             'test_gui_visual_parity.VisualParityTests.test_photos',
             'test_gui_visual_parity.VisualParityTests.test_watcher',
             'test_upload.UploadTests.test_upload',
             'test_sync.SyncTests.test_sync',
             'test_read.ReadTests.test_read',
+            'test_misc.MiscTests.test_misc',
         ]
 
         shards, delegated = partition_nonvisual_test_ids(canonical_ids)
         ordinary_ids = [test_id for shard in shards for test_id in shard]
 
-        self.assertEqual(9, len(shards))
+        self.assertEqual(13, len(shards))
+        self.assertEqual([canonical_ids[0]], shards[0])
+        self.assertEqual([canonical_ids[1]], shards[1])
         self.assertEqual(
             [test_id for test_id in canonical_ids
              if test_id.startswith('test_gui_visual_parity.VisualParityTests.')],
@@ -517,6 +550,48 @@ class AuditReportingTests(unittest.TestCase):
             test_id.startswith('test_gui_visual_parity.VisualParityTests.')
             for test_id in ordinary_ids
         ))
+
+    def test_windows_diagnostics_keep_every_partition_in_order(self) -> None:
+        """Use the existing Windows children without changing their membership.
+
+        Returns:
+            None: The exact fourteen children form disjoint ordered 6/8 segments.
+        """
+        shards = [
+            [f'test_fixture_{index}.Fixture.test_case']
+            for index in range(14)
+        ]
+        segments = windows_diagnostic_segments(shards)
+        self.assertEqual(shards, [*segments['first'], *segments['second']])
+        self.assertEqual(6, len(segments['first']))
+        self.assertEqual(8, len(segments['second']))
+        with self.assertRaises(ValueError):
+            windows_diagnostic_segments(shards[:-1])
+
+    def test_windows_collection_rejects_another_source_before_reading_children(self) -> None:
+        """Require clean source and comparison identities on every runner.
+
+        Returns:
+            None: Even a passing runner's report is refused for a changed base.
+        """
+        source, base, different_base = 'a' * 40, 'b' * 40, 'c' * 40
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            artifact = root / f'issue-380-winapp-windows-2025-first-{source}-attempt-1'
+            artifact.mkdir()
+            (artifact / 'latest.json').write_text(json.dumps({
+                'schema_version': 1, 'status': 'PASS',
+                'profile': 'suite:winapp-partitioned',
+                'source': {
+                    'head_sha': source, 'comparison_base': different_base,
+                    'requested_base': different_base, 'worktree_dirty': False,
+                },
+            }), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'this exact source'):
+                collect_windows_diagnostic(
+                    root, source, base,
+                    {'first': [['test_fixture.Fixture.test_case']]},
+                )
 
     def test_partition_merge_rejects_missing_duplicate_and_unsuccessful_children(self) -> None:
         """Prevent incomplete, duplicated or failed child evidence from passing.

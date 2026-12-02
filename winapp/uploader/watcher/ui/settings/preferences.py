@@ -12,16 +12,18 @@
 
 from uploader.watcher import runtime
 from uploader.watcher import state as watcher_state
-from typing import Optional, Tuple
+from typing import Callable, Optional, Tuple
 from uploader.mode_coordinator import CoordinatedWork, GuiModeOwner, ModeConfigPort
 from uploader.watcher.state import WatcherConfig
 from uploader.localization import gettext, gettext_noop
+from threading import Event
 from ..support import ScrollableFrame, WATCHER_SETTINGS_FALLBACK_SIZE, WATCHER_SETTINGS_SCREEN_MARGIN, WINDOW_SUMMARY_WRAP, current_language, worker_choice_values
 from uploader.config import THUMBNAIL_BATCH_CHOICES
 from uploader.config import ai_backend_labels
-from uploader.config import save_thumbnail_batch_size
 from uploader.config import save_ui_language
+from uploader.thumbnail_batch_preference import ThumbnailBatchPreferenceWorker
 from uploader.flight_jobs import connection_binding
+from uploader.flight_jobs import WorkspaceLease
 from uploader.flight_workflow import WatchedReportTarget
 from uploader.localization import LANGUAGE_NAMES
 from uploader.tk_backend_settings import TkBackendSettings
@@ -30,7 +32,7 @@ from uploader.ui_shell import EmbeddedWindow
 from uploader.ui_theme import Button
 from uploader.ui_theme import GlassCard
 from uploader.ui_theme import icon_button
-from uploader.watcher.profile import WatcherProfile
+from uploader.watcher.profile import WATCHER_PREFERENCE_TYPES, WatcherProfile
 from uploader.windows_startup import startup_supported
 from uploader.windows_startup import synchronize_startup
 from uploader.http_transport import post_json_resolved
@@ -43,6 +45,12 @@ from uploader.http_transport import post_json_resolved
 # Rationale: 650 logical pixels keeps runtime help inside its settings card.
 
 WATCHER_RUNTIME_HELP_WRAP_PIXELS = 650
+# Purpose: Observe complete release of the thumbnail preference worker.
+# Type: int. Units: milliseconds. Scope: Tk event-loop owner release checks.
+# Consumers: WatcherPreferencesMixin.finish_thumbnail_batch_preference.
+# Rationale: One short event-loop turn lets Thread.run return before another
+# write is admitted, without joining or blocking Settings.
+THUMBNAIL_OWNER_RELEASE_POLL_MS = 10
 
 class WatcherPreferencesMixin:
     """Own this focused Watcher UI lifecycle responsibility."""
@@ -150,6 +158,13 @@ class WatcherPreferencesMixin:
             Returns:
                 None: Restores the opening snapshot of watcher preferences.
             """
+            if getattr(self, "_settings_save_pending", False):
+                runtime.messagebox.showinfo(
+                    gettext("Settings are still saving"),
+                    gettext("Wait for the current settings save to finish before closing."),
+                    parent=dialog,
+                )
+                return
             self.watched_folder_var.set(previous["folder"])
             self.watch_ignored_var.set(previous["ignored"])
             self.watch_last_scan_var.set(previous["last_scan"])
@@ -168,11 +183,17 @@ class WatcherPreferencesMixin:
                 None: Closes the sheet only when the configuration is saved.
             """
             try:
-                type(self)._save_watcher_preferences(self, self.current_watcher_config())
+                type(self)._request_watcher_preferences_save(
+                    self, self.current_watcher_config(),
+                    on_success=dialog.destroy,
+                    on_failure=lambda message: runtime.messagebox.showerror(
+                        gettext("Watcher settings"), gettext(message), parent=dialog,
+                    ),
+                )
             except (OSError, ValueError, watcher_state.ModeCoordinatorError) as exc:
-                runtime.messagebox.showerror(gettext("Watcher settings"), gettext(str(exc)), parent=dialog)
-            else:
-                dialog.destroy()
+                runtime.messagebox.showerror(
+                    gettext("Watcher settings"), gettext(str(exc)), parent=dialog,
+                )
 
         Button(footer, text=gettext("Cancel"), command=cancel_changes).pack(side="right")
         Button(
@@ -304,6 +325,7 @@ class WatcherPreferencesMixin:
         self.thumbnail_batch_size_var = runtime.tk.StringVar(
             self.root, value=str(self._thumbnail_batch_size),
         )
+        self.thumbnail_batch_status_var = runtime.tk.StringVar(self.root, value="")
         thumbnail_batch_picker = runtime.ttk.Combobox(
             runtime_card, state="readonly", textvariable=self.thumbnail_batch_size_var,
             values=THUMBNAIL_BATCH_CHOICES, width=8,
@@ -312,6 +334,10 @@ class WatcherPreferencesMixin:
         thumbnail_batch_picker.bind(
             "<<ComboboxSelected>>", self.save_gallery_thumbnail_batch_size,
         )
+        runtime.ttk.Label(
+            runtime_card, textvariable=self.thumbnail_batch_status_var,
+            style="Muted.TLabel",
+        ).grid(row=3, column=2, sticky="w", padx=8, pady=5)
         runtime.ttk.Label(
             runtime_card,
             text=gettext("Saves immediately. The first thumbnail request stays small."),
@@ -347,12 +373,15 @@ class WatcherPreferencesMixin:
         ).grid(row=9, column=1, columnspan=2, sticky="w", pady=(3, 0))
         # Grid row indices keep the immediate option, its help, save and
         # advanced controls in that order inside the runtime preferences card.
-        runtime.ttk.Checkbutton(
+        self._canvas_renderer_switch = runtime.ttk.Checkbutton(
             runtime_card,
             text=gettext("Experimental Canvas gallery renderer"),
             variable=self.experimental_canvas_gallery_renderer_var,
             command=self.save_canvas_renderer_preference,
-        ).grid(row=10, column=1, columnspan=2, sticky="w", pady=(8, 0))
+        )
+        self._canvas_renderer_switch.grid(
+            row=10, column=1, columnspan=2, sticky="w", pady=(8, 0),
+        )
         runtime.ttk.Label(
             runtime_card,
             text=(
@@ -367,7 +396,7 @@ class WatcherPreferencesMixin:
         Button(
             runtime_card,
             text=gettext("✓  Save settings"),
-            command=self.save_config,
+            command=self.request_settings_save,
             style="Primary.TButton",
         ).grid(row=12, column=1, sticky="w", pady=(10, 0))
 
@@ -413,7 +442,7 @@ class WatcherPreferencesMixin:
         Button(
             advanced,
             text=gettext("✓  Save settings"),
-            command=self.save_config,
+            command=self.request_settings_save,
             style="Primary.TButton",
         ).grid(row=workers_row + 2, column=0, columnspan=2, sticky="w", pady=(10, 0))
         self.toggle_settings_advanced()
@@ -829,54 +858,176 @@ class WatcherPreferencesMixin:
         Args:
             _event (tk.Event): Settings combobox selection event.
         Returns:
-            None: Publishes the new value after persistence or restores the
-                last saved choice and shows a warning if saving failed.
+            None: Retains the selected draft until its exact write is verified.
         """
         try:
             size = int(self.thumbnail_batch_size_var.get())
-            if size == self._thumbnail_batch_size:
-                return
-            save_thumbnail_batch_size(watcher_state.CONFIG_DIR, size)
-        except (OSError, ValueError):
-            self.thumbnail_batch_size_var.set(str(self._thumbnail_batch_size))
-            runtime.messagebox.showwarning(
-                gettext("Settings"), gettext("Could not save the thumbnail request size."),
-                parent=self.root,
-            )
+        except ValueError:
             return
-        self._thumbnail_batch_size = size
+        if getattr(self, "_thumbnail_batch_save_pending", False):
+            pending_size = getattr(self, "_thumbnail_batch_pending_size", None)
+            pending_cancel = getattr(self, "_thumbnail_batch_pending_cancel", None)
+            if size != pending_size and isinstance(pending_cancel, Event):
+                pending_cancel.set()
+                self._thumbnail_batch_superseded = True
+            self._thumbnail_batch_latest_size = size
+            return
+        if size == self._thumbnail_batch_size:
+            return
+        cancel = Event()
+        self._thumbnail_batch_pending_size = size
+        self._thumbnail_batch_pending_cancel = cancel
+        self._thumbnail_batch_latest_size = size
+        self._thumbnail_batch_superseded = False
+        self._thumbnail_batch_release_poll_pending = False
+        self.thumbnail_batch_status_var.set(gettext("Saving settings…"))
+        generation = getattr(self, "_thumbnail_batch_generation", 0) + 1
+        self._thumbnail_batch_generation = generation
+        worker = ThumbnailBatchPreferenceWorker(
+            watcher_state.CONFIG_DIR, size, cancel, self.events, generation,
+        )
+        self._thumbnail_batch_worker = worker
+        self._thumbnail_batch_save_pending = True
+        try:
+            worker.start()
+        except Exception:
+            if not worker.withdraw_before_entry():
+                return
+            self._thumbnail_batch_worker = None
+            self._thumbnail_batch_save_pending = False
+            self._thumbnail_batch_latest_size = None
+            self.thumbnail_batch_status_var.set(
+                gettext("Could not save the thumbnail request size."),
+            )
+            resume_close = getattr(self, "_resume_deferred_close_if_ready", None)
+            if callable(resume_close):
+                resume_close()
+
+    def finish_thumbnail_batch_preference(
+        self, payload: dict[str, int | str],
+    ) -> None:
+        """Apply one current worker result or admit the latest retained draft.
+
+        Args:
+            payload (dict[str, int | str]): Worker event with generation, size
+                and safe failure category.
+        Returns:
+            None: Updates future thumbnail work only after verified persistence.
+        """
+        generation = payload.get("generation")
+        worker = getattr(self, "_thumbnail_batch_worker", None)
+        if (not getattr(self, "_thumbnail_batch_save_pending", False)
+                or generation != getattr(self, "_thumbnail_batch_generation", None)
+                or not isinstance(worker, ThumbnailBatchPreferenceWorker)):
+            return
+        size = payload.get("size")
+        if type(size) is not int or size != worker.size:
+            return
+        if worker.is_alive():
+            if not getattr(self, "_thumbnail_batch_release_poll_pending", False):
+                self._thumbnail_batch_release_poll_pending = True
+                self.root.after(
+                    THUMBNAIL_OWNER_RELEASE_POLL_MS,
+                    lambda result=dict(payload): type(self)._poll_thumbnail_batch_release(
+                        self, result,
+                    ),
+                )
+            return
+        self._thumbnail_batch_release_poll_pending = False
+        failure = payload.get("failure")
+        cancelled = worker.cancelled.is_set()
+        superseded = getattr(self, "_thumbnail_batch_superseded", False)
+        self._thumbnail_batch_worker = None
+        self._thumbnail_batch_save_pending = False
+        if not isinstance(failure, str):
+            failure = "InvalidResult"
+        if not failure:
+            self._thumbnail_batch_size = size
+        latest = getattr(self, "_thumbnail_batch_latest_size", size)
+        if (superseded and type(latest) is int
+                and latest != self._thumbnail_batch_size):
+            self._thumbnail_batch_superseded = False
+            self.save_gallery_thumbnail_batch_size(None)
+            return
+        self._thumbnail_batch_superseded = False
+        self._thumbnail_batch_latest_size = None
+        if failure and not cancelled:
+            self.thumbnail_batch_status_var.set(
+                gettext("Could not save the thumbnail request size."),
+            )
+        else:
+            self.thumbnail_batch_status_var.set("")
+        resume_close = getattr(self, "_resume_deferred_close_if_ready", None)
+        if callable(resume_close):
+            resume_close()
+
+    def _poll_thumbnail_batch_release(
+        self, payload: dict[str, int | str],
+    ) -> None:
+        """Recheck one captured result after yielding to the Tk event loop.
+
+        Args:
+            payload (dict[str, int | str]): Exact worker result awaiting release.
+        Returns:
+            None: Admits no replacement until the original thread is dead.
+        """
+        self._thumbnail_batch_release_poll_pending = False
+        self.finish_thumbnail_batch_preference(payload)
 
     def save_startup_preference(self) -> None:
-        """Save the startup switch without admitting unrelated unsaved fields.
+        """Save only the startup switch without blocking the Tk event loop.
 
         Returns:
-            None: Preserves all other saved settings; a blocked/failed save
-                restores the prior switch and a registry failure is displayed.
+            None: Restores the prior switch when saving is refused; after a
+                verified save, applies Windows registration on a worker.
         """
         if getattr(self, "updates", None) is not None and self.updates.blocked():
             self.start_with_windows_var.set(self.config.start_with_windows)
             return
-        if self.api_key_revoke_running:
+        if (self.api_key_revoke_running
+                or getattr(self, '_ordinary_restart_closing', False) is True):
             self.start_with_windows_var.set(self.config.start_with_windows)
             return
         config = watcher_state.replace(
             self.config, start_with_windows=self.start_with_windows_var.get(),
         )
-        try:
-            config = self._save_owned_config(config)
-        except (OSError, watcher_state.ModeCoordinatorError) as exc:
+
+        def restore_saved_preference(error: str) -> None:
+            """Restore the switch after its config write was refused.
+
+            Args:
+                error (str): Settings writer failure for the current request.
+            Returns:
+                None: Updates the switch and reports the failed settings write.
+            """
             self.start_with_windows_var.set(self.config.start_with_windows)
-            runtime.messagebox.showerror(gettext("Configuration error"), str(exc), parent=self.root)
-            return
-        self.config = config
-        self.apply_startup_registration()
+            runtime.messagebox.showerror(
+                gettext("Configuration error"), gettext(error), parent=self.root,
+            )
+
+        def reflect_saved_preference() -> None:
+            """Reflect the verified settings outcome after worker completion.
+
+            Returns:
+                None: Publishes the saved switch after its serialized writer
+                    completes registry synchronization.
+            """
+            self.start_with_windows_var.set(self.config.start_with_windows)
+
+        admitted = self._start_settings_save(
+            config, sync_startup=True, on_success=reflect_saved_preference,
+            on_failure=restore_saved_preference,
+        )
+        if not admitted:
+            self.start_with_windows_var.set(self.config.start_with_windows)
 
     def save_canvas_renderer_preference(self) -> None:
-        """Persist the renderer choice immediately without changing this process.
+        """Queue a verified renderer choice for the next process start.
 
         Returns:
-            None: Saves only this preference, rolls the switch back on refusal
-                or failure, and requests a restart after a successful change.
+            None: Saves only this preference via the Settings owner and shows a
+                restart notice after readback. A refused write restores the
+                saved switch and leaves the current renderer available.
         """
         previous = self.config.experimental_canvas_gallery_renderer
         requested = self.experimental_canvas_gallery_renderer_var.get() is True
@@ -884,47 +1035,76 @@ class WatcherPreferencesMixin:
             return
         if getattr(self, "updates", None) is not None and self.updates.blocked():
             self.experimental_canvas_gallery_renderer_var.set(previous)
-            runtime.messagebox.showwarning(
-                gettext("Configuration"),
-                gettext("Finish the active update before changing this setting."),
-                parent=self.root,
-            )
+            self.status_var.set(gettext(
+                "Finish the active update before changing this setting.",
+            ))
             return
         if self.api_key_revoke_running:
             self.experimental_canvas_gallery_renderer_var.set(previous)
-            runtime.messagebox.showwarning(
-                gettext("Configuration"),
-                gettext("Wait for API-key revocation to finish before changing this setting."),
-                parent=self.root,
-            )
-            return
-        try:
-            saved = self._save_owned_config(watcher_state.replace(
-                self.config,
-                experimental_canvas_gallery_renderer=requested,
+            self.status_var.set(gettext(
+                "Wait for API-key revocation to finish before changing this setting.",
             ))
-        except Exception as exc:  # noqa: BLE001
-            self.experimental_canvas_gallery_renderer_var.set(previous)
-            runtime.messagebox.showerror(
-                gettext("Configuration error"), str(exc), parent=self.root,
-            )
             return
-        self.config = saved
-        self.write_log(
-            "Experimental Canvas gallery renderer setting saved; restart required.",
-            "success",
-        )
-        runtime.messagebox.showinfo(
-            gettext("Restart required"),
-            gettext(
+        if getattr(self, '_ordinary_restart_closing', False) is True:
+            self.experimental_canvas_gallery_renderer_var.set(previous)
+            return
+        if getattr(self, '_settings_save_pending', False) is True:
+            self.experimental_canvas_gallery_renderer_var.set(previous)
+            self.status_var.set(gettext("Settings are still saving"))
+            return
+        switch = getattr(self, '_canvas_renderer_switch', None)
+        if switch is not None:
+            switch.state(['disabled'])
+
+        def reflect_saved_choice() -> None:
+            """Release the switch and display the last verified choice.
+
+            Returns:
+                None: Controls the pending preference for the next restart.
+            """
+            self.experimental_canvas_gallery_renderer_var.set(
+                self.config.experimental_canvas_gallery_renderer,
+            )
+            if switch is not None and switch.winfo_exists():
+                switch.state(['!disabled'])
+
+        def confirm_saved_choice() -> None:
+            """Show a passive restart hint after the exact save completes.
+
+            Returns:
+                None: Keeps the current renderer and confirms the preference.
+            """
+            reflect_saved_choice()
+            self.write_log(
+                "Experimental Canvas gallery renderer setting saved for the next restart.",
+                "success",
+            )
+            self.status_var.set(gettext(
                 "The setting was saved. Restart the application for the "
-                "experimental Canvas gallery renderer to take effect."
-            ),
-            parent=self.root,
+                "experimental Canvas gallery renderer to take effect.",
+            ))
+
+        def report_save_failure(error: str) -> None:
+            """Show the refused renderer setting and retain its diagnostic.
+
+            Args:
+                error (str): Exact Settings worker error for this preference.
+            Returns:
+                None: Keeps the verified choice and permits another change.
+            """
+            reflect_saved_choice()
+            self.write_log(error, 'warning')
+            self.status_var.set(gettext("The photo renderer setting could not be saved."))
+
+        admitted = self._start_settings_save(
+            watcher_state.replace(self.config, experimental_canvas_gallery_renderer=requested),
+            on_success=confirm_saved_choice, on_failure=report_save_failure,
         )
+        if not admitted:
+            reflect_saved_choice()
 
     def apply_startup_registration(self) -> None:
-        """Apply the saved preference and expose registry errors for retry.
+        """Apply registration for the older synchronous configuration entry.
 
         Returns:
             None: Keeps saved preferences after a registry failure and reports
@@ -932,18 +1112,311 @@ class WatcherPreferencesMixin:
         """
         try:
             synchronize_startup(self.config.start_with_windows)
-        except OSError as exc:
-            self.write_log(
-                "Windows startup registration failed: " + str(exc), "warning",
-            )
+        except OSError as error:
+            self._show_startup_registration_failure(str(error))
+
+    def _show_startup_registration_failure(self, error: str) -> None:
+        """Show a Windows registration failure on the Tk thread.
+
+        Args:
+            error (str): Details of the operating system's refusal.
+        Returns:
+            None: Leaves the saved preference intact and exposes retry guidance.
+        """
+        self.write_log(
+            "Windows startup registration failed: " + error, "warning",
+        )
+        runtime.messagebox.showwarning(
+            gettext("Windows startup"),
+            gettext(
+                "Settings were saved, but Windows startup could not be "
+                "updated. Save settings again to retry.\n\n"
+            ) + error,
+            parent=self.root,
+        )
+
+    def request_settings_save(
+        self, *, draft: Optional[WatcherConfig] = None,
+        on_success: Optional[Callable[[], None]] = None,
+        on_failure: Optional[Callable[[str], None]] = None,
+    ) -> bool:
+        """Admit the primary Settings form save without blocking Tk.
+
+        Args:
+            on_success (Optional[Callable[[], None]]): Tk continuation after
+                the saved settings have been read back.
+            draft (Optional[WatcherConfig]): Captured form snapshot
+                by a modal editor, or None to read the primary form on Tk.
+            on_failure (Optional[Callable[[str], None]]): Tk recovery while
+                retaining the caller's unsaved draft.
+
+        Returns:
+            bool: True when one exact save request was admitted. The later
+                completion event owns presentation and dependent actions.
+        """
+        if getattr(self, "updates", None) is not None and self.updates.blocked():
+            return False
+        if (getattr(self, '_ordinary_restart_closing', False) is True
+                or getattr(self, '_settings_save_pending', False) is True):
+            return False
+        if self.api_key_revoke_running:
             runtime.messagebox.showwarning(
-                gettext("Windows startup"),
-                gettext(
-                    "Settings were saved, but Windows startup could not be "
-                    "updated. Save settings again to retry.\n\n"
-                ) + str(exc),
-                parent=self.root,
+                gettext("Configuration"), gettext(
+                    "Wait for API-key revocation to finish before changing connection credentials."
+                ), parent=self.root,
             )
+            return False
+        try:
+            if draft is not None and not isinstance(draft, WatcherConfig):
+                raise ValueError(gettext_noop('Configuration draft is invalid.'))
+            config = (
+                watcher_state.replace(draft) if draft is not None
+                else self.current_config()
+            )
+            return type(self)._start_settings_save(
+                self, config, first_setup=True,
+                check_connection=True, sync_startup=True,
+                on_success=(on_success if on_success is not None
+                            else self._settings_save_succeeded),
+                on_failure=on_failure,
+            )
+        except Exception as exc:  # noqa: BLE001
+            runtime.messagebox.showerror(
+                gettext("Configuration error"), gettext(str(exc)), parent=self.root,
+            )
+            return False
+
+    def _start_settings_save(
+        self, config: WatcherConfig, *, first_setup: bool = False,
+        check_connection: bool = False,
+        sync_startup: bool = False,
+        profile: Optional[WatcherProfile] = None,
+        lease: Optional[WorkspaceLease] = None,
+        command: Optional[Callable[[], None]] = None,
+        on_success: Optional[Callable[[], None]] = None,
+        on_failure: Optional[Callable[[str], None]] = None,
+    ) -> bool:
+        """Start one captured configuration or profile write on a worker.
+
+        Args:
+            config (WatcherConfig): Exact form result selected on Tk.
+            first_setup (bool): Permit an explicit first-run config creation.
+            check_connection (bool): Inspect durable accepted work before a
+                primary settings write that can replace the upload connection.
+            sync_startup (bool): Synchronize the saved startup choice before
+                acknowledging this write, on the same serialized worker.
+            profile (Optional[WatcherProfile]): Captured isolated profile write.
+            lease (Optional[WorkspaceLease]): Exact lease for the isolated profile.
+            command (Optional[Callable[[], None]]): Command-only operation that
+                uses this physical owner without writing configuration.
+            on_success (Optional[Callable[[], None]]): Tk-only success action.
+            on_failure (Optional[Callable[[str], None]]): Tk-only error action.
+
+        Returns:
+            bool: True when a worker was admitted, or False when another save
+                already owns this form or thread startup was refused.
+        """
+        if getattr(self, "_settings_save_pending", False):
+            return False
+        if (command is not None and (
+                first_setup or check_connection or sync_startup
+                or profile is not None or lease is not None)):
+            return False
+        generation = getattr(self, "_settings_save_generation", 0) + 1
+        self._settings_save_generation = generation
+        self._settings_save_pending = True
+        self._settings_save_callbacks = (on_success, on_failure)
+        events = self.events
+        mode_owner = self.mode_owner
+        config_store = self.config_store
+
+        def save_settings() -> None:
+            """Persist the captured owner and queue a terminal result.
+
+            Returns:
+                None: Performs no Tk calls and publishes one exact result.
+            """
+            error = None
+            registration_error = None
+            try:
+                if command is not None:
+                    command()
+                elif check_connection and not self.connection_change_allowed(
+                        config, show_feedback=False):
+                    raise ValueError(gettext_noop(
+                        "Finish or explicitly resolve current work before replacing "
+                        "its gallery connection."
+                    ))
+                if command is None:
+                    if profile is not None:
+                        if lease is None:
+                            raise OSError("Watcher profile is unavailable.")
+                        profile.save(lease)
+                    else:
+                        def save_config() -> watcher_state._ConfigModePort:
+                            """Write and bind the selected config in its owner.
+
+                            Returns:
+                                _ConfigModePort: Port bound to the saved config.
+                            """
+                            config_store.save(config)
+                            return config_store.mode_port(config)
+
+                        mode_owner.save(save_config, first_setup=first_setup)
+                        if sync_startup:
+                            try:
+                                synchronize_startup(config.start_with_windows)
+                            except OSError as exc:
+                                registration_error = str(exc)
+            except Exception as exc:  # noqa: BLE001
+                error = str(exc) or gettext_noop("Configuration error")
+            events.put({"kind": "settings_save_result", "payload": {
+                "generation": generation, "config": config,
+                "profile": profile, "error": error,
+                "registration_error": registration_error,
+                "command_only": command is not None,
+            }})
+
+        gate = watcher_state.threading.Lock()
+        admission = {"entered": False, "revoked": False}
+
+        def admitted_save() -> None:
+            """Fence worker entry against a refused Thread.start call.
+
+            Returns:
+                None: Enters persistence only after recording physical entry.
+            """
+            with gate:
+                if admission["revoked"]:
+                    return
+                admission["entered"] = True
+            save_settings()
+
+        try:
+            thread = watcher_state.threading.Thread(
+                target=admitted_save, name="PHPGallerySettingsSave", daemon=True,
+            )
+            self._settings_save_worker = thread
+            thread.start()
+        except Exception as exc:  # noqa: BLE001
+            with gate:
+                started = admission["entered"]
+                if not started:
+                    admission["revoked"] = True
+            if not started:
+                self._settings_save_pending = False
+                self._settings_save_worker = None
+                self._settings_save_callbacks = (None, None)
+                if on_failure is not None:
+                    on_failure(str(exc))
+                else:
+                    runtime.messagebox.showerror(
+                        gettext("Configuration error"), gettext(str(exc)),
+                        parent=self.root,
+                    )
+                return False
+        return True
+
+    def _request_watcher_preferences_save(
+        self, config: WatcherConfig, *, on_success: Callable[[], None],
+        on_failure: Callable[[str], None],
+    ) -> bool:
+        """Capture the correct shared or isolated Watcher settings owner.
+
+        Args:
+            config (WatcherConfig): Exact validated Watcher sheet draft.
+            on_success (Callable[[], None]): Close action run only after readback.
+            on_failure (Callable[[str], None]): Error action run on the Tk thread.
+
+        Returns:
+            bool: True when an asynchronous save was admitted.
+
+        Raises:
+            OSError: Update, reset or profile admission prevents a save.
+        """
+        updates = getattr(self, "updates", None)
+        if updates is not None and updates.blocked():
+            raise OSError("Wait for the update operation to finish first.")
+        if type(self).watcher_reset_blocked(self):
+            raise OSError("Complete the Watcher factory reset first.")
+        profile = getattr(self, "_watcher_profile", None)
+        if isinstance(profile, WatcherProfile):
+            lease = self.flights.lease
+            if lease is None:
+                raise OSError("Watcher profile is unavailable.")
+            values = config.to_dict()
+            proposed = watcher_state.replace(profile, preferences={
+                key: values[key] for key in WATCHER_PREFERENCE_TYPES
+            })
+            return type(self)._start_settings_save(
+                self, config, profile=proposed, lease=lease,
+                on_success=on_success, on_failure=on_failure,
+            )
+        return type(self)._start_settings_save(
+            self, config, first_setup=True,
+            on_success=on_success, on_failure=on_failure,
+        )
+
+    def _settings_save_succeeded(self) -> None:
+        """Apply a verified primary Settings save on the Tk thread.
+
+        Returns:
+            None: Refreshes saved state after writer-owned registration.
+        """
+        self.write_log("Configuration saved.", "success")
+        self.refresh_connection_controls()
+
+    def finish_settings_save(
+        self, payload: dict[str, int | WatcherConfig | WatcherProfile | str | None],
+    ) -> None:
+        """Deliver one exact save result to its owning Tk form.
+
+        Args:
+            payload (dict[str, int | WatcherConfig | WatcherProfile | str | None]):
+                Queue result with generation, draft, optional profile,
+                persistence error and separate registration error.
+
+        Returns:
+            None: Publishes only a current verified result and runs its callback.
+        """
+        generation = payload.get("generation")
+        if (not getattr(self, "_settings_save_pending", False)
+                or generation != getattr(self, "_settings_save_generation", None)):
+            return
+        self._settings_save_pending = False
+        self._settings_save_worker = None
+        callbacks = getattr(self, "_settings_save_callbacks", (None, None))
+        self._settings_save_callbacks = (None, None)
+        error = payload.get("error")
+        if isinstance(error, str):
+            on_failure = callbacks[1]
+            if on_failure is not None:
+                on_failure(error)
+            else:
+                runtime.messagebox.showerror(
+                    gettext("Configuration error"), gettext(error), parent=self.root,
+                )
+            return
+        config = payload.get("config")
+        if payload.get("command_only") is True:
+            on_success = callbacks[0]
+            if on_success is not None:
+                on_success()
+            return
+        if not isinstance(config, WatcherConfig):
+            return
+        if payload.get('command_only') is not True:
+            profile = payload.get("profile")
+            if isinstance(profile, WatcherProfile):
+                self._watcher_profile = profile
+            else:
+                self.config = config
+        registration_error = payload.get("registration_error")
+        if isinstance(registration_error, str):
+            self._show_startup_registration_failure(registration_error)
+        on_success = callbacks[0]
+        if on_success is not None:
+            on_success()
 
     def save_config(self) -> bool:
         """
@@ -953,6 +1426,8 @@ class WatcherPreferencesMixin:
             bool: True when the configuration was saved.
         """
         if getattr(self, "updates", None) is not None and self.updates.blocked():
+            return False
+        if getattr(self, "_settings_save_pending", False) is True:
             return False
         if self.api_key_revoke_running:
             runtime.messagebox.showwarning(gettext("Configuration"), gettext("Wait for API-key revocation to finish before changing connection credentials."))
@@ -977,8 +1452,98 @@ class WatcherPreferencesMixin:
         Returns:
             None: Saves valid values before starting the existing test worker.
         """
-        if self.save_config():
-            self.test_connection()
+        self.request_settings_save(on_success=self._settings_save_then_test)
+
+    def _remember_verified_legacy_route(
+        self, label: str, title: str, *, resolved_url: str = '',
+    ) -> None:
+        """Present a verified gallery and save its proven route on the Settings worker.
+
+        Args:
+            label (str): Verified legacy gallery folder label.
+            title (str): Verified gallery display title.
+            resolved_url (str): Working endpoint from an explicit test. An
+                empty value leaves the saved route as it is.
+
+        Returns:
+            None: Uses the current saved binding for presentation until a
+                qualified replacement has been read back.
+        """
+        original = self.config
+        saved_url = original.gallery_url.strip()
+        saved_key = original.api_key.strip()
+        canonical_url = watcher_state.normalize_upload_url(saved_url)
+        draft_url = self.gallery_url_var.get().strip()
+        draft_key = self.api_key_var.get().strip()
+        if (not canonical_url or not saved_key or draft_key != saved_key
+                or watcher_state.normalize_upload_url(draft_url) != canonical_url):
+            self._verified_legacy_gallery = None
+            return
+        self._verified_legacy_gallery = (
+            original._snapshot_token,
+            connection_binding(canonical_url, saved_key), label, title,
+        )
+        updates = getattr(self, 'updates', None)
+        verified_url = watcher_state.normalize_upload_url(resolved_url)
+        if (not verified_url or resolved_url == saved_url or draft_url != saved_url
+                or getattr(self, '_ordinary_restart_closing', False)
+                or (updates is not None and updates.blocked())):
+            return
+
+        proposed = watcher_state.replace(original, gallery_url=resolved_url)
+        follows_close = (
+            getattr(self, '_deferred_close_active', False) is True
+            and getattr(self, '_deferred_close_config', None) is original
+            and getattr(self, '_deferred_close_save_generation', None)
+            == getattr(self, '_settings_save_generation', None)
+            and getattr(self, '_deferred_close_finish_identity', None) is None
+            and getattr(self, '_deferred_close_watch_start_generation', None) is None
+        )
+
+        def accepted() -> None:
+            """Update the corresponding form and exact presentation after readback.
+
+            Returns:
+                None: Leaves a newer unsubmitted connection draft available.
+            """
+            if (self.config is proposed
+                    and self.gallery_url_var.get().strip() == draft_url
+                    and self.api_key_var.get().strip() == draft_key):
+                self.gallery_url_var.set(resolved_url)
+                self._verified_legacy_gallery = (
+                    proposed._snapshot_token,
+                    connection_binding(verified_url, saved_key), label, title,
+                )
+            else:
+                self._verified_legacy_gallery = None
+            self.write_log('Working Gallery API route verified and saved.', 'system')
+            self.refresh_connection_controls()
+
+        def refused(error: str) -> None:
+            """Record why the verified connection's optional route save failed.
+
+            Args:
+                error (str): Exact guarded Settings write error.
+            Returns:
+                None: Keeps the connection result and existing form available.
+            """
+            self.write_log('The working Gallery API route could not be saved: ' + error,
+                           'warning')
+            self.refresh_connection_controls()
+
+        if self._start_settings_save(
+            proposed, check_connection=True, on_success=accepted, on_failure=refused,
+        ) and follows_close:
+            self._deferred_close_save_generation = self._settings_save_generation
+
+    def _settings_save_then_test(self) -> None:
+        """Refresh saved settings and continue with the explicit connection test.
+
+        Returns:
+            None: Starts the existing authentication worker after save readback.
+        """
+        self._settings_save_succeeded()
+        self.test_connection()
 
     def simbrief_available(self) -> bool:
         """Check whether the current game supports the shared SimBrief controls.
@@ -1015,9 +1580,14 @@ class WatcherPreferencesMixin:
         self.root.clipboard_append(value)
         self.write_log("API key copied to clipboard by explicit user action.", "system")
 
-    def test_connection(self) -> None:
+    def test_connection(
+        self, *, saved_config: Optional[WatcherConfig] = None,
+    ) -> None:
         """Refresh connection status and current gallery metadata.
 
+        Args:
+            saved_config (Optional[WatcherConfig]): Exact verified settings
+                snapshot carried by an asynchronous credential-editor save.
         Returns:
             None: Starts an authenticated inventory check without uploading
                 files, or reports why the request cannot start.
@@ -1038,8 +1608,14 @@ class WatcherPreferencesMixin:
             return
         if self.connection_test_running:
             return
-        upload_url = watcher_state.normalize_upload_url(self.gallery_url_var.get())
-        api_key = self.api_key_var.get().strip()
+        upload_url = watcher_state.normalize_upload_url(
+            saved_config.gallery_url if saved_config is not None
+            else self.gallery_url_var.get(),
+        )
+        api_key = (
+            saved_config.api_key.strip() if saved_config is not None
+            else self.api_key_var.get().strip()
+        )
         if not upload_url:
             runtime.messagebox.showerror(gettext("Connection"), gettext("Enter a valid HTTP or HTTPS Gallery URL/endpoint."))
             return
@@ -1047,13 +1623,20 @@ class WatcherPreferencesMixin:
             runtime.messagebox.showerror(gettext("Connection"), gettext("Enter an API key before testing the connection."))
             return
         try:
-            current = self.current_config()
-            if current.to_dict() != self.config.to_dict():
-                raise ValueError('Save the current settings before testing the connection.')
+            if saved_config is None:
+                current = self.current_config()
+                if current.to_dict() != self.config.to_dict():
+                    raise ValueError('Save the current settings before testing the connection.')
+            else:
+                current = saved_config
+                if current is not self.config:
+                    raise ValueError(gettext_noop(
+                        'Saved connection changed before the test could start.',
+                    ))
             captured = watcher_state.capture_worker_config(current)
             config_port = self.config_store.mode_port(captured)
         except (ValueError, OSError) as exc:
-            runtime.messagebox.showerror(gettext('Connection'), str(exc))
+            runtime.messagebox.showerror(gettext('Connection'), gettext(str(exc)))
             return
         self.connection_test_running = True
         type(self)._publish_connection_text(self, "status", gettext_noop("Testing"))

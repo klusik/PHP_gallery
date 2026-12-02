@@ -10,11 +10,14 @@
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 """Deterministic replay coverage for flight session analysis."""
+import ctypes
 import json
+import threading
 import tempfile
 import unittest
-from unittest.mock import patch
+from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 from uploader.flight_data import (
     ANALYSIS_SAMPLE_WINDOW,
@@ -27,11 +30,13 @@ from uploader.flight_data import (
     _sample,
     analyze_session,
 )
+from uploader import flight_recorder as recorder_module
 from uploader.flight_recorder import (
     FlightRecorder,
     LIVE_TELEMETRY_MAX_AGE_SECONDS,
     _FlightPersistencePolicy,
 )
+import test_simconnect_flight as simconnect_fixture
 
 # Numeric fixture policy boundaries use one-second samples to make expected
 # transition times transparent. These are synthetic vectors, not runtime defaults.
@@ -48,6 +53,24 @@ RECORDER_FRAME_INTERVAL_SECONDS = 0.05
 # Type: int. Units: frames. Scope: approach and contact fixture.
 # Consumers: longhaul persistence test. Rationale: retain four seconds of evidence.
 RECORDER_APPROACH_FRAME_COUNT = 80
+# Model a restart well after touchdown, outside a short recent-sample tail.
+# Type: int. Units: frames. Scope: one persisted rollout restart fixture.
+# Consumers: test_resume_restores_only_verified_dense_rollout_capture.
+# Rationale: Eighty 20 Hz ground frames span four seconds after contact.
+RECORDER_RESTART_ROLLOUT_FRAME_COUNT = 80
+# Bound each close-retry synchronization wait in the recorder regression.
+# Type: float. Units: seconds. Scope: one synthetic close retry case.
+# Consumers: test_native_close_failure_retains_recorder_until_release_is_confirmed.
+# Rationale: deterministic barriers should fail promptly rather than hang CI.
+FLIGHT_CLOSE_RETRY_FIXTURE_WAIT_SECONDS = 2.0
+# Type: float. Units: seconds. Scope: one recorder reconnect fixture.
+# Consumers: test_quit_close_hold_reopens_inside_one_recorder.
+# Rationale: let the genuine reconnect path retry promptly under barriers.
+FLIGHT_RECONNECT_FIXTURE_RETRY_SECONDS = 0.01
+# Type: float. Units: seconds. Scope: one recorder reconnect fixture.
+# Consumers: test_quit_close_hold_reopens_inside_one_recorder.
+# Rationale: persist the reopened provider observation regardless of retry timing.
+FLIGHT_RECONNECT_FIXTURE_CRUISE_INTERVAL_SECONDS = 0.0
 # Type: int. Units: frames. Scope: touchdown-analysis fixture.
 # Consumers: test_taxi_is_ignored_and_descent_uses_simulator_clock.
 # Rationale: require sustained airborne evidence before the flare samples.
@@ -148,6 +171,270 @@ def write_session(
 
 class FlightAnalysisReplayTests(unittest.TestCase):
     """Verify full-resolution event extraction independently from chart sampling."""
+
+    def test_quit_close_hold_reopens_inside_one_recorder(self) -> None:
+        """Hold a QUIT close and reopen through the same recorder owner.
+
+        Returns:
+            None: The old native handle remains physically owned while held;
+                only after confirmed close does this recorder open a fresh
+                generation and persist its discontinuity in the same session.
+        """
+        close_entered = threading.Event()
+        release_close = threading.Event()
+        close_confirmed = threading.Event()
+        first_sample_saved = threading.Event()
+        second_generation_sample = threading.Event()
+
+        class HeldQuitCloseDLL(simconnect_fixture.FakeFlightDLL):
+            """Pause the first generation's actual native close boundary."""
+
+            def close(self, handle: ctypes.c_void_p) -> int:
+                """Hold release until the test permits this native close.
+
+                Args:
+                    handle (ctypes.c_void_p): Native handle passed to the
+                        provider's DLL close export.
+
+                Returns:
+                    int: The inherited fake SDK close result after release.
+
+                Raises:
+                    OSError: The fixture did not release its held close.
+                """
+                close_entered.set()
+                if not release_close.wait(
+                    FLIGHT_CLOSE_RETRY_FIXTURE_WAIT_SECONDS,
+                ):
+                    raise OSError("Held QUIT close was not released.")
+                result = super().close(handle)
+                close_confirmed.set()
+                return result
+
+        def emit(level: str, message: str) -> None:
+            """Signal durable capture and fresh-generation provider progress.
+
+            Args:
+                level (str): Activity severity emitted by the recorder/provider.
+                message (str): Non-secret diagnostic message from that owner.
+
+            Returns:
+                None: Matching fixture milestones wake the assertion thread.
+            """
+            if message == "Flight recording: first telemetry sample saved.":
+                first_sample_saved.set()
+            if (
+                level == "info"
+                and "received from Microsoft Flight Simulator 2020" in message
+            ):
+                second_generation_sample.set()
+
+        first_dll = HeldQuitCloseDLL(2024)
+        second_dll = simconnect_fixture.FakeFlightDLL(2020)
+        quit_packet = simconnect_fixture.flight._SimConnectRecv()
+        quit_packet.dwSize = simconnect_fixture.ctypes.sizeof(quit_packet)
+        quit_packet.dwID = simconnect_fixture.flight.SIMCONNECT_RECV_ID_QUIT
+
+        with tempfile.TemporaryDirectory() as temporary:
+            recorder = FlightRecorder(
+                Path(temporary), "gallery #12", "", emit,
+            )
+            session_directory = recorder.directory
+            with (
+                patch.object(
+                    simconnect_fixture.flight,
+                    "WINDOWS_NATIVE_TRANSPORT", True,
+                ),
+                patch.object(
+                    simconnect_fixture.flight.ctypes,
+                    "WinDLL",
+                    side_effect=[first_dll, second_dll],
+                    create=True,
+                ),
+                patch.object(recorder_module, "msfs_running", return_value=True),
+                patch.object(
+                    recorder_module,
+                    "FLIGHT_RECONNECT_INITIAL_SECONDS",
+                    FLIGHT_RECONNECT_FIXTURE_RETRY_SECONDS,
+                ),
+                patch.object(
+                    recorder_module,
+                    "FLIGHT_CRUISE_PERSIST_INTERVAL_SECONDS",
+                    FLIGHT_RECONNECT_FIXTURE_CRUISE_INTERVAL_SECONDS,
+                ),
+            ):
+                recorder.start()
+                try:
+                    self.assertTrue(
+                        first_sample_saved.wait(
+                            FLIGHT_CLOSE_RETRY_FIXTURE_WAIT_SECONDS,
+                        ),
+                    )
+                    first_dll.queue.append((
+                        quit_packet,
+                        simconnect_fixture.ctypes.sizeof(quit_packet),
+                    ))
+                    self.assertTrue(
+                        close_entered.wait(
+                            FLIGHT_CLOSE_RETRY_FIXTURE_WAIT_SECONDS,
+                        ),
+                    )
+                    self.assertTrue(recorder.is_alive())
+                    self.assertFalse(recorder.completed)
+                    self.assertFalse(recorder._terminal_checkpoint_verified)
+                    self.assertEqual(0, first_dll.closed)
+                    self.assertFalse(any(
+                        name == "open" for name, _arguments in second_dll.calls
+                    ))
+                    self.assertEqual(session_directory, recorder.directory)
+
+                    release_close.set()
+                    self.assertTrue(
+                        close_confirmed.wait(
+                            FLIGHT_CLOSE_RETRY_FIXTURE_WAIT_SECONDS,
+                        ),
+                    )
+                    self.assertTrue(
+                        second_generation_sample.wait(
+                            FLIGHT_CLOSE_RETRY_FIXTURE_WAIT_SECONDS,
+                        ),
+                    )
+                    recorder.stop()
+                    recorder.join(FLIGHT_CLOSE_RETRY_FIXTURE_WAIT_SECONDS)
+                finally:
+                    release_close.set()
+                    recorder.stop()
+                    recorder.join(FLIGHT_CLOSE_RETRY_FIXTURE_WAIT_SECONDS)
+
+            self.assertFalse(recorder.is_alive())
+            self.assertTrue(recorder.completed)
+            self.assertTrue(recorder.verify_terminal_checkpoint())
+            self.assertTrue(close_confirmed.is_set())
+            self.assertEqual(1, first_dll.closed)
+            self.assertEqual(
+                1,
+                sum(name == "open" for name, _arguments in second_dll.calls),
+            )
+            self.assertEqual(
+                "Microsoft Flight Simulator 2020", recorder.simulator,
+            )
+            samples = [
+                json.loads(line)
+                for line in (session_directory / "samples.jsonl")
+                .read_text(encoding="utf-8")
+                .splitlines()
+            ]
+            self.assertGreaterEqual(len(samples), 2)
+            self.assertEqual(
+                "SimConnect reconnect",
+                samples[-1]["sample"]["discontinuity_before"],
+            )
+
+    def test_native_close_failure_retains_recorder_until_release_is_confirmed(self) -> None:
+        """Keep terminal checkpoint nonterminal until native close succeeds.
+
+        Returns:
+            None: One failed close remains physically owned and retries with
+                backoff before the verified final checkpoint is published.
+        """
+        entered = threading.Event()
+        retry_entered = threading.Event()
+        release_retry = threading.Event()
+        released = threading.Event()
+        emitted: list[tuple[str, str]] = []
+
+        def emit(level: str, message: str) -> None:
+            """Record an event and fail the warning callback once called.
+
+            Args:
+                level (str): Activity severity.
+                message (str): Stable activity source message.
+
+            Returns:
+                None: Retains the message and injects a warning-sink failure.
+
+            Raises:
+                RuntimeError: The warning sink is deliberately unavailable.
+            """
+            emitted.append((level, message))
+            if level == "warning":
+                raise RuntimeError("Injected warning callback failure.")
+
+        class CloseRetryClient:
+            """Fail one close attempt, then confirm the same owner released."""
+
+            def __init__(self) -> None:
+                """Initialize attempt count and completion signals.
+
+                Returns:
+                    None: Prepares deterministic native-close behavior.
+                """
+                self.attempts = 0
+
+            def stop(self) -> None:
+                """Keep the first close unconfirmed and accept the retry.
+
+                Returns:
+                    None: Signals physical release after the second attempt.
+
+                Raises:
+                    OSError: The injected first native close failure.
+                    TimeoutError: The test failed to release the retry barrier.
+                """
+                self.attempts += 1
+                if self.attempts == 1:
+                    entered.set()
+                    raise OSError("close HRESULT failed")
+                retry_entered.set()
+                if not release_retry.wait(FLIGHT_CLOSE_RETRY_FIXTURE_WAIT_SECONDS):
+                    raise TimeoutError("Test did not release the close retry.")
+                released.set()
+
+        with tempfile.TemporaryDirectory() as temporary:
+            recorder = FlightRecorder(
+                Path(temporary), "gallery #12", "",
+                emit,
+            )
+            recorder.stop()
+            client = CloseRetryClient()
+            with (
+                patch.object(
+                    recorder_module, "SimConnectFlightClient",
+                    return_value=client,
+                ),
+                patch.object(
+                    recorder_module,
+                    "FLIGHT_NATIVE_CLOSE_RETRY_INITIAL_SECONDS", 0.01,
+                ),
+                patch.object(
+                    recorder_module,
+                    "FLIGHT_NATIVE_CLOSE_RETRY_MAX_SECONDS", 0.01,
+                ),
+            ):
+                recorder.start()
+                try:
+                    self.assertTrue(
+                        entered.wait(FLIGHT_CLOSE_RETRY_FIXTURE_WAIT_SECONDS),
+                    )
+                    self.assertTrue(
+                        retry_entered.wait(FLIGHT_CLOSE_RETRY_FIXTURE_WAIT_SECONDS),
+                    )
+                    self.assertTrue(recorder.is_alive())
+                    self.assertFalse(recorder.completed)
+                    self.assertFalse(recorder._terminal_checkpoint_verified)
+                finally:
+                    release_retry.set()
+                    recorder.join(FLIGHT_CLOSE_RETRY_FIXTURE_WAIT_SECONDS)
+                self.assertTrue(released.is_set())
+
+            self.assertFalse(recorder.is_alive())
+            self.assertEqual(2, client.attempts)
+            self.assertTrue(recorder.completed)
+            self.assertTrue(recorder.verify_terminal_checkpoint())
+            self.assertEqual(
+                ["Waiting for SimConnect to release the flight recorder."],
+                [message for level, message in emitted if level == "warning"],
+            )
 
     def test_terminal_checkpoint_reverification_detects_metadata_change(self) -> None:
         """Refuse analysis if the exact terminal metadata later changes.
@@ -268,6 +555,201 @@ class FlightAnalysisReplayTests(unittest.TestCase):
                 (original.directory / "samples.jsonl").stat().st_size + 1,
             )
             self.assertEqual(1, resumed._global_remaining_bytes)
+
+    def test_resume_uses_sample_log_after_checkpoint_publication_interruption(
+        self,
+    ) -> None:
+        """Recover a flushed sample without trusting interrupted metadata.
+
+        Returns:
+            None: Restart keeps the original session and canonical checkpoint,
+                ignores newer staging metadata, and marks the next sample gap.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            original = FlightRecorder(
+                Path(temporary), "gallery #12", "",
+                lambda _level, _message: None,
+            )
+            original.directory.mkdir(parents=True)
+            original._checkpoint()
+            metadata_path = original.directory / "session.json"
+            staged_path = metadata_path.with_suffix(".json.tmp")
+            prior_metadata = metadata_path.read_bytes()
+            session_id = original.session_id
+            recorded_utc = datetime.now(timezone.utc).isoformat()
+            first_sample = FlightSample(
+                session_elapsed_seconds=12.0,
+                recorded_utc=recorded_utc,
+                simulator_elapsed_seconds=11.5,
+            )
+            self.assertTrue(original._write_sample(first_sample))
+
+            with patch.object(
+                Path, "replace",
+                side_effect=OSError(
+                    "synthetic checkpoint publication interruption",
+                ),
+            ), self.assertRaisesRegex(OSError, "publication interruption"):
+                original._checkpoint(ended=True)
+
+            history_path = original.directory / "samples.jsonl"
+            prior_history = history_path.read_bytes()
+            staged_metadata = staged_path.read_bytes()
+            staged_row = json.loads(staged_metadata.decode("utf-8"))
+            self.assertEqual(0, json.loads(prior_metadata)["sample_count"])
+            self.assertEqual(1, staged_row["sample_count"])
+            self.assertTrue(staged_row["recording_ended"])
+            self.assertNotEqual(prior_metadata, staged_metadata)
+            self.assertFalse(original._terminal_checkpoint_verified)
+
+            resumed = FlightRecorder.from_session(
+                original.directory, "gallery #12", "",
+                lambda _level, _message: None,
+            )
+
+            self.assertEqual(session_id, resumed.session_id)
+            self.assertEqual(1, resumed.diagnostics_snapshot()["sample_count"])
+            self.assertEqual(prior_metadata, metadata_path.read_bytes())
+            self.assertEqual(staged_metadata, staged_path.read_bytes())
+            self.assertEqual(prior_history, history_path.read_bytes())
+            recovered_row = json.loads(prior_history.decode("utf-8"))
+            self.assertEqual("sample", recovered_row["type"])
+            self.assertEqual(
+                first_sample.to_dict(), recovered_row["sample"],
+            )
+            self.assertFalse(resumed._terminal_checkpoint_verified)
+            self.assertFalse(resumed.verify_terminal_checkpoint())
+
+            next_sample = FlightSample(
+                session_elapsed_seconds=resumed._elapsed_offset + 1.0,
+                recorded_utc=datetime.now(timezone.utc).isoformat(),
+                simulator_elapsed_seconds=12.5,
+            )
+            self.assertTrue(resumed._write_sample(next_sample))
+            rows = history_path.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(2, len(rows))
+            self.assertEqual(prior_history.decode("utf-8").strip(), rows[0])
+            appended = json.loads(rows[1])["sample"]
+            self.assertEqual(
+                "application resumed after restart",
+                appended["discontinuity_before"],
+            )
+            self.assertEqual(prior_metadata, metadata_path.read_bytes())
+            self.assertEqual(staged_metadata, staged_path.read_bytes())
+
+    def test_resume_restores_only_verified_dense_rollout_capture(self) -> None:
+        """Keep dense rollout rows after restart, then return to sparse cruise.
+
+        Returns:
+            None: Restores dense capture several seconds into an uninterrupted
+                rollout, rejects continuity after a persisted gap, and keeps
+                the previous sample bytes exact in both cases.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            original = FlightRecorder(
+                Path(temporary), "gallery #12", "",
+                lambda _level, _message: None,
+            )
+            original.directory.mkdir(parents=True)
+            recorded_utc = datetime.now(timezone.utc).isoformat()
+            final_approach = FlightSample(
+                session_elapsed_seconds=12.0,
+                recorded_utc=recorded_utc,
+                agl_m=20.0,
+                vertical_speed_mps=-4.0,
+                on_ground=False,
+            )
+            interval = recorder_module.FLIGHT_SAMPLE_INTERVAL_SECONDS
+            rollout = [
+                FlightSample(
+                    session_elapsed_seconds=final_approach.session_elapsed_seconds
+                    + index * interval,
+                    recorded_utc=recorded_utc,
+                    ground_speed_mps=30.0,
+                    on_ground=True,
+                )
+                for index in range(1, RECORDER_RESTART_ROLLOUT_FRAME_COUNT + 1)
+            ]
+            for sample in (final_approach, *rollout):
+                self.assertTrue(original._write_sample(sample))
+            original._checkpoint()
+            history = original.directory / "samples.jsonl"
+            prior_bytes = history.read_bytes()
+
+            resumed = FlightRecorder.from_session(
+                original.directory, "gallery #12", "",
+                lambda _level, _message: None,
+            )
+            self.assertEqual(prior_bytes, history.read_bytes())
+            persistence = resumed._new_persistence_policy()
+            self.assertTrue(persistence.airborne_seen)
+            self.assertTrue(persistence.high_resolution)
+            self.assertTrue(persistence.rollout_capture_active)
+
+            start = resumed._elapsed_offset + interval
+            taxi_intervals = round(
+                recorder_module.FLIGHT_ROLLOUT_TAXI_CONFIRM_SECONDS / interval,
+            )
+            taxi_samples = [
+                FlightSample(
+                    session_elapsed_seconds=start + index * interval,
+                    recorded_utc=recorded_utc,
+                    ground_speed_mps=5.0,
+                    on_ground=True,
+                )
+                for index in range(taxi_intervals + 1)
+            ]
+            persisted = [
+                persistence.samples_to_persist(sample)
+                for sample in taxi_samples
+            ]
+            self.assertTrue(all(rows == [sample] for rows, sample in zip(
+                persisted[:-1], taxi_samples[:-1],
+            )))
+            self.assertEqual([taxi_samples[-1]], persisted[-1])
+            self.assertFalse(persistence.high_resolution)
+            self.assertFalse(persistence.rollout_capture_active)
+
+            after_taxi = FlightSample(
+                session_elapsed_seconds=(
+                    taxi_samples[-1].session_elapsed_seconds + interval
+                ),
+                recorded_utc=recorded_utc,
+                ground_speed_mps=5.0,
+                on_ground=True,
+            )
+            self.assertEqual([], persistence.samples_to_persist(after_taxi))
+            cruise_interval = FlightSample(
+                session_elapsed_seconds=(
+                    taxi_samples[-1].session_elapsed_seconds
+                    + recorder_module.FLIGHT_CRUISE_PERSIST_INTERVAL_SECONDS
+                ),
+                recorded_utc=recorded_utc,
+                ground_speed_mps=5.0,
+                on_ground=True,
+            )
+            self.assertEqual(
+                [cruise_interval],
+                persistence.samples_to_persist(cruise_interval),
+            )
+            self.assertEqual(prior_bytes, history.read_bytes())
+
+            late_ground = FlightSample(
+                session_elapsed_seconds=rollout[-1].session_elapsed_seconds
+                + recorder_module.FLIGHT_CRUISE_PERSIST_INTERVAL_SECONDS,
+                recorded_utc=recorded_utc,
+                ground_speed_mps=5.0,
+                on_ground=True,
+            )
+            self.assertTrue(original._write_sample(late_ground))
+            original._checkpoint()
+            sparse_bytes = history.read_bytes()
+            ambiguous = FlightRecorder.from_session(
+                original.directory, "gallery #12", "",
+                lambda _level, _message: None,
+            )
+            self.assertFalse(ambiguous._new_persistence_policy().high_resolution)
+            self.assertEqual(sparse_bytes, history.read_bytes())
 
     def test_resume_refuses_corrupt_jsonl_without_rewriting_it(self) -> None:
         """Keep incomplete sample history intact for explicit recovery review.

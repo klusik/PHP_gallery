@@ -199,6 +199,154 @@ class FlightWorkflowTests(unittest.TestCase):
             destination.assert_not_called()
             self.assertEqual(original, (plan.directory / "completion.json").read_bytes())
 
+    def test_receipt_sync_failure_reconciles_before_retrying_saved_upload(self) -> None:
+        """Reconcile a remote acceptance before retrying failed local receipt sync.
+
+        Returns:
+            None: A failed sidecar publication retains prior bytes; retry checks
+                the stable server identity and does not upload the PDF twice.
+                Invalid local evidence or a conflicting remote receipt preserves
+                the saved file and cannot cause another upload.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            plan = self._plan(
+                Path(temporary) / "flight-receipt-sync", ("en",), local_only=True,
+            )
+            plan.completed = True
+            plan.save()
+            (plan.directory / "session.json").write_text(
+                json.dumps({"recording_ended": True}), encoding="utf-8",
+            )
+            reports = plan.directory / "reports" / "manual-test"
+            reports.mkdir(parents=True)
+            pdf = reports / "en.pdf"
+            pdf.write_bytes(b"%PDF-accepted-once\n%%EOF\n")
+            revision = report_revisions(plan.directory)[0]
+            receipt_path = plan.directory / "upload-receipts.json"
+            prior_receipts = {"receipts": {"prior-report": {"id": "b" * 32}}}
+            receipt_path.write_text(
+                json.dumps(prior_receipts), encoding="utf-8",
+            )
+            prior_bytes = receipt_path.read_bytes()
+            digest = hashlib.sha256(pdf.read_bytes()).hexdigest()
+            server_receipt = {
+                "id": "a" * 32,
+                "sha256": digest,
+                "size": pdf.stat().st_size,
+                "filename": "en.pdf",
+            }
+            absent = {
+                "ok": True, "action": "flight_report_status", "found": False,
+                "conflict": False, "report": None,
+            }
+            accepted = {
+                "ok": True, "action": "flight_report", "found": True,
+                "conflict": False, "report": server_receipt,
+            }
+            worker = workflow.FinalizationWorker(
+                [plan], "https://gallery.test/api", "replacement-key", Mock(),
+                Mock(), False, saved_revision=revision, target_gallery="Flights/A320",
+            )
+            with (
+                patch.object(
+                    delivery, "saved_report_destination", return_value="Flights/A320",
+                ),
+                patch.object(delivery, "_perform_request", side_effect=[absent, accepted]) as request,
+                patch("uploader.state_store.os.fsync", side_effect=OSError("sync refused")),
+            ):
+                worker.run()
+            self.assertEqual("error", worker.snapshot().phase)
+            self.assertEqual(2, request.call_count)
+            self.assertEqual(
+                "flight_report_status", request.call_args_list[0].args[2]["action"],
+            )
+            self.assertEqual(
+                "flight_report", request.call_args_list[1].kwargs["fields"]["action"],
+            )
+            self.assertEqual(prior_bytes, receipt_path.read_bytes())
+            self.assertEqual([], list(plan.directory.glob("upload-receipts.json.*.tmp")))
+
+            found = {
+                "ok": True, "action": "flight_report_status", "found": True,
+                "conflict": False, "report": server_receipt,
+            }
+            retry = workflow.FinalizationWorker(
+                [plan], "https://gallery.test/api", "replacement-key", Mock(),
+                Mock(), False, saved_revision=revision, target_gallery="Flights/A320",
+            )
+            with (
+                patch.object(
+                    delivery, "saved_report_destination", return_value="Flights/A320",
+                ),
+                patch.object(delivery, "_perform_request", return_value=found) as request,
+            ):
+                retry.run()
+            self.assertEqual("completed", retry.snapshot().phase)
+            request.assert_called_once()
+            self.assertEqual(
+                "flight_report_status", request.call_args.args[2]["action"],
+            )
+            saved = json.loads(receipt_path.read_text(encoding="utf-8"))["receipts"]
+            self.assertIn("prior-report", saved)
+            self.assertEqual(server_receipt["id"], next(
+                row["id"] for key, row in saved.items() if key != "prior-report"
+            ))
+
+            verified_bytes = receipt_path.read_bytes()
+            other_receipt = {**server_receipt, 'id': 'c' * 32}
+            for remote_status in (absent, {**found, 'report': other_receipt}):
+                with self.subTest(remote_found=remote_status['found']):
+                    reconcile = workflow.FinalizationWorker(
+                        [plan], 'https://gallery.test/api', 'replacement-key', Mock(),
+                        Mock(), False, saved_revision=revision, target_gallery='Flights/A320',
+                    )
+                    with (
+                        patch.object(
+                            delivery, 'saved_report_destination', return_value='Flights/A320',
+                        ),
+                        patch.object(delivery, '_perform_request', return_value=remote_status) as request,
+                    ):
+                        reconcile.run()
+                    self.assertEqual('error', reconcile.snapshot().phase)
+                    request.assert_called_once()
+                    self.assertEqual('flight_report_status', request.call_args.args[2]['action'])
+                    self.assertEqual(verified_bytes, receipt_path.read_bytes())
+
+            receipt_key = next(key for key in saved if key != "prior-report")
+            invalid_documents = (
+                b" " * (workflow.FLIGHT_REPORT_RECEIPTS_MAX_BYTES + 1),
+                b'{"receipts":[',
+                b'{"receipts":{},"receipts":{}}',
+                json.dumps({
+                    "receipts": {
+                        **saved,
+                        receipt_key: {
+                            **saved[receipt_key], "report_id": "other-report",
+                        },
+                    },
+                }).encode("utf-8"),
+            )
+            for invalid_document in invalid_documents:
+                with self.subTest(receipt_bytes=len(invalid_document)):
+                    receipt_path.write_bytes(invalid_document)
+                    before = receipt_path.read_bytes()
+                    blocked = workflow.FinalizationWorker(
+                        [plan], "https://gallery.test/api", "replacement-key", Mock(),
+                        Mock(), False, saved_revision=revision,
+                        target_gallery="Flights/A320",
+                    )
+                    with (
+                        patch.object(
+                            delivery, "saved_report_destination",
+                        ) as destination,
+                        patch.object(delivery, "_perform_request") as request,
+                    ):
+                        blocked.run()
+                    self.assertEqual("error", blocked.snapshot().phase)
+                    destination.assert_not_called()
+                    request.assert_not_called()
+                    self.assertEqual(before, receipt_path.read_bytes())
+
     def _plan(
         self,
         directory: Path,

@@ -157,6 +157,7 @@ class WatchRecoveryIntegrationTests(unittest.TestCase):
         )
         self.addCleanup(worker._linked_lease.release)
         worker.configure_drain(self.root / session_name, [])
+        worker._queue._retry_jitter_sample = lambda: 0.0
         worker.state = self.state
         worker.stability = mock.Mock()
         worker.stability.stable.return_value = True
@@ -650,7 +651,9 @@ class WatchRecoveryIntegrationTests(unittest.TestCase):
         # a pre-dispatch inventory failure. B has no durable dispatch witness.
         self.state.mark_uncertain(prior, prior_hash)
         worker._queue.update(retried, next_retry_at=0.0)
-        worker._consume_head(self.folder, 'https://gallery.example.test')
+        retry_deadline = worker._retry_monotonic_deadlines[retried.item_id]
+        with mock.patch.object(watcher_worker.time, 'monotonic', return_value=retry_deadline):
+            worker._consume_head(self.folder, 'https://gallery.example.test')
         blocked = worker._queue.head()
         assert blocked is not None
         self.assertEqual(original_head.item_id, blocked.item_id)
@@ -741,6 +744,45 @@ class WatchRecoveryIntegrationTests(unittest.TestCase):
         self.assertTrue(current.exists())
         self.assertEqual('preparing', restarted._queue.head().state)
         restarted.upload_watched_file.assert_not_called()
+
+    def test_repeated_retry_keeps_deadline_without_duplicate_activity(self) -> None:
+        """Advance durable retries while reporting each changed fault once.
+
+        Returns:
+            None: The same exact head accumulates safe attempts and a later
+                deadline, with a second warning only after the cause changes.
+        """
+        worker = self.make_worker('retry-activity')
+        source = self.add_source('retry-activity.png', b'unchanged exact source')
+        journal = worker._queue
+        journal.clock = lambda: RETRY_AFTER_RESTART_EPOCH
+        journal.reconcile([observe_watch_source(source, RETRY_AFTER_RESTART_EPOCH)])
+        head = journal.head()
+        assert head is not None
+        offline = LinkingResponseError(
+            'linking', 'app_linking_inventory', None, 'other', 'connect_failure',
+            request_started=False,
+        )
+        refused = LinkingResponseError(
+            'linking', 'app_linking_inventory', 503, 'json', 'http_status',
+        )
+        with mock.patch.object(worker, 'emit', wraps=worker.emit) as activity:
+            worker._handle_watch_failure(head, offline, 'inventory')
+            first = journal.head()
+            assert first is not None
+            worker._handle_watch_failure(head, offline, 'inventory')
+            second = journal.head()
+            assert second is not None
+            self.assertGreater(second.next_retry_at, first.next_retry_at)
+            activity.assert_called_once()
+            worker._handle_watch_failure(head, refused, 'inventory')
+            changed = journal.head()
+            assert changed is not None
+            self.assertEqual(2, activity.call_count)
+        self.assertEqual(head.item_id, changed.item_id)
+        self.assertEqual('retry_wait', changed.state)
+        self.assertEqual(503, changed.http_status)
+        self.assertGreater(changed.next_retry_at, second.next_retry_at)
 
     def test_retry_after_validation_survives_queue_restart(self) -> None:
         """Keep valid server delay and safely default an absurd hint across restart.

@@ -3,13 +3,16 @@
 # File: winapp/tests/test_qt_backend.py
 # Module Type: Hosted Qt widget regressions
 # Purpose: Verify real Qt scene composition, codec paths and startup readiness.
-# Responsibilities: Use synthetic images and isolated per-case profiles only.
+# Responsibilities: Exercise async Settings commits and use synthetic, isolated
+#   per-case data for UI and persistence fixtures; measure repeated Photos
+#   retry and view lifecycle ownership.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 
 """Exercise the supported Qt paths through canonical WinApp discovery."""
 
 import base64
+import ctypes
 import faulthandler
 import gc
 import http.server
@@ -29,35 +32,44 @@ import threading
 from threading import Event
 import time
 from types import SimpleNamespace
-from typing import Callable
+from typing import Callable, Literal
 import unittest
 from unittest import mock
+from urllib.parse import parse_qs
 
 from PIL import Image, ImageDraw
 
 from native_qt_fixture import NativeQtTestCase
 from qualify_loopback_authority import (
-    FIXTURE_ADMIN_ID, FIXTURE_CALLBACK_WAIT_SECONDS,
-    FIXTURE_OPERATION_TIMEOUT_SECONDS, LoopbackLinkingAuthority,
+    FIXTURE_ACCESS_LIFETIME_SECONDS, FIXTURE_ADMIN_ID,
+    FIXTURE_CALLBACK_WAIT_SECONDS, FIXTURE_GALLERY_ID,
+    FIXTURE_OPERATION_TIMEOUT_SECONDS, FIXTURE_REFRESH_LIFETIME_SECONDS,
+    LoopbackLinkingAuthority,
 )
 from test_loopback_linked_switch_fixture import _MemoryCredentialStore
 from uploader import linking as app_linking, flight_workflow
 from uploader.watcher import desktop as watcher_desktop
 from uploader.watcher import state as watcher_state
+from uploader.watcher import utc_preference as watcher_utc_preference
 from uploader.watcher.workers import watcher as watcher_worker
 from uploader.linking import LinkedMediaDetails
-from uploader.watcher.capture_session import CaptureReview, CaptureStatus
+from uploader.watcher.capture_session import (
+    CaptureEvent, CaptureReview, CaptureStatus, StartupFinishAttempt, StartupFinishCandidate,
+)
 from uploader.config import BYTES_PER_GIB, save_ui_language
-from uploader.credential_store import CredentialStoreUnavailable
+from uploader.credential_store import CredentialStoreUnavailable, NativeCredentialStore
 from uploader.desktop_connection import (
     ConnectionActions, ConnectionTestResult, DependencyActions, DesktopLinkedSite,
     LinkedRecoveryActions,
-    RuntimeSettings, RuntimeValues,
+    RuntimeSettings, RuntimeValues, StartupRegistrationFailure,
 )
 from uploader.flight_data import FlightAnalysis
 from uploader.flight_jobs import FlightPreferences, ImportBindings, REPORT_LANGUAGES, SessionPlan, WatcherContinuation, WorkspaceLease
 from uploader.flight_render import ReportMaps, ReportRenderer
 from uploader.flight_report_translations import recovery_text, tr
+import uploader.flight.ui.progress as flight_ui_progress
+from uploader import flight_recorder as flight_recorder_module
+from uploader.flight_recorder import FlightRecorder
 from uploader.flight_simbrief import DispatchPlan, load_dispatch
 from uploader.flight_workflow import FinalizationWorker
 from uploader.gallery_image_policy import (
@@ -68,7 +80,7 @@ from uploader.gallery_lightbox import (
     LIGHTBOX_TOUCHPAD_ZOOM_DELTA_UNITS, LIGHTBOX_WHEEL_DELTA_UNITS,
     LIGHTBOX_WHEEL_STEP,
 )
-from uploader.gallery_preload import probe_gallery_cache_status
+from uploader.gallery_preload import GalleryPreloadWorker, probe_gallery_cache_status
 from uploader.gallery_view_preferences import (
     load_gallery_card_format, load_gallery_folder_split, load_gallery_photo_order,
     load_photos_tree_preferences, photos_account_tree_path, save_gallery_card_format,
@@ -76,7 +88,7 @@ from uploader.gallery_view_preferences import (
     save_photos_tree_preferences,
 )
 from uploader.gui_backend import load_gui_backend, save_gui_backend
-from uploader.gui_backend_profile import inspect_gui_profile_work
+from uploader.gui_backend_profile import GuiProfileWork, inspect_gui_profile_work
 from uploader.import_commands import ImportActions, ImportSource
 from uploader.import_ui_snapshot import (
     ImportHistorySummary, ImportItemView, ImportProgressCounts,
@@ -86,14 +98,15 @@ from uploader.linked_create import BoundCreateReceipt
 from uploader.linked_upload import LinkedUploadTarget, UploadPipelineLease
 from uploader.localization import configure_language, current_language, gettext
 from uploader.media import MediaCapability
-from uploader.models import ImportItem, ImportJob, ImportPlan
+from uploader.models import ActivityEvent, ImportItem, ImportJob, ImportPlan, JsonValue
 from uploader.offline_linking import (
     OfflineBinding, OfflineRefreshPending, load_offline_binding, offline_binding_path,
-    save_offline_binding,
+    save_offline_binding, store_approved_refresh,
 )
 from uploader.self_update import ReleaseAsset
 from uploader.state_store import (
-    load_recent_gallery_addresses, save_recent_gallery_addresses,
+    ActivityWriter, JobStateStore, load_recent_gallery_addresses,
+    save_recent_gallery_addresses,
 )
 from uploader.ui_icons import render_smooth_icon, render_toggle_switch
 from uploader.ui_layout import (
@@ -107,6 +120,7 @@ from uploader.watcher.health import WatchHealthFacts, project_watch_health
 from uploader.watcher.queue import observe_watch_source
 from uploader.watcher.state import MAX_UPLOAD_WORKERS
 from test_redesign import MAIN
+from test_simconnect_time import FakeTimeDLL, NativeFunction, UTC
 
 QT_LOAD_ERROR: ImportError | OSError | None = None
 try:
@@ -117,14 +131,19 @@ try:
         QAccessible, QColor, QContextMenuEvent, QHelpEvent, QIcon, QImage, QWheelEvent,
     )
     from PySide6.QtQml import QQmlError
-    from PySide6.QtTest import QTest
+    from PySide6.QtTest import QSignalSpy, QTest
     from PySide6.QtWidgets import (
-        QApplication, QCheckBox, QComboBox, QDialog, QFrame, QInputDialog, QLabel, QScrollArea,
+        QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame, QInputDialog, QLabel, QScrollArea,
         QLineEdit, QMessageBox, QPushButton, QTreeView, QTreeWidget, QTreeWidgetItem,
-        QSplitter, QToolTip, QWidget,
+        QSplitter, QSystemTrayIcon, QToolTip, QWidget,
     )
     from PySide6.QtQuick import QQuickItem
-    from uploader.qt_application import QT_WINDOW_MINIMUM, QtWindow, run_qt
+    from shiboken6 import Shiboken, isValid
+    from uploader.qt_application import (
+        QT_WINDOW_MINIMUM, QtProfileRecovery, QtWindow, RecoveredQtStartupWork,
+        _recover_startup_work, run_qt,
+    )
+    from uploader.qt_gallery_playback import GalleryPlayback
     from uploader.qt_capture import (
         QtCapture, WATCHER_START_PROGRESS_RANGE,
         capture_blocks_import_admission,
@@ -136,7 +155,8 @@ try:
         CALLBACK_LIFETIME_SECONDS, GALLERIES_SCOPE,
         ROLLING_GALLERIES_SCOPE, ROLLING_UPLOAD_SCOPE, UPLOAD_SCOPE,
         LinkedGallery, LinkedGalleryEditSnapshot, LinkedIdentity, LinkedMediaPage,
-        LinkedPhoto, LinkedPresentation, LinkedTrack, LinkingError, LinkingSession,
+        LinkedPhoto, LinkedPresentation, LinkedTrack, LinkingError, LinkingResponseError,
+        LinkingSession,
         LinkingThumbnailProofChanged, MediaReadTimings,
         ThumbnailBatchWitness, ThumbnailPublication,
     )
@@ -170,6 +190,12 @@ SCENE_WAIT_MS = 10_000
 # Consumers: QtBackendTests.wait_for.
 # Rationale: 25 ms avoids a busy probe and keeps short read tests responsive.
 OBSERVATION_MS = 25
+# Bound the held UTC native call and all owners in its Qt integration fixture.
+# Type: float. Units: seconds. Scope: one Qt UTC lifecycle test.
+# Consumers: QtBackendTests.test_capture_utc_stop_stays_responsive_during_native_write,
+#   QtBackendTests.test_restart_and_exit_wait_for_exact_draining_utc_owner.
+# Rationale: deterministic barriers fail promptly without delaying normal runs.
+CAPTURE_UTC_NATIVE_WAIT_SECONDS = 5.0
 # Purpose: Bound the independent actual Qt event-loop lifecycle fixture.
 # Type: int. Units: seconds. Scope: one child Qt process.
 # Consumers: QtBackendTests.test_ready_child_runs_to_normal_close.
@@ -206,6 +232,27 @@ RECOVERY_REVIEW_NARROW_SIZE = (420, 390)
 # Consumers: QtBackendTests.test_full_event_mailbox_does_not_hold_receipt_progress.
 # Rationale: A second exposes the blocking Queue.put path without a long red run.
 EVENT_BACKPRESSURE_WAIT_SECONDS = 1.0
+# Purpose: Keep full Qt event pressure active across virtual daily waves.
+# Type: int. Units: virtual days. Scope: one bounded native capture mailbox.
+# Consumers: QtBackendTests.test_full_event_mailbox_does_not_hold_receipt_progress.
+# Rationale: Three waves exercise repeat overflow after reaching the reserve.
+CAPTURE_PRESSURE_VIRTUAL_DAYS = 3
+# Purpose: Advance the relative event age without delaying the native runner.
+# Type: int. Units: seconds per virtual day. Scope: the same pressure fixture.
+# Consumers: QtBackendTests.test_full_event_mailbox_does_not_hold_receipt_progress.
+# Rationale: Separate virtual elapsed time from real Qt callback cadence.
+CAPTURE_PRESSURE_DAY_SECONDS = 24 * 60 * 60
+# Purpose: Bound native Qt Activity close lifecycle observations.
+# Type: float. Units: seconds. Scope: one responsive Qt close fixture.
+# Consumers: QtBackendTests.test_activity_close_flush_stays_responsive_and_keeps_latest_choice.
+# Rationale: Three seconds covers the existing one-second flush ceiling and event turns.
+ACTIVITY_CLOSE_WAIT_SECONDS = 3.0
+
+# Purpose: Repeat native Photos recovery across view and gallery generations.
+# Type: int. Units: retry/reopen cycles. Scope: Qt Photos endurance regression.
+# Consumers: QtBackendTests.test_photos_retries_missing_thumbnails_after_physical_release.
+# Rationale: Three retirements expose accumulating lane, timer or texture owners.
+QT_PHOTOS_RETRY_ENDURANCE_CYCLES = 3
 
 
 @unittest.skipIf(
@@ -254,32 +301,53 @@ class _NativeQtAppFixture(NativeQtTestCase):
         if self._native_report is not None:
             return
         application = self.application
-        widgets = tuple(application.topLevelWidgets())
+        # A parent-owned dialog is retired by its native owner. Keep the
+        # independent roots alive in Python until Qt delivers their deletion.
+        widgets = tuple(
+            widget for widget in application.topLevelWidgets()
+            if widget.parentWidget() is None and Shiboken.ownedByPython(widget)
+        )
         widget = None
         for widget in widgets:
             if isinstance(widget, QtWindow):
                 if not widget._shutdown_done:
                     widget.exit_window()
+                activity_timer = widget._activity_close_timer
+                if activity_timer is not None and activity_timer.isActive():
+                    self.wait_for(
+                        lambda: widget._shutdown_done
+                        or not activity_timer.isActive(),
+                        'Optional Activity shutdown did not finish in its window.',
+                    )
+                if widget._layout_close_timer.isActive():
+                    self.wait_for(
+                        lambda: widget._shutdown_done,
+                        'The optional placement observation did not finish closing.',
+                    )
                 if not widget._shutdown_done:
                     raise RuntimeError(
                         'A native Qt test window remained busy after its cleanups.',
                     )
             else:
                 widget.close()
-            widget.deleteLater()
+            if isValid(widget):
+                widget.deleteLater()
+        application.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
         widget = None
         del widgets
-        application.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
-        # The Apple sample showed finalization spending most of its time
-        # traversing retained Shiboken wrapper cycles; collect per test.
-        gc.collect()
+        # The Apple sample found a finalization stall while traversing wrapper
+        # cycles. An explicit Windows collection instead crashed at this point
+        # in 46810258640. The Windows child still has to shut down normally.
+        if sys.platform == 'darwin':
+            gc.collect()
 
     @classmethod
     def tearDownClass(cls) -> None:
         """Release only the Qt application owned by the native fixture child.
 
         Returns:
-            None: Destroys native scene and icon resources before Python exit.
+            None: Releases native scenes and icon caches. The Windows child
+                retains the application until ordinary interpreter shutdown.
         """
         if cls._native_report is not None:
             return
@@ -288,36 +356,61 @@ class _NativeQtAppFixture(NativeQtTestCase):
         application.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
         qt_icon.cache_clear()
         _switch_pixmap.cache_clear()
+        if sys.platform == 'win32':
+            # One QApplication belongs to this process. Follow the production
+            # quit lifecycle and keep it alive through wrapper cleanup instead
+            # of explicitly destroying it for reuse inside this interpreter.
+            application.quit()
+            return
         application.shutdown()
         cls.application = None
         del application
-        gc.collect()
+        if sys.platform == 'darwin':
+            gc.collect()
 
-    def wait_for(self, condition: Callable[[], bool]) -> None:
+    def wait_for(
+        self, condition: Callable[[], bool],
+        message: str = 'Qt condition was not observed before the fixture deadline.',
+    ) -> None:
         """Run native event turns until the scene state is observed.
 
         Args:
             condition (Callable[[], bool]): Current widget or model identity predicate.
+            message (str): Failure detail identifying the awaited state.
         Returns:
             None: Fails after the bounded observation deadline.
         """
         if condition():
             return
         loop = QEventLoop()
+
+        def observe() -> None:
+            """Leave the observation loop when the current condition holds.
+
+            Returns:
+                None: Runs on the Qt timer and retains no later callback.
+            """
+            if condition():
+                loop.quit()
+
         observer = QTimer()
         observer.setInterval(OBSERVATION_MS)
-        observer.timeout.connect(lambda: loop.quit() if condition() else None)
+        observer.timeout.connect(observe)
         deadline = QTimer()
         deadline.setSingleShot(True)
         deadline.timeout.connect(loop.quit)
         deadline.start(SCENE_WAIT_MS)
         observer.start()
-        loop.exec()
-        observer.stop()
-        deadline.stop()
+        try:
+            loop.exec()
+        finally:
+            observer.stop()
+            deadline.stop()
+            observer.timeout.disconnect(observe)
+            deadline.timeout.disconnect(loop.quit)
         if not condition():
             faulthandler.dump_traceback(file=sys.stderr, all_threads=True)
-        self.assertTrue(condition())
+        self.assertTrue(condition(), message)
 
 
 class QtBackendTests(_NativeQtAppFixture):
@@ -428,14 +521,32 @@ class QtBackendTests(_NativeQtAppFixture):
                     list(range(watcher_desktop.CAPTURE_EVENT_CONTROL_RESERVE)),
                     [event['payload'] for event in retained[observation_count:]],
                 )
-                for event_index in range(watcher_desktop.CAPTURE_EVENT_CAPACITY):
-                    if event_index < observation_count:
-                        events.offer_observation(('info', str(event_index)))
-                    else:
-                        events.put({
-                            'kind': 'fixture_control_event',
-                            'payload': event_index - observation_count,
-                        })
+                # Stage the unchanged FIFO across several virtual days of
+                # backpressure. Record residence at real Qt mailbox consumption.
+                virtual_elapsed = 0
+                queued_at: dict[int, int] = {}
+                observed_ages: list[int] = []
+                for event in retained:
+                    events.put_nowait(event)
+                    queued_at[id(event)] = virtual_elapsed
+                for _day in range(CAPTURE_PRESSURE_VIRTUAL_DAYS):
+                    virtual_elapsed += CAPTURE_PRESSURE_DAY_SECONDS
+                    for _index in range(observation_count):
+                        self.assertFalse(events.offer_observation(('info', 'latest-telemetry')))
+                    self.assertEqual(watcher_desktop.CAPTURE_EVENT_CAPACITY, events.qsize())
+                receive = events.get_nowait
+
+                def observe_event_age() -> CaptureEvent:
+                    """Measure age at the actual Qt consumer without altering its event.
+
+                    Returns:
+                        CaptureEvent: The unchanged first event returned to the native view.
+                    """
+                    event = receive()
+                    created = queued_at.pop(id(event), None)
+                    if created is not None:
+                        observed_ages.append(virtual_elapsed - created)
+                    return event
                 commands = mock.Mock()
                 commands.events = events
                 commands.snapshot.return_value = CaptureStatus(
@@ -446,23 +557,42 @@ class QtBackendTests(_NativeQtAppFixture):
                 commands.report_target.return_value = None
                 window_profile = root / 'qt-profile'
                 window_profile.mkdir()
-                window = QtWindow(
-                    window_profile, MAIN.APP_VERSION, '', 100, False,
-                    capture=commands,
-                )
-                capture = window.capture
-                assert capture is not None
-                try:
-                    self.assertGreater(events.qsize(), 0)
-                    self.assertLess(
-                        events.qsize(), watcher_desktop.CAPTURE_EVENT_CAPACITY,
+                with mock.patch.object(events, 'get_nowait', side_effect=observe_event_age):
+                    window = QtWindow(
+                        window_profile, MAIN.APP_VERSION, '', 100, False,
+                        capture=commands,
                     )
-                    self.assertEqual('0', capture._header_count)
-                    self.assertFalse(capture._queue_backpressure)
-                    self.assertEqual('', capture._queue_review_state)
-                    self.assertFalse(capture.busy())
-                finally:
-                    window.exit_window()
+                    capture = window.capture
+                    assert capture is not None
+                    try:
+                        self.assertGreater(events.qsize(), 0)
+                        self.assertLess(events.qsize(), watcher_desktop.CAPTURE_EVENT_CAPACITY)
+                        self.assertEqual('0', capture._header_count)
+                        self.assertFalse(capture._queue_backpressure)
+                        self.assertEqual('', capture._queue_review_state)
+                        self.assertFalse(capture.busy())
+                        heartbeat = Event()
+                        QTimer.singleShot(0, heartbeat.set)
+                        self.wait_for(lambda: heartbeat.is_set() and not queued_at)
+                        self.assertEqual(watcher_desktop.CAPTURE_EVENT_CAPACITY, len(observed_ages))
+                        self.assertEqual(virtual_elapsed, max(observed_ages))
+                        self.assertTrue(events.empty())
+                        artifacts = os.environ.get('PHP_GALLERY_QT_ARTIFACT_DIR')
+                        if artifacts:
+                            directory = Path(artifacts)
+                            directory.mkdir(parents=True, exist_ok=True)
+                            (directory / 'qt-capture-event-age.json').write_text(json.dumps({
+                                'virtual_days_held': CAPTURE_PRESSURE_VIRTUAL_DAYS,
+                                'peak_pending': watcher_desktop.CAPTURE_EVENT_CAPACITY,
+                                'observations_refused': events.dropped_observations,
+                                'native_events_consumed': len(observed_ages),
+                                'oldest_event_age_virtual_seconds': max(observed_ages),
+                                'heartbeat_delivered': heartbeat.is_set(),
+                                'pending_after_drain': events.qsize(),
+                            }), encoding='utf-8')
+                    finally:
+                        window.exit_window()
+                        self.wait_for(lambda: window._shutdown_done)
             finally:
                 if thread.is_alive():
                     try:
@@ -482,7 +612,7 @@ class QtBackendTests(_NativeQtAppFixture):
 
         Returns:
             None: Local preflight, Photos reads and AI work do not block capture;
-                an active Import writer still owns the shared admission.
+                active Import and credential removal retain their own admission.
         """
         window = mock.Mock()
         window.import_flow.blocks_capture.return_value = False
@@ -490,9 +620,13 @@ class QtBackendTests(_NativeQtAppFixture):
         window.settings.writes_storage.return_value = True
         window.settings.writes_connection_test.return_value = True
         window.photos.busy.return_value = True
+        window.photos.removing_link.return_value = False
         window.flight_reports.busy.return_value = True
         window.ai.has_work.return_value = True
         self.assertFalse(QtWindow.capture_start_busy(window))
+        window.photos.removing_link.return_value = True
+        self.assertTrue(QtWindow.capture_start_busy(window))
+        window.photos.removing_link.return_value = False
         self.assertEqual(
             gettext(
                 'Settings are saving changes. Wait for storage to finish before retrying this Watcher action.',
@@ -583,13 +717,781 @@ class QtBackendTests(_NativeQtAppFixture):
 
         capture = mock.Mock()
         capture._busy = False
+        capture._queued_start = False
+        capture._queued_reset = False
+        capture._watch_start_requested = False
+        capture._watch_start_generation = 0
+        capture.protected.return_value = False
         capture.start_blocked.return_value = True
         capture.start_block_reason.return_value = 'Import owns capture admission.'
         QtCapture.start(capture)
-        capture.status.setText.assert_called_once_with(
-            'Import owns capture admission.',
-        )
+        self.assertTrue(capture._queued_start)
+        self.assertEqual(1, capture._watch_start_generation)
+        self.assertIn('Import owns capture admission.', capture.status.setText.call_args.args[0])
+        capture.status.show.assert_called_once_with()
         capture._submit.assert_not_called()
+
+    def test_retired_recorder_allows_independent_import_browse_and_activity(self) -> None:
+        """Keep unrelated Qt work available while a retired recorder closes.
+
+        Returns:
+            None: Photo-only Finish, local Import preflight, gallery browsing
+                and durable Activity finish while the exact recorder thread is
+                held; live capture continues to block Import admission.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            profile = Path(temporary).resolve()
+            state_path = profile / 'upload_state.json'
+            (profile / 'flights').mkdir()
+            source_folder = profile / 'manual-input'
+            source_folder.mkdir()
+            source = source_folder / 'fixture.jpg'
+            with Image.new('RGB', (144, 108), 'green') as fixture:
+                fixture.save(source)
+
+            store = MAIN.ConfigStore(str(profile / 'config.json'))
+            config = store.load()
+            config.gallery_url = 'https://gallery.example.test/'
+            config.api_key = 'fixture-only-key'
+            store.save(config)
+            mode = mock.MagicMock(spec=MAIN.GuiModeOwner)
+            mode.view.return_value.state = 'legacy'
+
+            close_entered = Event()
+            release_close = Event()
+
+            class HeldRecorderClient:
+                """Represent the external SimConnect close boundary only."""
+
+                def stop(self) -> None:
+                    """Hold native release until the integration actions finish.
+
+                    Returns:
+                        None: Releases when the fixture signals cleanup.
+                    Raises:
+                        TimeoutError: The fixture did not release this owner.
+                    """
+                    close_entered.set()
+                    if not release_close.wait(CAPTURE_UTC_NATIVE_WAIT_SECONDS):
+                        raise TimeoutError('Held recorder close was not released.')
+
+            recorder = FlightRecorder(
+                profile / 'flights', 'fixture gallery', '',
+                lambda _level, _message: None,
+            )
+            recorder.stop()
+            recorder_plan = SessionPlan(recorder.directory, 'a' * 64, (), False)
+            finish = SimpleNamespace(
+                operation=SimpleNamespace(
+                    wants_revoke=False, plans=[recorder_plan], update=mock.Mock(),
+                ),
+                host=SimpleNamespace(worker=None),
+                resume_workers=[],
+                recorder=recorder,
+                pending=lambda: [recorder_plan],
+            )
+            live_capture_status = CaptureStatus(
+                alive=True, watcher_worker_active=True,
+            )
+            retired_recorder_status = CaptureStatus(alive=True, recording=True)
+
+            with mock.patch.multiple(
+                watcher_state, CONFIG_DIR=profile, STATE_PATH=state_path,
+            ), mock.patch.object(
+                flight_recorder_module, 'SimConnectFlightClient',
+                return_value=HeldRecorderClient(),
+            ):
+                actions = MAIN.desktop_import_actions(
+                    store, config, lambda: mode,
+                )
+                session = mock.create_autospec(
+                    LinkingSession, instance=True, spec_set=True,
+                )
+                issuer = 'https://gallery.example.test/Galerie'
+                session.available.return_value = True
+                session.matches_issuer.side_effect = lambda value: value == issuer
+                session.can_create_gallery.return_value = True
+                session.can_read_media.return_value = True
+                session.can_read_admin_media.return_value = True
+                session.can_edit_gallery_metadata.return_value = True
+                session.can_change_gallery_visibility.return_value = True
+                session.can_upload.return_value = True
+                session.gallery_pinned.return_value = False
+                connections = ConnectionActions(
+                    mock.Mock(), mock.Mock(), lambda: None, lambda: None,
+                )
+                window = QtWindow(
+                    profile, MAIN.APP_VERSION, '', config.activity_history_limit,
+                    False, connections=connections, import_actions=actions,
+                )
+                view = window.import_flow
+                self.assertIsNotNone(view)
+                self.addCleanup(window.exit_window)
+                window.show()
+                self.application.processEvents()
+                recorder.start()
+                try:
+                    self.assertTrue(close_entered.wait(CAPTURE_UTC_NATIVE_WAIT_SECONDS))
+                    self.assertTrue(recorder.is_alive())
+                    self.assertFalse(recorder.completed)
+
+                    # The normal Finish drain uses the real policy owner. This
+                    # photo-only plan must not wait for the retired recorder.
+                    flight_ui_progress.ProgressMixin.wait_for_workers(
+                        finish, Event(),
+                        time.monotonic() + CAPTURE_UTC_NATIVE_WAIT_SECONDS,
+                    )
+                    self.assertTrue(recorder.is_alive())
+                    self.assertFalse(capture_blocks_import_admission(
+                        retired_recorder_status, False,
+                    ))
+                    self.assertTrue(capture_blocks_import_admission(
+                        live_capture_status, False,
+                    ))
+
+                    window.show_page('import')
+                    assert view is not None
+                    view.select_source(ImportSource(files=(source,)))
+                    self.wait_for(
+                        lambda: not view.busy(),
+                        'Qt local Import preflight did not finish.',
+                    )
+                    self.assertTrue(view.start_button.isEnabled(), view.status.text())
+                    self.assertIsNone(view._upload)
+                    draft = JobStateStore(state_path, read_only=True).get_job(
+                        view._plan.job.id,
+                    )
+                    assert draft is not None
+                    self.assertEqual('queued', draft.items[0].state)
+                    view.set_admission_locked(capture_blocks_import_admission(
+                        live_capture_status, False,
+                    ))
+                    self.assertTrue(view.files.isEnabled(), 'Local preflight remains available.')
+                    self.assertFalse(view.start_button.isEnabled(), 'Upload remains fenced.')
+                    view.set_admission_locked(False)
+                    self.assertTrue(view.start_button.isEnabled())
+                    self.assertTrue(recorder.is_alive())
+
+                    photos = window.photos
+                    photos.start_contextual = mock.Mock()
+                    tree_preferences = photos_account_tree_path(
+                        profile, issuer, 1,
+                    )
+                    gallery = LinkedGallery(17, None, 'Held recorder fixture')
+                    with mock.patch(
+                        'uploader.photos.qt.media.read_gallery_photos',
+                        return_value=(),
+                    ), mock.patch(
+                        'uploader.photos.qt.actions.webbrowser.open',
+                        return_value=True,
+                    ) as browser:
+                        window.show_page('photos')
+                        photos._receive_catalogue(LinkedPhotos(
+                            session, issuer, 1, (gallery,),
+                            load_photos_tree_preferences(tree_preferences),
+                        ))
+                        self.wait_for(
+                            lambda: gallery.gallery_id in photos._gallery_items,
+                            'Photos did not materialize the supplied gallery row.',
+                        )
+                        item = photos._gallery_items[gallery.gallery_id]
+                        row = photos._gallery_tree.visualItemRect(item)
+                        self.assertTrue(
+                            row.isValid(),
+                            'Photos gallery row has no visible context-menu anchor.',
+                        )
+                        photos._tree_context_menu(row.center())
+                        menu = photos._active_gallery_menu
+                        self.assertIsNotNone(
+                            menu, 'Photos did not create the gallery context menu.',
+                        )
+                        assert menu is not None
+                        self.wait_for(
+                            menu.isVisible,
+                            'Photos gallery context menu did not become visible.',
+                        )
+                        entries = [
+                            action for action in menu.actions()
+                            if not action.isSeparator()
+                        ]
+                        browse = next(
+                            (action for action in entries
+                             if action.text() == photos._text('view_online')),
+                            None,
+                        )
+                        self.assertIsNotNone(
+                            browse,
+                            'Photos gallery context menu has no online browse action.',
+                        )
+                        assert browse is not None
+                        browse.trigger()
+                        self.assertEqual(1, browser.call_count)
+                        self.assertIn('open_online=1', browser.call_args.args[0])
+                    self.assertTrue(recorder.is_alive())
+
+                    window.show_page('activity')
+                    activity_message = 'A2.2 held recorder activity fixture.'
+                    window._record_activity('system', 'info', activity_message, '')
+                    activity_store = JobStateStore(state_path, read_only=True)
+                    self.wait_for(
+                        lambda: any(
+                            event.message == activity_message
+                            for event in activity_store.list_events()
+                        ),
+                        'Qt durable Activity writer did not persist the submitted event.',
+                    )
+                    window.operator.refresh()
+                    self.wait_for(
+                        lambda: any(
+                            row.message == activity_message.lower()
+                            for row in window.operator.activity._rows
+                        ),
+                        'Qt Activity page did not project the durable event.',
+                    )
+                    self.assertTrue(window.operator.activity.isVisible())
+                    self.assertTrue(recorder.is_alive())
+                finally:
+                    release_close.set()
+                    recorder.join(CAPTURE_UTC_NATIVE_WAIT_SECONDS)
+                self.assertFalse(recorder.is_alive())
+                self.assertTrue(recorder.completed)
+
+    def test_capture_preferences_refresh_only_mutations_off_gui_thread(self) -> None:
+        """Keep preference readback off Qt and retain accepted values on failure.
+
+        Returns:
+            None: Unrelated completion avoids disk access and a held failed
+                mutation readback does not block the GUI or enable opt-in.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            root.mkdir(exist_ok=True)
+            accepted = FlightPreferences(recording=False)
+            commands = mock.MagicMock()
+            commands.snapshot.return_value = CaptureStatus()
+            commands.events = Queue()
+            commands.report_target.return_value = None
+            loaded = mock.Mock(return_value=accepted)
+            capture = QtCapture(
+                commands, root, lambda: False, lambda message: message,
+                lambda: None, preferences=accepted,
+            )
+            capture._timer.stop()
+            self.addCleanup(capture.deleteLater)
+            self.addCleanup(capture.close_view)
+            self.assertFalse(capture.record.isChecked())
+
+            with mock.patch.object(FlightPreferences, 'load', side_effect=loaded):
+                capture._submit(lambda: None)
+                self.wait_for(lambda: not capture._busy)
+            loaded.assert_not_called()
+
+            read_entered = Event()
+            release_read = Event()
+            self.addCleanup(release_read.set)
+
+            def hold_failed_read(_root: Path) -> FlightPreferences:
+                """Block the exact preference readback, then report corruption.
+
+                Args:
+                    _root (Path): The capture's current flight workspace.
+
+                Returns:
+                    FlightPreferences: Never returns; the fixture raises after
+                        the Qt heartbeat observes the held worker read.
+                Raises:
+                    ValueError: The fixture's saved preferences are unreadable.
+                    AssertionError: The native test did not release its barrier.
+                """
+                read_entered.set()
+                if not release_read.wait(CAPTURE_UTC_NATIVE_WAIT_SECONDS):
+                    raise AssertionError('Preference readback release expired.')
+                raise ValueError('synthetic unreadable preferences')
+
+            commands.set_preferences.return_value = None
+            capture.record.blockSignals(True)
+            capture.record.setChecked(True)
+            capture.record.blockSignals(False)
+            heartbeat = Event()
+            with mock.patch.object(
+                FlightPreferences, 'load', side_effect=hold_failed_read,
+            ):
+                capture._save_preferences(False)
+                self.wait_for(read_entered.is_set, 'Flight preference verification did not enter.')
+                QTimer.singleShot(0, heartbeat.set)
+                self.wait_for(heartbeat.is_set)
+                self.assertTrue(capture.record.isChecked())
+                release_read.set()
+                self.wait_for(lambda: not capture._busy)
+
+            self.assertFalse(capture.record.isChecked())
+            self.assertFalse(capture._preferences.recording)
+            self.assertEqual(
+                recovery_text(capture.language, 'watch_preferences_unverified'),
+                capture.status.text(),
+            )
+            commands.set_preferences.assert_called_once()
+
+    def test_live_qt_utc_off_uses_shared_owner_and_survives_write_failure(self) -> None:
+        """Keep OFF immediate through the actual Qt switch and desktop owner.
+
+        Returns:
+            None: A failed sidecar save leaves runtime OFF and live capture owners
+                untouched while Qt presents the retry diagnostic inline.
+        """
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(os.environ):
+            profile = Path(temporary)
+            flights = profile / 'flights'
+            flights.mkdir()
+            store = MAIN.ConfigStore(profile / 'config.json')
+            config = store.load()
+            mode = mock.MagicMock(spec=MAIN.GuiModeOwner)
+            with mock.patch.object(watcher_state, 'CONFIG_DIR', profile):
+                owner = watcher_desktop.DesktopCapture(
+                    store, lambda: config, mode, lambda: None,
+                )
+                owner.utc = mock.Mock()
+                owner.utc.ownership_snapshot.return_value = (0, 0, False)
+                owner.set_utc_sync(True)
+                owner.utc_preference.poll()
+                writer = owner.utc_preference._writer
+                self.assertIsNotNone(writer)
+                assert writer is not None
+                writer.join(CAPTURE_UTC_NATIVE_WAIT_SECONDS)
+                self.assertFalse(writer.is_alive())
+                worker = SimpleNamespace(
+                    config=SimpleNamespace(simconnect_dll_path='captured.dll'),
+                    stop_event=threading.Event(), drain_event=threading.Event(),
+                    is_alive=mock.Mock(return_value=True),
+                    _update_pause_requested=mock.Mock(return_value=False),
+                )
+                retained_queue = mock.Mock()
+                worker.queue = retained_queue
+                recorder = object()
+                owner.worker = worker
+                owner.recorder = recorder
+                owner.refresh_utc_sync()
+                active = CaptureStatus(
+                    phase='watching', alive=True, watcher_worker_active=True,
+                    capturing=True, recording=True, utc_enabled=True,
+                )
+                owner.snapshot = mock.Mock(side_effect=lambda: replace(
+                    active, utc_enabled=owner.utc_preference.enabled,
+                ))
+                owner.watcher_health = mock.Mock(return_value=None)
+                owner.lifecycle_snapshot = mock.Mock(return_value=None)
+                owner.reconcile_workers = mock.Mock()
+                protected = mock.Mock(return_value=True)
+                capture = QtCapture(
+                    owner, flights, protected, lambda message: message,
+                    lambda: None,
+                )
+                try:
+                    capture.utc_row.show()
+                    capture.show()
+                    self.assertTrue(capture.utc_toggle.isEnabled())
+                    self.assertTrue(capture.utc_toggle.isChecked())
+                    with mock.patch.object(
+                        watcher_utc_preference, '_write_preference',
+                        side_effect=OSError('synthetic save refusal'),
+                    ):
+                        snapshot_calls = owner.snapshot.call_count
+                        capture.utc_toggle.click()
+                        self.assertFalse(capture.utc_toggle.isChecked())
+                        self.assertEqual(snapshot_calls, owner.snapshot.call_count)
+                        self.assertFalse(owner.utc_preference.enabled)
+                        self.assertTrue(owner.utc_preference.pending_off)
+                        self.assertIs(worker, owner.worker)
+                        self.assertIs(recorder, owner.recorder)
+                        self.assertEqual([], retained_queue.mock_calls)
+                        self.assertTrue(owner.snapshot().capturing)
+                        self.assertTrue(owner.snapshot().recording)
+                        self.assertTrue(owner.utc.stop.called)
+                        capture._poll()
+                        failed_writer = owner.utc_preference._writer
+                        self.assertIsNotNone(failed_writer)
+                        assert failed_writer is not None
+                        failed_writer.join(CAPTURE_UTC_NATIVE_WAIT_SECONDS)
+                        self.assertFalse(failed_writer.is_alive())
+                        capture._poll()
+                        self.assertIn(
+                            'UTC preference save pending', capture.utc_status.text(),
+                        )
+                        self.assertFalse(
+                            capture.utc_toggle.isEnabled(),
+                            'Protected transitions still fence a new opt-in.',
+                        )
+                        protected.return_value = False
+                        capture._poll()
+                        capture.utc_toggle.click()
+                        self.assertTrue(
+                            capture.utc_toggle.isChecked(),
+                            'A new ON is explicit once the protected phase ends.',
+                        )
+                        capture.utc_toggle.click()
+                        self.assertFalse(capture.utc_toggle.isChecked())
+                        restarted = watcher_desktop.DesktopCapture(
+                            store, lambda: config, mode, lambda: None,
+                        )
+                        self.assertFalse(restarted.utc_preference.enabled)
+                        self.assertTrue(
+                            restarted.utc_preference.pending_off,
+                            'Restart must keep the latest OFF while stored state is ON.',
+                        )
+                        mode.save.assert_not_called()
+                    capture._poll()
+                    writer = owner.utc_preference._writer
+                    self.assertIsNotNone(writer)
+                    assert writer is not None
+                    writer.join(CAPTURE_UTC_NATIVE_WAIT_SECONDS)
+                    self.assertFalse(writer.is_alive())
+                    capture._poll()
+                    self.assertNotIn(
+                        'UTC preference save pending', capture.utc_status.text(),
+                    )
+                finally:
+                    capture.close_view()
+                    capture.deleteLater()
+                    if owner.lease is not None:
+                        owner.lease.release()
+
+    def test_capture_utc_stop_stays_responsive_during_native_write(self) -> None:
+        """Keep the Qt capture event loop responsive while UTC Stop drains.
+
+        Returns:
+            None: The real Qt toggle and Interrupt controls complete around a
+                held setter, and no later native setter enters after Stop.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            flights = root / 'flights'
+            flights.mkdir()
+            dll = FakeTimeDLL()
+            native_entered = Event()
+            release_native = Event()
+            native_expired = Event()
+            entered_values: list[int] = []
+            original_transmit = dll.SimConnect_TransmitClientEvent
+
+            def held_transmit(*arguments: int | ctypes.c_void_p) -> int:
+                """Hold the first real UTC setter until the UI requests Stop.
+
+                Args:
+                    arguments (int | ctypes.c_void_p): Native handle and SDK
+                        parameters in the export's existing call order.
+
+                Returns:
+                    int: The fake DLL HRESULT after the barrier is released.
+                """
+                entered_values.append(int(arguments[3]))
+                native_entered.set()
+                if not release_native.wait(CAPTURE_UTC_NATIVE_WAIT_SECONDS):
+                    native_expired.set()
+                return original_transmit(*arguments)
+
+            dll.SimConnect_TransmitClientEvent = NativeFunction(held_transmit)
+            commands = mock.Mock()
+            commands.events = Queue()
+            active = CaptureStatus(
+                phase='watching', alive=True, watcher_worker_active=True,
+                interrupt_available=True, capturing=True, utc_enabled=False,
+            )
+            status = [active]
+            commands.snapshot.side_effect = lambda: status[0]
+            commands.report_target.return_value = None
+            commands.watcher_health.return_value = None
+            commands.lifecycle_snapshot.return_value = None
+            manager = UTC.UtcSyncManager(
+                lambda level, message: commands.events.put((level, message)),
+            )
+            owner = threading.Thread(name='Qt UTC capture owner')
+            enabled = Event()
+            stopped = Event()
+
+            def set_utc_sync(value: bool) -> bool:
+                """Connect Qt preference requests to the shared UTC manager.
+
+                Args:
+                    value (bool): Exact UTC opt-in selected in the Qt form.
+
+                Returns:
+                    bool: The preference accepted by this fixture owner.
+                """
+                status[0] = replace(status[0], utc_enabled=value)
+                if value:
+                    manager.start(
+                        str(root / 'SimConnect.dll'), lambda: True, owner=owner,
+                    )
+                    enabled.set()
+                else:
+                    manager.stop()
+                    stopped.set()
+                return value
+
+            def interrupt() -> None:
+                """Stop UTC at the same Qt capture Interrupt boundary.
+
+                Returns:
+                    None: Revokes future setter admission and returns promptly.
+                """
+                manager.stop()
+                status[0] = CaptureStatus()
+                stopped.set()
+
+            commands.set_utc_sync.side_effect = set_utc_sync
+            commands.interrupt.side_effect = interrupt
+            commands.close = mock.Mock()
+            commands.reconcile_workers.side_effect = (
+                lambda **_kwargs: manager.reconcile()
+            )
+            capture: QtCapture | None = None
+            patches = (
+                mock.patch.object(UTC, 'os', SimpleNamespace(name='nt')),
+                mock.patch.object(
+                    UTC.SimConnectTimeClient, 'resolve_dll_path',
+                    return_value=(root / 'SimConnect.dll', []),
+                ),
+                mock.patch.object(
+                    UTC.ctypes, 'WinDLL', return_value=dll, create=True,
+                ),
+                mock.patch.object(UTC, 'msfs_running', return_value=True),
+                mock.patch.object(UTC, 'UTC_SETTLE_SECONDS', 0.0),
+                mock.patch.object(UTC, 'UTC_CHECK_INTERVAL_SECONDS', 0.01),
+            )
+            for patcher in patches:
+                patcher.start()
+            try:
+                capture = QtCapture(
+                    commands, flights, lambda: False, lambda message: message,
+                    lambda: None,
+                )
+                capture.utc_row.show()
+                capture.show()
+                self.assertTrue(capture.utc_toggle.isVisible())
+                capture.utc_toggle.click()
+                self.wait_for(lambda: enabled.is_set() and native_entered.is_set())
+                self.wait_for(lambda: not capture._busy)
+                self.assertEqual(1, len(entered_values))
+
+                heartbeat = Event()
+                QTimer.singleShot(0, heartbeat.set)
+                self.wait_for(heartbeat.is_set)
+                capture._busy = True
+                capture.utc_toggle.click()
+                self.assertFalse(capture.utc_toggle.isChecked())
+                self.assertTrue(stopped.is_set())
+                self.assertTrue(manager.is_alive())
+                self.assertEqual('UTC sync draining', manager.status())
+                capture._busy = False
+                capture._confirm = lambda _caption, _detail: True
+                capture.interrupt_button.click()
+                self.wait_for(lambda: stopped.is_set() and not capture._busy)
+                self.assertTrue(manager.is_alive())
+                self.assertEqual('UTC sync draining', manager.status())
+                self.assertEqual(1, len(entered_values))
+                self.assertFalse(native_expired.is_set())
+
+                release_native.set()
+                manager.join(CAPTURE_UTC_NATIVE_WAIT_SECONDS)
+                manager.reconcile()
+                self.assertFalse(manager.is_alive())
+                self.assertEqual('UTC sync stopped', manager.status())
+                self.assertEqual(
+                    [UTC.UTC_FIRST_SET_EVENT],
+                    [event_id for event_id, _value in dll.sent_values],
+                )
+                self.assertEqual(1, len(entered_values))
+                self.assertFalse(native_expired.is_set())
+            finally:
+                manager.stop()
+                release_native.set()
+                manager.join(CAPTURE_UTC_NATIVE_WAIT_SECONDS)
+                manager.reconcile()
+                if capture is not None:
+                    capture._timer.stop()
+                    for lane in (
+                        capture._lane, capture._folder_inspection_lane,
+                        capture._retained_summary_lane,
+                        capture._review_preview_lane, capture._review_read_lane,
+                    ):
+                        lane.close()
+                    capture.close()
+                for patcher in reversed(patches):
+                    patcher.stop()
+
+    def test_restart_and_exit_wait_for_exact_draining_utc_owner(self) -> None:
+        """Retain the latest close choice through exact native UTC release.
+
+        Returns:
+            None: Restart is replaced by Exit while the real UTC setter is
+                held, and the window shuts down only after that owner exits.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            profile = Path(temporary).resolve()
+            (profile / 'flights').mkdir()
+            store = MAIN.ConfigStore(profile / 'config.json')
+            config = store.load()
+            store.save(config)
+            mode = mock.MagicMock(spec=MAIN.GuiModeOwner)
+            mode.view.return_value.state = 'legacy'
+            dll = FakeTimeDLL()
+            native_entered = Event()
+            release_native = Event()
+            native_expired = Event()
+            original_transmit = dll.SimConnect_TransmitClientEvent
+
+            def held_transmit(*arguments: int | ctypes.c_void_p) -> int:
+                """Hold the first native setter until close admission exists.
+
+                Args:
+                    arguments (int | ctypes.c_void_p): Native SDK call values.
+
+                Returns:
+                    int: The fake DLL result after the physical barrier opens.
+                """
+                native_entered.set()
+                if not release_native.wait(CAPTURE_UTC_NATIVE_WAIT_SECONDS):
+                    native_expired.set()
+                return original_transmit(*arguments)
+
+            dll.SimConnect_TransmitClientEvent = NativeFunction(held_transmit)
+            patches = (
+                mock.patch.object(watcher_state, 'CONFIG_DIR', profile),
+                mock.patch.object(
+                    QSystemTrayIcon, 'isSystemTrayAvailable', return_value=True,
+                ),
+                mock.patch.object(UTC, 'os', SimpleNamespace(name='nt')),
+                mock.patch.object(
+                    UTC.SimConnectTimeClient, 'resolve_dll_path',
+                    return_value=(profile / 'SimConnect.dll', []),
+                ),
+                mock.patch.object(
+                    UTC.ctypes, 'WinDLL', return_value=dll, create=True,
+                ),
+                mock.patch.object(UTC, 'msfs_running', return_value=True),
+                mock.patch.object(UTC, 'UTC_SETTLE_SECONDS', 0.0),
+                mock.patch.object(UTC, 'UTC_CHECK_INTERVAL_SECONDS', 0.01),
+            )
+            for patcher in patches:
+                patcher.start()
+            owner: MAIN.DesktopCapture | None = None
+            window: QtWindow | None = None
+            try:
+                owner = MAIN.DesktopCapture(
+                    store, lambda: config, mode, lambda: None,
+                )
+                window = QtWindow(
+                    profile, MAIN.APP_VERSION, '', 100, False, capture=owner,
+                )
+                tray = window._tray
+                self.assertIsNotNone(tray)
+                assert tray is not None
+                tray_menu = tray.contextMenu()
+                self.assertIsNotNone(tray_menu)
+                assert tray_menu is not None
+                tray_exit_actions = [
+                    action for action in tray_menu.actions()
+                    if action.text() == gettext('Exit')
+                ]
+                self.assertEqual(1, len(tray_exit_actions))
+                tray_exit = tray_exit_actions[0]
+                tray_exit_spy = QSignalSpy(tray_exit.triggered)
+                window.show()
+                manager = owner.utc
+                manager.start(
+                    str(profile / 'SimConnect.dll'), lambda: True,
+                    owner=threading.Thread(name='Qt retained-close UTC owner'),
+                )
+                self.wait_for(native_entered.is_set)
+                manager.stop()
+                physical = owner.snapshot()
+                self.assertTrue(physical.utc_owner_alive)
+                self.assertTrue(physical.alive)
+                self.assertGreater(physical.utc_owner_identity, 0)
+                self.assertTrue(physical.utc_only_owner)
+
+                paused_recorder = SimpleNamespace(
+                    is_alive=lambda: True,
+                    pause_event=Event(), stop_event=Event(),
+                    telemetry_snapshot=lambda: {
+                        'indicated_airspeed_mps': None,
+                        'altitude_m': None,
+                        'vertical_speed_mps': None,
+                    },
+                    diagnostics_snapshot=lambda: {'sample_count': 1},
+                )
+                paused_recorder.pause_event.set()
+                owner.recorder = paused_recorder
+                paused = owner.snapshot()
+                self.assertFalse(paused.recording)
+                self.assertTrue(paused.alive)
+                self.assertFalse(paused.utc_only_owner)
+                owner.recorder = None
+
+                window.restart()
+                pending = window._deferred_close
+                self.assertIsNotNone(pending)
+                assert pending is not None
+                self.assertTrue(pending.relaunch)
+                exact_identity = pending.utc_owner_identity
+                exact_generation = pending.utc_generation
+                self.assertEqual(physical.utc_owner_identity, exact_identity)
+                self.assertEqual(physical.utc_generation, exact_generation)
+
+                heartbeat = Event()
+                QTimer.singleShot(0, heartbeat.set)
+                tray_exit.trigger()
+                self.assertEqual(1, tray_exit_spy.count())
+                self.wait_for(heartbeat.is_set)
+                pending = window._deferred_close
+                self.assertIsNotNone(pending)
+                assert pending is not None
+                self.assertFalse(pending.relaunch)
+                self.assertEqual(exact_identity, pending.utc_owner_identity)
+                self.assertEqual(exact_generation, pending.utc_generation)
+                manager.stop()
+                repeated_stop = owner.snapshot()
+                self.assertEqual(exact_generation, repeated_stop.utc_generation)
+                self.assertEqual(exact_identity, repeated_stop.utc_owner_identity)
+                self.assertTrue(repeated_stop.utc_owner_alive)
+                self.wait_for(heartbeat.is_set)
+                self.assertFalse(window._shutdown_done)
+                self.assertTrue(manager.is_alive())
+                self.assertFalse(native_expired.is_set())
+
+                window._deferred_close_timer.stop()
+                release_native.set()
+                manager.join(CAPTURE_UTC_NATIVE_WAIT_SECONDS)
+                manager.reconcile()
+                self.assertFalse(manager.is_alive())
+                self.assertFalse(window._shutdown_done)
+
+                owner.contextual_target = LinkedUploadTarget(
+                    mock.Mock(spec=LinkingSession),
+                    'https://fixture.example.test/gallery', 1, 1, 'Gallery',
+                )
+                self.assertIsNone(window._utc_release_state(
+                    expected_generation=exact_generation,
+                    expected_identity=exact_identity,
+                    expected_commands_identity=id(owner),
+                ))
+                owner.contextual_target = None
+                window._deferred_close_timer.start()
+                self.wait_for(lambda: window._shutdown_done)
+                self.assertIsNone(window._deferred_close)
+                self.assertFalse(window.restart_requested)
+                self.assertFalse(native_expired.is_set())
+            finally:
+                release_native.set()
+                if owner is not None:
+                    owner.utc.stop()
+                    owner.utc.join(CAPTURE_UTC_NATIVE_WAIT_SECONDS)
+                    owner.utc.reconcile()
+                if window is not None and not window._shutdown_done:
+                    window.exit_window()
+                    self.wait_for(lambda: window._shutdown_done)
+                for patcher in reversed(patches):
+                    patcher.stop()
 
     def test_read_lane_start_failure_releases_foreground_admission(self) -> None:
         """A failed OS thread start must not leave the read lane permanently busy.
@@ -606,6 +1508,126 @@ class QtBackendTests(_NativeQtAppFixture):
 
         self.assertFalse(lane.busy())
         self.assertEqual(['RuntimeError'], failures)
+
+    def test_read_lane_construction_failure_recovers_admission(self) -> None:
+        """Retire the foreground lane if no thread can even be constructed.
+
+        Returns:
+            None: The safe failure is delivered and a replacement read works.
+        """
+        received: list[str] = []
+        failures: list[str] = []
+        lane = QtReadLane(received.append, failures.append, self.application)
+        self.addCleanup(lane.close)
+        request = mock.Mock()
+        with mock.patch('uploader.qt_read_lane.Thread',
+                        side_effect=RuntimeError('construction refused')):
+            lane.submit(request)
+        request.assert_not_called()
+        self.assertFalse(lane.busy())
+        self.assertEqual(['RuntimeError'], failures)
+        lane.submit(lambda _cancelled, publish: publish('replacement'))
+        self.wait_for(lambda: not lane.busy())
+        self.assertEqual(['replacement'], received)
+        self.assertEqual(['RuntimeError', ''], failures)
+
+    def test_read_lane_refused_start_fences_delayed_target(self) -> None:
+        """Do not execute the old read after its failed admission was retired.
+
+        Returns:
+            None: A late entry cannot replace the next generation's result or
+                manufacture a second terminal record.
+        """
+        received: list[str] = []
+        failures: list[str] = []
+        lane = QtReadLane(received.append, failures.append, self.application)
+        self.addCleanup(lane.close)
+        request = mock.Mock()
+        factory = mock.Mock()
+        factory.return_value.start.side_effect = RuntimeError('start refused')
+        with mock.patch('uploader.qt_read_lane.Thread', factory):
+            lane.submit(request)
+        self.assertFalse(lane.busy())
+        self.assertEqual(['RuntimeError'], failures)
+        lane.submit(lambda _cancelled, publish: publish('replacement'))
+        factory.call_args.kwargs['target']()
+        request.assert_not_called()
+        self.wait_for(lambda: not lane.busy())
+        self.assertEqual(['replacement'], received)
+        self.assertEqual(['RuntimeError', ''], failures)
+
+    def test_read_lane_start_exception_keeps_admitted_result(self) -> None:
+        """Keep the original terminal owner after an admitted start raises.
+
+        Returns:
+            None: A live read remains busy and an already finished read keeps
+                its buffered values and exactly one successful terminal.
+        """
+        original_start = threading.Thread.start
+        for completed_before_raise in (False, True):
+            with self.subTest(completed=completed_before_raise):
+                received: list[str] = []
+                finished: list[str] = []
+                entered = Event()
+                release = Event()
+                workers: list[threading.Thread] = []
+                lane = QtReadLane(
+                    received.append, finished.append, self.application,
+                )
+                self.addCleanup(lane.close)
+                if completed_before_raise:
+                    release.set()
+
+                def task(_cancelled: Event,
+                         publish: Callable[[str], None]) -> None:
+                    """Hold a real read after it acquires its generation.
+
+                    Args:
+                        _cancelled (Event): This fixture's cancellation token.
+                        publish (Callable[[str], None]): Current result sink.
+                    Returns:
+                        None: Publishes one exact value after fixture release.
+                    """
+                    entered.set()
+                    if not release.wait(FIXTURE_CALLBACK_WAIT_SECONDS):
+                        raise TimeoutError('Fixture release was not observed.')
+                    publish('admitted')
+
+                def start_then_raise(thread: threading.Thread) -> None:
+                    """Inject a failure after the actual thread entered.
+
+                    Args:
+                        thread (threading.Thread): Lane's actual worker.
+                    Returns:
+                        None: Raises after entry or after physical completion.
+                    """
+                    workers.append(thread)
+                    original_start(thread)
+                    if not entered.wait(FIXTURE_CALLBACK_WAIT_SECONDS):
+                        raise RuntimeError('Fixture entry was not observed.')
+                    if completed_before_raise:
+                        thread.join(FIXTURE_CALLBACK_WAIT_SECONDS)
+                    raise RuntimeError('Fixture start wrapper failed.')
+
+                try:
+                    with mock.patch(
+                        'uploader.qt_read_lane.Thread.start', start_then_raise,
+                    ):
+                        lane.submit(task)
+                    self.assertTrue(entered.is_set())
+                    self.assertTrue(lane.busy())
+                    self.assertEqual([], finished)
+                    if completed_before_raise:
+                        self.assertFalse(workers[0].is_alive())
+                finally:
+                    release.set()
+                    for worker in workers:
+                        worker.join(FIXTURE_CALLBACK_WAIT_SECONDS)
+                self.assertEqual(1, len(workers))
+                self.assertFalse(workers[0].is_alive())
+                self.wait_for(lambda: not lane.busy())
+                self.assertEqual(['admitted'], received)
+                self.assertEqual([''], finished)
 
     def test_read_lane_owner_poll_recovers_a_dropped_wake(self) -> None:
         """Recover buffered values and terminal delivery after a lost signal.
@@ -766,6 +1788,42 @@ class QtBackendTests(_NativeQtAppFixture):
         live_worker.is_alive.return_value = False
         widget._prepared('')
         self.assertFalse(widget.blocks_capture())
+
+    def test_import_retry_status_tracks_live_fifo_on_native_timer(self) -> None:
+        """Display and clear the current Import's retry on Qt's existing timer.
+
+        Returns:
+            None: The reason and time appear while the worker is live, then
+                clear without a click and leave explicit cancellation visible.
+        """
+        actions = ImportActions(
+            mock.Mock(), mock.Mock(), mock.Mock(), mock.Mock(), False,
+        )
+        widget = QtImport(
+            actions, mock.Mock(), lambda: None, lambda value: value, mock.Mock(),
+        )
+        self.addCleanup(widget.close_view)
+        upload = mock.Mock(spec=MAIN.ManualUploadThread)
+        upload.is_alive.return_value = True
+        upload.latest_import_projection.return_value = None
+        # This fixed Unix timestamp is a display value, never a wait target.
+        due = 2_000_000_000.0
+        upload.latest_import_retry_health.return_value = WatchHealthFacts(
+            head_state='retry_wait', head_phase='upload', pending_count=1,
+            retry_at_wall=due, http_status=429,
+        )
+        widget._worker = upload
+        widget._upload = upload
+        widget._timer.start()
+        self.wait_for(lambda: 'HTTP 429' in widget.status.text())
+        self.assertIn(time.strftime('%H:%M:%S', time.localtime(due)), widget.status.text())
+        upload.latest_import_retry_health.return_value = None
+        self.wait_for(lambda: widget.status.text() == gettext('Import running'))
+        widget.cancel()
+        widget._observe()
+        self.assertEqual(gettext('Cancelling after in-flight requests'), widget.status.text())
+        upload.stop.assert_called_once_with()
+        upload.is_alive.return_value = False
 
     def test_import_options_expand_to_native_mode_choices_and_snapshot_rows(self) -> None:
         """Expose the Tk review options and stable bounded item projection.
@@ -1056,7 +2114,9 @@ class QtBackendTests(_NativeQtAppFixture):
                 WATCHER_START_PROGRESS_RANGE[1],
                 capture.watcher_start_progress.maximum(),
             )
-            self.assertFalse(capture.start_button.isEnabled())
+            self.assertTrue(capture.start_button.isEnabled())
+            capture.start_button.click()
+            self.assertEqual(1, commands.start.call_count)
             release_start.set()
             self.wait_for(lambda: not capture._busy)
             self.assertTrue(capture.watcher_start_progress.isVisible())
@@ -1072,7 +2132,7 @@ class QtBackendTests(_NativeQtAppFixture):
             self.assertTrue(window.operator_busy())
             self.assertTrue(window._monitor_active)
             self.assertEqual('IAS 122 kt · ALT 5,906 ft · V/S +394 fpm', capture.instrument.text())
-            self.assertFalse(capture.start_button.isEnabled())
+            self.assertTrue(capture.start_button.isEnabled())
             window.restart()
             self.assertFalse(window.restart_requested)
             commands.snapshot.return_value = CaptureStatus(
@@ -1469,6 +2529,7 @@ class QtBackendTests(_NativeQtAppFixture):
                 commands.snapshot.return_value = CaptureStatus()
                 capture._poll()
                 window.exit_window()
+                self.wait_for(lambda: window._shutdown_done)
 
     def test_qt_review_pins_the_secondary_upload_blocker(self) -> None:
         """Keep earlier-upload identity visible above scrollable evidence.
@@ -1780,9 +2841,9 @@ class QtBackendTests(_NativeQtAppFixture):
                 length = int(self.headers.get('Content-Length', '0'))
                 received_bodies.append(self.rfile.read(length))
                 request_entered.set()
-                if not response_release.wait(SCENE_WAIT_MS / 1000):
-                    self.send_error(504)
-                    return
+                # The test releases the response after retained Stop or in
+                # cleanup. The individual Qt steps have their own watchdogs.
+                response_release.wait()
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/json')
                 self.send_header('Cache-Control', 'no-store')
@@ -2063,6 +3124,7 @@ class QtBackendTests(_NativeQtAppFixture):
             fields['gallery_url'].setText('https://fixture.example.test/')
             fields['close_to_tray'].setChecked(True)
             window.settings._save_runtime()
+            self.wait_for(lambda: not window.settings.writes_storage())
             self.assertEqual([{
                 'gallery_url': 'https://fixture.example.test/', 'close_to_tray': True,
             }], changes)
@@ -2197,6 +3259,8 @@ class QtBackendTests(_NativeQtAppFixture):
             save_watcher = dialog.findChild(QPushButton, 'saveWatcherSettings')
             assert save_watcher is not None
             save_watcher.click()
+            self.assertTrue(dialog.isVisible())
+            self.wait_for(lambda: not window.settings.writes_storage())
             self.assertEqual({'watch_recursive': not config.watch_recursive}, changes[-1])
             self.assertFalse(dialog.isVisible())
             self.assertEqual('workspace-watcher', window.tabs.currentWidget().objectName())
@@ -2282,6 +3346,264 @@ class QtBackendTests(_NativeQtAppFixture):
             finally:
                 window.exit_window()
 
+    def test_runtime_settings_save_keeps_qt_responsive_and_guards_storage(self) -> None:
+        """Hold authoritative save while Qt heartbeats and safe navigation advance.
+
+        Returns:
+            None: Save runs off-thread and clears the storage guard after readback.
+        """
+        config = MAIN.WatcherConfig()
+        save_entered, release_save = Event(), Event()
+        save_threads: list[int] = []
+
+        def held_save(draft: RuntimeValues) -> RuntimeValues:
+            """Hold the authoritative owner until the GUI fixture releases it.
+
+            Args:
+                draft (RuntimeValues): Exact typed settings requested by the form.
+            Returns:
+                RuntimeValues: The fixture's complete verified persisted values.
+            Raises:
+                RuntimeError: The bounded test did not release its barrier.
+            """
+            save_threads.append(threading.get_ident())
+            save_entered.set()
+            if not release_save.wait(SCENE_WAIT_MS / 1000):
+                raise RuntimeError('Settings save barrier was not released.')
+            return {**config.to_dict(), **draft}
+
+        runtime_save = mock.Mock(side_effect=held_save)
+        with tempfile.TemporaryDirectory() as folder:
+            window = QtWindow(
+                Path(folder), MAIN.APP_VERSION, '', config.activity_history_limit,
+                False, runtime_settings=RuntimeSettings(config.to_dict, runtime_save),
+            )
+            settings = window.settings
+            gallery_url = settings.fields['gallery_url']
+            assert isinstance(gallery_url, QLineEdit)
+            gallery_url.setText('https://saved-off-thread.example.test')
+            save_button = settings.findChild(QPushButton, 'saveSettings')
+            assert save_button is not None
+            try:
+                window.show_page('settings')
+                self.assertIs(settings, window.tabs.currentWidget())
+                save_button.click()
+                self.wait_for(save_entered.is_set)
+                self.assertNotEqual(threading.get_ident(), save_threads[0])
+                self.assertTrue(settings.writes_storage())
+                self.assertTrue(window.operator_busy())
+                self.assertFalse(gallery_url.isEnabled())
+                heartbeat = Event()
+                QTimer.singleShot(0, heartbeat.set)
+                self.wait_for(heartbeat.is_set)
+                window.show_page('photos')
+                self.assertIs(window.photos, window.tabs.currentWidget())
+                self.assertTrue(settings.writes_storage())
+                release_save.set()
+                self.wait_for(lambda: not settings.writes_storage())
+                self.assertEqual(
+                    'https://saved-off-thread.example.test', gallery_url.text(),
+                )
+            finally:
+                release_save.set()
+                if settings.writes_storage():
+                    self.wait_for(lambda: not settings.writes_storage())
+                window.shutdown()
+            runtime_save.assert_called_once()
+
+    def test_runtime_settings_save_failure_keeps_editable_draft(self) -> None:
+        """A failed asynchronous save leaves the user's form values available.
+
+        Returns:
+            None: Reports the existing safe error and re-enables the editor.
+        """
+        config = MAIN.WatcherConfig()
+        runtime_save = mock.Mock(side_effect=OSError('synthetic persistence failure'))
+        with tempfile.TemporaryDirectory() as folder:
+            window = QtWindow(
+                Path(folder), MAIN.APP_VERSION, '', config.activity_history_limit,
+                False, runtime_settings=RuntimeSettings(config.to_dict, runtime_save),
+            )
+            settings = window.settings
+            gallery_url = settings.fields['gallery_url']
+            assert isinstance(gallery_url, QLineEdit)
+            draft_url = 'https://retain-draft.example.test'
+            gallery_url.setText(draft_url)
+            save_button = settings.findChild(QPushButton, 'saveSettings')
+            assert save_button is not None
+            try:
+                save_button.click()
+                self.wait_for(lambda: settings.runtime_status.text() == gettext('Configuration error'))
+                self.assertEqual(draft_url, gallery_url.text())
+                self.assertTrue(gallery_url.isEnabled())
+                self.assertFalse(settings.writes_storage())
+                runtime_save.assert_called_once()
+            finally:
+                window.shutdown()
+
+    def test_windows_startup_setting_runs_off_qt_and_retains_verified_choice(self) -> None:
+        """Use the startup switch while the authoritative Settings writer is held.
+
+        Returns:
+            None: The GUI remains responsive. A refused save restores the
+                switch and a Windows error preserves the verified choice.
+        """
+        config = MAIN.WatcherConfig()
+        desired = not config.start_with_windows
+        draft_url = 'https://unsaved-startup-test.example.test'
+        for refusal in ('configuration', 'registration'):
+            with (
+                self.subTest(refusal=refusal),
+                tempfile.TemporaryDirectory() as folder,
+                mock.patch('uploader.qt_settings.startup_supported', return_value=True),
+            ):
+                entered, release = Event(), Event()
+                threads: list[int] = []
+
+                def save(draft: RuntimeValues) -> RuntimeValues:
+                    """Simulate a refused setting or refused Windows registration.
+
+                    Args:
+                        draft (RuntimeValues): The startup switch's field delta.
+                    Returns:
+                        RuntimeValues: No value because each case fails a stage.
+                    Raises:
+                        RuntimeError: The fixture did not release its writer.
+                        OSError: The local setting was refused.
+                        StartupRegistrationFailure: Windows refused after readback.
+                    """
+                    threads.append(threading.get_ident())
+                    entered.set()
+                    if not release.wait(SCENE_WAIT_MS / 1000):
+                        raise RuntimeError('Startup settings writer was not released.')
+                    if refusal == 'configuration':
+                        raise OSError('Synthetic configuration refusal.')
+                    raise StartupRegistrationFailure({**config.to_dict(), **draft})
+
+                publish = mock.Mock(side_effect=save)
+                window = QtWindow(
+                    Path(folder), MAIN.APP_VERSION, '',
+                    config.activity_history_limit, False,
+                    runtime_settings=RuntimeSettings(config.to_dict, publish),
+                )
+                settings = window.settings
+                switch = settings.fields['start_with_windows']
+                gallery_url = settings.fields['gallery_url']
+                assert isinstance(switch, QCheckBox)
+                assert isinstance(gallery_url, QLineEdit)
+                try:
+                    gallery_url.setText(draft_url)
+                    switch.click()
+                    self.wait_for(entered.is_set)
+                    self.assertNotEqual(threading.get_ident(), threads[0])
+                    self.assertTrue(settings.writes_storage())
+                    self.assertFalse(switch.isEnabled())
+                    heartbeat = Event()
+                    QTimer.singleShot(0, heartbeat.set)
+                    self.wait_for(heartbeat.is_set)
+                    release.set()
+                    self.wait_for(lambda: not settings.writes_storage())
+                    publish.assert_called_once_with({'start_with_windows': desired})
+                    self.assertEqual(draft_url, gallery_url.text())
+                    self.assertTrue(switch.isEnabled())
+                    if refusal == 'configuration':
+                        self.assertEqual(config.start_with_windows, switch.isChecked())
+                        self.assertEqual(
+                            gettext('Configuration error'), settings.runtime_status.text(),
+                        )
+                    else:
+                        self.assertEqual(desired, switch.isChecked())
+                        self.assertEqual(
+                            gettext('The setting was saved. Windows startup could not be updated.'),
+                            settings.runtime_status.text(),
+                        )
+                finally:
+                    release.set()
+                    if settings.writes_storage():
+                        self.wait_for(lambda: not settings.writes_storage())
+                    window.shutdown()
+
+    def test_select_watcher_folder_keeps_qt_responsive_and_applies_verified_value(self) -> None:
+        """Use the Watcher folder entry point with held Settings publication.
+
+        Returns:
+            None: One field is saved off-thread, then applied from readback.
+                Refusal preserves the path and unrelated unsaved fields.
+        """
+        for fail in (False, True):
+            with self.subTest(fail=fail), tempfile.TemporaryDirectory() as folder:
+                profile = Path(folder)
+                old_path = str(profile / 'current')
+                chosen_path = str(profile / 'chosen')
+                saved_path = str(profile / 'verified')
+                config = MAIN.WatcherConfig(watched_folder=old_path)
+                load = mock.Mock(side_effect=config.to_dict)
+                entered, release = Event(), Event()
+                writers: list[int] = []
+
+                def save(draft: RuntimeValues) -> RuntimeValues:
+                    """Return the owner's verified, normalized path after release.
+
+                    Args:
+                        draft (RuntimeValues): Exact field from the Watcher picker.
+                    Returns:
+                        RuntimeValues: Full verified settings with normalized path.
+                    Raises:
+                        OSError: The fixture refuses to save this selection.
+                        RuntimeError: The fixture writer was not released.
+                    """
+                    writers.append(threading.get_ident())
+                    entered.set()
+                    if not release.wait(SCENE_WAIT_MS / 1000):
+                        raise RuntimeError('Watcher folder writer was not released.')
+                    if fail:
+                        raise OSError('Synthetic watched-folder save refusal.')
+                    return {**config.to_dict(), **draft, 'watched_folder': saved_path}
+
+                publish = mock.Mock(side_effect=save)
+                commands = mock.Mock()
+                commands.events = Queue()
+                commands.snapshot.return_value = CaptureStatus()
+                commands.report_target.return_value = None
+                window = QtWindow(
+                    profile, MAIN.APP_VERSION, '', config.activity_history_limit,
+                    False, runtime_settings=RuntimeSettings(load, publish), capture=commands,
+                )
+                capture = window.capture
+                assert capture is not None
+                draft_url = 'https://unsaved-watcher-folder.example.test'
+                editor = window.settings.fields['gallery_url']
+                assert isinstance(editor, QLineEdit)
+                try:
+                    window.show_page('watcher')
+                    editor.setText(draft_url)
+                    load.reset_mock()
+                    with mock.patch.object(
+                        QFileDialog, 'getExistingDirectory', return_value=chosen_path,
+                    ) as picker:
+                        capture.choose_folder_requested.emit()
+                    picker.assert_called_once_with(window, gettext('Choose folder…'), old_path)
+                    self.wait_for(entered.is_set)
+                    self.assertNotEqual(threading.get_ident(), writers[0])
+                    self.assertTrue(window.settings.writes_storage())
+                    self.assertEqual(old_path, capture.folder_display.text())
+                    heartbeat = Event()
+                    QTimer.singleShot(0, heartbeat.set)
+                    self.wait_for(heartbeat.is_set)
+                    release.set()
+                    self.wait_for(lambda: not window.settings.writes_storage())
+                    load.assert_not_called()
+                    publish.assert_called_once_with({'watched_folder': chosen_path})
+                    self.assertEqual(draft_url, editor.text())
+                    self.assertEqual(old_path if fail else saved_path, capture.folder_display.text())
+                    expected = gettext('Configuration error') if fail else gettext('Configuration saved.')
+                    self.assertEqual(expected, window.statusBar().currentMessage())
+                finally:
+                    release.set()
+                    if window.settings.writes_storage():
+                        self.wait_for(lambda: not window.settings.writes_storage())
+                    window.shutdown()
+
     def test_save_and_test_requires_legacy_selection_and_fences_edits(self) -> None:
         """Exercise verified Settings consent and mutation fencing in real Qt widgets.
 
@@ -2328,6 +3650,8 @@ class QtBackendTests(_NativeQtAppFixture):
                 key_field.clear()
                 with mock.patch.object(QMessageBox, 'information') as explanation:
                     window.settings._save_and_test_connection()
+                    self.wait_for(lambda: explanation.called)
+                    self.wait_for(lambda: not window.settings.writes_storage())
                 explanation.assert_called_once()
                 verify_request.assert_not_called()
                 select_legacy.assert_not_called()
@@ -2343,6 +3667,366 @@ class QtBackendTests(_NativeQtAppFixture):
                 self.assertIn('Hosted fixture', window.settings.runtime_status.text())
                 select_linked.assert_not_called()
                 select_legacy.assert_not_called()
+            finally:
+                release.set()
+                window.shutdown()
+
+    def test_connection_settings_mode_read_does_not_block_qt(self) -> None:
+        """Hold authoritative mode while cached connection labels stay responsive.
+
+        Returns:
+            None: One background mode check receives the real linked selection.
+                A stale legacy label cannot admit the API-key request.
+        """
+        config = MAIN.WatcherConfig()
+        entered, release = Event(), Event()
+        readers: list[int] = []
+
+        def held_mode() -> ModeRecord:
+            """Return the fresh mode after the GUI fixture releases it.
+
+            Returns:
+                ModeRecord: Current linked mode despite the stale UI label.
+            Raises:
+                TimeoutError: The fixture did not release its barrier.
+            """
+            readers.append(threading.get_ident())
+            entered.set()
+            if not release.wait(SCENE_WAIT_MS / 1000):
+                raise TimeoutError('Connection mode read was not released.')
+            return mock.Mock(spec=ModeRecord, mode='linked')
+
+        read_mode = mock.Mock(return_value=None)
+        verify_request = mock.Mock()
+        cached_mode = mock.Mock(return_value=mock.Mock(spec=ModeRecord, mode='legacy'))
+        connections = ConnectionActions(
+            mock.Mock(), mock.Mock(), read_mode, lambda: None,
+            verify_request, present_mode=cached_mode,
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            window = QtWindow(
+                Path(folder), MAIN.APP_VERSION, '', config.activity_history_limit,
+                False, runtime_settings=RuntimeSettings(config.to_dict, mock.Mock()),
+                connections=connections,
+            )
+            settings = window.settings
+            try:
+                read_mode.reset_mock()
+                read_mode.side_effect = held_mode
+                settings.refresh()
+                self.assertEqual(
+                    gettext('The saved API-key connection is selected.'),
+                    settings.connection_status.text(),
+                )
+                read_mode.assert_not_called()
+                with mock.patch.object(QMessageBox, 'information') as explanation:
+                    settings._test_saved_connection()
+                    self.wait_for(entered.is_set)
+                    self.assertNotEqual(threading.get_ident(), readers[0])
+                    self.assertTrue(settings.writes_connection_test())
+                    heartbeat = Event()
+                    QTimer.singleShot(0, heartbeat.set)
+                    self.wait_for(heartbeat.is_set)
+                    verify_request.assert_not_called()
+                    release.set()
+                    self.wait_for(lambda: not settings.writes_connection_test())
+                    explanation.assert_called_once()
+                read_mode.assert_called_once_with()
+                verify_request.assert_not_called()
+            finally:
+                release.set()
+                if settings.writes_connection_test():
+                    self.wait_for(lambda: not settings.writes_connection_test())
+                window.shutdown()
+
+    def test_saved_api_key_mode_publication_keeps_qt_responsive(self) -> None:
+        """Publish the saved mode off-thread while preserving writer admission.
+
+        Returns:
+            None: One held mode transaction leaves Qt responsive and protects
+                competing writers until exact legacy readback settles.
+        """
+        config = MAIN.WatcherConfig()
+        entered, release = Event(), Event()
+        calls: list[int] = []
+
+        def publish_legacy() -> None:
+            """Hold the real Settings callback's mode owner until released.
+
+            Returns:
+                None: Records the worker thread and models one durable publish.
+            Raises:
+                TimeoutError: The fixture did not release its writer barrier.
+            """
+            calls.append(threading.get_ident())
+            entered.set()
+            if not release.wait(SCENE_WAIT_MS / 1000):
+                raise TimeoutError('Saved mode publication was not released.')
+            saved_mode.return_value = mock.Mock(spec=ModeRecord, mode='legacy')
+
+        saved_mode = mock.Mock(return_value=mock.Mock(spec=ModeRecord, mode='linked'))
+        publish = mock.Mock(side_effect=publish_legacy)
+        connections = ConnectionActions(
+            mock.Mock(), publish, saved_mode, lambda: None,
+            present_mode=saved_mode,
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            window = QtWindow(
+                Path(folder), MAIN.APP_VERSION, '', config.activity_history_limit,
+                False, runtime_settings=RuntimeSettings(config.to_dict, mock.Mock()),
+                connections=connections,
+            )
+            try:
+                settings = window.settings
+                settings._values['api_key'] = 'fixture-saved-key'
+                settings.refresh()
+                self.assertTrue(settings.can_select_saved_api_key())
+                settings.select_saved_api_key()
+                self.wait_for(entered.is_set)
+                self.assertNotEqual(threading.get_ident(), calls[0])
+                self.assertEqual(1, len(calls))
+                self.assertTrue(settings.writes_storage())
+                self.assertTrue(window.operator_busy())
+                self.assertTrue(window.update_protected())
+                self.assertTrue(window.capture_command_busy())
+                self.assertEqual(gettext('Changing gallery connection…'),
+                                 settings.connection_status.text())
+                heartbeat = Event()
+                QTimer.singleShot(0, heartbeat.set)
+                self.wait_for(heartbeat.is_set)
+                window.show_page('activity')
+                self.assertIs(window.tabs.currentWidget(), window._pages['activity'])
+                self.assertTrue(settings.writes_storage())
+                settings.select_saved_api_key()
+                self.assertEqual(1, len(calls))
+                release.set()
+                self.wait_for(lambda: not settings.writes_storage())
+                self.assertEqual(gettext('The saved API-key connection is selected.'),
+                                 settings.connection_status.text())
+                self.assertFalse(window.operator_busy())
+                publish.assert_called_once_with()
+            finally:
+                release.set()
+                if window.settings.writes_storage():
+                    self.wait_for(lambda: not window.settings.writes_storage())
+                window.shutdown()
+
+    def test_manage_link_mode_and_vault_reads_keep_qt_responsive(self) -> None:
+        """Keep the scoped-link click responsive during local authority reads.
+
+        Returns:
+            None: One held vault observation leaves Qt responsive and opens the
+                same scoped dialog only after its exact mode snapshot completes.
+        """
+        issuer = 'https://gallery.example.test'
+        saved = ModeRecord(
+            'a' * 32, 'b' * 32, 'linked', 'c' * 64,
+            issuer, FIXTURE_ADMIN_ID, GALLERIES_SCOPE, FIXTURE_GALLERY_ID,
+        )
+        entered, release = Event(), Event()
+        readers: list[int] = []
+        mode_readers: list[int] = []
+        active_readers: list[int] = []
+        binding_readers: list[int] = []
+        presentation_readers: list[int] = []
+        vault = mock.create_autospec(NativeCredentialStore, instance=True, spec_set=True)
+
+        def held_vault(_profile: Path) -> NativeCredentialStore:
+            """Hold the local vault open on its owning read worker.
+
+            Args:
+                _profile (Path): Temporary Qt profile path.
+            Returns:
+                NativeCredentialStore: Fixture credential owner after release.
+            Raises:
+                TimeoutError: The fixture did not release its barrier.
+            """
+            readers.append(threading.get_ident())
+            entered.set()
+            if not release.wait(SCENE_WAIT_MS / 1000):
+                raise TimeoutError('Scoped-link vault read was not released.')
+            return vault
+
+        def read_mode() -> ModeRecord:
+            """Return the exact saved mode on the background observer.
+
+            Returns:
+                ModeRecord: The unchanged linked mode for the fixture.
+            """
+            mode_readers.append(threading.get_ident())
+            return saved
+
+        def read_active() -> None:
+            """Return no active target and record its owner thread.
+
+            Returns:
+                None: No live target is selected in this fixture.
+            """
+            active_readers.append(threading.get_ident())
+            return None
+
+        def read_binding(_path: Path, _issuer: str) -> None:
+            """Return confirmed absence of the optional offline link hint.
+
+            Args:
+                _path (Path): Exact local hint file path.
+                _issuer (str): Exact canonical installation.
+            Returns:
+                None: This profile has no saved offline binding.
+            """
+            binding_readers.append(threading.get_ident())
+            return None
+
+        saved_mode = mock.Mock(side_effect=read_mode)
+        active_target = mock.Mock(side_effect=read_active)
+
+        def present_mode() -> ModeRecord:
+            """Return the immutable mode projection without storage reads.
+
+            Returns:
+                ModeRecord: Existing presentation snapshot.
+            """
+            presentation_readers.append(threading.get_ident())
+            return saved
+
+        presented_mode = mock.Mock(side_effect=present_mode)
+        connections = ConnectionActions(
+            mock.Mock(), mock.Mock(), saved_mode, active_target,
+            present_mode=presented_mode,
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            window = QtWindow(
+                Path(folder), MAIN.APP_VERSION, '', 500, False,
+                connections=connections,
+            )
+            try:
+                window.show()
+                with (
+                    mock.patch(
+                        'uploader.photos.qt.link_management.desktop_upload_vault',
+                        side_effect=held_vault,
+                    ),
+                    mock.patch(
+                        'uploader.photos.qt.link_management.saved_desktop_gallery_binding',
+                        side_effect=read_binding,
+                    ),
+                    mock.patch(
+                        'uploader.photos.qt.link_management.discover_linking_capabilities',
+                        return_value=frozenset({'galleries:list'}),
+                    ),
+                ):
+                    window.photos.manage_link()
+                    self.wait_for(entered.is_set)
+                    self.assertNotEqual(threading.get_ident(), readers[0])
+                    window.photos.manage_link()
+                    self.assertIsNone(window.photos._scope_dialog)
+                    heartbeat = Event()
+                    QTimer.singleShot(0, heartbeat.set)
+                    self.wait_for(heartbeat.is_set)
+                    self.assertEqual(1, saved_mode.call_count)
+                    self.assertEqual(1, active_target.call_count)
+                    release.set()
+                    self.wait_for(
+                        lambda: window.photos._scope_dialog is not None,
+                    )
+                    self.assertEqual(2, saved_mode.call_count)
+                    self.assertEqual(2, active_target.call_count)
+                    self.assertEqual(issuer, window.photos._scope_issuer)
+                    self.assertEqual(saved, window.photos._scope_saved_mode)
+                    self.wait_for(lambda: not window.photos._scope_discovery.busy())
+                    main_thread = threading.get_ident()
+                    self.assertEqual([readers[0], readers[0]], mode_readers)
+                    self.assertEqual([readers[0], readers[0]], active_readers)
+                    self.assertEqual([readers[0]], binding_readers)
+                    self.assertNotIn(main_thread, mode_readers)
+                    self.assertNotIn(main_thread, active_readers)
+                    self.assertNotIn(main_thread, binding_readers)
+                    self.assertTrue(presented_mode.called)
+                    self.assertTrue(presentation_readers)
+                    self.assertEqual({main_thread}, set(presentation_readers))
+            finally:
+                release.set()
+                window.shutdown()
+
+    def test_manage_link_discards_stale_mode_snapshot(self) -> None:
+        """Withdraw Manage when its saved mode changes during the held read.
+
+        Returns:
+            None: No scoped dialog or follow-up action uses the stale observation.
+        """
+        issuer = 'https://gallery.example.test'
+        saved = ModeRecord(
+            'a' * 32, 'b' * 32, 'linked', 'c' * 64,
+            issuer, FIXTURE_ADMIN_ID, GALLERIES_SCOPE, FIXTURE_GALLERY_ID,
+        )
+        changed = replace(saved, generation='d' * 32)
+        entered, release = Event(), Event()
+        mode_readers: list[int] = []
+        mode_reads = 0
+        vault = mock.create_autospec(NativeCredentialStore, instance=True, spec_set=True)
+
+        def read_mode() -> ModeRecord:
+            """Change the observed generation after the held vault read.
+
+            Returns:
+                ModeRecord: Original then changed mode for the stale-result case.
+            """
+            nonlocal mode_reads
+            mode_reads += 1
+            mode_readers.append(threading.get_ident())
+            return saved if mode_reads == 1 else changed
+
+        def held_vault(_profile: Path) -> NativeCredentialStore:
+            """Hold setup while a newer saved generation becomes current.
+
+            Args:
+                _profile (Path): Temporary Qt profile path.
+            Returns:
+                NativeCredentialStore: Fixture credential owner after release.
+            Raises:
+                TimeoutError: The fixture did not release its barrier.
+            """
+            entered.set()
+            if not release.wait(SCENE_WAIT_MS / 1000):
+                raise TimeoutError('Stale Manage read was not released.')
+            return vault
+
+        connections = ConnectionActions(
+            mock.Mock(), mock.Mock(), mock.Mock(side_effect=read_mode),
+            mock.Mock(return_value=None),
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            window = QtWindow(
+                Path(folder), MAIN.APP_VERSION, '', 500, False,
+                connections=connections,
+            )
+            try:
+                window.show()
+                with (
+                    mock.patch(
+                        'uploader.photos.qt.link_management.desktop_upload_vault',
+                        side_effect=held_vault,
+                    ),
+                    mock.patch(
+                        'uploader.photos.qt.link_management.saved_desktop_gallery_binding',
+                        return_value=None,
+                    ),
+                    mock.patch.object(window.photos, 'link') as link,
+                ):
+                    window.photos.manage_link()
+                    self.wait_for(entered.is_set)
+                    release.set()
+                    self.wait_for(
+                        lambda: not window.photos._scope_discovery.busy()
+                        and not window.photos._scope_setup_pending,
+                    )
+                    self.assertIsNone(window.photos._scope_dialog)
+                    link.assert_not_called()
+                    self.assertEqual(2, mode_reads)
+                    self.assertTrue(mode_readers)
+                    self.assertTrue(all(
+                        reader != threading.get_ident() for reader in mode_readers
+                    ))
             finally:
                 release.set()
                 window.shutdown()
@@ -2423,11 +4107,12 @@ class QtBackendTests(_NativeQtAppFixture):
                     window.exit_window()
 
     def test_capture_finish_uses_real_fifo_recorder_and_staged_simbrief_plan(self) -> None:
-        """Drive capture, ordinary restart and Finish using the mounted Qt controls.
+        """Drive capture, Finish and held-UTC Reset using mounted Qt controls.
 
         Returns:
             None: Restores the exact queue and recorder identity, then finishes it
-                with the originally attached OFP.
+                with the originally attached OFP; confirmed Reset waits for its
+                physical UTC setter before cleaning owned queue state.
         """
         with tempfile.TemporaryDirectory() as folder:
             profile = Path(folder).resolve()
@@ -2464,7 +4149,13 @@ class QtBackendTests(_NativeQtAppFixture):
                     session = owner.recorder.directory
                     self.assertEqual(planned, load_dispatch(session))
                     window.restart()
-                    self.wait_for(lambda: window.restart_requested and not window.isVisible())
+                    self.wait_for(lambda: window.restart_requested and window._shutdown_done)
+                    outgoing_activity = window._activity_writer
+                    if outgoing_activity is not None:
+                        self.wait_for(
+                            lambda: outgoing_activity.poll_close() is not None,
+                            'The outgoing test window still owns its Activity file.',
+                        )
                     plan = SessionPlan.load(session)
                     work = inspect_gui_profile_work(
                         profile, capture_binding=plan.binding, restart_version=MAIN.APP_VERSION,
@@ -2540,10 +4231,103 @@ class QtBackendTests(_NativeQtAppFixture):
                     self.assertTrue(SessionPlan.load(session).completed)
                     self.assertTrue(MAIN.WatchQueueStore.read_journal(session / 'watch-drain.json')['completed'])
                     original = photographs / 'original-kept.txt'
-                    original.write_bytes(b'fixture original outside the queue')
-                    with mock.patch.object(QMessageBox, 'question', return_value=QMessageBox.StandardButton.Yes):
-                        view.reset_button.click()
-                    self.wait_for(lambda: not view.busy() and owner.snapshot().phase == 'reset')
+                    original_bytes = b'fixture original outside the queue'
+                    original.write_bytes(original_bytes)
+                    queue_path = session / 'watch-drain.json'
+                    queue_bytes = queue_path.read_bytes()
+                    dll = FakeTimeDLL()
+                    native_entered, release_native, native_expired = Event(), Event(), Event()
+                    entered_values: list[int] = []
+                    original_transmit = dll.SimConnect_TransmitClientEvent
+
+                    def held_transmit(*arguments: int | ctypes.c_void_p) -> int:
+                        """Hold the real simulated setter until Reset owns the drain.
+
+                        Args:
+                            arguments (int | ctypes.c_void_p): Native SDK values
+                                in the existing SimConnect call order.
+
+                        Returns:
+                            int: The fake DLL result after the physical hold ends.
+                        """
+                        entered_values.append(int(arguments[3]))
+                        native_entered.set()
+                        if not release_native.wait(CAPTURE_UTC_NATIVE_WAIT_SECONDS):
+                            native_expired.set()
+                        return original_transmit(*arguments)
+
+                    dll.SimConnect_TransmitClientEvent = NativeFunction(held_transmit)
+                    # Reset needs the real Win32 workspace identity provider.
+                    # Replace only the UTC module's view of the SimConnect DLL.
+                    utc_ctypes = SimpleNamespace(**(
+                        vars(ctypes) | {'WinDLL': mock.Mock(return_value=dll)}
+                    ))
+                    utc_patches = (
+                        mock.patch.object(UTC, 'os', SimpleNamespace(name='nt')),
+                        mock.patch.object(
+                            UTC.SimConnectTimeClient, 'resolve_dll_path',
+                            return_value=(profile / 'SimConnect.dll', []),
+                        ),
+                        mock.patch.object(UTC, 'ctypes', utc_ctypes),
+                        mock.patch.object(UTC, 'msfs_running', return_value=True),
+                        mock.patch.object(UTC, 'UTC_SETTLE_SECONDS', 0.0),
+                        mock.patch.object(UTC, 'UTC_CHECK_INTERVAL_SECONDS', 0.01),
+                    )
+                    for patcher in utc_patches:
+                        patcher.start()
+                    manager = owner.utc
+                    reconcile_workers = owner.reconcile_workers
+                    try:
+                        # The completed Watcher thread remains referenced until
+                        # Qt retires it. Keep its ordinary lifecycle poll from
+                        # revoking this independently held manager before Reset.
+                        owner.reconcile_workers = mock.Mock()
+                        manager.start(
+                            str(profile / 'SimConnect.dll'), lambda: True,
+                            owner=threading.Thread(name='Qt Reset UTC owner'),
+                        )
+                        self.wait_for(native_entered.is_set)
+                        self.assertEqual(1, len(entered_values))
+                        self.assertTrue(view.reset_button.isEnabled())
+                        with mock.patch.object(
+                            QMessageBox, 'question',
+                            return_value=QMessageBox.StandardButton.Yes,
+                        ) as confirm_reset:
+                            view.reset_button.click()
+                            confirm_reset.assert_called_once()
+                        self.assertTrue(view.busy())
+
+                        heartbeat = Event()
+                        QTimer.singleShot(0, heartbeat.set)
+                        self.wait_for(heartbeat.is_set)
+                        self.wait_for(lambda: manager.is_alive()
+                                      and manager.status() == 'UTC sync draining')
+                        self.assertEqual(queue_bytes, queue_path.read_bytes())
+                        self.assertEqual(original_bytes, original.read_bytes())
+                        self.assertEqual(1, len(entered_values))
+                        self.assertFalse(owner.reset_completed)
+                        self.assertFalse(native_expired.is_set())
+
+                        release_native.set()
+                        self.wait_for(
+                            lambda: not view._busy,
+                            'Qt Reset never returned after the actual UTC setter released.',
+                        )
+                        self.assertEqual('reset', owner.snapshot().phase, view.status.text())
+                        self.assertFalse(view.busy())
+                        self.assertFalse(manager.is_alive())
+                        self.assertEqual(1, len(entered_values))
+                        self.assertFalse(queue_path.exists())
+                        self.assertEqual(original_bytes, original.read_bytes())
+                        self.assertFalse(native_expired.is_set())
+                    finally:
+                        manager.stop()
+                        release_native.set()
+                        manager.join(CAPTURE_UTC_NATIVE_WAIT_SECONDS)
+                        manager.reconcile()
+                        owner.reconcile_workers = reconcile_workers
+                        for patcher in reversed(utc_patches):
+                            patcher.stop()
                     reset = MAIN.WatcherProfile.load(root)
                     assert reset is not None
                     self.assertFalse(reset.pending)
@@ -2558,7 +4342,14 @@ class QtBackendTests(_NativeQtAppFixture):
                     if owner.recorder is not None and owner.recorder.is_alive():
                         owner.recorder.stop()
                         owner.recorder.join(timeout=QT_CHILD_SECONDS)
-                    window.shutdown()
+                    window.exit_window()
+                    self.wait_for(lambda: window._shutdown_done)
+                    activity = window._activity_writer
+                    if activity is not None:
+                        self.wait_for(
+                            lambda: activity.poll_close() is not None,
+                            'The reset test cannot retire its still-owned Activity file.',
+                        )
 
     def test_qt_start_filesystem_wait_is_event_held_and_cancellable(self) -> None:
         """Cancel real Qt startup while its folder provider is held.
@@ -2655,11 +4446,11 @@ class QtBackendTests(_NativeQtAppFixture):
                     )
 
     def test_normal_close_checkpoints_active_capture_without_relaunch(self) -> None:
-        """Preserve an active capture when the operator closes the Qt shell.
+        """Preserve an active capture while ordinary Qt close publishes its checkpoint.
 
         Returns:
-            None: Normal close waits for the accepted checkpoint, keeps its
-                original session and does not request a launcher relaunch.
+            None: Activity remains usable while publication is held. Close waits
+                for the prepared original session and its matching restart mirror.
         """
         with tempfile.TemporaryDirectory() as folder:
             profile = Path(folder).resolve()
@@ -2685,6 +4476,32 @@ class QtBackendTests(_NativeQtAppFixture):
                 )
                 view = window.capture
                 assert view is not None
+                entered, released, heartbeat = Event(), Event(), Event()
+                prepared_records: list[WatcherContinuation] = []
+                original_save = WatcherContinuation.save
+
+                def hold_checkpoint(
+                    record: WatcherContinuation, lease: WorkspaceLease,
+                    *, ordinary_restart: bool = False,
+                ) -> None:
+                    """Hold the real primary publication after capture has paused.
+
+                    Args:
+                        record (WatcherContinuation): Exact checkpoint to read back.
+                        lease (WorkspaceLease): Accepted flight workspace owner.
+                        ordinary_restart (bool): Whether the write targets the mirror.
+                    Returns:
+                        None: Runs the real save after the native Activity heartbeat.
+                    Raises:
+                        TimeoutError: The fixture did not release its bounded barrier.
+                    """
+                    if record.phase == 'prepared' and not ordinary_restart:
+                        prepared_records.append(record)
+                        entered.set()
+                        if not released.wait(QT_CHILD_SECONDS):
+                            raise TimeoutError('Fixture did not release continuation publication.')
+                    original_save(record, lease, ordinary_restart=ordinary_restart)
+
                 try:
                     window.show_page('watcher')
                     view.start_button.click()
@@ -2697,12 +4514,34 @@ class QtBackendTests(_NativeQtAppFixture):
                     with self.assertRaises(RuntimeError):
                         WorkspaceLease(root)
 
-                    window.close()
-                    self.wait_for(lambda: not window.isVisible()
-                                  and not owner.snapshot().alive
-                                  and owner.snapshot().restart_saved)
+                    journal = session / 'watch-drain.json'
+                    with mock.patch.object(
+                        WatcherContinuation, 'save', new=hold_checkpoint,
+                    ):
+                        window.close()
+                        try:
+                            self.wait_for(entered.is_set)
+                            self.assertTrue(window.isVisible())
+                            self.assertTrue(view.busy())
+                            self.assertFalse(owner.snapshot().restart_saved)
+                            self.assertFalse((root / 'watcher-restart.json').exists())
+                            with self.assertRaises(RuntimeError):
+                                WorkspaceLease(root)
+                            original_journal = journal.read_bytes()
+                            window.show_page('activity')
+                            QTimer.singleShot(0, heartbeat.set)
+                            self.wait_for(heartbeat.is_set)
+                            self.assertIs(window.tabs.currentWidget(), window.operator.activity)
+                            self.assertTrue(window.isVisible())
+                            self.assertTrue(view.busy())
+                        finally:
+                            released.set()
+                        self.wait_for(lambda: not window.isVisible()
+                                      and not owner.snapshot().alive
+                                      and owner.snapshot().restart_saved)
                     self.assertFalse(window.restart_requested)
                     self.assertEqual(session, owner.recorder.directory)
+                    self.assertEqual(original_journal, journal.read_bytes())
 
                     competitor = WorkspaceLease(root)
                     try:
@@ -2712,6 +4551,7 @@ class QtBackendTests(_NativeQtAppFixture):
                         )
                         self.assertIsNotNone(checkpoint)
                         self.assertEqual(checkpoint, ordinary)
+                        self.assertEqual([checkpoint], prepared_records)
                         assert checkpoint is not None
                         self.assertEqual('prepared', checkpoint.phase)
                         self.assertEqual(session.name, checkpoint.session_id)
@@ -2725,6 +4565,185 @@ class QtBackendTests(_NativeQtAppFixture):
                     if owner.recorder is not None and owner.recorder.is_alive():
                         owner.recorder.stop()
                         owner.recorder.join(timeout=QT_CHILD_SECONDS)
+                    window.shutdown()
+
+    def test_qt_support_report_includes_cached_updater_phase(self) -> None:
+        """Expose current allowlisted updater phase and age in Qt Support.
+
+        Returns:
+            None: Support reads the held provider's cached event without
+                blocking Qt, and a newer operation replaces stale diagnostics.
+        """
+        entered = Event()
+        releases = [Event(), Event()]
+        calls = 0
+
+        def held_discovery(_version: str) -> None:
+            """Publish a safe stage fact and hold each synthetic discovery.
+
+            Args:
+                _version (str): Requested app version, ignored by the fixture.
+            Returns:
+                None: Discovery reports no available update after release.
+            Raises:
+                TimeoutError: The fixture did not release its held operation.
+                OSError: The first discovery records a redacted provider refusal.
+            """
+            nonlocal calls
+            index = calls
+            calls += 1
+            stages = ('http_open', 'metadata_read')
+            qt_update.self_update.report_update_diagnostic(
+                'discovery', stages[index], 'release_api', 'api.github.com',
+                'started', source='self_update._open', started=time.monotonic(),
+            )
+            entered.set()
+            if not releases[index].wait(QT_CHILD_SECONDS):
+                raise TimeoutError('Held updater fixture was not released.')
+            if index == 0:
+                error = OSError('fixture-private-download-query')
+                qt_update.self_update.report_update_diagnostic(
+                    'discovery', stages[index], 'release_api', 'api.github.com',
+                    'failed', source='self_update._open', error=error,
+                )
+                raise error
+            return None
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(
+            qt_update.self_update, 'find_update', side_effect=held_discovery,
+        ):
+            window = QtWindow(Path(folder), MAIN.APP_VERSION, '', 100, False)
+            updater = window.updater
+            try:
+                window.show()
+                updater.check()
+                self.wait_for(entered.is_set, 'Updater discovery did not enter its fixture.')
+                report = window._current_live_support_diagnostic()
+                self.assertIn('Updater phase: check', report)
+                self.assertIn('Updater phase age seconds:', report)
+                self.assertIn('Updater last observation age seconds:', report)
+                self.assertIn('phase=discovery stage=http_open', report)
+                self.assertIn('outcome=started', report)
+
+                releases[0].set()
+                self.wait_for(lambda: not updater.busy())
+                entered.clear()
+                updater.check()
+                self.wait_for(
+                    lambda: entered.is_set() and calls == 2,
+                    'Replacement updater discovery did not enter its fixture.',
+                )
+                replacement = window._current_live_support_diagnostic()
+                self.assertIn('phase=discovery stage=metadata_read', replacement)
+                recent = replacement.partition('Updater recent phases:')[2]
+                self.assertNotIn('stage=http_open', recent)
+                self.assertIn('Updater last failure: [updater] phase=discovery stage=http_open',
+                              replacement)
+                self.assertNotIn('fixture-private-download-query', replacement)
+                releases[1].set()
+                self.wait_for(lambda: not updater.busy())
+                self.assertIn('Updater last failure:', window._current_live_support_diagnostic())
+            finally:
+                for release in releases:
+                    release.set()
+                window.shutdown()
+
+    def test_qt_updater_session_retirement_keeps_gui_responsive(self) -> None:
+        """Retire a marked update session off-thread without gating exit.
+
+        Returns:
+            None: A held real owner check permits Qt work and normal dismissal;
+                only its exact private session is eventually removed.
+        """
+        with tempfile.TemporaryDirectory() as folder:
+            profile = Path(folder).resolve()
+            window = QtWindow(profile, MAIN.APP_VERSION, '', 100, False)
+            updater = window.updater
+            updater.directory = profile / 'updates'
+            entered = Event()
+            release = Event()
+            retirements: list[tuple[Path, Path]] = []
+            original_retire = qt_update.self_update.retire_download_session
+
+            def hold_validated_session(
+                path: Path, updates_directory: Path,
+            ) -> None:
+                """Hold the marked-session cleanup before its real disk work.
+
+                Args:
+                    path (Path): Exact private session captured by QtUpdater.
+                    updates_directory (Path): Exact updater root captured by it.
+                Returns:
+                    None: The original validated cleanup returned after release.
+                Raises:
+                    TimeoutError: The fixture did not release its held cleanup.
+                """
+                retirements.append((path, updates_directory))
+                entered.set()
+                if not release.wait(QT_CHILD_SECONDS):
+                    raise TimeoutError('Held update cleanup was not released.')
+                original_retire(path, updates_directory)
+
+            session = qt_update.self_update.create_download_session(updater.directory)
+            installer = session / 'uploader-update-abcdefgh.exe'
+            installer.write_bytes(b'verified fixture bytes')
+            qt_update.self_update._record_download_file(
+                session, installer.name,
+            )
+            updater.installer = installer
+            try:
+                window.show()
+                with mock.patch.object(
+                    qt_update.self_update, 'retire_download_session',
+                    side_effect=hold_validated_session,
+                ):
+                    updater._receive(False)
+                    self.wait_for(
+                        entered.is_set,
+                        'Private-session cleanup did not enter its disk boundary.',
+                    )
+                    self.assertIsNone(updater.installer)
+                    self.assertTrue(installer.is_file())
+                    heartbeat = Event()
+                    QTimer.singleShot(0, heartbeat.set)
+                    self.wait_for(heartbeat.is_set, 'Qt heartbeat stalled during cleanup.')
+                    window.show_page('watcher')
+                    self.assertEqual(
+                        'workspace-watcher',
+                        window.tabs.currentWidget().objectName(),
+                    )
+
+                    # The prior owner is no longer needed after a verified
+                    # copy was handed to an external shell, so preserve it.
+                    external_session = qt_update.self_update.create_download_session(
+                        updater.directory,
+                    )
+                    external_installer = external_session / 'uploader-update-ijklmnop.exe'
+                    external_installer.write_bytes(b'externally opened bytes')
+                    qt_update.self_update._record_download_file(
+                        external_session, external_installer.name,
+                    )
+                    updater.installer = external_installer
+                    updater._external_opened = True
+                    updater._receive(False)
+                    self.assertTrue(external_installer.is_file())
+
+                    window.exit_window()
+                    self.wait_for(
+                        lambda: window._shutdown_done,
+                        'Normal exit waited on optional session cleanup.',
+                    )
+                    self.assertTrue(installer.is_file())
+                release.set()
+                self.wait_for(
+                    lambda: not session.exists(),
+                    'Exact private-session cleanup did not finish after release.',
+                )
+                self.assertEqual([(session, updater.directory)], retirements)
+                self.assertTrue(external_installer.is_file())
+            finally:
+                release.set()
+                if not window._shutdown_done:
                     window.shutdown()
 
     def test_update_verifies_exact_qt_installer_and_waits_for_owned_work(self) -> None:
@@ -2764,6 +4783,164 @@ class QtBackendTests(_NativeQtAppFixture):
                     updater.install()
                 self.wait_for(lambda: not window.isVisible())
                 helper.assert_called_once_with(installer, release)
+
+    def test_update_busy_indicator_ticks_until_held_checkpoint_finishes(self) -> None:
+        """Animate Qt update preparation while its exact checkpoint is held.
+
+        Returns:
+            None: The native event loop keeps ticking during the held checkpoint;
+                terminal helper readiness hides the indicator and closes once.
+        """
+        with tempfile.TemporaryDirectory() as folder:
+            profile = Path(folder).resolve()
+            window = QtWindow(profile, MAIN.APP_VERSION, '', 100, False)
+            updater = window.updater
+            updater.installed = True
+            updater.directory = profile / 'updates'
+            installer = profile / 'fixture-setup.exe'
+            installer.write_bytes(b'verified setup fixture')
+            release = ReleaseAsset(
+                '99.0.0', installer.name,
+                'https://github.com/klusik/PHP_gallery/releases/download/fixture/'
+                + installer.name,
+                installer.stat().st_size, sha256(installer.read_bytes()).hexdigest(),
+                1, 1,
+            )
+            updater.installer = installer
+            updater.asset = release
+            updater._controls()
+            entered, release_checkpoint = Event(), Event()
+            heartbeats = [0]
+            user_triggers = [0]
+            updater.install_button.clicked.connect(
+                lambda: user_triggers.__setitem__(0, user_triggers[0] + 1),
+            )
+            heartbeat = QTimer(window)
+            heartbeat.setInterval(OBSERVATION_MS)
+            heartbeat.timeout.connect(
+                lambda: heartbeats.__setitem__(0, heartbeats[0] + 1),
+            )
+
+            def checkpoint(ticket: Path) -> None:
+                """Hold the real Qt updater worker at its checkpoint callback.
+
+                Args:
+                    ticket (Path): Helper ticket staged for this verified setup.
+                Returns:
+                    None: Resumes only after the test releases this owner.
+                Raises:
+                    TimeoutError: The fixture did not release its held checkpoint.
+                """
+                self.assertIsNot(
+                    threading.current_thread(), threading.main_thread(),
+                    'Qt checkpoint preparation ran on the GUI thread.',
+                )
+                self.assertEqual(
+                    profile / 'updates' / 'fixture-ticket.json', ticket,
+                    'Qt checkpoint callback received the wrong helper ticket path.',
+                )
+                entered.set()
+                if not release_checkpoint.wait(QT_CHILD_SECONDS):
+                    raise TimeoutError('Fixture did not release the update checkpoint.')
+
+            capture_checkpoint = mock.Mock(return_value=checkpoint)
+            updater.capture_checkpoint = capture_checkpoint
+            self.addCleanup(window.shutdown)
+            try:
+                window.show()
+                # Exercise the actual visible updater dialog after download.
+                updater.show()
+                heartbeat.start()
+                with (
+                    mock.patch.object(
+                        QMessageBox, 'question',
+                        return_value=QMessageBox.StandardButton.Yes,
+                    ) as confirmation,
+                    mock.patch.object(
+                        qt_update.self_update, 'verify_installer', return_value=None,
+                    ),
+                    mock.patch.object(
+                        qt_update.update_helper, 'prepare_helper',
+                        return_value=profile / 'updates' / 'fixture-ticket.json',
+                    ),
+                    mock.patch.object(qt_update.update_helper, 'launch_helper') as launch,
+                ):
+                    self.assertTrue(
+                        updater.install_button.isVisible() and updater.install_button.isEnabled(),
+                        'Verified installer was not available for a direct native command.',
+                    )
+                    updater.install_button.click()
+                    self.wait_for(
+                        entered.is_set,
+                        'Qt update worker never entered the held checkpoint callback.',
+                    )
+                    self.assertTrue(
+                        updater.progress.isVisible(),
+                        'Qt preparation indicator was hidden while the checkpoint was held.',
+                    )
+                    self.assertEqual((0, 0), (
+                        updater.progress.minimum(), updater.progress.maximum(),
+                    ), 'Qt preparation progress must remain indeterminate while blocked.')
+                    self.assertEqual(
+                        gettext('Preparing installation…'), updater.status.text(),
+                        'Qt did not identify the active preparation phase.',
+                    )
+                    self.assertTrue(
+                        updater.gate.active,
+                        'Qt reopened update admission before checkpoint completion.',
+                    )
+                    diagnostic = window._current_live_support_diagnostic()
+                    self.assertIn('Updater phase: install', diagnostic)
+                    self.assertIn('phase=handoff stage=helper_bind', diagnostic)
+                    self.wait_for(
+                        lambda: heartbeats[0] >= 2,
+                        'Qt event loop did not tick twice while the checkpoint was held.',
+                    )
+                    self.assertTrue(
+                        entered.is_set(),
+                        'The held checkpoint owner unexpectedly left its wait.',
+                    )
+                    self.assertTrue(
+                        updater.busy(),
+                        'Qt stopped reporting updater work while the checkpoint remained held.',
+                    )
+                    self.assertTrue(
+                        window.isVisible() and updater.isVisible(),
+                        'Qt hid the window or update dialog during native preparation.',
+                    )
+                    self.assertFalse(
+                        updater.install_button.isEnabled(),
+                        'Qt left the Install command enabled while preparation owned it.',
+                    )
+                    updater.install_button.click()
+                    self.assertEqual(
+                        [1], user_triggers,
+                        'A held preparation accepted a repeated native Install trigger.',
+                    )
+                    confirmation.assert_called_once()
+                    capture_checkpoint.assert_called_once_with()
+                    launch.assert_not_called()
+                    release_checkpoint.set()
+                    self.wait_for(
+                        lambda: window._shutdown_done,
+                        'Qt did not finish update shutdown after helper readiness.',
+                    )
+                    self.assertFalse(
+                        updater.progress.isVisible(),
+                        'Qt kept the preparation indicator visible after helper readiness.',
+                    )
+                    self.assertEqual((0, 100), (
+                        updater.progress.minimum(), updater.progress.maximum(),
+                    ), 'Qt did not restore the normal determinate download scale.')
+                    launch.assert_called_once_with(
+                        profile / 'updates' / 'fixture-ticket.json',
+                    )
+                    confirmation.assert_called_once()
+                    capture_checkpoint.assert_called_once_with()
+            finally:
+                heartbeat.stop()
+                release_checkpoint.set()
+                window.exit_window()
 
     def test_retained_scene_codec_and_stale_details(self) -> None:
         """Render and replace a retained detail before closing its nested surfaces.
@@ -2933,7 +5110,10 @@ class QtBackendTests(_NativeQtAppFixture):
                         directory = Path(output)
                         directory.mkdir(parents=True, exist_ok=True)
                         self.assertTrue(window.grab().save(str(directory / f"settings-{label}.png")))
-                self.assertTrue(window.settings.save_backend("tkinter"))
+                with mock.patch.object(window.settings, 'offer_restart'):
+                    self.assertTrue(window.settings.save_backend("tkinter"))
+                    self.wait_for(lambda: window.settings.requested == 'tkinter'
+                                  and not window.settings.writes_storage())
                 self.assertEqual("tkinter", load_gui_backend(profile))
                 self.assertTrue(window.settings.restart_button.isVisible())
                 self.assertTrue(window.settings.cancel_button.isVisible())
@@ -2984,6 +5164,8 @@ class QtBackendTests(_NativeQtAppFixture):
             window.show()
             window.show_page('settings')
             dismissed: list[bool] = []
+            wait_for_offer = QTimer(window)
+            wait_for_offer.setInterval(OBSERVATION_MS)
 
             def select_later() -> None:
                 """Choose the actual safe-default button in the modal prompt.
@@ -2993,8 +5175,8 @@ class QtBackendTests(_NativeQtAppFixture):
                 """
                 dialog = QApplication.activeModalWidget()
                 if not isinstance(dialog, QMessageBox):
-                    dismissed.append(False)
                     return
+                wait_for_offer.stop()
                 later = next((
                     button for button in dialog.buttons() if button.text() == "Later"
                 ), None)
@@ -3013,10 +5195,12 @@ class QtBackendTests(_NativeQtAppFixture):
                 self.assertEqual('Legacy Tk', window.settings.backend.itemText(
                     window.settings.backend.findData('tkinter'),
                 ))
-                QTimer.singleShot(0, select_later)
+                wait_for_offer.timeout.connect(select_later)
+                wait_for_offer.start()
                 tkinter_index = window.settings.backend.findData("tkinter")
                 self.assertGreaterEqual(tkinter_index, 0)
                 window.settings.choose_backend(tkinter_index)
+                self.wait_for(lambda: bool(dismissed))
                 self.assertEqual([True], dismissed)
                 self.assertEqual("tkinter", load_gui_backend(profile))
                 self.assertFalse(window.restart_requested)
@@ -3024,11 +5208,14 @@ class QtBackendTests(_NativeQtAppFixture):
 
                 window.settings.cancel_button.setFocus(Qt.FocusReason.TabFocusReason)
                 QTest.keyClick(window.settings.cancel_button, Qt.Key.Key_Space)
+                self.wait_for(lambda: window.settings.requested == 'pyside6'
+                              and not window.settings.writes_storage())
                 self.assertEqual("pyside6", load_gui_backend(profile))
                 self.assertTrue(window.settings.cancel_button.isHidden())
                 self.assertFalse(window.restart_requested)
                 restart.assert_not_called()
             finally:
+                wait_for_offer.stop()
                 window.exit_window()
 
     def test_ai_settings_and_dependency_actions_share_the_profile_and_fence(self) -> None:
@@ -3083,6 +5270,7 @@ class QtBackendTests(_NativeQtAppFixture):
                 self.assertTrue(advanced.isHidden())
                 ai.backend.setCurrentIndex(ai.backend.findData('pillow'))
                 self.assertTrue(ai._save_preferences())
+                self.wait_for(lambda: not window.settings.writes_storage())
                 save.assert_called_once_with({'ai_vision_backend': 'pillow'})
                 with mock.patch.object(QMessageBox, 'question', return_value=QMessageBox.StandardButton.No):
                     ai.install_local_ai()
@@ -3102,6 +5290,153 @@ class QtBackendTests(_NativeQtAppFixture):
                 self.assertEqual('Refreshed runtime', window.settings._dependency_caption.text())
             finally:
                 released.set()
+                window.shutdown()
+
+    def test_ai_start_waits_for_async_settings_readback_and_preserves_retry(self) -> None:
+        """Keep the Qt AI editor responsive through held and failed profile saves.
+
+        Returns:
+            None: Save and fresh read run off the GUI thread, failure retains the
+                draft, and Start prepares only after verified retry readback.
+        """
+        config = MAIN.WatcherConfig()
+        config.ai_worker_enabled = True
+        values = config.to_dict()
+        save_entered, release_failure = Event(), Event()
+        read_entered, release_read = Event(), Event()
+        read_gate = {'armed': False}
+        load_threads: list[int] = []
+        save_threads: list[int] = []
+        save_drafts: list[RuntimeValues] = []
+
+        def load_values() -> RuntimeValues:
+            """Return current shared settings and record the owning thread.
+
+            Returns:
+                RuntimeValues: Exact values visible to the existing profile owner.
+            """
+            load_threads.append(threading.get_ident())
+            if read_gate['armed']:
+                read_gate['armed'] = False
+                read_entered.set()
+                if not release_read.wait(SCENE_WAIT_MS / 1000):
+                    raise RuntimeError('AI fresh-read barrier was not released.')
+            return dict(values)
+
+        def save_values(draft: RuntimeValues) -> RuntimeValues:
+            """Fail one held save and then publish the exact retry draft.
+
+            Args:
+                draft (RuntimeValues): Changed AI fields from the captured form.
+            Returns:
+                RuntimeValues: Complete persisted settings after a successful retry.
+            Raises:
+                OSError: The first operation simulates a held mode/vault refusal.
+                RuntimeError: The fixture did not release its bounded barrier.
+            """
+            save_threads.append(threading.get_ident())
+            save_drafts.append(dict(draft))
+            if len(save_drafts) == 1:
+                save_entered.set()
+                if not release_failure.wait(SCENE_WAIT_MS / 1000):
+                    raise RuntimeError('AI settings save barrier was not released.')
+                raise OSError('Synthetic held profile save failure.')
+            values.update(draft)
+            return dict(values)
+
+        runtime = RuntimeSettings(load_values, save_values)
+        worker = mock.Mock()
+        worker.is_alive.return_value = False
+        worker.current_progress.return_value = (0, '')
+        factory = mock.Mock(return_value=worker)
+        with tempfile.TemporaryDirectory() as folder:
+            window = QtWindow(
+                Path(folder), MAIN.APP_VERSION, '', config.activity_history_limit,
+                False, ai_factory=factory, runtime_settings=runtime,
+            )
+            ai = window.ai
+            settings = window.settings
+            gui_thread = threading.get_ident()
+            ai.backend.setCurrentIndex(ai.backend.findData('pillow'))
+            try:
+                window.show()
+                window.show_page('ai')
+                ai.start_button.click()
+                self.wait_for(save_entered.is_set)
+                self.assertNotEqual(gui_thread, save_threads[0])
+                self.assertNotEqual(gui_thread, load_threads[-1])
+                self.assertTrue(ai._saving_preferences)
+                self.assertTrue(settings.writes_storage())
+                self.assertTrue(window.operator_busy())
+                self.assertFalse(ai.start_button.isEnabled())
+                ai.start()
+                self.assertEqual(1, len(save_drafts))
+                factory.assert_not_called()
+
+                heartbeat = Event()
+                QTimer.singleShot(0, heartbeat.set)
+                self.wait_for(heartbeat.is_set)
+                activity = window.findChild(QPushButton, 'rail-activity')
+                assert activity is not None
+                activity.click()
+                self.assertIs(window.tabs.currentWidget(), window.operator.activity)
+                window.show_page('ai')
+                window.restart()
+                self.assertFalse(window.restart_requested)
+                window.close()
+                self.assertTrue(window.isVisible())
+
+                release_failure.set()
+                self.wait_for(lambda: not settings.writes_storage())
+                self.assertFalse(ai._saving_preferences)
+                self.assertEqual(gettext('Configuration error'), ai.status.text())
+                self.assertEqual('pillow', ai.backend.currentData())
+                self.assertTrue(ai.start_button.isEnabled())
+                factory.assert_not_called()
+
+                ai.start_button.click()
+                self.wait_for(lambda: worker.start.called)
+                self.assertEqual(
+                    [{'ai_vision_backend': 'pillow'}] * 2, save_drafts,
+                )
+                self.assertNotEqual(gui_thread, save_threads[-1])
+                self.assertEqual('pillow', values['ai_vision_backend'])
+                self.wait_for(lambda: not ai.has_work())
+                factory.assert_called_once()
+
+                read_gate['armed'] = True
+                read_entered.clear()
+                release_read.clear()
+                ai.start_button.click()
+                self.wait_for(read_entered.is_set)
+                self.assertEqual(1, factory.call_count)
+                self.assertEqual(1, worker.start.call_count)
+                self.assertEqual(2, len(save_drafts))
+                self.assertTrue(settings.writes_storage())
+                release_read.set()
+                self.wait_for(lambda: worker.start.call_count == 2)
+                self.wait_for(lambda: not ai.has_work())
+                self.assertEqual(2, factory.call_count)
+
+                ai.backend.setCurrentIndex(ai.backend.findData('auto'))
+                ai.backend.setCurrentIndex(ai.backend.findData('pillow'))
+                read_gate['armed'] = True
+                read_entered.clear()
+                release_read.clear()
+                ai.start_button.click()
+                self.wait_for(read_entered.is_set)
+                self.assertEqual(2, factory.call_count)
+                self.assertEqual(2, worker.start.call_count)
+                self.assertEqual(2, len(save_drafts))
+                release_read.set()
+                self.wait_for(lambda: worker.start.call_count == 3)
+                self.wait_for(lambda: not ai.has_work())
+                self.assertEqual(3, factory.call_count)
+            finally:
+                release_failure.set()
+                release_read.set()
+                if settings.writes_storage():
+                    self.wait_for(lambda: not settings.writes_storage())
                 window.shutdown()
 
     def test_ai_start_reports_verified_linked_mode_without_exposing_details(self) -> None:
@@ -3174,6 +5509,648 @@ class QtBackendTests(_NativeQtAppFixture):
             finally:
                 running = False
                 window.exit_window()
+
+    def test_activity_close_flush_stays_responsive_and_keeps_latest_choice(self) -> None:
+        """Poll optional Activity flush while retaining the latest close choice.
+
+        Returns:
+            None: Timely flush keeps the Qt loop responsive and applies the
+                latest Restart or Exit; an overdue flush cannot hold exit.
+        """
+        scenarios = (
+            (False, False, False),
+            (True, False, False),
+            (True, True, False),
+            (False, False, True),
+        )
+        for supersede_with_exit, expire, settings_owner in scenarios:
+            with self.subTest(
+                supersede_with_exit=supersede_with_exit, expire=expire,
+                settings_owner=settings_owner,
+            ), tempfile.TemporaryDirectory() as folder:
+                window = QtWindow(Path(folder), '1.7.1', '', 500, False)
+                store = JobStateStore(Path(folder) / 'upload_state.json', 500)
+                writer = ActivityWriter(store)
+                window._activity_writer = writer
+                entered = Event()
+                release = Event()
+                persisted = Event()
+                append_events = writer._store.append_events
+                heartbeats = [0]
+                settings_busy = False
+                heartbeat = QTimer(window)
+                heartbeat.setInterval(OBSERVATION_MS)
+                heartbeat.timeout.connect(
+                    lambda: heartbeats.__setitem__(0, heartbeats[0] + 1),
+                )
+
+                def hold_activity_batch(events: list[ActivityEvent]) -> None:
+                    """Hold the real writer at its atomic persistence boundary.
+
+                    Args:
+                        events (list[ActivityEvent]): Ordered durable batch
+                            already removed from the writer's pending queue.
+                    Returns:
+                        None: Persists the same batch after the test releases it.
+                    """
+                    entered.set()
+                    release.wait()
+                    append_events(events)
+                    persisted.set()
+
+                try:
+                    with (
+                        mock.patch.object(
+                            writer._store, 'append_events',
+                            side_effect=hold_activity_batch,
+                        ),
+                        mock.patch.object(
+                            window.settings, 'writes_storage',
+                            side_effect=lambda: settings_busy,
+                        ),
+                        mock.patch.object(
+                            window.settings, 'writes_connection_test',
+                            return_value=False,
+                        ),
+                    ):
+                        self.assertTrue(writer.submit(ActivityEvent(
+                            'info', 'synthetic close activity', operation='system',
+                        )))
+                        self.assertTrue(entered.wait(ACTIVITY_CLOSE_WAIT_SECONDS))
+                        window.show()
+                        heartbeat.start()
+                        window.restart()
+                        activity_timer = window._activity_close_timer
+                        self.assertIsNotNone(activity_timer)
+                        assert activity_timer is not None
+                        self.assertTrue(activity_timer.isActive())
+                        self.assertFalse(window._shutdown_done)
+                        if settings_owner:
+                            settings_busy = True
+                        if supersede_with_exit:
+                            window.exit_window()
+                        self.wait_for(
+                            lambda: heartbeats[0] > 0,
+                            'The Qt event loop stalled while Activity was held.',
+                        )
+                        self.assertFalse(window._shutdown_done)
+                        if settings_owner:
+                            release.set()
+                            self.wait_for(
+                                lambda: window._deferred_close is not None,
+                                'A newly active Settings owner did not retain close.',
+                            )
+                            self.assertFalse(window._shutdown_done)
+                            self.assertFalse(writer._closing)
+                            self.assertTrue(writer.submit(ActivityEvent(
+                                'info', 'activity after deferred close',
+                                operation='system',
+                            )))
+                            self.wait_for(
+                                lambda: len(store.list_events()) == 2,
+                                'Activity submitted after close refusal was lost.',
+                            )
+                            settings_busy = False
+                            self.wait_for(
+                                lambda: window._shutdown_done,
+                                'Qt did not close after Settings and Activity settled.',
+                            )
+                            self.assertTrue(window.restart_requested)
+                        elif expire:
+                            self.wait_for(
+                                lambda: window._shutdown_done,
+                                'The overdue optional Activity flush held Qt exit.',
+                            )
+                            self.assertTrue(writer._thread.is_alive())
+                            self.assertFalse(window.restart_requested)
+                        else:
+                            release.set()
+                            self.wait_for(
+                                lambda: window._shutdown_done,
+                                'Qt did not close after the Activity writer released.',
+                            )
+                            self.assertEqual(
+                                not supersede_with_exit, window.restart_requested,
+                            )
+                        release.set()
+                        self.wait_for(
+                            lambda: persisted.is_set() and not writer._thread.is_alive(),
+                            'The retained Activity batch did not finish its atomic write.',
+                        )
+                        self.assertEqual(
+                            (['synthetic close activity', 'activity after deferred close']
+                             if settings_owner else ['synthetic close activity']),
+                            [event.message for event in store.list_events()],
+                        )
+                finally:
+                    release.set()
+                    heartbeat.stop()
+                    if not window._shutdown_done:
+                        window.exit_window()
+                    writer._thread.join(ACTIVITY_CLOSE_WAIT_SECONDS)
+
+    def test_restart_rechecks_after_settings_owner_settles_once(self) -> None:
+        """Retain one restart across an owned Settings save and recheck live state.
+
+        Returns:
+            None: The Qt loop stays responsive and one relaunch follows the
+                Settings owner's terminal state through normal restart admission.
+        """
+        with tempfile.TemporaryDirectory() as folder:
+            window = QtWindow(Path(folder), '1.7.1', '', 500, False)
+            settings_busy = True
+            heartbeats = [0]
+            heartbeat = QTimer(window)
+            heartbeat.setInterval(OBSERVATION_MS)
+            heartbeat.timeout.connect(
+                lambda: heartbeats.__setitem__(0, heartbeats[0] + 1),
+            )
+            heartbeat.start()
+            try:
+                window.show()
+                with (
+                    mock.patch.object(
+                        window.settings, 'writes_storage',
+                        side_effect=lambda: settings_busy,
+                    ),
+                    mock.patch.object(
+                        window.settings, 'writes_connection_test', return_value=False,
+                    ),
+                    mock.patch.object(window, 'shutdown', wraps=window.shutdown) as shutdown,
+                ):
+                    window.restart()
+                    pending = window._deferred_close
+                    self.assertIsNotNone(pending)
+                    assert pending is not None
+                    self.assertTrue(pending.relaunch)
+                    self.assertFalse(window.restart_requested)
+                    self.assertTrue(window.isVisible())
+                    settings_busy = False
+                    self.wait_for(lambda: window._shutdown_done)
+                    self.assertTrue(window.restart_requested)
+                    self.assertEqual(1, shutdown.call_count)
+                    self.assertGreater(heartbeats[0], 0)
+            finally:
+                heartbeat.stop()
+                window.exit_window()
+
+    def test_restart_waits_for_exact_admitted_finish_and_latest_choice(self) -> None:
+        """Retain the latest shell choice only for the same ordinary Finish.
+
+        Returns:
+            None: One responsive Qt wait completes after the exact finalizer's
+                terminal phase and physical release; a changed owner cancels it.
+        """
+        # Opaque owner identities stay unequal even at the same phase.
+        finalizer_id, replacement_id = 41, 42
+        active = CaptureStatus(
+            phase='rendering', alive=True, finishing=True,
+            ordinary_finish=True, finalizer_identity=finalizer_id,
+        )
+        state = active
+        command_busy = False
+        with tempfile.TemporaryDirectory() as folder:
+            window = QtWindow(Path(folder), '1.7.1', '', 500, False)
+            window.capture = SimpleNamespace(
+                commands=SimpleNamespace(snapshot=lambda: state),
+                busy=lambda: command_busy or state.alive,
+                can_checkpoint=lambda: False,
+                cancel_pending_startup_finish=mock.Mock(),
+                close_view=mock.Mock(),
+            )
+            try:
+                window.show()
+                # Exercise exceptional outcomes on the same live native window.
+                for owner_change in ('replaced', 'error', 'cancelled'):
+                    state = active
+                    window.restart()
+                    self.assertIsNotNone(window._deferred_close)
+                    if owner_change == 'replaced':
+                        state = replace(active, finalizer_identity=replacement_id)
+                    else:
+                        state = CaptureStatus(
+                            phase=owner_change, finalizer_identity=finalizer_id,
+                            ordinary_finish=owner_change == 'error',
+                        )
+                    self.wait_for(lambda: window._deferred_close is None)
+                    self.assertFalse(window._shutdown_done)
+                    self.assertTrue(window.isVisible(), owner_change)
+
+                state = active
+                window.restart()
+                pending = window._deferred_close
+                self.assertIsNotNone(pending)
+                assert pending is not None
+                self.assertEqual(finalizer_id, pending.finish_identity)
+                self.assertTrue(pending.relaunch)
+                self.assertEqual(
+                    gettext('WinApp will restart when the current work is complete.'),
+                    window.statusBar().currentMessage(),
+                )
+                window.exit_window()
+                pending = window._deferred_close
+                self.assertIsNotNone(pending)
+                assert pending is not None
+                self.assertFalse(pending.relaunch)
+                self.assertEqual(
+                    gettext('WinApp will exit when the current work is complete.'),
+                    window.statusBar().currentMessage(),
+                )
+                state = replace(active, phase='completed', finishing=False)
+                window._continue_waiting_close()
+                self.assertIsNotNone(window._deferred_close)
+                self.assertTrue(window.isVisible())
+                state = replace(state, alive=False)
+                command_busy = True
+                window._continue_waiting_close()
+                self.assertTrue(window._deferred_close_timer.isActive())
+                self.assertTrue(window.isVisible())
+                command_busy = False
+                self.wait_for(lambda: window._shutdown_done)
+                self.assertFalse(window.restart_requested)
+            finally:
+                command_busy = False
+                state = CaptureStatus(phase='completed')
+                if not window._shutdown_done:
+                    window.exit_window()
+                    self.wait_for(lambda: window._shutdown_done)
+                # Retire the native window while this case still owns its
+                # wrapper. The child must still return its actual exit code.
+                window.capture = None
+                window.deleteLater()
+                self.application.sendPostedEvents(window, QEvent.Type.DeferredDelete.value)
+                self.assertFalse(isValid(window))
+
+    def test_finish_close_waits_for_exact_context_key_cleanup(self) -> None:
+        """Keep the chosen Qt close until the exact temporary key is detached.
+
+        Returns:
+            None: Pending or failed cleanup retains the close, while a changed
+                target withdraws it and confirmed detachment resumes it.
+        """
+        # Distinct structural identities distinguish replacement from release.
+        finalizer_id, context_id, replacement_id = 51, 61, 62
+        state = CaptureStatus(
+            phase='rendering', alive=True, finishing=True,
+            ordinary_finish=True, finalizer_identity=finalizer_id,
+            contextual_target_identity=context_id,
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            window = QtWindow(Path(folder), '1.7.1', '', 500, False)
+            window.capture = SimpleNamespace(
+                commands=SimpleNamespace(snapshot=lambda: state),
+                busy=lambda: state.alive,
+                can_checkpoint=lambda: False,
+                cancel_pending_startup_finish=mock.Mock(),
+                close_view=mock.Mock(),
+            )
+            try:
+                window.show()
+                window.restart()
+                pending = window._deferred_close
+                self.assertIsNotNone(pending)
+                assert pending is not None
+                self.assertEqual(context_id, pending.contextual_target_identity)
+
+                state = replace(state, phase='completed', finishing=False, alive=False)
+                window._continue_waiting_close()
+                self.assertIsNotNone(window._deferred_close)
+                self.assertTrue(window.isVisible())
+
+                state = replace(state, context_cleanup_failed=True)
+                window._continue_waiting_close()
+                self.assertIsNotNone(window._deferred_close)
+                self.assertFalse(window._shutdown_done)
+
+                state = replace(
+                    state, contextual_target_identity=replacement_id,
+                )
+                window._continue_waiting_close()
+                self.assertIsNone(window._deferred_close)
+                self.assertFalse(window._shutdown_done)
+
+                state = CaptureStatus(
+                    phase='completed',
+                    ordinary_finish=True, finalizer_identity=finalizer_id,
+                    contextual_target_identity=context_id,
+                )
+                window.restart()
+                window._continue_waiting_close()
+                self.assertIsNotNone(window._deferred_close)
+                state = replace(
+                    state, contextual_target_identity=0,
+                    context_cleanup_failed=False,
+                )
+                window._continue_waiting_close()
+                self.wait_for(lambda: window._shutdown_done)
+                self.assertTrue(window.restart_requested)
+            finally:
+                if not window._shutdown_done:
+                    window.exit_window()
+                if window._shutdown_done:
+                    window.capture = None
+
+    def test_restart_wait_is_cancelled_when_another_owner_supersedes_it(self) -> None:
+        """Drop retained Restart if an unsafe owner appears before retry.
+
+        Returns:
+            None: A newly active Photos operation cancels the queued restart,
+                and clearing that operation later does not relaunch the app.
+        """
+        with tempfile.TemporaryDirectory() as folder:
+            window = QtWindow(Path(folder), '1.7.1', '', 500, False)
+            settings_busy = True
+            try:
+                window.show()
+                with (
+                    mock.patch.object(
+                        window.settings, 'writes_storage',
+                        side_effect=lambda: settings_busy,
+                    ),
+                    mock.patch.object(
+                        window.settings, 'writes_connection_test', return_value=False,
+                    ),
+                    mock.patch.object(window.photos, 'busy', return_value=False) as photos_busy,
+                ):
+                    window.restart()
+                    self.assertIsNotNone(window._deferred_close)
+                    photos_busy.return_value = True
+                    self.wait_for(lambda: window._deferred_close is None)
+                    self.assertFalse(window._deferred_close_timer.isActive())
+                    self.assertFalse(window.restart_requested)
+                    self.assertTrue(window.isVisible())
+                    photos_busy.return_value = False
+                    settings_busy = False
+                    self.application.processEvents()
+                    self.assertFalse(window.restart_requested)
+            finally:
+                window.exit_window()
+
+    def test_explicit_exit_cancels_waiting_restart(self) -> None:
+        """Let explicit Exit supersede a Restart waiting for Settings.
+
+        Returns:
+            None: Exit completes once Settings ends without relaunch or
+                a second Exit request.
+        """
+        with tempfile.TemporaryDirectory() as folder:
+            window = QtWindow(Path(folder), '1.7.1', '', 500, False)
+            settings_busy = True
+            try:
+                window.show()
+                with (
+                    mock.patch.object(
+                        window.settings, 'writes_storage',
+                        side_effect=lambda: settings_busy,
+                    ),
+                    mock.patch.object(
+                        window.settings, 'writes_connection_test', return_value=False,
+                    ),
+                ):
+                    window.restart()
+                    self.assertIsNotNone(window._deferred_close)
+                    window.exit_window()
+                    pending = window._deferred_close
+                    self.assertIsNotNone(pending)
+                    assert pending is not None
+                    self.assertFalse(pending.relaunch)
+                    self.assertFalse(window.restart_requested)
+                    self.assertTrue(window.isVisible())
+                    settings_busy = False
+                    self.wait_for(lambda: window._shutdown_done)
+                    self.assertFalse(window.restart_requested)
+            finally:
+                window.exit_window()
+
+    def test_exit_waits_for_verified_settings_save_and_preserves_failed_draft(self) -> None:
+        """Drive one native Exit request during a physically held Settings save.
+
+        Returns:
+            None: Verified readback admits shutdown once. Failed persistence
+                leaves the window and exact editable draft available.
+        """
+        config = MAIN.WatcherConfig()
+        draft_url = 'https://deferred-exit.example.test'
+        for fail in (False, True):
+            with self.subTest(fail=fail), tempfile.TemporaryDirectory() as folder:
+                entered, release = Event(), Event()
+
+                def save(draft: RuntimeValues) -> RuntimeValues:
+                    """Hold the exact Settings writer while Qt handles Exit.
+
+                    Args:
+                        draft (RuntimeValues): Fields from this Settings form.
+                    Returns:
+                        RuntimeValues: Verified full values on success.
+                    Raises:
+                        OSError: The fixture refuses persistence for this case.
+                        RuntimeError: The fixture did not release its writer.
+                    """
+                    entered.set()
+                    if not release.wait(SCENE_WAIT_MS / 1000):
+                        raise RuntimeError('Settings save was not released.')
+                    if fail:
+                        raise OSError('Synthetic Settings save refusal.')
+                    return {**config.to_dict(), **draft}
+
+                publish = mock.Mock(side_effect=save)
+                window = QtWindow(
+                    Path(folder), MAIN.APP_VERSION, '',
+                    config.activity_history_limit, False,
+                    runtime_settings=RuntimeSettings(config.to_dict, publish),
+                )
+                settings = window.settings
+                gallery_url = settings.fields['gallery_url']
+                assert isinstance(gallery_url, QLineEdit)
+                button = settings.findChild(QPushButton, 'saveSettings')
+                assert button is not None
+                try:
+                    window.show()
+                    window.show_page('settings')
+                    gallery_url.setText(draft_url)
+                    button.click()
+                    self.wait_for(entered.is_set)
+                    window.exit_window()
+                    self.assertTrue(window.isVisible())
+                    self.assertFalse(window._shutdown_done)
+                    self.assertIsNotNone(window._deferred_close)
+                    self.assertEqual(
+                        gettext('WinApp will exit after Settings finishes.'),
+                        window.statusBar().currentMessage(),
+                    )
+                    release.set()
+                    self.wait_for(lambda: window._deferred_close is None)
+                    self.assertFalse(window.restart_requested)
+                    self.assertEqual(1, publish.call_count)
+                    if fail:
+                        self.assertTrue(window.isVisible())
+                        self.assertFalse(window._shutdown_done)
+                        self.assertTrue(gallery_url.isEnabled())
+                        self.assertEqual(draft_url, gallery_url.text())
+                        self.assertEqual(
+                            gettext('Configuration error'),
+                            settings.runtime_status.text(),
+                        )
+                    else:
+                        self.wait_for(lambda: window._shutdown_done)
+                        self.assertFalse(window.isVisible())
+                finally:
+                    release.set()
+                    if settings.writes_storage():
+                        self.wait_for(lambda: not settings.writes_storage())
+                    window.exit_window()
+
+    def test_close_during_watcher_start_retries_cancellation_and_exits_once(self) -> None:
+        """Keep a single shell close through the Qt startup registration race.
+
+        Returns:
+            None: One explicit action stays pending through preparation and
+                physical release. The original Exit or Restart runs once.
+        """
+        for restart in (False, True):
+            with self.subTest(restart=restart), tempfile.TemporaryDirectory() as folder:
+                entered, release = Event(), Event()
+
+                def hold_start() -> None:
+                    """Keep the Qt command lane alive after cancellation admission.
+
+                    Returns:
+                        None: Releases the captured start command when signalled.
+                    Raises:
+                        TimeoutError: The fixture did not release its owner.
+                    """
+                    entered.set()
+                    if not release.wait(SCENE_WAIT_MS / 1000):
+                        raise TimeoutError('Held Watcher start was not released.')
+
+                commands = mock.Mock()
+                commands.events = Queue()
+                commands.snapshot.return_value = CaptureStatus()
+                commands.report_target.return_value = None
+                commands.start.side_effect = hold_start
+                commands.cancel_start.side_effect = ['not_started', 'accepted']
+                window = QtWindow(
+                    Path(folder), MAIN.APP_VERSION, '',
+                    MAIN.WatcherConfig().activity_history_limit, False, capture=commands,
+                )
+                capture = window.capture
+                assert capture is not None
+                try:
+                    window.show()
+                    window.show_page('watcher')
+                    capture.start_button.click()
+                    self.wait_for(entered.is_set)
+                    if restart:
+                        window.restart()
+                    else:
+                        window.exit_window()
+                    pending = window._deferred_close
+                    assert pending is not None
+                    self.assertTrue(pending.watcher_start)
+                    self.assertEqual(restart, pending.relaunch)
+                    self.assertTrue(window.isVisible())
+                    self.wait_for(lambda: commands.cancel_start.call_count == 2)
+                    self.assertTrue(window.isVisible())
+                    self.assertFalse(window._shutdown_done)
+                    release.set()
+                    self.wait_for(lambda: window._shutdown_done)
+                    self.assertEqual(restart, window.restart_requested)
+                    self.assertIsNone(window._deferred_close)
+                    self.assertEqual(2, commands.cancel_start.call_count)
+                    commands.start.assert_called_once()
+                finally:
+                    release.set()
+                    if capture.watcher_start_work()[1]:
+                        self.wait_for(lambda: not capture.watcher_start_work()[1])
+                    window.shutdown()
+
+    def test_close_waits_for_held_ai_owner_thread(self) -> None:
+        """Keep Qt open until a stopped AI owner physically exits.
+
+        Returns:
+            None: One real held thread survives the rejected close and no second
+                worker is admitted; releasing it permits the pending close.
+        """
+        entered = Event()
+        release = Event()
+
+        def hold_owner() -> None:
+            """Keep the physical fixture owner alive until explicit release.
+
+            Returns:
+                None: Releases the native close path when the fixture signals.
+            """
+            entered.set()
+            release.wait()
+
+        owner_thread = threading.Thread(
+            target=hold_owner,
+            name='QtFixtureHeldAiOwner',
+            daemon=True,
+        )
+        stop_requested = Event()
+        starts: list[bool] = []
+        stops: list[bool] = []
+
+        def start_owner() -> None:
+            """Start the single physical fixture owner thread.
+
+            Returns:
+                None: The owner remains held until the fixture releases it.
+            """
+            starts.append(True)
+            owner_thread.start()
+
+        def stop_owner() -> None:
+            """Record one stop request without releasing the physical owner.
+
+            Returns:
+                None: The held thread continues until the fixture releases it.
+            """
+            stops.append(True)
+            stop_requested.set()
+
+        owner = SimpleNamespace(
+            start=start_owner,
+            stop=stop_owner,
+            is_alive=owner_thread.is_alive,
+            current_progress=lambda: (25, 'synthetic held AI owner'),
+        )
+        factory = mock.Mock(return_value=owner)
+        with tempfile.TemporaryDirectory() as folder:
+            window = QtWindow(
+                Path(folder), '1.7.1', '', 500, False, ai_factory=factory,
+            )
+            try:
+                window.show()
+                window.ai.start()
+                self.wait_for(lambda: window.ai.running() and entered.is_set())
+                window.exit_window()
+                self.assertTrue(window.isVisible())
+                self.assertTrue(window._exit_after_ai)
+                self.assertTrue(owner_thread.is_alive())
+                self.assertTrue(stop_requested.is_set())
+                loop_turn = Event()
+                QTimer.singleShot(0, loop_turn.set)
+                self.wait_for(loop_turn.is_set)
+                window.ai.start()
+                factory.assert_called_once_with(window.ai._events)
+                self.assertEqual([True], starts)
+                self.assertEqual([True], stops)
+                self.assertTrue(owner_thread.is_alive())
+
+                release.set()
+                self.wait_for(lambda: not owner_thread.is_alive())
+                self.wait_for(lambda: window._shutdown_done)
+                self.assertFalse(window.isVisible())
+                self.assertFalse(window.ai.has_work())
+                self.assertIsNotNone(owner_thread.ident)
+            finally:
+                release.set()
+                if owner_thread.ident is not None and owner_thread.is_alive():
+                    self.wait_for(lambda: not owner_thread.is_alive())
+                if not window._shutdown_done:
+                    window.exit_window()
 
     def test_import_owns_review_pause_cancel_and_retry(self) -> None:
         """Drive native controls through the real preflight and import lifetimes.
@@ -3264,9 +6241,9 @@ class QtBackendTests(_NativeQtAppFixture):
 
                     view.start_button.click()
                     self.wait_for(lambda: entered.is_set() and view.pause_button.isEnabled())
-                    view.pause_button.click()
+                    view.pause(True)
                     self.assertTrue(attempts[0].pause_event.is_set())
-                    view.resume_button.click()
+                    view.pause(False)
                     self.assertFalse(attempts[0].pause_event.is_set())
                     window.restart()
                     self.assertFalse(window.restart_requested)
@@ -3506,6 +6483,129 @@ class QtBackendTests(_NativeQtAppFixture):
                     self.assertTrue(photos._capture_heading.isHidden())
                 finally:
                     window.exit_window()
+
+    def test_qt_preload_worker_start_refusal_restores_owner(self) -> None:
+        """Retry a proven preload refusal and retain a physically entered owner.
+
+        Returns:
+            None: One accepted action retries its exact scope, observes an
+                entered worker once, and surfaces a separate repeated refusal
+                passively without leaving a stale owner.
+        """
+        issuer = 'https://gallery.example.test/'
+        session = mock.create_autospec(LinkingSession, instance=True, spec_set=True)
+        session.available.return_value = True
+        session.can_read_media.return_value = True
+        start_calls = 0
+        entered = Event()
+        release = Event()
+        run_calls: list[GalleryPreloadWorker] = []
+        workers: list[GalleryPreloadWorker] = []
+        original_start = GalleryPreloadWorker.start
+
+        def held_owned_run(worker: GalleryPreloadWorker) -> None:
+            """Hold the real preload thread before its terminal snapshot.
+
+            Args:
+                worker (GalleryPreloadWorker): Exact thread constructed by Photos.
+            Returns:
+                None: Retains only its fixture scope and publishes completion.
+            """
+            run_calls.append(worker)
+            entered.set()
+            if not release.wait(FIXTURE_CALLBACK_WAIT_SECONDS):
+                raise TimeoutError('Held preload fixture was not released.')
+            worker._finish('complete', '', pinned=False)
+
+        def refuse_then_start(worker: GalleryPreloadWorker) -> None:
+            """Refuse the first entry and raise after the second real entry.
+
+            Args:
+                worker (GalleryPreloadWorker): Current native Photos worker.
+            Returns:
+                None: Only the second start enters physically.
+            Raises:
+                RuntimeError: One late exception and configured native refusals.
+            """
+            nonlocal start_calls
+            start_calls += 1
+            workers.append(worker)
+            if start_calls != 2:
+                raise RuntimeError('fixture pre-entry refusal')
+            original_start(worker)
+            if not entered.wait(FIXTURE_CALLBACK_WAIT_SECONDS):
+                raise RuntimeError('fixture worker entry was not observed')
+            raise RuntimeError('fixture late start exception')
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(
+            GalleryPreloadWorker, '_run_owned', held_owned_run,
+        ), mock.patch.object(
+            GalleryPreloadWorker, 'start', refuse_then_start,
+        ):
+            window = QtWindow(Path(folder), MAIN.APP_VERSION, '', 100, False)
+            photos = window.photos
+            photos._session = session
+            photos._identity = (issuer, 1)
+            photos._gallery_id = 7
+            try:
+                window.show()
+                window.show_page('photos')
+
+                photos._start_preload(session, 7, thumbnails_only=True)
+                worker = photos._preload_worker
+                self.assertIsNotNone(worker)
+                assert worker is not None
+                self.wait_for(entered.is_set)
+                self.assertEqual(2, len(workers))
+                self.assertIsNone(workers[0].ident)
+                self.assertIs(worker, workers[1])
+                self.assertIs(session, photos._preload_session)
+                self.assertIs(session, worker._session)
+                self.assertEqual(7, worker._gallery_id)
+                self.assertTrue(worker._thumbnails_only)
+                self.assertIsNotNone(worker.ident)
+                self.assertTrue(worker.is_alive())
+                self.assertIs(worker, run_calls[0])
+                self.assertEqual(1, len(run_calls))
+                heartbeat = Event()
+                QTimer.singleShot(0, heartbeat.set)
+                self.wait_for(heartbeat.is_set, 'Qt heartbeat stalled during preload entry.')
+
+                release.set()
+                self.wait_for(
+                    lambda: not worker.is_alive()
+                    and not photos._preload_timer.isActive()
+                    and worker.snapshot().phase == 'complete',
+                    'Late start exception lost the admitted preload terminal.',
+                )
+                self.assertIs(worker, photos._preload_worker)
+                self.assertIs(session, photos._preload_session)
+                self.assertEqual(1, len(run_calls))
+
+                # The next explicit command encounters a persistent native
+                # admission refusal. Its one retry also stays outside I/O.
+                photos._start_preload(session, 7, thumbnails_only=True)
+                self.assertEqual(4, len(workers))
+                self.assertTrue(all(attempt.ident is None for attempt in workers[2:]))
+                self.assertEqual([worker], run_calls)
+                self.assertIsNone(photos._preload_worker)
+                self.assertIsNone(photos._preload_session)
+                self.assertFalse(photos._preload_timer.isActive())
+                self.assertTrue(photos._preload_row.isVisible())
+                self.assertEqual(photos._text('preload_error'), photos._preload_label.text())
+                self.assertEqual(
+                    photos._text('preload_close_status'), photos._preload_stop.text(),
+                )
+                self.assertIsNone(self.application.activeModalWidget())
+            finally:
+                release.set()
+                current_worker = photos._preload_worker
+                if current_worker is not None and current_worker.is_alive():
+                    self.wait_for(
+                        lambda: not current_worker.is_alive(),
+                        'Preload fixture thread did not physically release.',
+                    )
+                window.exit_window()
 
     def test_photos_tree_cache_probe_composes_cache_pin_and_watcher_markers(self) -> None:
         """Keep cache observations local, bounded, generation-bound and composable.
@@ -4097,6 +7197,447 @@ class QtBackendTests(_NativeQtAppFixture):
                     load_plan.assert_called_once_with()
                 finally:
                     window.exit_window()
+
+    def test_photos_retries_catalogue_after_typed_transport_failure(self) -> None:
+        """Retry one exact catalogue after a classified no-response failure.
+
+        Returns:
+            None: One current gallery read retries through the existing owner,
+                keeps the Lightbox and its selected photo, clears its wait
+                status on success, and cancels after rebinding.
+        """
+        session = mock.create_autospec(LinkingSession, instance=True, spec_set=True)
+        session.available.return_value = True
+        session.can_read_media.return_value = True
+        session.keepalive_due.return_value = False
+        gallery = FIXTURE_GALLERY_ID
+        original = LinkedPhoto(913, 'Open photo')
+        added = LinkedPhoto(914, 'New photo')
+        finished = Event()
+        reads: list[int] = []
+        raster = QImage(QSize(8, 8), QImage.Format.Format_RGB888)
+        raster.fill(QColor('blue'))
+        frame = PhotoFrame(PhotoRow(original.image_id, original.title, original),
+                           raster, raster.size())
+
+        def read_catalogue(
+            gallery_id: int, after_id: int | None, cancelled: Event,
+        ) -> LinkedMediaPage:
+            """Return the renewed album after one exact temporary transport failure.
+
+            Args:
+                gallery_id (int): Selected physical gallery ID.
+                after_id (int | None): Exclusive cursor, absent for this single page.
+                cancelled (Event): The current read's cancellation fence.
+            Returns:
+                LinkedMediaPage: The original or renewed authorized fixture page.
+            Raises:
+                LinkingResponseError: The refresh has a typed temporary no-response.
+            """
+            self.assertIsNone(after_id)
+            self.assertFalse(cancelled.is_set())
+            reads.append(gallery_id)
+            if len(reads) == 1:
+                return LinkedMediaPage(gallery_id, None, (original,), None)
+            if len(reads) == 2:
+                raise LinkingResponseError(
+                    'media', 'app_linking_media', None, 'other',
+                    'transport_failure', operation_finished=finished,
+                )
+            self.assertTrue(finished.is_set())
+            renewed = replace(original, thumbnail_verified_at=time.monotonic())
+            return LinkedMediaPage(gallery_id, None, (renewed, added), None)
+
+        session.media_page.side_effect = read_catalogue
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            mock.patch('uploader.qt_photos.read_photo', return_value=frame),
+        ):
+            window = QtWindow(Path(folder), MAIN.APP_VERSION, '', 500, False)
+            photos = window.photos
+            # Patch only this instance after PySide builds its native widget type.
+            quiet_group = mock.patch.object(photos, '_start_group')
+            quiet_group.start()
+            try:
+                photos._session = session
+                photos._identity = ('https://gallery.example.test', 1)
+                photos._gallery_id = gallery
+                photos._newest = True
+                photos._sync_connection_state()
+                window.show()
+                window.show_page('photos')
+                self.wait_for(
+                    lambda: photos._photos_active and photos.quick.isVisible(),
+                    'Qt did not mount the linked Photos view.',
+                )
+
+                photos.refresh()
+                self.wait_for(lambda: original.image_id in photos.model.index_by_id
+                              and not photos._load.busy())
+                photos.openPhoto(photos.model.index_by_id[original.image_id])
+                self.wait_for(lambda: bool(photos.detailUrl) and not photos._details.busy())
+                detail_url = photos.detailUrl
+                self.assertEqual({original.image_id}, set(photos.model.selected))
+
+                photos.refresh()
+                self.wait_for(
+                    lambda: photos._catalogue_retry.deadline is not None
+                    and not photos._load.busy(),
+                    'Typed temporary catalogue failure did not enter retry wait.',
+                )
+                self.assertEqual([gallery, gallery], reads)
+                assert photos._catalogue_retry_target is not None
+                self.assertIs(session, photos._catalogue_retry_target[0])
+                self.assertEqual(gallery, photos._catalogue_retry_target[1])
+                self.assertIn('retrying in', photos.status.text())
+                photos._catalogue_retry_timer.stop()
+                photos._catalogue_retry.deadline = time.monotonic()
+                photos._resume_catalogue_retry()
+                self.assertTrue(photos._catalogue_retry_timer.isActive())
+                self.assertEqual([gallery, gallery], reads)
+                self.assertEqual(tr(photos.language, 'linking_media_wait_ready'), photos.status.text())
+                self.assertEqual(detail_url, photos.detailUrl)
+                finished.set()
+                photos._catalogue_retry_timer.start(0)
+                self.wait_for(
+                    lambda: added.image_id in photos.model.index_by_id
+                    and not photos._load.busy(),
+                    'The same catalogue did not recover automatically.',
+                )
+                self.assertEqual([gallery, gallery, gallery], reads)
+                self.assertIs(photos._session, session)
+                self.assertEqual(gallery, photos._gallery_id)
+                self.assertEqual({original.image_id}, set(photos.model.selected))
+                self.assertTrue(photos.detailOpen)
+                self.assertEqual(detail_url, photos.detailUrl)
+                self.assertEqual('2 / 2', photos.detailPosition)
+                self.assertEqual('', photos.status.text())
+
+                # A pending result from the prior gallery cannot retry after
+                # the user's selection changes while its view remains mounted.
+                photos._catalogue_retry_target = (session, gallery)
+                photos._catalogue_retry.deadline = time.monotonic()
+                photos._gallery_id = gallery + 1
+                photos._resume_catalogue_retry()
+                self.assertIsNone(photos._catalogue_retry.deadline)
+                self.assertEqual([gallery, gallery, gallery], reads)
+            finally:
+                quiet_group.stop()
+                window.exit_window()
+
+    def test_photos_retries_missing_thumbnails_after_physical_release(self) -> None:
+        """Recover partial albums while Qt Photos serves foreground details.
+
+        Returns:
+            None: Each held physical read retries only its missing row; view
+                timers, reader lanes and decoded texture bytes remain bounded;
+                a current detail also replaces a stale selection independently.
+        """
+        runs: dict[
+            int,
+            tuple[PhotoRow, PhotoRow, Event, list[tuple[int, ...]]],
+        ] = {}
+        for cycle in range(QT_PHOTOS_RETRY_ENDURANCE_CYCLES):
+            first_id = 41 + cycle * 2
+            gallery_id = 17 + cycle
+            first = PhotoRow(
+                first_id, f'Already loaded {cycle}',
+                LinkedPhoto(first_id, f'Already loaded {cycle}'),
+            )
+            second = PhotoRow(
+                first_id + 1, f'Recoverable read {cycle}',
+                LinkedPhoto(first_id + 1, f'Recoverable read {cycle}'),
+            )
+            runs[gallery_id] = (first, second, Event(), [])
+        session = mock.create_autospec(LinkingSession, instance=True, spec_set=True)
+        session.available.return_value = True
+        session.can_read_media.return_value = True
+        session.keepalive_due.return_value = False
+        detail_states: dict[
+            int,
+            tuple[Event, Event, list[tuple[int, int, bool]]],
+        ] = {
+            gallery_id: (Event(), Event(), [])
+            for gallery_id in runs
+        }
+
+        detail_body_stream = BytesIO()
+        with Image.new('RGB', (8, 8), 'blue') as detail_image:
+            detail_image.save(detail_body_stream, format='PNG')
+        detail_body = detail_body_stream.getvalue()
+
+        def read_authorized_detail(
+            requested_gallery: int,
+            image_id: int,
+            thumbnail: bool,
+            cancelled: Event | None = None,
+            *,
+            cache_eligible: bool | None = None,
+            thumbnail_etag: str | None = None,
+            thumbnail_verified_at: float | None = None,
+            preload_eligible: bool | None = None,
+            preload_thumbnail_etag: str | None = None,
+            preload_verified_at: float | None = None,
+            timings: MediaReadTimings | None = None,
+            use_preloaded_snapshot: bool = False,
+            bypass_cache_on_contention: bool = False,
+        ) -> tuple[bytes, str]:
+            """Return fixture bytes only for a current row in its exact gallery.
+
+            Args:
+                requested_gallery (int): Physical owner from the Photos request.
+                image_id (int): Exact descriptor identity requested by read_photo.
+                thumbnail (bool): Whether the shared caller requested a thumbnail.
+                cancelled (Event | None): Current detail generation's fence.
+                cache_eligible (bool | None): Descriptor's public-cache permission.
+                thumbnail_etag (str | None): Current descriptor validator.
+                thumbnail_verified_at (float | None): Proof time for its validator.
+                preload_eligible (bool | None): Current Admin preload permission.
+                preload_thumbnail_etag (str | None): Admin thumbnail validator.
+                preload_verified_at (float | None): Admin proof time.
+                timings (MediaReadTimings | None): Optional transport observation.
+                use_preloaded_snapshot (bool): Whether the detail may use its
+                    explicitly authorized saved snapshot.
+                bypass_cache_on_contention (bool): Whether a detail may bypass
+                    optional cache work held by another local reader.
+
+            Returns:
+                tuple[bytes, str]: Encoded fixture image and its PNG media type.
+            """
+            self.assertIn(requested_gallery, detail_states)
+            first, second, _release, _requests = runs[requested_gallery]
+            entered, release, reads = detail_states[requested_gallery]
+            self.assertIn(image_id, (first.identity, second.identity))
+            self.assertFalse(thumbnail)
+            self.assertTrue(use_preloaded_snapshot)
+            self.assertTrue(bypass_cache_on_contention)
+            self.assertFalse(cancelled.is_set() if cancelled is not None else False)
+            reads.append((requested_gallery, image_id, thumbnail))
+            if image_id == first.identity and sum(
+                request_id == first.identity for _, request_id, _ in reads
+            ) == 1:
+                entered.set()
+                if not release.wait(FIXTURE_CALLBACK_WAIT_SECONDS):
+                    raise TimeoutError('Held detail fixture was not released.')
+            return detail_body, 'image/png'
+
+        session.media_photo.side_effect = read_authorized_detail
+        raster = QImage(QSize(8, 8), QImage.Format.Format_RGB888)
+        raster.fill(Qt.GlobalColor.green)
+        lifecycle_samples: list[tuple[int, int, int, int, int, int]] = []
+
+        def partial_then_complete(
+            rows: tuple[PhotoRow, ...], linked: LinkingSession | None,
+            gallery_id: int | None, cancelled: Event,
+            publish: Callable[[PhotoFrame], None],
+        ) -> None:
+            """Publish the first frame and report a held transient for the next.
+
+            Args:
+                rows (tuple[PhotoRow, ...]): Current visible missing rows.
+                linked (LinkingSession | None): Captured Photos grant.
+                gallery_id (int | None): Captured gallery identity.
+                cancelled (Event): Exact viewport generation's cancellation.
+                publish (Callable[[PhotoFrame], None]): Native lane frame receiver.
+
+            Returns:
+                None: Delivers the currently authorized synthetic frames.
+
+            Raises:
+                LinkingResponseError: First request returns an observed HTTP 503.
+            """
+            self.assertIsNotNone(gallery_id)
+            assert gallery_id is not None
+            first, second, physical_release, requests = runs[gallery_id]
+            self.assertIs(session, linked)
+            self.assertFalse(cancelled.is_set())
+            requests.append(tuple(row.identity for row in rows))
+            for row in rows:
+                if len(requests) == 1 and row.identity == second.identity:
+                    raise LinkingResponseError(
+                        'media', 'app_linking_thumbnail_batch', 503,
+                        'json', 'http_status', operation_finished=physical_release,
+                    )
+                self.assertTrue(row.identity == first.identity or physical_release.is_set())
+                publish(PhotoFrame(row, raster, raster.size()))
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch(
+            'uploader.photos.qt.media.stream_thumbnails', side_effect=partial_then_complete,
+        ):
+            window = QtWindow(Path(folder), MAIN.APP_VERSION, '', 500, False)
+            photos = window.photos
+            try:
+                # Mount a complete linked view. The session alone keeps the
+                # actual native splitter hidden behind the Connect card.
+                photos._session = session
+                photos._identity = ('https://gallery.example.test', 1)
+                photos._sync_connection_state()
+                window.show()
+                window.show_page('photos')
+                self.wait_for(
+                    lambda: photos._photos_active and photos.quick.isVisible(),
+                    'Qt did not mount the linked Photos grid.',
+                )
+                photos._newest = False
+                thumbnail_lane = photos._thumbnails
+                retry_timer = photos._thumbnail_retry_timer
+                cache_probe_patch = mock.patch.object(
+                    photos, '_queue_gallery_cache_probe',
+                )
+                cache_probe_patch.start()
+                self.addCleanup(cache_probe_patch.stop)
+
+                for cycle, (gallery_id, run) in enumerate(runs.items()):
+                    first, second, physical_release, requests = run
+                    if cycle:
+                        window.show_page('watcher')
+                        self.wait_for(lambda: not photos._photos_active)
+                        self.assertFalse(photos._viewport_timer.isActive())
+                        window.show_page('photos')
+                        self.wait_for(lambda: photos._photos_active)
+
+                    photos._gallery_id = gallery_id
+                    retired_texture_keys = set(photos._tiles.values())
+                    photos._install_catalogue((second, first))
+                    self.assertFalse(
+                        retired_texture_keys.intersection(photos.textures._images),
+                    )
+                    self.wait_for(
+                        lambda: photos._thumbnail_retry.deadline is not None,
+                        f'Gallery {gallery_id} did not enter its retry wait from '
+                        'the native grid.',
+                    )
+                    expected = [(first.identity, second.identity)]
+                    self.assertEqual(expected, requests)
+                    self.assertEqual({first.identity}, set(photos._tiles))
+                    retained_key = photos._tiles[first.identity]
+                    deadline = photos._thumbnail_retry.deadline
+                    assert deadline is not None
+                    if cycle == 0:
+                        self.wait_for(lambda: time.monotonic() >= deadline)
+                    else:
+                        # Expire the repeated wait independently from the
+                        # separately held physical operation and real QTimer.
+                        photos._thumbnail_retry.deadline = time.monotonic()
+                    photos._resume_thumbnail_group()
+                    self.assertTrue(retry_timer.isActive())
+                    self.assertFalse(thumbnail_lane.busy())
+                    self.assertFalse(physical_release.is_set())
+                    self.assertEqual(
+                        expected, requests,
+                        'The held physical request must not be replayed.',
+                    )
+                    self.assertEqual('', photos.status.text())
+                    self.assertIsNone(self.application.activeModalWidget())
+
+                    first_index = photos.model.index_by_id[first.identity]
+                    second_index = photos.model.index_by_id[second.identity]
+                    detail_entered, detail_release, detail_reads = detail_states[
+                        gallery_id
+                    ]
+                    photos.model.select({first.identity})
+                    photos.openPhoto(first_index)
+                    self.wait_for(
+                        detail_entered.is_set,
+                        'Qt Photos did not admit its detail while thumbnail '
+                        'release remained pending.',
+                    )
+                    photos.openPhoto(second_index)
+                    detail_release.set()
+                    self.wait_for(
+                        lambda: photos._detail_display_index == second_index
+                        and photos.detailTitle == second.title
+                        and not photos._details.busy(),
+                        'The newest detail did not replace the cancelled selection.',
+                    )
+                    self.assertFalse(
+                        physical_release.is_set(),
+                        'Foreground detail waited for thumbnail physical release.',
+                    )
+                    self.assertEqual(
+                        [
+                            (gallery_id, first.identity, False),
+                            (gallery_id, second.identity, False),
+                        ],
+                        detail_reads,
+                    )
+                    self.assertIsNone(self.application.activeModalWidget())
+
+                    photos.dismissPhoto()
+                    self.assertFalse(photos._details.busy())
+                    self.assertEqual('', photos.detailUrl)
+                    self.assertTrue(retry_timer.isActive())
+                    self.assertIsNotNone(photos._thumbnail_retry.deadline)
+                    self.assertEqual(expected, requests)
+                    self.assertFalse(physical_release.is_set())
+                    self.wait_for(
+                        lambda: second.identity in photos._wanted,
+                        'The restored native grid did not include both cards.',
+                    )
+                    # The native GridView can briefly report an empty range
+                    # after a visibility change and before scroll layout.
+                    photos.viewport(len(photos.model.rows), len(photos.model.rows))
+                    photos._apply_viewport()
+                    self.assertIn(second.identity, photos._wanted)
+                    self.assertEqual(retained_key, photos._tiles[first.identity])
+                    self.assertEqual(expected, requests)
+                    physical_release.set()
+                    try:
+                        self.wait_for(
+                            lambda: second.identity in photos._tiles
+                            and not photos._group and not thumbnail_lane.busy(),
+                        )
+                    except AssertionError as error:
+                        raise AssertionError(
+                            f'Gallery {gallery_id} did not restore its missing row. '
+                            f'Requests={requests!r}, wanted={photos._wanted!r}, '
+                            f'viewport={photos._requested!r}, '
+                            f'rows={len(photos.model.rows)}, '
+                            f'active={photos._photos_active}, '
+                            f'group={photos._group!r}, tiles={tuple(photos._tiles)!r}, '
+                            f'retry={retry_timer.isActive()}, '
+                            f'deadline={photos._thumbnail_retry.deadline!r}.'
+                        ) from error
+                    self.assertEqual([*expected, (second.identity,)], requests)
+                    self.assertEqual(retained_key, photos._tiles[first.identity])
+                    self.assertEqual('', photos.status.text())
+                    self.assertFalse(retry_timer.isActive())
+                    self.assertIsNone(photos._thumbnail_retry.deadline)
+                    self.assertIsNone(photos._thumbnail_group_retry)
+                    self.assertEqual((), photos._group)
+                    self.assertEqual(set(), photos._loading_thumbnails)
+                    self.assertTrue(thumbnail_lane._events.empty())
+                    self.assertIsNone(thumbnail_lane._terminal_event)
+                    self.assertIsNone(thumbnail_lane._pending)
+                    self.assertEqual(2, len(photos._tiles))
+                    self.assertEqual(3, len(photos.textures._images))
+                    texture_bytes = sum(
+                        image.sizeInBytes()
+                        for image in photos.textures._images.values()
+                    )
+                    lifecycle_samples.append((
+                        int(thumbnail_lane.busy()),
+                        int(retry_timer.isActive()),
+                        len(photos._tiles), len(photos.textures._images),
+                        texture_bytes, int(photos._details.busy()),
+                    ))
+                    self.assertEqual(0, photos._retained_bytes)
+                    self.assertIs(thumbnail_lane, photos._thumbnails)
+                    self.assertIs(retry_timer, photos._thumbnail_retry_timer)
+
+                self.assertTrue(lifecycle_samples)
+                self.assertTrue(
+                    all(sample == lifecycle_samples[0]
+                        for sample in lifecycle_samples),
+                    f'Qt Photos owners or decoded bytes grew across recovery: '
+                    f'{lifecycle_samples!r}',
+                )
+            finally:
+                for _first, _second, physical_release, _requests in runs.values():
+                    physical_release.set()
+                for _entered, detail_release, _reads in detail_states.values():
+                    detail_release.set()
+                window.exit_window()
 
     def test_photos_simbrief_gallery_preview_screenshots(self) -> None:
         """Capture the actual Czech Photos gallery before and after SimBrief load.
@@ -4711,9 +8252,10 @@ class QtBackendTests(_NativeQtAppFixture):
                     photos._preload_worker = None
                     self.wait_for(lambda: not photos.busy())
                     question.assert_not_called()
+                    self.assertEqual('accepted synthetic key', start.call_args.args[0].watch_key)
+                    self.assertIsNone(start.call_args.kwargs['select_target']())
                     select.assert_called_once_with(target)
                     self.assertIsNone(select.call_args.args[0].watch_key)
-                    self.assertEqual('accepted synthetic key', start.call_args.args[0].watch_key)
                     verify.assert_called_once_with(session, issuer, 1, session.approved_scope(), 1, mock.ANY)
                     session.close_watch_key.assert_not_called()
                     start.side_effect = ValueError('Synthetic refused capture.')
@@ -4722,6 +8264,254 @@ class QtBackendTests(_NativeQtAppFixture):
                     session.close_watch_key.assert_called_once_with(1, 'refused synthetic key')
                 finally:
                     window.exit_window()
+
+    def test_startup_profile_rechecks_held_work_without_blocking_qt(self) -> None:
+        """Run the pre-frame startup recheck on an actual Qt event loop.
+
+        Returns:
+            None: One held read and one verified retry use the worker thread.
+                A held read stays with the same owner after the startup window yields.
+        """
+        admitted = RecoveredQtStartupWork(
+            GuiProfileWork(False, recoverable_capture=True, retry_target_verified=True),
+            mock.Mock(), mock.Mock(), mock.Mock(),
+        )
+        gui_thread = threading.current_thread()
+        for recover_before_deadline in (True, False):
+            with self.subTest(recover_before_deadline=recover_before_deadline):
+                entered, released, retired = Event(), Event(), Event()
+                threads: list[threading.Thread] = []
+                heartbeats: list[bool] = []
+
+                def release_on_event_loop() -> None:
+                    """Observe a real event turn while the first read is held.
+
+                    Returns:
+                        None: Releases the held read only in the recovery case.
+                    """
+                    if entered.is_set():
+                        heartbeats.append(True)
+                        if recover_before_deadline:
+                            released.set()
+
+                def recheck() -> RecoveredQtStartupWork | None:
+                    """Mimic the unavailable then verified profile read boundary.
+
+                    Returns:
+                        RecoveredQtStartupWork | None: Exact restored commands on
+                            retry, or an unavailable first attempt before recovery.
+                    """
+                    threads.append(threading.current_thread())
+                    if len(threads) == 1:
+                        entered.set()
+                        released.wait()
+                        retired.set()
+                        if recover_before_deadline:
+                            return None
+                    return admitted
+
+                timer = QTimer()
+                timer.setInterval(OBSERVATION_MS)
+                timer.timeout.connect(release_on_event_loop)
+                timer.start()
+                recovery = QtProfileRecovery(recheck)
+                try:
+                    actual = _recover_startup_work(recovery)
+                    self.assertTrue(heartbeats)
+                    if recover_before_deadline:
+                        self.assertIs(admitted, actual)
+                        self.assertEqual(2, len(threads))
+                    else:
+                        self.assertIsNone(actual)
+                        self.assertEqual(1, len(threads))
+                        self.assertFalse(retired.is_set())
+                        self.assertTrue(recovery.pending())
+                    self.assertNotIn(gui_thread, threads)
+                finally:
+                    recovery.close()
+                    timer.stop()
+                    timer.timeout.disconnect(release_on_event_loop)
+                    released.set()
+                    if entered.is_set():
+                        self.assertTrue(retired.wait(ACTIVITY_CLOSE_WAIT_SECONDS))
+                    for worker in threads:
+                        worker.join(ACTIVITY_CLOSE_WAIT_SECONDS)
+                        self.assertFalse(worker.is_alive())
+
+    def test_late_profile_recovery_discards_work_on_close_or_replacement(self) -> None:
+        """Keep stale or cancelled results from attaching to an actual Qt shell.
+
+        Returns:
+            None: One held read can return after Exit or a changed authority.
+                Neither case publishes upload commands or requests a restart.
+        """
+        for close_window in (True, False):
+            with self.subTest(close_window=close_window), tempfile.TemporaryDirectory() as temporary:
+                window = QtWindow(Path(temporary), '1.7.1', '', 500, False, capture_queue_unavailable=True)
+                entered, released = Event(), Event()
+                workers: list[threading.Thread] = []
+                current = True
+                # Structural fixture identity for the original saved Finish.
+                finish = StartupFinishCandidate('a' * 64, 'original-session', time.time())
+                bundle = RecoveredQtStartupWork(
+                    GuiProfileWork(False, recoverable_capture=True, retry_finish=finish),
+                    mock.Mock(), mock.Mock(), mock.Mock(),
+                    is_current=lambda: current, settings_values={},
+                )
+
+                def verify() -> RecoveredQtStartupWork | Literal[False]:
+                    """Release the exact first read after the native decision.
+
+                    Returns:
+                        RecoveredQtStartupWork | Literal[False]: First result,
+                            or a terminal refusal when the saved target changed.
+                    """
+                    workers.append(threading.current_thread())
+                    if len(workers) > 1:
+                        return False
+                    entered.set()
+                    released.wait()
+                    return bundle
+
+                with mock.patch(
+                    'uploader.qt_application.FINISH_INSPECTION_RETRY_SECONDS',
+                    OBSERVATION_MS / 1000,
+                ):
+                    recovery = QtProfileRecovery(verify)
+                timer = QTimer()
+                timer.setInterval(OBSERVATION_MS)
+                timer.timeout.connect(window.observe_profile_recovery)
+                try:
+                    window.continue_profile_recovery(recovery)
+                    window.show()
+                    timer.start()
+                    self.wait_for(entered.is_set)
+                    self.assertIsNone(window.capture)
+                    if close_window:
+                        window.exit_window()
+                        self.wait_for(lambda: window._shutdown_done)
+                        self.assertFalse(recovery.pending())
+                    else:
+                        current = False
+                    released.set()
+                    self.wait_for(lambda: not recovery.pending())
+                    self.assertEqual(1 if close_window else 2, len(workers))
+                    self.assertIsNone(window.capture)
+                    self.assertIsNone(window.import_flow)
+                    self.assertFalse(window.restart_requested)
+                finally:
+                    timer.stop()
+                    timer.timeout.disconnect(window.observe_profile_recovery)
+                    released.set()
+                    if not window._shutdown_done:
+                        window.exit_window()
+                    for worker in workers:
+                        worker.join(ACTIVITY_CLOSE_WAIT_SECONDS)
+                        self.assertFalse(worker.is_alive())
+
+    def test_startup_finish_retries_once_on_the_qt_command_lane(self) -> None:
+        """Use the real Qt timer and command lane for one recoverable read.
+
+        Returns:
+            None: One temporary failure leads to a second off-GUI submission
+                and terminal admission without an operator confirmation.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            commands = mock.Mock()
+            commands.events = Queue()
+            commands.snapshot.return_value = CaptureStatus()
+            commands.report_target.return_value = None
+            commands.watcher_health.return_value = None
+            commands.lifecycle_snapshot.return_value = None
+            binding = 'a' * 64
+            commands.resume_pending_finish.side_effect = (
+                StartupFinishAttempt(binding, False, retry_io=True),
+                StartupFinishAttempt(binding, True),
+            )
+            capture = QtCapture(
+                commands, Path(temporary), lambda: False, lambda message: message,
+                lambda: None, pending=True,
+            )
+            try:
+                with mock.patch(
+                    'uploader.qt_capture.FINISH_INSPECTION_RETRY_SECONDS', 0.0,
+                ), mock.patch.object(QMessageBox, 'question') as confirm:
+                    capture.resume_pending_finish()
+                    self.wait_for(lambda: (
+                        commands.resume_pending_finish.call_count == 2
+                        and not capture.busy()
+                    ))
+                    self.assertIsNone(capture._startup_retry_at)
+                    self.assertEqual(
+                        [None, binding],
+                        [call.args[1] for call in commands.resume_pending_finish.call_args_list],
+                    )
+                    capture._poll()
+                    self.assertEqual(2, commands.resume_pending_finish.call_count)
+                    confirm.assert_not_called()
+            finally:
+                capture.close_view()
+                capture.deleteLater()
+
+            pinned_commands = mock.Mock()
+            pinned_commands.events = Queue()
+            pinned_commands.snapshot.return_value = CaptureStatus()
+            pinned_commands.report_target.return_value = None
+            pinned_commands.watcher_health.return_value = None
+            pinned_commands.lifecycle_snapshot.return_value = None
+            candidate = StartupFinishCandidate(
+                binding, 'pinned-finish-session', time.time(),
+            )
+            pinned_commands.resume_pending_finish.side_effect = (
+                StartupFinishAttempt(binding, False, retry_io=True),
+                StartupFinishAttempt(binding, True),
+            )
+            pinned_capture = QtCapture(
+                pinned_commands, Path(temporary), lambda: False,
+                lambda message: message, lambda: None, pending=True,
+            )
+            try:
+                with mock.patch(
+                    'uploader.qt_capture.FINISH_INSPECTION_RETRY_SECONDS', 0.0,
+                ):
+                    pinned_capture.resume_pending_finish(candidate)
+                    self.wait_for(lambda: (
+                        pinned_commands.resume_pending_finish.call_count == 2
+                        and not pinned_capture.busy()
+                    ))
+                    attempts = pinned_commands.resume_pending_finish.call_args_list
+                    self.assertEqual(
+                        [candidate, candidate],
+                        [call.args[0].expected_candidate for call in attempts],
+                    )
+                    self.assertEqual(
+                        [binding, binding],
+                        [call.args[1] for call in attempts],
+                    )
+            finally:
+                pinned_capture.close_view()
+                pinned_capture.deleteLater()
+
+    def test_gallery_music_popup_allows_hide_after_native_disposal(self) -> None:
+        """Hide a normal menu and tolerate its earlier native destruction.
+
+        Returns:
+            None: Popup hide and late toggle leave the Qt wrapper safe during
+                Photos workspace teardown.
+        """
+        playback = GalleryPlayback('en')
+        self.addCleanup(playback.deleteLater)
+        popup = playback._panel
+        popup.popup(QPoint())
+        self.wait_for(popup.isVisible)
+        playback.close_panel()
+        self.assertFalse(popup.isVisible())
+
+        popup.deleteLater()
+        self.application.sendPostedEvents(popup, QEvent.Type.DeferredDelete.value)
+        self.assertFalse(isValid(popup))
+        playback.close_panel()
+        playback._toggle_panel()
 
     def test_gallery_music_and_slideshow_use_the_current_presentation_grant(self) -> None:
         """Exercise Qt presentation with a real playlist and isolated prepared media.
@@ -5194,7 +8984,9 @@ class QtBackendTests(_NativeQtAppFixture):
                     photos.resume_saved_browse()
                     self.wait_for(lambda: photos._session is first_session and not photos._load.busy())
                     self.assertEqual(selected.gallery_id, photos._gallery_id)
-                    restore.assert_called_once_with(profile, first, mock.ANY)
+                    restore.assert_called_once_with(
+                        profile, first, mock.ANY, retry_safe_transients=True,
+                    )
                     window._links_trigger.click()
                     manager = photos._authorization_dialog
                     assert manager is not None
@@ -5210,7 +9002,9 @@ class QtBackendTests(_NativeQtAppFixture):
                     self.assertEqual(tr('en', 'linking_open_saved_link'), submit.text())
                     submit.click()
                     self.wait_for(lambda: photos._session is second_session and not photos._load.busy())
-                    restore.assert_called_with(profile, second, mock.ANY)
+                    restore.assert_called_with(
+                        profile, second, mock.ANY, retry_safe_transients=True,
+                    )
                     attempt.return_value.push_request.assert_not_called()
                     browser.assert_not_called()
                     self.assertEqual((second, first, recent), load_recent_gallery_addresses(path))
@@ -5291,7 +9085,9 @@ class QtBackendTests(_NativeQtAppFixture):
                 ):
                     photos.resume_saved_browse()
                     self.wait_for(lambda: photos._session is session and not photos._load.busy())
-                    restore.assert_called_once_with(profile, issuer, mock.ANY)
+                    restore.assert_called_once_with(
+                        profile, issuer, mock.ANY, retry_safe_transients=True,
+                    )
                     verify.assert_not_called()
                     select.assert_not_called()
                     photos.reconnect_uploads()
@@ -5326,7 +9122,10 @@ class QtBackendTests(_NativeQtAppFixture):
             )
             binding = OfflineBinding(issuer, FIXTURE_ADMIN_ID, ROLLING_UPLOAD_SCOPE)
             read_mode = mock.Mock(return_value=saved)
-            connections = ConnectionActions(mock.Mock(), mock.Mock(), read_mode, lambda: None)
+            connections = ConnectionActions(
+                mock.Mock(), mock.Mock(), read_mode, lambda: None,
+                select_reapproved=mock.Mock(),
+            )
             window = QtWindow(profile, MAIN.APP_VERSION, '', 500, False, connections=connections)
             photos = window.photos
             try:
@@ -5338,6 +9137,10 @@ class QtBackendTests(_NativeQtAppFixture):
                         side_effect=OfflineRefreshPending('Fixture pending refresh.'),
                     ),
                     mock.patch('uploader.photos.qt.link_management.saved_desktop_gallery_binding', return_value=binding),
+                    mock.patch(
+                        'uploader.photos.qt.link_management.desktop_upload_vault',
+                        return_value=_MemoryCredentialStore(),
+                    ),
                     mock.patch.object(photos, '_authorize') as authorize,
                 ):
                     photos.resume_saved_browse()
@@ -5346,14 +9149,240 @@ class QtBackendTests(_NativeQtAppFixture):
                     self.assertEqual(tr(photos.language, 'linking_saved_refresh_pending'), photos.status.text())
                     authorize.assert_not_called()
                     photos.link_button.click()
-                    authorize.assert_called_once_with(True, saved, reapprove=True)
+                    self.wait_for(lambda: authorize.called)
+                    self.assertEqual((True, saved), authorize.call_args.args)
+                    self.assertTrue(authorize.call_args.kwargs['reapprove'])
+                    self.wait_for(lambda: not photos._saved_link_reapproval.busy())
 
                     read_mode.return_value = replace(saved, generation='d' * 32)
                     photos.link()
+                    self.wait_for(lambda: not photos._saved_link_reapproval.busy())
                     self.assertEqual(tr(photos.language, 'linking_start'), photos.link_button.text())
-                    authorize.assert_called_once_with(True, saved, reapprove=True)
+                    authorize.assert_called_once()
             finally:
                 window.exit_window()
+
+    def test_held_saved_browse_keeps_consent_passive_and_local_work(self) -> None:
+        """Keep one held saved-link attempt passive while local Photos work proceeds.
+
+        Returns:
+            None: One exact saved issuer/account/scope attempt remains intact,
+                unrelated account preferences persist, and no new consent starts.
+        """
+        with tempfile.TemporaryDirectory() as folder:
+            profile = Path(folder)
+            issuer = 'https://gallery.example/held-recovery'
+            account_id = FIXTURE_ADMIN_ID
+            scope = ROLLING_UPLOAD_SCOPE
+            saved = ModeRecord(
+                'a' * 32, 'b' * 32, 'linked', 'c' * 64,
+                issuer, account_id, scope, FIXTURE_GALLERY_ID,
+            )
+            binding = OfflineBinding(issuer, account_id, scope)
+            binding_path = offline_binding_path(profile / 'offline-link.json', issuer)
+            save_offline_binding(binding_path, binding)
+            store = _MemoryCredentialStore()
+            refresh = 'pglr_' + base64.urlsafe_b64encode(
+                bytes(range(32)),
+            ).rstrip(b'=').decode('ascii')
+            store_approved_refresh(
+                store, issuer, account_id, scope, refresh,
+                FIXTURE_REFRESH_LIFETIME_SECONDS,
+            )
+            original_credential = store.record
+            transaction = mock.MagicMock()
+            transaction.__enter__.return_value = transaction
+            transaction.__exit__.return_value = False
+            transaction.read_current.side_effect = lambda: store.record
+            transaction.begin_rotation.side_effect = lambda: setattr(
+                store, 'pending', True,
+            )
+            transaction.abort_unstarted_rotation.side_effect = lambda: setattr(
+                store, 'pending', False,
+            )
+            transaction.commit_rotated.side_effect = lambda payload: (
+                setattr(store, 'record', payload), setattr(store, 'pending', False),
+            )
+            refresh_transaction = mock.Mock(return_value=transaction)
+            read_mode = mock.Mock(return_value=saved)
+            connections = ConnectionActions(
+                mock.Mock(), mock.Mock(), read_mode, lambda: None,
+            )
+            window = QtWindow(
+                profile, MAIN.APP_VERSION, '', 500, False, connections=connections,
+            )
+            photos = window.photos
+            restore_entered = Event()
+            release_restore = Event()
+            operation_finished = Event()
+            refresh_calls: list[tuple[Path, str]] = []
+            other_issuer = 'https://other.example/local-preferences'
+            other_account_id = account_id + 1
+            # The wire bearer contains 32 bytes before URL-safe encoding.
+            bearer_bytes = 32
+            access_token = 'pgla_' + base64.urlsafe_b64encode(
+                b'a' * bearer_bytes,
+            ).rstrip(b'=').decode('ascii')
+            replacement_refresh = 'pglr_' + base64.urlsafe_b64encode(
+                b'r' * bearer_bytes,
+            ).rstrip(b'=').decode('ascii')
+            token_response = {
+                'access_token': access_token,
+                'token_type': 'Bearer',
+                'expires_in': FIXTURE_ACCESS_LIFETIME_SECONDS,
+                'scope': scope,
+                'refresh_token': replacement_refresh,
+                'refresh_expires_in': FIXTURE_REFRESH_LIFETIME_SECONDS,
+            }
+
+            def held_refresh(
+                requested_issuer: str, route: str, method: str,
+                body: bytes | None, bearer: str | None, *, cancelled: Event,
+            ) -> dict[str, JsonValue]:
+                """Hold the real refresh owner before a proven no-dispatch failure.
+
+                Args:
+                    requested_issuer (str): Exact saved issuer.
+                    route (str): Fixed endpoint selected by offline rotation.
+                    method (str): HTTP method selected by offline rotation.
+                    body (bytes | None): Exact token form body or None.
+                    bearer (str | None): Optional bearer for this request.
+                    cancelled (Event): Current read-lane cancellation signal.
+                Returns:
+                    dict[str, JsonValue]: Exact token or verified identity response.
+                Raises:
+                    LinkingResponseError: Token refresh completed without dispatch.
+                """
+                self.assertEqual(issuer, requested_issuer)
+                self.assertFalse(cancelled.is_set())
+                if route == 'app_linking_identity':
+                    self.assertEqual('GET', method)
+                    self.assertIsNone(body)
+                    self.assertEqual(access_token, bearer)
+                    self.assertTrue(store.pending)
+                    return {
+                        'user': {'id': account_id, 'username': 'fixture-admin'},
+                        'scope': scope,
+                    }
+                self.assertEqual('app_linking_token', route)
+                self.assertEqual('POST', method)
+                if body is None:
+                    self.fail('Refresh exchange did not stage its form body.')
+                self.assertEqual({
+                    'grant_type': ['refresh_token'],
+                    'refresh_token': [refresh],
+                    'client_id': [app_linking.CLIENT_ID],
+                }, parse_qs(body.decode('ascii'), strict_parsing=True))
+                self.assertIsNone(bearer)
+                refresh_calls.append((profile, requested_issuer))
+                if len(refresh_calls) == 1:
+                    restore_entered.set()
+                    if not release_restore.wait(FIXTURE_OPERATION_TIMEOUT_SECONDS):
+                        raise TimeoutError('Held saved refresh was not released.')
+                    operation_finished.set()
+                    raise LinkingResponseError(
+                        'linking', 'app_linking_token', None, 'other',
+                        'connect_failure', request_started=False,
+                        operation_finished=operation_finished,
+                    )
+                self.assertTrue(operation_finished.is_set())
+                self.assertEqual(original_credential, store.record)
+                self.assertTrue(store.pending)
+                return token_response
+
+            local_preferences = photos_account_tree_path(
+                profile, other_issuer, other_account_id,
+            )
+            try:
+                window.show()
+                with (
+                    mock.patch('uploader.photos.qt.link_management.sys',
+                               mock.Mock(platform='win32')),
+                    mock.patch('uploader.desktop_connection.sys',
+                               mock.Mock(platform='win32')),
+                    mock.patch(
+                        'uploader.desktop_connection.desktop_upload_vault',
+                        return_value=store,
+                    ),
+                    mock.patch(
+                        'uploader.offline_linking.discover_linking_capabilities',
+                        return_value=frozenset({'rolling_access'}),
+                    ) as discovery,
+                    mock.patch.object(
+                        store, 'refresh_transaction', new=refresh_transaction,
+                    ),
+                    mock.patch(
+                        'uploader.offline_linking._request_json',
+                        side_effect=held_refresh,
+                    ) as refresh_request,
+                    mock.patch(
+                        'uploader.linking.session_lifecycle._request_json',
+                        return_value={
+                            'user': {'id': account_id, 'username': 'fixture-admin'},
+                            'scope': scope,
+                        },
+                    ),
+                    mock.patch(
+                        'uploader.photos.qt.link_management.read_gallery_tree',
+                        return_value=(),
+                    ),
+                    mock.patch('uploader.photos.qt.link_management.LinkingAttempt') as attempt,
+                    mock.patch('uploader.photos.qt.link_management.webbrowser.open') as browser,
+                    mock.patch.object(photos, '_authorize') as authorize,
+                ):
+                    photos.resume_saved_browse()
+                    self.wait_for(restore_entered.is_set)
+                    self.assertTrue(photos._load.busy())
+                    photos.resume_saved_browse()
+                    self.assertEqual([(profile, issuer)], refresh_calls)
+                    discovery.assert_called_once_with(
+                        issuer, mock.ANY, propagate_transport_errors=True,
+                    )
+                    refresh_request.assert_called_once()
+                    refresh_transaction.assert_called_once_with(issuer, account_id)
+                    self.assertTrue(store.pending)
+
+                    self.assertTrue(save_photos_tree_preferences(
+                        local_preferences, selected=FIXTURE_GALLERY_ID,
+                    ))
+                    self.assertEqual(
+                        FIXTURE_GALLERY_ID,
+                        load_photos_tree_preferences(local_preferences).selected,
+                    )
+                    self.assertEqual(binding, load_offline_binding(binding_path, issuer))
+                    self.assertEqual(saved, read_mode())
+                    self.assertTrue(store.pending)
+                    self.assertEqual(original_credential, store.record)
+                    authorize.assert_not_called()
+                    attempt.assert_not_called()
+                    browser.assert_not_called()
+
+                    release_restore.set()
+                    self.wait_for(lambda: photos._identity == (issuer, account_id)
+                                  and not photos._load.busy())
+                    self.assertTrue(operation_finished.is_set())
+                    self.assertEqual(3, refresh_request.call_count)
+                    self.assertEqual(2, len(refresh_calls))
+                    self.assertEqual(2, refresh_transaction.call_count)
+                    self.assertTrue(all(
+                        call.args == (issuer, account_id)
+                        for call in refresh_transaction.call_args_list
+                    ))
+                    self.assertFalse(store.pending)
+                    self.assertNotEqual(original_credential, store.record)
+                    self.assertEqual(scope, photos._session.approved_scope())
+                    self.assertEqual(account_id, photos._session.identity().user_id)
+                    transaction.abort_unstarted_rotation.assert_called_once_with()
+                    transaction.commit_rotated.assert_called_once()
+                    authorize.assert_not_called()
+                    attempt.assert_not_called()
+                    browser.assert_not_called()
+                    self.assertEqual(binding, load_offline_binding(binding_path, issuer))
+                    self.assertEqual(saved, read_mode())
+            finally:
+                release_restore.set()
+                window.exit_window()
+                self.wait_for(lambda: window._shutdown_done)
 
     def test_normal_link_requests_uploads_with_safe_listing_fallback(self) -> None:
         """Verify Photos grants and safe browser fallback in the native lane.

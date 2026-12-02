@@ -15,9 +15,6 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid "\n\nKeep the application running in the tray instead of forcing it closed?"
-msgstr "\n\nSoll die App im Infobereich weiterlaufen? Andernfalls wird sie zwangsweise beendet."
-
 msgid " · progress "
 msgstr " · Fortschritt "
 
@@ -240,6 +237,12 @@ msgstr "Genehmigtes Konto wird überprüft…"
 msgid "Checking the saved gallery connection…"
 msgstr "Gespeicherte Galerieverbindung wird geprüft…"
 
+msgid "Checking the gallery connection…"
+msgstr "Galerieverbindung wird geprüft…"
+
+msgid "Loading Flight preferences…"
+msgstr "Flugeinstellungen werden geladen…"
+
 msgid "Checking the securely saved connection…"
 msgstr "Sicher gespeicherte Verbindung wird geprüft…"
 
@@ -332,6 +335,9 @@ msgstr "Konfiguration"
 
 msgid "Configuration changed; run preflight again. Sources were retained."
 msgstr "Die Einstellungen haben sich geändert. Führen Sie die Vorprüfung erneut aus. Die Quellen wurden beibehalten."
+
+msgid "Configuration draft is invalid."
+msgstr "Der Einstellungsentwurf ist ungültig."
 
 msgid "Configuration error"
 msgstr "Konfigurationsfehler"
@@ -650,9 +656,6 @@ msgstr "Laufende Vorgänge werden abgeschlossen"
 
 msgid "Finishing setup…"
 msgstr "Einrichtung wird abgeschlossen…"
-
-msgid "Finishing the current upload before updating…"
-msgstr "Laufender Upload wird vor dem Update abgeschlossen…"
 
 msgid "First use may download model files locally."
 msgstr "Bei der ersten Nutzung können Modelldateien heruntergeladen werden."
@@ -1077,6 +1080,15 @@ msgstr "Import nach laufenden Anfragen anhalten"
 msgid "Pause/resume current import"
 msgstr "Aktuellen Import anhalten oder fortsetzen"
 
+msgid "Pausing import…"
+msgstr "Import wird pausiert…"
+
+msgid "Preparing the paused import"
+msgstr "Fortsetzen des Imports wird vorbereitet"
+
+msgid "This import is paused. Use Resume to continue it."
+msgstr "Dieser Import ist pausiert. Wählen Sie Fortsetzen."
+
 msgid "PDF unavailable; refresh the list."
 msgstr "Das PDF ist nicht verfügbar. Aktualisieren Sie die Liste."
 
@@ -1248,9 +1260,6 @@ msgstr "Ordnerüberwachung wird zurückgesetzt…"
 msgid "Restart now"
 msgstr "Jetzt neu starten"
 
-msgid "Restart required"
-msgstr "Neustart erforderlich"
-
 msgid "Restart to apply the selected language."
 msgstr "Starten Sie WinApp neu, um die ausgewählte Sprache zu übernehmen."
 
@@ -1349,6 +1358,9 @@ msgstr "Gespeicherte Verbindung mit API-Schlüssel ausgewählt."
 
 msgid "saved flight PDF upload is running"
 msgstr "Ein gespeichertes Flug-PDF wird hochgeladen"
+
+msgid "Saved connection changed before the test could start."
+msgstr "Die gespeicherte Verbindung wurde vor dem Start des Tests geändert."
 
 msgid "Saved gallery access expired. Approve the link again."
 msgstr "Der gespeicherte Galeriezugriff ist abgelaufen. Genehmigen Sie die Verknüpfung erneut."
@@ -1728,8 +1740,17 @@ msgstr "Update {version}"
 msgid "Update canceled before installation."
 msgstr "Update wurde vor der Installation abgebrochen."
 
-msgid "Update postponed: current work could not be safely checkpointed. The application remains open; see diagnostics."
-msgstr "Update verschoben, weil der aktuelle Arbeitsstand nicht sicher gespeichert werden konnte. Die App bleibt geöffnet. Details stehen in der Diagnose."
+msgid "The installer download timed out."
+msgstr "Das Herunterladen des Installationsprogramms hat zu lange gedauert."
+
+msgid "Changing gallery connection…"
+msgstr "Galerieverbindung wird geändert…"
+
+msgid "Saved API-key mode could not be verified."
+msgstr "Die Verbindung mit dem gespeicherten API-Schlüssel konnte nicht geprüft werden."
+
+msgid "The saved connection changed before selection."
+msgstr "Die gespeicherte Verbindung wurde inzwischen geändert."
 
 msgid "Update stopped: {detail}"
 msgstr "Update angehalten: {detail}"
@@ -1776,8 +1797,35 @@ msgstr "UTC-Synchronisierung"
 msgid "UTC sync stopped"
 msgstr "UTC-Synchronisierung angehalten"
 
-msgid "UTC synchronization"
-msgstr "UTC-Synchronisierung"
+msgid "UTC preference could not be saved. Retrying…"
+msgstr "Die UTC-Einstellung konnte nicht gespeichert werden. Neuer Versuch …"
+
+msgid "UTC preference save pending"
+msgstr "Speichern der UTC-Einstellung steht noch aus"
+
+msgid "Saving settings…"
+msgstr "Einstellungen werden gespeichert…"
+
+msgid "AI job claim was not confirmed. The worker stopped."
+msgstr "Die Übernahme des KI-Auftrags wurde nicht bestätigt. Der Worker wurde angehalten."
+
+msgid "AI completion was not confirmed. The claim is retained."
+msgstr "Der Abschluss des KI-Auftrags wurde nicht bestätigt. Die Übernahme bleibt bestehen."
+
+msgid "AI heartbeat authority could not be verified; job stopped."
+msgstr "Die Berechtigung des KI-Heartbeats konnte nicht bestätigt werden; der Auftrag wurde gestoppt."
+
+msgid "AI job claim was rejected or could not be verified; no result was reported."
+msgstr "Der KI-Auftragsanspruch wurde abgelehnt oder konnte nicht bestätigt werden; es wurde kein Ergebnis gemeldet."
+
+msgid "UTC sync is stopping"
+msgstr "UTC-Synchronisierung wird beendet"
+
+msgid "UTC sync is starting"
+msgstr "UTC-Synchronisierung wird gestartet"
+
+msgid "UTC sync will retry after a startup failure"
+msgstr "Die UTC-Synchronisierung wird nach einem Startfehler erneut versucht"
 
 msgid "validating"
 msgstr "wird geprüft"
@@ -2097,9 +2145,6 @@ msgstr "Warten Sie mit dem Start der Überwachung, bis die Aktualisierung abgesc
 msgid "Wait for the current Watcher operation to finish."
 msgstr "Warten Sie, bis der aktuelle Watcher-Vorgang abgeschlossen ist."
 
-msgid "Capture cannot start while another operation is active."
-msgstr "Die Überwachung kann nicht gestartet werden, solange ein anderer Vorgang läuft."
-
 msgid "Pending uploads could not be retained safely."
 msgstr "Ausstehende Uploads konnten nicht sicher bewahrt werden."
 
@@ -2150,6 +2195,9 @@ msgstr "Der bestätigte Upload bleibt erhalten. Die optionale Bereinigung ist fe
 
 msgid "Manual import paused. In-flight requests may still finish."
 msgstr "Der manuelle Import ist pausiert. Laufende Anfragen können noch abgeschlossen werden."
+
+msgid "Manual import paused after the current upload settled."
+msgstr "Der manuelle Import wurde nach Abschluss des laufenden Uploads pausiert."
 
 msgid "Manual import resumed."
 msgstr "Manueller Import fortgesetzt."
@@ -2406,9 +2454,6 @@ msgstr "Die gespeicherten Berichte konnten nicht gelesen werden."
 msgid "Select a saved flight."
 msgstr "Wählen Sie einen gespeicherten Flug aus."
 
-msgid "Some photos could not be loaded. Use Refresh to retry."
-msgstr "Einige Fotos konnten nicht geladen werden. Wählen Sie Aktualisieren, um es erneut zu versuchen."
-
 msgid "Select upload gallery"
 msgstr "Upload-Galerie auswählen"
 
@@ -2469,6 +2514,18 @@ msgstr "Update verfügbar: {version}"
 
 msgid "WinApp is up to date."
 msgstr "WinApp ist auf dem neuesten Stand."
+
+msgid "WinApp will exit after Settings finishes."
+msgstr "WinApp wird beendet, sobald der Vorgang in den Einstellungen abgeschlossen ist."
+
+msgid "WinApp will restart after Settings finishes."
+msgstr "WinApp wird neu gestartet, sobald der Vorgang in den Einstellungen abgeschlossen ist."
+
+msgid "WinApp will exit when the current work is complete."
+msgstr "WinApp wird beendet, sobald die laufende Arbeit abgeschlossen ist."
+
+msgid "WinApp will restart when the current work is complete."
+msgstr "WinApp wird neu gestartet, sobald die laufende Arbeit abgeschlossen ist."
 
 msgid "Finish the current work in Legacy Tk before switching to Qt."
 msgstr "Schließen Sie die laufende Arbeit in Legacy Tk ab, bevor Sie zu Qt wechseln."
@@ -2565,3 +2622,70 @@ msgstr "Die Upload-Verbindung hat sich während der Watcher-Vorbereitung geände
 
 msgid "Linked gallery access expired or changed. Reconnect before starting Watcher."
 msgstr "Der Zugriff auf die verknüpfte Galerie ist abgelaufen oder hat sich geändert. Stellen Sie die Verbindung vor dem Start von Watcher wieder her."
+msgid "Settings are still saving"
+msgstr "Die Einstellungen werden noch gespeichert"
+
+msgid "Wait for the current settings save to finish before closing."
+msgstr "Warten Sie vor dem Schließen, bis die Einstellungen gespeichert sind."
+
+msgid "Will retry reading the saved Finish request."
+msgstr "Die gespeicherte Anforderung zum Abschließen wird erneut gelesen."
+
+msgid "Pending Finish inspection could not verify retained work."
+msgstr "Beim Prüfen der ausstehenden Anforderung konnten die gespeicherten Aufgaben nicht bestätigt werden."
+
+msgid "Waiting for SimConnect to release the flight recorder."
+msgstr "Warten, bis SimConnect den Flugrekorder freigibt."
+
+msgid "The setting was saved. Windows startup could not be updated."
+msgstr "Die Einstellung wurde gespeichert. Der Windows-Autostart konnte nicht aktualisiert werden."
+
+msgid "Could not verify upload access for the selected gallery. Reconnect the linked account and try again."
+msgstr "Der Uploadzugriff für die ausgewählte Galerie konnte nicht überprüft werden. Verbinden Sie das verknüpfte Konto erneut und versuchen Sie es noch einmal."
+
+msgid "Watcher reset accepted. It will continue when the active operation finishes."
+msgstr "Das Zurücksetzen des Watchers wurde angenommen. Es wird fortgesetzt, sobald der aktive Vorgang abgeschlossen ist."
+
+msgid "Watcher startup is already in progress."
+msgstr "Der Watcher-Start läuft bereits."
+
+msgid "Watcher start accepted. {reason} It will continue automatically."
+msgstr "Der Watcher-Start wurde angenommen. {reason} Er wird automatisch fortgesetzt."
+
+msgid "Previous temporary gallery access could not be closed."
+msgstr "Der vorherige temporäre Galeriezugriff konnte nicht geschlossen werden."
+
+msgid "Watcher is unavailable in this app session."
+msgstr "Der Watcher ist in dieser App-Sitzung nicht verfügbar."
+
+msgid "This linked gallery does not allow uploads. Reconnect with upload access."
+msgstr "Diese verknüpfte Galerie erlaubt keine Uploads. Stellen Sie die Verbindung mit Uploadberechtigung wieder her."
+
+msgid "Watcher could not be queued while this Photos operation is active. Try again when it finishes."
+msgstr "Der Watcher konnte während dieses laufenden Fotos-Vorgangs nicht vorgemerkt werden. Versuchen Sie es erneut, sobald er abgeschlossen ist."
+
+msgid "The current Watcher operation is finishing."
+msgstr "Der aktuelle Watcher-Vorgang wird abgeschlossen."
+
+msgid "Reconnect the linked gallery before starting Watcher."
+msgstr "Verbinden Sie die verknüpfte Galerie erneut, bevor Sie den Watcher starten."
+
+msgid "The selected gallery changed. Reopen its menu and try again."
+msgstr "Die ausgewählte Galerie hat sich geändert. Öffnen Sie ihr Menü erneut und versuchen Sie es noch einmal."
+
+msgid "Watcher start cancelled while the previous upload finished."
+msgstr "Der Watcher-Start wurde abgebrochen, während der vorherige Upload abgeschlossen wurde."
+
+msgid "Watcher reset is already queued."
+msgstr "Das Zurücksetzen des Watchers ist bereits vorgemerkt."
+msgid "The photo renderer setting could not be saved."
+msgstr "Die Einstellung für die Fotoanzeige konnte nicht gespeichert werden."
+
+msgid "AI processing stopped because WinApp could not check the task with the gallery."
+msgstr "Die KI-Verarbeitung wurde angehalten, weil WinApp den Auftrag bei der Galerie nicht prüfen konnte."
+
+msgid "WinApp is waiting for the gallery to confirm the previous AI task. It will check again."
+msgstr "WinApp wartet auf die Bestätigung des vorherigen KI-Auftrags durch die Galerie. Es prüft den Auftrag erneut."
+
+msgid "The gallery is unavailable for AI processing. WinApp will check again."
+msgstr "Die Galerie ist für die KI-Verarbeitung vorübergehend nicht erreichbar. WinApp prüft erneut."

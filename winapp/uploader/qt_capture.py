@@ -30,7 +30,14 @@ from PySide6.QtWidgets import (
 
 from .watcher.capture_session import (
     CaptureCommands, CaptureDecision, CaptureReview, CaptureStatus,
-    RetainedQueueSummary, WatchFolderInspection,
+    RetainedQueueSummary, StartupFinishAttempt, StartupFinishCandidate,
+    StartupFinishIntent,
+    WatchFolderInspection,
+)
+from .watcher.utc_preference import UTC_PREFERENCE_RETRY_MESSAGE, UtcPreference
+from .watcher.update_policy import (
+    FINISH_INSPECTION_RETRY_SECONDS,
+    FINISH_INSPECTION_WINDOW_SECONDS,
 )
 from .diagnostics import format_watch_recovery_diagnostic
 from .simconnect_flight import (
@@ -46,6 +53,7 @@ from .qt_photo_source import decode_photo
 from .qt_read_lane import QtReadLane
 from .qt_theme import ActionButton, RaisedSurface, ToggleSwitch
 from .simconnect_time import utc_status_caption
+from .state_store import is_transient_local_read_error
 from .ui_layout import (
     OVERLAY_ACTION_COLUMNS, OVERLAY_HEIGHT_PX, OVERLAY_MARGIN_PX, OVERLAY_WIDTH_PX,
     WORKSPACE_ACTION_HEIGHT, WORKSPACE_CARD_INSETS, WORKSPACE_COMPACT_ACTION_HEIGHT,
@@ -61,16 +69,15 @@ from .translation_catalog.watcher_translation_catalog import (
 )
 
 
-@dataclass(frozen=True)
-class CaptureUtcPreferenceResult:
-    """Return an accepted saved UTC preference to the Qt command lane."""
-
-    enabled: bool
-
 # Purpose: Poll the bounded command mailbox and scalar flight instruments.
 # Type: int. Units: milliseconds. Scope: visible or tray-resident capture.
 # Consumers: QtCapture. Rationale: 200 ms matches the Tk idle event cadence.
 CAPTURE_UI_POLL_MS = 200
+# Purpose: Wait briefly before one retry of a known transient local preference read.
+# Type: float. Units: seconds. Scope: one initial Qt Flight preference read.
+# Consumers: QtCapture._load_preferences. Rationale: A short sharing or
+#   interruption window can clear without turning startup into repeated polling.
+CAPTURE_PREFERENCES_RETRY_DELAY_SECONDS = 0.1
 # Purpose: Match the narrow gutter around the reference Watcher cards.
 # Type: tuple[int, int, int, int]. Units: logical pixels per side.
 # Scope: the two Watcher workspace cards. Consumers: QtCapture.__init__.
@@ -97,6 +104,24 @@ RECOVERY_LABEL_BREAK_CHARS = 16
 ReviewResult = tuple[CaptureReview, QImage | None]
 ReviewReadResult = str | ReviewResult
 RemoteReviewResult = tuple[QImage | None, str]
+
+
+def _is_transient_preference_read(error: BaseException) -> bool:
+    """Find a recognized transient OS read error wrapped by JSON validation.
+
+    Args:
+        error (BaseException): Read failure returned by FlightPreferences.load.
+
+    Returns:
+        bool: True only when an explicit cause is a shared transient local-read
+            error; malformed data and permanent access denials remain terminal.
+    """
+    cause: BaseException | None = error
+    while cause is not None:
+        if isinstance(cause, OSError) and is_transient_local_read_error(cause):
+            return True
+        cause = cause.__cause__
+    return False
 
 
 def wrap_recovery_display_text(value: str) -> str:
@@ -186,7 +211,18 @@ class DispatchResult:
     saved: bool = False
 
 
-CaptureResult = str | bool | ReviewResult | DispatchResult | CaptureUtcPreferenceResult
+@dataclass(frozen=True)
+class PreferenceMutationResult:
+    """Carry exact post-mutation preferences across the command lane."""
+
+    preferences: FlightPreferences | None
+    command_failure: str = ''
+
+
+CaptureResult = (
+    str | bool | ReviewResult | DispatchResult
+    | StartupFinishAttempt | PreferenceMutationResult
+)
 
 
 def capture_presence_demanded(
@@ -280,6 +316,8 @@ class QtCapture(QWidget):
     connection_settings_requested = Signal()
     begin_connection_requested = Signal()
     reconnect_gallery_requested = Signal()
+    start_requested = Signal()
+    reset_requested = Signal()
 
     def __init__(
         self, commands: CaptureCommands, root: Path, protected: Callable[[], bool],
@@ -288,6 +326,7 @@ class QtCapture(QWidget):
         start_blocked: Callable[[], bool] | None = None,
         start_block_reason: Callable[[], str | None] | None = None,
         command_block_reason: Callable[[], str | None] | None = None,
+        *, preferences: FlightPreferences | None = None,
     ) -> None:
         """Create Watcher and Flight controls sharing one serial command lane.
 
@@ -306,6 +345,8 @@ class QtCapture(QWidget):
                 localized owner of a closed Start admission fence.
             command_block_reason (Callable[[], str | None] | None): Current
                 localized owner of a closed mutation admission fence.
+            preferences (FlightPreferences | None): Previously read settings
+                for late recovery attachment, or None for normal startup loading.
         Returns:
             None: Starts state observation without resuming or transmitting work.
         """
@@ -323,7 +364,10 @@ class QtCapture(QWidget):
         self._flight_context: bool | None = None
         self.language = current_language()
         self._busy = False
+        self._queued_start = False
+        self._queued_reset = False
         self._watch_start_requested = False
+        self._watch_start_generation = 0
         self._watch_start_cancel_requested = False
         self._dispatch_feedback = False
         self._was_alive = False
@@ -337,6 +381,11 @@ class QtCapture(QWidget):
         self._latest_queue_event_applied: dict[str, object] | None = None
         self._reported_queue_waiting = False
         self._pending = pending
+        self._startup_finish_intent: StartupFinishIntent | None = None
+        self._startup_retry_deadline: float | None = None
+        self._startup_retry_at: float | None = None
+        self._startup_resume_binding: str | None = None
+        self._startup_resume_candidate: StartupFinishCandidate | None = None
         self._linked_upload_selected = False
         self._linked_upload_selection_known = False
         self._legacy_revocation: FinalizationWorker | None = None
@@ -349,8 +398,6 @@ class QtCapture(QWidget):
         self._header_scan = "–:–"
         self._ignored_startup = "-"
         self._utc_sync_enabled = bool(commands.snapshot().utc_enabled)
-        self._pending_utc_sync: bool | None = None
-        self._previous_utc_sync: bool | None = None
         self._header_state: tuple[str, str, str, bool] | None = None
         self._capture_target: tuple[str, int, int] | None = None
         self._reported_dispatch_route: str | None = None
@@ -374,7 +421,13 @@ class QtCapture(QWidget):
         self._progress_autoclose_deadline: float | None = None
         self._progress_autoclose_cancelled = False
         self._progress_autoclose_caption = ''
-        self._preferences = FlightPreferences.load(root)
+        self._preferences_verified = preferences is not None
+        self._preferences = preferences if preferences is not None else FlightPreferences()
+        self._preferences_lane = QtReadLane[FlightPreferences](
+            self._accept_loaded_preferences,
+            self._finish_preferences_load,
+            self,
+        )
         self._lane = QtReadLane[CaptureResult](self._receive, self._finished, self)
         self._folder_inspection_lane = QtReadLane[WatchFolderInspection](
             self._show_folder_inspection, self._folder_inspection_finished, self,
@@ -708,6 +761,10 @@ class QtCapture(QWidget):
         self._timer.timeout.connect(self._poll)
         self._poll()
         self._timer.start()
+        if not self._preferences_verified:
+            self.status.setText(gettext('Loading Flight preferences…'))
+            self.status.show()
+            self._preferences_lane.submit(self._load_preferences)
 
     def _show_watcher_behavior_help(self) -> None:
         """Show the existing Watcher behavior explanation beside its trigger.
@@ -1489,15 +1546,25 @@ class QtCapture(QWidget):
         Returns:
             None: Updates presentation without reading profile state or doing I/O.
         """
+        self.target_display.setText(
+            gettext('Upload gallery: ') + target if target
+            else gettext('Upload gallery: not set'),
+        )
+        self.set_watched_folder(folder)
+
+    def set_watched_folder(self, folder: str) -> None:
+        """Apply the verified folder without reloading gallery authority.
+
+        Args:
+            folder (str): Read-back watched-folder path, or empty when unset.
+        Returns:
+            None: Withdraws stale inspection and updates the folder label.
+        """
         normalized_folder = folder or gettext('No watched folder selected.')
         if self.folder_display.text() != normalized_folder:
             self._folder_inspection_lane.cancel()
             self.folder_inspection_status.clear()
             self.folder_inspection_status.hide()
-        self.target_display.setText(
-            gettext('Upload gallery: ') + target if target
-            else gettext('Upload gallery: not set'),
-        )
         self.folder_display.setText(normalized_folder)
 
     def replay_capture_target(self) -> None:
@@ -1720,6 +1787,14 @@ class QtCapture(QWidget):
         """
         return self._busy or self.commands.snapshot().alive
 
+    def close_wait_idle(self) -> bool:
+        """Check view and shared mutation fences before retaining shell close.
+
+        Returns:
+            bool: True when no Qt capture command or competing writer is active.
+        """
+        return not self._busy and not self.protected()
+
     def blocks_import_admission(self) -> bool:
         """Return whether capture currently owns Import's shared writer gate.
 
@@ -1831,10 +1906,10 @@ class QtCapture(QWidget):
             self.capture_actions_changed.emit()
 
     def _set_utc_toggle(self, enabled: bool) -> None:
-        """Reflect the last owner-confirmed UTC preference without recursion.
+        """Reflect the latest runtime UTC choice without recursion.
 
         Args:
-            enabled (bool): Saved state returned by the capture owner.
+            enabled (bool): Current runtime state returned by the capture owner.
         Returns:
             None: Updates only the Qt switch presentation.
         """
@@ -1845,28 +1920,30 @@ class QtCapture(QWidget):
         del blocker
 
     def _change_utc_sync(self, enabled: bool) -> None:
-        """Submit UTC preference changes to the existing capture owner.
+        """Publish UTC runtime intent directly through the capture owner.
 
         Args:
             enabled (bool): User-selected UTC correction opt-in.
         Returns:
-            None: Restores the previous value on guarded or failed saves.
+            None: Applies OFF synchronously or admits a guarded ON immediately.
         """
-        state = self.commands.snapshot()
-        if self._busy or self.protected() or state.finishing:
+        if enabled:
+            state = self.commands.snapshot()
+            if self._busy or self.protected() or state.finishing:
+                self._set_utc_toggle(self._utc_sync_enabled)
+                self.status.setText(gettext('Wait for the current operation to finish.'))
+                return
+        try:
+            accepted = self.commands.set_utc_sync(enabled)
+        except (RuntimeError, ValueError):
+            if not enabled:
+                raise
+            self._utc_sync_enabled = bool(self.commands.snapshot().utc_enabled)
             self._set_utc_toggle(self._utc_sync_enabled)
             self.status.setText(gettext('Wait for the current operation to finish.'))
             return
-        self._previous_utc_sync = self._utc_sync_enabled
-        self._pending_utc_sync = enabled
-        self._submit(lambda: CaptureUtcPreferenceResult(
-            self.commands.set_utc_sync(enabled),
-        ))
-        if not self._busy:
-            self._pending_utc_sync = None
-            self._utc_sync_enabled = bool(self._previous_utc_sync)
-            self._previous_utc_sync = None
-            self._set_utc_toggle(self._utc_sync_enabled)
+        self._utc_sync_enabled = accepted
+        self._set_utc_toggle(accepted)
 
     def start(self) -> None:
         """Admit a new capture only through the current profile owner.
@@ -1874,22 +1951,51 @@ class QtCapture(QWidget):
         Returns:
             None: Schedules an explicitly requested Start.
         """
-        if self._busy:
-            self.status.setText(
-                gettext('Wait for the current Watcher operation to finish.'),
-            )
+        self.start_requested.emit()
+        self.cancel_pending_startup_finish()
+        if self._watch_start_requested and self._busy:
+            self.status.setText(gettext('Watcher startup is already in progress.'))
+            self.status.show()
             return
-        if self.start_blocked():
-            reason = self.start_block_reason() if self.start_block_reason else None
-            self.status.setText(
-                reason or gettext('Capture cannot start while another operation is active.'),
+        protected = self.protected()
+        start_blocked = self.start_blocked()
+        if self._busy or protected or start_blocked or self._queued_reset:
+            if not self._queued_start:
+                self._watch_start_generation += 1
+            self._queued_start = True
+            reason = (
+                self.start_block_reason()
+                if start_blocked and self.start_block_reason is not None
+                else self.command_block_reason()
+                if protected and self.command_block_reason is not None
+                else None
             )
+            caption = reason or gettext('The current Watcher operation is finishing.')
+            self.status.setText(gettext(
+                'Watcher start accepted. {reason} It will continue automatically.',
+            ).format(reason=caption))
+            self.status.show()
             return
+        if self._queued_start:
+            return
+        self._watch_start_generation += 1
         self._watch_start_requested = True
+        self.status.setText(gettext('Starting Watcher…'))
+        self.status.show()
         self._submit(self.commands.start, allow_protected=True)
         if not self._busy:
             self._watch_start_requested = False
             self._poll()
+
+    def watcher_start_work(self) -> tuple[int, bool]:
+        """Expose the exact native startup command to ordinary shell close.
+
+        Returns:
+            tuple[int, bool]: Command generation and whether its lane still owns it.
+        """
+        return self._watch_start_generation, bool(
+            self._queued_start or self._watch_start_requested and self._busy
+        )
 
     def cancel_start(self) -> None:
         """Request cancellation before Qt's durable Watcher start boundary.
@@ -1898,7 +2004,15 @@ class QtCapture(QWidget):
             None: Keeps the current command owner until its physical preparation
                 returns and reports whether cancellation was accepted.
         """
-        if not self._watch_start_requested or not self._busy:
+        if self._queued_start:
+            self._queued_start = False
+            self._watch_start_requested = False
+            self._watch_start_cancel_requested = False
+            self.status.setText(gettext('Watcher start cancelled.'))
+            self.status.show()
+            return
+        if (not self._watch_start_requested or not self._busy
+                or self._watch_start_cancel_requested):
             return
         result = self.commands.cancel_start()
         if result == 'accepted':
@@ -1923,6 +2037,7 @@ class QtCapture(QWidget):
             None: Starts graceful finalization after confirmation.
         """
         if self._confirm(self.finish_button.text(), tr(self.language, 'finish_preparing_detail')):
+            self.cancel_pending_startup_finish()
             self._submit(self.commands.finish, allow_protected=True)
             if self._busy:
                 self.show_progress()
@@ -1967,6 +2082,7 @@ class QtCapture(QWidget):
         Returns:
             None: Leaves original files and closes the selected capture cohort.
         """
+        self.cancel_pending_startup_finish()
         state = self.commands.snapshot()
         if (self._busy or self.protected() or state.finishing
                 or state.revocation_cleanup_pending):
@@ -1993,6 +2109,7 @@ class QtCapture(QWidget):
             None: Schedules an explicit retained Stop.
         """
         if self._confirm(self.interrupt_button.text(), recovery_text(self.language, 'watch_stop_stopping')):
+            self.cancel_pending_startup_finish()
             self._pending = True
             self._submit(self.commands.interrupt, allow_protected=True)
 
@@ -2175,6 +2292,7 @@ class QtCapture(QWidget):
         if self._confirm(
             self.close_button.text(), recovery_text(self.language, 'watch_recovery_confirm_close'),
         ):
+            self.cancel_pending_startup_finish()
             self._submit(self.commands.close_retained)
 
     def reset_watcher(self) -> None:
@@ -2192,15 +2310,35 @@ class QtCapture(QWidget):
         )):
             self.resume_reset()
 
-    def resume_reset(self) -> None:
+    def resume_reset(self, *, preserve_queued_start: bool = False) -> None:
         """Finish a newly confirmed or previously persisted Watcher reset.
 
+        Args:
+            preserve_queued_start (bool): Keep a newer Start intent while a
+                previously accepted Reset reaches its owner lane.
         Returns:
             None: Waits for the original pipeline and retains unrelated state.
         """
-        if not self._busy and not self.protected():
-            self._reset_requested = True
-            self._submit(self.commands.reset_watcher)
+        if not self._preferences_verified:
+            return
+        if self._queued_reset and not preserve_queued_start:
+            self.status.setText(gettext('Watcher reset is already queued.'))
+            self.status.show()
+            return
+        if not preserve_queued_start:
+            self._queued_start = False
+            self._watch_start_requested = False
+        self.reset_requested.emit()
+        self.cancel_pending_startup_finish()
+        if self._busy or self.protected():
+            self._queued_reset = True
+            self.status.setText(gettext(
+                'Watcher reset accepted. It will continue when the active operation finishes.',
+            ))
+            self.status.show()
+            return
+        self._reset_requested = True
+        self._submit(self.commands.reset_watcher, refresh_preferences=True)
 
     def can_checkpoint(self) -> bool:
         """Check whether this capture can safely pause for an ordinary restart.
@@ -2218,6 +2356,7 @@ class QtCapture(QWidget):
         Returns:
             None: Dispatch remains with the original worker until its safe pause.
         """
+        self.cancel_pending_startup_finish()
         if self.can_checkpoint():
             self._submit(self.commands.checkpoint_restart)
             if self._busy:
@@ -2229,7 +2368,79 @@ class QtCapture(QWidget):
         Returns:
             None: Retains the original workspace when authority is unavailable.
         """
+        self.cancel_pending_startup_finish()
         self._submit(self.commands.resume_checkpoint)
+
+    def resume_pending_finish(
+        self, expected: StartupFinishCandidate | None = None,
+    ) -> None:
+        """Try the single exact ordinary persisted Finish on the command lane.
+
+        Args:
+            expected (StartupFinishCandidate | None): Exact profile-admitted
+                binding, session and cutoff to preserve across I/O retries.
+
+        Returns:
+            None: Leaves ambiguous or retained work available to explicit Review.
+        """
+        if expected is not None:
+            if (self._startup_resume_candidate is not None
+                    and self._startup_resume_candidate != expected):
+                return
+            if (self._startup_resume_binding is not None
+                    and self._startup_resume_binding != expected.binding):
+                return
+            self._startup_resume_candidate = expected
+            self._startup_resume_binding = expected.binding
+        if self.busy() or self.protected() or self.start_blocked():
+            return
+        if self._startup_retry_deadline is None:
+            self._startup_retry_deadline = (
+                time.monotonic() + FINISH_INSPECTION_WINDOW_SECONDS
+            )
+        intent = StartupFinishIntent(self._startup_resume_candidate)
+        self._startup_finish_intent = intent
+        expected_binding = self._startup_resume_binding
+
+        def resume() -> StartupFinishAttempt:
+            """Read startup state and preserve the command's admission result.
+
+            Returns:
+                StartupFinishAttempt: Exact binding and honest admission outcome.
+            """
+            try:
+                attempt = self.commands.resume_pending_finish(
+                    intent, expected_binding,
+                )
+            except OSError:
+                return StartupFinishAttempt(expected_binding, False)
+            except (RuntimeError, ValueError):
+                return StartupFinishAttempt(expected_binding, False)
+            if not isinstance(attempt, StartupFinishAttempt):
+                return StartupFinishAttempt(expected_binding, False)
+            return attempt
+
+        self._submit(resume)
+
+    def cancel_pending_startup_finish(self) -> None:
+        """Withdraw automatic retry before an explicit capture transition.
+
+        Returns:
+            None: Fences unclaimed inspection and keeps any already admitted
+                command observable until its real completion.
+        """
+        intent = self._startup_finish_intent
+        if intent is not None and not intent.cancel():
+            # Admission already belongs to this command. Observe its result,
+            # but withdraw every later automatic retry.
+            self._startup_retry_deadline = None
+            self._startup_retry_at = None
+            return
+        self._startup_finish_intent = None
+        self._startup_retry_deadline = None
+        self._startup_retry_at = None
+        self._startup_resume_binding = None
+        self._startup_resume_candidate = None
 
     def retry_context_cleanup(self) -> None:
         """Retry the existing temporary key closure after the capture stopped.
@@ -2247,6 +2458,7 @@ class QtCapture(QWidget):
             None: Reads the live owner's committed evidence independently of
                 the serialized mutation command lane.
         """
+        self.cancel_pending_startup_finish()
         if self.commands.snapshot().alive:
             self._review_read_lane.submit(self._run_review_read)
         else:
@@ -2402,6 +2614,7 @@ class QtCapture(QWidget):
     def _submit(
         self, command: Callable[[], CaptureResult | None], *,
         dispatch: bool = False, allow_protected: bool = False,
+        refresh_preferences: bool = False,
     ) -> None:
         """Run the next admitted operator command on one lane.
 
@@ -2410,6 +2623,8 @@ class QtCapture(QWidget):
             dispatch (bool): Present the result with the Flight OFP controls.
             allow_protected (bool): Allow exact current-worker Finish, Stop or
                 passive review through unrelated shell activity.
+            refresh_preferences (bool): Read the saved Flight preferences on
+                this lane after a preference mutation, including a failure.
         Returns:
             None: The command runs off the UI thread, with no queued duplicate.
         """
@@ -2442,10 +2657,19 @@ class QtCapture(QWidget):
             Returns:
                 None: Publishes a result when available after command completion.
             """
+            command_failure = ''
             try:
                 result = command()
             except (OSError, RuntimeError, ValueError) as error:
                 result = self.sanitize(str(error))
+                command_failure = result
+            if refresh_preferences:
+                try:
+                    preferences = FlightPreferences.load(self.root)
+                except (OSError, RuntimeError, ValueError):
+                    preferences = None
+                publish(PreferenceMutationResult(preferences, command_failure))
+                return
             if result is not None:
                 publish(result)
 
@@ -2459,26 +2683,60 @@ class QtCapture(QWidget):
         Returns:
             None: Updates status or opens one native review dialog.
         """
-        if isinstance(result, CaptureUtcPreferenceResult):
-            self._utc_sync_enabled = result.enabled
-            self._pending_utc_sync = None
-            self._previous_utc_sync = None
-            self._set_utc_toggle(result.enabled)
+        if isinstance(result, PreferenceMutationResult):
+            if result.preferences is not None:
+                self._preferences = result.preferences
+            self._restore_preferences()
+            if result.command_failure:
+                self.status.setText(gettext(result.command_failure))
+            elif result.preferences is None:
+                self.status.setText(recovery_text(self.language, 'watch_preferences_unverified'))
+            return
+        if isinstance(result, StartupFinishAttempt):
+            if self._startup_finish_intent is None:
+                return
+            self._startup_finish_intent = None
+            if result.binding is not None:
+                self._startup_resume_binding = result.binding
+            if (result.retry_io and not result.admitted
+                    and self._startup_retry_deadline is not None):
+                now = time.monotonic()
+                if now < self._startup_retry_deadline:
+                    self._startup_retry_at = min(
+                        self._startup_retry_deadline,
+                        now + FINISH_INSPECTION_RETRY_SECONDS,
+                    )
+                    self.status.setText(gettext(
+                        'Will retry reading the saved Finish request.',
+                    ))
+                else:
+                    self._startup_retry_deadline = None
+                    self._startup_retry_at = None
+                    self._startup_resume_binding = None
+                    self._startup_resume_candidate = None
+            else:
+                self._startup_retry_deadline = None
+                self._startup_retry_at = None
+                self._startup_resume_binding = None
+                self._startup_resume_candidate = None
         elif type(result) is bool:
             if result:
                 self._legacy_revocation = None
                 self.credentials_changed.emit()
         elif isinstance(result, str):
+            if self._startup_finish_intent is not None:
+                self._startup_finish_intent = None
+                self._startup_retry_deadline = None
+                self._startup_retry_at = None
+                self._startup_resume_binding = None
+                self._startup_resume_candidate = None
             self._review_after_queue = False
             label = self.dispatch_status if self._dispatch_feedback else self.status
             label.setText(gettext(result))
+            if label is self.status:
+                label.show()
             if self._dispatch_feedback:
                 self.dispatch_status_changed.emit(gettext(result))
-            if self._pending_utc_sync is not None:
-                self._pending_utc_sync = None
-                self._utc_sync_enabled = bool(self._previous_utc_sync)
-                self._previous_utc_sync = None
-                self._set_utc_toggle(self._utc_sync_enabled)
         elif isinstance(result, DispatchResult):
             key = 'simbrief_loaded' if result.saved else 'simbrief_ready'
             status_text = (
@@ -2767,6 +3025,74 @@ class QtCapture(QWidget):
             with QSignalBlocker(control):
                 control.setChecked(enabled)
 
+    def _load_preferences(
+        self, cancelled: Event, publish: Callable[[FlightPreferences], None],
+    ) -> None:
+        """Read the exact saved choice without blocking the Qt owner.
+
+        Args:
+            cancelled (Event): Read-lane generation fence for this view.
+            publish (Callable[[FlightPreferences], None]): Current-generation
+                receiver for the immutable saved settings value.
+        Returns:
+            None: Publishes one verified snapshot unless the view was withdrawn.
+        """
+        if cancelled.is_set():
+            return
+        try:
+            preferences = FlightPreferences.load(self.root)
+        except (OSError, ValueError) as error:
+            if not _is_transient_preference_read(error):
+                raise
+            if cancelled.wait(CAPTURE_PREFERENCES_RETRY_DELAY_SECONDS):
+                return
+            preferences = FlightPreferences.load(self.root)
+            if preferences == FlightPreferences():
+                try:
+                    (self.root / 'preferences.json').lstat()
+                except FileNotFoundError as missing:
+                    raise ValueError(
+                        'Flight preferences disappeared during verification.',
+                    ) from missing
+                except OSError as unavailable:
+                    raise ValueError(
+                        'Flight preferences need verification.',
+                    ) from unavailable
+        if not cancelled.is_set():
+            publish(preferences)
+
+    def _accept_loaded_preferences(self, preferences: FlightPreferences) -> None:
+        """Adopt a read result only while this capture view still owns it.
+
+        Args:
+            preferences (FlightPreferences): Exact saved snapshot read for this
+                capture view's workspace.
+        Returns:
+            None: Enables preference actions only after applying that snapshot.
+        """
+        if self._preferences_verified:
+            return
+        self._preferences = preferences
+        self._preferences_verified = True
+        self._restore_preferences()
+        if self.status.text() == gettext('Loading Flight preferences…'):
+            self.status.clear()
+        self._poll()
+
+    def _finish_preferences_load(self, failure: str) -> None:
+        """Keep edits disabled when the saved choice cannot be verified.
+
+        Args:
+            failure (str): Read error category supplied by the bounded lane.
+        Returns:
+            None: Retains the provisional display and reports unavailable state.
+        """
+        if failure and not self._preferences_verified:
+            self.status.setText(recovery_text(
+                self.language, 'watch_preferences_unverified',
+            ))
+            self._poll()
+
     def _save_preferences(self, _checked: bool) -> None:
         """Publish the whole Flight choice through its current workspace owner.
 
@@ -2775,11 +3101,17 @@ class QtCapture(QWidget):
         Returns:
             None: Commits accepted controls and current live acquisition gating.
         """
+        if not self._preferences_verified:
+            self._restore_preferences()
+            return
         preferences = replace(
             self._preferences, recording=self.record.isChecked(), reports=self.reports.isChecked(),
             languages=tuple(code for code, choice in self.editions.items() if choice.isChecked()),
         )
-        self._submit(lambda: self.commands.set_preferences(preferences))
+        self._submit(
+            lambda: self.commands.set_preferences(preferences),
+            refresh_preferences=True,
+        )
 
     def _finished(self, failure: str) -> None:
         """Release the command gate and refresh the accepted profile controls.
@@ -2790,6 +3122,12 @@ class QtCapture(QWidget):
             None: Allows the next independent user operation.
         """
         relaunch, self._checkpoint_relaunch = self._checkpoint_relaunch, None
+        if failure and self._startup_finish_intent is not None:
+            self._startup_finish_intent = None
+            self._startup_retry_deadline = None
+            self._startup_retry_at = None
+            self._startup_resume_binding = None
+            self._startup_resume_candidate = None
         self._busy = False
         self._watch_start_requested = False
         self._watch_start_cancel_requested = False
@@ -2800,8 +3138,6 @@ class QtCapture(QWidget):
             if self._dispatch_feedback:
                 self.dispatch_status_changed.emit(message)
         self._dispatch_feedback = False
-        self._preferences = FlightPreferences.load(self.root)
-        self._restore_preferences()
         state = self.commands.snapshot()
         if (self._progress_dialog is not None and self._progress_dialog.isVisible()
                 and self._retained_only(state)):
@@ -2825,6 +3161,9 @@ class QtCapture(QWidget):
             None: Updates responsive buttons, phase, queue and Flight controls.
         """
         self._sync_presence_demand()
+        preference = getattr(self.commands, 'utc_preference', None)
+        if isinstance(preference, UtcPreference):
+            preference.poll()
         for lane in (
             self._lane, self._folder_inspection_lane,
             self._retained_summary_lane, self._review_preview_lane,
@@ -2845,7 +3184,9 @@ class QtCapture(QWidget):
             if isinstance(event, tuple):
                 level, message = event
                 safe = self.sanitize(message)
-                self.status.setText(gettext(safe))
+                if message != UTC_PREFERENCE_RETRY_MESSAGE:
+                    self.status.setText(gettext(safe))
+                    self.status.show()
                 self.activity.emit(level, safe)
             elif event.get('kind') == 'api_key_revoked':
                 payload = event.get('payload')
@@ -2879,7 +3220,29 @@ class QtCapture(QWidget):
         if not self._busy:
             if self._awaiting_revocation_cleanup:
                 self.retry_legacy_revocation_cleanup()
-            self.commands.reconcile_workers(retire_context=not self.protected())
+            unprotected = not self.protected()
+            self.commands.reconcile_workers(
+                retire_context=unprotected, start_utc=unprotected,
+            )
+        startup_now = time.monotonic()
+        if (self._startup_retry_deadline is not None
+                and startup_now >= self._startup_retry_deadline):
+            self.cancel_pending_startup_finish()
+        elif (self._startup_retry_at is not None
+                and startup_now >= self._startup_retry_at
+                and not self._busy and not self.protected()
+                and not self.start_blocked()):
+            self._startup_retry_at = None
+            self.resume_pending_finish()
+        if self._queued_reset and not self._busy and not self.protected():
+            self._queued_reset = False
+            self.resume_reset(preserve_queued_start=True)
+            return
+        if (self._queued_start and not self._busy
+                and not self.protected() and not self.start_blocked()):
+            self._queued_start = False
+            self.start()
+            return
         state = self.commands.snapshot()
         lifecycle_provider = getattr(self.commands, 'lifecycle_snapshot', None)
         lifecycle = lifecycle_provider() if callable(lifecycle_provider) else None
@@ -2953,6 +3316,9 @@ class QtCapture(QWidget):
             self._reported_import_admission = import_admission
             self.import_admission_changed.emit(import_admission)
         permitted = not self._busy and not self.protected()
+        utc_save_pending = (
+            isinstance(preference, UtcPreference) and preference.pending
+        )
         worker_permitted = not self._busy
         stage = ('finishing' if state.finishing else 'running' if state.capturing
                  else 'starting' if self._busy else 'pending' if self._pending else 'stopped')
@@ -2961,7 +3327,8 @@ class QtCapture(QWidget):
             self._header_state = header
             self.header_changed.emit(*header)
         controls = (
-            state, permitted, self._pending,
+            state, permitted, self._pending, utc_save_pending,
+            self._preferences_verified,
             self._linked_upload_selection_known, self._linked_upload_selected,
             self._queue_review_state, self._queue_dispatch_active,
             retained_stop_pending,
@@ -2974,17 +3341,24 @@ class QtCapture(QWidget):
             self._refresh_progress_dialog(state)
             return
         self._rendered_controls = controls
-        if self._pending_utc_sync is None and self._utc_sync_enabled != state.utc_enabled:
+        if self._utc_sync_enabled != state.utc_enabled:
             self._utc_sync_enabled = state.utc_enabled
             self._set_utc_toggle(state.utc_enabled)
-        self.utc_toggle.setEnabled(permitted and not state.finishing)
+        self.utc_toggle.setEnabled(
+            (permitted and not state.finishing) or self._utc_sync_enabled,
+        )
         telemetry_caption = self._telemetry_caption(state.telemetry)
         if self.flight_preview.text() != telemetry_caption:
             self.flight_preview.setText(telemetry_caption)
-        utc_caption = utc_status_caption(state.utc)
+        utc_caption = (
+            gettext('UTC preference save pending') if utc_save_pending
+            else utc_status_caption(state.utc)
+        )
         if self.utc_status.text() != utc_caption:
             self.utc_status.setText(utc_caption)
-        self._utc_status_active = bool(state.utc) and state.utc != 'UTC sync stopped'
+        self._utc_status_active = utc_save_pending or (
+            bool(state.utc) and state.utc != 'UTC sync stopped'
+        )
         self.utc_status.setVisible(
             bool(self._flight_context) and self._utc_status_active,
         )
@@ -3038,10 +3412,7 @@ class QtCapture(QWidget):
             self.watcher_state.setText(watcher_status)
         retained_only = self._retained_only(state)
         self.flight_preview.setVisible(not retained_only)
-        self.start_button.setEnabled(
-            worker_permitted and not self.start_blocked() and not state.alive
-            and not self._pending and not state.context_cleanup_failed,
-        )
+        self.start_button.setEnabled(True)
         self.retry_access_button.setVisible(state.context_cleanup_failed)
         self.retry_access_button.setEnabled(permitted and not state.alive)
         self.retry_revocation_button.setVisible(state.revocation_cleanup_pending)
@@ -3082,15 +3453,17 @@ class QtCapture(QWidget):
             self._pending or state.context_cleanup_failed
             or state.revocation_cleanup_pending,
         )
-        self.reset_button.setEnabled(permitted)
-        self.start_button.setVisible(not state.resume_available)
+        self.reset_button.setEnabled(self._preferences_verified)
+        self.start_button.setVisible(True)
         self.resume_button.setVisible(state.resume_available)
         self.resume_button.setEnabled(permitted and not state.alive)
         if state.resume_available:
             self.review_button.setEnabled(False)
             self.finish_button.setEnabled(False)
         for choice in (self.record, self.reports, *self.editions.values()):
-            choice.setEnabled(permitted and not state.finishing)
+            choice.setEnabled(
+                self._preferences_verified and permitted and not state.finishing,
+            )
         simbrief_caption = (
             tr(self.language, 'simbrief_loading_short')
             if self._dispatch_feedback and self._busy
@@ -3138,6 +3511,7 @@ class QtCapture(QWidget):
         Returns:
             None: Retires the capture view before the application exits.
         """
+        self.cancel_pending_startup_finish()
         self._timer.stop()
         if self._presence is not None:
             self._presence.set_active(False)
@@ -3154,6 +3528,7 @@ class QtCapture(QWidget):
         self._retained_summary_lane.close()
         self._review_preview_lane.close()
         self._review_read_lane.close()
+        self._preferences_lane.close()
         self._lane.close()
         if not self.busy():
             self.commands.close()

@@ -61,14 +61,22 @@ child loads only its owned local test modules, validates every requested identit
 against standard discovery in those modules, and retains normal module/class
 fixtures and the selected-subset report marker. This removes repeated unrelated
 imports without narrowing parent coverage, adding a parallel registry or changing
-the existing 90-second child and 480-second whole-run limits. Ten serial groups
-keep the viewer, four measured classes, the paired native visual suite and the
-Tk shell focus class exclusive, then split only the canonical remainder into
-three deterministic, class-preserving shards. The shell class owns a real Tk
+the existing 90-second child and 480-second whole-run limits. Fourteen serial
+groups give the native viewer two consecutive slices. The four measured
+filesystem and preload classes, paired native visuals and Tk shell focus each
+keep their own child. Native Watcher restart has two exact subgroups for
+late recovery and tray exit, and for ordinary retry and ambiguous upload
+recovery. Four deterministic, class-preserving children cover the canonical
+remainder. The shell class owns a real Tk
 focus operation that caused Linux/Xvfb SIGSEGVs in hosted partitions 7 on runs
 310 and 8621, losing 537 otherwise-discovered test identities. A fresh Tcl/Tk
 process preserves the actual focus assertion while limiting any native crash
-to that class. The coordinator weights the measured slower remainder classes
+to that class. In both attempts of Windows run `46786222307`, the remainder
+child reached 90 seconds while running the last native Watcher restart case.
+The whole restart class took 39.27 seconds in complete Windows run
+`46774279089`. It gets an exclusive child so its paced restart and retry do
+not consume time assigned to unrelated tests. The coordinator weights the
+measured slower remainder classes
 using hosted Windows timings. The Qt visual-delegated suite uses the native Qt
 and wide viewport costs observed in run `45991503477`. The complete ordinary
 suite uses its own weights to cover the Tk-only Windows environment.
@@ -77,13 +85,13 @@ The issue 445 Windows, Linux and macOS Qt qualification uses a registered two-su
 split to keep the measured visual class outside the ordinary coordinator's
 unchanged 480-second ceiling. `winapp-partitioned-no-visual` discovers the same
 complete canonical inventory, reports the exact `VisualParityTests` IDs as
-delegated, and runs every other identity in nine class-preserving processes
+delegated, and runs every other identity in ten class-preserving processes
 with the unchanged 90-second child cap. The following `winapp-visual-parity`
 suite reads that exact retained report and runs each delegated ID through
 standard unittest discovery in its own 90-second child. It rejects a different
 selected set or Python runtime. Each Qt job requires both
 central audit results on the same checkout, platform and SHA. The ordinary
-`winapp-partitioned` suite remains a complete ten-process run for other
+`winapp-partitioned` suite remains a complete eleven-process run for other
 callers. The split does not change visual assertions, per-test limits, or the
 ordinary suite's coverage; reports bind the nonvisual and delegated sets into
 one exact, disjoint canonical identity union.

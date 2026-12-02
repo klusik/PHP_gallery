@@ -18,11 +18,14 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 from test_watcher_tree_reconciliation import FakeTreeview, MAIN, TEST_VIEW_FRACTIONS
 from uploader.import_ui_snapshot import ImportProgressSnapshot, new_worker_generation
+from uploader.localization import gettext
 from uploader.models import ImportItem, ImportJob
+from uploader.watcher.health import WatchHealthFacts
 
 # Purpose: Synchronize two independent real worker mutations before persistence.
 # Type: int; Units: participants; Scope: parallel dirty-row regression.
@@ -131,6 +134,72 @@ class ImportProgressPresentationTests(unittest.TestCase):
         self.assertEqual(saved.revision + 1, recovered.revision)
         self.assertEqual(("a",), tuple(row.item_id for row in recovered.items))
         self.assertEqual("hashing", recovered.items[0].state)
+
+    def test_tk_import_retry_caption_clears_and_preserves_a_pause(self) -> None:
+        """Use cached FIFO retry facts in the existing Tk Import status.
+
+        Returns:
+            None: Sets the reason and deadline once, clears them on useful
+                progress and leaves a later explicit pause in control.
+        """
+        app = self._app()
+        app.flights = SimpleNamespace(ui_language=mock.Mock())
+        app.flights.ui_language.get.return_value = 'en'
+        status = mock.Mock()
+        status.get.return_value = 'Import running'
+        app.manual_status_var = status
+        consumer = mock.Mock()
+        # A fixed Unix timestamp makes the rendered deadline independent of
+        # runner timing. No thread or fixture waits for that date.
+        due = 2_000_000_000.0
+        waiting = WatchHealthFacts(
+            head_state='retry_wait', head_phase='inventory',
+            pending_count=1, retry_at_wall=due, http_status=503,
+        )
+        consumer.health_snapshot.return_value = waiting
+        self.worker._fifo_consumer = consumer
+        with mock.patch.object(self.worker, 'is_alive', return_value=True):
+            self.assertIs(waiting, self.worker.latest_import_retry_health())
+            app._refresh_import_retry_caption()
+            caption = status.set.call_args.args[0]
+            self.assertIn('Gallery inventory will be retried (HTTP 503)', caption)
+            self.assertIn(time.strftime('%H:%M:%S', time.localtime(due)), caption)
+            status.get.return_value = caption
+            app._refresh_import_retry_caption()
+            status.set.assert_called_once_with(caption)
+
+            consumer.health_snapshot.return_value = replace(waiting, head_state='preparing')
+            app._refresh_import_retry_caption()
+            status.set.assert_called_with(gettext('Import running'))
+
+            # The same accepted Import head can wait on local source recovery;
+            # the cached shared projection reports it without another action.
+            source_waiting = replace(
+                waiting, head_phase='source', retry_at_wall=None,
+                http_status=None,
+            )
+            consumer.health_snapshot.return_value = source_waiting
+            self.assertIs(
+                source_waiting, self.worker.latest_import_retry_health(),
+            )
+            app._refresh_import_retry_caption()
+            source_caption = status.set.call_args.args[0]
+            self.assertIn('Waiting for the source file', source_caption)
+            status.get.return_value = source_caption
+            consumer.health_snapshot.return_value = replace(
+                source_waiting, head_state='preparing',
+            )
+            app._refresh_import_retry_caption()
+            status.set.assert_called_with(gettext('Import running'))
+
+            consumer.health_snapshot.return_value = source_waiting
+            app._refresh_import_retry_caption()
+            status.reset_mock()
+            self.worker.set_paused(True)
+            status.get.return_value = 'Import paused'
+            app._refresh_import_retry_caption()
+            status.set.assert_not_called()
+        self.store.save_job.assert_not_called()
 
     def test_two_mutations_before_the_first_save_share_a_revision(self) -> None:
         """Include both changed rows in the first save after concurrent mutation.

@@ -95,6 +95,7 @@ class NativeThumbnailBatchTests(unittest.TestCase):
         Returns:
             None: Worker admission uses the small first request, then respects
                 each saved choice and retains the four-item legacy result bound.
+                The viewer owns its Tk variables without a default root.
         """
         page, presentation, image_bytes = self._gallery_data()
         empty = replace(page, photos=())
@@ -103,7 +104,9 @@ class NativeThumbnailBatchTests(unittest.TestCase):
         session.thumbnail_batch_preferred.return_value = True
         gallery = linking.LinkedGallery(page.gallery_id, page.parent_id, 'Batches')
         size = THUMBNAIL_BATCH_DEFAULT_SIZE
-        viewer = self._open_viewer(session, gallery, thumbnail_batch_size=lambda: size)
+        # A shell can embed Photos in an explicitly owned Tk interpreter.
+        with mock.patch.object(native_fixture.tk, '_default_root', None):
+            viewer = self._open_viewer(session, gallery, thumbnail_batch_size=lambda: size)
         self.addCleanup(viewer.close)
         self._wait_until(lambda: viewer._worker is None, 'Empty fixture did not settle.')
         viewer._photos = tuple(
@@ -298,9 +301,16 @@ class NativeThumbnailBatchTests(unittest.TestCase):
 
         viewer._select_photo(0)
         self._wait_until(
-            lambda: session.media_photo.called,
-            'The local thumbnail wait blocked foreground detail work.',
+            lambda: viewer._lightbox is not None
+            and viewer._lightbox._photo is not None
+            and native_fixture.ImageTk.getimage(
+                viewer._lightbox._photo,
+            ).getpixel((0, 0))
+            == (220, 35, 45, 255),
+            'Foreground detail did not render during the held retry witness.',
         )
+        self.assertFalse(previous_finished.is_set())
+        self.assertEqual(1, session.media_thumbnails.call_count)
         retry_deadline = (
             time.monotonic() + linking.THUMBNAIL_BATCH_RETRY_SECONDS
             + native_fixture.TEST_GUI_POLL_SECONDS

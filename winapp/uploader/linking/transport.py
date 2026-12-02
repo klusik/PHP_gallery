@@ -796,7 +796,11 @@ def _run_linking_transport(
         | LinkingThumbnailProofChanged | None
     ] = queue.Queue(maxsize=1)
     slot_acquired = False
+    # Thread.start() returning (or raising) does not establish whether the
+    # target acquired ownership. Only admission under this short lock does.
     worker_started = False
+    worker_admission_closed = False
+    worker_admission_lock = threading.Lock()
     slot_release_lock = threading.Lock()
     slot_released = False
 
@@ -817,11 +821,13 @@ def _run_linking_transport(
         control.set_transport_step('slot')
         admission_started = time.perf_counter()
         try:
-            while not slot_acquired:
-                remaining = control.remaining()
-                slot_acquired = _LINKING_TRANSPORT_SLOTS.acquire(
-                    timeout=min(remaining, LINKING_CANCELLATION_POLL_SECONDS),
-                )
+            # The gate polls cancellation without surrendering the caller's
+            # FIFO ticket to later requests between polls.
+            slot_acquired = _LINKING_TRANSPORT_SLOTS.acquire(
+                timeout=control.remaining(), cancelled=cancelled,
+            )
+            if not slot_acquired:
+                raise LinkingError('Linking request expired or was cancelled.')
         finally:
             if timings is not None:
                 timings.slot_wait_ms += (
@@ -837,8 +843,14 @@ def _run_linking_transport(
             """Perform one request and retain the slot until network work ends.
 
             Returns:
-                None: Publishes a response or a sanitized transport failure.
+                None: Publishes a response or a sanitized transport failure
+                    after admission; a withdrawn late start has no effects.
             """
+            nonlocal worker_started
+            with worker_admission_lock:
+                if worker_admission_closed:
+                    return
+                worker_started = True
             outcome: (
                 _TransportResult | LinkingHttpsError | LinkingMediaUnavailable
                 | LinkingResponseError | LinkingRevisionUnsupported
@@ -912,9 +924,15 @@ def _run_linking_transport(
                 target=worker, name='PHPGalleryLinkTransport', daemon=True,
             )
             thread.start()
-            worker_started = True
-        except RuntimeError:
-            raise LinkingError('Linking transport could not start.') from None
+        except Exception:
+            with worker_admission_lock:
+                admitted = worker_started
+                if not admitted:
+                    worker_admission_closed = True
+            if not admitted:
+                raise LinkingError('Linking transport could not start.') from None
+            # A wrapper raised after admission. The worker still owns the
+            # physical slot and its actual response, even if it already ended.
 
         while True:
             remaining = control.remaining()
@@ -956,10 +974,15 @@ def _run_linking_transport(
             operation_finished=control.operation_finished,
         ) from None
     finally:
+        # Fence a target that has not entered yet before releasing admission.
+        # Once the worker has entered, only its finally owns physical release.
+        with worker_admission_lock:
+            worker_admission_closed = True
+            admitted = worker_started
         control.stop()
-        if slot_acquired and not worker_started:
+        if slot_acquired and not admitted:
             release_slot_once()
-        if not worker_started:
+        if not admitted:
             control.mark_finished()
 
 

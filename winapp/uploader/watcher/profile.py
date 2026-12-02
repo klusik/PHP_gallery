@@ -76,9 +76,35 @@ WATCHER_ACTIVE_CAPTURE_MAX_MARKERS = 1024
 WATCHER_ACTIVE_CAPTURE_MAX_BYTES = 256 * 1024
 
 
+@dataclass(frozen=True)
+class ActiveCaptureJournalWitness:
+    """Project one validated active capture marker for missing-journal waits.
+
+    Attributes:
+        binding (str): Exact saved upload destination fingerprint.
+        scope (str): Durable upload scope selected before capture began.
+        folder (str): Lexical source root recorded by the capture owner.
+        folder_device (int): Source root device identity.
+        folder_inode (int): Source root inode or equivalent identity.
+        recursive (bool): Whether the captured source included descendants.
+        session_id (str): Exact durable flight session identity.
+        session_directory (str): Exact profile-owned session directory path.
+    """
+
+    binding: str
+    scope: str
+    folder: str
+    folder_device: int
+    folder_inode: int
+    recursive: bool
+    session_id: str
+    session_directory: str
+
+
 def arm_active_capture_scope(
     profile_root: Path, session_directory: Path, binding: str, scope: str,
-    folder: Path, recursive: bool, session_id: str,
+    folder: Path, recursive: bool, session_id: str, *,
+    allow_historical_overlap: bool = False,
 ) -> None:
     """Durably protect one exact source scope before its first baseline scan.
 
@@ -90,6 +116,9 @@ def arm_active_capture_scope(
         folder (Path): Exact absolute source root stored by the queue journal.
         recursive (bool): Whether the journal scans descendant folders.
         session_id (str): Exact opaque flight session identifier.
+        allow_historical_overlap (bool): Permit a new session to share a
+            source root with retained sessions. Its initial scan must establish
+            a complete baseline before it admits later file generations.
     Returns:
         None: Readback-confirmed witness precedes any initial source scan.
     Raises:
@@ -151,8 +180,9 @@ def arm_active_capture_scope(
             if _read_active_capture(marker, profile_root) != document:
                 raise OSError('Active capture protection changed unexpectedly.')
             return
-        entries = list(marker_root.iterdir())
-        if len(entries) >= WATCHER_ACTIVE_CAPTURE_MAX_MARKERS:
+        entries = [] if allow_historical_overlap else list(marker_root.iterdir())
+        if (not allow_historical_overlap
+                and len(entries) >= WATCHER_ACTIVE_CAPTURE_MAX_MARKERS):
             raise OSError('Active capture protections need explicit review.')
         for entry in entries:
             if not _local_entry(entry) or entry.suffix != '.json':
@@ -751,6 +781,54 @@ def _read_active_capture(
         raise OSError('Active capture protection needs review.') from exc
 
 
+def active_capture_journal_witness(
+    directory: Path, binding: str,
+) -> ActiveCaptureJournalWitness | None:
+    """Read exact active capture authority for a temporarily missing journal.
+
+    Args:
+        directory (Path): Exact pending flight session under the profile.
+        binding (str): Verified upload binding of the pending plan.
+    Returns:
+        ActiveCaptureJournalWitness | None: Validated matching scope projection,
+            or None when no exact armed marker exists. This grants no Finish.
+    Raises:
+        OSError: A present scope is unsafe or cannot be verified.
+    """
+    profile_root = directory.parent.parent
+    marker_root = profile_root / WATCHER_ACTIVE_CAPTURE_DIRECTORY
+    marker = marker_root / f'{directory.name}.json'
+    if not _local_entry(marker_root, directory=True) or not _local_entry(marker):
+        return None
+    saved = _read_active_capture(marker, profile_root)
+    if (saved['binding'] != binding
+            or saved['session_directory']
+            != os.path.normcase(os.path.abspath(directory))):
+        return None
+    return ActiveCaptureJournalWitness(
+        binding=saved['binding'], scope=saved['scope'],
+        folder=saved['folder'], folder_device=saved['folder_device'],
+        folder_inode=saved['folder_inode'], recursive=saved['recursive'],
+        session_id=saved['session_id'],
+        session_directory=saved['session_directory'],
+    )
+
+
+def active_capture_expects_journal(directory: Path, binding: str) -> bool:
+    """Check whether an unfinished plan has an independently armed queue.
+
+    Args:
+        directory (Path): Exact pending flight session under the profile.
+        binding (str): Verified upload binding of the pending plan.
+    Returns:
+        bool: True if an active scope names this plan and binding. This is
+            evidence for retrying a read of the missing journal only.
+    Raises:
+        OSError: A present scope is unsafe or cannot be verified.
+    """
+    return active_capture_journal_witness(directory, binding) is not None
+
+
 def _active_capture_overlaps(
     profile_root: Path, recursive: bool, candidate_path: str,
     candidate_identity: tuple[int, int], active_session_id: str | None,
@@ -1095,11 +1173,7 @@ def discard_capture_queues(lease: WorkspaceLease) -> tuple[int, int]:
         OSError: An owned file cannot be safely inspected or retired. Repeating
             the operation after a partial write is safe.
     """
-    lease.verify()
-    for name in WATCHER_CONTINUATION_FILES:
-        path = lease.root / name
-        if _local_entry(path):
-            path.unlink()
+    discard_watcher_continuations(lease)
     plans_closed = journals_removed = 0
     for directory in lease.root.iterdir():
         info = directory.lstat()
@@ -1141,6 +1215,58 @@ def discard_capture_queues(lease: WorkspaceLease) -> tuple[int, int]:
         replace(preferences, recording=FlightPreferences().recording).save(lease.root)
     lease.verify()
     return plans_closed, journals_removed
+
+
+def discard_capture_admission_markers(profile_root: Path) -> None:
+    """Retire profile-wide source admission markers during factory reset.
+
+    Args:
+        profile_root (Path): Canonical uploader profile containing the marker
+            registries used by Watcher workers.
+    Returns:
+        None: Both Watcher marker registries have been retired.
+    Raises:
+        OSError: A registry entry is redirected, unsafe, or cannot be retired.
+    """
+    with accepted_work_owner(profile_root):
+        for name in (
+            WATCHER_ACTIVE_CAPTURE_DIRECTORY,
+            WATCHER_CAPACITY_HANDOFF_DIRECTORY,
+        ):
+            root = profile_root / name
+            if not _local_entry(root, directory=True):
+                continue
+            for entry in root.iterdir():
+                if not _local_entry(entry):
+                    raise OSError('Watcher admission history needs review.')
+                entry.unlink()
+                if _local_entry(entry):
+                    raise OSError('Watcher admission marker could not be retired.')
+            root.rmdir()
+            if _local_entry(root, directory=True):
+                raise OSError('Watcher admission registry could not be retired.')
+
+
+def discard_watcher_continuations(lease: WorkspaceLease) -> None:
+    """Retire saved restart intents when a newer explicit Start supersedes them.
+
+    Args:
+        lease (WorkspaceLease): Exact flight workspace owner at the new-start
+            publication boundary.
+    Returns:
+        None: Saved Watcher restart records have been retired.
+    Raises:
+        OSError: A continuation path is unsafe or cannot be retired.
+    """
+    lease.verify()
+    for name in WATCHER_CONTINUATION_FILES:
+        path = lease.root / name
+        if not _local_entry(path):
+            continue
+        path.unlink()
+        if _local_entry(path):
+            raise OSError('Watcher continuation could not be retired.')
+    lease.verify()
 
 
 def discard_once_queues(profile: Path) -> int:

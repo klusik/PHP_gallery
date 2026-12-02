@@ -20,12 +20,26 @@ import {fileURLToPath} from 'node:url';
 import {runHeadlessBrowserFixture} from './support/headless_browser_fixture.mjs';
 
 /**
- * Bound an isolated renderer or browser journey.
+ * Bound an isolated renderer or browser interaction.
  * Type: number. Units: milliseconds. Scope: one render or browser result.
  * Consumers: execFileSync, runHeadlessBrowserFixture and runFirefox.
- * Rationale: 15000 covers a fresh profile and the short loopback request chain.
+ * Rationale: 15000 covers a Chromium profile or the short loopback request chain.
  */
 const DEADLINE_MS = 15000;
+/**
+ * Bound creation of the disposable Firefox session.
+ * Type: number. Units: milliseconds. Scope: one driver and its fresh Firefox profile.
+ * Consumers: runFirefox driver discovery and WebDriver session creation.
+ * Rationale: 40000 allows the hosted runner to finish cold startup before timing navigation.
+ */
+const FIREFOX_STARTUP_MS = 40000;
+/**
+ * Bound each Firefox shutdown step independently of navigation.
+ * Type: number. Units: milliseconds. Scope: one session deletion or driver exit.
+ * Consumers: runFirefox teardown.
+ * Rationale: 5000 gives each local teardown step time to finish within the audit cutoff.
+ */
+const FIREFOX_STOP_MS = 5000;
 /**
  * Check the approval page at its desktop and touch-friendly widths.
  * Type: Array<{width:number,height:number}>. Units: CSS pixels.
@@ -170,7 +184,7 @@ const origin = 'http://127.0.0.1:' + server.address().port;
 /**
  * Read the ephemeral loopback address selected by GeckoDriver.
  * @param {import('node:stream').Readable} output GeckoDriver's stdout.
- * @param {AbortSignal} deadline Signal bounding the browser journey.
+ * @param {AbortSignal} deadline Signal bounding driver startup.
  * @return {Promise<string>} HTTP origin of the driver, or a rejected startup error.
  */
 async function firefoxDriverOrigin(output, deadline) {
@@ -193,10 +207,10 @@ async function firefoxDriverOrigin(output, deadline) {
 }
 
 /**
- * Send a local WebDriver command with the shared journey deadline.
+ * Send a local WebDriver command within the current phase's deadline.
  * @param {string} url Absolute session or navigation endpoint on loopback.
  * @param {string} payload Encoded JSON for session capabilities or target URL.
- * @param {AbortSignal} deadline Signal bounding the browser journey.
+ * @param {AbortSignal} deadline Signal bounding the command's startup or navigation phase.
  * @return {Promise<Response>} Successful driver response, or a rejected command error.
  */
 async function firefoxCommand(url, payload, deadline) {
@@ -219,18 +233,18 @@ async function firefoxCommand(url, payload, deadline) {
 async function runFirefox(driverDirectory, result) {
     // A non-hidden profile root is visible to both GeckoDriver and Firefox.
     const profile = await mkdtemp(path.join(homedir(), 'linking-firefox-'));
-    const deadline = AbortSignal.timeout(DEADLINE_MS);
+    const startup = AbortSignal.timeout(FIREFOX_STARTUP_MS);
     const driver = spawn(path.join(driverDirectory, 'geckodriver'), [
         '--host', '127.0.0.1', '--port', '0', '--profile-root', profile,
     ], {stdio: ['ignore', 'pipe', 'inherit']});
-    const closed = once(driver, 'close');
-    const stopped = closed.then(([code]) => {
+    const exited = once(driver, 'exit');
+    const stopped = exited.then(([code]) => {
         throw new Error('GeckoDriver exited with code ' + code);
     });
     let session = '';
     try {
         const driverOrigin = await Promise.race([
-            firefoxDriverOrigin(driver.stdout, deadline), stopped,
+            firefoxDriverOrigin(driver.stdout, startup), stopped,
         ]);
         const created = await firefoxCommand(driverOrigin + '/session', JSON.stringify({
             capabilities: {alwaysMatch: {
@@ -246,11 +260,12 @@ async function runFirefox(driverDirectory, result) {
                     },
                 },
             }},
-        }), deadline);
+        }), startup);
         const {value} = await created.json();
         assert.ok(typeof value?.sessionId === 'string' && value.sessionId,
             'GeckoDriver did not create a Firefox session.');
         session = driverOrigin + '/session/' + encodeURIComponent(value.sessionId);
+        const deadline = AbortSignal.timeout(DEADLINE_MS);
         await firefoxCommand(session + '/url', JSON.stringify({url: origin + legacy}), deadline);
         deadline.throwIfAborted();
         return await Promise.race([
@@ -260,10 +275,23 @@ async function runFirefox(driverDirectory, result) {
         ]);
     } finally {
         if (session) {
-            await fetch(session, {method: 'DELETE', signal: deadline}).catch(() => {});
+            await fetch(session, {
+                method: 'DELETE', signal: AbortSignal.timeout(FIREFOX_STOP_MS),
+            }).catch(() => {});
         }
-        driver.kill();
-        await closed.catch(() => {});
+        try {
+            if (driver.pid !== undefined && driver.exitCode === null && driver.signalCode === null) {
+                const terminated = once(driver, 'exit', {
+                    signal: AbortSignal.timeout(FIREFOX_STOP_MS),
+                });
+                driver.kill('SIGKILL');
+                await terminated;
+            }
+        } finally {
+            // A Firefox descendant can keep the driver's pipe open after exit.
+            driver.stdout.destroy();
+            driver.unref();
+        }
         await rm(profile, {recursive: true, force: true});
     }
 }

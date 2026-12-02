@@ -12,7 +12,7 @@
 import math
 import time
 
-from uploader.watcher.health import WatchHealthSnapshot
+from uploader.watcher.health import WatchHealthFacts, WatchHealthSnapshot, project_watch_health
 
 _WATCH_QUEUE_REFRESH_LABELS = {
     'en': 'Refresh queue / safely resume processing',
@@ -81,6 +81,10 @@ _WATCH_RECOVERY_LABELS = {
            "watch_health_reason_transport_state_unknown": "Upload completion is not yet known",
            "watch_health_reason_rate_limited": "Server asked WinApp to wait",
            "watch_health_reason_retry_scheduled": "Next retry is scheduled",
+           "watch_health_retry_source": "Waiting for the source file",
+           "watch_health_retry_preparation": "File preparation will be retried",
+           "watch_health_retry_inventory": "Gallery inventory will be retried",
+           "watch_health_retry_upload": "Upload will be retried",
            "watch_health_reason_uncertain_head": "Upload result is unknown; review this head",
            "watch_health_reason_authorization_required": "Reconnect to the same gallery",
            "watch_health_reason_blocked_head": "Current queue head is blocked",
@@ -190,6 +194,7 @@ _WATCH_RECOVERY_LABELS = {
            "watch_recovery_loading": "Reading pending queue and exact target evidence…",
            "watch_recovery_snapshot_failed": "Pending queue could not be read. No recovery decision is available.",
            "watch_recovery_decision_unexpected": "Recovery decision could not be completed. The item remains pending.",
+           "watch_preferences_unverified": "The flight settings could not be checked. Showing the last known choices.",
            "watch_recovery_intent_pending": "A saved recovery decision is still unresolved. Keep this session and its original files. Retry the saved decision only when the exact target and storage evidence are available.",
            "watch_recovery_retry_saved_decision": "Retry saved decision",
            "watch_recovery_decision_processing": "Saving the selected recovery decision…",
@@ -294,6 +299,10 @@ _WATCH_RECOVERY_LABELS = {
            "watch_health_reason_transport_state_unknown": "Dokončení uploadu zatím není známé",
            "watch_health_reason_rate_limited": "Server požaduje vyčkání",
            "watch_health_reason_retry_scheduled": "Další pokus je naplánován",
+           "watch_health_retry_source": "Čeká se na zdrojový soubor",
+           "watch_health_retry_preparation": "Příprava souboru se zopakuje",
+           "watch_health_retry_inventory": "Kontrola inventáře galerie se zopakuje",
+           "watch_health_retry_upload": "Upload se zopakuje",
            "watch_health_reason_uncertain_head": "Výsledek uploadu není znám; zkontrolujte tuto položku",
            "watch_health_reason_authorization_required": "Znovu se připojte ke stejné galerii",
            "watch_health_reason_blocked_head": "Aktuální hlava fronty je blokována",
@@ -403,6 +412,7 @@ _WATCH_RECOVERY_LABELS = {
            "watch_recovery_loading": "Načítá se čekající fronta a přesný cíl…",
            "watch_recovery_snapshot_failed": "Čekající frontu nelze načíst. Rozhodnutí o obnově nejsou dostupná.",
            "watch_recovery_decision_unexpected": "Rozhodnutí o obnově se nepodařilo dokončit. Položka zůstává ve frontě.",
+           "watch_preferences_unverified": "Nastavení letu se nepodařilo ověřit. Zobrazuji poslední známou volbu.",
            "watch_recovery_intent_pending": "Uložené rozhodnutí o obnově stále není vyřešeno. Ponechte tuto relaci i původní soubory. Zopakujte rozhodnutí až po zpřístupnění přesného cíle a úložiště.",
            "watch_recovery_retry_saved_decision": "Zopakovat uložené rozhodnutí",
            "watch_recovery_decision_processing": "Ukládá se zvolené rozhodnutí o obnově…",
@@ -507,6 +517,10 @@ _WATCH_RECOVERY_LABELS = {
            "watch_health_reason_transport_state_unknown": "Upload-Abschluss noch unbekannt",
            "watch_health_reason_rate_limited": "Server verlangt eine Wartezeit",
            "watch_health_reason_retry_scheduled": "Nächster Versuch ist geplant",
+           "watch_health_retry_source": "Warten auf die Quelldatei",
+           "watch_health_retry_preparation": "Dateivorbereitung wird wiederholt",
+           "watch_health_retry_inventory": "Galerieabgleich wird wiederholt",
+           "watch_health_retry_upload": "Upload wird wiederholt",
            "watch_health_reason_uncertain_head": "Upload-Ergebnis unbekannt; diesen Eintrag prüfen",
            "watch_health_reason_authorization_required": "Mit derselben Galerie erneut verbinden",
            "watch_health_reason_blocked_head": "Aktueller Warteschlangenkopf ist blockiert",
@@ -616,6 +630,7 @@ _WATCH_RECOVERY_LABELS = {
            "watch_recovery_loading": "Ausstehende Warteschlange und genaues Ziel werden gelesen…",
            "watch_recovery_snapshot_failed": "Ausstehende Warteschlange konnte nicht gelesen werden. Keine Wiederherstellungsentscheidung verfügbar.",
            "watch_recovery_decision_unexpected": "Die Wiederherstellungsentscheidung konnte nicht abgeschlossen werden. Der Eintrag bleibt ausstehend.",
+           "watch_preferences_unverified": "Die Flugeinstellungen konnten nicht geprüft werden. Die zuletzt bekannten Einstellungen werden angezeigt.",
            "watch_recovery_intent_pending": "Eine gespeicherte Wiederherstellungsentscheidung ist noch ungeklärt. Behalten Sie diese Sitzung und die Originaldateien. Wiederholen Sie die Entscheidung erst, wenn das genaue Ziel und der Speicherzugriff verfügbar sind.",
            "watch_recovery_retry_saved_decision": "Gespeicherte Entscheidung wiederholen",
            "watch_recovery_decision_processing": "Die ausgewählte Wiederherstellungsentscheidung wird gespeichert…",
@@ -720,6 +735,10 @@ _WATCH_RECOVERY_LABELS = {
            "watch_health_reason_transport_state_unknown": "Uppladdningens slutförande är ännu okänt",
            "watch_health_reason_rate_limited": "Servern ber WinApp att vänta",
            "watch_health_reason_retry_scheduled": "Nästa försök är schemalagt",
+           "watch_health_retry_source": "Väntar på källfilen",
+           "watch_health_retry_preparation": "Filförberedelsen kommer att försökas igen",
+           "watch_health_retry_inventory": "Gallerikontrollen kommer att försökas igen",
+           "watch_health_retry_upload": "Uppladdningen kommer att försökas igen",
            "watch_health_reason_uncertain_head": "Uppladdningsresultatet är okänt; granska köns första post",
            "watch_health_reason_authorization_required": "Återanslut till samma galleri",
            "watch_health_reason_blocked_head": "Köns aktuella första post är blockerad",
@@ -829,6 +848,7 @@ _WATCH_RECOVERY_LABELS = {
            "watch_recovery_loading": "Läser väntande kö och exakt mål…",
            "watch_recovery_snapshot_failed": "Den väntande kön kunde inte läsas. Inget återställningsbeslut är tillgängligt.",
            "watch_recovery_decision_unexpected": "Återställningsbeslutet kunde inte slutföras. Objektet är fortfarande väntande.",
+           "watch_preferences_unverified": "Flyginställningarna kunde inte kontrolleras. De senast kända valen visas.",
            "watch_recovery_intent_pending": "Ett sparat återställningsbeslut är fortfarande olöst. Behåll sessionen och originalfilerna. Försök igen först när exakt mål och lagringsåtkomst är tillgängliga.",
            "watch_recovery_retry_saved_decision": "Försök med sparat beslut igen",
            "watch_recovery_decision_processing": "Det valda återställningsbeslutet sparas…",
@@ -914,6 +934,39 @@ def _format_watch_health_deadline(
     return recovery_text(language, 'watch_health_deadline_at').format(
         timestamp=timestamp,
     )
+
+
+def format_fifo_retry_caption(facts: WatchHealthFacts | None, language: str) -> str:
+    """Show a shared FIFO retry's scope and deadline without touching its owner.
+
+    Args:
+        facts (WatchHealthFacts | None): The current worker's cached retry facts
+            or None after it has left the retry state.
+        language (str): Requested locale code.
+
+    Returns:
+        str: Localized reason and known retry time, a physical wait, or empty
+            when no automatic retry is active.
+    """
+    if not isinstance(facts, WatchHealthFacts) or facts.head_state != 'retry_wait':
+        return ''
+    if facts.physical_transport_active is True:
+        return recovery_text(language, 'watch_health_reason_transport_active')
+    health = project_watch_health(
+        facts, now_monotonic=time.monotonic(), now_wall=time.time(),
+    )
+    phase = facts.head_phase
+    reason_key = 'watch_health_reason_retry_scheduled'
+    if facts.http_status == 429:
+        reason_key = 'watch_health_reason_rate_limited'
+    elif phase in {'source', 'preparation', 'inventory', 'upload'}:
+        reason_key = 'watch_health_retry_' + phase
+    caption = recovery_text(language, reason_key)
+    if facts.http_status is not None:
+        caption += f' (HTTP {facts.http_status})'
+    if health.retry_at_wall and health.retry_at_wall > 0:
+        caption += ' · ' + _format_watch_health_deadline(language, health.retry_at_wall)
+    return caption
 
 
 def format_watch_health_caption(

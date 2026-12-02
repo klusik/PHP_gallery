@@ -23,9 +23,9 @@ class PeriodicAIHeartbeat(threading.Thread):
     """
     Sends periodic lease heartbeats while one AI job is being processed.
 
-    The worker thread owns the actual image analysis. This helper only extends
-    the server lease, which protects long external model runs from being claimed
-    by another companion app after the original lease expires.
+    The worker thread owns the actual image analysis. This helper extends the
+    server lease and records whether the same job's accepted response preserved
+    current authority. An ambiguous or rejected response stops this heartbeat.
     """
 
     def __init__(
@@ -39,6 +39,7 @@ class PeriodicAIHeartbeat(threading.Thread):
         emit: Callable[[str, str], None],
         before_request: Optional[Callable[[], None]] = None,
         terminal_event: Optional[threading.Event] = None,
+        uncertain_event: Optional[threading.Event] = None,
     ) -> None:
         """
         Create a heartbeat thread for one claimed job.
@@ -57,6 +58,8 @@ class PeriodicAIHeartbeat(threading.Thread):
                 or None for non-GUI fixture and compatibility callers.
             terminal_event (Optional[threading.Event]): Shared AI parent signal,
                 or None for an independent heartbeat.
+            uncertain_event (Optional[threading.Event]): Parent claim-authority
+                fence set after any rejected or ambiguous heartbeat.
 
         Returns:
             None: Create a heartbeat thread for one claimed job.
@@ -71,7 +74,10 @@ class PeriodicAIHeartbeat(threading.Thread):
         self.emit = emit
         self.before_request = before_request
         self.terminal_event = terminal_event
+        self.uncertain_event = uncertain_event
         self.stop_event = threading.Event()
+        self.claim_uncertain = threading.Event()
+        self.claim_rejected = threading.Event()
         self.interval = max(AI_HEARTBEAT_MIN_SECONDS, min(120.0, lease_seconds / 3.0))
 
     def stop(self) -> None:
@@ -87,12 +93,12 @@ class PeriodicAIHeartbeat(threading.Thread):
         Send heartbeats until stopped.
 
         Returns:
-            None: Ends after a stop signal or terminal authorization refusal.
+            None: Ends after stopping or any rejected or uncertain heartbeat.
         """
         while not self.stop_event.wait(self.interval):
             try:
                 progress_percent, message = self.progress_callback()
-                http_transport.post_json(
+                response = http_transport.post_json(
                     self.upload_url,
                     self.api_key,
                     {
@@ -107,10 +113,46 @@ class PeriodicAIHeartbeat(threading.Thread):
                     **({'before_request': self.before_request}
                        if self.before_request is not None else {}),
                 )
+                if (
+                    response.get('ok') is not True
+                    or type(response.get('job_id')) is not int
+                    or response.get('job_id') != self.job_id
+                ):
+                    self.claim_uncertain.set()
+                    if self.uncertain_event is not None:
+                        self.uncertain_event.set()
+                    self.stop_event.set()
+                    self.emit(
+                        'warning',
+                        gettext_noop('AI heartbeat authority could not be verified; job stopped.'),
+                    )
+                    return
+            except http_transport.LegacyUploadResponseError as exc:
+                if exc.status == 409:
+                    self.claim_rejected.set()
+                else:
+                    self.claim_uncertain.set()
+                if self.uncertain_event is not None:
+                    self.uncertain_event.set()
+                self.stop_event.set()
+                self.emit(
+                    'warning',
+                    gettext_noop('AI heartbeat authority could not be verified; job stopped.'),
+                )
+                return
             except (ModeCoordinatorError, GalleryKeyRedirectError):
+                self.claim_uncertain.set()
+                if self.uncertain_event is not None:
+                    self.uncertain_event.set()
                 if self.terminal_event is not None:
                     self.terminal_event.set()
                 self.stop_event.set()
                 self.emit('warning', gettext_noop('Gallery authorization could not be verified; AI heartbeat stopped.'))
+                return
             except Exception as exc:  # noqa: BLE001
+                self.claim_uncertain.set()
+                if self.uncertain_event is not None:
+                    self.uncertain_event.set()
+                self.stop_event.set()
                 self.emit("warning", f"AI worker heartbeat failed for job {self.job_id}: {exc}")
+                return

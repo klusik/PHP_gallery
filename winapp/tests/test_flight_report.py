@@ -528,6 +528,33 @@ class FlightReportTests(unittest.TestCase):
                 json.loads(first_manifest.read_text(encoding="utf-8"))["pdf_sha256"],
             )
 
+    def test_render_replaces_redirected_pdf_instead_of_reusing_external_bytes(self) -> None:
+        """Keep a redirected PDF from satisfying local report recovery.
+
+        Returns:
+            None: A symlinked destination is rendered to an owned regular file
+                and its external target remains unchanged.
+        """
+        analysis = self._analysis("MSFS 2024")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            destination = root / "flight-en.pdf"
+            render_report(analysis, "en", destination)
+            external = root / "external.pdf"
+            external.write_bytes(destination.read_bytes())
+            external_before = external.read_bytes()
+            destination.unlink()
+            try:
+                destination.symlink_to(external)
+            except OSError:
+                self.skipTest("Symlink creation is unavailable on this runner.")
+
+            rendered = render_report(analysis, "en", destination)
+
+            self.assertFalse(rendered.is_symlink())
+            self.assertTrue(rendered.is_file())
+            self.assertEqual(external_before, external.read_bytes())
+
     def test_missing_measurement_stays_unavailable(self) -> None:
         """Preserve absent values as unavailable instead of displaying zero.
 

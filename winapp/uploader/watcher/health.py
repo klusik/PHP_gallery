@@ -77,8 +77,9 @@ class WatchHealthFacts:
     """Capture non-secret producer, consumer, transport and lifecycle evidence.
 
     Wall timestamps are durable/display evidence; monotonic fields are only for
-    elapsed time in this process. The monotonic retry deadline is a live 429
-    floor and is never restored across process restart. For physical transport,
+    elapsed time in this process. A live monotonic retry deadline is authoritative
+    while its exact process-local anchor exists and is never restored across
+    process restart. For physical transport,
     None means ownership is unknown, False means no live transport, and True
     means a completion witness remains pending. Lifecycle phase and discovery
     reason are None when no such phase or incomplete discovery is known;
@@ -108,6 +109,7 @@ class WatchHealthFacts:
     consumer_phase_started_monotonic: float | None = None
     consumer_heartbeat_monotonic: float | None = None
     head_state: str | None = None
+    head_phase: str | None = None
     pending_count: int = 0
     retry_at_wall: float | None = None
     retry_monotonic_deadline: float | None = None
@@ -456,14 +458,11 @@ def project_watch_health(
             safe action identifiers. No owner, filesystem, network or GUI is called.
     """
     retry_at_wall = facts.retry_at_wall
-    if (facts.http_status == 429
-            and facts.retry_monotonic_deadline is not None
-            and facts.retry_monotonic_deadline > now_monotonic):
-        monotonic_wall_deadline = now_wall + (
-            facts.retry_monotonic_deadline - now_monotonic
+    if facts.retry_monotonic_deadline is not None:
+        remaining_retry = facts.retry_monotonic_deadline - now_monotonic
+        retry_at_wall = (
+            now_wall + remaining_retry if remaining_retry > 0 else None
         )
-        if retry_at_wall is None or monotonic_wall_deadline > retry_at_wall:
-            retry_at_wall = monotonic_wall_deadline
     transport_phase_age = (
         None if facts.transport_phase_started_monotonic is None else
         max(0.0, now_monotonic - facts.transport_phase_started_monotonic)
@@ -754,7 +753,7 @@ def project_watch_health(
                 retry_at_wall, ("wait_until_retry", "retain_queue"),
             )
     if retry_at_wall is not None and retry_at_wall > now_wall:
-        if (progress_age is not None
+        if (facts.retry_monotonic_deadline is None and progress_age is not None
                 and progress_age >= WATCH_HEALTH_NO_PROGRESS_SECONDS):
             return snapshot(
                 "stalled", "consumer_no_progress", "consumer", "item",

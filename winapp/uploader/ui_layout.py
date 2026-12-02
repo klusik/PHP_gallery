@@ -11,9 +11,12 @@
 
 from dataclasses import dataclass
 from pathlib import Path
+import threading
+import time
 from typing import Literal, Tuple
+from typing import Callable
 
-from .flight_jobs import read_document
+from .flight_jobs import WorkspaceLease, WorkspaceLeaseError, read_document
 from .models import JsonValue
 from .state_store import atomic_write_json
 
@@ -141,6 +144,24 @@ UI_LAYOUT_STATE_MAX_BYTES = 8 * 1024
 # Consumers: WatcherApp._schedule_ui_layout_save.
 # Rationale: 300 ms avoids disk writes during resize drags.
 UI_LAYOUT_SAVE_DELAY_MS = 300
+
+# Purpose: Give a final optional geometry sample time to publish without joining.
+# Type: float. Units: seconds. Scope: Qt close-event observation only.
+# Consumers: QtWindow.closeEvent. Rationale: One second covers the normal
+# debounced local write but does not keep a window open for unavailable storage.
+UI_LAYOUT_CLOSE_FLUSH_SECONDS = 1.0
+
+# Purpose: Retry a short cross-process layout lease contention without blocking UI.
+# Type: float. Units: seconds. Scope: one asynchronous layout writer.
+# Consumers: AsyncLayoutWriter._run. Rationale: A successor process may overlap
+# an outgoing write briefly; this interval keeps retries bounded and cooperative.
+UI_LAYOUT_LEASE_RETRY_SECONDS = 0.1
+
+# Purpose: Serialize only one atomic layout publication across profile processes.
+# Type: str. Units: filename. Scope: the profile's shared layout preference.
+# Consumers: AsyncLayoutWriter._run. Rationale: The lease must not overlap
+# accepted upload or application work ownership.
+UI_LAYOUT_WRITER_LOCK_NAME = "ui-layout.lock"
 
 # Purpose: Keep the Photos hierarchy useful while leaving room for its viewer.
 # Type: int; Units: pixels; Scope: saved tree-pane width.
@@ -319,3 +340,209 @@ def _write_ui_layout(path: Path, state: ViewLayoutState) -> None:
     photos["info_width"] = state.photos_info_width
     document.update({"version": 1, "window": window, "photos": photos})
     atomic_write_json(path, document)
+
+
+class AsyncLayoutWriter:
+    """Coalesce optional layout saves behind a short profile-scoped file lease."""
+
+    def __init__(
+        self, path: Path,
+        publish: Callable[[Path, ViewLayoutState], None] | None = None,
+    ) -> None:
+        """Create a toolkit-neutral writer without touching the profile.
+
+        Args:
+            path (Path): Existing dedicated per-user layout preference path.
+            publish (Callable[[Path, ViewLayoutState], None] | None): Optional
+                atomic publisher seam for deterministic portable fixtures.
+        Returns:
+            None: No file, lock, thread or toolkit is opened at construction.
+        """
+        self.path = path
+        self._publish = publish or _write_ui_layout
+        self._condition = threading.Condition()
+        self._pending: tuple[int, ViewLayoutState] | None = None
+        self._active_generation = 0
+        self._sealed = False
+        self._next_generation = 0
+        self._settled_generation = 0
+        self._failed_generation = 0
+        self._thread: threading.Thread | None = None
+
+    def submit(self, state: ViewLayoutState) -> int:
+        """Queue the newest optional placement, replacing any older pending one.
+
+        Args:
+            state (ViewLayoutState): Validated window and Photos geometry.
+        Returns:
+            int: Monotonic generation that a worker-safe flush probe can observe.
+        Raises:
+            RuntimeError: The outgoing view has already sealed this writer.
+            TypeError: The caller supplied an unvalidated layout object.
+        """
+        if not isinstance(state, ViewLayoutState):
+            raise TypeError("Layout writer requires a validated ViewLayoutState.")
+        with self._condition:
+            if self._sealed:
+                raise RuntimeError("The outgoing layout writer is sealed.")
+            self._next_generation += 1
+            generation = self._next_generation
+            self._pending = (generation, state)
+            if self._thread is None:
+                thread = threading.Thread(
+                    target=self._run, name="ui-layout-writer", daemon=True,
+                )
+                self._thread = thread
+                try:
+                    thread.start()
+                except Exception as exc:
+                    if not thread.is_alive():
+                        self._thread = None
+                        self._failed_generation = max(
+                            self._failed_generation, generation,
+                        )
+                        raise RuntimeError(
+                            "The optional layout writer could not start."
+                        ) from exc
+            self._condition.notify_all()
+            return generation
+
+    def seal(self) -> None:
+        """Discard queued geometry and prevent writes after outgoing handoff.
+
+        Returns:
+            None: A write already holding the short file lease may finish before
+                the successor obtains that lease; queued samples are withdrawn.
+        """
+        with self._condition:
+            self._sealed = True
+            self._pending = None
+            self._condition.notify_all()
+
+    def flush(self, generation: int, timeout_seconds: float) -> bool:
+        """Wait for a specific publication off the GUI thread only.
+
+        Args:
+            generation (int): Generation returned by submit.
+            timeout_seconds (float): Finite maximum wait for that generation.
+        Returns:
+            bool: True if that generation or a newer coalesced state was
+                published; false for timeout, a terminal write failure or seal.
+        Raises:
+            ValueError: The generation or timeout is invalid.
+        """
+        if (type(generation) is not int or generation < 0
+                or not isinstance(timeout_seconds, (int, float))
+                or not 0 <= timeout_seconds < float("inf")):
+            raise ValueError("Layout flush requires a finite generation and timeout.")
+        deadline = time.monotonic() + timeout_seconds
+        with self._condition:
+            while self._settled_generation < generation:
+                if self._sealed:
+                    return False
+                pending_generation = (
+                    self._pending[0] if self._pending is not None else 0
+                )
+                if (self._failed_generation >= generation
+                        and max(pending_generation, self._active_generation)
+                        <= self._failed_generation):
+                    return False
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                self._condition.wait(remaining)
+            return True
+
+    def poll(self, generation: int) -> bool | None:
+        """Observe a save without waiting, suitable for a toolkit timer callback.
+
+        Args:
+            generation (int): Generation returned by submit.
+        Returns:
+            bool | None: True after publication, false after failure or seal,
+                and None while that generation is pending or actively writing.
+        Raises:
+            ValueError: The generation is not a nonnegative exact integer.
+        """
+        if type(generation) is not int or generation < 0:
+            raise ValueError("Layout generation must be a nonnegative integer.")
+        with self._condition:
+            if self._settled_generation >= generation:
+                return True
+            if self._sealed:
+                return False
+            pending_generation = (
+                self._pending[0] if self._pending is not None else 0
+            )
+            newest_active = max(pending_generation, self._active_generation)
+            if (self._failed_generation >= generation
+                    and newest_active <= self._failed_generation):
+                return False
+            return None
+
+    def _run(self) -> None:
+        """Publish coalesced snapshots while preserving cross-process ordering.
+
+        Returns:
+            None: Each visit holds only the dedicated layout lease around the
+                existing atomic read-merge-write operation.
+        """
+        while True:
+            with self._condition:
+                while self._pending is None and not self._sealed:
+                    self._condition.wait()
+                if self._sealed:
+                    self._thread = None
+                    self._condition.notify_all()
+                    return
+                pending = self._pending
+                self._pending = None
+                self._active_generation = pending[0]
+            assert pending is not None
+            generation, state = pending
+            lease: WorkspaceLease | None = None
+            published = False
+            try:
+                lease = WorkspaceLease(
+                    self.path.parent, lock_name=UI_LAYOUT_WRITER_LOCK_NAME, create=False,
+                )
+                with self._condition:
+                    if self._sealed:
+                        self._active_generation = 0
+                        self._condition.notify_all()
+                        continue
+                self._publish(self.path, state)
+            except WorkspaceLeaseError as exc:
+                if exc.reason == "contended":
+                    with self._condition:
+                        if not self._sealed:
+                            if (self._pending is None
+                                    or self._pending[0] < generation):
+                                self._pending = pending
+                            self._active_generation = 0
+                            self._condition.wait(UI_LAYOUT_LEASE_RETRY_SECONDS)
+                            continue
+                with self._condition:
+                    self._failed_generation = max(
+                        self._failed_generation, generation,
+                    )
+            except Exception:  # noqa: BLE001
+                with self._condition:
+                    self._failed_generation = max(
+                        self._failed_generation, generation,
+                    )
+            else:
+                published = True
+            finally:
+                if lease is not None:
+                    try:
+                        lease.release()
+                    except OSError:
+                        published = False
+                        with self._condition:
+                            self._failed_generation = max(self._failed_generation, generation)
+                with self._condition:
+                    if published:
+                        self._settled_generation = max(self._settled_generation, generation)
+                    self._active_generation = 0
+                    self._condition.notify_all()

@@ -1,5 +1,34 @@
 # WinApp GUI backends
 
+## Development and support policy
+
+Qt/PySide6 is the primary WinApp frontend and the focus of active development.
+Prioritize its user experience, responsive presentation, automatic recovery,
+worker lifecycle, diagnostics and unattended operation. Direct roughly
+80–90% of new GUI-specific effort to Qt as a planning guide.
+
+Keep upload, persistence, transport, authorization, session recovery,
+SimConnect and AI behavior in their shared owners. Both frontends must follow
+those contracts. Verify shared behavior at its owning layer and add native
+evidence for affected frontend boundaries.
+
+Tkinter is a supported legacy frontend in maintenance mode. Tk-specific work
+addresses critical failures, application-wide freezes, risk to data or
+authorization, compatibility with changed shared owners, actual regressions,
+and safe update, migration or backend-switch behavior. Keep the existing Tk
+regressions and qualified compatibility paths. Record safe differences in
+functionality, automation and presentation as deferred where appropriate.
+Current stabilization gates cover the shared and Qt requirements plus critical
+Tk maintenance. Safe Tk differences can ship with documented limits.
+
+Qt/PySide6 remains the default. Tk is available through the existing Settings
+selector, startup fallback and `--gui-backend tkinter` override. Any Tk
+deprecation or change to its activation requires a separate product decision.
+Use hosted GitHub Actions to verify both the new work and retained safety and
+compatibility requirements.
+
+## Historical baseline
+
 The baseline for issue [#445](https://github.com/klusik/PHP_gallery/issues/445)
 was WinApp 1.7.1, commit `b63d6d5e5bee014ab3750080833f49dcc27e9a34`, with
 Tkinter/ttk as the default. Issue [#442](https://github.com/klusik/PHP_gallery/issues/442)
@@ -37,6 +66,10 @@ The Import inspection shares the target-change definition of dispatch evidence.
 An unbound preview with no dispatch evidence or queue remains on disk and
 leaves the Qt command owners available. Qt identifies a refused Import state
 in the Watcher and Import workspaces.
+For a recognized transient Import read refusal, one background owner in Qt
+can recheck the complete saved state and make a verified paused job visible
+again without changing the open page. Resume keeps its ordinary fresh
+authorization. This Import-only recovery leaves Capture unmounted.
 
 Qt's normal website connection requests upload scope when the local profile
 and server support it. The picker can request that scope on an existing
@@ -386,8 +419,9 @@ bundled availability through the same action.
 
 ## Qualification gates
 
-Functional parity and shared state invariants are prerequisites for a
-production-profile switch with writers. Benchmark comparisons use identical
+Production-profile switching with writers requires verified shared state
+invariants and safe update, migration and handoff for both supported adapters.
+Benchmark comparisons use identical
 datasets, input operations and budgets on the same runner with alternating
 order, independent processes and at least ten pairs per comparable cold/warm
 cell. Retain raw evidence with the exact application and harness revisions.
@@ -505,7 +539,8 @@ Qt Quick is embedded in the Widgets shell for this checkpoint. The first
 visible test exercises the actual retained scene and native image codecs.
 The Quick API name is logged. A Linux software run or Windows virtual adapter
 can establish functional behavior and cannot establish physical GPU speed.
-Full operator parity and candidate performance acceptance remain open.
+Physical candidate performance acceptance remains open. Historical operator
+differences remain useful compatibility evidence under the support policy above.
 
 The Qt gallery menu shows the same local cache state and retained pin as the
 selected tree row. The tree alone includes the scoped Watcher pulse. The

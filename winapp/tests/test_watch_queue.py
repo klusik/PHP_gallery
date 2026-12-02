@@ -34,6 +34,7 @@ if str(WINAPP_DIR) not in sys.path:
     sys.path.insert(0, str(WINAPP_DIR))
 
 from uploader.watcher.queue import WatchQueueStore, WatchSource, observe_watch_source
+from uploader.models import JsonValue
 from uploader.watcher import queue as watcher_queue
 from uploader.watcher import profile as watcher_profile
 from uploader import discovery as watch_discovery
@@ -60,9 +61,15 @@ QUEUE_FIXTURE_JOIN_SECONDS = 3.0
 
 # Purpose: Bound restoration and durable publication by one isolated child.
 # Type: float. Units: seconds. Scope: one WatchQueueStore child readiness wait.
-# Consumers: WatchQueueTests.test_child_termination_restores_uncertain_head.
+# Consumers: The interrupted dispatch and projection repair children.
 # Rationale: Fifteen seconds covers a cold interpreter and journal fsync on CI.
 QUEUE_CHILD_READY_TIMEOUT_SECONDS = 15.0
+
+# Purpose: Distinguish an injected process loss from setup or repair failure.
+# Type: int. Units: process exit status. Scope: one projection repair child.
+# Consumers: WatchQueueTests.test_restore_pending_order_from_verified_capture_fifo.
+# Rationale: 23 is distinct from success and the interpreter's error status.
+QUEUE_REPAIR_CHILD_INTERRUPTED = 23
 
 # Purpose: Poll the child's readback marker without waiting on an unowned handle.
 # Type: float. Units: seconds. Scope: one readiness polling interval.
@@ -119,6 +126,7 @@ class WatchQueueTests(unittest.TestCase):
         return WatchQueueStore(
             self.root / 'session' / 'watch-drain.json', binding, self.folder, False,
             clock=lambda: self.now,
+            retry_jitter_sample=lambda: 0.0,
         )
 
     def source(self, name: str, captured: float, content: bytes = b'image') -> WatchSource:
@@ -1268,6 +1276,417 @@ sys.stdin.buffer.read(1)
         persisted = WatchQueueStore.read_journal(self.journal.path)
         self.assertEqual(observed.path, persisted['items'][0]['source']['path'])
         self.assertEqual(1, persisted['items'][0]['sequence'])
+
+    def test_transient_post_write_read_error_recovers_exact_queue_row(self) -> None:
+        """Accept only an exact row confirmed by one retrying disk read.
+
+        Returns:
+            None: One transient post-replace read error is recovered from the
+                exact durable row, preserving its generated identity and FIFO
+                sequence in the live owner.
+        """
+        observed = self.source('readback-retry.png', self.now)
+        original_read = WatchQueueStore.read_journal
+        read_count = 0
+
+        def transient_read(path: Path) -> dict[str, JsonValue]:
+            """Fail one read after publication and then use the real reader.
+
+            Args:
+                path (Path): Exact journal path passed by its owner.
+            Returns:
+                dict[str, JsonValue]: Strictly decoded complete queue document.
+            Raises:
+                OSError: One injected transient readback error.
+            """
+            nonlocal read_count
+            read_count += 1
+            if read_count == 2:
+                raise OSError('fixture transient readback failure')
+            return original_read(path)
+
+        with mock.patch.object(
+            WatchQueueStore, 'read_journal', side_effect=transient_read,
+        ):
+            self.assertEqual(1, self.journal.reconcile([observed]))
+        self.assertEqual(3, read_count)
+        head = self.journal.head()
+        self.assertIsNotNone(head)
+        assert head is not None
+        self.assertEqual(1, head.sequence)
+        self.assertEqual(observed.path, head.source.path)
+        self.assertEqual(observed.signature, head.source.signature)
+        persisted = original_read(self.journal.path)
+        self.assertEqual(self.journal.data, persisted)
+
+    def test_failed_restore_cannot_authorize_empty_initialization(self) -> None:
+        """Keep an unverified existing queue from becoming an empty baseline.
+
+        Returns:
+            None: A rejected binding leaves no committed baseline, and a later
+                initialize attempt cannot replace the persisted accepted item.
+        """
+        source = self.source('invalid-binding.png', self.now)
+        self.journal.reconcile([source])
+        persisted = WatchQueueStore.read_journal(self.journal.path)
+        item_id = persisted['items'][0]['item_id']
+        persisted['binding'] = 'b' * 64
+        self.journal.path.write_text(json.dumps(persisted), encoding='utf-8')
+        unverified_bytes = self.journal.path.read_bytes()
+        candidate = self.store()
+
+        with self.assertRaisesRegex(ValueError, 'another target'):
+            candidate.restore()
+        with self.assertRaisesRegex(ValueError, 'snapshot is unavailable'):
+            candidate.committed_snapshot()
+        self.assertIsNone(candidate._disk_baseline)
+        self.assertEqual({}, candidate.data)
+
+        with self.assertRaisesRegex(ValueError, 'changed under another owner'):
+            candidate.initialize([])
+        self.assertEqual(unverified_bytes, self.journal.path.read_bytes())
+        self.assertEqual(item_id, WatchQueueStore.read_journal(
+            self.journal.path,
+        )['items'][0]['item_id'])
+
+    def test_read_only_normalization_keeps_literal_write_baseline(self) -> None:
+        """Allow a later write from a verified normalized read-only projection.
+
+        Returns:
+            None: Interrupted dispatch displays as uncertain without changing
+                disk, then a later transition compares against the exact literal
+                dispatching row and publishes the uncertainty safely.
+        """
+        source = self.source('read-only-normalization.png', self.now)
+        self.journal.reconcile([source])
+        initial = self.journal.head()
+        self.assertIsNotNone(initial)
+        assert initial is not None
+        self.journal.update(initial, state='dispatching', phase='upload')
+        literal_row = WatchQueueStore.read_journal(self.journal.path)
+        normalized = self.store()
+
+        normalized.restore(read_only=True)
+        projected = normalized.head()
+        self.assertIsNotNone(projected)
+        assert projected is not None
+        self.assertEqual('uncertain', projected.state)
+        self.assertEqual(
+            'dispatching', literal_row['items'][0]['state'],
+        )
+        self.assertEqual(literal_row, normalized._disk_baseline)
+        self.assertEqual('uncertain', normalized.committed_snapshot()[
+            'items'
+        ][0]['state'])
+        self.assertEqual(literal_row, WatchQueueStore.read_journal(
+            self.journal.path,
+        ))
+
+        updated = normalized.update(projected, reason='review marker')
+        self.assertEqual('uncertain', updated.state)
+        saved = WatchQueueStore.read_journal(self.journal.path)
+        self.assertEqual('uncertain', saved['items'][0]['state'])
+        self.assertEqual(updated.item_id, saved['items'][0]['item_id'])
+        self.assertEqual(updated.sequence, saved['items'][0]['sequence'])
+
+    def test_restore_pending_order_from_verified_capture_fifo(self) -> None:
+        """Repair the saved pending order using the intact version-two FIFO.
+
+        Returns:
+            None: Read-only inspection preserves the damaged bytes and a
+                replacement process restores the exact original saved Finish
+                after interruption on either side of primary replacement.
+        """
+        captures = {'01.png': b'first original', '02.png': b'second original'}
+        sources = [self.source(name, self.now, data) for name, data in captures.items()]
+        self.journal.reconcile(sources)
+        self.journal.finish(self.now)
+        path = self.journal.path
+        original_bytes = path.read_bytes()
+        original = WatchQueueStore.read_journal(path)
+        expected = [source.path for source in sources]
+        self.assertEqual(expected, original['pending'])
+        damaged = {**original, 'pending': list(reversed(expected))}
+        canonical_damaged = state_store.encode_json_payload(damaged).encode('utf-8')
+        damaged_bytes = b'\n  ' + canonical_damaged + b' \n'
+        path.write_bytes(damaged_bytes)
+        original_digest = hashlib.sha256(damaged_bytes).hexdigest()
+        self.assertNotEqual(original_bytes, damaged_bytes)
+
+        reader = self.store()
+        reader.restore(read_only=True)
+        self.assertEqual(original, reader.committed_snapshot())
+        self.assertEqual(damaged, reader._disk_baseline)
+        self.assertEqual(damaged_bytes, path.read_bytes())
+        witness_path = path.with_name('.watch-drain-repair-witness')
+        self.assertFalse(witness_path.exists())
+
+        writer = self.store()
+        with mock.patch.object(
+            watcher_queue, 'atomic_write_bytes',
+            side_effect=OSError('injected witness sync refusal'),
+        ) as witness_write, mock.patch.object(
+            watcher_queue, 'atomic_write_json', wraps=watcher_queue.atomic_write_json,
+        ) as primary_write:
+            with self.assertRaisesRegex(OSError, 'witness sync refusal'):
+                writer.restore()
+            witness_write.assert_called_once()
+            primary_write.assert_not_called()
+        self.assertEqual(damaged_bytes, path.read_bytes())
+        self.assertEqual(original_digest, hashlib.sha256(path.read_bytes()).hexdigest())
+
+        with mock.patch.object(
+            watcher_queue, 'atomic_write_json',
+            side_effect=OSError('injected primary publication refusal'),
+        ):
+            with self.assertRaisesRegex(OSError, 'primary publication refusal'):
+                self.store().restore()
+        self.assertEqual(damaged_bytes, path.read_bytes())
+        self.assertEqual(damaged_bytes, witness_path.read_bytes())
+
+        interrupted_writer = '''
+import os
+import sys
+from pathlib import Path
+from typing import NoReturn
+from unittest.mock import patch
+
+from uploader.models import JsonValue
+from uploader.watcher import queue
+
+journal = queue.WatchQueueStore(
+    Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]), False,
+)
+replace_primary = queue.atomic_write_json
+boundary = sys.argv[4]
+exit_status = int(sys.argv[5])
+
+
+def interrupt_primary(
+    path: Path, row: dict[str, JsonValue], *, require_sync: bool,
+) -> NoReturn:
+    """Stop the fixture child after witness or after primary replacement.
+
+    Args:
+        path (Path): Fixture's damaged queue document.
+        row (dict[str, JsonValue]): Fully verified replacement queue.
+        require_sync (bool): Whether the real publication requires file sync.
+    Returns:
+        NoReturn: Exits before the original repair receives its terminal result.
+    """
+    if boundary == 'after-primary':
+        replace_primary(path, row, require_sync=require_sync)
+    os._exit(exit_status)
+
+
+with patch.object(queue, 'atomic_write_json', side_effect=interrupt_primary):
+    journal.restore()
+'''
+        for boundary, retained_primary in (
+            ('after-witness', damaged_bytes), ('after-primary', original_bytes),
+        ):
+            with self.subTest(boundary=boundary):
+                path.write_bytes(damaged_bytes)
+                witness_path.unlink()
+                child = subprocess.run(
+                    [sys.executable, '-c', interrupted_writer, str(path),
+                     self.journal.binding, str(self.folder), boundary,
+                     str(QUEUE_REPAIR_CHILD_INTERRUPTED)],
+                    cwd=WINAPP_DIR, capture_output=True, text=True, check=False,
+                    timeout=QUEUE_CHILD_READY_TIMEOUT_SECONDS,
+                )
+                self.assertEqual(
+                    QUEUE_REPAIR_CHILD_INTERRUPTED, child.returncode, child.stderr,
+                )
+                self.assertEqual(retained_primary, path.read_bytes())
+                self.assertEqual(damaged_bytes, witness_path.read_bytes())
+
+                retry = self.store()
+                retry.restore()
+                self.assertEqual(original, retry.committed_snapshot())
+                self.assertEqual(original_bytes, path.read_bytes())
+                self.assertEqual(damaged_bytes, witness_path.read_bytes())
+                for name, content in captures.items():
+                    self.assertEqual(content, (self.folder / name).read_bytes())
+
+    def test_read_only_pending_order_repair_witnesses_later_mutation(self) -> None:
+        """Retain literal repair evidence until read-only state is published.
+
+        Returns:
+            None: A later queue mutation writes the exact original bytes to the
+                witness before replacing the verified repaired projection.
+        """
+        sources = [self.source(name, self.now) for name in ('01.png', '02.png')]
+        self.journal.reconcile(sources)
+        path = self.journal.path
+        original = WatchQueueStore.read_journal(path)
+        damaged = {**original, 'pending': list(reversed(original['pending']))}
+        literal_bytes = b'\n' + state_store.encode_json_payload(damaged).encode('utf-8')
+        path.write_bytes(literal_bytes)
+
+        reader = self.store()
+        reader.restore(read_only=True)
+        # A semantically identical reread must retain the actual bytes at
+        # publication, while the cooperative owner protects the primary row.
+        publication_bytes = b' ' + literal_bytes
+        path.write_bytes(publication_bytes)
+        head = reader.head()
+        self.assertIsNotNone(head)
+        assert head is not None
+        reader.update(head, reason='review marker')
+
+        witness_path = path.with_name('.watch-drain-repair-witness')
+        self.assertEqual(publication_bytes, witness_path.read_bytes())
+        saved = WatchQueueStore.read_journal(path)
+        self.assertEqual(original['pending'], saved['pending'])
+        self.assertEqual('review marker', saved['items'][0]['reason'])
+
+    def test_restore_refuses_unproved_pending_order(self) -> None:
+        """Reject corrupt membership or an unverified FIFO without writing.
+
+        Returns:
+            None: Malformed projections and broken order evidence remain intact.
+        """
+        first, second = [self.source(name, self.now) for name in ('01.png', '02.png')]
+        self.journal.reconcile([first, second])
+        path = self.journal.path
+        original = WatchQueueStore.read_journal(path)
+        candidates = {
+            'missing': {**original, 'pending': [first.path]},
+            'duplicate': {**original, 'pending': [first.path, first.path]},
+            'malformed': {**original, 'pending': [first.path, {}]},
+            'unverified': {
+                **original, 'pending': [second.path, first.path], 'order_verified': False,
+            },
+            'broken_fifo': {
+                **original, 'pending': [second.path, first.path],
+                'items': list(reversed(original['items'])),
+            },
+        }
+        for variant, damaged in candidates.items():
+            with self.subTest(variant=variant):
+                state_store.atomic_write_json(path, damaged, require_sync=True)
+                damaged_bytes = path.read_bytes()
+                reader = self.store()
+                with self.assertRaisesRegex(ValueError, 'Capture (sequence|order)'):
+                    reader.restore()
+                self.assertIsNone(reader._disk_baseline)
+                self.assertEqual(damaged_bytes, path.read_bytes())
+
+        # A previous repair witness is diagnostic. Its presence does not
+        # authorize replay or replacement of a newly unreadable primary.
+        witness = path.with_name(watcher_queue.WATCH_QUEUE_REPAIR_WITNESS_NAME)
+        state_store.atomic_write_json(witness, original, require_sync=True)
+        for damaged_bytes in (b'{"schema_version": 2, "items": [', b'{"extra": NaN}'):
+            path.write_bytes(damaged_bytes)
+            reader = self.store()
+            with self.assertRaises(ValueError):
+                reader.restore()
+            self.assertIsNone(reader._disk_baseline)
+            self.assertEqual(damaged_bytes, path.read_bytes())
+            self.assertTrue(witness.is_file())
+
+    def test_journal_read_refuses_offline_link_and_replaced_handle(self) -> None:
+        """Protect literal accepted work when its physical file cannot be verified.
+
+        Returns:
+            None: Offline data does not trigger a file open, a hardlink keeps
+                its evidence, and a mismatched handle cannot supply a queue.
+        """
+        source = self.source('physical-owner.png', self.now)
+        self.journal.reconcile([source])
+        path = self.journal.path
+        original = path.read_bytes()
+        with (
+            mock.patch.object(Path, 'lstat', autospec=True, side_effect=[
+                path.parent.lstat(),
+                SimpleNamespace(st_file_attributes=stat.FILE_ATTRIBUTE_OFFLINE),
+            ]),
+            mock.patch.object(watcher_queue.os, 'open') as open_file,
+        ):
+            with self.assertRaisesRegex(OSError, 'offline'):
+                WatchQueueStore.read_journal(path)
+            open_file.assert_not_called()
+
+        alias = path.with_name('linked-fixture.json')
+        alias.hardlink_to(path)
+        try:
+            with self.assertRaisesRegex(OSError, 'identity is unsafe'):
+                self.store().restore()
+            self.assertEqual(original, alias.read_bytes())
+        finally:
+            alias.unlink()
+
+        replacement = path.with_name('other-fixture.json')
+        replacement.write_bytes(original)
+        with replacement.open('rb') as other:
+            other_identity = os.fstat(other.fileno())
+        with mock.patch.object(watcher_queue.os, 'fstat', return_value=other_identity):
+            with self.assertRaisesRegex(OSError, 'changed while opening'):
+                WatchQueueStore.read_journal(path)
+        self.assertEqual(original, path.read_bytes())
+        self.assertEqual(b'image', Path(source.path).read_bytes())
+
+    def test_projection_repair_recovers_after_disk_full_and_replace_denial(self) -> None:
+        """Retry the same exact saved order after witness and primary write faults.
+
+        Returns:
+            None: The original bytes, target, retry deadline and frozen FIFO
+                survive both refusals and a fresh owner repairs the same queue.
+        """
+        first = self.source('01.png', self.now, b'first original')
+        second = self.source('02.png', self.now, b'second original')
+        self.journal.reconcile([first, second])
+        head = self.journal.head()
+        assert head is not None
+        # A concrete retry deadline must survive the storage fault unchanged.
+        self.journal.defer(head, 'Scheduled retry', 'inventory', 429, 60)
+        self.journal.finish(self.now)
+        path = self.journal.path
+        original = WatchQueueStore.read_journal(path)
+        damaged = {**original, 'pending': [second.path, first.path]}
+        state_store.atomic_write_json(path, damaged, require_sync=True)
+        literal = path.read_bytes()
+        witness = path.with_name(watcher_queue.WATCH_QUEUE_REPAIR_WITNESS_NAME)
+
+        with mock.patch.object(state_store.os, 'fsync', side_effect=OSError(errno.ENOSPC, 'full')):
+            with self.assertRaises(OSError) as full:
+                self.store().restore()
+        self.assertEqual(errno.ENOSPC, full.exception.errno)
+        self.assertEqual(literal, path.read_bytes())
+        self.assertFalse(witness.exists())
+
+        replace_file = Path.replace
+
+        def refuse_primary_replace(staged: Path, destination: Path) -> Path:
+            """Deny only primary publication after the witness is on disk.
+
+            Args:
+                staged (Path): Complete synced temporary publication.
+                destination (Path): Exact primary or repair witness destination.
+            Returns:
+                Path: Published witness path when replacement is authorized.
+            Raises:
+                PermissionError: The primary still has a sharing denial.
+            """
+            if destination == path:
+                raise PermissionError(errno.EACCES, 'primary unavailable')
+            return replace_file(staged, destination)
+
+        with mock.patch.object(Path, 'replace', autospec=True, side_effect=refuse_primary_replace):
+            with self.assertRaises(PermissionError):
+                self.store().restore()
+        self.assertEqual(literal, path.read_bytes())
+        self.assertEqual(literal, witness.read_bytes())
+        self.assertEqual([], list(path.parent.glob('*.tmp')))
+
+        recovered = self.store()
+        recovered.restore()
+        self.assertEqual(original, WatchQueueStore.read_journal(path))
+        self.assertEqual(literal, witness.read_bytes())
+        self.assertEqual([b'first original', b'second original'], [
+            Path(first.path).read_bytes(), Path(second.path).read_bytes(),
+        ])
 
     def test_stale_owner_cannot_overwrite_finish(self) -> None:
         """Refuse an old Force preparation after another owner saved Finish.

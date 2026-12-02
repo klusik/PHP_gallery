@@ -27,6 +27,7 @@ import multiprocessing
 import os
 import queue
 import shutil
+import socket
 import sys
 import tempfile
 import threading
@@ -57,6 +58,8 @@ from uploader import http_transport, ui_theme
 from uploader import flight_jobs, flight_workflow, linked_upload, macos_mode, ui_layout
 from uploader import launcher
 from uploader.ai import dependencies as ai_dependencies
+from uploader.ai import heartbeat as ai_heartbeat
+from uploader.ai import image_analysis as ai_image_analysis
 from uploader.ai import worker as ai_worker
 from uploader.imports import manual_upload as manual_upload_owner
 from uploader.imports import policy as import_policy
@@ -69,6 +72,9 @@ from uploader.watcher.ui import photos_connection
 from uploader.watcher.ui import support as watcher_ui_support
 from uploader.watcher.ui import watcher as watcher_ui_watcher
 from uploader.watcher.ui.event_pump import TkEventPump
+from uploader.watcher.capture_session import (
+    TkCaptureEventQueue, offer_capture_observation, publish_capture_control,
+)
 from uploader.watcher.workers import watcher as watcher_workers
 from uploader.watcher.workers import common as watch_common, thumbnails
 from uploader.game_context import GameContext
@@ -109,6 +115,13 @@ from uploader.state_store import (
 # Consumers: heartbeat regression. Rationale: five seconds permits loaded CI
 # workers to schedule without letting a failed fixture wait indefinitely.
 TEST_HEARTBEAT_WAIT_SECONDS = 5.0
+
+# Purpose: Keep the synthetic Watcher producer ahead of the paused Tk reader.
+# Type: int. Units: current queue snapshots. Scope: one event queue regression.
+# Consumers: test_tk_capture_queue_coalesces_snapshots_without_reordering_controls
+# and test_tk_queue_real_projection_pressure_keeps_controls_and_activity.
+# Rationale: A thousand offers exercise sustained coalescing without waiting.
+TEST_TK_CAPTURE_SNAPSHOT_COUNT = 1000
 
 # Purpose: Admit the fixture's already complete manual source without a delay.
 # Type: float. Units: seconds. Scope: the manual Import retention regression.
@@ -424,6 +437,9 @@ class UiLayoutPreferenceTests(unittest.TestCase):
             app._ui_layout_save_after = None
             app._ui_layout_path = path
             app._ui_layout_state = initial
+            app._ui_layout_writer = ui_layout.AsyncLayoutWriter(path)
+            app._ui_layout_generation = 0
+            self.addCleanup(app._ui_layout_writer.seal)
             app.photos_workspace = types.SimpleNamespace(
                 current_tree_width=lambda: None,
                 current_info_width=lambda: 447,
@@ -433,6 +449,9 @@ class UiLayoutPreferenceTests(unittest.TestCase):
                 return_value=(0, 0, 1600, 900),
             ):
                 app._save_ui_layout_now()
+            self.assertTrue(app._ui_layout_writer.flush(
+                app._ui_layout_generation, TEST_HEARTBEAT_WAIT_SECONDS,
+            ))
             loaded = ui_layout._read_ui_layout(
                 path, (0, 0, 1600, 900), (840, 500),
             )
@@ -470,6 +489,9 @@ class UiLayoutPreferenceTests(unittest.TestCase):
             app._ui_layout_save_after = None
             app._ui_layout_path = path
             app._ui_layout_state = initial
+            app._ui_layout_writer = ui_layout.AsyncLayoutWriter(path)
+            app._ui_layout_generation = 0
+            self.addCleanup(app._ui_layout_writer.seal)
             app.photos_workspace = types.SimpleNamespace(
                 current_tree_width=lambda: None,
             )
@@ -479,6 +501,9 @@ class UiLayoutPreferenceTests(unittest.TestCase):
                 return_value=(0, 0, 1600, 900),
             ):
                 app._save_ui_layout_now()
+                self.assertTrue(app._ui_layout_writer.flush(
+                    app._ui_layout_generation, TEST_HEARTBEAT_WAIT_SECONDS,
+                ))
                 self.assertEqual(
                     ui_layout.ViewLayoutState(1000, 700, 25, 40, "zoomed", 330),
                     ui_layout._read_ui_layout(path, (0, 0, 1600, 900), (840, 500)),
@@ -501,6 +526,9 @@ class UiLayoutPreferenceTests(unittest.TestCase):
                 fake_root.winfo_y = lambda: 90
                 app._save_ui_layout_now()
 
+            self.assertTrue(app._ui_layout_writer.flush(
+                app._ui_layout_generation, TEST_HEARTBEAT_WAIT_SECONDS,
+            ))
             self.assertEqual(
                 ui_layout.ViewLayoutState(1100, 760, 80, 90, "normal", 330),
                 ui_layout._read_ui_layout(path, (0, 0, 1600, 900), (840, 500)),
@@ -512,6 +540,9 @@ class UiLayoutPreferenceTests(unittest.TestCase):
             fake_root.winfo_x = lambda: -32000
             fake_root.winfo_y = lambda: -32000
             app._save_ui_layout_now(allow_iconic=True)
+            self.assertTrue(app._ui_layout_writer.flush(
+                app._ui_layout_generation, TEST_HEARTBEAT_WAIT_SECONDS,
+            ))
             self.assertEqual(
                 ui_layout.ViewLayoutState(1150, 770, 80, 90, "normal", 330),
                 ui_layout._read_ui_layout(path, (0, 0, 1600, 900), (840, 500)),
@@ -556,6 +587,7 @@ class PhotosCatalogueHostTests(unittest.TestCase):
         renamed = LinkedGallery(1, None, 'Renamed parent')
         added = LinkedGallery(3, 1, 'New child')
         workspace = mock.Mock()
+        workspace._photo_diagnostic_lock = threading.Lock()
         workspace._catalogue_cache_snapshot = prior
         # Only the parent has reached Tk's current mount slice. The saved child
         # still belongs to the last-known tree and must survive the next save.
@@ -625,11 +657,12 @@ class PhotosCatalogueHostTests(unittest.TestCase):
         )
 
     def test_accepted_catalogue_writes_finish_after_workspace_teardown(self) -> None:
-        """Drain the newest accepted metadata after session and UI cancellation.
+        """Drain the newest pending metadata after session and UI teardown.
 
         Returns:
-            None: One non-daemon writer finishes both serialized snapshots;
-                cancellation of network work cannot discard already seen rows.
+            None: One daemon owner finishes both serialized snapshots after the
+                originating workspace is detached, without requiring the UI or
+                network session to remain alive.
         """
         first = GalleryCatalogueSnapshot((LinkedGallery(1, None, 'First'),))
         latest = GalleryCatalogueSnapshot((
@@ -638,6 +671,7 @@ class PhotosCatalogueHostTests(unittest.TestCase):
         ))
         started = threading.Event()
         release = threading.Event()
+        latest_saved = threading.Event()
         workspace = mock.Mock()
         workspace._catalogue_cache = mock.Mock()
         workspace._session = object()
@@ -646,7 +680,7 @@ class PhotosCatalogueHostTests(unittest.TestCase):
         workspace._catalogue_cache_writer = GalleryCatalogueWriter()
 
         def save(snapshot: GalleryCatalogueSnapshot) -> bool:
-            """Hold the first write while a newer snapshot is accepted.
+            """Hold the first write while a newer snapshot is coalesced.
 
             Args:
                 snapshot (GalleryCatalogueSnapshot): Accepted display hints.
@@ -657,15 +691,21 @@ class PhotosCatalogueHostTests(unittest.TestCase):
                 started.set()
                 if not release.wait(TEST_HEARTBEAT_WAIT_SECONDS):
                     raise TimeoutError('Catalogue writer was not released.')
+            if snapshot is latest:
+                latest_saved.set()
             return True
 
         workspace._catalogue_cache.save.side_effect = save
         photos_workspace.PhotosWorkspace._queue_catalogue_snapshot_save(
             workspace, first,
         )
-        writer = workspace._catalogue_cache_writer._worker
+        writer = None
         try:
             self.assertTrue(started.wait(TEST_HEARTBEAT_WAIT_SECONDS))
+            writer = GalleryCatalogueWriter._process_worker
+            self.assertIsNotNone(writer)
+            assert writer is not None
+            self.assertTrue(writer.daemon)
             photos_workspace.PhotosWorkspace._queue_catalogue_snapshot_save(
                 workspace, latest,
             )
@@ -674,14 +714,18 @@ class PhotosCatalogueHostTests(unittest.TestCase):
             workspace._session = None
         finally:
             release.set()
-            writer.join(TEST_HEARTBEAT_WAIT_SECONDS)
+            if writer is not None:
+                writer.join(TEST_HEARTBEAT_WAIT_SECONDS)
+        self.assertIsNotNone(writer)
+        assert writer is not None
         self.assertFalse(writer.is_alive())
-        self.assertFalse(writer.daemon)
+        self.assertTrue(latest_saved.is_set())
         self.assertEqual(
             [mock.call(first), mock.call(latest)],
             workspace._catalogue_cache.save.call_args_list,
         )
-        self.assertIsNone(workspace._catalogue_cache_writer._pending)
+        self.assertIsNone(GalleryCatalogueWriter._process_worker)
+        self.assertIsNone(GalleryCatalogueWriter._process_pending)
 
     def test_photos_workspace_receives_account_bound_catalogue_owners(self) -> None:
         """Pass the host persistence owners without bypassing identity checks.
@@ -3198,10 +3242,11 @@ class ConfigStateTests(unittest.TestCase):
                     if scenario == 'after_inventory' and is_inventory:
                         vault_reader.read.return_value = 'unavailable fixture evidence'
                     response = mock.MagicMock()
-                    response.__enter__.return_value.read.return_value = (
+                    response_body = (
                         b'{"ok":true,"existing":[],"checked":1}' if is_inventory
                         else b'{"ok":true,"uploaded":1,"scanned":1}'
                     )
+                    response.__enter__.return_value = io.BytesIO(response_body)
                     return response
 
                 opener.open.side_effect = open_request
@@ -3616,18 +3661,13 @@ class URLAndUploadStateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / 'photo.jpg'
             source.write_bytes(b'fixture photo')
-            worker = object.__new__(manual_upload_owner.ManualUploadThread)
-            worker._redirect_refused = threading.Event()
-            worker.stop_event = threading.Event()
-            worker.linked_target = None
-            worker.linked_state = None
-            worker.job = None
-            worker.config = MAIN.WatcherConfig(
+            config = MAIN.WatcherConfig(
                 api_key='pgu_fixture', gallery_url='http://localhost:8888/Galerie',
             )
-            worker.paths = [source]
-            worker.client_thumbnails = False
-            worker.uploaded = worker.skipped_existing = worker.failed = 0
+            worker = manual_upload_owner.ManualUploadThread(
+                config, [source], False, config.manual_thumbnail_workers,
+                config.manual_upload_workers, queue.Queue(),
+            )
             worker.emit = mock.Mock()
             worker._run_fifo_import = mock.Mock(
                 side_effect=http_transport.GalleryKeyRedirectError('unsafe details'),
@@ -3724,7 +3764,7 @@ class URLAndUploadStateTests(unittest.TestCase):
                         response.headers.get.return_value = 'application/octet-stream'
                         response.read.side_effect = (
                             [b'binary fixture', b''] if transport == 'binary'
-                            else [b'{"ok":true,"uploaded":1}']
+                            else [b'{"ok":true,"uploaded":1}', b'']
                         )
                         return response
 
@@ -3785,7 +3825,7 @@ class URLAndUploadStateTests(unittest.TestCase):
 
             response = mock.MagicMock()
             response.__enter__.return_value = response
-            response.read.return_value = b'{"ok":true,"uploaded":1}'
+            response.read.side_effect = [b'{"ok":true,"uploaded":1}', b'']
             with mock.patch.object(
                 http_transport, '_gallery_key_open', return_value=response,
             ) as open_url:
@@ -3875,15 +3915,16 @@ class URLAndUploadStateTests(unittest.TestCase):
             path.write_bytes(b"jpeg-like")
             calls = []
 
-            class FakeResponse:
-                def __enter__(self):
-                    return self
+            class FakeResponse(io.BytesIO):
+                """Stream one successful legacy multipart acknowledgement."""
 
-                def __exit__(self, _exc_type, _exc, _tb):
-                    return False
+                def __init__(self) -> None:
+                    """Supply the synthetic reply with normal bounded reads.
 
-                def read(self):
-                    return b'{"ok":true,"uploaded":1,"stored":["photo.jpg"]}'
+                    Returns:
+                        None: Provides a complete upload response ending at EOF.
+                    """
+                    super().__init__(b'{"ok":true,"uploaded":1,"stored":["photo.jpg"]}')
 
             original = http_transport._gallery_key_open
 
@@ -3990,7 +4031,7 @@ class URLAndUploadStateTests(unittest.TestCase):
             digest = hashlib.sha256(b'image').hexdigest()
             for payload in (b'{"ok":true}', b'{"ok":true,"uploaded":0}'):
                 response = mock.MagicMock()
-                response.__enter__.return_value.read.return_value = payload
+                response.__enter__.return_value = io.BytesIO(payload)
                 with mock.patch.object(http_transport, '_gallery_key_open', return_value=response):
                     with self.assertRaises(RuntimeError):
                         MAIN.multipart_upload(
@@ -3998,6 +4039,398 @@ class URLAndUploadStateTests(unittest.TestCase):
                             expected_sha256=digest, expected_size=5,
                             single_dispatch=True,
                         )
+
+    def test_legacy_json_urlerror_preserves_dispatch_ambiguity(self) -> None:
+        """Classify only known DNS/refusal failures as pre-dispatch.
+
+        Returns:
+            None: Admitted callbacks run once; only proven local failures may
+                be retried by an owner as requests that never started.
+        """
+        cases = (
+            (socket.gaierror('name resolution failed'), False),
+            (ConnectionRefusedError('connection refused'), False),
+            (ConnectionResetError('connection reset'), True),
+        )
+        for reason, expected_started in cases:
+            with self.subTest(reason=type(reason).__name__):
+                admission = mock.Mock()
+                with mock.patch.object(
+                    http_transport.request, 'build_opener',
+                ) as build_opener:
+                    build_opener.return_value.open.side_effect = error.URLError(reason)
+                    with self.assertRaises(
+                        http_transport.LegacyUploadResponseError,
+                    ) as caught:
+                        http_transport.post_json_resolved(
+                            'https://gallery.example', 'fixture-key',
+                            {'action': 'ai_next_job'},
+                            before_request=admission,
+                        )
+                admission.assert_called_once_with()
+                self.assertEqual(expected_started, caught.exception.request_started)
+                self.assertIsNone(caught.exception.operation_finished)
+
+    def test_only_exact_http_400_probe_proves_legacy_ai_support(self) -> None:
+        """Recognize the deployed pre-recovery AI action through real decoding.
+
+        Returns:
+            None: One bounded HTTP response can negotiate the legacy protocol only
+                when both the exact capability probe and refusal envelope match.
+        """
+        refusal = b'{"ok":false,"error":"Unknown AI analysis action."}'
+        probe = {'action': 'ai_claim_status'}
+        cases = (
+            (400, refusal, probe, http_transport.LegacyAIClaimRecoveryUnsupported),
+            (400, b'{"ok":false,"error":"Invalid request."}', probe,
+             http_transport.LegacyUploadResponseError),
+            (400, refusal, {'action': 'ai_claim_status', 'claim_attempt_id': 'other'},
+             http_transport.LegacyUploadResponseError),
+            (403, refusal, probe, http_transport.LegacyUploadResponseError),
+        )
+        for status, body, payload, expected in cases:
+            with self.subTest(status=status, payload=payload, expected=expected):
+                reply = error.HTTPError(
+                    'https://gallery.example/index.php', status, 'Fixture response',
+                    email.message.Message(), io.BytesIO(body),
+                )
+                with mock.patch.object(
+                    http_transport, '_gallery_key_open', side_effect=reply,
+                ) as send, self.assertRaises(expected) as caught:
+                    http_transport.post_json_resolved(
+                        'https://gallery.example', 'fixture-key', payload,
+                    )
+                send.assert_called_once()
+                self.assertIs(type(caught.exception), expected)
+                self.assertEqual(status, caught.exception.status)
+
+    def test_legacy_response_limit_stops_without_route_replay(self) -> None:
+        """Treat an oversized 404 body as ambiguous and do not retry its route.
+
+        Returns:
+            None: One multipart dispatch ends with a bounded transport error.
+        """
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'photo.jpg'
+            source.write_bytes(b'image')
+            limit = 32  # Small fixture ceiling. The 404 is exactly one byte over.
+            failure = error.HTTPError(
+                'https://example.test/index.php', 404, 'Not Found',
+                {}, io.BytesIO(b'x' * (limit + 1)),
+            )
+            with mock.patch.object(
+                http_transport, 'LEGACY_METADATA_RESPONSE_MAX_BYTES', limit,
+            ), mock.patch.object(
+                http_transport, '_gallery_key_open', side_effect=failure,
+            ) as send:
+                with self.assertRaises(http_transport.LegacyUploadResponseError):
+                    MAIN.multipart_upload(
+                        'https://example.test', 'test-key', source, False,
+                    )
+            self.assertEqual(1, send.call_count)
+
+    def test_legacy_binary_response_limit_removes_partial_asset(self) -> None:
+        """Stop streamed asset overflow and discard its partial local file.
+
+        Returns:
+            None: One bounded download fails without retaining excess bytes.
+        """
+        class FakeResponse:
+            """Stream a body larger than the configured asset ceiling."""
+
+            def __init__(self) -> None:
+                """Prepare the synthetic binary payload.
+
+                Returns:
+                    None: Initializes a readable body and content type.
+                """
+                self._body = io.BytesIO(b'asset exceeds limit')
+                self.headers = {'Content-Type': 'image/jpeg'}
+
+            def __enter__(self) -> "FakeResponse":
+                """Return the response stream to the transport.
+
+                Returns:
+                    FakeResponse: This ready synthetic response.
+                """
+                return self
+
+            def __exit__(
+                self, exc_type: type[BaseException] | None,
+                exc: BaseException | None, traceback: types.TracebackType | None,
+            ) -> None:
+                """Close the synthetic body after the request.
+
+                Args:
+                    exc_type (type[BaseException] | None): Exception class if raised.
+                    exc (BaseException | None): Exception instance if raised.
+                    traceback (types.TracebackType | None): Exception context if raised.
+                Returns:
+                    None: Releases the response without suppressing errors.
+                """
+                self._body.close()
+
+            def read(self, size: int = -1) -> bytes:
+                """Read the requested response bytes.
+
+                Args:
+                    size (int): Maximum bytes requested by the client.
+
+                Returns:
+                    bytes: The next response segment.
+                """
+                return self._body.read(size)
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / 'asset.jpg'
+            response = FakeResponse()
+            with mock.patch.object(
+                http_transport, 'LEGACY_BINARY_RESPONSE_MAX_BYTES', 4,
+            ), mock.patch.object(
+                http_transport, '_gallery_key_open', return_value=response,
+            ):
+                with self.assertRaises(http_transport.LegacyUploadResponseError):
+                    MAIN.post_binary_to_file(
+                        'https://example.test', 'test-key',
+                        {'action': 'ai_asset'}, target,
+                    )
+            self.assertFalse(target.exists())
+
+    def test_ollama_metadata_read_is_bounded(self) -> None:
+        """Use a bounded read for valid local vision output and excess bytes.
+
+        Returns:
+            None: Valid semantic metadata is retained and an oversized body
+                is refused even when its prefix is valid JSON.
+        """
+        analyzer = ai_image_analysis.AIImageAnalyzer(MAIN.WatcherConfig())
+        payload = json.dumps({"response": json.dumps({"labels": ["test"]})}).encode()
+        response = mock.MagicMock()
+        body = response.__enter__.return_value
+        body.read.side_effect = [payload, payload + b' ']
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / 'fixture.jpg'
+            source.write_bytes(b'local image')
+            with mock.patch.object(
+                ai_image_analysis, 'OLLAMA_RESPONSE_MAX_BYTES', len(payload),
+            ), mock.patch.object(
+                ai_image_analysis.request, 'urlopen', return_value=response,
+            ):
+                metadata, searchable = analyzer.analyze_with_ollama(source, {})
+                self.assertEqual(['test'], metadata['labels'])
+                self.assertIn('test', searchable)
+                with self.assertRaisesRegex(RuntimeError, 'metadata size limit'):
+                    analyzer.analyze_with_ollama(source, {})
+        self.assertEqual([mock.call(len(payload) + 1)] * 2, body.read.call_args_list)
+
+    def test_ambiguous_ai_success_completion_is_not_reported_again(self) -> None:
+        """Do not send failed completion after dispatched success is uncertain.
+
+        Returns:
+            None: The claim is left to expire after one ambiguous completion.
+        """
+        heartbeat = mock.Mock()
+        heartbeat.is_alive.return_value = False
+        heartbeat.claim_rejected = threading.Event()
+        heartbeat.claim_uncertain = threading.Event()
+        analyzer = mock.Mock()
+        analyzer.analyze.return_value = ({}, '')
+
+        def download(
+            _url: str, _key: str, _fields: dict[str, str], target: Path,
+            timeout_seconds: float = MAIN.DEFAULT_TIMEOUT_SECONDS,
+            before_request: Optional[Callable[[], None]] = None,
+        ) -> tuple[str, int]:
+            """Provide one local source image for the completion path.
+
+            Args:
+                _url (str): Unused endpoint.
+                _key (str): Unused credential.
+                _fields (dict[str, str]): AI asset request fields.
+                target (Path): Temporary image path owned by the worker.
+                timeout_seconds (float): Unused fixture timeout.
+                before_request (Optional[Callable[[], None]]): Work checkpoint.
+
+            Returns:
+                tuple[str, int]: Synthetic image MIME type and size.
+            """
+            if before_request is not None:
+                before_request()
+            target.write_bytes(b'image')
+            return 'image/jpeg', 5
+
+        failures = (
+            http_transport.LegacyUploadResponseError(200),
+            RuntimeError('response could not verify the stored metadata'),
+        )
+        for reply_failure in failures:
+            with mock.patch.object(ai_worker, 'ai_worker_id', return_value='fixture-worker'):
+                # Each response models a separate worker lifecycle. The
+                # preceding ambiguous result deliberately fenced its owner.
+                worker = ai_worker.AIAnalysisWorkerThread(
+                    MAIN.WatcherConfig(), queue.Queue(),
+                )
+            with self.subTest(reply_type=type(reply_failure).__name__), \
+                    mock.patch.object(ai_worker, 'PeriodicAIHeartbeat', return_value=heartbeat), \
+                    mock.patch.object(http_transport, 'post_binary_to_file', side_effect=download), \
+                    mock.patch.object(http_transport, 'post_json', side_effect=reply_failure) as post_json, \
+                    mock.patch.object(ai_worker, 'AIImageAnalyzer', return_value=analyzer), \
+                    mock.patch.object(worker, 'report_failure') as report_failure:
+                worker.process_job(
+                    'https://gallery.example', 'fixture-key',
+                    {'job_id': 7, 'claim_token': 'fixture-claim'}, 60,
+                )
+                post_json.assert_called_once()
+                report_failure.assert_not_called()
+                self.assertTrue(worker._claim_uncertain.is_set())
+
+    def test_ambiguous_ai_job_claim_stops_polling(self) -> None:
+        """Do not issue another claim after an unconfirmed claim response.
+
+        Returns:
+            None: One claim request leaves possible server ownership to expire.
+        """
+        config = MAIN.WatcherConfig(
+            gallery_url='https://gallery.example', api_key='fixture-key',
+            ai_worker_enabled=True,
+        )
+        with mock.patch.object(ai_worker, 'ai_worker_id', return_value='fixture-worker'):
+            worker = ai_worker.AIAnalysisWorkerThread(config, queue.Queue())
+        empty_journal = mock.Mock()
+        empty_journal.load.return_value = None
+        with mock.patch.object(ai_worker, 'enter_background_thread_mode'), \
+                mock.patch.object(
+                    ai_worker, 'AIClaimJournal', return_value=empty_journal,
+                ), \
+                mock.patch.object(
+                    http_transport, 'post_json',
+                    side_effect=[
+                        http_transport.LegacyAIClaimRecoveryUnsupported(400),
+                        http_transport.LegacyUploadResponseError(200),
+                    ],
+                ) as post_json:
+            worker._run_owned()
+        self.assertEqual(2, post_json.call_count)
+        self.assertEqual('ai_claim_status', post_json.call_args_list[0].args[2]['action'])
+
+    def test_malformed_ai_claim_response_stops_polling(self) -> None:
+        """Stop after successful dispatch returns no verifiable claim shape.
+
+        Returns:
+            None: Missing, malformed and incomplete job payloads are terminal.
+        """
+        config = MAIN.WatcherConfig(
+            gallery_url='https://gallery.example', api_key='fixture-key',
+            ai_worker_enabled=True,
+        )
+        responses = (
+            {'ok': True},
+            {'ok': True, 'job': False},
+            {'ok': True, 'job': {'job_id': 7, 'claim_token': ''}},
+            {'ok': True, 'job': {
+                'job_id': 7, 'claim_token': 'fixture-claim', 'image': None,
+            }},
+        )
+        for response in responses:
+            with self.subTest(response=response), mock.patch.object(
+                ai_worker, 'ai_worker_id', return_value='fixture-worker',
+            ):
+                worker = ai_worker.AIAnalysisWorkerThread(config, queue.Queue())
+                empty_journal = mock.Mock()
+                empty_journal.load.return_value = None
+                with mock.patch.object(ai_worker, 'enter_background_thread_mode'), \
+                        mock.patch.object(
+                            ai_worker, 'AIClaimJournal',
+                            return_value=empty_journal,
+                        ), \
+                        mock.patch.object(
+                            http_transport, 'post_json', side_effect=[
+                                http_transport.LegacyAIClaimRecoveryUnsupported(400),
+                                response,
+                            ],
+                        ) as post_json, mock.patch.object(
+                            worker.stop_event, 'wait',
+                            side_effect=lambda _seconds: worker.stop_event.set(),
+                        ):
+                    worker._run_owned()
+                self.assertEqual(2, post_json.call_count)
+                self.assertTrue(worker._claim_uncertain.is_set())
+
+    def test_empty_ai_claim_response_waits_before_polling_again(self) -> None:
+        """Accept only the explicit null-job response as an empty queue.
+
+        Returns:
+            None: A valid empty response waits and does not mark claim uncertain.
+        """
+        config = MAIN.WatcherConfig(
+            gallery_url='https://gallery.example', api_key='fixture-key',
+            ai_worker_enabled=True,
+        )
+        with mock.patch.object(
+            ai_worker, 'ai_worker_id', return_value='fixture-worker',
+        ):
+            worker = ai_worker.AIAnalysisWorkerThread(config, queue.Queue())
+        empty_journal = mock.Mock()
+        empty_journal.load.return_value = None
+        with mock.patch.object(ai_worker, 'enter_background_thread_mode'), \
+                mock.patch.object(
+                    ai_worker, 'AIClaimJournal', return_value=empty_journal,
+                ), \
+                mock.patch.object(
+                    http_transport, 'post_json',
+                    side_effect=[
+                        http_transport.LegacyAIClaimRecoveryUnsupported(400),
+                        {'ok': True, 'job': None, 'poll_after_seconds': 1},
+                    ],
+                ) as post_json, mock.patch.object(
+                    worker.stop_event, 'wait',
+                    side_effect=lambda _seconds: worker.stop_event.set(),
+                ) as wait:
+            worker._run_owned()
+        self.assertEqual(2, post_json.call_count)
+        wait.assert_called_once()
+        self.assertFalse(worker._claim_uncertain.is_set())
+
+    def test_ai_claim_retries_only_verified_pre_dispatch_failure(self) -> None:
+        """Keep retry after transport proves the claim request never started.
+
+        Returns:
+            None: A known local connection failure permits one later poll.
+        """
+        config = MAIN.WatcherConfig(
+            gallery_url='https://gallery.example', api_key='fixture-key',
+            ai_worker_enabled=True,
+        )
+        with mock.patch.object(
+            ai_worker, 'ai_worker_id', return_value='fixture-worker',
+        ):
+            worker = ai_worker.AIAnalysisWorkerThread(config, queue.Queue())
+        no_claim = http_transport.LegacyUploadResponseError(
+            None, request_started=False,
+        )
+        empty_journal = mock.Mock()
+        empty_journal.load.return_value = None
+        with mock.patch.object(ai_worker, 'enter_background_thread_mode'), \
+                mock.patch.object(
+                    ai_worker, 'AIClaimJournal', return_value=empty_journal,
+                ), \
+                mock.patch.object(
+                    http_transport, 'post_json',
+                    side_effect=[
+                        http_transport.LegacyAIClaimRecoveryUnsupported(400),
+                        no_claim,
+                        {'ok': True, 'job': None, 'poll_after_seconds': 1},
+                    ],
+                ) as post_json, mock.patch.object(
+                    worker.stop_event, 'wait',
+                    side_effect=lambda _seconds: (
+                        worker.stop() if post_json.call_count == 3 else None
+                    ),
+                ) as wait:
+            worker._run_owned()
+        self.assertEqual(3, post_json.call_count)
+        self.assertEqual(2, wait.call_count)
+        self.assertFalse(worker._claim_uncertain.is_set())
 
     def test_upload_state_hash_dedup_and_retry_backoff(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -4431,6 +4864,125 @@ class IsolationAndCallbackTests(unittest.TestCase):
             self.assertFalse(heartbeat.is_alive())
             post.assert_called_once()
 
+    def test_ai_heartbeat_requires_matching_server_acceptance(self) -> None:
+        """Retain authority only after a matching server heartbeat reply.
+
+        Returns:
+            None: Rejection and ambiguous replies stop the heartbeat without
+                treating local lease time as proof of continuing authority.
+        """
+        cases = (
+            ({'ok': True, 'job_id': 7}, True, False),
+            ({'ok': True, 'job_id': 8}, False, True),
+            (http_transport.LegacyUploadResponseError(409), False, False),
+            (RuntimeError('synthetic timeout'), False, True),
+        )
+        for reply, accepted, uncertain in cases:
+            with self.subTest(reply=type(reply).__name__):
+                emitted: list[tuple[str, str]] = []
+                heartbeat = ai_heartbeat.PeriodicAIHeartbeat(
+                    'https://gallery.example', 'fixture-key', 7, 'claim', 60,
+                    lambda: (1, 'working'),
+                    lambda level, message: emitted.append((level, message)),
+                )
+                heartbeat.interval = 0.0
+
+                # Admit one synthetic tick and retire the test worker before a
+                # second call. The actual POST response classification runs.
+                with (
+                    mock.patch.object(heartbeat.stop_event, 'wait', side_effect=[False, True]),
+                    mock.patch.object(
+                        http_transport, 'post_json', return_value=reply,
+                        side_effect=reply if isinstance(reply, Exception) else None,
+                    ),
+                ):
+                    heartbeat.start()
+                    heartbeat.join(TEST_HEARTBEAT_WAIT_SECONDS)
+                self.assertFalse(heartbeat.is_alive())
+                self.assertEqual(accepted, not (
+                    heartbeat.claim_uncertain.is_set() or heartbeat.claim_rejected.is_set()
+                ))
+                self.assertEqual(uncertain, heartbeat.claim_uncertain.is_set())
+                self.assertEqual(
+                    isinstance(reply, http_transport.LegacyUploadResponseError)
+                    and reply.status == 409,
+                    heartbeat.claim_rejected.is_set(),
+                )
+
+    def test_ai_worker_discards_result_after_heartbeat_refusal(self) -> None:
+        """Do not analyze or publish after the server rejects an AI claim.
+
+        Returns:
+            None: A definite claim refusal is retained as uncertainty locally.
+        """
+        worker = ai_worker.AIAnalysisWorkerThread(MAIN.WatcherConfig(), queue.Queue())
+        heartbeat = ai_heartbeat.PeriodicAIHeartbeat(
+            'https://gallery.example', 'fixture-key', 7, 'claim', 60,
+            worker.current_progress, worker.emit,
+            uncertain_event=worker._claim_uncertain,
+        )
+        heartbeat.interval = 0.0
+        start_heartbeat = heartbeat.start
+
+        def start_and_observe_rejection() -> None:
+            """Let the production heartbeat receive its deterministic refusal.
+
+            Returns:
+                None: Starts the real thread and waits for its one bounded reply.
+            Raises:
+                TimeoutError: The heartbeat fixture did not finish in time.
+            """
+            start_heartbeat()
+            heartbeat.join(TEST_HEARTBEAT_WAIT_SECONDS)
+            if heartbeat.is_alive():
+                raise TimeoutError('Heartbeat refusal was not observed.')
+
+        payloads: list[dict[str, JsonValue]] = []
+
+        def reject_heartbeat(
+            _url: str,
+            _key: str,
+            payload: dict[str, JsonValue],
+            timeout_seconds: float = MAIN.DEFAULT_TIMEOUT_SECONDS,
+        ) -> dict[str, JsonValue]:
+            """Return the server's authoritative expired-claim rejection.
+
+            Args:
+                _url (str): Synthetic Gallery endpoint.
+                _key (str): Synthetic gallery API key.
+                payload (dict[str, JsonValue]): Exact heartbeat request.
+                timeout_seconds (float): Existing transport timeout.
+            Returns:
+                dict[str, JsonValue]: No successful reply; raises 409 metadata.
+            Raises:
+                http_transport.LegacyUploadResponseError: Server rejected token.
+            """
+            del _url, _key, timeout_seconds
+            payloads.append(dict(payload))
+            raise http_transport.LegacyUploadResponseError(409)
+
+        with mock.patch.object(
+            ai_worker, 'PeriodicAIHeartbeat', return_value=heartbeat,
+        ), mock.patch.object(
+            heartbeat, 'start', side_effect=start_and_observe_rejection,
+        ), mock.patch.object(
+            http_transport, 'post_json', side_effect=reject_heartbeat,
+        ) as post, mock.patch.object(
+            http_transport, 'post_binary_to_file',
+        ) as download, mock.patch.object(
+            ai_worker, 'AIImageAnalyzer',
+        ) as analyzer, mock.patch.object(worker, 'report_failure') as failure:
+            worker.process_job(
+                'https://gallery.example', 'fixture-key',
+                {'job_id': 7, 'claim_token': 'claim', 'image': {}}, 60,
+            )
+        self.assertEqual(['ai_heartbeat'], [row['action'] for row in payloads])
+        post.assert_called_once()
+        download.assert_not_called()
+        analyzer.assert_not_called()
+        failure.assert_not_called()
+        self.assertTrue(worker._claim_uncertain.is_set())
+
     def test_ai_worker_retains_active_state_until_heartbeat_returns(self) -> None:
         """Keep the parent worker visible while its heartbeat request is blocked.
 
@@ -4474,10 +5026,12 @@ class IsolationAndCallbackTests(unittest.TestCase):
                 before_request (Optional[Callable[[], None]]): Work checkpoint.
 
             Returns:
-                dict[str, JsonValue]: Synthetic claim or empty heartbeat response.
+                dict[str, JsonValue]: Synthetic claim or accepted heartbeat.
             """
             if before_request is not None:
                 before_request()
+            if payload['action'] == 'ai_claim_status':
+                raise http_transport.LegacyAIClaimRecoveryUnsupported(400)
             if payload['action'] == 'ai_next_job':
                 return {'job': job}
             if payload['action'] != 'ai_heartbeat':
@@ -4485,11 +5039,14 @@ class IsolationAndCallbackTests(unittest.TestCase):
             entered.set()
             if not release.wait(TEST_HEARTBEAT_WAIT_SECONDS):
                 raise RuntimeError('Fixture heartbeat was not released.')
-            return {}
+            heartbeat.stop()
+            return {'ok': True, 'job_id': 7}
 
-        def fail_download(_url: str, _key: str, _fields: dict[str, str],
-                          _target: Path,
-                          timeout_seconds: float = MAIN.DEFAULT_TIMEOUT_SECONDS) -> tuple[str, int]:
+        def fail_download(
+            _url: str, _key: str, _fields: dict[str, str], _target: Path,
+            timeout_seconds: float = MAIN.DEFAULT_TIMEOUT_SECONDS,
+            *, before_request: Callable[[], None] | None = None,
+        ) -> tuple[str, int]:
             """Fail the synthetic download only after its heartbeat starts.
 
             Args:
@@ -4498,16 +5055,27 @@ class IsolationAndCallbackTests(unittest.TestCase):
                 _fields (dict[str, str]): Unused synthetic form fields.
                 _target (Path): Unused fixture output path.
                 timeout_seconds (float): Unused request timeout.
+                before_request (Callable[[], None] | None): The admitted job's
+                    exact claim and shutdown guard before simulated dispatch.
 
             Returns:
                 tuple[str, int]: This fixture always raises instead.
+            Raises:
+                RuntimeError: The fixture did not admit its heartbeat.
+                OSError: The synthetic asset download failed.
             """
             if not entered.wait(TEST_HEARTBEAT_WAIT_SECONDS):
                 raise RuntimeError('Fixture heartbeat did not start.')
+            if before_request is not None:
+                before_request()
             raise OSError('Synthetic download failure.')
 
-        def report_failure(_url: str, _key: str, _job: int, _claim: str,
-                           _filename: str, _exception: Exception) -> None:
+        def report_failure(
+            _url: str, _key: str, _job: int, _claim: str,
+            _filename: str, _exception: Exception, *,
+            journal: ai_worker.AIClaimJournal | None = None,
+            attempt_id: str | None = None,
+        ) -> None:
             """Stop polling after the synthetic job fails, without network I/O.
 
             Args:
@@ -4517,10 +5085,14 @@ class IsolationAndCallbackTests(unittest.TestCase):
                 _claim (str): Unused synthetic claim.
                 _filename (str): Unused asset name.
                 _exception (Exception): Unused synthetic failure.
+                journal (AIClaimJournal | None): The legacy server has no journal.
+                attempt_id (str | None): The legacy job has no recovery nonce.
 
             Returns:
                 None: Signals the fixture and stops the parent loop.
             """
+            self.assertIsNone(journal)
+            self.assertIsNone(attempt_id)
             worker.stop()
             failed.set()
 
@@ -4558,7 +5130,6 @@ class IsolationAndCallbackTests(unittest.TestCase):
                 mock.patch.object(ai_worker, 'enter_background_thread_mode'):
             worker.start()
             try:
-                self.assertTrue(failed.wait(TEST_HEARTBEAT_WAIT_SECONDS))
                 self.assertTrue(retained_reported.wait(TEST_HEARTBEAT_WAIT_SECONDS))
                 self.assertTrue(worker.is_alive())
                 self.assertTrue(heartbeat.is_alive())
@@ -4566,8 +5137,10 @@ class IsolationAndCallbackTests(unittest.TestCase):
                 self.assertTrue(worker._heartbeat_request_retained.is_set())
                 gui_owner.acquire.assert_called_once_with('legacy', gui_port)
                 mode_work.close.assert_not_called()
+                self.assertFalse(failed.is_set())
             finally:
                 release.set()
+                self.assertTrue(failed.wait(TEST_HEARTBEAT_WAIT_SECONDS))
                 worker.join(TEST_HEARTBEAT_WAIT_SECONDS)
             self.assertFalse(worker.is_alive())
             self.assertFalse(heartbeat.is_alive())
@@ -4667,6 +5240,9 @@ class IsolationAndCallbackTests(unittest.TestCase):
         with mock.patch.object(ai_worker, 'ai_worker_id', return_value='fixture-worker'):
             worker = ai_worker.AIAnalysisWorkerThread(MAIN.WatcherConfig(), queue.Queue())
         heartbeat = mock.Mock()
+        heartbeat.is_alive.return_value = False
+        heartbeat.claim_rejected = threading.Event()
+        heartbeat.claim_uncertain = threading.Event()
         heartbeat.start.side_effect = RuntimeError('Synthetic start failure.')
         with tempfile.TemporaryDirectory() as directory:
             owned = Path(directory) / 'job'
@@ -4690,6 +5266,9 @@ class IsolationAndCallbackTests(unittest.TestCase):
         with mock.patch.object(ai_worker, 'ai_worker_id', return_value='fixture-worker'):
             worker = ai_worker.AIAnalysisWorkerThread(MAIN.WatcherConfig(), queue.Queue())
         heartbeat = mock.Mock()
+        heartbeat.is_alive.return_value = False
+        heartbeat.claim_rejected = threading.Event()
+        heartbeat.claim_uncertain = threading.Event()
         with tempfile.TemporaryDirectory() as directory:
             owned = Path(directory) / 'job'
             owned.mkdir()
@@ -4751,15 +5330,16 @@ class IsolationAndCallbackTests(unittest.TestCase):
         """
         captured = {}
 
-        class FakeResponse:
-            def __enter__(self):
-                return self
+        class FakeResponse(io.BytesIO):
+            """Stream the successful legacy API-key revocation result."""
 
-            def __exit__(self, _exc_type, _exc, _tb):
-                return False
+            def __init__(self) -> None:
+                """Supply one complete revocation response.
 
-            def read(self):
-                return b'{"ok":true,"action":"revoke","message":"API key revoked."}'
+                Returns:
+                    None: Provides a bounded readable stream ending at EOF.
+                """
+                super().__init__(b'{"ok":true,"action":"revoke","message":"API key revoked."}')
 
         original = http_transport._gallery_key_open
 
@@ -4790,15 +5370,16 @@ class IsolationAndCallbackTests(unittest.TestCase):
         """
         calls = []
 
-        class FakeResponse:
-            def __enter__(self):
-                return self
+        class FakeResponse(io.BytesIO):
+            """Stream the successful revocation result on the alternate route."""
 
-            def __exit__(self, _exc_type, _exc, _tb):
-                return False
+            def __init__(self) -> None:
+                """Supply one complete revocation response after fallback.
 
-            def read(self):
-                return b'{"ok":true,"action":"revoke","message":"API key revoked."}'
+                Returns:
+                    None: Provides a bounded readable stream ending at EOF.
+                """
+                super().__init__(b'{"ok":true,"action":"revoke","message":"API key revoked."}')
 
         original = http_transport._gallery_key_open
 
@@ -6008,6 +6589,169 @@ class FlightDeliveryCoordinationTests(unittest.TestCase):
 class WatcherActionTests(unittest.TestCase):
     """Keep the primary watcher action aligned with worker state."""
 
+    def test_tk_capture_queue_coalesces_snapshots_without_reordering_controls(self) -> None:
+        """Bound a paused Tk consumer while retaining exact terminal FIFO.
+
+        Returns:
+            None: One current snapshot survives, while every control remains
+                nonblocking and in its original relative order.
+        """
+        events = TkCaptureEventQueue()
+        app = object.__new__(MAIN.WatcherApp)
+        app.events = events
+        worker = object.__new__(watcher_workers.WatcherThread)
+        worker.events = events
+        worker._presentation_event_drop_warned = False
+        app.worker = worker
+
+        produced = threading.Event()
+        controls = [
+            {'kind': 'watch_finish_resume_ready', 'payload': {'sequence': 1}},
+            ('info', 'Watcher stopped; pending photographs are retained.'),
+            {'kind': 'watch_queue_recovered', 'payload': {'sequence': 2}},
+        ]
+
+        def produce_without_gui_reads() -> None:
+            """Exercise the Watcher producer path while Tk is paused.
+
+            Returns:
+                None: Offers many current projections and then lossless controls.
+            """
+            midpoint = TEST_TK_CAPTURE_SNAPSHOT_COUNT // 2
+            for revision in range(midpoint):
+                worker._publish_observation({
+                    'kind': 'watch_queue',
+                    'payload': {'worker': worker, 'revision': revision},
+                })
+            events.put(controls[0])
+            for revision in range(midpoint, TEST_TK_CAPTURE_SNAPSHOT_COUNT):
+                worker._publish_observation({
+                    'kind': 'watch_queue',
+                    'payload': {'worker': worker, 'revision': revision},
+                })
+            for control in controls[1:]:
+                events.put(control)
+            produced.set()
+
+        producer = threading.Thread(target=produce_without_gui_reads)
+        producer.start()
+        producer.join(TEST_HEARTBEAT_WAIT_SECONDS)
+        self.assertFalse(producer.is_alive())
+        self.assertTrue(produced.is_set())
+        self.assertEqual(len(controls) + 1, events.qsize())
+
+        observed = [events.get_nowait() for _ in range(events.qsize())]
+        snapshot = {
+            'kind': 'watch_queue',
+            'payload': {
+                'worker': worker, 'revision': TEST_TK_CAPTURE_SNAPSHOT_COUNT - 1,
+            },
+        }
+        self.assertEqual([controls[0], snapshot, *controls[1:]], observed)
+
+    def test_tk_queue_real_projection_pressure_keeps_controls_and_activity(self) -> None:
+        """Bound real queue projections without losing controls or Activity.
+
+        Returns:
+            None: The production projector leaves one latest worker snapshot;
+                terminal controls and generic Activity tuples stay lossless.
+        """
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            source = folder / 'accepted.png'
+            source.write_bytes(b'accepted source')
+            events = TkCaptureEventQueue()
+            worker = object.__new__(watcher_workers.WatcherThread)
+            initialize_watcher_fixture(worker, MAIN, self)
+            worker.events = events
+            worker.config.watched_folder = str(folder)
+            worker.configure_drain(folder / 'session', ())
+            worker._reconcile_watch_queue(folder)
+            while not events.empty():
+                events.get_nowait()
+
+            app = object.__new__(MAIN.WatcherApp)
+            app.events = events
+            app.worker = worker
+            initial_sequence = worker._queue_projection_sequence
+            controls = [
+                {'kind': 'watch_finish_resume_ready', 'payload': {'sequence': 1}},
+                {'kind': 'watch_queue_recovered', 'payload': {'sequence': 2}},
+                {'kind': 'watch_force_finished', 'payload': {'sequence': 3}},
+            ]
+            activity = [
+                ('info', 'Flight activity: airborne.'),
+                ('warning', '[watcher-recovery] stage=retry; reason=held.'),
+            ]
+
+            publish_capture_control(events, controls[0])
+            for revision in range(TEST_TK_CAPTURE_SNAPSHOT_COUNT // 2):
+                worker._diagnostic_phase = f'pressure-{revision}'
+                worker.emit_queue_snapshot()
+            publish_capture_control(events, controls[1])
+            worker.emit(*activity[0])
+            for revision in range(
+                    TEST_TK_CAPTURE_SNAPSHOT_COUNT // 2,
+                    TEST_TK_CAPTURE_SNAPSHOT_COUNT):
+                worker._diagnostic_phase = f'pressure-{revision}'
+                worker.emit_queue_snapshot()
+            worker.emit(*activity[1])
+            publish_capture_control(events, controls[2])
+
+            observed = [events.get_nowait() for _ in range(events.qsize())]
+            snapshots = [
+                event for event in observed
+                if isinstance(event, dict) and event.get('kind') == 'watch_queue'
+            ]
+            self.assertEqual(1, len(snapshots))
+            self.assertEqual(
+                [controls[0], controls[1], activity[0], snapshots[0],
+                 activity[1], controls[2]],
+                observed,
+            )
+            payload = snapshots[0]['payload']
+            self.assertIs(worker, payload['worker'])
+            self.assertEqual(
+                initial_sequence + TEST_TK_CAPTURE_SNAPSHOT_COUNT,
+                worker._queue_projection_sequence,
+            )
+            self.assertEqual(
+                f'pressure-{TEST_TK_CAPTURE_SNAPSHOT_COUNT - 1}',
+                payload['consumer_phase'],
+            )
+            self.assertEqual(1, payload['queued_count'])
+
+    def test_tk_capture_queue_discards_retired_worker_snapshot(self) -> None:
+        """Keep coalesced state bound to the exact current worker identity.
+
+        Returns:
+            None: Worker rotation clears old state and refuses a late old event.
+        """
+        events = TkCaptureEventQueue()
+        app = object.__new__(MAIN.WatcherApp)
+        app.events = events
+        old_worker = object()
+        new_worker = object()
+        app.worker = old_worker
+        self.assertTrue(offer_capture_observation(events, {
+            'kind': 'watch_queue',
+            'payload': {'worker': old_worker, 'revision': 1},
+        }))
+
+        app.worker = new_worker
+        self.assertTrue(offer_capture_observation(events, {
+            'kind': 'watch_queue',
+            'payload': {'worker': old_worker, 'revision': 2},
+        }))
+        self.assertTrue(events.empty())
+        self.assertTrue(offer_capture_observation(events, {
+            'kind': 'watch_queue',
+            'payload': {'worker': new_worker, 'revision': 3},
+        }))
+
+        self.assertEqual(1, events.qsize())
+        self.assertIs(new_worker, events.get_nowait()['payload']['worker'])
+
     def test_saved_key_primary_finish_revokes_while_stop_keeps_key(self) -> None:
         """Route only explicit saved-key mission Finish to revocation consent.
 
@@ -6544,6 +7288,7 @@ class TrayUpdateIndicatorTests(unittest.TestCase):
         app = object.__new__(MAIN.WatcherApp)
         app.worker = None
         app.manual_worker = None
+        app.current_job = None
         app.ai_worker = None
         app.preflight_worker = None
         app.ai_worker_stop_requested = False
@@ -6599,10 +7344,11 @@ class TrayUpdateIndicatorTests(unittest.TestCase):
         dialogs.showwarning.assert_called_once()
 
     def test_close_canceled_to_keep_tray_keeps_update_offer(self) -> None:
-        """Keep update state when a worker timeout cancels application exit.
+        """Keep update state when the operator withdraws a draining Exit.
 
         Returns:
-            None: Confirms the keep-running choice leaves app and offer active.
+            None: The configured close-to-tray choice cancels the exact poll,
+                keeps the app and update offer active, and needs no question.
         """
         app = object.__new__(MAIN.WatcherApp)
         app._force_finished_workers = set()
@@ -6621,13 +7367,10 @@ class TrayUpdateIndicatorTests(unittest.TestCase):
         app.updates.request_close.return_value = False
         app.api_key_revoke_running = False
         app.exiting = False
-        app._ordinary_restart_prepared = False
+        # Exercise the late writer observed at final close after preparation.
+        # Active capture preparation itself now has separate worker fixtures.
+        app._ordinary_restart_prepared = True
         app._ordinary_restart_closing = False
-        # An unverified mode cannot acquire restart consent; retain the existing
-        # timeout/tray path while its already-running network operation returns.
-        app.mode_owner = types.SimpleNamespace(
-            view=mock.Mock(return_value=types.SimpleNamespace(state="blocked")),
-        )
         app.update_available_version = "0.4.1"
         app._save_ui_layout_now = mock.Mock()
         app.preflight_worker = None
@@ -6643,6 +7386,9 @@ class TrayUpdateIndicatorTests(unittest.TestCase):
         app.api_key_revoke_thread = None
         app.ai_worker_stop_requested = False
         app.tray_icon = mock.Mock()
+        app.close_to_tray_var = mock.Mock()
+        app.close_to_tray_var.get.return_value = True
+        app.status_var = mock.Mock()
         app.write_log = mock.Mock()
         app.hide_to_tray = mock.Mock()
         app.root = mock.Mock()
@@ -6654,8 +7400,12 @@ class TrayUpdateIndicatorTests(unittest.TestCase):
         initialize_event_pump_fixture(app)
 
         with mock.patch.object(runtime, "messagebox") as dialogs:
-            dialogs.askyesno.return_value = True
             MAIN.WatcherApp.close(app)
+            poll_after = app._orderly_close_tray_after
+            self.assertIsNotNone(poll_after)
+            self.assertTrue(app.exiting)
+            MAIN.WatcherApp.request_window_close(app)
+        dialogs.askyesno.assert_not_called()
         app.flights.stop.assert_called_once_with()
 
         self.assertFalse(app.exiting)
@@ -6663,8 +7413,10 @@ class TrayUpdateIndicatorTests(unittest.TestCase):
         app.hide_to_tray.assert_called_once_with()
         app.stop_tray_icon.assert_not_called()
         app.root.destroy.assert_not_called()
-        app.root.after_cancel.assert_called_once_with(
-            "watcher-recording-pulse",
+        self.assertIsNone(app._orderly_close_tray_after)
+        self.assertEqual(
+            [mock.call('watcher-recording-pulse'), mock.call(poll_after)],
+            app.root.after_cancel.call_args_list,
         )
         self.assertIsNotNone(app._watcher_recording_after)
         self.assertTrue(app._watcher_recording_active)
@@ -6788,6 +7540,7 @@ class TrayUpdateIndicatorTests(unittest.TestCase):
         app.stop_tray_icon = mock.Mock(
             side_effect=lambda: self.assertIsNone(app.update_available_version)
         )
+        app.status_var = mock.Mock()
         app.root = mock.Mock()
         app._watcher_recording_after = "watcher-recording-pulse"
         app._watcher_recording_active = True

@@ -19,6 +19,7 @@ import sys
 import tempfile
 import time
 import unittest
+from dataclasses import replace
 from unittest.mock import patch
 from pathlib import Path
 from uploader import flight_jobs
@@ -305,6 +306,63 @@ class FlightJobsTests(unittest.TestCase):
             path.write_text(json.dumps(row), encoding="utf-8")
             self.assertFalse(FlightPreferences.load(root).recording)
 
+    def test_preferences_sync_and_resolve_late_replace_error(self) -> None:
+        """Require durable save and resolve replace errors by exact readback.
+
+        Returns:
+            None: Fsync refusal preserves prior bytes while committed bytes are
+                accepted after a late replacement error.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "preferences.json"
+            original = FlightPreferences(recording=False)
+            original.save(root)
+            prior_bytes = path.read_bytes()
+            replacement = FlightPreferences(
+                recording=True, reports=False, languages=(), ui_language="cs",
+            )
+
+            with patch.object(
+                flight_jobs.os, "fsync", side_effect=OSError("sync refused"),
+            ):
+                with self.assertRaises(OSError):
+                    replacement.save(root)
+            self.assertEqual(prior_bytes, path.read_bytes())
+
+            original_replace = Path.replace
+
+            def replace_then_raise(source: Path, target: Path) -> Path:
+                """Publish the stage, then model a lost replace response.
+
+                Args:
+                    source (Path): Atomic writer's same-directory stage file.
+                    target (Path): Exact preferences destination.
+
+                Returns:
+                    Path: Never returns because the simulated replace reply is
+                        lost after the destination has been published.
+                Raises:
+                    OSError: The fixture loses the successful replacement reply.
+                """
+                original_replace(source, target)
+                raise OSError("replacement reply lost")
+
+            with patch.object(Path, "replace", replace_then_raise):
+                replacement.save(root)
+            self.assertEqual(replacement, FlightPreferences.load(root))
+            self.assertNotEqual(prior_bytes, path.read_bytes())
+
+            absent_root = root / "absent"
+            self.assertEqual(FlightPreferences(), FlightPreferences.load(absent_root))
+            absent_root.mkdir()
+            self.assertEqual(FlightPreferences(), FlightPreferences.load(absent_root))
+            with patch.object(
+                Path, "open", side_effect=PermissionError("read denied"),
+            ):
+                with self.assertRaises(ValueError):
+                    FlightPreferences.load(root)
+
     def test_corrupt_preferences_fail_closed(self) -> None:
         """Refuse malformed durable settings rather than guessing user choices.
 
@@ -325,7 +383,7 @@ class FlightJobsTests(unittest.TestCase):
         """Require a validated receipt for each remotely completed language.
 
         Returns:
-            None: Restore a valid plan and reject omitted or malformed receipts.
+            None: Both save and restore reject omitted or malformed receipts.
         """
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -341,13 +399,26 @@ class FlightJobsTests(unittest.TestCase):
             self.assertEqual(restored.binding, plan.binding)
             self.assertEqual(restored.receipts, plan.receipts)
 
+            path = directory / "completion.json"
+            original = path.read_bytes()
             plan.receipts.pop("cs")
-            plan.save()
+            with self.assertRaises(ValueError):
+                plan.save()
+            self.assertEqual(original, path.read_bytes())
+
+            plan.receipts["cs"] = "not-a-sha256"
+            with self.assertRaises(ValueError):
+                plan.save()
+            self.assertEqual(original, path.read_bytes())
+
+            row = json.loads(original)
+            row["receipts"].pop("cs")
+            path.write_text(json.dumps(row), encoding="utf-8")
             with self.assertRaises(ValueError):
                 SessionPlan.load(directory)
 
-            plan.receipts["cs"] = "not-a-sha256"
-            plan.save()
+            row["receipts"]["cs"] = "not-a-sha256"
+            path.write_text(json.dumps(row), encoding="utf-8")
             with self.assertRaises(ValueError):
                 SessionPlan.load(directory)
 
@@ -633,6 +704,138 @@ class FlightJobsTests(unittest.TestCase):
                 )
                 with self.assertRaises(ValueError):
                     WatcherContinuation.load(lease)
+            finally:
+                lease.release()
+
+    def test_watcher_continuation_sync_failure_keeps_prior_checkpoint(self) -> None:
+        """Keep the old nonce phase when required checkpoint sync is refused.
+
+        Returns:
+            None: A stale temporary file is ignored; the exact prior checkpoint
+                remains authoritative until the same lease retries publication.
+                A transient readback fault after replacement needs one read.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            lease = WorkspaceLease(root)
+            try:
+                record = WatcherContinuation(
+                    session_id='c' * 32,
+                    binding='a' * 64,
+                    profile_hash=WatcherContinuation.profile_digest(root),
+                    source_version='1.0.0',
+                    target_version='1.0.1',
+                    update_session='d' * 32,
+                    mode='linked',
+                    contextual=True,
+                    approved_scope=UPLOAD_SCOPE,
+                    created=time.time(),
+                    phase='prepared',
+                )
+                record.save(lease)
+                path = root / 'watcher-continuation.json'
+                prior_bytes = path.read_bytes()
+                consumed = replace(record, phase='consumed')
+                stale_temporary = path.with_suffix(path.suffix + '.tmp')
+                stale_temporary.write_text(
+                    json.dumps(consumed.payload()), encoding='utf-8',
+                )
+                self.assertEqual(record, WatcherContinuation.load(lease))
+
+                with patch(
+                    'uploader.state_store.os.fsync',
+                    side_effect=OSError('synthetic checkpoint sync failure'),
+                ), self.assertRaises(OSError):
+                    consumed.save(lease)
+
+                self.assertEqual(prior_bytes, path.read_bytes())
+                self.assertEqual(record, WatcherContinuation.load(lease))
+                self.assertTrue(stale_temporary.is_file())
+                self.assertEqual(
+                    [], list(root.glob('watcher-continuation.json.*.tmp')),
+                )
+
+                load_checkpoint = WatcherContinuation.load
+                read_attempts = 0
+
+                def read_after_replace(current_lease: WorkspaceLease) -> WatcherContinuation | None:
+                    """Deny one readback, then load the real replaced checkpoint.
+
+                    Args:
+                        current_lease (WorkspaceLease): Exact lease still held
+                            for the already-published continuation.
+                    Returns:
+                        WatcherContinuation | None: Verified record, or None
+                            when the currently owned checkpoint is absent.
+                    Raises:
+                        OSError: One transient post-replacement refusal.
+                    """
+                    nonlocal read_attempts
+                    read_attempts += 1
+                    if read_attempts == 1:
+                        raise OSError('synthetic checkpoint readback denial')
+                    return load_checkpoint(current_lease)
+
+                with (
+                    patch.object(WatcherContinuation, 'load', side_effect=read_after_replace),
+                    patch.object(flight_jobs, 'atomic_write_json', wraps=flight_jobs.atomic_write_json) as publish,
+                ):
+                    consumed.save(lease)
+                    publish.assert_called_once()
+                self.assertEqual(2, read_attempts)
+                self.assertEqual(consumed, WatcherContinuation.load(lease))
+                self.assertTrue(stale_temporary.is_file())
+                with (
+                    patch.object(WatcherContinuation, 'load', side_effect=[
+                        OSError('synthetic checkpoint readback denial'), record,
+                    ]),
+                    patch.object(flight_jobs, 'atomic_write_json', wraps=flight_jobs.atomic_write_json) as publish,
+                ):
+                    with self.assertRaisesRegex(ValueError, 'could not be verified'):
+                        consumed.save(lease)
+                    publish.assert_called_once()
+                self.assertEqual(consumed, WatcherContinuation.load(lease))
+            finally:
+                lease.release()
+
+    def test_session_plan_sync_and_readback_refusal_are_not_success(self) -> None:
+        """Require exact completion readback before reporting a saved plan.
+
+        Returns:
+            None: Sync refusal preserves the previous plan, while a mismatched
+                readback raises and can be verified again from its owned path.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            directory = root / 'session'
+            directory.mkdir()
+            lease = WorkspaceLease(root)
+            try:
+                pending = SessionPlan(
+                    directory, 'a' * 64, ('en',), True,
+                )
+                pending.save(lease)
+                prior_bytes = (directory / 'completion.json').read_bytes()
+                completed = replace(pending, local_only=True, completed=True)
+
+                with patch(
+                    'uploader.state_store.os.fsync',
+                    side_effect=OSError('synthetic completion sync failure'),
+                ), self.assertRaises(OSError):
+                    completed.save(lease)
+
+                self.assertEqual(prior_bytes, (directory / 'completion.json').read_bytes())
+                self.assertEqual(pending, SessionPlan.load(directory))
+                self.assertEqual([], list(directory.glob('completion.json.*.tmp')))
+
+                completed.save(lease)
+                self.assertEqual(completed, SessionPlan.load(directory))
+                changed = replace(completed, error='readback witness')
+                with patch.object(
+                    flight_jobs.SessionPlan, 'load', return_value=completed,
+                ), self.assertRaises(OSError):
+                    changed.save(lease)
+                self.assertEqual(changed, SessionPlan.load(directory))
             finally:
                 lease.release()
 

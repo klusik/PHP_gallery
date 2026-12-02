@@ -10,7 +10,10 @@
 """Safe deterministic controller tests; no Tk windows, network or installer."""
 from dataclasses import asdict
 from collections import deque
+import gc
+import hashlib
 import json
+import os
 from pathlib import Path
 import queue
 import sys
@@ -19,7 +22,7 @@ import threading
 from types import SimpleNamespace
 import unittest
 from typing import Callable
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from uploader.update_ui import (
@@ -35,6 +38,12 @@ from uploader.self_update import (
     retire_download_session, validated_release_asset,
 )
 from uploader.self_update import ReleaseAsset, UpdateDiagnostic
+
+# Purpose: Bound synchronization with the admitted updater test worker.
+# Type: float. Units: seconds. Scope: one fixture wait or join.
+# Consumers: UpdateControllerTests worker-start ownership tests.
+# Rationale: two seconds allows hosted scheduling without a long failed wait.
+TEST_WORKER_WAIT_SECONDS = 2.0
 
 
 class UpdateControllerTests(unittest.TestCase):
@@ -70,6 +79,9 @@ class UpdateControllerTests(unittest.TestCase):
         controller.cached_offer_loaded = False
         controller.window = None
         controller.action = SimpleNamespace(configure=Mock())
+        controller.progress = SimpleNamespace(
+            configure=Mock(), start=Mock(), stop=Mock(),
+        )
         controller.status = SimpleNamespace(set=Mock())
         controller.cancel_button = SimpleNamespace(configure=Mock())
         controller.check_result_pending = False
@@ -146,6 +158,285 @@ class UpdateControllerTests(unittest.TestCase):
         self.assertIn('error_site=update_ui.py:run:', logged)
         self.assertNotIn(secret, logged)
 
+    def test_worker_base_exception_reports_failure_and_disables_auto_install(self) -> None:
+        """Settle a physically finished worker after an uncaught BaseException.
+
+        Returns:
+            None: One safe failure and terminal release the busy/preparing gates;
+                the retained offer is unchanged and no installer is retried.
+        """
+        controller = self.controller()
+        controller._diagnostic_phase = 'handoff'
+        controller._checkpoint_prepare_started = True
+        controller.gate.begin()
+        controller.auto_install = True
+        controller._set_preparing_indicator(True)
+        controller.window = SimpleNamespace()
+        retained_asset = controller.asset
+        retained_installer = controller.installer
+        controller.install = Mock()
+        secret = 'private helper state that must not be logged'
+
+        def terminate_worker() -> None:
+            """Model a worker-only SystemExit after admitted entry.
+
+            Returns:
+                None: Always raises before any helper handoff is reported.
+            """
+            raise SystemExit(secret)
+
+        controller.run_worker(terminate_worker)
+        worker = controller.worker
+        self.assertIsNotNone(worker)
+        assert worker is not None
+        worker.join(TEST_WORKER_WAIT_SECONDS)
+        self.assertFalse(worker.is_alive())
+        controller.poll()
+
+        failures = [
+            item for item in controller._diagnostic_recent
+            if item.outcome == 'failed'
+        ]
+        self.assertEqual(1, len(failures))
+        self.assertEqual('SystemExit', failures[0].error_type)
+        self.assertFalse(controller.busy)
+        self.assertFalse(controller.gate.active)
+        self.assertFalse(controller.auto_install)
+        self.assertFalse(controller._preparing_indicator_active)
+        controller.progress.stop.assert_called_once_with()
+        self.assertIn(
+            'Update operation failed. See diagnostics.',
+            controller.status.set.call_args.args[0],
+        )
+        self.assertIs(controller.asset, retained_asset)
+        self.assertEqual(retained_installer, controller.installer)
+        controller.install.assert_not_called()
+        controller.app.bind_update_checkpoint.assert_not_called()
+        controller.app.close.assert_not_called()
+        controller.app.cancel_update_checkpoint.assert_called_once_with()
+        logged = '\n'.join(
+            str(call.args[0]) for call in controller.app.write_log.call_args_list
+        )
+        self.assertIn('error_type=SystemExit', logged)
+        self.assertNotIn(secret, logged)
+        self.assertTrue(controller.events.empty())
+
+    def test_worker_exit_without_target_gets_one_safe_terminal(self) -> None:
+        """Recover a dead started worker that never entered its target.
+
+        Returns:
+            None: Tk polling observes physical death with no queued result,
+                clears the stale busy gate once and preserves the offer.
+        """
+        controller = self.controller()
+        controller._diagnostic_phase = 'discovery'
+        controller.auto_install = True
+        controller.window = SimpleNamespace()
+        retained_asset = controller.asset
+        retained_installer = controller.installer
+        operation = Mock()
+        worker = SimpleNamespace(
+            start=Mock(), is_alive=Mock(return_value=False),
+        )
+        with patch('uploader.update_ui.threading.Thread', return_value=worker):
+            controller.run_worker(operation)
+
+        self.assertTrue(controller.busy)
+        self.assertTrue(controller.events.empty())
+        controller.poll()
+
+        operation.assert_not_called()
+        self.assertEqual(1, len(controller._diagnostic_recent))
+        diagnostic = controller._diagnostic_recent[-1]
+        self.assertEqual('failed', diagnostic.outcome)
+        self.assertEqual('worker_operation', diagnostic.stage)
+        self.assertFalse(controller.busy)
+        self.assertFalse(controller.auto_install)
+        self.assertIn(
+            'Update operation failed. See diagnostics.',
+            controller.status.set.call_args.args[0],
+        )
+        self.assertIs(controller.asset, retained_asset)
+        self.assertEqual(retained_installer, controller.installer)
+        controller.app.close.assert_not_called()
+        controller.app.bind_update_checkpoint.assert_not_called()
+        self.assertTrue(controller.events.empty())
+
+    def test_worker_start_failure_releases_prepared_gate(self) -> None:
+        """Route construction and pre-start failures through normal cleanup.
+
+        Returns:
+            None: Verifies no operation, no helper launch, retained installer,
+                one continuation recovery and a reusable controller.
+        """
+        secret = 'https://private.example/path?token=start-failure'
+        for stage in ('construction', 'start'):
+            with self.subTest(stage=stage):
+                controller = self.controller()
+                controller._diagnostic_phase = 'handoff'
+                controller._checkpoint_prepare_started = True
+                controller.gate.begin()
+                controller.auto_install = True
+                installer = controller.installer
+                operation = Mock()
+                worker = SimpleNamespace(
+                    ident=None, start=Mock(side_effect=RuntimeError(secret)),
+                )
+                factory = Mock(return_value=worker)
+                if stage == 'construction':
+                    factory.side_effect = RuntimeError(secret)
+                with patch('uploader.update_ui.threading.Thread', factory):
+                    controller.run_worker(operation)
+                self.assertTrue(controller.busy)
+                self.assertTrue(controller.gate.active)
+                controller.poll()
+                operation.assert_not_called()
+                self.assertFalse(controller.busy)
+                self.assertFalse(controller.gate.active)
+                self.assertFalse(controller.auto_install)
+                self.assertIsNone(controller.worker)
+                self.assertEqual(controller.installer, installer)
+                controller.app.cancel_update_checkpoint.assert_called_once_with()
+                controller.app.close.assert_not_called()
+                logged = '\n'.join(
+                    str(call.args[0])
+                    for call in controller.app.write_log.call_args_list
+                )
+                self.assertIn('stage=worker_start', logged)
+                self.assertIn('error_type=RuntimeError', logged)
+                self.assertNotIn(secret, logged)
+
+    def test_worker_start_exception_after_admission_keeps_owner(self) -> None:
+        """Do not synthesize completion when the worker acquired ownership.
+
+        Returns:
+            None: Both a draining and an already completed start keep the
+                admitted operation's sole terminal result.
+        """
+        original_start = threading.Thread.start
+        for completed_before_raise in (False, True):
+            with self.subTest(completed=completed_before_raise):
+                controller = self.controller()
+                controller._diagnostic_phase = 'discovery'
+                entered = threading.Event()
+                release = threading.Event()
+                workers: list[threading.Thread] = []
+                completed = Mock()
+                if completed_before_raise:
+                    release.set()
+
+                def operation() -> None:
+                    """Hold a real admitted updater phase before completion.
+
+                    Returns:
+                        None: Records exactly one completion after release.
+                    """
+                    entered.set()
+                    if not release.wait(TEST_WORKER_WAIT_SECONDS):
+                        raise TimeoutError('Fixture release was not observed.')
+                    completed()
+
+                def start_then_raise(thread: threading.Thread) -> None:
+                    """Fail the start wrapper only after actual target entry.
+
+                    Args:
+                        thread (threading.Thread): Exact updater worker.
+                    Returns:
+                        None: Raises after entry or after physical completion.
+                    """
+                    workers.append(thread)
+                    original_start(thread)
+                    if not entered.wait(TEST_WORKER_WAIT_SECONDS):
+                        raise RuntimeError('Fixture entry was not observed.')
+                    if completed_before_raise:
+                        thread.join(TEST_WORKER_WAIT_SECONDS)
+                    raise RuntimeError('start wrapper failed after admission')
+
+                try:
+                    with patch(
+                        'uploader.update_ui.threading.Thread.start',
+                        start_then_raise,
+                    ):
+                        controller.run_worker(operation)
+                    self.assertTrue(entered.is_set())
+                    self.assertEqual(1, len(workers))
+                    self.assertIs(controller.worker, workers[0])
+                    if completed_before_raise:
+                        self.assertFalse(workers[0].is_alive())
+                    else:
+                        controller.poll()
+                        self.assertTrue(controller.busy)
+                        completed.assert_not_called()
+                        controller.app.cancel_update_checkpoint.assert_not_called()
+                finally:
+                    release.set()
+                    for worker in workers:
+                        worker.join(TEST_WORKER_WAIT_SECONDS)
+                self.assertFalse(workers[0].is_alive())
+                controller.poll()
+                completed.assert_called_once_with()
+                self.assertFalse(controller.busy)
+                controller.app.cancel_update_checkpoint.assert_not_called()
+                controller.app.close.assert_not_called()
+                self.assertTrue(controller.events.empty())
+
+    def test_worker_refused_start_fences_delayed_target(self) -> None:
+        """Prevent a late refused worker from modifying a replacement phase.
+
+        Returns:
+            None: A delayed target never executes or publishes terminal state,
+                even when a new real operation is already admitted.
+        """
+        controller = self.controller()
+        controller._diagnostic_phase = 'handoff'
+        controller._checkpoint_prepare_started = True
+        controller.gate.begin()
+        refused = Mock()
+        factory = Mock()
+        factory.return_value.start.side_effect = RuntimeError('start refused')
+        with patch('uploader.update_ui.threading.Thread', factory):
+            controller.run_worker(refused)
+        controller.poll()
+        self.assertFalse(controller.busy)
+        self.assertFalse(controller.gate.active)
+        controller.app.cancel_update_checkpoint.assert_called_once_with()
+        controller.app.cancel_update_checkpoint.reset_mock()
+
+        entered = threading.Event()
+        release = threading.Event()
+
+        def replacement() -> None:
+            """Hold the newly admitted phase while the old target arrives.
+
+            Returns:
+                None: Returns after the fixture releases the new worker.
+            """
+            entered.set()
+            if not release.wait(TEST_WORKER_WAIT_SECONDS):
+                raise TimeoutError('Fixture release was not observed.')
+
+        controller._diagnostic_phase = 'discovery'
+        controller.run_worker(replacement)
+        worker = controller.worker
+        self.assertIsNotNone(worker)
+        assert worker is not None
+        try:
+            self.assertTrue(entered.wait(TEST_WORKER_WAIT_SECONDS))
+            factory.call_args.kwargs['target']()
+            controller.poll()
+            refused.assert_not_called()
+            self.assertTrue(controller.busy)
+            self.assertIs(controller.worker, worker)
+            controller.app.cancel_update_checkpoint.assert_not_called()
+            controller.app.close.assert_not_called()
+        finally:
+            release.set()
+            worker.join(TEST_WORKER_WAIT_SECONDS)
+        self.assertFalse(worker.is_alive())
+        controller.poll()
+        self.assertFalse(controller.busy)
+        self.assertTrue(controller.events.empty())
+
     def test_diagnostic_snapshot_keeps_failure_after_later_success(self) -> None:
         """Keep the most useful updater failure after a successful phase.
 
@@ -179,7 +470,8 @@ class UpdateControllerTests(unittest.TestCase):
         """Prepare the helper even with presence, uploads and API work active.
 
         Returns:
-            None: Confirms no thread enumeration, worker stop or form saving.
+            None: An admitted Exit blocks installation, while other active
+                work allows preparation without enumeration or form saving.
         """
         controller = self.controller()
         controller.run_worker = Mock()
@@ -189,15 +481,21 @@ class UpdateControllerTests(unittest.TestCase):
         controller.app.semantic_ai_install_running = True
         controller.app.current_config = Mock()
         controller.app.config_store = SimpleNamespace(save=Mock())
+        controller.app.exiting = True
+        controller.install()
+        controller.run_worker.assert_not_called()
+        self.assertFalse(controller.gate.active)
+        controller.app.exiting = False
         with patch(
             'uploader.update_helper.installed_identity',
             return_value=Path('PHPGalleryUploader.exe'),
-        ), patch(
+        ) as installed_identity, patch(
             'uploader.update_ui.threading.enumerate',
             side_effect=AssertionError('worker enumeration blocks updates'),
         ):
             controller.install()
-        controller.run_worker.assert_called_once_with(controller.handoff)
+            installed_identity.assert_not_called()
+        controller.run_worker.assert_called_once_with(controller.prepare_handoff)
         controller.app.manual_worker.stop.assert_not_called()
         controller.app.simulator_presence.stop.assert_not_called()
         controller.app.current_config.assert_not_called()
@@ -206,14 +504,13 @@ class UpdateControllerTests(unittest.TestCase):
         self.assertTrue(controller.gate.active)
 
     def test_checkpoint_prepare_failure_requests_continuation_cancellation(self) -> None:
-        """Recover a continuation if synchronous checkpointing fails midway.
+        """Recover a continuation if background checkpointing fails midway.
 
         Returns:
             None: Admission reopens, the app remains visible and no helper or
                 whole-process shutdown is requested.
         """
         controller = self.controller()
-        controller.run_worker = Mock()
         controller.app.prepare_update_checkpoint.side_effect = RuntimeError(
             "checkpoint refused after partial preparation",
         )
@@ -222,9 +519,102 @@ class UpdateControllerTests(unittest.TestCase):
             return_value=Path("PHPGalleryUploader.exe"),
         ):
             controller.install()
+            controller.progress.configure.assert_called_once_with(
+                mode='indeterminate', value=0,
+            )
+            controller.progress.start.assert_called_once_with()
+            worker = controller.worker
+            self.assertIsNotNone(worker)
+            assert worker is not None
+            worker.join(TEST_WORKER_WAIT_SECONDS)
+            self.assertFalse(worker.is_alive())
+            controller.poll()
         self.assertFalse(controller.gate.active)
+        controller.progress.stop.assert_called()
+        controller.progress.configure.assert_any_call(
+            mode='determinate', value=0,
+        )
         controller.app.cancel_update_checkpoint.assert_called_once_with()
-        controller.run_worker.assert_not_called()
+        controller.app.close.assert_not_called()
+
+    def test_checkpoint_preparation_does_not_block_updater_poll(self) -> None:
+        """Keep Tk polling while exact Watcher checkpoint I/O is held.
+
+        Returns:
+            None: Install admission stays closed until preparation and handoff
+                advance, while a GUI poll returns during the held operation.
+        """
+        controller = self.controller()
+        identity_entered = threading.Event()
+        identity_release = threading.Event()
+        entered = threading.Event()
+        release = threading.Event()
+        controller.handoff = Mock()
+
+        def verify_identity() -> Path:
+            """Hold the installed-app identity read on the admitted worker.
+
+            Returns:
+                Path: The verified application identity after the fixture wakes.
+
+            Raises:
+                TimeoutError: The fixture did not release its held identity read.
+            """
+            self.assertIsNot(threading.current_thread(), threading.main_thread())
+            identity_entered.set()
+            if not identity_release.wait(TEST_WORKER_WAIT_SECONDS):
+                raise TimeoutError('fixture did not release identity read')
+            return Path('PHPGalleryUploader.exe')
+
+        def prepare(target_version: str) -> None:
+            """Hold the durable checkpoint until the fixture releases it.
+
+            Args:
+                target_version (str): Verified release selected by the update.
+
+            Returns:
+                None: Confirms checkpoint preparation runs on the updater worker.
+            """
+            self.assertEqual('1.2.3', target_version)
+            entered.set()
+            if not release.wait(TEST_WORKER_WAIT_SECONDS):
+                raise TimeoutError('fixture did not release checkpoint')
+
+        controller.app.prepare_update_checkpoint.side_effect = prepare
+        with patch(
+            'uploader.update_helper.installed_identity',
+            side_effect=verify_identity,
+        ) as installed_identity:
+            controller.install()
+            worker = controller.worker
+            self.assertIsNotNone(worker)
+            assert worker is not None
+            try:
+                self.assertTrue(identity_entered.wait(TEST_WORKER_WAIT_SECONDS))
+                self.assertTrue(controller.gate.active)
+                self.assertTrue(controller.busy)
+                controller.poll()
+                controller.app.prepare_update_checkpoint.assert_not_called()
+                controller.handoff.assert_not_called()
+                controller.app.close.assert_not_called()
+                controller.root.after.assert_called_with(200, controller.poll)
+                identity_release.set()
+                self.assertTrue(entered.wait(TEST_WORKER_WAIT_SECONDS))
+                controller.poll()
+                self.assertTrue(controller.busy)
+                controller.handoff.assert_not_called()
+                controller.app.close.assert_not_called()
+            finally:
+                identity_release.set()
+                release.set()
+                worker.join(TEST_WORKER_WAIT_SECONDS)
+        self.assertFalse(worker.is_alive())
+        controller.poll()
+        controller.handoff.assert_called_once_with()
+        controller.app.prepare_update_checkpoint.assert_called_once_with('1.2.3')
+        installed_identity.assert_called_once_with()
+        self.assertTrue(controller.gate.active)
+        self.assertFalse(controller.busy)
         controller.app.close.assert_not_called()
 
     def test_failed_handshake_leaves_app_open_and_reopens_gate(self) -> None:
@@ -249,19 +639,35 @@ class UpdateControllerTests(unittest.TestCase):
         """
         controller = self.controller()
         controller.gate.begin()
+        controller._set_preparing_indicator(True)
+        controller.progress.start.assert_called_once_with()
         controller.events.put(('handoff_ready', None))
         controller.poll()
+        controller.progress.stop.assert_called_once_with()
         controller.app.close.assert_called_once_with(for_update=True)
         controller.root.destroy.assert_not_called()
 
     def test_source_mode_offers_installer_without_draining(self) -> None:
-        """Verify source mode offers installer without draining."""
+        """Open the exact cached installer after worker-side source detection.
+
+        Returns:
+            None: Source mode releases admission on Tk without preparing or
+                cancelling a Watcher checkpoint.
+        """
         controller = self.controller()
         controller.app.open_local_path = Mock()
         with patch('uploader.update_helper.installed_identity', side_effect=RuntimeError('Source mode')):
             controller.install()
+            worker = controller.worker
+            self.assertIsNotNone(worker)
+            assert worker is not None
+            worker.join(TEST_WORKER_WAIT_SECONDS)
+            self.assertFalse(worker.is_alive())
+            controller.poll()
         self.assertFalse(controller.gate.active)
         controller.app.open_local_path.assert_called_once_with(controller.installer)
+        controller.app.prepare_update_checkpoint.assert_not_called()
+        controller.app.cancel_update_checkpoint.assert_not_called()
 
     def test_hourly_check_state_is_independent_and_handles_clock_reversal(self) -> None:
         """Verify hourly check state is independent and handles clock reversal."""
@@ -715,6 +1121,9 @@ class UpdateControllerTests(unittest.TestCase):
         """
         controller = self.controller()
         order: list[str] = []
+        controller.app.prepare_update_checkpoint.side_effect = (
+            lambda _version: order.append("prepare_checkpoint")
+        )
         controller.app.wait_for_update_checkpoint.side_effect = (
             lambda: order.append("checkpoint")
         )
@@ -753,11 +1162,15 @@ class UpdateControllerTests(unittest.TestCase):
 
         with patch("uploader.update_helper.prepare_helper", side_effect=prepare), \
                 patch("uploader.update_helper.launch_helper", side_effect=launch), \
+                patch(
+                    "uploader.update_helper.installed_identity",
+                    return_value=Path("PHPGalleryUploader.exe"),
+                ), \
                 patch("uploader.self_update.retire_download_session"):
-            controller.handoff()
+            controller.prepare_handoff()
             controller.poll()
         self.assertEqual(
-            ["checkpoint", "prepare", "bind", "launch", "close"], order,
+            ["prepare_checkpoint", "checkpoint", "prepare", "bind", "launch", "close"], order,
         )
 
     def test_checkpoint_wait_failure_never_prepares_or_launches_helper(self) -> None:
@@ -947,6 +1360,131 @@ class UpdateControllerTests(unittest.TestCase):
             self.assertIs(controller.asset, existing_asset)
             controller.app.set_update_available.assert_not_called()
             self.assertFalse(owned.exists())
+
+    def test_cancel_while_download_fsync_is_held_waits_for_worker_completion(
+        self,
+    ) -> None:
+        """Keep the real partial owned until held fsync and cancellation finish.
+
+        Returns:
+            None: Cancel and Tk polling return while the physical writer remains
+                active; cleanup occurs only after fsync resumes and the worker exits.
+        """
+        # Release Tcl variables from preceding native UI cases on the Tk thread
+        # before the held download worker can trigger cycle collection.
+        gc.collect()
+        controller = self.controller()
+        body = b"verified installer bytes held at fsync"
+        asset = ReleaseAsset(
+            "1.2.3",
+            "PHPGalleryUploader-1.2.3-Setup.exe",
+            "https://github.com/klusik/PHP_gallery/releases/download/v1/"
+            "PHPGalleryUploader-1.2.3-Setup.exe",
+            len(body),
+            hashlib.sha256(body).hexdigest(),
+            1,
+            1,
+        )
+        controller.asset = asset
+        controller.installer = None
+        controller.progress = {"value": 0.0}
+        controller.status.get = Mock(return_value="")
+        entered = threading.Event()
+        release = threading.Event()
+        observed_partials: list[Path] = []
+        observed_bytes: list[bytes] = []
+        original_fsync = os.fsync
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read1.side_effect = [body, b""]
+        response.geturl.return_value = asset.download_url
+
+        with tempfile.TemporaryDirectory() as directory:
+            updates_root = Path(directory) / "updates"
+            controller.state_path = updates_root / "state.json"
+
+            def hold_fsync(descriptor: int) -> None:
+                """Pause at real download fsync after observing its owned part.
+
+                Args:
+                    descriptor (int): Open descriptor for the active .part file.
+
+                Returns:
+                    None: Performs the real fsync only after the fixture releases it.
+
+                Raises:
+                    TimeoutError: The fixture did not release the physical write.
+                """
+                partials = list(updates_root.glob("download-*/uploader-update-*.part"))
+                observed_partials.extend(partials)
+                if partials:
+                    observed_bytes.append(partials[0].read_bytes())
+                entered.set()
+                if not release.wait(TEST_WORKER_WAIT_SECONDS):
+                    raise TimeoutError("fixture did not release held download fsync")
+                original_fsync(descriptor)
+
+            with patch(
+                "uploader.self_update._open", return_value=response,
+            ), patch(
+                "uploader.self_update.os.fsync", side_effect=hold_fsync,
+            ) as fsync_call, patch(
+                "uploader.self_update.verify_installer",
+            ) as verify, patch(
+                "uploader.update_helper.launch_helper",
+            ) as launch:
+                controller.download()
+                worker = controller.worker
+                self.assertIsNotNone(worker)
+                assert worker is not None
+                try:
+                    self.assertTrue(entered.wait(TEST_WORKER_WAIT_SECONDS))
+                    self.assertEqual(1, len(observed_partials))
+                    partial = observed_partials[0]
+                    session = partial.parent
+                    self.assertEqual(".part", partial.suffix)
+                    self.assertEqual([body], observed_bytes)
+                    self.assertTrue(partial.is_file())
+                    self.assertTrue(worker.is_alive())
+                    self.assertTrue(controller.busy)
+
+                    controller.cancel.set()
+                    controller.poll()
+                    controller.install()
+
+                    self.assertTrue(controller.cancel.is_set())
+                    self.assertTrue(worker.is_alive())
+                    self.assertTrue(controller.busy)
+                    self.assertTrue(partial.is_file())
+                    self.assertEqual(body, partial.read_bytes())
+                    self.assertIsNone(controller.installer)
+                    self.assertFalse(controller.auto_install)
+                    self.assertTrue(controller.root.after.called)
+                    verify.assert_not_called()
+                    launch.assert_not_called()
+                    controller.app.close.assert_not_called()
+                finally:
+                    release.set()
+                    worker.join(TEST_WORKER_WAIT_SECONDS)
+
+                self.assertFalse(worker.is_alive())
+                self.assertFalse(partial.exists())
+                self.assertFalse(session.exists())
+                fsync_call.assert_called_once()
+                verify.assert_not_called()
+                launch.assert_not_called()
+                controller.poll()
+                self.assertEqual(
+                    {'value': 100.0}, controller.progress,
+                    "The download's byte meter reached 100% before fsync.",
+                )
+                self.assertFalse(getattr(controller, '_preparing_indicator_active', False))
+
+        self.assertFalse(controller.busy)
+        self.assertIsNone(controller.installer)
+        self.assertFalse(controller.auto_install)
+        self.assertFalse(controller.gate.active)
+        controller.app.close.assert_not_called()
 
     def test_ready_handoff_retires_only_its_owned_download(self) -> None:
         """Retire an owned download after helper readiness.

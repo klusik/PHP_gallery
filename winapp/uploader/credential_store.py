@@ -809,9 +809,10 @@ class NativeCredentialStore:
 
         The caller must enter the context, read the credential, successfully
         persist the pending marker, and only then send the network request.
-        A missing response or exception leaves the marker in place. Recovery
-        requires an explicit discard followed by new authorization; this API
-        never retries the old credential or clears a failed rotation itself.
+        A missing response or exception leaves the marker in place unless the
+        caller has completed transport proof that dispatch never began and
+        invokes abort_unstarted_rotation(). This API never retries a possibly
+        rotated credential or clears an ambiguous failed rotation.
 
         Args:
             issuer (str): Previously trusted canonical issuer and mount.
@@ -1355,6 +1356,41 @@ class _CredentialRefresh:
         if not self._store._api.delete(self._target + _PENDING_SUFFIX):
             raise CredentialStoreError('Credential refresh marker disappeared.')
         self._committed = True
+
+    def abort_unstarted_rotation(self) -> None:
+        """Clear the fence only when the protected request never dispatched.
+
+        The caller must possess transport evidence that no request could have
+        reached the server. The original credential and exact marker are
+        re-read and verified under the existing binding mutex before removal.
+
+        Returns:
+            None: The original credential remains available without a marker.
+
+        Raises:
+            CredentialStoreError: The original or marker changed, or verified
+                marker removal failed.
+        """
+        self._check_active()
+        if not self._pending or self._original_digest is None:
+            raise CredentialStoreError('Credential refresh is not pending.')
+        marker = self._store._api.read(self._target + _PENDING_SUFFIX)
+        if marker is None or not hmac.compare_digest(marker, self._marker):
+            raise CredentialStoreError('Credential refresh marker failed.')
+        self._check_active()
+        record = self._store._api.read(self._target)
+        if record is None:
+            raise CredentialStoreError('Credential changed before refresh.')
+        payload = _decode_record(self._issuer, self._account_id, record)
+        if not hmac.compare_digest(
+                hashlib.sha256(payload).digest(), self._original_digest):
+            raise CredentialStoreError('Credential changed before refresh.')
+        self._check_active()
+        if not self._store._api.delete(self._target + _PENDING_SUFFIX):
+            raise CredentialStoreError('Credential refresh marker disappeared.')
+        if self._store._api.read(self._target + _PENDING_SUFFIX) is not None:
+            raise CredentialStoreError('Credential refresh marker failed.')
+        self._pending = False
 
     def __exit__(
         self, exc_type: type[BaseException] | None,

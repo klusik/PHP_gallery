@@ -111,10 +111,10 @@ class CanvasRendererSettingTests(unittest.TestCase):
             )
 
     def test_setting_save_does_not_hot_switch_current_process(self) -> None:
-        """Save immediately while retaining the startup renderer snapshot.
+        """Retain the startup renderer through an asynchronous verified save.
 
         Returns:
-            None: The user receives a restart notice after the saved state changes.
+            None: The switch waits for readback, then shows a passive restart hint.
         """
         app = MAIN.WatcherApp.__new__(MAIN.WatcherApp)
         app.config = MAIN.WatcherConfig(
@@ -127,15 +127,28 @@ class CanvasRendererSettingTests(unittest.TestCase):
         app.api_key_revoke_running = False
         app.root = mock.Mock()
         app.write_log = mock.Mock()
-        app._save_owned_config = mock.Mock(side_effect=lambda proposed: proposed)
+        app.status_var = mock.Mock()
+        app._canvas_renderer_switch = mock.Mock()
+        app._start_settings_save = mock.Mock(return_value=True)
 
         with mock.patch.object(MAIN.messagebox, "showinfo") as showinfo:
             app.save_canvas_renderer_preference()
+            app._canvas_renderer_switch.state.assert_called_once_with(['disabled'])
+            self.assertFalse(app.config.experimental_canvas_gallery_renderer)
+            app.status_var.set.assert_not_called()
+            save = app._start_settings_save.call_args
+            app.config = save.args[0]
+            save.kwargs['on_success']()
 
         self.assertTrue(app.config.experimental_canvas_gallery_renderer)
         self.assertFalse(app._canvas_grid_enabled_at_startup)
-        app._save_owned_config.assert_called_once()
-        showinfo.assert_called_once()
+        app._start_settings_save.assert_called_once()
+        app._canvas_renderer_switch.state.assert_called_with(['!disabled'])
+        app.status_var.set.assert_called_once_with(
+            "The setting was saved. Restart the application for the "
+            "experimental Canvas gallery renderer to take effect.",
+        )
+        showinfo.assert_not_called()
 
     def test_workspace_uses_frozen_startup_choice_after_saved_change(self) -> None:
         """Keep future gallery mounts on the startup choice until restart.
@@ -163,7 +176,8 @@ class CanvasRendererSettingTests(unittest.TestCase):
         """Refuse the toggle during update or revocation ownership.
 
         Returns:
-            None: Both protected states restore the saved value and show a notice.
+            None: Both protected states restore the saved value and show an
+                inline explanation while preserving the original write owner.
         """
         for update_blocked, revoke_running in ((True, False), (False, True)):
             with self.subTest(
@@ -181,7 +195,8 @@ class CanvasRendererSettingTests(unittest.TestCase):
                 )
                 app.api_key_revoke_running = revoke_running
                 app.root = mock.Mock()
-                app._save_owned_config = mock.Mock()
+                app.status_var = mock.Mock()
+                app._start_settings_save = mock.Mock()
 
                 with mock.patch.object(MAIN.messagebox, "showwarning") as warning:
                     app.save_canvas_renderer_preference()
@@ -189,14 +204,15 @@ class CanvasRendererSettingTests(unittest.TestCase):
                 app.experimental_canvas_gallery_renderer_var.set.assert_called_once_with(
                     False,
                 )
-                app._save_owned_config.assert_not_called()
-                warning.assert_called_once()
+                app._start_settings_save.assert_not_called()
+                app.status_var.set.assert_called_once()
+                warning.assert_not_called()
 
     def test_failed_immediate_save_restores_saved_switch(self) -> None:
         """Keep the visible value aligned with disk when persistence fails.
 
         Returns:
-            None: The existing saved value is retained and the error is shown.
+            None: The saved value survives and the failure appears inline.
         """
         app = MAIN.WatcherApp.__new__(MAIN.WatcherApp)
         app.config = MAIN.WatcherConfig(
@@ -207,14 +223,21 @@ class CanvasRendererSettingTests(unittest.TestCase):
         app.updates = None
         app.api_key_revoke_running = False
         app.root = mock.Mock()
-        app._save_owned_config = mock.Mock(side_effect=OSError("write failed"))
+        app.status_var = mock.Mock()
+        app.write_log = mock.Mock()
+        app._start_settings_save = mock.Mock(return_value=True)
 
         with mock.patch.object(MAIN.messagebox, "showerror") as showerror:
             app.save_canvas_renderer_preference()
+            app._start_settings_save.call_args.kwargs['on_failure']('write failed')
 
         app.experimental_canvas_gallery_renderer_var.set.assert_called_once_with(False)
         self.assertFalse(app.config.experimental_canvas_gallery_renderer)
-        showerror.assert_called_once()
+        app.status_var.set.assert_called_once_with(
+            "The photo renderer setting could not be saved.",
+        )
+        app.write_log.assert_called_once_with('write failed', 'warning')
+        showerror.assert_not_called()
 
 
 if __name__ == "__main__":

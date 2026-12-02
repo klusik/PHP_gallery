@@ -22,6 +22,11 @@ from unittest import mock
 
 from uploader import linking as linking
 from uploader.gallery_media_cache import PHOTO_CACHE_FRESH_SECONDS
+from uploader.gallery_thumbnail_retry import (
+    GalleryThumbnailRetry, MEDIA_VIEWPORT_RETRY_MAX_SECONDS,
+    MEDIA_VIEWPORT_RETRY_MULTIPLIER, ThumbnailRetry,
+    THUMBNAIL_RETRY_PHYSICAL_POLL_MS,
+)
 from uploader import gallery_view_order as order_module
 from uploader import gallery_view_preferences as preferences
 from uploader.gallery_view_order import GalleryViewOrder
@@ -61,6 +66,53 @@ def _header_timeout() -> linking.LinkingResponseError:
 
 class GalleryControlTests(unittest.TestCase):
     """Exercise real local preference and client metadata owners."""
+
+    def test_viewport_retry_observes_deadline_physical_release_and_backoff(self) -> None:
+        """Exercise the shared thumbnail wait with a deterministic clock.
+
+        Returns:
+            None: One pending retry keeps its old witness, honors server delay,
+                waits for worker release, and grows only to the local cap.
+        """
+        retry = GalleryThumbnailRetry(retry_jitter_sample=lambda: 0.0)
+        physical_release = threading.Event()
+        now = 40.0  # Synthetic monotonic origin independent of any wall clock.
+        server_delay = MEDIA_VIEWPORT_RETRY_MAX_SECONDS * MEDIA_VIEWPORT_RETRY_MULTIPLIER
+        signal = ThumbnailRetry(server_delay, physical_release)
+        self.assertEqual(server_delay, retry.start(signal, now=now))
+        self.assertEqual(server_delay, retry.start(ThumbnailRetry(0.0, None), now=now))
+        self.assertEqual(
+            250,  # The remaining quarter second measured in milliseconds.
+            retry.wait_milliseconds(now=now + server_delay - 0.25),
+        )
+        physical_release.set()
+        self.assertEqual(
+            THUMBNAIL_RETRY_PHYSICAL_POLL_MS,
+            retry.wait_milliseconds(now=now + server_delay, prior_view_worker_active=True),
+        )
+        physical_release.clear()
+        self.assertEqual(
+            THUMBNAIL_RETRY_PHYSICAL_POLL_MS,
+            retry.wait_milliseconds(now=now + server_delay),
+        )
+        physical_release.set()
+        self.assertIsNone(retry.wait_milliseconds(now=now + server_delay))
+
+        base = linking.THUMBNAIL_BATCH_RETRY_SECONDS
+        delay = base * MEDIA_VIEWPORT_RETRY_MULTIPLIER
+        # Six renewals cross the local cap and include two capped observations.
+        for _attempt in range(6):
+            retry.cancel()
+            self.assertEqual(delay, retry.start(ThumbnailRetry(base, None), now=now))
+            delay = min(
+                MEDIA_VIEWPORT_RETRY_MAX_SECONDS, delay * MEDIA_VIEWPORT_RETRY_MULTIPLIER,
+            )
+        retry.reset()
+        self.assertIsNone(retry.deadline)
+        self.assertEqual(
+            linking.THUMBNAIL_BATCH_RETRY_SECONDS,
+            retry.start(ThumbnailRetry(base, None), now=now),
+        )
 
     def _session(self, *, editing: bool = True) -> linking.LinkingSession:
         """Create a protocol-valid session with explicit fixture authority.

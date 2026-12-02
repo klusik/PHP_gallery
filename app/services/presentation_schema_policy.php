@@ -633,6 +633,177 @@ function presentation_ai_image_analysis_schema_status(): array
     ]);
 }
 
+/** Return schema status for restart-safe AI claim attempts.
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Exact attempt-ledger requirements including its idempotency index.
+ */
+function presentation_ai_claim_recovery_schema_status(): array
+{
+    $table = 'image_ai_claim_attempts';
+    $clockTable = 'image_ai_claim_recovery_clocks';
+    $collation = 'utf8mb4_unicode_ci';
+    return schema_inspection_feature(
+        'presentation.ai_claim_recovery',
+        [
+            schema_inspection_table($clockTable),
+            schema_inspection_table_engine($clockTable, 'InnoDB'),
+            schema_inspection_column_exact(
+                $clockTable,
+                'upload_token_id',
+                'bigint unsigned',
+                false,
+                null,
+            ),
+            schema_inspection_column_exact(
+                $clockTable,
+                'admission_floor_epoch',
+                'bigint unsigned',
+                false,
+                null,
+            ),
+            schema_inspection_column_exact(
+                $clockTable,
+                'updated_at',
+                'datetime',
+                false,
+                null,
+            ),
+            schema_inspection_unique_index_exact(
+                $clockTable,
+                'PRIMARY',
+                ['upload_token_id'],
+            ),
+            schema_inspection_foreign_key_exact(
+                $clockTable,
+                'image_ai_claim_recovery_clock_token_foreign',
+                'upload_token_id',
+                'gallery_upload_tokens',
+                'id',
+                'CASCADE',
+            ),
+            schema_inspection_table($table),
+            schema_inspection_table_engine($table, 'InnoDB'),
+            schema_inspection_column_exact(
+                $table,
+                'id',
+                'bigint unsigned',
+                false,
+                null,
+                true,
+            ),
+            schema_inspection_column_exact(
+                $table,
+                'attempt_hash',
+                'char(64)',
+                false,
+                $collation,
+            ),
+            schema_inspection_column_exact(
+                $table,
+                'upload_token_id',
+                'bigint unsigned',
+                false,
+                null,
+            ),
+            schema_inspection_column_exact(
+                $table,
+                'gallery_id',
+                'bigint unsigned',
+                false,
+                null,
+            ),
+            schema_inspection_column_exact(
+                $table,
+                'worker_id',
+                'varchar(190)',
+                false,
+                $collation,
+            ),
+            schema_inspection_column_exact(
+                $table,
+                'model_name',
+                'varchar(120)',
+                false,
+                $collation,
+            ),
+            schema_inspection_column_exact(
+                $table,
+                'model_version',
+                'varchar(120)',
+                false,
+                $collation,
+            ),
+            schema_inspection_column_exact(
+                $table,
+                'lease_seconds',
+                'int unsigned',
+                false,
+                null,
+            ),
+            schema_inspection_column_exact(
+                $table,
+                'job_id',
+                'bigint unsigned',
+                true,
+                null,
+            ),
+            schema_inspection_column_exact(
+                $table,
+                'claim_token_hash',
+                'char(64)',
+                false,
+                $collation,
+            ),
+            schema_inspection_column_exact(
+                $table,
+                'state',
+                "enum('pending','claimed','empty','succeeded','failed')",
+                false,
+                $collation,
+            ),
+            schema_inspection_column_exact(
+                $table,
+                'retain_until',
+                'datetime',
+                false,
+                null,
+            ),
+            schema_inspection_column_exact(
+                $table,
+                'created_at',
+                'datetime',
+                false,
+                null,
+            ),
+            schema_inspection_column_exact(
+                $table,
+                'updated_at',
+                'datetime',
+                false,
+                null,
+            ),
+            schema_inspection_unique_index_exact(
+                $table,
+                'image_ai_claim_attempt_hash_unique',
+                ['attempt_hash'],
+            ),
+            schema_inspection_index_exact(
+                $table,
+                'image_ai_claim_attempt_token_retention_index',
+                ['upload_token_id', 'retain_until'],
+                false,
+            ),
+            schema_inspection_foreign_key_exact(
+                $table,
+                'image_ai_claim_attempt_token_foreign',
+                'upload_token_id',
+                'gallery_upload_tokens',
+                'id',
+                'CASCADE',
+            ),
+        ],
+    );
+}
+
 /** Return schema status for navigation lookup cache storage.
  * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Aggregate state, feature key, and required navigation-cache table column checks.
  */

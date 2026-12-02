@@ -133,6 +133,7 @@ from .photos.tk.viewer.support import (
     uuid,
     vertical_scroll_delta,
 )
+from .gallery_thumbnail_retry import GalleryThumbnailRetry
 
 from .photos.tk.viewer.view import NativeGalleryViewMixin
 from .photos.tk.viewer.queue import NativeGalleryQueueMixin
@@ -304,6 +305,10 @@ class _NativeGalleryViewer(NativeGalleryViewMixin, NativeGalleryQueueMixin, Nati
         self._generation = 0
         self._worker: threading.Thread | None = None
         self._worker_kind: str | None = None
+        self._active_media_terminal_published: threading.Event | None = None
+        self._detail_worker: threading.Thread | None = None
+        self._detail_worker_cancelled: threading.Event | None = None
+        self._detail_worker_terminal_published: threading.Event | None = None
         self._thumbnail_cancelled = threading.Event()
         self._active_media_cancelled: threading.Event | None = None
         self._active_media_photo_id: int | None = None
@@ -404,6 +409,8 @@ class _NativeGalleryViewer(NativeGalleryViewMixin, NativeGalleryQueueMixin, Nati
         self._http_thumbnail_failure_latched = False
         self._thumbnail_resume_after_id: str | None = None
         self._thumbnail_resume_serial = 0
+        self._thumbnail_start_retry_attempted = False
+        self._thumbnail_retry_owner = GalleryThumbnailRetry()
         self._thumbnail_source_disk_count = 0
         self._thumbnail_source_network_count = 0
         self._thumbnail_source_revalidated_count = 0
@@ -438,6 +445,7 @@ class _NativeGalleryViewer(NativeGalleryViewMixin, NativeGalleryQueueMixin, Nati
             value=self._text('linking_media_play'),
         )
         self._slideshow_tooltip = tk.StringVar(
+            master=self.frame,
             value=self._text('linking_media_slideshow_start'),
         )
         self._selected_track_index = 0

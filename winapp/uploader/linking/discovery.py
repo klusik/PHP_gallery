@@ -33,6 +33,7 @@ from .core import (
     UPLOAD_CREATE_SCOPE,
     UPLOAD_SCOPE,
     LinkingError,
+    LinkingResponseError,
     scope_allows_admin_media,
     scope_allows_presentation,
 )
@@ -124,17 +125,24 @@ def _preferred_admin_media_scope(
 
 
 def discover_linking_capabilities(
-    issuer: str, cancelled: threading.Event | None = None,
+    issuer: str, cancelled: threading.Event | None = None, *,
+    propagate_transport_errors: bool = False,
 ) -> frozenset[str]:
     """Inspect capabilities for the dialog without starting authorization.
 
     Args:
         issuer (str): Exact canonical HTTPS installation selected by the user.
         cancelled (threading.Event | None): Dialog cancellation for the read.
+        propagate_transport_errors (bool): Whether to return a completed
+            transport diagnosis to a narrowly scoped recovery owner. False keeps
+            the established fail-soft empty-capability result.
 
     Returns:
         frozenset[str]: Announced capabilities from the supported exact contract,
             or an empty set for an absent, unavailable or incompatible server.
+    Raises:
+        LinkingResponseError: A completed transport error when explicitly
+            requested by a narrowly scoped recovery owner.
     """
     try:
         data = _request_json(
@@ -142,6 +150,9 @@ def discover_linking_capabilities(
         )
         if _discovery_admits_linking(data, issuer, IDENTITY_SCOPE):
             return frozenset(data['app_linking']['capabilities'])
+    except LinkingResponseError:
+        if propagate_transport_errors:
+            raise
     except LinkingError:
         pass
     return frozenset()

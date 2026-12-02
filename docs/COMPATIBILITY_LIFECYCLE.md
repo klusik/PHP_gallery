@@ -1,5 +1,29 @@
 # Compatibility lifecycle and retirement register
 
+## AI claim recovery
+
+The upload automation controller and shared WinApp AI worker own the optional
+restart-safe AI protocol. A status probe can establish version-one support
+without claiming a job. A confirmed old server or a confirmed absent optional
+migration retains ordinary claims when the local profile has no pending
+recovery record. An existing recovery record requires the same credential and
+the recovery contract to resolve. Unknown schema or transport results retain
+the evidence and deny a new claim. Older companions still use the standard
+claim and lease contract on a migrated server. Adoption is unknown. Retain the
+older-server path while supported installations can run without the optional
+migration. Retirement requires measured usage and explicit compatibility
+approval with old-server, migration and restart evidence.
+
+## WinApp Activity history
+
+`JobStateStore` reads legacy inline `recent_events` when no Activity sidecar
+exists. On first safe append it seeds the independent bounded sidecar without
+changing the old ledger. Predecessors can still read their original inline
+history. Current Activity writes belong solely to the sidecar. Retain the
+inline reader while supported predecessors may be upgraded. Adoption is unknown.
+The focused fixtures exercise older snapshots, malformed sidecar preservation
+and real Import writes during a held Activity publication.
+
 ## Gallery request observation and report metadata
 
 The public Smart Gallery controller owns the anonymous HTML session-release
@@ -111,8 +135,11 @@ ticket. The Qt launcher logs unverified recovery evidence and still opens Qt.
 It withholds local Watcher and Import writers when the work inspection fails.
 Legacy Tk remains an explicit compatibility choice for older continuations
 and pending work. Keep the Tk runtime fallback for missing or incompatible Qt
-libraries and graphics plugins. Retirement requires verified operator parity
-and an explicit compatibility decision.
+libraries and graphics plugins. Qt/PySide6 leads active GUI development. Tk
+maintenance covers critical faults, actual regressions, shared compatibility
+and safe migration. A separate retirement decision requires evidence that
+existing profiles, admitted work and supported critical workflows can move
+safely, with an appropriate fallback or recovery path.
 
 An installed WinApp 2.0.5 report showed the retained-work fallback notice again
 after restart. The underlying journal evidence was unavailable. A disposable
@@ -327,6 +354,14 @@ all existing ownership and source checks. This narrow compatibility is retained
 because persisted journals can outlive the client version that wrote them;
 installed prevalence and installed-client recovery remain unknown.
 
+The Watcher queue also preserves recovery for a reordered version-two
+`pending` list when the verified item records and path counts agree. This
+support belongs to `WatchQueueStore` as long as persisted version-two captures
+can outlive their application process. It preserves the original item and
+Finish evidence. The hosted Tk and Qt restart fixtures exercise the damaged
+projection with a disposable profile. Its prevalence in installed profiles is
+unknown.
+
 The observed 1.0.9 regression included inventory HTTP 429 after thirty
 inventory/upload pairs in five minutes, followed by an erroneously closed
 capture interval and 22 synthetic-regression equivalents outside the old queue.
@@ -500,13 +535,15 @@ Process markers distinguish controlled shutdown stages from a log that ends
 before teardown.
 Profiles without `flights/watcher-profile.json` continue using the existing
 Watcher preferences and shared destination selection. Confirmed factory reset
-creates the isolated Watcher record so an old shared Import or Photos connection
-cannot be applied silently to a new Watcher capture. WinApp 1.5.7 and later read
-its pending fence before starting capture or a one-scan queue. New Watcher
-settings persist in that record after reset. Older installed builds do not
-read it. The legacy read path remains supported for profiles that have never
-been reset, whose installed usage is unknown. Real installed reset acceptance
-remains to be established.
+creates the isolated Watcher record. New Watcher settings persist in that
+record. WinApp 1.5.7 and later read it, and profiles that have never been reset
+retain the supported legacy read path. Qt Start in 2.0.9 takes precedence over
+an older recovery intent and can rebind the record to the verified selection.
+A fresh initial scan isolates pre-existing files from new capture. The Qt reset
+owner retires Watcher queues, continuations and profile-level source protection
+records while preserving original photographs and flight data. The WinApp 2.0.8
+incident had a successful reset caption followed by unavailable Start. The
+exact production blocker and real OneDrive provider acceptance remain unknown.
 Inspection admits no capture before mode readiness. Temporary checkpoint reads
 and original-gallery verification failures retain the same intent for bounded
 retry, while malformed state, changed identity/scope and revoked authorization
@@ -4268,6 +4305,16 @@ and absence of secrets; actual hosting PHP-log delivery remains unverified.
   review supports a change.
 
 ## Transport compatibility
+
+### WinApp HTTP dates in Retry-After
+
+Legacy and linked Gallery transports share `validated_retry_after` in
+`winapp/uploader/linking/core.py`. Retain support for all three HTTP-date forms
+for compatibility with older servers and proxies. Only `asctime` has implicit
+UTC. The existing delay bound and refusal of conflicting headers still apply.
+Production use of obsolete date forms is unknown. HTTP permits them for
+recipients, so the parser keeps the compatibility path permanently.
+[RFC 9110, section 5.6.7](https://www.rfc-editor.org/rfc/rfc9110.html#section-5.6.7).
 
 ### HTTP-1 — Explicitly trusted TLS-terminating proxies and HTTPS wrappers
 

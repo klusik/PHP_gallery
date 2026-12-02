@@ -35,7 +35,7 @@ from pathlib import Path
 
 import sys
 
-from threading import Event
+from threading import Event, Lock
 
 import time
 
@@ -136,6 +136,8 @@ from ...gallery_preload import (
     probe_gallery_cache_status,
 
 )
+
+from ...gallery_thumbnail_retry import ThumbnailRetry
 
 from ...gallery_image_policy import (
 
@@ -440,6 +442,81 @@ PHOTO_CAPTURE_PULSE_MS = 267
 
 PHOTO_CONNECT_OUTER_INSET = 9
 
+class LinkWriteOwner:
+    """Arbitrate withdrawal and one protected link effect without locking I/O."""
+
+    def __init__(self) -> None:
+        """Create a command that still permits withdrawal.
+
+        Returns:
+            None: No link effect is active.
+        """
+        self._lock = Lock()
+        self._started = False
+        self._closed = False
+
+    def begin(self, cancelled: Event | None = None) -> None:
+        """Admit the physical effect while the exact command still owns it.
+
+        Args:
+            cancelled (Event | None): The current worker's optional withdrawal.
+        Returns:
+            None: The owner remains active until its actual work settles.
+        Raises:
+            ReadCancelled: The effect already started or its request was withdrawn.
+        """
+        with self._lock:
+            if self._closed or self._started or (
+                cancelled is not None and cancelled.is_set()
+            ):
+                raise ReadCancelled
+            self._started = True
+
+    def withdraw(self) -> bool:
+        """Fence a pending command at the same boundary used to admit writes.
+
+        Returns:
+            bool: True if no physical effect still needs this owner.
+        """
+        with self._lock:
+            if self._started and not self._closed:
+                return False
+            self._closed = True
+            return True
+
+    def active(self) -> bool:
+        """Read the exact command's current physical ownership.
+
+        Returns:
+            bool: True while an admitted effect still holds its owner.
+        """
+        with self._lock:
+            return self._started and not self._closed
+
+    def settle(self) -> None:
+        """Release the owner after effects and their underlying leases settle.
+
+        Returns:
+            None: Later observations can allow the original deferred close.
+        """
+        with self._lock:
+            self._closed = True
+
+
+@dataclass(frozen=True)
+class LinkPresentationFence:
+    """Keep an authorized Manage result tied to its original presentation.
+
+    Attributes:
+        current (Callable[[], bool]): Lock-free check of the displayed view.
+        writer_session (LinkingSession | None): The verified upload owner to keep
+            even if the new Photos grant belongs to the same account.
+    """
+
+    current: Callable[[], bool]
+    writer_session: LinkingSession | None
+
+
 @dataclass(frozen=True)
 
 class LinkedPhotos:
@@ -459,6 +536,8 @@ class LinkedPhotos:
     owns_session: bool = True
 
     revalidate_gallery: int | None = None
+
+    scope_fence: LinkPresentationFence | None = None
 
 @dataclass(frozen=True)
 
@@ -558,9 +637,36 @@ class GalleryViewport:
 
 class PhotoCatalogue:
 
-    """Mass-publish immutable logical rows for one current gallery."""
+    """Publish immutable logical rows for one current gallery.
+
+    Attributes:
+        rows (tuple[PhotoRow, ...]): Complete authorized newest-first catalogue.
+        after_retry (bool): An automatic retry owns this result's presentation.
+    """
 
     rows: tuple[PhotoRow, ...]
+    after_retry: bool = False
+
+@dataclass(frozen=True)
+class PhotoCatalogueRetry:
+
+    """Transfer typed retry proof for one exact selected-gallery read.
+
+    Attributes:
+
+        session (LinkingSession): Exact existing authorization owner.
+
+        gallery_id (int): Selected physical gallery whose read can be retried.
+
+        retry (ThumbnailRetry): Validated delay and optional physical witness.
+
+    """
+
+    session: LinkingSession
+
+    gallery_id: int
+
+    retry: ThumbnailRetry
 
 @dataclass(frozen=True)
 
@@ -622,11 +728,24 @@ class SavedLinkRecovery:
 
     saved: ModeRecord
 
+
+@dataclass(frozen=True)
+class SavedLinkReapproved:
+    """Report same-target reapproval without replacing the open Photos view.
+
+    Attributes:
+        current (Callable[[], bool]): Checks the original presentation when delivered.
+    """
+
+    current: Callable[[], bool]
+
+
 PhotosLoadResult = (
 
-    LinkedPhotos | LiveSiteCatalogue | PhotoCatalogue | LinkingProgress
+    LinkedPhotos | LiveSiteCatalogue | PhotoCatalogue | PhotoCatalogueRetry
+    | LinkingProgress
 
-    | PhotosUploadUpgrade | SavedLinkRecovery
+    | PhotosUploadUpgrade | SavedLinkRecovery | SavedLinkReapproved
 
 )
 
@@ -682,7 +801,53 @@ class UnlinkedSite:
 
     revoked: bool
 
-GalleryActionResult = CreatedGallery | UnlinkedSite | LinkedPhoto | tuple[int, ...] | None
+@dataclass(frozen=True)
+
+class AdminScopeUpgradeCommitted:
+
+    """Carry a completed Admin scope transaction to its current Photos view.
+
+    Attributes:
+
+        target (LinkedUploadTarget): Exact committed target and live session.
+
+        connections (ConnectionActions): Existing mode owner used for commit.
+
+        previous_identity (tuple[str, int]): Photos identity before the upgrade.
+
+        previous_session (LinkingSession): Photos session before the upgrade.
+
+        previous_mode (ModeRecord): Exact saved mode before the upgrade.
+
+        committed_mode (ModeRecord | None): Exact projected mode after commit,
+            or None when this host exposes no lock-free mode projection.
+
+        galleries (tuple[LinkedGallery, ...]): Catalogue read before commit.
+
+        tree_state (PhotosTreePreferences): Existing local navigation preferences.
+
+    """
+
+    target: LinkedUploadTarget = field(repr=False, compare=False)
+
+    connections: ConnectionActions = field(repr=False, compare=False)
+
+    previous_identity: tuple[str, int]
+
+    previous_session: LinkingSession = field(repr=False, compare=False)
+
+    previous_mode: ModeRecord
+
+    committed_mode: ModeRecord | None
+
+    galleries: tuple[LinkedGallery, ...]
+
+    tree_state: PhotosTreePreferences
+
+GalleryActionResult = (
+    AdminScopeUpgradeCommitted | CreatedGallery | UnlinkedSite
+    | LinkedPhoto | tuple[int, ...] | None
+)
 
 @dataclass(frozen=True)
 
@@ -709,5 +874,10 @@ class LinkedRecoveryObservation:
     outcome: str
 
     marker: str = field(repr=False, compare=False)
+
+GalleryMaintenanceResult = (
+    str | AdminScopeUpgradeCommitted | CreatedGallery | UnlinkedSite
+    | LinkedRecoveryObservation
+)
 
 __all__ = [name for name in globals() if not name.startswith('__')]

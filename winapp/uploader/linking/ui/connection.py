@@ -74,7 +74,10 @@ class LinkingConnectionMixin:
                 self._notify_target_changed()
         if self._window is None:
             return
-        busy = self._worker is not None and self._worker.is_alive()
+        busy = (
+            self._worker is not None and self._worker.is_alive()
+            or getattr(self, '_linked_target_selection_owner', None) is not None
+        )
         capabilities = self._capabilities
         can_request = not busy and self._session is None and 'linking' in capabilities
         list_grant = (self._session is not None and self._session_issuer == issuer
@@ -241,6 +244,9 @@ class LinkingConnectionMixin:
         Returns:
             None: Starts the worker or shows a generic local failure.
         """
+        if getattr(self, '_linked_target_selection_owner', None) is not None:
+            self._status.set(gettext('Changing gallery connection…'))
+            return
         if (not issuer or (self._session is not None
                            and (not direct or (
                                self._session_issuer == issuer and not replace_photos
@@ -606,7 +612,9 @@ class LinkingConnectionMixin:
             """
             session = None
             try:
-                restored = restore_saved_offline_session(store, path, binding, cancel)
+                restored = restore_saved_offline_session(
+                    store, path, binding, cancel, retry_safe_transients=True,
+                )
                 if restored is None:
                     self._events.put((owner, 'offline_unavailable', None))
                     return
@@ -626,6 +634,25 @@ class LinkingConnectionMixin:
                 if not cancel.is_set():
                     self._events.put((
                         owner, 'saved_storage_unavailable', (binding.issuer, approve_if_expired),
+                    ))
+            except LinkingResponseError as error:
+                completed = (
+                    error.operation_finished is not None
+                    and error.operation_finished.is_set()
+                )
+                safe_retry = (
+                    completed and (
+                        error.route == 'app_linking_discovery'
+                        or (error.route == 'app_linking_token'
+                            and not error.request_started)
+                    )
+                )
+                if safe_retry:
+                    self._events.put((owner, 'offline_unavailable', None))
+                else:
+                    self._events.put((
+                        owner, 'offline_error',
+                        (binding.issuer, approve_if_expired),
                     ))
             except Exception:  # noqa: BLE001
                 self._events.put((
@@ -765,6 +792,9 @@ class LinkingConnectionMixin:
             None: Starts one revocation or reports why the link cannot close.
                 The site remains available in recent addresses.
         """
+        if getattr(self, '_linked_target_selection_owner', None) is not None:
+            self._status.set(gettext('Changing gallery connection…'))
+            return
         address = (self._session_issuer or self._current_issuer) if issuer is None else issuer
         site = self._live_link(address)
         if site is None:

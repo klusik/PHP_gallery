@@ -43,7 +43,6 @@ from .core import (
     PRIVATE_PRELOAD_PROOF_ROW_LIMIT,
     THUMBNAIL_BATCH_MAX_ATTEMPTS,
     THUMBNAIL_BATCH_OPERATION_SECONDS,
-    THUMBNAIL_BATCH_RETRY_SECONDS,
     UPLOAD_RETRY_AFTER_MAX_SECONDS,
     _NATIVE_AUDIO_TYPES,
     _NATIVE_INTERVAL_SECONDS,
@@ -51,6 +50,7 @@ from .core import (
     _ThumbnailCooldownSource,
     scope_allows_admin_media,
     scope_allows_presentation,
+    thumbnail_read_retry_seconds,
 )
 from .models import (
     LegacyThumbnailPublication,
@@ -640,20 +640,15 @@ class LinkingSessionMediaPipelineMixin:
                                 self._thumbnail_batch_supported = False
                                 self._thumbnail_batch_disabled_reason = 'wire_fault'
                             raise
-                        transient = (error.status in (502, 503) or (
-                            error.status is None and error.reason in (
-                                'timeout', 'connect_failure', 'dns_failure',
-                                'transport_failure',
-                            )))
-                        if transient:
+                        delay = thumbnail_read_retry_seconds(error)
+                        if delay is not None:
                             self._remember_thumbnail_batch_cooldown(
-                                THUMBNAIL_BATCH_RETRY_SECONDS, 'transient',
-                                error.operation_finished,
+                                delay, 'transient', error.operation_finished,
                             )
-                        if (not transient or frames[0] or attempt or cancel.is_set()
+                        if (delay is None or frames[0] or attempt or cancel.is_set()
                                 or operation_cancel.is_set()):
                             raise
-                        if deadline - time.monotonic() <= THUMBNAIL_BATCH_RETRY_SECONDS:
+                        if deadline - time.monotonic() <= delay:
                             raise
                         wait_cooldown(wait_for_retry=True)
                 for witness in exceptional:
@@ -810,6 +805,7 @@ class LinkingSessionMediaPipelineMixin:
         timings: MediaReadTimings | None = None,
         cache_receipts: list[PhotoCacheReceipt] | None = None,
         use_preloaded_snapshot: bool = False,
+        bypass_cache_on_contention: bool = False,
     ) -> tuple[bytes, str]:
         """Read one allowed image, retrying only an exact refused 304 safely.
 
@@ -836,6 +832,9 @@ class LinkingSessionMediaPipelineMixin:
                 without revalidating its body age. Requires saved account intent
                 and live catalogue permission, refreshing metadata when needed.
                 Normal reads and explicit preload keep HTTP freshness checks.
+            bypass_cache_on_contention (bool): Allow a foreground display to
+                skip optional disk cache work when another local cache operation
+                owns the cache lock. Authorization and transport gates remain.
 
         Returns:
             tuple[bytes, str]: Authorized raster bytes and MIME; local copies
@@ -853,7 +852,9 @@ class LinkingSessionMediaPipelineMixin:
             timings.cache_stored = False
             timings.stored_bytes = 0
         if (type(thumbnail) is not bool
-                or type(use_preloaded_snapshot) is not bool):
+                or type(use_preloaded_snapshot) is not bool
+                or type(bypass_cache_on_contention) is not bool
+                or (bypass_cache_on_contention and thumbnail)):
             raise LinkingError('Invalid gallery photo rendition.')
         if (not _native_media_id(gallery_id) or not _native_media_id(image_id)
                 or (cancelled is not None and cancelled.is_set())
@@ -948,7 +949,10 @@ class LinkingSessionMediaPipelineMixin:
                     and private_intent_user_id is None
                     else cache.gallery_key(self._issuer, gallery_id)
                 )
-                entry = cache.read(key, gallery_key=gallery_key)
+                entry = cache.read(
+                    key, gallery_key=gallery_key,
+                    bypass_on_lock_contention=bypass_cache_on_contention,
+                )
         except (OSError, RuntimeError, ValueError):
             cache = None
             entry = None
@@ -1113,11 +1117,14 @@ class LinkingSessionMediaPipelineMixin:
                 )
                 if entry is not None and etag == entry.etag and mime == entry.mime:
                     stored = cache.revalidate(
-                        key, entry, gallery_key=gallery_key, **receipt_options,
+                        key, entry, gallery_key=gallery_key,
+                        bypass_on_lock_contention=bypass_cache_on_contention,
+                        **receipt_options,
                     )
                 else:
                     stored = cache.write(
                         key, body, mime, etag, gallery_key=gallery_key,
+                        bypass_on_lock_contention=bypass_cache_on_contention,
                         **receipt_options,
                     )
                 if timings is not None:

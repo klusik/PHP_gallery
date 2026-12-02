@@ -24,6 +24,7 @@ from uploader.http_transport import (
     normalize_upload_url,
     revoke_upload_key,
 )
+from uploader.import_commands import PreflightWorkerPort
 from uploader.localization import (
     configure_language,
     gettext,
@@ -34,11 +35,13 @@ from uploader.media import detect_suffix_capabilities
 from uploader.mode_coordinator import CoordinatedWork, GuiModeOwner
 from uploader.photos_workspace import PHOTOS_TREE_WIDTH
 from uploader.simconnect_time import UtcSyncManager
+from uploader.watcher.utc_preference import UtcPreference
 from uploader.state_store import (
     ActivityWriter,
     JobStateStore,
 )
 from uploader.ui_layout import (
+    AsyncLayoutWriter,
     ViewLayoutState,
     WATCHER_WINDOW_GEOMETRY,
     WATCHER_WINDOW_MINIMUM,
@@ -47,6 +50,7 @@ from uploader.ui_layout import (
 )
 from uploader.watcher import runtime
 from uploader.watcher.profile import WatcherProfile
+from uploader.watcher.capture_session import TkCaptureEventQueue
 from uploader.watcher.state import normalize_ai_vision_backend
 from uploader.windows_display import prepare_windows_display
 from uploader.windows_startup import (
@@ -88,6 +92,29 @@ class WatcherApp(WatcherShellMixin, WatcherPageMixin, PhotosConnectionMixin, Set
         stays in WatcherThread so the same behavior can be reused by command-line
         mode.
         """
+
+    @property
+    def worker(self) -> Optional[threading.Thread]:
+        """Return the Watcher worker currently exposed to the UI.
+
+        Returns:
+            Optional[threading.Thread]: Current worker, or None before startup.
+        """
+        return getattr(self, '_worker', None)
+
+    @worker.setter
+    def worker(self, worker: Optional[threading.Thread]) -> None:
+        """Keep the Tk event queue's coalescing identity aligned with the UI.
+
+        Args:
+            worker (Optional[threading.Thread]): Worker presented as current.
+        Returns:
+            None: Updates queue identity after storing the current worker.
+        """
+        self._worker = worker
+        events = getattr(self, 'events', None)
+        if isinstance(events, TkCaptureEventQueue):
+            events.set_current_worker(worker)
 
     def __init__(
             self, *, config_store: Optional[watcher_state.ConfigStore] = None,
@@ -135,6 +162,8 @@ class WatcherApp(WatcherShellMixin, WatcherPageMixin, PhotosConnectionMixin, Set
                 saved_api_address=lambda: (
                     self.config.gallery_url if self.config.api_key.strip() else ''
                 ),
+                start_saved_api_key_selection=self.start_saved_api_key_selection,
+                start_linked_target_selection=self.start_linked_target_selection,
                 diagnostic_callback=lambda message: self.events.put(
                     (
                         "info" if message.endswith("reason=connected") else "warning",
@@ -167,6 +196,8 @@ class WatcherApp(WatcherShellMixin, WatcherPageMixin, PhotosConnectionMixin, Set
                 )
             )
             self._ui_layout_path = watcher_state.CONFIG_DIR / "ui-layout.json"
+            self._ui_layout_writer = AsyncLayoutWriter(self._ui_layout_path)
+            self._ui_layout_generation = 0  # No optional save has been requested yet.
             display_bounds = _layout_display_bounds(self.root)
             loaded_layout = _read_ui_layout(
                 self._ui_layout_path, display_bounds, WATCHER_WINDOW_MINIMUM,
@@ -191,7 +222,14 @@ class WatcherApp(WatcherShellMixin, WatcherPageMixin, PhotosConnectionMixin, Set
                 startup_error = str(exc)
             self.job_store = JobStateStore(watcher_state.STATE_PATH, self.config.activity_history_limit)
             self.activity_writer = ActivityWriter(self.job_store)
-            self.events: "queue.Queue[Any]" = queue.Queue()
+            self.events: "queue.Queue[Any]" = TkCaptureEventQueue()
+            self.utc_preference = UtcPreference(
+                watcher_state.CONFIG_DIR / 'flights',
+                watcher_config.sync_utc_time,
+                self.emit_utc_activity,
+            )
+            if self._watcher_profile is not None and self._watcher_profile.pending:
+                self.utc_preference.reset()
             self.mode_owner = GuiModeOwner(
                 self.config_store.mode_port(self.config),
                 (lambda: MacUploadModeStore(watcher_state.CONFIG_DIR))
@@ -242,14 +280,16 @@ class WatcherApp(WatcherShellMixin, WatcherPageMixin, PhotosConnectionMixin, Set
             self._ordinary_restart_prepared = False
             self._ordinary_restart_resuming = False
             self._ordinary_restart_thread: Optional[threading.Thread] = None
+            self._orderly_close_tray_after: str | None = None
             self._finish_resume_attempted_sessions: set[str] = set()
             self._finish_resume_generation = 0
             self._discard_update_resume_intent()
             self._resume_retry_available = False
             self.manual_worker: Optional[ManualUploadThread] = None
-            self.preflight_worker: Optional[ImportPreflightThread] = None
+            self.preflight_worker: PreflightWorkerPort | None = None
             self.ai_worker: Optional[AIAnalysisWorkerThread] = None
             self.ai_worker_stop_requested = False
+            self._ai_waiting_for_settings = False
             self.semantic_ai_install_running = False
             self.semantic_ai_install_button: Optional[Any] = None
             self.connection_test_running = False
@@ -331,7 +371,9 @@ class WatcherApp(WatcherShellMixin, WatcherPageMixin, PhotosConnectionMixin, Set
             self.simconnect_dll_path_var = runtime.tk.StringVar(
                 value=self.config.simconnect_dll_path
             )
-            self.sync_utc_time_var = runtime.tk.BooleanVar(value=watcher_config.sync_utc_time)
+            self.sync_utc_time_var = runtime.tk.BooleanVar(
+                value=self.utc_preference.enabled,
+            )
             self.utc_sync_status_var = runtime.tk.StringVar(value=gettext("UTC sync stopped"))
             self.delete_uploaded_files_var = runtime.tk.BooleanVar(value=watcher_config.delete_uploaded_files)
             self.watch_recursive_var = runtime.tk.BooleanVar(value=watcher_config.watch_recursive)

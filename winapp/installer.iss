@@ -285,18 +285,29 @@ begin
   if not RuntimeLayoutIsOwned(Root) or
      not LauncherAllowsReplacement(Root + '\PHPGalleryUploader.exe') or
      not LauncherAllowsReplacement(Root + LegacyQtDirectory + '\PHPGalleryUploader.exe') then
+  begin
+    Log('WinApp runtime retirement refused: owner-recheck');
     RaiseException(CustomMessage('UploaderRuntimeUnverified'));
+  end;
   if not DirExists(Root + RuntimeDirectory) and not DirExists(Root + LegacyQtDirectory) then Exit;
   PreviousLauncherDigest := GetSHA256OfFile(Root + '\PHPGalleryUploader.exe');
   if DirExists(Root + RuntimeDirectory) then
   begin
     PreviousRuntimeMoved := RenameFile(Root + RuntimeDirectory, Root + RuntimeDirectory + RetiredSuffix);
-    if not PreviousRuntimeMoved then RaiseException(CustomMessage('UploaderRuntimeMigrationFailed'));
+    if not PreviousRuntimeMoved then
+    begin
+      Log('WinApp runtime retirement refused: unified-runtime-rename');
+      RaiseException(CustomMessage('UploaderRuntimeMigrationFailed'));
+    end;
   end;
   if DirExists(Root + LegacyQtDirectory) then
   begin
     PreviousQtMoved := RenameFile(Root + LegacyQtDirectory, Root + LegacyQtDirectory + RetiredSuffix);
-    if not PreviousQtMoved then RaiseException(CustomMessage('UploaderRuntimeMigrationFailed'));
+    if not PreviousQtMoved then
+    begin
+      Log('WinApp runtime retirement refused: legacy-qt-runtime-rename');
+      RaiseException(CustomMessage('UploaderRuntimeMigrationFailed'));
+    end;
   end;
 end;
 
@@ -344,12 +355,18 @@ begin
   if CurStep = ssInstall then
   begin
     RetireOwnedRuntimes;
+    Log('WinApp setup phase: copying-files');
     WriteUpdateStatus(2, 0);
   end
-  else if CurStep = ssPostInstall then WriteUpdateStatus(3, 100)
+  else if CurStep = ssPostInstall then
+  begin
+    Log('WinApp setup phase: post-install');
+    WriteUpdateStatus(3, 100);
+  end
   else if CurStep = ssDone then
   begin
     InstallationSucceeded := True;
+    Log('WinApp setup phase: completed');
     WriteUpdateStatus(4, 100);
   end;
 end;

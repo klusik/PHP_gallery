@@ -1573,6 +1573,7 @@ The final capability set is:
 | `presentation.openai_text` | Core `user_openai_text_settings` profile/endpoint/model/prompt fields | OpenAI profile persistence unavailable | Settings write is refused as schema unavailable |
 | `presentation.openai_image_input` | `user_openai_text_settings.allow_image_input` | Preserve old text-only settings behavior | Do not guess/persist image-input setting |
 | `presentation.ai_image_analysis` | `image_ai_metadata` and `image_ai_analysis_jobs` identity, queue, lease, result and timestamp fields | AI metadata UI/queue unavailable until migration | Read-only metadata may be omitted; worker/queue mutations return bounded unavailable response |
+| `presentation.ai_claim_recovery` | InnoDB `image_ai_claim_attempts` with exact identity, scope, state and unique attempt index and `image_ai_claim_recovery_clocks` with a per-key clock floor | Confirmed absence preserves the existing AI protocol. Recovery requests require the migration. | Unverifiable recovery storage refuses recovery admission. |
 | `presentation.simbrief_route_map` | Same stored route-map requirements as flight maps | SimBrief draft may continue without route persistence | SimBrief draft may continue; only optional route DB write is omitted and diagnosed |
 | `presentation.navigation_cache` | Complete `navigation_data_cache` cache-key/provider/payload/expiry fields | Perform lookup without persistent cache | Incidental cache write/read may be skipped; unknown is diagnosed |
 | `presentation.navigation_account` | Complete `navigation_data_accounts` provider/account/token/expiry fields | Proven old install may use session-only OAuth state | Unknown account storage is not treated as legacy; persistence is refused |
@@ -2303,6 +2304,40 @@ Queue table for image analysis workers.
 | `completed_at` | Completion timestamp. |
 | `last_error` | Last failure. |
 | `created_at`, `updated_at` | Audit timestamps. |
+
+### `image_ai_claim_attempts`
+
+Stores the authenticated outcome for one restart-safe AI queue claim. The
+unique `attempt_hash` makes repeated admission for the same attempt idempotent,
+including an empty queue response. The InnoDB transaction commits the claim
+and its attempt record together.
+
+| Column | Meaning |
+| --- | --- |
+| `id`, `attempt_hash` | Internal row ID and unique SHA-256 of the opaque client attempt. |
+| `upload_token_id`, `gallery_id` | Exact API credential and gallery scope. |
+| `worker_id`, `model_name`, `model_version`, `lease_seconds` | Original normalized worker, model and requested lease. |
+| `job_id`, `claim_token_hash` | Assigned job and hash of its scoped bearer. Empty attempts have no job. |
+| `state`, `retain_until` | Transactional state and bounded resolution horizon. The worker can observe expiry through its exact claim. |
+| `created_at`, `updated_at` | Creation and last change timestamps. |
+
+The original API key and claim bearer stay out of the table. Recovery also
+requires current API-key authentication and matching stored scope. Pruning
+follows admission and lease bounds. Its per-key admission floor keeps a retired
+attempt fenced through a backward server clock change. The old queue schema
+remains supported when this additive migration is absent.
+Recovery against a revoked key is refused under its existing token lock.
+Revocation relies only on the token record. Expired attempt rows for a key
+without recent traffic may remain until its next eligible request or deletion;
+deleting the key cascades both recovery tables.
+
+### `image_ai_claim_recovery_clocks`
+
+One row per upload credential preserves the earliest admissible attempt epoch.
+Claim and status admission serialize on this credential's row. Advancing its
+`floor_epoch` and pruning old attempts preserves the expiry decision after
+those attempt rows are gone. The `updated_at` timestamp records the last
+advance. Deleting the associated upload credential deletes its clock row.
 
 ## OpenAI User Settings
 

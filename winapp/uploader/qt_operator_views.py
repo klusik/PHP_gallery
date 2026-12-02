@@ -816,6 +816,9 @@ class QtOperatorViews:
         self._sanitize = sanitize
         self._review_import_id: str | None = None
         self._pinned_import_id: str | None = None
+        self._selected_import_paused = False
+        self._paused_import_ids: set[str] = set()
+        self._import_pause_observer: Callable[[str, bool], None] | None = None
         self._open_log = open_log
         self._report_target: Callable[[], tuple[str, str] | None] | None = None
         self._report_busy: Callable[[], bool] | None = None
@@ -1326,15 +1329,56 @@ class QtOperatorViews:
             self._pinned_import_id = None
         self.imports.table.setEnabled(not busy)
         self.activity.history.setEnabled(not busy)
-        self.activity.retry.setEnabled(not busy and self.selected_import_id() is not None)
+        self.activity.retry.setEnabled(
+            not busy and not self._selected_import_paused
+            and self.selected_import_id() is not None,
+        )
+
+    def mark_import_paused(self, job_id: str) -> None:
+        """Disable ordinary Retry immediately for the exact parked job.
+
+        Args:
+            job_id (str): Durable Import identity confirmed by its worker.
+        Returns:
+            None: Keeps Activity retry fenced before the next history read.
+        """
+        self._paused_import_ids.add(job_id)
+        if self.selected_import_id() == job_id:
+            self._selected_import_paused = True
+            self.activity.retry.setEnabled(False)
+
+    def clear_import_paused(self, job_id: str) -> None:
+        """Release the cached Retry fence after shared resume admission.
+
+        Args:
+            job_id (str): Exact job whose durable pause was cleared by resume.
+        Returns:
+            None: Re-enables only its selected Activity action after admission.
+        """
+        self._paused_import_ids.discard(job_id)
+        if self.selected_import_id() == job_id:
+            self._selected_import_paused = False
+            self.activity.retry.setEnabled(self.imports.table.isEnabled())
+
+    def set_import_pause_observer(
+        self, observer: Callable[[str, bool], None],
+    ) -> None:
+        """Receive the durable pause fact with each selected-job projection.
+
+        Args:
+            observer (Callable[[str, bool], None]): Native Import control sink.
+        Returns:
+            None: Connects the current selected job's safe Resume state.
+        """
+        self._import_pause_observer = observer
 
     def review_startup_import(self, job_id: str) -> None:
         """Request an explicit review row without starting an import.
 
         Args:
-            job_id (str): Exact newest recoverable job verified at startup.
+            job_id (str): Exact Import identity selected for explicit review.
         Returns:
-            None: Pins the selected job in the visible bounded current history.
+            None: Pins and selects that job in the visible bounded history.
         """
         self._review_import_id = job_id
         self._pinned_import_id = job_id
@@ -1690,7 +1734,10 @@ class QtOperatorViews:
         if not self.imports.table.isEnabled():
             return
         job_id = self.imports.model.data(current, Qt.ItemDataRole.UserRole)
-        self.activity.retry.setEnabled(job_id is not None)
+        self._selected_import_paused = False
+        self.activity.retry.setEnabled(
+            job_id is not None and job_id not in self._paused_import_ids,
+        )
         self._import_lane.cancel()
         self.import_items.replace((), self.activity.current_items)
         if job_id is None:
@@ -1747,6 +1794,19 @@ class QtOperatorViews:
         )
         self.import_items.replace(rows, self.activity.current_items)
         self._set_import_summary(snapshot.history.status)
+        selected_job = self.selected_import_id()
+        paused = bool(getattr(snapshot.history, 'paused', False))
+        if snapshot.history.job_id == selected_job:
+            self._selected_import_paused = paused
+            if paused:
+                self._paused_import_ids.add(snapshot.history.job_id)
+            else:
+                self._paused_import_ids.discard(snapshot.history.job_id)
+            self.activity.retry.setEnabled(
+                self.imports.table.isEnabled() and not paused,
+            )
+        if self._import_pause_observer is not None:
+            self._import_pause_observer(snapshot.history.job_id, paused)
 
     def _set_import_summary(self, text: str) -> None:
         """Reflect the same asynchronous selected job state in both views.

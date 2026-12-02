@@ -199,7 +199,7 @@ const AUDIT_WINAPP_TIMEOUT_SECONDS = 90;
  * Consumers: audit_run_winapp_partitioned().
  * Rationale: preserve the existing 480-second whole-run ceiling and 90-second
  *     child caps while splitting the canonical remainder into three class-
- *     preserving shards beside six isolated groups. Incomplete
+ *     preserving shards beside seven isolated classes. Incomplete
  *     aggregate coverage remains a failure.
  */
 const AUDIT_WINAPP_PARTITIONED_TIMEOUT_SECONDS = 480;
@@ -279,8 +279,8 @@ if ($options['help']) {
       candidate-preflight  Read-only generated-artifact and CI-workflow integrity gate before heavy CI.
       source-contracts  Shared whole-tree syntax, declaration, policy and architecture owners.
       portable  Shared full Node and WinApp owners.
-      winapp-partitioned  Complete WinApp inventory in ten serial class-preserving processes.
-      winapp-partitioned-no-visual  Hosted Qt ordinary inventory in nine processes.
+      winapp-partitioned  Complete WinApp inventory in fourteen bounded child processes.
+      winapp-partitioned-no-visual  Hosted Qt ordinary inventory in thirteen processes.
       winapp-visual-parity  Exact visual class delegated by the split inventory report.
       winapp-simbrief-preview  Exact Qt Photos before-and-after SimBrief preview.
       winapp-watcher-liveness  Exact Tk/Qt Watcher liveness and admission regressions.
@@ -1739,6 +1739,21 @@ function audit_run_winapp(?array $python, string $taskId = 'winapp'): array
             \PhpGallery\Audit\AUDIT_WINAPP_WATCHER_CAPACITY_TEST_IDS,
         default => null,
     };
+    $livenessPartition = getenv('PHP_GALLERY_WATCH_LIVENESS_PARTITION');
+    if ($taskId === 'winapp-watcher-liveness' && $livenessPartition !== false) {
+        $partitions = \PhpGallery\Audit\audit_winapp_watcher_liveness_partitions();
+        if (!isset($partitions[$livenessPartition])) {
+            return task_result(
+                $taskId,
+                $label,
+                STATUS_BLOCKED,
+                microtime(true) - $started,
+                [],
+                'The requested Watcher liveness partition is unknown.',
+            );
+        }
+        $selectedTestIds = $partitions[$livenessPartition];
+    }
     if (!is_dir($testDirectory)) {
         return task_result(
             $taskId,
@@ -1884,14 +1899,14 @@ function audit_run_winapp(?array $python, string $taskId = 'winapp'): array
 }
 
 /**
- * Run complete WinApp discovery in structured child processes.
+ * Run complete WinApp discovery or an explicitly scoped Windows segment.
  *
- * Standard mode uses ten processes. The issue 445 split mode uses nine
+ * Standard mode uses fourteen processes. The issue 445 split mode uses thirteen
  * nonvisual processes and records the exact visual IDs for the companion suite.
  *
  * @param list<string>|null $python Python executable and option prefix, or null when unavailable.
  * @param bool $delegateVisual Assign the canonical visual class to its own hosted suite.
- * @return array{id:'winapp-partitioned'|'winapp-partitioned-no-visual',label:string,status:'PASS'|'FAIL'|'BLOCKED'|'SKIP',duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array{}|array{problems:list<string>}|array{report_file:?string,report_schema_valid:bool,successful:?bool,runtime:array{python_version:string,python_implementation:string,platform:string,executable:string,suite_settings:array{start_directory:string,pattern:string,runner:string,verbosity:int}}|null,tests:list<array{id:string,status:string,reason:?string,duration_seconds:float,subtests:list<array{id:string,status:string,reason:string}>}>,fixture_errors:list<array{phase:string,id:string,reason:string}>,fixture_skips:list<array{phase:string,id:string,reason:string}>,partition_processes:list<array{partition:int,test_count:int,exit_code:?int,timed_out:bool,duration_seconds:float,report_present:bool,report_valid:bool,report_successful:?bool,coverage_complete:bool,expected_test_ids:list<string>,observed_test_ids:list<string>}>,partition_proof:array{partition_count:int,complete:bool,exact_union:bool,expected_test_ids:list<string>,observed_test_ids:list<string>,total_duration_seconds:int|float,delegated_test_ids?:list<string>,canonical_test_ids?:list<string>}|null,delegated_test_ids:list<string>,canonical_test_ids:list<string>,gaps:list<string>,process:array{exit_code:?int,timed_out:bool,duration_seconds:float},result_reason:?string,problems:list<string>}} Full-suite outcomes with exact partition and real process evidence.
+ * @return array{id:'winapp-partitioned'|'winapp-partitioned-no-visual',label:string,status:'PASS'|'FAIL'|'BLOCKED'|'SKIP',duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array{}|array{problems:list<string>}|array{report_file:?string,report_schema_valid:bool,successful:?bool,runtime:array{python_version:string,python_implementation:string,platform:string,executable:string,suite_settings:array{start_directory:string,pattern:string,runner:string,verbosity:int}}|null,tests:list<array{id:string,status:string,reason:?string,duration_seconds:float,subtests:list<array{id:string,status:string,reason:string}>}>,fixture_errors:list<array{phase:string,id:string,reason:string}>,fixture_skips:list<array{phase:string,id:string,reason:string}>,partition_processes:list<array{partition:int,test_count:int,exit_code:?int,timed_out:bool,duration_seconds:float,report_present:bool,report_valid:bool,report_successful:?bool,coverage_complete:bool,expected_test_ids:list<string>,observed_test_ids:list<string>}>,partition_proof:array{partition_count:int,complete:bool,exact_union:bool,expected_test_ids:list<string>,observed_test_ids:list<string>,total_duration_seconds:int|float,delegated_test_ids?:list<string>,canonical_test_ids?:list<string>,windows_segment?:'first'|'second'}|null,delegated_test_ids:list<string>,canonical_test_ids:list<string>,gaps:list<string>,process:array{exit_code:?int,timed_out:bool,duration_seconds:float},result_reason:?string,problems:list<string>}} Complete-suite or explicitly partial segment outcomes, with exact process and identity evidence.
  */
 function audit_run_winapp_partitioned(
     ?array $python,
@@ -1904,8 +1919,39 @@ function audit_run_winapp_partitioned(
         ? 'winapp-partitioned-no-visual'
         : 'winapp-partitioned';
     $label = $delegateVisual
-        ? 'WinApp ordinary regression (nine partitions; visual class delegated)'
-        : 'WinApp complete regression (ten serial class partitions)';
+        ? 'WinApp ordinary regression (thirteen partitions; visual class delegated)'
+        : 'WinApp complete regression (fourteen bounded child partitions)';
+    $windowsMode = getenv('PHP_GALLERY_AUDIT_WINAPP_WINDOWS_MODE');
+    if ($windowsMode === '') {
+        $windowsMode = false;
+    }
+    if ($windowsMode !== false) {
+        $allowedWindowsModes = ['first', 'second', 'collect'];
+        if (
+            PHP_OS_FAMILY !== 'Windows'
+            || getenv('GITHUB_ACTIONS') !== 'true'
+            || $delegateVisual
+            || !in_array($windowsMode, $allowedWindowsModes, true)
+        ) {
+            return task_result(
+                $id,
+                $label,
+                STATUS_BLOCKED,
+                0.0,
+                [],
+                'Windows partition mode is invalid for this audit scope.',
+                null,
+                ['problems' => [
+                    'PHP_GALLERY_AUDIT_WINAPP_WINDOWS_MODE accepts first, second, or collect only for the ordinary suite on Windows.',
+                ]],
+            );
+        }
+        $label = match ($windowsMode) {
+            'first' => 'WinApp Windows diagnostic segment 1/2 (canonical partitions 1–6; partial scope)',
+            'second' => 'WinApp Windows diagnostic segment 2/2 (canonical partitions 7–14; partial scope)',
+            'collect' => 'WinApp Windows collected full regression (fourteen canonical partitions)',
+        };
+    }
     if (!is_dir($root . '/winapp/tests')) {
         return task_result(
             $id,
@@ -1942,6 +1988,13 @@ function audit_run_winapp_partitioned(
     if ($delegateVisual) {
         $command[] = '--delegate-visual';
     }
+    if ($windowsMode !== false) {
+        $command[] = match ($windowsMode) {
+            'first' => '--windows-first',
+            'second' => '--windows-second',
+            'collect' => '--windows-collect',
+        };
+    }
     $reportExistedBeforeRun = file_exists($reportPath);
     $process = run_process(
         $command,
@@ -1964,6 +2017,15 @@ function audit_run_winapp_partitioned(
         false,
         true,
         $delegateVisual,
+        null,
+        $windowsMode === 'first'
+            ? \PhpGallery\Audit\AUDIT_WINAPP_WINDOWS_FIRST_SEGMENT_PARTITION_COUNT
+            : ($windowsMode === 'second'
+                ? \PhpGallery\Audit\AUDIT_WINAPP_WINDOWS_SECOND_SEGMENT_PARTITION_COUNT
+                : null),
+        in_array($windowsMode, ['first', 'second'], true)
+            ? $windowsMode
+            : null,
     );
     $adapterReportPath = $persistReports && $reportProduced
         ? relative_path($reportPath, $root)
@@ -1972,9 +2034,14 @@ function audit_run_winapp_partitioned(
         @unlink($reportPath);
     }
     $counts = $evaluated['counts'];
-    $partitionLabel = $delegateVisual
-        ? 'nine nonvisual serial class partitions'
-        : 'ten serial class partitions';
+    $partitionLabel = match ($windowsMode) {
+        'first' => 'PARTIAL: canonical Windows partitions 1–6',
+        'second' => 'PARTIAL: canonical Windows partitions 7–14',
+        'collect' => 'all fourteen collected canonical partition children',
+        default => $delegateVisual
+            ? 'thirteen nonvisual partition children'
+            : 'fourteen partition children',
+    };
     $summary = $counts['total'] . ' tests across ' . $partitionLabel . ': '
         . $counts['passed'] . ' pass / ' . $counts['failed'] . ' fail / '
         . $counts['errors'] . ' error / ' . $counts['skipped'] . ' skip.';
@@ -2502,8 +2569,47 @@ function audit_run_winapp_update_qualification(
     ) {
         $status = STATUS_FAIL;
     }
+    $currentPredecessorVersion = '2.0.8';
+    $requiresCurrentMigration = version_compare($targetVersion, $currentPredecessorVersion, '>');
+    if ($status === STATUS_PASS) {
+        $migration = $evidence['current_onedir_migration'] ?? null;
+        $predecessor = is_array($migration) ? ($migration['predecessor'] ?? null) : null;
+        $scenarios = $evidence['scenarios'] ?? null;
+        $journeys = $requiresCurrentMigration
+            ? ['current-onedir-tk-update', 'current-onedir-qt-update']
+            : [];
+        if (
+            !is_array($migration)
+            || !is_array($predecessor)
+            || !is_array($scenarios)
+            || ($migration['target_version'] ?? null) !== $targetVersion
+            || ($migration['journeys'] ?? null) !== $journeys
+            || ($migration['status'] ?? null) !== ($requiresCurrentMigration ? 'PASS' : 'NOT_APPLICABLE')
+            || ($predecessor['version'] ?? null) !== $currentPredecessorVersion
+            || ($predecessor['authenticated'] ?? null) !== $requiresCurrentMigration
+        ) {
+            $status = STATUS_FAIL;
+        } elseif ($requiresCurrentMigration) {
+            $scenarioStatuses = array_column($scenarios, 'status', 'name');
+            $size = $predecessor['size'] ?? null;
+            $sha256 = $predecessor['sha256'] ?? null;
+            if (
+                !is_int($size) || $size !== ($predecessor['expected_size'] ?? null)
+                || !is_string($sha256)
+                || $sha256 !== ($predecessor['expected_sha256'] ?? null)
+                || ($scenarioStatuses['public-current-onedir-release'] ?? null) !== 'PASS'
+                || ($scenarioStatuses['current-onedir-tk-update'] ?? null) !== 'PASS'
+                || ($scenarioStatuses['current-onedir-qt-update'] ?? null) !== 'PASS'
+            ) {
+                $status = STATUS_FAIL;
+            }
+        }
+    }
     $summary = $status === STATUS_PASS
-        ? 'Published 1.7.1 and 2.0.0 releases were authenticated before the candidate upgrade journeys.'
+        ? ($requiresCurrentMigration
+            ? 'Authenticated published 1.7.1, 2.0.0 and 2.0.8 upgrades passed.'
+            : 'Authenticated published 1.7.1 and 2.0.0 upgrades passed. '
+                . 'A higher target is required for 2.0.8 migration.')
         : 'Installed update qualification did not establish all required journeys.';
     return task_result($id, $label, $status, (float) $process['duration'], [], $summary, $log, [
         'problems' => $status === STATUS_PASS ? [] : [$summary],
@@ -3953,8 +4059,8 @@ function audit_suite_console_label(string $suiteId): string
         'browser-map' => 'Chromium browser integration',
         'website' => 'Static project website',
         'winapp' => 'WinApp regression',
-        'winapp-partitioned' => 'WinApp complete regression (ten serial class partitions)',
-        'winapp-partitioned-no-visual' => 'WinApp ordinary regression (nine partitions; visual class delegated)',
+        'winapp-partitioned' => 'WinApp complete regression (fourteen bounded child partitions)',
+        'winapp-partitioned-no-visual' => 'WinApp ordinary regression (thirteen partitions; visual class delegated)',
         'winapp-visual-parity' => 'WinApp delegated paired visual regression',
         'winapp-simbrief-preview' => 'WinApp SimBrief Photos preview',
         'winapp-watcher-liveness' => 'WinApp Watcher liveness regressions',

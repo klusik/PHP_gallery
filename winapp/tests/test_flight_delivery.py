@@ -16,6 +16,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from typing import (
     Any,
     Callable,
@@ -33,6 +34,13 @@ if str(WINAPP_DIR) not in sys.path:
     sys.path.insert(0, str(WINAPP_DIR))
 
 from uploader import flight_delivery as DELIVERY
+
+
+# Purpose: Keep the virtual response-body deadline to a few deterministic ticks.
+# Type: float. Units: seconds. Scope: one synthetic slow-drip HTTP response.
+# Consumers: FlightDeliveryTests.test_slow_response_body_reconciles_without_upload_replay.
+# Rationale: A two-second virtual budget exercises expiry without wall-clock delay.
+FLIGHT_DELIVERY_TEST_BODY_TIMEOUT_SECONDS = 2.0
 
 
 class FlightReportReceipt(TypedDict):
@@ -125,17 +133,85 @@ class FakeResponse:
         """
         return self.body[:limit]
 
-    def getheader(self, name: str, default: str = "") -> str:
+    def getheader(self, name: str, default: str | None = None) -> str | None:
         """Expose a JSON response header to malformed-response diagnostics.
 
         Args:
             name (str): Case-insensitive HTTP header requested by transport.
-            default (str): Value returned for an absent header.
+            default (str | None): Value returned for an absent header.
 
         Returns:
-            str: JSON media type for Content-Type, otherwise the default.
+            str | None: JSON media type for Content-Type, otherwise the default.
         """
         return "application/json" if name.lower() == "content-type" else default
+
+
+class FakeSocket:
+    """Record timeout budgets applied to a response's physical socket."""
+
+    def __init__(self) -> None:
+        """Initialize an empty sequence of socket timeout updates.
+
+        Returns:
+            None: The next bounded read can record its remaining budget.
+        """
+        self.timeouts: List[float] = []
+
+    def settimeout(self, timeout: float) -> None:
+        """Record one monotonic remaining timeout requested by the client.
+
+        Args:
+            timeout (float): Remaining response-body time in seconds.
+
+        Returns:
+            None: Stores the timeout for deterministic assertions.
+        """
+        self.timeouts.append(timeout)
+
+
+class SlowDripResponse:
+    """Expose read1 and a socket-like owner while virtual time slowly advances."""
+
+    def __init__(self, advance: Callable[[], None]) -> None:
+        """Create a body that keeps producing bytes until its total budget ends.
+
+        Args:
+            advance (Callable[[], None]): Virtual clock step for each read.
+
+        Returns:
+            None: Initializes response framing and socket timeout evidence.
+        """
+        self.status = 200
+        self.fp = SimpleNamespace(raw=SimpleNamespace(_sock=FakeSocket()))
+        self.advance = advance
+        self.read_calls = 0
+
+    def getheader(self, name: str, default: str | None = None) -> str | None:
+        """Return JSON type with no declared length to exercise EOF framing.
+
+        Args:
+            name (str): Requested response header name.
+            default (str | None): Fallback for headers not present.
+
+        Returns:
+            str | None: JSON type or caller fallback; length remains unknown.
+        """
+        if name.lower() == "content-type":
+            return "application/json"
+        return default
+
+    def read1(self, limit: int) -> bytes:
+        """Return one byte per read while advancing the fixture clock.
+
+        Args:
+            limit (int): Maximum bytes requested for this socket read.
+
+        Returns:
+            bytes: One slow-dripped byte; the response never reaches EOF.
+        """
+        self.read_calls += 1
+        self.advance()
+        return b"{" if limit > 0 else b""
 
 
 class FakeConnection:
@@ -251,6 +327,43 @@ class FakeConnection:
 
 class FlightDeliveryTests(unittest.TestCase):
     """Exercise delivery protocol using isolated files and fake HTTP exchanges."""
+
+    def test_response_body_requires_declared_content_length_at_eof(self) -> None:
+        """Reject early EOF instead of decoding a truncated JSON envelope.
+
+        Returns:
+            None: Exact Content-Length bodies pass and truncated bodies preserve
+                their received prefix as an HTTP framing failure.
+        """
+        socket_owner = SimpleNamespace(settimeout=mock.Mock())
+        response = SimpleNamespace(
+            getheader=lambda name: '3' if name.lower() == 'content-length' else None,
+            read1=mock.Mock(side_effect=[b'{}', b'']),
+            fp=SimpleNamespace(raw=SimpleNamespace(_sock=socket_owner)),
+        )
+        with mock.patch.object(
+            DELIVERY, "time", SimpleNamespace(monotonic=lambda: 0.0),
+        ):
+            with self.assertRaises(DELIVERY.http.client.IncompleteRead) as error:
+                DELIVERY._read_bounded_response(response)
+        self.assertEqual(b'{}', error.exception.partial)
+        self.assertEqual(1, error.exception.expected)
+        expected_timeout = mock.call(DELIVERY.FLIGHT_DELIVERY_RESPONSE_BODY_TIMEOUT_SECONDS)
+        self.assertEqual([expected_timeout, expected_timeout], socket_owner.settimeout.call_args_list)
+
+        exact_response = SimpleNamespace(
+            getheader=lambda name: '2' if name.lower() == 'content-length' else None,
+            read1=mock.Mock(return_value=b'{}'),
+            fp=SimpleNamespace(raw=SimpleNamespace(_sock=SimpleNamespace(
+                settimeout=mock.Mock(),
+            ))),
+        )
+        with mock.patch.object(
+            DELIVERY, "time", SimpleNamespace(monotonic=lambda: 0.0),
+        ):
+            self.assertEqual(
+                b'{}', DELIVERY._read_bounded_response(exact_response),
+            )
 
     def setUp(self: "FlightDeliveryTests") -> None:
         """Create one complete small PDF in an isolated temporary directory.
@@ -616,6 +729,96 @@ class FlightDeliveryTests(unittest.TestCase):
         self.assertEqual(call.call_count, 3)
         self.assertTrue(receipt["already_present"])
         self.assertEqual(receipt["sha256"], self.digest)
+
+    def test_slow_response_body_reconciles_without_upload_replay(self) -> None:
+        """Bound a slow-drip body and reconcile the committed report once.
+
+        Returns:
+            None: The admitted multipart request is not replayed; one later
+                status response confirms the server-side report receipt.
+        """
+        virtual_seconds = [0.0]
+        server_committed = [False]
+        slow_response = SlowDripResponse(
+            lambda: virtual_seconds.__setitem__(
+                0, virtual_seconds[0] + 1.0,
+            ),
+        )
+        status_before_upload = FakeConnection(FakeResponse(
+            200, self._status_response(False),
+        ))
+        upload_connection = FakeConnection(slow_response)  # type: ignore[arg-type]
+        original_getresponse = upload_connection.getresponse
+
+        def commit_then_drip() -> FakeResponse:
+            """Record the accepted mutation before its response stalls.
+
+            Returns:
+                FakeResponse: The slow response whose body deadline will expire.
+            """
+            server_committed[0] = True
+            return original_getresponse()
+
+        upload_connection.getresponse = commit_then_drip  # type: ignore[method-assign]
+        status_after_upload = FakeConnection(FakeResponse(
+            200, self._status_response(True),
+        ))
+        connections = [
+            status_before_upload,
+            upload_connection,
+            status_after_upload,
+        ]
+        selected = [0]
+
+        def next_connection(_url: str) -> tuple[FakeConnection, str]:
+            """Supply the exact status, upload and reconciliation exchanges.
+
+            Args:
+                _url (str): Captured endpoint; all three requests share it.
+
+            Returns:
+                tuple[FakeConnection, str]: Next connection and request target.
+
+            Raises:
+                AssertionError: Reconciliation begins before upload was committed.
+            """
+            index = selected[0]
+            selected[0] += 1
+            if index == 2:
+                self.assertTrue(server_committed[0])
+            return connections[index], "/upload"
+
+        virtual_clock = SimpleNamespace(
+            monotonic=lambda: virtual_seconds[0],
+        )
+        with mock.patch.object(
+            DELIVERY, "_connection_target", side_effect=next_connection,
+        ), mock.patch.object(
+            DELIVERY, "time", virtual_clock,
+        ), mock.patch.object(
+            DELIVERY, "FLIGHT_DELIVERY_RESPONSE_BODY_TIMEOUT_SECONDS",
+            FLIGHT_DELIVERY_TEST_BODY_TIMEOUT_SECONDS,
+        ):
+            receipt = DELIVERY.deliver_report(
+                "https://gallery.test/upload",
+                "key",
+                self.pdf,
+                "session-01",
+                "cs",
+                "report-slow-body",
+            )
+
+        self.assertTrue(receipt["already_present"])
+        self.assertEqual(self.digest, receipt["sha256"])
+        self.assertEqual(3, selected[0])
+        self.assertGreater(len(upload_connection.sent), 0)
+        self.assertTrue(upload_connection.closed)
+        self.assertEqual(2, slow_response.read_calls)
+        self.assertEqual(virtual_seconds[0], FLIGHT_DELIVERY_TEST_BODY_TIMEOUT_SECONDS)
+        self.assertEqual(
+            [2.0, 1.0], slow_response.fp.raw._sock.timeouts,
+        )
+        self.assertEqual(self.pdf_bytes, self.pdf.read_bytes())
 
     def test_checksum_conflict_stops_before_upload(
         self: "FlightDeliveryTests",

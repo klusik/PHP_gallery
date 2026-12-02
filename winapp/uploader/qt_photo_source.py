@@ -48,6 +48,7 @@ from .gallery_image_policy import (
 from .gallery_black_matte import (
     LIGHTBOX_BLACK_TRIM_SAMPLE_EDGE, detect_black_matte_crop,
 )
+from .gallery_thumbnail_retry import ThumbnailRetry
 from .qt_read_lane import ReadCancelled
 
 Publication = ThumbnailPublication | LegacyThumbnailPublication
@@ -100,7 +101,9 @@ class ThumbnailProofPage:
     page: LinkedMediaPage
 
 
-ThumbnailEvent = PhotoFrame | ThumbnailActivity | ThumbnailGroup | ThumbnailProofPage
+ThumbnailEvent = (
+    PhotoFrame | ThumbnailActivity | ThumbnailGroup | ThumbnailProofPage | ThumbnailRetry
+)
 
 
 def read_gallery_tree(session: LinkingSession, cancelled: Event) -> tuple[LinkedGallery, ...]:
@@ -359,6 +362,7 @@ def _linked_photo_body(
         preload_thumbnail_etag=source.preload_thumbnail_etag,
         preload_verified_at=source.preload_verified_at,
         use_preloaded_snapshot=not thumbnail,
+        bypass_cache_on_contention=not thumbnail,
     )
     return body
 

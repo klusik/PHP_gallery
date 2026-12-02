@@ -337,6 +337,52 @@ class WatchHealthTests(unittest.TestCase):
         self.assertEqual(20_060.0, result.retry_at_wall)
         self.assertEqual("wait_until_retry", result.available_actions[0])
 
+    def test_temporary_retry_monotonic_deadline_replaces_forward_wall_deadline(self) -> None:
+        """Keep a live non-rate-limit Retry-After floor after a wall jump.
+
+        Returns:
+            None: Health displays only the exact live monotonic remainder.
+        """
+        result = project_watch_health(
+            WatchHealthFacts(
+                pending_count=1,
+                first_pending_monotonic=100.0,
+                head_state="retry_wait",
+                http_status=503,
+                retry_at_wall=10_100.0,
+                retry_monotonic_deadline=260.0,
+                physical_transport_active=False,
+            ),
+            now_monotonic=200.0,
+            now_wall=20_000.0,
+        )
+        self.assertEqual("waiting", result.status)
+        self.assertEqual("retry_scheduled", result.reason_id)
+        self.assertEqual(20_060.0, result.expected_deadline_wall)
+
+    def test_expired_live_retry_ignores_backward_wall_deadline(self) -> None:
+        """Clear the live retry state when monotonic time reaches its deadline.
+
+        Returns:
+            None: A stale future persisted timestamp cannot extend an active wait.
+        """
+        result = project_watch_health(
+            WatchHealthFacts(
+                pending_count=1,
+                first_pending_monotonic=250.0,
+                head_state="retry_wait",
+                http_status=503,
+                retry_at_wall=10_100.0,
+                retry_monotonic_deadline=260.0,
+                physical_transport_active=False,
+            ),
+            now_monotonic=260.0,
+            now_wall=1_000.0,
+        )
+        self.assertEqual("waiting", result.status)
+        self.assertNotEqual("retry_scheduled", result.reason_id)
+        self.assertIsNone(result.expected_deadline_wall)
+
     def test_future_ordinary_retry_waits_but_expired_cycle_can_stall(self) -> None:
         """Preserve retry timing and expose repeated no-progress after expiry.
 

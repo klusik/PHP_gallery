@@ -228,6 +228,7 @@ class WatcherInspectionIntegrationTests(unittest.TestCase):
         app._save_ui_layout_now = lambda: None
         app.connection_change_allowed = lambda config, **kwargs: True
         app.flights = SimpleNamespace(
+            busy=lambda: False,
             capture_watcher_start_inputs=lambda: FlightPreferences(
                 recording=False, reports=False, languages=(),
             ),
@@ -349,7 +350,8 @@ class WatcherInspectionIntegrationTests(unittest.TestCase):
                     watcher_ui.runtime.messagebox, 'showwarning',
                 ) as showwarning:
                     MAIN.WatcherApp.close(app, restart=True)
-                    showwarning.assert_called_once()
+                    showwarning.assert_not_called()
+                self.assertTrue(app._deferred_close_active)
                 self.assertTrue(app._watch_start_cancel.is_set())
                 self.assertTrue(owner.is_alive())
                 release.set()
@@ -359,6 +361,10 @@ class WatcherInspectionIntegrationTests(unittest.TestCase):
                 self.assertEqual('watch_start_prepared', event['kind'])
                 payload = event['payload']
                 MAIN.WatcherApp.finish_watcher_start(app, payload)
+
+            app.close = mock.Mock()
+            app._resume_deferred_close_if_ready()
+            app.close.assert_called_once_with(restart=True)
 
             self.assertFalse(app._watch_start_pending)
             self.assertIsNone(app.worker)

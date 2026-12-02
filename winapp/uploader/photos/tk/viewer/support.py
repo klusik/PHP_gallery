@@ -59,6 +59,7 @@ from ....linking import (
     ThumbnailBatchStats,
     ThumbnailPublication,
     LegacyThumbnailPublication,
+    thumbnail_read_retry_seconds,
 )
 from ....flight_report_translations import tr
 from ....diagnostics import (
@@ -383,7 +384,7 @@ class _HttpBatchCompletion:
         elapsed (float): End-to-end worker duration in seconds.
         physical_complete (bool): Whether the transport worker has finished.
         decode_failures (int): Independently failed image decode attempts.
-        deferred_seconds (int | None): Existing cooldown remainder, if deferred.
+        deferred_seconds (float | None): Classifier delay floor, if deferred.
         deferred_source (Literal['transient', 'server_retry_after', 'unknown']):
             Trusted source category for the cooldown.
         prior_operation_finished (threading.Event | None): Completion signal for
@@ -398,7 +399,7 @@ class _HttpBatchCompletion:
     elapsed: float
     physical_complete: bool
     decode_failures: int
-    deferred_seconds: int | None = None
+    deferred_seconds: float | None = None
     deferred_source: Literal[
         'transient', 'server_retry_after', 'unknown',
     ] = 'unknown'

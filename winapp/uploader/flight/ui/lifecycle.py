@@ -43,9 +43,11 @@ class LifecycleMixin:
 
         Returns:
             bool: True after saving and pausing/resuming the recorder; False
-                after rejected changes restore the previously saved controls.
+                after rejected changes or during an admitted ordinary exit.
+                Refused changes restore the previously saved controls.
         """
-        if LifecycleMixin._watcher_reset_blocked(self):
+        if (getattr(self.host, 'exiting', False) is True
+                or LifecycleMixin._watcher_reset_blocked(self)):
             self.restore_preferences()
             return False
         if self.busy() and not self.independent_operation():

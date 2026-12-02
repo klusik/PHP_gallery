@@ -43,14 +43,14 @@ from uploader.mode_admission import ModeView
 from uploader.mode_coordinator import ModeCoordinatorError
 from uploader.photos_workspace import PhotosWorkspace
 from uploader.state_store import UploadStateTooLargeError
-from uploader.ui_layout import UI_LAYOUT_SAVE_DELAY_MS
+from uploader.ui_layout import UI_LAYOUT_SAVE_DELAY_MS, ViewLayoutState
 from uploader.ui_layout import _clamp_ui_layout_state
-from uploader.ui_layout import _write_ui_layout
 from uploader.ui_shell import EmbeddedWindow
 from uploader.ui_theme import Button
 from uploader.ui_theme import GlassCard
 from uploader.windows_file_identity import assert_local_windows_profile
 import logging
+from typing import Callable
 
 class PhotosConnectionMixin:
     """Own this cohesive WatcherApp UI behavior domain."""
@@ -305,7 +305,7 @@ class PhotosConnectionMixin:
             event (tk.Event): Configure event for the root or one of its children.
 
         Returns:
-            None: Root-only changes schedule one bounded layout write.
+            None: Root-only changes schedule one bounded layout sample.
         """
         if event.widget is not self.root or self.exiting:
             return
@@ -382,12 +382,26 @@ class PhotosConnectionMixin:
         current = _clamp_ui_layout_state(
             current, _layout_display_bounds(self.root), WATCHER_WINDOW_MINIMUM,
         )
-        try:
-            _write_ui_layout(self._ui_layout_path, current)
-        except (OSError, ValueError, TypeError):
-            logging.debug("Desktop layout preferences could not be saved.")
+        self._submit_ui_layout(current)
+
+
+    def _submit_ui_layout(self, state: ViewLayoutState) -> None:
+        """Publish the latest toolkit-owned geometry to the optional writer.
+
+        Args:
+            state (ViewLayoutState): Validated current window and both pane sizes.
+        Returns:
+            None: Coalesces without profile I/O on the Tk event loop.
+        """
+        generation = self._ui_layout_generation
+        if state == self._ui_layout_state and self._ui_layout_writer.poll(generation) is not False:
             return
-        self._ui_layout_state = current
+        try:
+            self._ui_layout_generation = self._ui_layout_writer.submit(state)
+        except RuntimeError:
+            logging.debug("Desktop layout preferences could not be queued.")
+            return
+        self._ui_layout_state = state
 
 
     def save_photos_tree_width(self, width: int) -> None:
@@ -397,20 +411,15 @@ class PhotosConnectionMixin:
             width (int): Sash position in the current Panedwindow's Tk pixels.
 
         Returns:
-            None: The width is clamped and atomically merged with window state.
+            None: The width is clamped and queued with the latest window state.
         """
-        if type(width) is not int or width <= 0:
+        if self.exiting or type(width) is not int or width <= 0:
             return
         current = watcher_state.replace(self._ui_layout_state, photos_tree_width=width)
         current = _clamp_ui_layout_state(
             current, _layout_display_bounds(self.root), WATCHER_WINDOW_MINIMUM,
         )
-        try:
-            _write_ui_layout(self._ui_layout_path, current)
-        except (OSError, ValueError, TypeError):
-            logging.debug("Photos tree width preference could not be saved.")
-            return
-        self._ui_layout_state = current
+        self._submit_ui_layout(current)
 
 
     def save_photos_info_width(self, width: int) -> None:
@@ -420,20 +429,15 @@ class PhotosConnectionMixin:
             width (int): Desired right inspector width in Tk pixels.
 
         Returns:
-            None: The width is clamped and atomically merged with window state.
+            None: The width is clamped and queued with the latest window state.
         """
-        if type(width) is not int or width <= 0:
+        if self.exiting or type(width) is not int or width <= 0:
             return
         current = watcher_state.replace(self._ui_layout_state, photos_info_width=width)
         current = _clamp_ui_layout_state(
             current, _layout_display_bounds(self.root), WATCHER_WINDOW_MINIMUM,
         )
-        try:
-            _write_ui_layout(self._ui_layout_path, current)
-        except (OSError, ValueError, TypeError):
-            logging.debug("Photos inspector width preference could not be saved.")
-            return
-        self._ui_layout_state = current
+        self._submit_ui_layout(current)
 
 
     def load_photos_tree_state(
@@ -630,12 +634,237 @@ class PhotosConnectionMixin:
             return False
 
 
-    def linked_target_change_refusal(self, proposed_binding: str | None) -> str | None:
+    def start_saved_api_key_selection(
+        self, on_result: Callable[[str | None], None],
+    ) -> bool:
+        """Select the preserved API-key mode on the physical Settings owner.
+
+        Args:
+            on_result (Callable[[str | None], None]): Tk-thread terminal callback.
+        Returns:
+            bool: True when a result callback was or will be delivered.
+        """
+        updates = getattr(self, 'updates', None)
+        if (getattr(self, '_settings_save_pending', False)
+                or getattr(self, '_ordinary_restart_closing', False)
+                or getattr(self, '_linked_target_selection_pending', False)
+                or self.api_key_revoke_running
+                or updates is not None and updates.blocked()):
+            on_result(gettext('Wait for the current operation to finish.'))
+            return True
+        try:
+            expected_view = self.mode_owner.presentation_view()
+        except ModeCoordinatorError:
+            on_result(gettext(
+                'Upload settings could not be verified. Restart WinApp and try again.',
+            ))
+            return True
+        if (expected_view is None or expected_view.record is None
+                or expected_view.record.mode != 'linked'
+                or not self.config.api_key.strip()):
+            on_result(gettext('Saved API-key mode could not be verified.'))
+            return True
+        config = self.config
+        update_generation = getattr(self, '_update_resume_generation', 0)
+        callback_delivered = False
+        self._saved_api_key_selection_pending = True
+
+        def select_saved_mode() -> None:
+            """Check retained work and publish the captured mode off Tk.
+
+            Returns:
+                None: Raises a fixed refusal for the Settings result owner.
+            """
+            if (self.config is not config
+                    or getattr(self, '_update_resume_generation', 0)
+                    != update_generation
+                    or getattr(self, '_ordinary_restart_closing', False)):
+                raise ValueError(gettext_noop(
+                    'The saved connection changed before selection.',
+                ))
+            refusal = self.linked_target_change_refusal(
+                None, allow_saved_api_key_selection=True,
+            )
+            if refusal is not None:
+                raise ValueError(refusal)
+            selected = self.mode_owner.select_legacy(expected=expected_view)
+            if selected.state not in LEGACY_UPLOAD_STATES:
+                raise ValueError(gettext_noop(
+                    'Saved API-key mode could not be verified.',
+                ))
+
+        def succeeded() -> None:
+            """Deliver a verified saved-key selection on Tk.
+
+            Returns:
+                None: Invokes the current modal continuation.
+            """
+            nonlocal callback_delivered
+            callback_delivered = True
+            self._saved_api_key_selection_pending = False
+            on_result(None)
+
+        def failed(message: str) -> None:
+            """Deliver a fixed command refusal on Tk.
+
+            Args:
+                message (str): Worker-side refusal without widget state.
+            Returns:
+                None: Invokes the current modal continuation.
+            """
+            nonlocal callback_delivered
+            callback_delivered = True
+            self._saved_api_key_selection_pending = False
+            on_result(message)
+
+        admitted = type(self)._start_settings_save(
+            self, config, command=select_saved_mode,
+            on_success=succeeded, on_failure=failed,
+        )
+        if not admitted and not callback_delivered:
+            failed(gettext('Wait for the current operation to finish.'))
+        return admitted or callback_delivered
+
+
+    def start_linked_target_selection(
+        self, target: watcher_state.LinkedUploadTarget, scope: str,
+        cancelled: watcher_state.threading.Event,
+        on_result: Callable[[str | None], None],
+    ) -> bool | None:
+        """Publish one freshly verified picker target on the Settings worker.
+
+        Args:
+            target (LinkedUploadTarget): Exact server-verified user choice.
+            scope (str): Approved upload scope captured by the picker worker.
+            cancelled (threading.Event): Exact gallery-selection lifetime.
+            on_result (Callable[[str | None], None]): Tk result owner.
+        Returns:
+            bool | None: True when the command is admitted, False when a current
+                blocker refuses it, or None for first setup which retains its
+                separate explicit config-initialization path.
+        """
+        if (getattr(self, '_settings_save_pending', False)
+                or getattr(self, '_ordinary_restart_closing', False)
+                or getattr(self, 'api_key_revoke_running', False)
+                or getattr(getattr(self, 'updates', None), 'blocked', lambda: False)()
+                or type(cancelled) is not watcher_state.threading.Event
+                or cancelled.is_set()):
+            return False
+        # Capture the presentation identity without taking a lock on Tk.
+        # The worker must match this object against verified mode evidence.
+        expected_view = self.mode_owner.presentation_view()
+        if expected_view is None:
+            return False
+        if expected_view.state == 'first_setup':
+            return None
+        if expected_view.state not in (
+                'legacy_unmigrated', 'legacy', 'linked_disconnected', 'linked_active'):
+            return False
+        if type(self).watcher_reset_blocked(self):
+            return False
+        config = self.config
+        update_generation = getattr(self, '_update_resume_generation', 0)
+        owner = cancelled
+        admission_returned = False
+        early_results: list[str | None] = []
+        self._linked_target_selection_pending = True
+        self._linked_target_selection_owner = owner
+
+        def finish(refusal: str | None) -> None:
+            """Deliver one result only while this Settings command owns it.
+
+            Args:
+                refusal (str | None): Fixed safe refusal, or None on success.
+            Returns:
+                None: Releases the target-change fence and reports the result.
+            """
+            if not admission_returned:
+                early_results.append(refusal)
+                return
+            if getattr(self, '_linked_target_selection_owner', None) is not owner:
+                return
+            self._linked_target_selection_owner = None
+            self._linked_target_selection_pending = False
+            on_result(refusal)
+
+        def select_target() -> None:
+            """Revalidate captured authority and perform only the mode transaction.
+
+            Returns:
+                None: The exact current mode view admits the user-selected target.
+            Raises:
+                ValueError: Request authority or current mode changed before commit.
+                ModeCoordinatorError: The owner refuses or cannot verify publication.
+            """
+            if (cancelled.is_set() or self.config is not config
+                    or getattr(self, '_update_resume_generation', 0)
+                    != update_generation
+                    or getattr(self, '_ordinary_restart_closing', False)
+                    or type(self).watcher_reset_blocked(self)
+                    or not target.session.available()
+                    or not target.session.can_upload()
+                    or not target.session.matches_issuer(target.issuer)
+                    or target.session.approved_scope() != scope):
+                raise ValueError('Linked gallery selection changed before commit.')
+            if not self.linked_workspace_ready():
+                raise ValueError('Linked upload workspace is unavailable.')
+            refusal = self.linked_target_change_refusal(
+                target.binding(), linked_selection_owner=owner,
+            )
+            if refusal is not None:
+                raise ValueError(refusal)
+            if cancelled.is_set():
+                raise ValueError('Linked gallery selection changed before commit.')
+            self.mode_owner.select_linked(
+                target, expected_current=expected_view,
+            )
+
+        def succeed() -> None:
+            """Deliver successful owner-verified mode publication on Tk.
+
+            Returns:
+                None: Keeps UI presentation behind the exact command result.
+            """
+            finish(None)
+
+        def fail(_message: str) -> None:
+            """Hide owner detail and report one fixed publication refusal.
+
+            Args:
+                _message (str): Worker detail intentionally not shown or logged.
+            Returns:
+                None: The caller keeps its explicit recovery surface available.
+            """
+            finish(gettext(
+                'Linked upload mode is unconfirmed. Reconnect and verify the '
+                'saved mode before attempting any upload.',
+            ))
+
+        admitted = type(self)._start_settings_save(
+            self, config, command=select_target,
+            on_success=succeed, on_failure=fail,
+        )
+        admission_returned = True
+        if not admitted and getattr(self, '_linked_target_selection_owner', None) is owner:
+            self._linked_target_selection_owner = None
+            self._linked_target_selection_pending = False
+        elif admitted and early_results:
+            finish(early_results[-1])
+        return admitted
+    def linked_target_change_refusal(
+        self, proposed_binding: str | None, *,
+        allow_saved_api_key_selection: bool = False,
+        linked_selection_owner: watcher_state.threading.Event | None = None,
+    ) -> str | None:
         """Explain the first blocker to an explicit upload-target change.
 
         Args:
             proposed_binding (str | None): Proposed linked target fingerprint,
                 or None for the saved API-key connection.
+            allow_saved_api_key_selection (bool): Ignore the current explicit
+                saved-key owner while it performs its own final guard.
+            linked_selection_owner (threading.Event | None): The admitted Tk
+                picker may pass its exact cancellation token to its own guard.
 
         Returns:
             str | None: Short reason for refusal, or None when the mode
@@ -643,6 +872,13 @@ class PhotosConnectionMixin:
         """
         if getattr(self, '_ordinary_restart_closing', False) is True:
             return gettext('Wait for the Watcher restart checkpoint to finish.')
+        if (getattr(self, '_saved_api_key_selection_pending', False) is True
+                and not allow_saved_api_key_selection):
+            return gettext('Changing gallery connection…')
+        if (getattr(self, '_linked_target_selection_pending', False) is True
+                and (linked_selection_owner is None or linked_selection_owner
+                     is not getattr(self, '_linked_target_selection_owner', None))):
+            return gettext('Changing gallery connection…')
         if isinstance(getattr(self, "_contextual_watch_target", None), watcher_state.LinkedUploadTarget):
             return gettext('Finish the current Watcher capture before changing its gallery.')
         if self.background_work_active() or self.flights.is_alive() or self.flights.busy():
@@ -1415,6 +1651,56 @@ class PhotosConnectionMixin:
         runtime.ttk.Label(frame, text=gettext("API key")).grid(row=3, column=0, sticky="w", padx=(0, 8), pady=6)
         key_entry = runtime.ttk.Entry(frame, textvariable=key_var, show="*", width=54)
         key_entry.grid(row=3, column=1, sticky="ew", pady=6)
+        key_status = gettext("A key is currently stored locally.") if self.api_key_var.get().strip() else gettext("No API key is currently stored.")
+        status_label = runtime.ttk.Label(frame, text=key_status, style="Muted.TLabel")
+        status_label.grid(row=4, column=1, columnspan=3, sticky="w", pady=(0, 8))
+        dialog_state = {'saving': False}
+        save_controls = []
+        revoke_was_disabled = not self.api_key_var.get().strip()
+        revoke_button = None
+
+        def lock_controls(locked: bool) -> None:
+            """Keep the submitted dialog draft stable until readback settles.
+
+            Args:
+                locked (bool): Disable input and close/save actions while true.
+            Returns:
+                None: Leaves the captured credential transaction unchanged.
+            """
+            state = "disabled" if locked else "normal"
+            for control in (url_entry, key_entry, *save_controls):
+                control.configure(state=state)
+            if not locked and revoke_button is not None:
+                revoke_button.configure(
+                    state="disabled" if revoke_was_disabled else "normal",
+                )
+
+        def dialog_is_current() -> bool:
+            """Check this credential modal before a delayed GUI callback.
+
+            Returns:
+                bool: True while the original dialog still owns presentation.
+            """
+            try:
+                return bool(dialog.winfo_exists())
+            except Exception:  # noqa: BLE001
+                return False
+
+        def close_dialog() -> str | None:
+            """Close only when no credential transaction owns this modal.
+
+            Returns:
+                str | None: Breaks a close event while the save is pending.
+            """
+            if dialog_state['saving']:
+                status_label.configure(text=gettext(
+                    'Wait for the current settings save to finish before closing.',
+                ))
+                return "break"
+            dialog.destroy()
+            return None
+
+        dialog.protocol("WM_DELETE_WINDOW", close_dialog)
 
         def toggle_reveal() -> None:
             """Reveal or mask the temporary credential field.
@@ -1440,11 +1726,14 @@ class PhotosConnectionMixin:
                 return
             key_var.set(value)
 
-        runtime.ttk.Checkbutton(frame, text=gettext("Reveal"), variable=reveal_var, command=toggle_reveal).grid(row=3, column=2, padx=6, pady=6)
-        Button(frame, text=gettext("Paste"), command=paste_key).grid(row=3, column=3, pady=6)
-        status = gettext("A key is currently stored locally.") if self.api_key_var.get().strip() else gettext("No API key is currently stored.")
-        runtime.ttk.Label(frame, text=status, style="Muted.TLabel").grid(row=4, column=1, columnspan=3, sticky="w", pady=(0, 8))
-
+        reveal_button = runtime.ttk.Checkbutton(
+            frame, text=gettext("Reveal"), variable=reveal_var,
+            command=toggle_reveal,
+        )
+        reveal_button.grid(row=3, column=2, padx=6, pady=6)
+        paste_button = Button(frame, text=gettext("Paste"), command=paste_key)
+        paste_button.grid(row=3, column=3, pady=6)
+        save_controls.extend((reveal_button, paste_button))
         def apply_values(test_after: bool) -> None:
             """Validate, store, and optionally test temporary credentials.
 
@@ -1454,6 +1743,8 @@ class PhotosConnectionMixin:
             Returns:
                 None: Preserves the current stored key when validation fails.
             """
+            if dialog_state['saving'] or not dialog_is_current():
+                return
             if self.updates.blocked():
                 return
             if self.api_key_revoke_running:
@@ -1468,63 +1759,160 @@ class PhotosConnectionMixin:
                 runtime.messagebox.showerror(gettext("Connection"), gettext("Paste the gallery-scoped API key before saving."), parent=dialog)
                 return
             canonical_url = watcher_state.normalize_upload_url(url)
-            self.gallery_url_var.set(canonical_url)
-            self.api_key_var.set(key)
-            if not self.save_config():
+            outer_url = self.gallery_url_var.get()
+            outer_key = self.api_key_var.get()
+            try:
+                draft = self.current_config((canonical_url, key))
+            except Exception as exc:  # noqa: BLE001
+                runtime.messagebox.showerror(
+                    gettext("Configuration error"), gettext(str(exc)),
+                    parent=dialog,
+                )
+                return
+
+            def save_succeeded() -> None:
+                """Apply this dialog's exact verified draft on Tk only.
+
+                Returns:
+                    None: Closes this owner and continues the explicit test.
+                """
+                if not dialog_is_current():
+                    return
+                saved_config = self.config
+                dialog_state['saving'] = False
+                if (self.gallery_url_var.get() == outer_url
+                        and self.api_key_var.get() == outer_key):
+                    self.gallery_url_var.set(saved_config.gallery_url)
+                    self.api_key_var.set(saved_config.api_key)
+                dialog.destroy()
+                type(self)._publish_connection_text(
+                    self, "status", gettext_noop("Not tested"),
+                )
+                type(self)._publish_connection_text(
+                    self, "detail",
+                    gettext_noop("Connection saved. Testing authentication...")
+                    if test_after else gettext_noop(
+                        "Connection saved. Test authentication before starting work."
+                    ),
+                )
+                self.refresh_connection_controls()
+                if test_after:
+                    self.test_connection(saved_config=saved_config)
+
+            def save_failed(error: str) -> None:
+                """Keep the modal values editable after a refused transaction.
+
+                Args:
+                    error (str): Safe save failure shown to the operator.
+                Returns:
+                    None: Retains the local dialog draft and saved configuration.
+                """
+                if not dialog_is_current():
+                    return
+                dialog_state['saving'] = False
+                lock_controls(False)
+                status_label.configure(text=gettext('Configuration error'))
+                runtime.messagebox.showerror(
+                    gettext("Configuration error"), gettext(error), parent=dialog,
+                )
+
+            dialog_state['saving'] = True
+            lock_controls(True)
+            status_label.configure(text=gettext('Saving settings…'))
+            admitted = self.request_settings_save(
+                draft=draft, on_success=save_succeeded, on_failure=save_failed,
+            )
+            if not admitted and dialog_state['saving']:
+                dialog_state['saving'] = False
+                lock_controls(False)
+                status_label.configure(text=gettext(
+                    'Wait for the current settings save to finish before closing.',
+                ))
+
+        def revoke_connection() -> None:
+            """Leave this modal before the separate confirmed revoke flow.
+
+            Returns:
+                None: Starts revocation only after this editor is safely closed.
+            """
+            if dialog_state['saving']:
+                close_dialog()
                 return
             dialog.destroy()
-            type(self)._publish_connection_text(self, "status", gettext_noop("Not tested"))
-            type(self)._publish_connection_text(
-                self, "detail", gettext_noop("Connection saved. Testing authentication...")
-                if test_after else gettext_noop(
-                    "Connection saved. Test authentication before starting work."
-                ),
-            )
-            self.refresh_connection_controls()
-            if test_after:
-                self.test_connection()
+            self.revoke_api_key()
 
-        revoke = Button(
+        revoke_button = Button(
             frame, text=gettext("Revoke saved API key..."),
-            command=lambda: (dialog.destroy(), self.revoke_api_key()),
+            command=revoke_connection,
         )
-        revoke.grid(row=5, column=0, columnspan=2, sticky="w", pady=(0, 3))
+        revoke_button.grid(row=5, column=0, columnspan=2, sticky="w", pady=(0, 3))
+        save_controls.append(revoke_button)
         if not self.api_key_var.get().strip():
-            revoke.state(["disabled"])
+            revoke_button.state(["disabled"])
         if (self.config.api_key.strip()
                 and self.linking_manager.linked_upload_mode_selected()):
             def use_saved_key() -> None:
                 """Select the saved key without changing the browser link.
 
                 Returns:
-                    None: Closes the editor on success or explains a refusal.
+                    None: Keeps the modal responsive until the Settings owner
+                        reports the exact mode-selection result.
                 """
-                refusal = self.linking_manager.use_saved_api_key()
-                if refusal is not None:
-                    runtime.messagebox.showwarning(gettext("Upload via API key"), refusal, parent=dialog)
-                else:
+                if dialog_state['saving']:
+                    return
+                dialog_state['saving'] = True
+                lock_controls(True)
+                status_label.configure(text=gettext('Changing gallery connection…'))
+
+                def completed(refusal: str | None) -> None:
+                    """Apply the Settings result on Tk while this modal owns it.
+
+                    Args:
+                        refusal (str | None): Fixed refusal reason, or None on success.
+                    Returns:
+                        None: Unlocks the editor or closes after success.
+                    """
+                    if not dialog_is_current():
+                        return
+                    dialog_state['saving'] = False
+                    lock_controls(False)
+                    if refusal is not None:
+                        status_label.configure(text=refusal)
+                        return
                     dialog.destroy()
 
-            Button(
+                refusal = self.linking_manager.use_saved_api_key(on_result=completed)
+                if refusal is not None and dialog_state['saving']:
+                    dialog_state['saving'] = False
+                    lock_controls(False)
+                    status_label.configure(text=refusal)
+
+            use_saved_button = Button(
                 frame, text=gettext("Use saved API key"), command=use_saved_key,
                 style="Compact.TButton",
-            ).grid(row=5, column=2, columnspan=2, sticky="e", pady=(0, 3))
+            )
+            use_saved_button.grid(row=5, column=2, columnspan=2, sticky="e", pady=(0, 3))
+            save_controls.append(use_saved_button)
         buttons = runtime.ttk.Frame(frame, style="Card.TFrame")
         buttons.grid(row=6, column=0, columnspan=4, sticky="ew", pady=(3, 0))
         buttons.columnconfigure(0, weight=1)
-        Button(
-            buttons, text=gettext("Cancel"), command=dialog.destroy,
-        ).grid(row=0, column=1, padx=(0, 8))
-        Button(
+        cancel_button = Button(
+            buttons, text=gettext("Cancel"), command=close_dialog,
+        )
+        cancel_button.grid(row=0, column=1, padx=(0, 8))
+        save_button = Button(
             buttons, text=gettext("Save"), command=lambda: apply_values(False),
-        ).grid(row=0, column=2, padx=(0, 8))
-        Button(
+        )
+        save_button.grid(row=0, column=2, padx=(0, 8))
+        save_test_button = Button(
             buttons,
             text=gettext("✓  Save & Test"),
             command=lambda: apply_values(True),
             style="Primary.TButton",
-        ).grid(row=0, column=3)
-        dialog.bind("<Escape>", lambda _event: dialog.destroy())
+        )
+        save_test_button.grid(row=0, column=3)
+        save_controls.extend((cancel_button, save_button, save_test_button))
+        dialog.bind("<Escape>", lambda _event: close_dialog())
         dialog.update_idletasks()
         screen_width = dialog.winfo_screenwidth()
         screen_height = dialog.winfo_screenheight()

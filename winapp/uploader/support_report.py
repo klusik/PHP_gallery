@@ -19,10 +19,13 @@ import tempfile
 from collections.abc import Iterable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
+import time
 from urllib.parse import urlsplit, urlunsplit
 
 from .diagnostics import redact_text
-from .watcher.health import WatchHealthSnapshot
+from .import_commands import ImportWorkerPort
+from .watcher.health import WatchHealthSnapshot, project_watch_health
+from .watcher.utc_preference import UtcPreference
 
 # Purpose: Bound log-tail bytes included in one report.
 # Type: int. Units: bytes. Scope: one support report log attachment.
@@ -184,6 +187,8 @@ def format_live_support_snapshot(
         ('last_successful_scan_wall', watcher_health.last_successful_scan_wall),
         ('last_confirmed_upload_wall', watcher_health.last_confirmed_upload_wall),
         ('last_terminal_disposition_wall', watcher_health.last_terminal_disposition_wall),
+        ('retry_at_wall', watcher_health.retry_at_wall),
+        ('expected_deadline_wall', watcher_health.expected_deadline_wall),
         ('blocked_for_seconds', watcher_health.blocked_for_seconds),
         ('no_progress_seconds', watcher_health.no_progress_seconds),
         ('transport_phase_age_seconds', watcher_health.transport_phase_age_seconds),
@@ -206,6 +211,59 @@ def format_live_support_snapshot(
     actions = ', '.join(watcher_health.available_actions) or 'none'
     lines.append(f'active_conditions: {conditions}')
     lines.append(f'available_actions: {actions}')
+    return '\n'.join(lines)
+
+
+def format_utc_preference_support(preference: UtcPreference | None) -> str:
+    """Include the shared UTC preference status in either toolkit's report.
+
+    Args:
+        preference (UtcPreference | None): The current Watcher preference owner,
+            or None when this profile has no Watcher command owner yet.
+    Returns:
+        str: Fixed runtime, persistence and writer fields without storage I/O.
+    """
+    if not isinstance(preference, UtcPreference):
+        return 'UTC preference: unavailable'
+    return preference.support_snapshot()
+
+
+def format_import_support_health(worker: ImportWorkerPort | None) -> str:
+    """Format the Import worker's physical lifetime and cached health for Support.
+
+    Args:
+        worker (ImportWorkerPort | None): The current Import worker owned by the
+            native window, or None when no upload has been admitted.
+    Returns:
+        str: Fixed phase, transport and timing fields without file, gallery or
+            connection identifiers. No filesystem, log or network access occurs.
+    """
+    if worker is None or not worker.is_alive():
+        return 'Import health: idle'
+    observe = getattr(worker, 'latest_import_health', None)
+    facts = observe() if callable(observe) else None
+    if facts is None:
+        return 'Import health: waiting for queue observation'
+    monotonic_now = time.monotonic()
+    projected = project_watch_health(facts, now_monotonic=monotonic_now, now_wall=time.time())
+    # An Import may be on its first physical upload before the shared capture
+    # consumer has published a pending-count snapshot. Its transport witness
+    # already applies here independently of that capture-only presentation.
+    transport = (
+        'active' if facts.physical_transport_active is True else
+        'idle' if facts.physical_transport_active is False else 'unknown'
+    )
+    lines = [
+        'Import health: active',
+        f'Import phase: {projected.consumer_phase or "unknown"}',
+        f'Import blocking owner: {projected.blocking_owner if facts.pending_count else "unknown"}',
+        f'Import transport: {transport}',
+    ]
+    if facts.consumer_phase_started_monotonic is not None:
+        age = max(0.0, monotonic_now - facts.consumer_phase_started_monotonic)
+        lines.append(f'Import phase age seconds: {age:.1f}')
+    if projected.retry_at_wall is not None:
+        lines.append(f'Import retry at wall: {projected.retry_at_wall:.1f}')
     return '\n'.join(lines)
 
 

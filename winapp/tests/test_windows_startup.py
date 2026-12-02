@@ -10,10 +10,12 @@
 """Behavioral regressions discovered by the central WinApp unittest owner."""
 
 from pathlib import Path
+import queue
 import subprocess
 import sys
 import tempfile
 import threading
+import tkinter as tk
 import types
 import unittest
 from unittest import mock
@@ -23,6 +25,7 @@ if str(WINAPP_DIR) not in sys.path:
     sys.path.insert(0, str(WINAPP_DIR))
 
 from uploader import launcher, windows_startup as startup
+from uploader.watcher.ui.settings import preferences
 from uploader.watcher import runtime as watcher_runtime, state as watcher_state
 from test_redesign import MAIN
 
@@ -108,20 +111,97 @@ class StartupPreferenceTests(unittest.TestCase):
         app.config = watcher_state.WatcherConfig(api_key="saved-key")
         app.start_with_windows_var = mock.Mock()
         app.start_with_windows_var.get.return_value = False
+        app.events = queue.Queue()
         app.config_store = mock.Mock()
-        # Model a successful mode-owner admission by executing its save thunk.
         app.mode_owner = mock.Mock()
-        app.mode_owner.save.side_effect = lambda save, **_kwargs: save()
         app.api_key_revoke_running = False
         app.current_config = mock.Mock(side_effect=AssertionError("unsaved form"))
-        app.apply_startup_registration = mock.Mock()
+        app._start_settings_save = mock.Mock()
         app.save_startup_preference()
-        saved = app.config_store.save.call_args.args[0]
+        saved = app._start_settings_save.call_args.args[0]
         self.assertFalse(saved.start_with_windows)
         self.assertEqual("saved-key", saved.api_key)
+        self.assertEqual(
+            app.config.to_dict() | {"start_with_windows": False},
+            saved.to_dict(),
+        )
         app.current_config.assert_not_called()
-        app.apply_startup_registration.assert_called_once_with()
-        app.mode_owner.save.assert_called_once()
+        self.assertTrue(callable(app._start_settings_save.call_args.kwargs["on_success"]))
+        self.assertTrue(callable(app._start_settings_save.call_args.kwargs["on_failure"]))
+        self.assertTrue(app._start_settings_save.call_args.kwargs["sync_startup"])
+
+    def test_startup_registration_runs_off_tk_and_reports_on_tk(self) -> None:
+        """Keep registry synchronization and its UI report on their owners.
+
+        Returns:
+            None: A held registry write stays part of the serialized save, and
+                its failure preserves the verified settings after Tk delivery.
+        """
+        app = launcher.WatcherApp.__new__(launcher.WatcherApp)
+        app.config = watcher_state.WatcherConfig(start_with_windows=True)
+        app.root = tk.Tcl()
+        app.start_with_windows_var = tk.BooleanVar(app.root, value=False)
+        app.write_log = mock.Mock()
+        app.events = queue.Queue()
+        app.config_store = mock.Mock()
+        app.mode_owner = mock.Mock()
+        app.mode_owner.save.side_effect = lambda operation, **_kwargs: operation()
+        app.api_key_revoke_running = False
+        entered, release = threading.Event(), threading.Event()
+        registry_threads: list[int] = []
+
+        def capture_registry_thread(enabled: bool) -> None:
+            """Hold the registry operation after verified settings publication.
+
+            Args:
+                enabled (bool): Requested startup registration state.
+            Returns:
+                None: No successful result for the simulated denied call.
+            Raises:
+                TimeoutError: The fixture did not release its barrier.
+                PermissionError: Windows rejects the intended saved choice.
+            """
+            registry_threads.append(threading.get_ident())
+            entered.set()
+            if not release.wait(CHILD_TIMEOUT_SECONDS):
+                raise TimeoutError('Registry fixture was not released.')
+            raise PermissionError('registry denied')
+
+        with (
+            mock.patch.object(preferences, 'synchronize_startup',
+                              side_effect=capture_registry_thread) as synchronize,
+            mock.patch.object(watcher_runtime, 'messagebox') as messages,
+        ):
+            app.save_startup_preference()
+            worker = app._settings_save_worker
+            try:
+                self.assertTrue(entered.wait(CHILD_TIMEOUT_SECONDS))
+                self.assertNotEqual(threading.get_ident(), registry_threads[0])
+                self.assertTrue(app._settings_save_pending)
+                self.assertTrue(app.config.start_with_windows)
+                self.assertTrue(app.events.empty())
+                heartbeat = threading.Event()
+                app.root.after_idle(heartbeat.set)
+                app.root.eval('update')
+                self.assertTrue(heartbeat.is_set())
+                app.start_with_windows_var.set(True)
+                app.save_startup_preference()
+                self.assertIs(worker, app._settings_save_worker)
+                messages.showwarning.assert_not_called()
+            finally:
+                release.set()
+                worker.join(CHILD_TIMEOUT_SECONDS)
+            self.assertFalse(worker.is_alive())
+            result = app.events.get_nowait()
+            self.assertEqual('settings_save_result', result['kind'])
+            self.assertIsNone(result['payload']['error'])
+            self.assertEqual('registry denied', result['payload']['registration_error'])
+            app.finish_settings_save(result['payload'])
+            synchronize.assert_called_once_with(False)
+        self.assertFalse(app.config.start_with_windows)
+        self.assertFalse(app.start_with_windows_var.get())
+        app.write_log.assert_called_once()
+        messages.showwarning.assert_called_once()
 
     def test_registry_denial_reaches_the_caller(self) -> None:
         """Retain an actionable failure instead of reporting registration success.
@@ -153,9 +233,9 @@ class StartupPreferenceTests(unittest.TestCase):
         app.start_with_windows_var.get.return_value = False
         app.api_key_revoke_running = False
         app.config_store = mock.Mock()
-        # Keep the real save callback active so storage errors reach the GUI.
+        app._start_settings_save = mock.Mock(return_value=True)
+        app.current_config = mock.Mock()
         app.mode_owner = mock.Mock()
-        app.mode_owner.save.side_effect = lambda save, **_kwargs: save()
         app.apply_startup_registration = mock.Mock()
         app.updates = mock.Mock()
         app.updates.blocked.return_value = True
@@ -164,13 +244,17 @@ class StartupPreferenceTests(unittest.TestCase):
         app.config_store.save.assert_not_called()
         app.mode_owner.save.assert_not_called()
         app.updates.blocked.return_value = False
-        app.config_store.save.side_effect = OSError("disk unavailable")
+        app._start_settings_save.return_value = False
         with mock.patch.object(watcher_runtime, "messagebox") as messages:
             app.save_startup_preference()
+            messages.showerror.assert_not_called()
+            callback = app._start_settings_save.call_args.kwargs['on_failure']
+            callback('write refused')
             messages.showerror.assert_called_once()
+            app.start_with_windows_var.set.assert_called_with(True)
         self.assertTrue(app.config.start_with_windows)
         app.apply_startup_registration.assert_not_called()
-        app.mode_owner.save.assert_called_once()
+        self.assertEqual(1, app._start_settings_save.call_count)
 
     def test_installer_mode_reconciles_opt_out_without_ui(self) -> None:
         """Apply both initial defaults and saved opt-out from installer bootstrap.

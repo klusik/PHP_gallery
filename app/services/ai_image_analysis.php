@@ -43,7 +43,10 @@ use RuntimeException;
 use function Gallery\Core\normalize_relative_path;
 use function Gallery\Core\now_sql;
 use function Gallery\Models\ai_image_analysis_model_claim_completed;
+use function Gallery\Models\ai_image_analysis_model_claim_attempt_status;
+use function Gallery\Models\ai_image_analysis_model_claim_recovery_server_time;
 use function Gallery\Models\ai_image_analysis_model_claim_next_job;
+use function Gallery\Models\ai_image_analysis_model_claim_next_job_with_attempt;
 use function Gallery\Models\ai_image_analysis_model_complete_failure;
 use function Gallery\Models\ai_image_analysis_model_complete_success;
 use function Gallery\Models\ai_image_analysis_model_enqueue_missing_jobs;
@@ -72,6 +75,40 @@ const AI_IMAGE_ANALYSIS_MIN_LEASE_SECONDS = 60;
 
 const AI_IMAGE_ANALYSIS_MAX_LEASE_SECONDS = 3600;
 
+/**
+ * Bound first-time admission for one client-generated AI claim attempt.
+ * Type: int. Units: seconds. Scope: one recovery-mode claim attempt.
+ * Consumers: ai_image_analysis_attempt_epoch_is_admissible and claim admission.
+ * Rationale: One hour matches the maximum existing AI lease; known ledger rows
+ *     remain resolvable while their actual claim or retention window is live.
+ */
+const AI_IMAGE_ANALYSIS_CLAIM_ATTEMPT_ADMISSION_SECONDS = 3600;
+
+/**
+ * Retain resolved AI claim attempts for bounded restart reconciliation.
+ * Type: int. Units: seconds. Scope: one terminal or empty AI claim attempt.
+ * Consumers: claim-attempt ledger retention and pruning.
+ * Rationale: Ten minutes supports delayed replies beyond the default lease
+ *     without retaining terminal correlation records indefinitely.
+ */
+const AI_IMAGE_ANALYSIS_CLAIM_ATTEMPT_TERMINAL_RETENTION_SECONDS = 600;
+
+/**
+ * Identify the timestamp prefix in a recovery attempt identifier.
+ * Type: int. Units: hexadecimal characters. Scope: one claim attempt ID.
+ * Consumers: ai_image_analysis_claim_attempt_epoch.
+ * Rationale: Eight hex digits encode Unix seconds through the supported era.
+ */
+const AI_IMAGE_ANALYSIS_CLAIM_ATTEMPT_EPOCH_HEX_LENGTH = 8;
+
+/**
+ * Preserve high entropy after the server-time attempt prefix.
+ * Type: int. Units: hexadecimal characters. Scope: one claim attempt ID.
+ * Consumers: ai_image_analysis_claim_attempt_id_is_valid.
+ * Rationale: Fifty-six random hex digits provide 224 bits of client entropy.
+ */
+const AI_IMAGE_ANALYSIS_CLAIM_ATTEMPT_RANDOM_HEX_LENGTH = 56;
+
 const AI_IMAGE_ANALYSIS_MAX_ATTEMPTS = 5;
 
 const AI_IMAGE_ANALYSIS_ENQUEUE_BATCH_SIZE = 30;
@@ -83,7 +120,7 @@ const AI_IMAGE_ANALYSIS_ERROR_LIMIT = 2000;
 /**
  * Return whether the AI image-analysis queue schema is available.
  *
- * @return bool True when the condition matches.
+ * @return bool True when the exact live claim was extended.
  */
 function ai_image_analysis_schema_ready(): bool
 {
@@ -313,6 +350,306 @@ function ai_image_analysis_claim_next_job(
 }
 
 /**
+ * Validate the timestamped, non-secret claim-attempt identifier format.
+ *
+ * @param string $attemptId Client-generated server-time and random identifier.
+ * @return bool True when the identifier is 64 lowercase hexadecimal characters.
+ */
+function ai_image_analysis_claim_attempt_id_is_valid(string $attemptId): bool
+{
+    $length = AI_IMAGE_ANALYSIS_CLAIM_ATTEMPT_EPOCH_HEX_LENGTH
+        + AI_IMAGE_ANALYSIS_CLAIM_ATTEMPT_RANDOM_HEX_LENGTH;
+    return preg_match('/^[0-9a-f]{' . $length . '}$/D', $attemptId) === 1;
+}
+
+/**
+ * Read the server epoch encoded in a validated attempt identifier.
+ *
+ * @param string $attemptId Validated claim-attempt identifier.
+ * @return ?int Server-time seconds, or null for a malformed identifier.
+ */
+function ai_image_analysis_claim_attempt_epoch(string $attemptId): ?int
+{
+    if (!ai_image_analysis_claim_attempt_id_is_valid($attemptId)) {
+        return null;
+    }
+
+    return (int) hexdec(
+        substr($attemptId, 0, AI_IMAGE_ANALYSIS_CLAIM_ATTEMPT_EPOCH_HEX_LENGTH),
+    );
+}
+
+/**
+ * Derive a claim bearer bound to one exact authenticated attempt scope.
+ *
+ * @param string $apiKey Current raw gallery upload key, held only in memory.
+ * @param int $uploadTokenId Exact database identity of the upload key.
+ * @param int $galleryId Gallery authorized by the upload key.
+ * @param string $workerId Normalized worker identifier.
+ * @param string $modelName Normalized model name.
+ * @param string $modelVersion Normalized model version.
+ * @param string $attemptId Validated non-secret attempt identifier.
+ * @return string Hex-encoded HMAC claim token with the existing 256-bit shape.
+ */
+function ai_image_analysis_claim_token_for_attempt(
+    string $apiKey,
+    int $uploadTokenId,
+    int $galleryId,
+    string $workerId,
+    string $modelName,
+    string $modelVersion,
+    string $attemptId,
+): string {
+    $message = implode("\0", [
+        'php-gallery-ai-claim-v1',
+        (string) $uploadTokenId,
+        (string) $galleryId,
+        $workerId,
+        $modelName,
+        $modelVersion,
+        $attemptId,
+    ]);
+
+    return hash_hmac('sha256', $message, $apiKey);
+}
+
+/**
+ * Return the optional server recovery capability and authoritative clock.
+ *
+ * Confirmed missing recovery storage keeps the legacy claim protocol usable;
+ * unknown schema is raised so callers cannot mistake inspection failure for
+ * an older compatible server.
+ *
+ * @param int $uploadTokenId Exact authenticated upload-key row identifier.
+ * @return array{supported:bool,claim_recovery_version:int,server_time:int} Recovery negotiation result.
+ */
+function ai_image_analysis_claim_recovery_capability(int $uploadTokenId): array
+{
+    $status = presentation_ai_claim_recovery_schema_status();
+    presentation_schema_assert_known(
+        $status,
+        'ai_claim_recovery_probe',
+        'AI claim recovery storage could not be verified.',
+    );
+    $supported = schema_inspection_is_available($status);
+
+    $serverTime = time();
+    if ($supported && $uploadTokenId > 0) {
+        $serverTime = ai_image_analysis_model_claim_recovery_server_time(
+            $uploadTokenId,
+            AI_IMAGE_ANALYSIS_CLAIM_ATTEMPT_ADMISSION_SECONDS,
+        );
+    }
+
+    return [
+        'supported' => $supported,
+        'claim_recovery_version' => $supported ? 1 : 0,
+        'server_time' => $serverTime,
+    ];
+}
+
+/**
+ * Claim or replay one idempotent AI attempt under exact upload-key scope.
+ *
+ * @param int $galleryId Gallery authorized by the upload key.
+ * @param int $uploadTokenId Exact authenticated upload-key row identifier.
+ * @param string $apiKey Current raw gallery upload key, held only in memory.
+ * @param string $workerId Worker id identifier.
+ * @param string $modelName Model name value.
+ * @param string $modelVersion Model version value.
+ * @param int $leaseSeconds Requested lease duration.
+ * @param string $attemptId Validated non-secret client attempt identifier.
+ * @return array{state:string,job:?array<string,mixed>,server_time:int} Persisted attempt, active job payload, and logical server clock.
+ */
+function ai_image_analysis_claim_next_job_with_attempt(
+    int $galleryId,
+    int $uploadTokenId,
+    string $apiKey,
+    string $workerId,
+    string $modelName,
+    string $modelVersion,
+    int $leaseSeconds,
+    string $attemptId,
+): array {
+    if (
+        !ai_image_analysis_write_schema_ready('ai_analysis_claim')
+        || $galleryId <= 0
+        || $uploadTokenId <= 0
+        || trim($apiKey) === ''
+        || !ai_image_analysis_claim_attempt_id_is_valid($attemptId)
+    ) {
+        return ['state' => 'rejected', 'job' => null];
+    }
+    $recoveryStatus = presentation_ai_claim_recovery_schema_status();
+    presentation_schema_assert_known(
+        $recoveryStatus,
+        'ai_analysis_claim_recovery',
+        'AI claim recovery storage could not be verified.',
+    );
+    if (!schema_inspection_is_available($recoveryStatus)) {
+        return ['state' => 'unavailable', 'job' => null];
+    }
+
+    $workerId = ai_image_analysis_normalize_worker_id($workerId);
+    $modelName = ai_image_analysis_normalize_label(
+        $modelName,
+        'local-image-metadata',
+    );
+    $modelVersion = ai_image_analysis_normalize_label($modelVersion, '1');
+    $leaseSeconds = ai_image_analysis_normalize_lease_seconds($leaseSeconds);
+    $attemptEpoch = ai_image_analysis_claim_attempt_epoch($attemptId);
+    if ($attemptEpoch === null) {
+        return ['state' => 'rejected', 'job' => null];
+    }
+    $claimToken = ai_image_analysis_claim_token_for_attempt(
+        $apiKey,
+        $uploadTokenId,
+        $galleryId,
+        $workerId,
+        $modelName,
+        $modelVersion,
+        $attemptId,
+    );
+    $attempt = ai_image_analysis_model_claim_next_job_with_attempt(
+        $galleryId,
+        $uploadTokenId,
+        $workerId,
+        $modelName,
+        $modelVersion,
+        $leaseSeconds,
+        hash('sha256', $attemptId),
+        ai_image_analysis_claim_token_hash($claimToken),
+        $attemptEpoch,
+        AI_IMAGE_ANALYSIS_CLAIM_ATTEMPT_ADMISSION_SECONDS,
+        AI_IMAGE_ANALYSIS_CLAIM_ATTEMPT_TERMINAL_RETENTION_SECONDS,
+        AI_IMAGE_ANALYSIS_ENQUEUE_BATCH_SIZE,
+    );
+
+    if (($attempt['state'] ?? '') !== 'claimed') {
+        return [
+            'state' => (string) ($attempt['state'] ?? 'unknown'),
+            'job' => null,
+            'server_time' => (int) ($attempt['server_time'] ?? time()),
+        ];
+    }
+    $job = $attempt['job'] ?? null;
+    if (!$job) {
+        return [
+            'state' => 'expired',
+            'job' => null,
+            'server_time' => (int) ($attempt['server_time'] ?? time()),
+        ];
+    }
+
+    return [
+        'state' => 'claimed',
+        'job' => ai_image_analysis_job_payload(
+            $job,
+            $claimToken,
+            (int) $attempt['lease_seconds'],
+        ),
+        'server_time' => (int) ($attempt['server_time'] ?? time()),
+    ];
+}
+
+/**
+ * Resolve one persisted AI attempt without creating new queue authority.
+ *
+ * @param int $galleryId Gallery authorized by the upload key.
+ * @param int $uploadTokenId Exact authenticated upload-key row identifier.
+ * @param string $apiKey Current raw gallery upload key, held only in memory.
+ * @param string $workerId Worker id identifier.
+ * @param string $modelName Model name value.
+ * @param string $modelVersion Model version value.
+ * @param string $attemptId Validated non-secret client attempt identifier.
+ * @return array{state:string,job:?array<string,mixed>,server_time:int} Exact state, active job payload, and logical server clock.
+ */
+function ai_image_analysis_claim_attempt_status(
+    int $galleryId,
+    int $uploadTokenId,
+    string $apiKey,
+    string $workerId,
+    string $modelName,
+    string $modelVersion,
+    string $attemptId,
+): array {
+    if (
+        !ai_image_analysis_schema_ready()
+        || $galleryId <= 0
+        || $uploadTokenId <= 0
+        || trim($apiKey) === ''
+        || !ai_image_analysis_claim_attempt_id_is_valid($attemptId)
+    ) {
+        return ['state' => 'rejected', 'job' => null];
+    }
+    $recoveryStatus = presentation_ai_claim_recovery_schema_status();
+    presentation_schema_assert_known(
+        $recoveryStatus,
+        'ai_claim_status',
+        'AI claim recovery storage could not be verified.',
+    );
+    if (!schema_inspection_is_available($recoveryStatus)) {
+        return ['state' => 'unavailable', 'job' => null];
+    }
+
+    $workerId = ai_image_analysis_normalize_worker_id($workerId);
+    $modelName = ai_image_analysis_normalize_label(
+        $modelName,
+        'local-image-metadata',
+    );
+    $modelVersion = ai_image_analysis_normalize_label($modelVersion, '1');
+    $attemptEpoch = ai_image_analysis_claim_attempt_epoch($attemptId);
+    if ($attemptEpoch === null) {
+        return ['state' => 'rejected', 'job' => null];
+    }
+    $claimToken = ai_image_analysis_claim_token_for_attempt(
+        $apiKey,
+        $uploadTokenId,
+        $galleryId,
+        $workerId,
+        $modelName,
+        $modelVersion,
+        $attemptId,
+    );
+    $attempt = ai_image_analysis_model_claim_attempt_status(
+        $uploadTokenId,
+        $galleryId,
+        $workerId,
+        $modelName,
+        $modelVersion,
+        hash('sha256', $attemptId),
+        ai_image_analysis_claim_token_hash($claimToken),
+        $attemptEpoch,
+        AI_IMAGE_ANALYSIS_CLAIM_ATTEMPT_ADMISSION_SECONDS,
+    );
+    if (($attempt['state'] ?? '') !== 'claimed') {
+        return [
+            'state' => (string) ($attempt['state'] ?? 'unknown'),
+            'job' => null,
+            'server_time' => (int) ($attempt['server_time'] ?? time()),
+        ];
+    }
+    $job = $attempt['job'] ?? null;
+    if (!$job) {
+        return [
+            'state' => 'expired',
+            'job' => null,
+            'server_time' => (int) ($attempt['server_time'] ?? time()),
+        ];
+    }
+
+    return [
+        'state' => 'claimed',
+        'job' => ai_image_analysis_job_payload(
+            $job,
+            $claimToken,
+            (int) $attempt['lease_seconds'],
+        ),
+        'server_time' => (int) ($attempt['server_time'] ?? time()),
+    ];
+}
+
+/**
  * Fetch one AI-analysis job by id.
  *
  * @param int $jobId Job id identifier.
@@ -409,7 +746,7 @@ function ai_image_analysis_validate_claim(
  * @param int $galleryId Gallery identifier.
  * @param int $jobId Job id identifier.
  * @param string $claimToken Claim token value.
- * @return bool True when the condition matches.
+ * @return bool True when the exact live claim's result was stored.
  */
 function ai_image_analysis_claim_already_completed(
     int $galleryId,
@@ -440,7 +777,7 @@ function ai_image_analysis_claim_already_completed(
  * @param int $leaseSeconds Lease seconds value.
  * @param int $progressPercent Progress percent value.
  * @param string $message Message value.
- * @return bool True when the condition matches.
+ * @return bool True when the exact live claim reached a terminal state.
  */
 function ai_image_analysis_record_heartbeat(
     int $galleryId,
@@ -453,21 +790,15 @@ function ai_image_analysis_record_heartbeat(
     if (!ai_image_analysis_write_schema_ready('ai_analysis_heartbeat')) {
         return false;
     }
-    $job = ai_image_analysis_validate_claim($galleryId, $jobId, $claimToken);
-    if (!$job) {
-        return false;
-    }
-
     $leaseSeconds = ai_image_analysis_normalize_lease_seconds($leaseSeconds);
     $progressPercent = max(0, min(99, $progressPercent));
     $message = ai_image_analysis_limit_text($message, 500);
-    $now = now_sql();
 
     return ai_image_analysis_model_heartbeat(
         $galleryId,
         $jobId,
-        $now,
-        ai_image_analysis_time_offset($leaseSeconds),
+        ai_image_analysis_claim_token_hash($claimToken),
+        $leaseSeconds,
         $progressPercent,
         $message,
     );
@@ -514,9 +845,10 @@ function ai_image_analysis_complete_success(
     );
     $now = now_sql();
 
-    ai_image_analysis_model_complete_success(
+    $completed = ai_image_analysis_model_complete_success(
         $galleryId,
         $jobId,
+        ai_image_analysis_claim_token_hash($claimToken),
         (int) $image['id'],
         (string) $job['model_name'],
         (string) $job['model_version'],
@@ -526,9 +858,16 @@ function ai_image_analysis_complete_success(
         $metadataJson,
         $searchableText,
         $now,
+        AI_IMAGE_ANALYSIS_CLAIM_ATTEMPT_TERMINAL_RETENTION_SECONDS,
     );
-
-    return true;
+    if ($completed) {
+        return true;
+    }
+    return ai_image_analysis_claim_already_completed(
+        $galleryId,
+        $jobId,
+        $claimToken,
+    );
 }
 
 /**
@@ -562,6 +901,7 @@ function ai_image_analysis_complete_failure(
     return ai_image_analysis_model_complete_failure(
         $galleryId,
         $jobId,
+        ai_image_analysis_claim_token_hash($claimToken),
         $finalFailure,
         $now,
         $finalFailure ? null : ai_image_analysis_time_offset($backoffSeconds),
@@ -569,6 +909,7 @@ function ai_image_analysis_complete_failure(
             $errorMessage,
             AI_IMAGE_ANALYSIS_ERROR_LIMIT,
         ),
+        AI_IMAGE_ANALYSIS_CLAIM_ATTEMPT_TERMINAL_RETENTION_SECONDS,
     );
 }
 

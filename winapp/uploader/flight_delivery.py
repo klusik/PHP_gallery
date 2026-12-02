@@ -14,6 +14,7 @@ import hashlib
 import http.client
 import json
 import re
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Protocol, Tuple
@@ -77,6 +78,12 @@ FLIGHT_DELIVERY_TIMEOUT_SECONDS = 180
 # Consumers: _perform_request.
 # Rationale: Receipts and errors are small metadata and need no large body.
 FLIGHT_DELIVERY_RESPONSE_MAX_BYTES = 64 * 1024
+
+# Purpose: Bound the complete report response body even when bytes drip slowly.
+# Type: int; Units: seconds; Scope: one HTTP response body after its headers.
+# Consumers: _read_bounded_response. Rationale: Reuses the existing 180-second
+# request allowance while preventing an endless stream from retaining the owner.
+FLIGHT_DELIVERY_RESPONSE_BODY_TIMEOUT_SECONDS = FLIGHT_DELIVERY_TIMEOUT_SECONDS
 
 # Purpose: Keep malformed-response diagnostics useful and bounded after redaction.
 # Type: int; Units: characters; Scope: one report HTTP error message.
@@ -239,6 +246,85 @@ def _connection_target(url: str) -> Tuple[http.client.HTTPConnection, str]:
     return connection, target
 
 
+def _read_bounded_response(
+    response: http.client.HTTPResponse,
+) -> bytes:
+    """Read a bounded response prefix under one monotonic body deadline.
+
+    Standard HTTPResponse objects use read1 so each call returns after one
+    available socket read. When the underlying socket is exposed, its timeout
+    is reduced to the remaining total body budget before each read. Compatible
+    test wrappers without read1 retain the existing single bounded read; their
+    underlying blocking behavior cannot be controlled by this transport.
+
+    Args:
+        response (http.client.HTTPResponse): Response after status and headers.
+
+    Returns:
+        bytes: At most one byte beyond the accepted JSON response ceiling.
+
+    Raises:
+        http.client.HTTPException: Invalid Content-Length or an incomplete body.
+        TimeoutError: The total response-body deadline elapsed.
+    """
+    content_length_value = response.getheader('Content-Length')
+    content_length: int | None = None
+    if content_length_value is not None:
+        raw_length = str(content_length_value).strip()
+        if re.fullmatch(r'[0-9]+', raw_length) is None:
+            raise http.client.HTTPException(
+                'Gallery response Content-Length was invalid.',
+            )
+        try:
+            content_length = int(raw_length)
+        except ValueError as exc:
+            raise http.client.HTTPException(
+                'Gallery response Content-Length was invalid.',
+            ) from exc
+
+    limit = FLIGHT_DELIVERY_RESPONSE_MAX_BYTES + 1
+    read1 = getattr(response, 'read1', None)
+    if not callable(read1):
+        body = response.read(limit)
+        if (content_length is not None and len(body) < content_length
+                and len(body) <= FLIGHT_DELIVERY_RESPONSE_MAX_BYTES):
+            raise http.client.IncompleteRead(body, content_length - len(body))
+        return body
+
+    raw_socket = getattr(
+        getattr(getattr(response, 'fp', None), 'raw', None), '_sock', None,
+    )
+    set_timeout = getattr(raw_socket, 'settimeout', None)
+    deadline = (
+        time.monotonic() + FLIGHT_DELIVERY_RESPONSE_BODY_TIMEOUT_SECONDS
+    )
+    chunks: list[bytes] = []
+    received = 0
+    while received < limit and (
+        content_length is None or received < content_length
+    ):
+        remaining_time = deadline - time.monotonic()
+        if remaining_time <= 0:
+            raise TimeoutError('Flight report response body deadline elapsed.')
+        if callable(set_timeout):
+            set_timeout(remaining_time)
+        remaining_bytes = limit - received
+        if content_length is not None:
+            remaining_bytes = min(remaining_bytes, content_length - received)
+        chunk = read1(min(FLIGHT_DELIVERY_CHUNK_BYTES, remaining_bytes))
+        if time.monotonic() > deadline:
+            raise TimeoutError('Flight report response body deadline elapsed.')
+        if not chunk:
+            if content_length is not None and received != content_length:
+                raise http.client.IncompleteRead(
+                    b''.join(chunks), content_length - received,
+                )
+            break
+        chunks.append(chunk)
+        received += len(chunk)
+    return b''.join(chunks)
+
+
 def _perform_request(
     url: str,
     api_key: str,
@@ -289,6 +375,7 @@ def _perform_request(
                 'upload may need reconciliation.',
             ) from None
     connection, target = _connection_target(url)
+    response: http.client.HTTPResponse | None = None
     headers = {
         "X-Gallery-Api-Key": api_key.strip(),
         "Accept": "application/json",
@@ -358,7 +445,7 @@ def _perform_request(
             connection.send(ending)
 
         response = connection.getresponse()
-        body = response.read(FLIGHT_DELIVERY_RESPONSE_MAX_BYTES + 1)
+        body = _read_bounded_response(response)
         action = str((payload or fields or {}).get("action", "unknown"))
         content_type = redact_text(
             response.getheader("Content-Type", "unknown"), secrets=(api_key,),
@@ -412,7 +499,12 @@ def _perform_request(
             )
         return decoded
     finally:
-        connection.close()
+        try:
+            close_body = getattr(response, 'close', None)
+            if callable(close_body):
+                close_body()
+        finally:
+            connection.close()
 
 
 def _receipt(
@@ -616,6 +708,7 @@ def deliver_report(
     expected_sha256: Optional[str] = None,
     before_request: Optional[Callable[[], None]] = None,
     request: ReportRequest | None = None,
+    *, expected_receipt_id: str | None = None,
 ) -> Dict[str, Any]:
     """Deliver one report after status reconciliation and return its receipt.
 
@@ -634,6 +727,8 @@ def deliver_report(
             before each status, upload and reconciliation request, or None.
         request (ReportRequest | None): Captured delegated transport, or None
             for the established gallery API-key transport.
+        expected_receipt_id (str | None): Previously acknowledged attachment for
+            this exact report. Reconcile only that result when one was saved.
 
     Returns:
         Dict[str, Any]: Receipt containing attachment id and sha256, plus
@@ -668,10 +763,15 @@ def deliver_report(
         {'before_request': before_request} if before_request is not None else {}
     )
     status = perform(upload_url, api_key, status_payload, **request_options)
-    if _status_found(status):
+    found = _status_found(status)
+    if found:
         receipt = _receipt(status, report_id.strip(), language, digest, size, True)
+        if expected_receipt_id is not None and receipt['id'] != expected_receipt_id:
+            raise FlightDeliveryError('The gallery reported a different receipt for the saved PDF.')
         _verify_report_unchanged(pdf, digest, size)
         return receipt
+    if expected_receipt_id is not None:
+        raise FlightDeliveryError('The gallery could not confirm the saved PDF receipt.')
 
     fields = {
         "action": "flight_report",

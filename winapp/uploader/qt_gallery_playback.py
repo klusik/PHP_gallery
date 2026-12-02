@@ -19,6 +19,7 @@ from typing import Callable
 
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QMenu, QVBoxLayout, QWidget, QWidgetAction
+from shiboken6 import isValid
 
 from .linking import LinkedPresentation, LinkingError, LinkingSession
 from .flight_report_translations import tr
@@ -136,6 +137,8 @@ class GalleryPlayback(QWidget):
         Returns:
             None: Opening the panel exposes state without starting any track.
         """
+        if not isValid(self._panel):
+            return
         if self._panel.isVisible():
             self.close_panel()
         else:
@@ -147,9 +150,11 @@ class GalleryPlayback(QWidget):
         """Discard the popup when its gallery or workspace is hidden.
 
         Returns:
-            None: Playback continues under the existing explicit owner.
+            None: Playback continues under the existing explicit owner. Qt
+                may already have destroyed the native popup before workspace hide.
         """
-        self._panel.hide()
+        if isValid(self._panel):
+            self._panel.hide()
 
     def _sync_panel_state(self) -> None:
         """Explain the exact availability of the current gallery's music.

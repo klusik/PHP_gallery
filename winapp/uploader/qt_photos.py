@@ -8,6 +8,10 @@
 # License: MIT License (see LICENSE file in repository)
 """Connect the Qt Quick scene to cancellable Photos operations."""
 
+from typing import Protocol
+
+from .gallery_thumbnail_retry import GalleryThumbnailRetry, ThumbnailRetry
+
 from .photos.qt.support import (
     ACTION_ICON_SIZE,
     ActionButton,
@@ -34,6 +38,7 @@ from .photos.qt.support import (
     GalleryViewport,
     INSPECTOR_PREVIEW_PIXELS,
     InformationGroup,
+    GalleryMaintenanceResult,
     InspectorMetadata,
     InspectorPane,
     InspectorPreview,
@@ -106,6 +111,7 @@ from .photos.qt.support import (
     PhotosLoadResult,
     PhotosTreePreferences,
     PhotosUploadUpgrade,
+    LinkWriteOwner,
     Property,
     QAction,
     QApplication,
@@ -248,9 +254,33 @@ from .photos.qt.support import (
 )
 
 from .photos.qt.ui_mixin import QtPhotosUiMixin
-from .photos.qt.link_management import QtPhotosLinkMixin
+from .photos.qt.link_management import (
+    AdminAuthorizationPreflight,
+    QtPhotosLinkMixin,
+    SavedLinkReapprovalPreflight,
+    ScopeLinkIntent,
+    ScopeManagementSetup,
+)
 from .photos.qt.actions import QtPhotosActionsMixin
 from .photos.qt.media import QtPhotosMediaMixin
+
+
+class ContextualWatcherStart(Protocol):
+    """Describe the exact linked target handoff from Photos to Watcher."""
+
+    def __call__(
+        self, target: LinkedUploadTarget, *,
+        select_target: Callable[[], None] | None = None,
+    ) -> None:
+        """Start the selected target after the previous capture owner stops.
+
+        Args:
+            target (LinkedUploadTarget): Verified gallery and temporary key.
+            select_target (Callable[[], None] | None): Selects the verified
+                destination after the previous Watcher owner stops.
+        Returns:
+            None: Transfers this exact request to the shared capture owner.
+        """
 
 class QtPhotos(QWidget, QtPhotosUiMixin, QtPhotosLinkMixin, QtPhotosActionsMixin, QtPhotosMediaMixin):
     """Own the Photos workspace, with one Qt scene and no independent transport."""
@@ -268,12 +298,13 @@ class QtPhotos(QWidget, QtPhotosUiMixin, QtPhotosLinkMixin, QtPhotosActionsMixin
     splitter_moved = Signal()
     work_changed = Signal(bool)
     link_action_reported = Signal(str)
+    watcher_start_requested = Signal()
     diagnostic_reported = Signal(str)
     def __init__(
         self, profile: Path, gallery_address: str,
         connections: ConnectionActions | None = None,
         transfer_busy: Callable[[], bool] | None = None,
-        start_contextual: Callable[[LinkedUploadTarget], None] | None = None,
+        start_contextual: ContextualWatcherStart | None = None,
         *, gallery_rename_busy: Callable[[], bool] | None = None,
         gallery_create_busy: Callable[[], bool] | None = None,
     ) -> None:
@@ -284,8 +315,8 @@ class QtPhotos(QWidget, QtPhotosUiMixin, QtPhotosLinkMixin, QtPhotosActionsMixin
             gallery_address (str): Saved non-secret gallery address suggestion.
             connections (ConnectionActions | None): Explicit verified upload mode transitions.
             transfer_busy (Callable[[], bool] | None): Other views still own the current grant.
-            start_contextual (Callable[[LinkedUploadTarget], None] | None):
-                Starts the verified gallery's Watcher with its temporary key.
+            start_contextual (ContextualWatcherStart | None): Starts the
+                verified gallery's Watcher with its temporary key.
             gallery_rename_busy (Callable[[], bool] | None): Checks transfer
                 ownership for a title edit. None uses the general transfer check.
             gallery_create_busy (Callable[[], bool] | None): Checks transfer
@@ -379,10 +410,23 @@ class QtPhotos(QWidget, QtPhotosUiMixin, QtPhotosLinkMixin, QtPhotosActionsMixin
         self._view_path: Path | None = None
         self._attempt: LinkingAttempt | None = None
         self._authorization_active = False
+        self._admin_preflight_generation = 0
+        self._admin_preflight_pending = False
+        self._saved_reapproval_generation = 0
+        self._saved_reapproval_pending = False
+        self._saved_reapproval_startup_expected: ModeRecord | None = None
         self._startup_browse = False
         self._startup_saved_mode: ModeRecord | None = None
         self._selecting_saved_target = False
         self._scope_dialog: QDialog | None = None
+        self._scope_setup_generation = 0
+        self._scope_setup_pending = False
+        self._link_removal_pending = False
+        self._link_write: LinkWriteOwner | None = None
+        self._scope_link_write: LinkWriteOwner | None = None
+        self._scope_setup_session: LinkingSession | None = None
+        self._scope_setup_identity: tuple[str, int] | None = None
+        self._scope_action: ScopeLinkIntent | None = None
         self._scope_issuer = ''
         self._scope_capabilities: frozenset[str] = frozenset()
         self._scope_checks: dict[str, QCheckBox] = {}
@@ -402,6 +446,7 @@ class QtPhotos(QWidget, QtPhotosUiMixin, QtPhotosLinkMixin, QtPhotosActionsMixin
         self._inspector_width = PHOTOS_INFO_PANE_WIDTH
         self._gallery_id: int | None = None
         self._rendered_gallery: int | None = None
+        self._rendered_session: LinkingSession | None = None
         self._viewports: OrderedDict[int, GalleryViewport] = OrderedDict()
         self._focused: int | None = None
         self._tree_order: tuple[PhotoRow, ...] = ()
@@ -413,6 +458,13 @@ class QtPhotos(QWidget, QtPhotosUiMixin, QtPhotosLinkMixin, QtPhotosActionsMixin
         self._wanted: tuple[int, ...] = ()
         self._attempted: set[int] = set()
         self._group: tuple[int, ...] = ()
+        self._thumbnail_read_entered: Event | None = None
+        self._thumbnail_group_retry: ThumbnailRetry | None = None
+        self._thumbnail_retry = GalleryThumbnailRetry()
+        self._thumbnail_retry_renew_proofs = False
+        self._catalogue_retry = GalleryThumbnailRetry()
+        self._catalogue_retry_target: tuple[LinkingSession, int] | None = None
+        self._catalogue_retry_caption = ''
         self._renewing_thumbnail_proofs = False
         self._thumbnail_proof_changed = False
         self._loading_thumbnails: set[int] = set()
@@ -465,9 +517,9 @@ class QtPhotos(QWidget, QtPhotosUiMixin, QtPhotosLinkMixin, QtPhotosActionsMixin
             self._receive_cache_probe, lambda _failure: None, self,
         )
         self._scope_discovery = QtReadLane[
-            tuple[str, frozenset[str]]
+            tuple[str, frozenset[str]] | ScopeManagementSetup | bool
         ](
-            self._receive_scope_capabilities, self._scope_discovery_finished, self,
+            self._receive_scope_result, self._scope_discovery_finished, self,
         )
         self._thumbnails = QtReadLane[ThumbnailEvent](
             self._receive_thumbnail, self._group_finished, self,
@@ -475,10 +527,16 @@ class QtPhotos(QWidget, QtPhotosUiMixin, QtPhotosLinkMixin, QtPhotosActionsMixin
         self._details = QtReadLane[PhotoFrame](
             self._receive_detail, self._detail_finished, self,
         )
-        self._maintenance = QtReadLane[
-            str | CreatedGallery | UnlinkedSite | LinkedRecoveryObservation
-        ](
+        self._maintenance = QtReadLane[GalleryMaintenanceResult](
             self._receive_maintenance, self._maintenance_finished, self,
+        )
+        self._admin_authorization_preflight = QtReadLane[AdminAuthorizationPreflight](
+            self._receive_admin_authorization_preflight,
+            self._admin_authorization_preflight_finished, self,
+        )
+        self._saved_link_reapproval = QtReadLane[SavedLinkReapprovalPreflight](
+            self._receive_saved_link_reapproval,
+            self._saved_link_reapproval_finished, self,
         )
         self._information = QtReadLane[MediaInformation | MediaInformationFailure](
             self._show_information, self._information_finished, self,
@@ -496,6 +554,12 @@ class QtPhotos(QWidget, QtPhotosUiMixin, QtPhotosLinkMixin, QtPhotosActionsMixin
         self._viewport_timer.setSingleShot(True)
         self._viewport_timer.setInterval(MEDIA_VIEWPORT_COALESCE_MS)
         self._viewport_timer.timeout.connect(self._apply_viewport)
+        self._thumbnail_retry_timer = QTimer(self)
+        self._thumbnail_retry_timer.setSingleShot(True)
+        self._thumbnail_retry_timer.timeout.connect(self._resume_thumbnail_group)
+        self._catalogue_retry_timer = QTimer(self)
+        self._catalogue_retry_timer.setSingleShot(True)
+        self._catalogue_retry_timer.timeout.connect(self._resume_catalogue_retry)
         self._slideshow = QTimer(self)
         self._slideshow.setSingleShot(True)
         # QTimer uses milliseconds while the shared slideshow preference is seconds.
@@ -1330,9 +1394,15 @@ class QtPhotos(QWidget, QtPhotosUiMixin, QtPhotosLinkMixin, QtPhotosActionsMixin
         Returns:
             None: Schedules one coalesced viewport update.
         """
-        if not self._photos_active:
+        # Lightbox visibility and scroll restoration can both report a
+        # temporary empty interval before the grid lays out its mounted rows.
+        # The catalogue and workspace owners retire obsolete rows explicitly.
+        if not self._photos_active or self.detailOpen:
             return
-        wanted = (max(0, first), max(0, first, after_last))
+        begin, end = max(0, first), min(after_last, len(self.model.rows))
+        if begin >= end:
+            return
+        wanted = (begin, end)
         if wanted != self._requested:
             self._requested = wanted
             if not self._viewport_timer.isActive():
@@ -1395,7 +1465,7 @@ class QtPhotos(QWidget, QtPhotosUiMixin, QtPhotosLinkMixin, QtPhotosActionsMixin
         self._dismiss_photo_context()
         self._dismiss_information()
         self._slideshow.stop()
-        self._cancel_thumbnail_group()
+        self._cancel_thumbnail_group(retain_retry=True)
         self._detail_index = index
         self._detail_feedback = gettext("Loading photo…")
         self._detail_failed = False
@@ -1486,6 +1556,7 @@ class QtPhotos(QWidget, QtPhotosUiMixin, QtPhotosLinkMixin, QtPhotosActionsMixin
         self.scrollTo.emit(selected)
         self.quick.setFocus(Qt.FocusReason.OtherFocusReason)
         self._viewport_timer.start()
+        self._resume_thumbnail_group()
 
     @Slot(name='escapeLightbox')
     def escape_lightbox(self) -> None:

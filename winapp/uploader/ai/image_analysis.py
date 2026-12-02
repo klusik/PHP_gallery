@@ -56,6 +56,13 @@ class TransformersPipeline(Protocol):
 _AI_TRANSFORMERS_LOCK = threading.Lock()
 _AI_TRANSFORMERS_PIPELINES: Dict[Tuple[str, str], TransformersPipeline] = {}
 
+# Purpose: Limit memory used by one non-streamed Ollama metadata response.
+# Type: int. Units: bytes. Scope: one Ollama generate response.
+# Consumers: AIImageAnalyzer.analyze_with_ollama.
+# Rationale: 4 MiB leaves room for the 512-token result and provider metadata.
+OLLAMA_RESPONSE_MAX_BYTES = 4 * 1024 * 1024
+
+
 class AIImageAnalyzer:
     """
     Local image-analysis adapter used by the optional AI metadata worker.
@@ -428,7 +435,9 @@ class AIImageAnalyzer:
                     found.append(label_text)
         return found[:40]
 
-    def analyze_with_ollama(self, image_path: Path, job: Dict[str, Any]) -> Tuple[Dict[str, Any], str]:
+    def analyze_with_ollama(
+        self, image_path: Path, job: dict[str, JsonValue],
+    ) -> tuple[dict[str, JsonValue], str]:
         """
         Produce semantic image metadata with a local Ollama vision model.
 
@@ -438,15 +447,16 @@ class AIImageAnalyzer:
 
         Args:
             image_path (Path): Local path to the downloaded image.
-            job (Dict[str, Any]): Server job payload.
+            job (dict[str, JsonValue]): Server job with optional image fields
+                for filename, image ID and source checksum.
 
         Returns:
-            Tuple[Dict[str, Any], str]: Tuple of metadata dictionary and
-                searchable text.
+            tuple[dict[str, JsonValue], str]: Provider and source metadata,
+                normalized semantic lists, and the combined searchable text.
 
         Raises:
-            RuntimeError: Raised when Ollama is unavailable or returns bad
-                data.
+            RuntimeError: Ollama is unavailable or returns oversized or
+                invalid metadata.
         """
         image_info = job.get("image", {}) if isinstance(job.get("image"), dict) else {}
         with image_path.open("rb") as handle:
@@ -471,8 +481,20 @@ class AIImageAnalyzer:
             method="POST",
         )
         try:
-            with request.urlopen(req, timeout=watcher_state.AI_ANALYZER_TIMEOUT_SECONDS) as response:
-                response_payload = json.loads(response.read().decode("utf-8", "replace"))
+            with request.urlopen(
+                req, timeout=watcher_state.AI_ANALYZER_TIMEOUT_SECONDS,
+            ) as response:
+                # One extra byte distinguishes a full body from overflow.
+                raw_payload = response.read(OLLAMA_RESPONSE_MAX_BYTES + 1)
+            if len(raw_payload) > OLLAMA_RESPONSE_MAX_BYTES:
+                raise RuntimeError(
+                    "Ollama vision response exceeds the metadata size limit."
+                )
+            response_payload: JsonValue = json.loads(
+                raw_payload.decode("utf-8", "replace"),
+            )
+            if not isinstance(response_payload, dict):
+                raise RuntimeError("Ollama vision backend returned invalid JSON.")
         except error.URLError as exc:
             raise RuntimeError(f"Ollama vision backend is unavailable at {self.ollama_url}: {exc}") from exc
         except json.JSONDecodeError as exc:
@@ -491,14 +513,17 @@ class AIImageAnalyzer:
         if not internal_description:
             internal_description = "semantic image metadata generated locally"
 
-        metadata = {
+        all_labels = sorted(set(
+            labels + objects + activities + ([scene] if scene else []),
+        ))
+        metadata: dict[str, JsonValue] = {
             "analyzer": "local-ollama-vision-metadata",
             "analyzer_version": "1",
             "backend": "ollama",
             "ollama_url": self.ollama_url,
             "ollama_model": self.ollama_model,
             "internal_description": internal_description,
-            "labels": sorted(set(labels + objects + activities + ([scene] if scene else []))),
+            "labels": all_labels,
             "objects": objects,
             "scene": scene,
             "activities": activities,
@@ -514,7 +539,7 @@ class AIImageAnalyzer:
             internal_description,
             scene,
             recognized_text,
-            " ".join(metadata["labels"]),
+            " ".join(all_labels),
             str(image_info.get("filename") or ""),
         ]
         searchable_text = " ".join(part for part in searchable_parts if part).strip()

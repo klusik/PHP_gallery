@@ -25,11 +25,11 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, IO, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, IO, Iterator, List, Optional, Set, Tuple
 from urllib import error, parse, request
 
 from .linking import validated_retry_after
-from .linked_upload import LinkedUploadTarget
+from .linked_upload import LINKED_UPLOAD_FILE_MAX_BYTES, LinkedUploadTarget
 from .localization import gettext_noop
 from .mode_coordinator import ModeCoordinatorError
 from .models import JsonValue
@@ -40,6 +40,32 @@ from .models import JsonValue
 # Rationale: Preserve the Watcher request timeout used before transport ownership
 # moved here; callers with bounded work may supply a shorter explicit timeout.
 DEFAULT_TIMEOUT_SECONDS = 180
+
+# Purpose: Bound legacy metadata responses without rejecting the 500-entry
+# inventory envelope accepted by linked transport.
+# Type: int. Units: response bytes. Scope: one legacy JSON or multipart response.
+# Consumers: post_json_resolved, post_binary_to_file error handling,
+# multipart_upload. Rationale: Match the established four-MiB linked upload
+# response ceiling while retaining larger legacy filename/error envelopes.
+LEGACY_METADATA_RESPONSE_MAX_BYTES = 4 * 1024 * 1024
+
+# Purpose: Bound one streamed AI asset by the existing Gallery source-file cap.
+# Type: int. Units: response bytes. Scope: one ai_asset download.
+# Consumers: post_binary_to_file. Rationale: Preserve all source files accepted
+# by linked upload while preventing an unbounded or lengthless response stream.
+LEGACY_BINARY_RESPONSE_MAX_BYTES = LINKED_UPLOAD_FILE_MAX_BYTES
+
+# Purpose: Limit memory and deadline checks to small transport reads.
+# Type: int. Units: bytes. Scope: one legacy response read operation.
+# Consumers: _iter_bounded_response_chunks. Rationale: 64 KiB permits prompt
+# monotonic-deadline checks while keeping streaming overhead modest.
+LEGACY_RESPONSE_READ_CHUNK_BYTES = 64 * 1024
+
+# Purpose: Keep fake and low-timeout callers from creating a zero-length window.
+# Type: float. Units: seconds. Scope: one legacy response body read.
+# Consumers: _iter_bounded_response_chunks. Rationale: One second is the
+# shortest body deadline; production requests already use longer timeouts.
+LEGACY_RESPONSE_MIN_TIMEOUT_SECONDS = 1.0
 
 # Purpose: Bound linked-gallery preflight descriptors before JSON encoding.
 # Type: int. Units: file descriptors. Scope: one linked preflight request.
@@ -233,6 +259,116 @@ class LegacyUploadResponseError(RuntimeError):
         super().__init__(f'Legacy upload API failure; http={status}.')
 
 
+class LegacyAIClaimRecoveryUnsupported(LegacyUploadResponseError):
+    """Identify the authenticated pre-recovery AI capability refusal."""
+
+
+def _iter_bounded_response_chunks(
+    response: http.client.HTTPResponse | error.HTTPError | IO[bytes],
+    max_bytes: int, timeout_seconds: float,
+    status: Optional[int] = None,
+) -> Iterator[bytes]:
+    """Yield response chunks under a byte ceiling and monotonic deadline.
+
+    urllib's socket timeout is an inactivity bound. When its response exposes
+    the underlying socket, this helper tightens that timeout to the remaining
+    total response deadline before every read. Test doubles and custom wrappers
+    without a socket still get bounded reads and deadline checks between reads.
+
+    Args:
+        response (http.client.HTTPResponse | error.HTTPError | IO[bytes]):
+            urllib success, HTTP error body, or compatible binary stream.
+        max_bytes (int): Maximum accepted response size.
+        timeout_seconds (float): Total time allowed for response body reads.
+        status (Optional[int]): HTTP status to retain in bounded failures.
+
+    Returns:
+        Iterator[bytes]: Nonempty chunks, up to the configured response limit.
+
+    Raises:
+        LegacyUploadResponseError: The response exceeds its byte or time limit.
+    """
+    deadline = time.monotonic() + max(
+        LEGACY_RESPONSE_MIN_TIMEOUT_SECONDS, float(timeout_seconds),
+    )
+    observed_status = getattr(response, 'status', None)
+    if status is None and type(observed_status) is int:
+        status = observed_status
+    headers = getattr(response, 'headers', None)
+    length = headers.get('Content-Length') if headers is not None else None
+    encoding = headers.get('Transfer-Encoding') if headers is not None else None
+    expected_size = None
+    if isinstance(length, str) and not encoding:
+        if not length.isascii() or not length.isdecimal():
+            raise LegacyUploadResponseError(status)
+        try:
+            expected_size = int(length)
+        except ValueError:
+            raise LegacyUploadResponseError(status) from None
+        if expected_size > max_bytes:
+            raise LegacyUploadResponseError(status)
+    total = 0
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise LegacyUploadResponseError(status)
+        socket_value = None
+        try:
+            socket_value = response.fp.raw._sock
+        except (AttributeError, OSError):
+            pass
+        if socket_value is not None:
+            try:
+                socket_value.settimeout(remaining)
+            except OSError:
+                socket_value = None
+        reader = getattr(type(response), 'read1', None)
+        try:
+            requested_bytes = min(
+                LEGACY_RESPONSE_READ_CHUNK_BYTES, max_bytes - total + 1,
+            )
+            if callable(reader):
+                chunk = reader(response, requested_bytes)
+            else:
+                chunk = response.read(requested_bytes)
+        except (socket.timeout, TimeoutError, OSError):
+            raise LegacyUploadResponseError(status) from None
+        if time.monotonic() > deadline:
+            raise LegacyUploadResponseError(status)
+        if not chunk:
+            if expected_size is not None and total != expected_size:
+                raise LegacyUploadResponseError(status)
+            return
+        if not isinstance(chunk, bytes):
+            raise LegacyUploadResponseError(status)
+        total += len(chunk)
+        if total > max_bytes:
+            raise LegacyUploadResponseError(status)
+        yield chunk
+
+
+def _read_bounded_response(
+    response: http.client.HTTPResponse | error.HTTPError | IO[bytes],
+    max_bytes: int, timeout_seconds: float,
+    status: Optional[int] = None,
+) -> bytes:
+    """Read a bounded legacy response body into memory.
+
+    Args:
+        response (http.client.HTTPResponse | error.HTTPError | IO[bytes]):
+            urllib success, HTTP error body, or compatible binary stream.
+        max_bytes (int): Maximum accepted response size.
+        timeout_seconds (float): Total time allowed for response body reads.
+        status (Optional[int]): HTTP status to retain in bounded failures.
+
+    Returns:
+        bytes: Complete body no larger than max_bytes.
+    """
+    return b''.join(_iter_bounded_response_chunks(
+        response, max_bytes, timeout_seconds, status,
+    ))
+
+
 class UploadPreparationError(RuntimeError):
     """Attest that a local write-ahead callback failed before legacy HTTP began."""
 
@@ -375,6 +511,8 @@ def post_json_resolved(
 
     Raises:
         RuntimeError: Raised for network, HTTP, non-JSON, or gallery errors.
+        LegacyAIClaimRecoveryUnsupported: The old server explicitly refused
+            the AI capability probe; no new claim was requested.
         ModeCoordinatorError: The once-mode evidence changed before an attempt.
         GalleryKeyRedirectError: A credential-bearing redirect is unsafe.
     """
@@ -404,9 +542,16 @@ def post_json_resolved(
             with _gallery_key_open(
                 http_request, max(5.0, float(timeout_seconds)), **request_options,
             ) as response:
-                response_body = response.read().decode("utf-8", errors="replace")
+                response_body = _read_bounded_response(
+                    response, LEGACY_METADATA_RESPONSE_MAX_BYTES,
+                    timeout_seconds,
+                ).decode("utf-8", errors="replace")
         except error.HTTPError as exc:
-            response_body = exc.read().decode("utf-8", errors="replace")
+            with exc:
+                response_body = _read_bounded_response(
+                    exc, LEGACY_METADATA_RESPONSE_MAX_BYTES, timeout_seconds,
+                    exc.code,
+                ).decode("utf-8", errors="replace")
             try:
                 error_payload = json.loads(response_body)
                 message = error_payload.get("error") if isinstance(error_payload, dict) else None
@@ -419,6 +564,11 @@ def post_json_resolved(
             if exc.code == 404 and not json_error and has_fallback:
                 logging.warning("Upload endpoint route returned HTTP 404; retrying alternate Gallery API route.")
                 continue
+            if (exc.code == 400 and json_error
+                    and error_payload.get('ok') is False
+                    and message == 'Unknown AI analysis action.'
+                    and payload == {'action': 'ai_claim_status'}):
+                raise LegacyAIClaimRecoveryUnsupported(exc.code) from None
             raise LegacyUploadResponseError(
                 exc.code, validated_retry_after(
                     exc.headers.get_all('Retry-After', [])
@@ -426,14 +576,20 @@ def post_json_resolved(
                 ),
             ) from None
         except error.URLError as exc:
-            raise LegacyUploadResponseError(None) from None
+            raise LegacyUploadResponseError(
+                None,
+                request_started=not isinstance(exc.reason, (
+                    socket.gaierror, ConnectionRefusedError,
+                )),
+            ) from None
 
         try:
             response_payload = json.loads(response_body)
-        except json.JSONDecodeError as exc:
-            raise RuntimeError(f"Server returned non-JSON response: {response_body[:300]}") from exc
-        if not isinstance(response_payload, dict):
-            raise RuntimeError("Server returned an invalid JSON response.")
+        except json.JSONDecodeError:
+            raise LegacyUploadResponseError(None) from None
+        if (not isinstance(response_payload, dict)
+                or type(response_payload.get('ok')) is not bool):
+            raise LegacyUploadResponseError(None)
         if not response_payload.get("ok"):
             raise RuntimeError(str(response_payload.get("error") or "API request failed."))
         return response_payload, endpoint
@@ -541,15 +697,19 @@ def post_binary_to_file(
                 content_type = str(response.headers.get("Content-Type") or "application/octet-stream")
                 downloaded = 0
                 with target_path.open("wb") as handle:
-                    while True:
-                        chunk = response.read(1024 * 256)
-                        if not chunk:
-                            break
+                    for chunk in _iter_bounded_response_chunks(
+                        response, LEGACY_BINARY_RESPONSE_MAX_BYTES,
+                        timeout_seconds,
+                    ):
                         handle.write(chunk)
                         downloaded += len(chunk)
                 return content_type, downloaded
         except error.HTTPError as exc:
-            response_body = exc.read().decode("utf-8", errors="replace")
+            with exc:
+                response_body = _read_bounded_response(
+                    exc, LEGACY_METADATA_RESPONSE_MAX_BYTES, timeout_seconds,
+                    exc.code,
+                ).decode("utf-8", errors="replace")
             try:
                 error_payload = json.loads(response_body)
                 message = error_payload.get("error") if isinstance(error_payload, dict) else None
@@ -562,6 +722,12 @@ def post_binary_to_file(
                 logging.warning("Upload endpoint route returned HTTP 404 during binary API request; retrying alternate Gallery API route.")
                 continue
             raise RuntimeError(str(message or f"HTTP {exc.code}: {response_body[:300]}")) from exc
+        except LegacyUploadResponseError:
+            try:
+                target_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise
         except error.URLError as exc:
             raise RuntimeError(str(exc.reason)) from exc
 
@@ -1072,11 +1238,18 @@ def multipart_upload(
             with _gallery_key_open(
                 http_request, DEFAULT_TIMEOUT_SECONDS, **request_options,
             ) as response:
-                response_body = response.read().decode("utf-8", errors="replace")
+                response_body = _read_bounded_response(
+                    response, LEGACY_METADATA_RESPONSE_MAX_BYTES,
+                    DEFAULT_TIMEOUT_SECONDS,
+                ).decode("utf-8", errors="replace")
         except error.HTTPError as exc:
             # PHP Gallery returns JSON for application errors. Only an HTML/plain
             # 404 from the hosting layer is eligible for alternate-route retry.
-            response_body = exc.read().decode("utf-8", errors="replace")
+            with exc:
+                response_body = _read_bounded_response(
+                    exc, LEGACY_METADATA_RESPONSE_MAX_BYTES,
+                    DEFAULT_TIMEOUT_SECONDS, exc.code,
+                ).decode("utf-8", errors="replace")
             try:
                 error_payload = json.loads(response_body)
                 message = error_payload.get("error") if isinstance(error_payload, dict) else None

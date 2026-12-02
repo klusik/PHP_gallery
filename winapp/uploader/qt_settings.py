@@ -3,8 +3,8 @@
 # File: winapp/uploader/qt_settings.py
 # Module Type: Qt interface settings
 # Purpose: Configure the frontend with the same locale and restart preferences.
-# Responsibilities: Save independent interface choices, offer restart and
-#   cancel pending changes while retaining stable Tkinter rollback.
+# Responsibilities: Save next-launch interface choices and explicit runtime
+#   forms off the GUI thread, and preserve verified continuation behavior.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 
@@ -13,10 +13,11 @@
 from dataclasses import dataclass
 import logging
 from pathlib import Path
-from threading import Event
-from typing import Callable
+from threading import Event, Lock
+import time
+from typing import Callable, Literal, cast
 
-from PySide6.QtCore import QLocale, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QLocale, QThread, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QFontMetrics, QKeySequence
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame,
@@ -26,11 +27,12 @@ from PySide6.QtWidgets import (
 from .config import (
     BYTES_PER_GIB, MAX_THUMBNAIL_WORKERS, MAX_UPLOAD_WORKERS, THUMBNAIL_BATCH_CHOICES,
     THUMBNAIL_CACHE_LIMIT_CHOICES_GIB,
-    load_thumbnail_batch_size, load_ui_language, save_thumbnail_batch_size,
+    load_thumbnail_batch_size, load_ui_language,
     save_ui_language, set_thumbnail_cache_limit_gib, worker_choices,
 )
 from .desktop_connection import (
     ConnectionActions, ConnectionTestResult, RuntimeSettings, RuntimeValues,
+    StartupRegistrationFailure,
 )
 from .flight_report_translations import tr
 from .gallery_information import format_gallery_bytes
@@ -41,10 +43,26 @@ from .localization import LANGUAGE_NAMES, current_language, gettext, gettext_noo
 from .qt_read_lane import QtReadLane
 from .qt_theme import ActionButton, ToggleSwitch
 from .ui_layout import WATCHER_SETTINGS_MINIMUM
+from .thumbnail_batch_preference import (
+    _is_known_transient_write, save_thumbnail_batch_preference,
+)
 from .watcher.profile import WATCHER_PREFERENCE_TYPES
 from .windows_startup import startup_supported
 
 ARCHIVE_BYTE_FIELDS = frozenset(('archive_max_uncompressed_bytes', 'archive_max_file_bytes'))
+ConnectionCheckResult = ConnectionTestResult | Literal['linked']
+LocalPreferenceKind = Literal['backend', 'language']
+
+# Purpose: Bound retry for one still-current next-launch preference write.
+# Type: int. Units: save attempts. Scope: one Qt backend or language choice.
+# Consumers: _LocalPreferenceThread.run. Rationale: Two transient retries cover
+#   brief sharing refusals without retaining the Settings owner indefinitely.
+LOCAL_PREFERENCE_SAVE_ATTEMPTS = 3
+# Purpose: Pace retries of a known transient next-launch preference lock.
+# Type: tuple[float, ...]. Units: seconds. Scope: one Qt local preference intent.
+# Consumers: _LocalPreferenceThread.run. Rationale: 100/200 ms matches the
+# shared local-preference cadence while bounding physical ownership.
+LOCAL_PREFERENCE_SAVE_BACKOFF_SECONDS = (0.1, 0.2)
 
 # Purpose: Match the Tk settings card's quiet content inset.
 # Type: tuple[int, int, int, int]. Units: logical pixels, left/top/right/bottom.
@@ -93,10 +111,295 @@ class StorageObservation:
     retained: tuple[int | None, int | None, int | None, int | None, int | None, bool]
 
 
+@dataclass(frozen=True)
+class RuntimeSaveOutcome:
+    """Carry the authoritative save/readback result to the Qt thread."""
+
+    values: RuntimeValues | None
+    failure: str
+
+
+@dataclass(frozen=True)
+class RuntimeSavePresentation:
+    """Retain the GUI-only completion actions for one admitted settings save."""
+
+    status: QLabel
+    watcher_only: bool
+    fields: tuple[str, ...] | None
+    surface: QWidget | None
+    on_success: Callable[[], None] | None
+    on_failure: Callable[[], None] | None
+    on_readback: Callable[[RuntimeValues], None] | None
+
+
+@dataclass(frozen=True)
+class SavedApiKeySelectionOutcome:
+    """Carry the exact saved-mode readback from one background transition."""
+
+    selected: bool
+    failure: str
+
+
+@dataclass(frozen=True)
+class ThumbnailPreferenceOutcome:
+    """Carry a verified batch preference result to the Qt event thread."""
+
+    size: int
+    failure: str
+
+
+@dataclass(frozen=True)
+class LocalPreferenceRequest:
+    """Capture one typed next-launch preference command for its Qt owner."""
+
+    kind: LocalPreferenceKind
+    value: str
+    save: Callable[[], None]
+
+
+@dataclass(frozen=True)
+class LocalPreferenceOutcome:
+    """Carry one verified next-launch preference value to the Qt thread."""
+
+    value: str | None
+    failure: str
+
+
+class _LocalPreferenceThread(QThread):
+    """Save one exact interface draft with the bounded local retry."""
+
+    def __init__(
+        self, request: LocalPreferenceRequest, parent: QWidget, generation: int,
+    ) -> None:
+        """Capture one per-profile next-launch preference intent.
+
+        Args:
+            request (LocalPreferenceRequest): Exact kind, value and atomic save.
+            parent (QWidget): Settings owner retaining the physical writer.
+            generation (int): Settings close-work generation for this intent.
+        Returns:
+            None: Prepares an unstarted worker with an empty result.
+        """
+        super().__init__(parent)
+        self.request = request
+        self.generation = generation
+        self.outcome = LocalPreferenceOutcome(None, '')
+        self._entry_lock = Lock()
+        self._entry_open = True
+        self._entry_started = False
+
+    def withdraw_before_entry(self) -> bool:
+        """Fence a delayed QThread target after startup refusal.
+
+        Returns:
+            bool: True only when the worker had not entered persistence.
+        """
+        with self._entry_lock:
+            if not self._entry_started:
+                self._entry_open = False
+                return True
+            return False
+
+    def run(self) -> None:
+        """Persist the exact value through its atomic verified preference owner.
+
+        Returns:
+            None: Stores the verified choice or a safe failure category.
+        """
+        with self._entry_lock:
+            if not self._entry_open:
+                return
+            self._entry_started = True
+        for attempt in range(LOCAL_PREFERENCE_SAVE_ATTEMPTS):
+            try:
+                self.request.save()
+                self.outcome = LocalPreferenceOutcome(self.request.value, '')
+                return
+            except OSError as error:
+                self.outcome = LocalPreferenceOutcome(None, type(error).__name__)
+                if (attempt + 1 >= LOCAL_PREFERENCE_SAVE_ATTEMPTS
+                        or not _is_known_transient_write(error)):
+                    return
+                time.sleep(LOCAL_PREFERENCE_SAVE_BACKOFF_SECONDS[attempt])
+            except Exception as error:
+                self.outcome = LocalPreferenceOutcome(None, type(error).__name__)
+                return
+
+
+class _ThumbnailPreferenceThread(QThread):
+    """Persist one captured thumbnail batch selection off the Qt event loop."""
+
+    def __init__(self, profile: Path, size: int, parent: QWidget) -> None:
+        """Capture the profile and exact user-selected batch size.
+
+        Args:
+            profile (Path): Owned profile for the independent preference file.
+            size (int): Batch size selected in Settings.
+            parent (QWidget): Qt owner retaining the physical writer lifecycle.
+        Returns:
+            None: Prepares an unstarted worker with an empty result.
+        """
+        super().__init__(parent)
+        self.profile = profile
+        self.size = size
+        self.outcome = ThumbnailPreferenceOutcome(size, '')
+        self._entry_lock = Lock()
+        self._entry_open = True
+        self._entry_started = False
+
+    def withdraw_before_entry(self) -> bool:
+        """Fence a delayed preference thread after a start refusal.
+
+        Returns:
+            bool: True only when the worker had not entered persistence.
+        """
+        with self._entry_lock:
+            if self._entry_started:
+                return False
+            self._entry_open = False
+            return True
+
+    def run(self) -> None:
+        """Save and verify the preference using the shared bounded retry.
+
+        Returns:
+            None: Stores success or the safe failure category for GUI delivery.
+        """
+        with self._entry_lock:
+            if not self._entry_open:
+                return
+            self._entry_started = True
+        try:
+            save_thumbnail_batch_preference(self.profile, self.size)
+        except Exception as error:
+            self.outcome = ThumbnailPreferenceOutcome(
+                self.size, type(error).__name__,
+            )
+
+
+class _SavedApiKeySelectionThread(QThread):
+    """Publish the saved API-key choice and verify it off the Qt event loop."""
+
+    def __init__(self, connections: ConnectionActions, parent: QWidget) -> None:
+        """Capture the admitted connection owner for one mode transition.
+
+        Args:
+            connections (ConnectionActions): Existing shared mode owner.
+            parent (QWidget): Qt settings owner retaining the physical writer.
+        Returns:
+            None: Prepares an unstarted selection worker.
+        """
+        super().__init__(parent)
+        self.connections = connections
+        self.outcome = SavedApiKeySelectionOutcome(False, '')
+        self._entry_lock = Lock()
+        self._entry_open = True
+        self._entry_started = False
+
+    def withdraw_before_entry(self) -> bool:
+        """Prevent a delayed thread from publishing after start refusal.
+
+        Returns:
+            bool: True only when the worker had not entered its owner callback.
+        """
+        with self._entry_lock:
+            if self._entry_started:
+                return False
+            self._entry_open = False
+            return True
+
+    def run(self) -> None:
+        """Publish the mode and verify the resulting authoritative selection.
+
+        Returns:
+            None: Stores only a boolean outcome and safe exception category.
+        """
+        with self._entry_lock:
+            if not self._entry_open:
+                return
+            self._entry_started = True
+        try:
+            self.connections.legacy()
+            saved = self.connections.saved()
+            self.outcome = SavedApiKeySelectionOutcome(
+                saved is not None and saved.mode == 'legacy', '',
+            )
+        except Exception as error:
+            self.outcome = SavedApiKeySelectionOutcome(False, type(error).__name__)
+
+
+class _RuntimeSaveThread(QThread):
+    """Run one atomic RuntimeSettings save and retain its verified readback."""
+
+    def __init__(
+        self, runtime: RuntimeSettings, draft: RuntimeValues, parent: QWidget,
+        *, compare_current: bool = False,
+    ) -> None:
+        """Capture the exact shared owner and immutable field draft.
+
+        Args:
+            runtime (RuntimeSettings): Existing authoritative mode/config/vault owner.
+            draft (RuntimeValues): Typed values explicitly admitted by Settings.
+            parent (QWidget): Qt owner whose lifetime is guarded by writes_storage.
+            compare_current (bool): Read fresh values and compute the exact changed
+                fields in this worker before an AI-form save.
+        Returns:
+            None: Prepares an unstarted worker with an empty result.
+        """
+        super().__init__(parent)
+        self.runtime = runtime
+        self.draft = dict(draft)
+        self.compare_current = compare_current
+        self.outcome = RuntimeSaveOutcome(None, '')
+        self._entry_lock = Lock()
+        self._entry_open = True
+        self._entry_started = False
+
+    def withdraw_before_entry(self) -> bool:
+        """Fence a delayed QThread target after startup refusal.
+
+        Returns:
+            bool: True if entry was revoked before the save could begin.
+        """
+        with self._entry_lock:
+            if self._entry_started:
+                return False
+            self._entry_open = False
+            return True
+
+    def run(self) -> None:
+        """Perform persistence and readback without touching Qt widgets.
+
+        Returns:
+            None: Stores verified values and a safe failure category if the
+                registry update or config publication could not be confirmed.
+        """
+        with self._entry_lock:
+            if not self._entry_open:
+                return
+            self._entry_started = True
+        try:
+            if self.compare_current:
+                current = self.runtime.load()
+                changed = {
+                    key: value for key, value in self.draft.items()
+                    if key not in current or current[key] != value
+                }
+                values = self.runtime.save(changed) if changed else current
+            else:
+                values = self.runtime.save(self.draft)
+            self.outcome = RuntimeSaveOutcome(values, '')
+        except StartupRegistrationFailure as error:
+            self.outcome = RuntimeSaveOutcome(error.values, type(error).__name__)
+        except Exception as error:
+            self.outcome = RuntimeSaveOutcome(None, type(error).__name__)
+
+
 class QtSettings(QScrollArea):
     """Offer one authoritative persisted selection for each interface setting."""
 
     batch_changed = Signal(int)
+    runtime_values_changed = Signal(object)
     runtime_changed = Signal(str, bool)
     manage_links_requested = Signal()
     connection_changed = Signal()
@@ -126,8 +429,28 @@ class QtSettings(QScrollArea):
         self.runtime = runtime
         self.connections = connections
         self.protected = protected or (lambda: False)
+        self.interface_preference_blocked: Callable[[], bool] = lambda: False
         self._api_key_visible = False
         self._connection_test_running = False
+        self._runtime_save_running = False
+        self._saved_api_key_selection_running = False
+        self._saved_api_key_selection_thread: _SavedApiKeySelectionThread | None = None
+        self._retired_saved_api_key_selection_threads: list[
+            _SavedApiKeySelectionThread
+        ] = []
+        self._close_work_generation = 0  # No Settings action has started yet.
+        self._close_work_failed = False
+        self._local_preference_thread: _LocalPreferenceThread | None = None
+        self._retired_local_preference_threads: list[_LocalPreferenceThread] = []
+        self._local_preference_running = False
+        self._local_preference_failures: dict[LocalPreferenceKind, str] = {}
+        self._backend_draft: GuiBackend | None = None
+        self._language_draft: str | None = None
+        self._runtime_save_thread: _RuntimeSaveThread | None = None
+        self._retired_runtime_save_threads: list[_RuntimeSaveThread] = []
+        self._runtime_save_presentation: RuntimeSavePresentation | None = None
+        self._batch_save_thread: _ThumbnailPreferenceThread | None = None
+        self._retired_batch_save_threads: list[_ThumbnailPreferenceThread] = []
         self._linked_connection_selected = False
         self._saved_api_key_selectable = False
         self._runtime_cards: list[QFrame] = []
@@ -136,12 +459,15 @@ class QtSettings(QScrollArea):
         self._watcher_dialog: QDialog | None = None
         self._watcher_status: QLabel | None = None
         self.manage_links_button: ActionButton | None = None
+        self._runtime_forms_attached = runtime is not None
         self.requested = load_gui_backend(profile)
         self.saved_language = load_ui_language(profile)
         self.batch = load_thumbnail_batch_size(profile)
         body = QWidget()
         layout = QVBoxLayout(body)
+        self._runtime_form_layout = layout
         card = QFrame()
+        self._interface_card = card
         card.setProperty('settingsCard', True)
         card_layout = QVBoxLayout(card)
         card_layout.setContentsMargins(*SETTINGS_CARD_INSETS)
@@ -174,6 +500,7 @@ class QtSettings(QScrollArea):
         row.addStretch()
         form.addRow(controls)
         integrations = QFrame()
+        self._integrations_card = integrations
         integrations.setProperty('settingsCard', True)
         integration_layout = QVBoxLayout(integrations)
         integration_layout.setContentsMargins(*SETTINGS_CARD_INSETS)
@@ -220,7 +547,7 @@ class QtSettings(QScrollArea):
         self._storage_lane = QtReadLane[StorageObservation](
             self._show_storage, self._storage_finished, self,
         )
-        self._connection_lane = QtReadLane[ConnectionTestResult](
+        self._connection_lane = QtReadLane[ConnectionCheckResult](
             self._show_connection_test, self._connection_test_finished, self,
         )
         self.fields: dict[str, QCheckBox | QComboBox | QLineEdit] = {}
@@ -305,6 +632,7 @@ class QtSettings(QScrollArea):
             None: Exposes one explicit observation and one shared quota selector.
         """
         card = QFrame()
+        self._storage_card = card
         card.setProperty('settingsCard', True)
         card_layout = QVBoxLayout(card)
         card_layout.setContentsMargins(*SETTINGS_CARD_INSETS)
@@ -350,6 +678,7 @@ class QtSettings(QScrollArea):
         limit = self.storage_limit.itemData(index)
         if (not self._cache_writing and not self.protected() and type(limit) is int
                 and limit in THUMBNAIL_CACHE_LIMIT_CHOICES_GIB):
+            self._begin_close_work()
             self._cache_writing = True
             self._request_storage(limit)
         else:
@@ -428,6 +757,8 @@ class QtSettings(QScrollArea):
         """
         saved = self._cache_writing
         self._cache_writing = False
+        if saved:
+            self._close_work_failed = bool(failure)
         index = self.storage_limit.findData(self._observed_cache_limit)
         self.storage_limit.setCurrentIndex(index)
         self.storage_limit.setEnabled(self._storage_ready)
@@ -435,12 +766,84 @@ class QtSettings(QScrollArea):
         self.storage_note.setText(self._storage_text(key) if key else '')
 
     def writes_storage(self) -> bool:
-        """Identify an accepted cache quota write for shutdown coordination.
+        """Identify physical preference/config/cache writes for shutdown.
 
         Returns:
-            bool: True until the current physical cache owner settles.
+            bool: True until every admitted Settings writer physically settles.
         """
-        return self._cache_writing
+        return (
+            self._cache_writing or self._runtime_save_running
+            or self._saved_api_key_selection_running
+            or self._local_preference_running
+            or (self._local_preference_thread is not None
+                and self._local_preference_thread.isRunning())
+            or (self._batch_save_thread is not None
+                and self._batch_save_thread.isRunning())
+            or any(
+                worker.isRunning()
+                for worker in self._retired_local_preference_threads
+            )
+            or any(worker.isRunning() for worker in self._retired_batch_save_threads)
+            or any(worker.isRunning() for worker in self._retired_runtime_save_threads)
+            or any(
+                worker.isRunning()
+                for worker in self._retired_saved_api_key_selection_threads
+            )
+        )
+
+    def close_work(self) -> tuple[int, bool]:
+        """Expose the current Settings command to the ordinary close owner.
+
+        Returns:
+            tuple[int, bool]: Last admitted GUI generation and whether its
+                settings preference, configuration or quota save failed to verify.
+        """
+        return self._close_work_generation, self._close_work_failed
+
+    def _begin_close_work(self) -> None:
+        """Identify one admitted settings preference or configuration write.
+
+        Returns:
+            None: Invalidates any close waiting for an earlier Settings command.
+                A connection test chained from Save retains this generation.
+        """
+        self._close_work_generation += 1
+        self._close_work_failed = False
+
+    def cached_runtime_values(self) -> RuntimeValues:
+        """Return the latest authoritative values already read by this owner.
+
+        Returns:
+            RuntimeValues: Copy of the current UI cache without new I/O.
+        """
+        return dict(self._values)
+
+    def submit_ai_runtime_draft(
+        self, draft: RuntimeValues, status: QLabel,
+        on_readback: Callable[[RuntimeValues], None],
+        on_failure: Callable[[], None],
+    ) -> bool:
+        """Save one captured AI form through the shared Settings owner.
+
+        Args:
+            draft (RuntimeValues): Immutable typed AI changes captured by
+                QtAiWorker; empty only for Start's fresh-read/no-write check.
+            status (QLabel): AI status label updated by the shared save lane.
+            on_readback (Callable[[RuntimeValues], None]): Receives fresh
+                authoritative values after the save or verified no-op.
+            on_failure (Callable[[], None]): Clears AI pending state after refusal.
+        Returns:
+            bool: True if the existing physical save/read lane was admitted.
+        """
+        if any(not key.startswith('ai_') for key in draft):
+            status.setText(gettext('Configuration error'))
+            on_failure()
+            return False
+        return self._submit_runtime_save(
+            draft, status, watcher_only=False,
+            fields=tuple(draft), compare_current=True,
+            on_failure=on_failure, on_readback=on_readback,
+        )
 
     def focus_storage(self) -> None:
         """Reveal the existing cache quota controls from the Photos header.
@@ -460,18 +863,26 @@ class QtSettings(QScrollArea):
         self._storage_lane.close()
         self._connection_lane.close()
 
-    def _add_runtime_forms(self, layout: QVBoxLayout, integrations: QFrame, interface: QFrame) -> None:
+    def _add_runtime_forms(
+        self, layout: QVBoxLayout, integrations: QFrame, interface: QFrame,
+        runtime_values: RuntimeValues | None = None,
+    ) -> None:
         """Mount compact forms backed by current shared profile values.
 
         Args:
             layout (QVBoxLayout): Scrollable Settings content layout.
             integrations (QFrame): Settings card holding language and thumbnail batches.
             interface (QFrame): Independent GUI backend chooser and pending restart.
+            runtime_values (RuntimeValues | None): Background-loaded values for
+                late attachment, or None to retain constructor loading behavior.
         Returns:
             None: Adds connection, Watcher and import fields and Save.
         """
         assert self.runtime is not None
-        self._values = self.runtime.load()
+        self._values = (
+            self.runtime.load() if runtime_values is None
+            else dict(runtime_values)
+        )
         groups = (
             ('GALLERY CONNECTION', (
                 ('gallery_url', 'Gallery URL'), ('api_key', 'API key'),
@@ -641,7 +1052,7 @@ class QtSettings(QScrollArea):
                     assert isinstance(editor, QLineEdit)
                     editor.textChanged.connect(self._refresh_key_summary)
                 self._refresh_connection_status()
-            layout.addWidget(card)
+            self._insert_runtime_card(layout, card)
             self._runtime_cards.append(card)
             if integrated:
                 self._add_settings_save(form, align_with_fields=True)
@@ -649,35 +1060,98 @@ class QtSettings(QScrollArea):
                 self.runtime_status.setWordWrap(True)
                 self.runtime_status.setTextFormat(Qt.TextFormat.PlainText)
                 form.addRow('', self.runtime_status)
-                layout.addWidget(interface)
+                self._insert_runtime_card(layout, interface)
             if advanced:
                 self._add_settings_save(form, align_with_fields=False)
         self._fill_runtime(self._values)
 
+    def _insert_runtime_card(self, layout: QVBoxLayout, card: QFrame) -> None:
+        """Place one runtime card before the stable local-storage section.
+
+        Args:
+            layout (QVBoxLayout): Scrollable Settings content layout.
+            card (QFrame): Existing interface, integration, or runtime card.
+        Returns:
+            None: Uses the same order during startup and late attachment.
+        """
+        storage_card = getattr(self, '_storage_card', None)
+        storage_index = (
+            layout.indexOf(storage_card) if storage_card is not None else -1
+        )
+        if storage_index >= 0:
+            layout.insertWidget(storage_index, card)
+        else:
+            layout.addWidget(card)
+
+    def attach_runtime(
+        self, runtime: RuntimeSettings, values: RuntimeValues,
+    ) -> bool:
+        """Attach one recovered profile without rebuilding this Settings view.
+
+        Args:
+            runtime (RuntimeSettings): Exact recovered profile settings owner.
+            values (RuntimeValues): Complete settings read on the recovery worker.
+        Returns:
+            bool: True if runtime forms were attached once; False if already attached.
+        """
+        if self.runtime is not None or self._runtime_forms_attached:
+            return False
+        self.runtime = runtime
+        scroll_bar = self.verticalScrollBar()
+        scroll_position = scroll_bar.value()
+        layout = self._runtime_form_layout
+        integrations = self._integrations_card
+        interface = self._interface_card
+        # Keep the existing interface/cache controls and their drafts. The
+        # runtime groups are reinserted around these same widget instances.
+        layout.removeWidget(integrations)
+        layout.removeWidget(interface)
+        self._add_runtime_forms(
+            layout, integrations, interface, runtime_values=values,
+        )
+        self._runtime_forms_attached = True
+        self.runtime_values_changed.emit(dict(self._values))
+        layout.activate()
+        scroll_bar.setValue(scroll_position)
+        return True
+
     def _save_startup_choice(self, enabled: bool) -> None:
-        """Apply the Windows tray startup switch through its existing saved setting.
+        """Save the Windows tray startup switch through the Settings worker.
 
         Args:
             enabled (bool): The exact explicitly clicked startup preference.
         Returns:
-            None: Retains the saved check state when the owner refuses publication.
+            None: Applies only this field. A refused save restores the current
+                saved value. Failed registration retains verified settings.
         """
         if self.runtime is None or not startup_supported():
             return
         field = 'start_with_windows'
         previous = self._values[field]
-        if self.protected():
-            self._fill_runtime({field: previous})
-            self.runtime_status.setText(gettext('Wait for the current operation to finish.'))
-            return
-        try:
-            accepted = self.runtime.save({field: enabled})
-        except (OSError, RuntimeError, ValueError):
-            self._fill_runtime({field: previous})
-            self.runtime_status.setText(gettext('Configuration error'))
-        else:
-            self._values[field] = accepted[field]
-            self._fill_runtime({field: accepted[field]})
+        self._submit_runtime_save(
+            {field: enabled}, self.runtime_status, watcher_only=False,
+            fields=(field,),
+            on_failure=lambda: self._fill_runtime({field: previous}),
+        )
+
+    def submit_watched_folder(
+        self, folder: str, applied: Callable[[str], None], refused: Callable[[], None],
+    ) -> bool:
+        """Persist only the explicit folder from the Watcher workspace picker.
+
+        Args:
+            folder (str): Path returned by the current native folder picker.
+            applied (Callable[[str], None]): Receives the verified saved path.
+            refused (Callable[[], None]): Reports failure while keeping the old path.
+        Returns:
+            bool: True if the existing Settings writer admits the folder save.
+        """
+        field = 'watched_folder'
+        return self._submit_runtime_save(
+            {field: folder}, self.runtime_status, watcher_only=False,
+            fields=(field,), on_failure=refused,
+            on_readback=lambda values: applied(str(values[field])),
+        )
 
     def open_watcher_settings(self) -> None:
         """Keep the current workspace active while editing Watcher preferences.
@@ -805,8 +1279,22 @@ class QtSettings(QScrollArea):
         Returns:
             None: Keeps API-key and integration drafts in their original form.
         """
-        if self._watcher_dialog is not None and self._save_runtime_draft(watcher_only=True):
-            self._watcher_dialog.accept()
+        dialog = self._watcher_dialog
+        if dialog is None:
+            return
+
+        def close_after_verified_save() -> None:
+            """Close only the same Watcher sheet after confirmed readback.
+
+            Returns:
+                None: Leaves a replaced or already-dismissed sheet alone.
+            """
+            if self._watcher_dialog is dialog:
+                dialog.accept()
+
+        self._save_runtime_draft(
+            watcher_only=True, on_success=close_after_verified_save,
+        )
 
     def open_connection_editor(self) -> None:
         """Offer a modal masked draft and commit it through the primary Settings owner.
@@ -890,45 +1378,70 @@ class QtSettings(QScrollArea):
             if self.protected():
                 return
             if saved_values_only:
-                try:
-                    saved_values = self.runtime.save({
-                        'gallery_url': temporary_address.text().strip(),
-                        'api_key': temporary_key.text().strip(),
-                    })
-                except (OSError, RuntimeError, ValueError, TypeError):
-                    self.runtime_status.setText(gettext('Configuration error'))
+                def saved_connection() -> None:
+                    """Continue the scoped editor after authoritative readback.
+
+                    Returns:
+                        None: Publishes the connection action and optional test.
+                    """
+                    self.connection_changed.emit()
+                    dialog.accept()
+                    if test_after:
+                        self._test_saved_connection()
+
+                def connection_save_failed() -> None:
+                    """Keep the modal editor open when persistence refuses.
+
+                    Returns:
+                        None: Presents the existing fixed Settings error.
+                    """
                     QMessageBox.warning(
                         dialog, gettext('Configuration error'),
                         self.runtime_status.text(),
                     )
-                    return
-                connection_values = {
-                    key: saved_values[key] for key in ('gallery_url', 'api_key')
-                }
-                self._values.update(connection_values)
-                self._fill_runtime(connection_values)
-                self.runtime_status.setText(gettext('Configuration saved.'))
-                self._refresh_connection_status()
-                self.runtime_changed.emit(
-                    str(saved_values['gallery_url']),
-                    bool(saved_values['close_to_tray']),
+
+                self._submit_runtime_save(
+                    {
+                        'gallery_url': temporary_address.text().strip(),
+                        'api_key': temporary_key.text().strip(),
+                    },
+                    self.runtime_status,
+                    watcher_only=False,
+                    fields=('gallery_url', 'api_key'),
+                    surface=dialog,
+                    on_success=saved_connection,
+                    on_failure=connection_save_failed,
                 )
-                self.connection_changed.emit()
-                dialog.accept()
-                if test_after:
-                    self._test_saved_connection()
                 return
             original = address.text(), credential.text()
             address.setText(temporary_address.text())
             credential.setText(temporary_key.text())
-            if not self._save_runtime_draft():
+
+            def save_scoped_connection() -> None:
+                """Close after verified save and run only the requested test.
+
+                Returns:
+                    None: Retains the saved credential authority for this editor.
+                """
+                dialog.accept()
+                if test_after:
+                    self._test_saved_connection()
+
+            def restore_scoped_draft() -> None:
+                """Restore the prior main form while retaining modal draft text.
+
+                Returns:
+                    None: Keeps the scoped editor open for correction or retry.
+                """
                 address.setText(original[0])
                 credential.setText(original[1])
                 QMessageBox.warning(dialog, gettext('Configuration error'), self.runtime_status.text())
-                return
-            dialog.accept()
-            if test_after:
-                self._test_saved_connection()
+
+            self._save_runtime_draft(
+                on_success=save_scoped_connection,
+                on_failure=restore_scoped_draft,
+                surface=dialog,
+            )
 
         buttons.addWidget(ActionButton(gettext('Cancel'), dialog.reject))
         save = ActionButton(gettext('Save'), lambda: commit(False))
@@ -1087,7 +1600,8 @@ class QtSettings(QScrollArea):
         if self.connections is None or not hasattr(self, 'connection_status'):
             return
         try:
-            saved = self.connections.saved()
+            present = self.connections.present_mode or self.connections.saved
+            saved = present()
         except (OSError, RuntimeError, ValueError):
             self._linked_connection_selected = True
             self._saved_api_key_selectable = False
@@ -1161,14 +1675,75 @@ class QtSettings(QScrollArea):
         """
         if self.connections is None or not self.can_select_saved_api_key():
             return
+        if self._saved_api_key_selection_running:
+            return
         if self.protected():
             self.connection_status.setText(
                 gettext('Wait for the current operation to finish.'),
             )
             return
+        self._begin_close_work()
         try:
-            self.connections.legacy()
-        except (OSError, RuntimeError, ValueError):
+            worker = _SavedApiKeySelectionThread(self.connections, self)
+        except Exception as error:
+            self._close_work_failed = True
+            logging.getLogger(__name__).warning(
+                'Qt saved API-key selection could not be prepared: %s',
+                type(error).__name__,
+            )
+            self.connection_status.setText(
+                gettext('Gallery connection could not be changed.'),
+            )
+            return
+        self._saved_api_key_selection_thread = worker
+        self._saved_api_key_selection_running = True
+        self.connection_status.setText(gettext('Changing gallery connection…'))
+        worker.finished.connect(self._saved_api_key_selection_finished)
+        try:
+            worker.start()
+        except Exception as error:
+            if not worker.withdraw_before_entry():
+                return
+            self._retired_saved_api_key_selection_threads.append(worker)
+            self._saved_api_key_selection_thread = None
+            self._saved_api_key_selection_running = False
+            self._close_work_failed = True
+            worker.deleteLater()
+            logging.getLogger(__name__).warning(
+                'Qt saved API-key selection could not start: %s', type(error).__name__,
+            )
+            self.connection_status.setText(
+                gettext('Gallery connection could not be changed.'),
+            )
+
+    def _saved_api_key_selection_finished(self) -> None:
+        """Apply only the exact admitted worker's verified mode result.
+
+        Returns:
+            None: Refreshes the local presentation after physical publication.
+        """
+        worker = self._saved_api_key_selection_thread
+        if self.sender() is not worker or worker is None:
+            sender = self.sender()
+            if sender in self._retired_saved_api_key_selection_threads:
+                self._retired_saved_api_key_selection_threads.remove(sender)
+                sender.deleteLater()
+            return
+        self._saved_api_key_selection_thread = None
+        self._saved_api_key_selection_running = False
+        worker.deleteLater()
+        outcome = worker.outcome
+        self._close_work_failed = not outcome.selected
+        if not outcome.selected:
+            logging.getLogger(__name__).warning(
+                'Qt saved API-key selection failed: %s', outcome.failure or 'unverified',
+            )
+            self.connection_status.setText(
+                gettext('Gallery connection could not be changed.'),
+            )
+            return
+        if worker.connections is not self.connections:
+            self._close_work_failed = True
             self.connection_status.setText(
                 gettext('Gallery connection could not be changed.'),
             )
@@ -1185,9 +1760,7 @@ class QtSettings(QScrollArea):
         if (self.connections is None or self.connections.test_legacy is None
                 or self._connection_test_running):
             return
-        if not self._save_runtime_draft():
-            return
-        self._test_saved_connection()
+        self._save_runtime_draft(on_success=self._test_saved_connection)
 
     def _test_saved_connection(self) -> None:
         """Begin the read-only test for the saved form generation and its authority.
@@ -1198,37 +1771,35 @@ class QtSettings(QScrollArea):
         if (self.connections is None or self.connections.test_legacy is None
                 or self._connection_test_running):
             return
-        try:
-            saved = self.connections.saved()
-        except (OSError, RuntimeError, ValueError):
-            self.runtime_status.setText(gettext('Gallery connection is unavailable.'))
-            return
-        if saved is not None and saved.mode == 'linked':
-            QMessageBox.information(
-                self, gettext('Connection'), gettext(
-                    'This tests the saved API key. Select the API-key connection '
-                    'explicitly before running this test.'
-                ),
-            )
-            return
+        connections = self.connections
+        test = connections.test_legacy
+        assert test is not None
         self._connection_test_running = True
         self._set_connection_test_controls(False)
         self.runtime_status.setText(gettext('Testing'))
         self.connection_status.setText(gettext('Testing'))
 
         def check(
-            cancelled: Event, publish: Callable[[ConnectionTestResult], None],
+            cancelled: Event, publish: Callable[[ConnectionCheckResult], None],
         ) -> None:
             """Run the existing exact-generation legacy API-key check.
 
             Args:
                 cancelled (Event): Current Settings read lifetime.
-                publish (Callable[[ConnectionTestResult], None]): Safe labels.
+                publish (Callable[[ConnectionCheckResult], None]): Safe gallery
+                    labels or the explicit linked-selection requirement.
             Returns:
-                None: Publishes the result after the authenticated request ends.
+                None: Checks the saved selection before sending the authorized test.
             """
-            assert self.connections is not None and self.connections.test_legacy is not None
-            publish(self.connections.test_legacy(cancelled))
+            if cancelled.is_set():
+                return
+            saved = connections.saved()
+            if cancelled.is_set():
+                return
+            if saved is not None and saved.mode == 'linked':
+                publish('linked')
+                return
+            publish(test(cancelled))
 
         self._connection_lane.submit(check)
 
@@ -1250,14 +1821,216 @@ class QtSettings(QScrollArea):
         ):
             control.setEnabled(enabled)
 
-    def _show_connection_test(self, result: ConnectionTestResult) -> None:
-        """Report the verified gallery name without exposing request details.
+    def _set_runtime_save_controls(self, enabled: bool) -> None:
+        """Keep the submitted generation stable until its physical save ends.
 
         Args:
-            result (ConnectionTestResult): Non-secret server gallery labels.
+            enabled (bool): Whether the editor and overlapping actions are usable.
         Returns:
-            None: Shows one plain-text success result.
+            None: Leaves the captured save draft unchanged while it is active.
         """
+        for card in self._runtime_cards:
+            card.setEnabled(enabled)
+        for button in self._runtime_action_buttons:
+            button.setEnabled(enabled)
+        for control in (
+            self.backend, self.cancel_button, self.language, self.batch_size,
+            self.restart_button,
+        ):
+            control.setEnabled(enabled)
+        if self._watcher_dialog is not None:
+            self._watcher_dialog.setEnabled(enabled)
+
+    def _submit_runtime_save(
+        self,
+        draft: RuntimeValues,
+        status: QLabel,
+        *,
+        watcher_only: bool,
+        fields: tuple[str, ...] | None = None,
+        surface: QWidget | None = None,
+        on_success: Callable[[], None] | None = None,
+        on_failure: Callable[[], None] | None = None,
+        on_readback: Callable[[RuntimeValues], None] | None = None,
+        compare_current: bool = False,
+    ) -> bool:
+        """Admit one worker save while preserving its GUI continuation.
+
+        Args:
+            draft (RuntimeValues): Exact typed fields explicitly requested.
+            status (QLabel): GUI-owned status label for this save surface.
+            watcher_only (bool): Restrict normal form presentation to Watcher fields.
+            fields (tuple[str, ...] | None): Optional exact readback subset.
+            surface (QWidget | None): Separate modal editor held during the write.
+            on_success (Callable[[], None] | None): GUI continuation after verified readback.
+            on_failure (Callable[[], None] | None): GUI recovery after a failed save.
+            on_readback (Callable[[RuntimeValues], None] | None): Receives the
+                complete authoritative result after the GUI cache is refreshed.
+            compare_current (bool): Read fresh values and compute a changed-field
+                delta inside the physical worker before writing.
+        Returns:
+            bool: True if a worker was started or already physically admitted.
+        """
+        if self.runtime is None:
+            return False
+        if (
+            self._runtime_save_running or self._cache_writing
+            or self._connection_test_running or self.protected()
+        ):
+            status.setText(gettext('Wait for the current operation to finish.'))
+            if on_failure is not None:
+                on_failure()
+            return False
+        self._begin_close_work()
+        try:
+            worker = _RuntimeSaveThread(
+                self.runtime, draft, self, compare_current=compare_current,
+            )
+        except Exception:
+            self._close_work_failed = True
+            status.setText(gettext('Configuration error'))
+            if on_failure is not None:
+                on_failure()
+            return False
+        self._runtime_save_thread = worker
+        self._runtime_save_presentation = RuntimeSavePresentation(
+            status, watcher_only, fields, surface, on_success, on_failure,
+            on_readback,
+        )
+        self._runtime_save_running = True
+        self._set_runtime_save_controls(False)
+        if surface is not None:
+            surface.setEnabled(False)
+        status.setText(gettext('Saving settings…'))
+        worker.finished.connect(self._runtime_save_finished)
+        try:
+            worker.start()
+        except Exception:
+            if not worker.withdraw_before_entry():
+                return True
+            self._retired_runtime_save_threads.append(worker)
+            self._runtime_save_thread = None
+            presentation = self._runtime_save_presentation
+            self._runtime_save_presentation = None
+            self._runtime_save_running = False
+            self._close_work_failed = True
+            self._set_runtime_save_controls(True)
+            if surface is not None:
+                surface.setEnabled(True)
+            status.setText(gettext('Configuration error'))
+            if presentation is not None and presentation.on_failure is not None:
+                presentation.on_failure()
+            return False
+        return True
+
+    def _runtime_save_finished(self) -> None:
+        """Present only the completed worker's authoritative readback.
+
+        Returns:
+            None: Restores controls, status and the requested GUI continuation.
+        """
+        sender = self.sender()
+        worker = self._runtime_save_thread
+        if sender is not worker:
+            if isinstance(sender, _RuntimeSaveThread):
+                try:
+                    self._retired_runtime_save_threads.remove(sender)
+                except ValueError:
+                    return
+                sender.deleteLater()
+            return
+        presentation = self._runtime_save_presentation
+        if worker is None or presentation is None:
+            return
+        outcome = worker.outcome
+        self._runtime_save_thread = None
+        self._runtime_save_presentation = None
+        self._runtime_save_running = False
+        self._set_runtime_save_controls(True)
+        if presentation.surface is not None:
+            presentation.surface.setEnabled(True)
+        worker.deleteLater()
+        values = outcome.values
+        self._close_work_failed = bool(outcome.failure)
+        if values is None:
+            logging.getLogger(__name__).warning(
+                'Qt RuntimeSettings save failed: %s', outcome.failure,
+            )
+            presentation.status.setText(gettext('Configuration error'))
+            if presentation.on_failure is not None:
+                try:
+                    presentation.on_failure()
+                except Exception as error:
+                    logging.getLogger(__name__).error(
+                        'Qt Settings save recovery failed: %s',
+                        type(error).__name__,
+                    )
+            return
+        if presentation.fields is not None:
+            selected = {
+                key: values[key] for key in presentation.fields if key in values
+            }
+        elif presentation.watcher_only:
+            selected = {
+                key: value for key, value in values.items()
+                if key in WATCHER_PREFERENCE_TYPES
+            }
+        else:
+            selected = values
+        if presentation.fields is None and not presentation.watcher_only:
+            self._values = dict(values)
+        else:
+            self._values.update(selected)
+        self._fill_runtime(selected)
+        presentation.status.setText(
+            gettext('The setting was saved. Windows startup could not be updated.')
+            if outcome.failure else gettext('Configuration saved.')
+        )
+        self.runtime_values_changed.emit(dict(values))
+        connection_fields = (
+            presentation.fields is None
+            or 'gallery_url' in presentation.fields
+            or 'api_key' in presentation.fields
+        )
+        if not presentation.watcher_only and connection_fields:
+            self._refresh_connection_status()
+        if presentation.watcher_only or connection_fields:
+            self.runtime_changed.emit(
+                str(values['gallery_url']), bool(values['close_to_tray']),
+            )
+        if presentation.on_readback is not None:
+            try:
+                presentation.on_readback(dict(values))
+            except Exception as error:
+                logging.getLogger(__name__).error(
+                    'Qt Settings readback continuation failed: %s',
+                    type(error).__name__,
+                )
+        if not outcome.failure and presentation.on_success is not None:
+            try:
+                presentation.on_success()
+            except Exception as error:
+                logging.getLogger(__name__).error(
+                    'Qt Settings save continuation failed: %s', type(error).__name__,
+                )
+
+    def _show_connection_test(self, result: ConnectionCheckResult) -> None:
+        """Report the verified gallery or the need for explicit key selection.
+
+        Args:
+            result (ConnectionCheckResult): Safe gallery labels or linked mode.
+        Returns:
+            None: Shows a plain-text result or the existing selection prompt.
+        """
+        if result == 'linked':
+            guidance = gettext(
+                'This tests the saved API key. Select the API-key connection '
+                'explicitly before running this test.'
+            )
+            self.runtime_status.setText(guidance)
+            self.connection_status.setText(guidance)
+            QMessageBox.information(self, gettext('Connection'), guidance)
+            return
         label = result.gallery_title or result.gallery_label
         message = gettext('Connection test succeeded for gallery {gallery}.').format(gallery=label)
         self.runtime_status.setText(message)
@@ -1332,20 +2105,32 @@ class QtSettings(QScrollArea):
         """
         self._save_runtime_draft()
 
-    def _save_runtime_draft(self, *, watcher_only: bool = False) -> bool:
-        """Submit one explicit typed settings draft using its existing owner.
+    def _save_runtime_draft(
+        self,
+        *,
+        watcher_only: bool = False,
+        on_success: Callable[[], None] | None = None,
+        on_failure: Callable[[], None] | None = None,
+        surface: QWidget | None = None,
+    ) -> bool:
+        """Submit one explicit typed draft and continue after verified readback.
 
         Args:
             watcher_only (bool): Save and read back the Watcher sheet fields only.
+            on_success (Callable[[], None] | None): GUI continuation after success.
+            on_failure (Callable[[], None] | None): GUI recovery after failure.
+            surface (QWidget | None): Separate modal form disabled while writing.
         Returns:
-            bool: True after save/readback, otherwise false with the draft retained.
+            bool: True if admitted; the durable result is asynchronous.
         """
         if self.runtime is None:
             return False
         status = self._watcher_status if watcher_only else self.runtime_status
         assert status is not None
-        if self.protected():
+        if self._runtime_save_running or self._cache_writing or self.protected():
             status.setText(gettext('Wait for the current operation to finish.'))
+            if on_failure is not None:
+                on_failure()
             return False
         draft: RuntimeValues = {}
         try:
@@ -1365,20 +2150,15 @@ class QtSettings(QScrollArea):
                         value = type(previous)(text) if not isinstance(previous, str) else text
                 if value != previous:
                     draft[key] = value
-            self._values = self.runtime.save(draft)
         except (OSError, RuntimeError, ValueError, TypeError, OverflowError):
             status.setText(gettext('Configuration error'))
+            if on_failure is not None:
+                on_failure()
             return False
-        readback = {key: value for key, value in self._values.items()
-                    if (key in WATCHER_PREFERENCE_TYPES) == watcher_only}
-        self._fill_runtime(readback)
-        status.setText(gettext('Configuration saved.'))
-        if not watcher_only:
-            self._refresh_connection_status()
-        self.runtime_changed.emit(
-            str(self._values['gallery_url']), bool(self._values['close_to_tray']),
+        return self._submit_runtime_save(
+            draft, status, watcher_only=watcher_only,
+            surface=surface, on_success=on_success, on_failure=on_failure,
         )
-        return True
 
     def refresh(self) -> None:
         """Synchronize the saved values and available restart actions.
@@ -1386,15 +2166,24 @@ class QtSettings(QScrollArea):
         Returns:
             None: Updates the effective toolkit status and pending language.
         """
-        self.backend.setCurrentIndex(self.backend.findData(self.requested))
-        self.language.setCurrentIndex(self.language.findData(self.saved_language))
+        backend_value = self._backend_draft or self.requested
+        language_value = self._language_draft or self.saved_language
+        self.backend.setCurrentIndex(self.backend.findData(backend_value))
+        self.language.setCurrentIndex(self.language.findData(language_value))
         self.batch_size.setCurrentIndex(self.batch_size.findData(self.batch))
         pending_backend = self.requested != "pyside6"
         pending_language = self.saved_language != current_language()
         label = backend_status("pyside6", self.requested)
         if pending_language:
             label += "\n" + gettext("Restart to apply the selected language.")
-        self.status.setText(label)
+        if self._local_preference_running:
+            self.status.setText(gettext('Saving settings…'))
+        elif 'backend' in self._local_preference_failures:
+            self.status.setText(gettext('Could not save the GUI backend.'))
+        elif 'language' in self._local_preference_failures:
+            self.status.setText(gettext('Could not save the interface language.'))
+        else:
+            self.status.setText(label)
         self.restart_button.setVisible(pending_backend or pending_language)
         self.cancel_button.setVisible(pending_backend)
         self._refresh_connection_status()
@@ -1409,22 +2198,143 @@ class QtSettings(QScrollArea):
         self.backend.setFocus(Qt.FocusReason.ShortcutFocusReason)
 
     def save_backend(self, backend: GuiBackend) -> bool:
-        """Persist the toolkit through the shared preference owner.
+        """Submit one exact toolkit draft to the shared preference writer.
 
         Args:
-            backend (GuiBackend): Supported choice or cancellation target.
+            backend (GuiBackend): Supported next-launch choice or Cancel target.
         Returns:
-            bool: True if the requested backend is durably saved.
+            bool: True if the exact backend write was admitted for verification.
         """
-        try:
-            save_gui_backend(self.profile, backend)
-        except OSError:
-            self.refresh()
-            QMessageBox.warning(self, gettext("Settings"), gettext("Could not save the GUI backend."))
+        if backend not in GUI_BACKENDS:
             return False
-        self.requested = backend
-        self.refresh()
+        profile = self.profile
+        return self._submit_local_preference(LocalPreferenceRequest(
+            'backend', backend,
+            lambda: save_gui_backend(profile, backend),
+        ))
+
+    def _submit_local_preference(self, request: LocalPreferenceRequest) -> bool:
+        """Admit one backend or language draft to the shared local writer.
+
+        Args:
+            request (LocalPreferenceRequest): Exact preference kind, value and
+                atomic save callable captured from the Qt selection.
+        Returns:
+            bool: True if one physical preference writer was admitted.
+        """
+        if self._local_preference_running:
+            return False
+        if (self._runtime_save_running or self._cache_writing
+                or self._connection_test_running
+                or self.interface_preference_blocked()):
+            self.status.setText(gettext('Wait for the current operation to finish.'))
+            return False
+        if request.kind == 'backend':
+            if request.value not in GUI_BACKENDS:
+                return False
+            if request.value == self.requested and self._backend_draft is None:
+                return False
+            self._backend_draft = cast(GuiBackend, request.value)
+        else:
+            if request.value not in LANGUAGE_NAMES:
+                return False
+            if request.value == self.saved_language and self._language_draft is None:
+                return False
+            self._language_draft = request.value
+        self._begin_close_work()
+        self._local_preference_failures.pop(request.kind, None)
+        try:
+            worker = _LocalPreferenceThread(
+                request, self, self._close_work_generation,
+            )
+        except Exception as error:
+            self._close_work_failed = True
+            self._local_preference_failures[request.kind] = type(error).__name__
+            self.refresh()
+            return False
+        self._local_preference_thread = worker
+        self._local_preference_running = True
+        self._set_runtime_save_controls(False)
+        self.status.setText(gettext('Saving settings…'))
+        worker.finished.connect(self._local_preference_finished)
+        try:
+            worker.start()
+        except Exception:
+            if not worker.withdraw_before_entry():
+                return True
+            self._retired_local_preference_threads.append(worker)
+            self._local_preference_thread = None
+            self._local_preference_running = False
+            self._close_work_failed = True
+            self._local_preference_failures[request.kind] = 'ThreadStartError'
+            self._set_runtime_save_controls(True)
+            self.refresh()
+            return False
         return True
+
+    def _local_preference_finished(self) -> None:
+        """Publish only the same generation's verified local preference.
+
+        Returns:
+            None: Restores controls and offers restart once after exact success.
+        """
+        sender = self.sender()
+        worker = self._local_preference_thread
+        if sender is not worker:
+            if isinstance(sender, _LocalPreferenceThread):
+                try:
+                    self._retired_local_preference_threads.remove(sender)
+                except ValueError:
+                    return
+                sender.deleteLater()
+            return
+        if worker is None:
+            return
+        outcome = worker.outcome
+        request = worker.request
+        if request.kind == 'backend':
+            draft_is_current = self._backend_draft == request.value
+        else:
+            draft_is_current = self._language_draft == request.value
+        current_generation = (
+            worker.generation == self._close_work_generation
+            and draft_is_current
+        )
+        self._local_preference_thread = None
+        self._local_preference_running = False
+        worker.deleteLater()
+        self._set_runtime_save_controls(True)
+        if not current_generation or outcome.value != request.value:
+            self._close_work_failed = True
+            self._local_preference_failures[request.kind] = (
+                outcome.failure or 'StalePreferenceGeneration'
+            )
+            logging.getLogger(__name__).warning(
+                'Qt %s preference was not published: %s',
+                request.kind, self._local_preference_failures[request.kind],
+            )
+            self.refresh()
+            return
+        self._local_preference_failures.pop(request.kind, None)
+        self._close_work_failed = False
+        if request.kind == 'backend':
+            self.requested = cast(GuiBackend, request.value)
+            self._backend_draft = None
+        else:
+            self.saved_language = request.value
+            self._language_draft = None
+        self.refresh()
+        restart_required = (
+            request.kind == 'backend' and request.value != 'pyside6'
+            or request.kind == 'language' and request.value != current_language()
+        )
+        if restart_required and not self.interface_preference_blocked():
+            message = (
+                gettext('The GUI backend was saved. Restart WinApp now to apply it?')
+                if request.kind == 'backend'
+                else gettext('The language was saved. Restart WinApp now to apply it?')
+            )
+            self.offer_restart(message)
 
     def choose_backend(self, index: int) -> None:
         """Offer Restart now or Later after a new toolkit selection.
@@ -1435,11 +2345,11 @@ class QtSettings(QScrollArea):
             None: Leaves a cancellable pending choice if restart is deferred.
         """
         backend = self.backend.itemData(index)
-        if backend != self.requested and self.save_backend(backend) and backend != "pyside6":
-            self.offer_restart(gettext("The GUI backend was saved. Restart WinApp now to apply it?"))
+        if backend in GUI_BACKENDS:
+            self.save_backend(backend)
 
     def choose_language(self, index: int) -> None:
-        """Save a locale using the same catalogue preference as Tkinter.
+        """Submit one locale draft to the shared next-launch preference writer.
 
         Args:
             index (int): Activated item in the locale picker.
@@ -1447,16 +2357,13 @@ class QtSettings(QScrollArea):
             None: Applies the saved language at the next coordinated restart.
         """
         language = self.language.itemData(index)
-        try:
-            save_ui_language(self.profile, language)
-        except OSError:
-            self.refresh()
-            QMessageBox.warning(self, gettext("Settings"), gettext("Could not save the interface language."))
+        if not isinstance(language, str) or language not in LANGUAGE_NAMES:
             return
-        self.saved_language = language
-        self.refresh()
-        if language != current_language():
-            self.offer_restart(gettext("The language was saved. Restart WinApp now to apply it?"))
+        profile = self.profile
+        self._submit_local_preference(LocalPreferenceRequest(
+            'language', language,
+            lambda: save_ui_language(profile, language),
+        ))
 
     def choose_batch(self, index: int) -> None:
         """Persist the next steady request limit for both photo frontends.
@@ -1467,14 +2374,59 @@ class QtSettings(QScrollArea):
             None: Subsequent batches read the new value on successful save.
         """
         size = self.batch_size.itemData(index)
-        try:
-            save_thumbnail_batch_size(self.profile, size)
-        except OSError:
-            self.refresh()
-            QMessageBox.warning(self, gettext("Settings"), gettext("Could not save the thumbnail request size."))
+        if type(size) is not int or size == self.batch:
             return
-        self.batch = size
-        self.batch_changed.emit(size)
+        if self._batch_save_thread is not None:
+            return
+        try:
+            worker = _ThumbnailPreferenceThread(self.profile, size, self)
+        except Exception:
+            self.status.setText(gettext('Could not save the thumbnail request size.'))
+            return
+        self._batch_save_thread = worker
+        self.batch_size.setEnabled(False)
+        self.status.setText(gettext('Saving settings…'))
+        worker.finished.connect(self._thumbnail_preference_finished)
+        try:
+            worker.start()
+        except Exception:
+            if not worker.withdraw_before_entry():
+                return
+            self._retired_batch_save_threads.append(worker)
+            self._batch_save_thread = None
+            self.batch_size.setEnabled(True)
+            self.status.setText(gettext('Could not save the thumbnail request size.'))
+
+    def _thumbnail_preference_finished(self) -> None:
+        """Publish only the verified batch size and release its close owner.
+
+        Returns:
+            None: Updates future Photos batches or retains the selected draft.
+        """
+        sender = self.sender()
+        worker = self._batch_save_thread
+        if sender is not worker:
+            if isinstance(sender, _ThumbnailPreferenceThread):
+                try:
+                    self._retired_batch_save_threads.remove(sender)
+                except ValueError:
+                    return
+                sender.deleteLater()
+            return
+        if worker is None:
+            return
+        outcome = worker.outcome
+        self._batch_save_thread = None
+        worker.deleteLater()
+        self.batch_size.setEnabled(True)
+        if outcome.failure:
+            logging.getLogger(__name__).warning(
+                'Qt thumbnail batch preference save failed: %s', outcome.failure,
+            )
+            self.status.setText(gettext('Could not save the thumbnail request size.'))
+            return
+        self.batch = outcome.size
+        self.batch_changed.emit(outcome.size)
         self.refresh()
 
     def offer_restart(self, text: str) -> None:
