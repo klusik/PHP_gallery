@@ -2442,6 +2442,26 @@ class QtCapture(QWidget):
         self._startup_resume_binding = None
         self._startup_resume_candidate = None
 
+    def accept_photos_start_intent(self) -> None:
+        """Give the Photos Start priority over queued Watcher commands.
+
+        Returns:
+            None: Withdraws older unentered commands and any cancellable startup.
+        """
+        self.cancel_pending_startup_finish()
+        self._queued_start = False
+        self._queued_reset = False
+        if self._watch_start_requested and self._busy:
+            self.cancel_start()
+
+    def defers_photos_start(self) -> bool:
+        """Check whether a mutation already started on the Watcher command lane.
+
+        Returns:
+            bool: True while an entered reset or workspace mutation must settle.
+        """
+        return self._busy and not self._watch_start_requested
+
     def retry_context_cleanup(self) -> None:
         """Retry the existing temporary key closure after the capture stopped.
 

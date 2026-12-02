@@ -590,6 +590,10 @@ class QtWindow(QMainWindow):
                 allow_failed_cleanup=True,
             ),
         )
+        self.photos.choose_watcher_folder = self._choose_watcher_folder
+        self.photos.contextual_watcher_blocked = lambda: (
+            self.capture is not None and self.capture.defers_photos_start()
+        )
         self.photos.splitter_moved.connect(self._schedule_layout_save)
         self.photos.watcher_start_requested.connect(
             self._cancel_profile_recovery_for_user_action,
@@ -832,7 +836,7 @@ class QtWindow(QMainWindow):
         panel.start_requested.connect(self._cancel_profile_recovery_for_user_action)
         panel.reset_requested.connect(self._cancel_profile_recovery_for_user_action)
         self.photos.watcher_start_requested.connect(
-            panel.cancel_pending_startup_finish,
+            panel.accept_photos_start_intent,
         )
         panel.import_admission_changed.connect(self._capture_busy)
         panel.watcher_activity_changed.connect(lambda active: self._set_background_activity('watcher', active))
@@ -1740,21 +1744,56 @@ class QtWindow(QMainWindow):
         """
         self.settings.open_watcher_settings()
 
-    def _choose_watcher_folder(self) -> None:
+    def _choose_watcher_folder(self, finished: Callable[[bool], None] | None = None) -> None:
         """Choose a folder and keep the verified path until its save finishes.
 
+        Args:
+            finished (Callable[[bool], None] | None): Optional Photos continuation
+                receiving True only after the selected folder is verified on disk.
         Returns:
             None: Submits the exact selection to the existing Settings writer.
         """
+        logging.info('Qt Watcher folder: stage=picker_requested')
         if self._runtime_settings is None or self.settings_protected():
+            logging.warning('Qt Watcher folder: stage=settings_unavailable')
             self.statusBar().showMessage(gettext('Wait for the current operation to finish.'))
+            if finished is not None:
+                finished(False)
             return
         current = str(self.settings.cached_runtime_values().get('watched_folder', ''))
         selected = QFileDialog.getExistingDirectory(self, gettext('Choose folder…'), current)
-        if selected and not self.settings_protected() and self.settings.submit_watched_folder(
-            selected, self._watcher_folder_saved,
-            lambda: self._show_operation_status(gettext('Configuration error')),
-        ):
+        if not selected or self.settings_protected():
+            logging.info('Qt Watcher folder: stage=%s', 'save_blocked' if selected else 'cancelled')
+            if finished is not None:
+                finished(False)
+            return
+
+        def applied(folder: str) -> None:
+            """Continue only after the Settings owner verifies its saved folder.
+
+            Args:
+                folder (str): Exact folder read back by the existing writer.
+            Returns:
+                None: Updates Watcher and resumes the accepted Photos action.
+            """
+            self._watcher_folder_saved(folder)
+            logging.info('Qt Watcher folder: stage=saved')
+            if finished is not None:
+                finished(True)
+
+        def refused() -> None:
+            """Report a save failure and settle the current folder request.
+
+            Returns:
+                None: Leaves Watcher idle until a verified path is saved.
+            """
+            self._show_operation_status(gettext('Configuration error'))
+            logging.warning('Qt Watcher folder: stage=save_failed')
+            if finished is not None:
+                finished(False)
+
+        logging.info('Qt Watcher folder: stage=saving')
+        if self.settings.submit_watched_folder(selected, applied, refused):
             self.statusBar().showMessage(gettext('Saving settings…'))
 
     def _watcher_folder_saved(self, folder: str) -> None:
@@ -1994,6 +2033,7 @@ class QtWindow(QMainWindow):
         if self.import_flow is not None:
             self.import_flow.setEnabled(not exclusive)
             self.import_flow.set_admission_locked(capture_writer_owned)
+        self.photos._schedule_contextual_watcher(False)
 
     def _sync_import_capture_actions(self) -> None:
         """Project live Finish, Progress, Review and safe cleanup into Import.

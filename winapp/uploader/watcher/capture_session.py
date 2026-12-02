@@ -43,6 +43,10 @@ CaptureEvent = tuple[str, str] | dict[str, object]
 CaptureEvents = Queue[CaptureEvent]
 
 
+class WatchFolderRequired(ValueError):
+    """Signal that Qt needs a usable source folder before starting Watcher."""
+
+
 class TkCaptureEventQueue(Queue[CaptureEvent]):
     """Coalesce only current Watcher queue projections for the Tk consumer."""
 
@@ -740,15 +744,15 @@ class CaptureCommands(Protocol):
         """
 
     def start_contextual(
-        self, target: LinkedUploadTarget, *,
-        select_target: Callable[[], None] | None = None,
+        self, prepare_target: Callable[[Event], LinkedUploadTarget], cancelled: Event,
     ) -> None:
         """Start Watcher with a registered temporary key for this Photos gallery.
 
         Args:
-            target (LinkedUploadTarget): Currently verified selected target and key.
-            select_target (Callable[[], None] | None): Selects that exact target
-                after the previous Watcher writer has stopped.
+            prepare_target (Callable[[Event], LinkedUploadTarget]): Verifies and
+                selects the exact gallery and registers its temporary key after
+                the previous Watcher writer has stopped.
+            cancelled (Event): The current Photos action's cancellation signal.
         Returns:
             None: Transfers the key to the admitted worker when startup succeeds.
         """

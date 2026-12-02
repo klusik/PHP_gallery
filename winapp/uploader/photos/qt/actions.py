@@ -9,6 +9,8 @@
 """Qt Photos behavior mixin declarations."""
 
 from ...gallery_preload import PHOTOS_PRELOAD_START_REFUSAL_RETRY_LIMIT
+from ...linking.core import LinkingGrantRejected
+from ...watcher.capture_session import WatchFolderRequired
 
 from .support import (
     ActionButton,
@@ -31,6 +33,8 @@ from .support import (
     LinkedRecoveryActions,
     LinkedRecoveryObservation,
     LinkedUploadTarget,
+    LinkingReconnectRequired,
+    LinkingResponseError,
     LinkingSession,
     LinkWriteOwner,
     MediaInformation,
@@ -68,6 +72,7 @@ from .support import (
     ReadCancelled,
     UUID,
     UnlinkedSite,
+    WatcherStartNotice,
     add_menu_section,
     escape,
     field,
@@ -791,69 +796,189 @@ class QtPhotosActionsMixin:
             )
             menu.popup(anchor)
     def _start_contextual_watcher(self, session: LinkingSession, gallery: int) -> None:
-        """Verify one exact photo destination and start its scoped Watcher.
+        """Retain the latest explicit Photos Watcher request until it can start.
 
         Args:
             session (LinkingSession): Existing browser-approved Photos session.
             gallery (int): Exact physical gallery shown in the current menu.
         Returns:
-            None: Starts work from the chosen menu action through the queue owner.
+            None: Starts or queues this gallery in place of any older request.
         """
         self.watcher_start_requested.emit()
+        self._pending_contextual_watcher = session, gallery
+        QT_PHOTOS_LOGGER.info('Qt Watcher Start: source=photos stage=requested')
+        if self.busy() or self._choosing_contextual_folder or self.contextual_watcher_blocked():
+            QT_PHOTOS_LOGGER.info('Qt Watcher Start: source=photos stage=queued')
+            self.status_message(gettext('Starting Watcher…'))
+            return
+        self._continue_contextual_watcher()
+
+    def _schedule_contextual_watcher(self, busy: bool) -> None:
+        """Revisit the latest request after an existing Photos writer settles.
+
+        Args:
+            busy (bool): Published Photos operation state.
+        Returns:
+            None: Schedules the request after current presentation has settled.
+        """
+        if not busy and self._pending_contextual_watcher is not None:
+            QTimer.singleShot(0, self, self._continue_contextual_watcher)
+
+    def _continue_contextual_watcher(self) -> None:
+        """Verify and start the latest selected gallery with its exact authority.
+
+        Returns:
+            None: The current gallery either owns Start or receives a refusal.
+        """
+        request = self._pending_contextual_watcher
+        if (request is None or self.busy() or self._choosing_contextual_folder
+                or self.contextual_watcher_blocked()):
+            return
+        self._pending_contextual_watcher = None
+        session, gallery = request
         start, connections, identity = self.start_contextual, self.connections, self._identity
         if start is None:
+            QT_PHOTOS_LOGGER.warning('Qt Watcher Start: stage=no_capture_owner')
             self.status_message(gettext('Watcher is unavailable in this app session.'))
             self.link_action_reported.emit(self.status.text())
             return
         if connections is None or identity is None:
+            QT_PHOTOS_LOGGER.warning('Qt Watcher Start: stage=no_linked_identity')
             self.status_message(gettext('Reconnect the linked gallery before starting Watcher.'))
             self.link_action_reported.emit(self.status.text())
             return
         if not self._owns_gallery(session, gallery):
+            QT_PHOTOS_LOGGER.warning('Qt Watcher Start: stage=gallery_no_longer_current')
             self.status_message(gettext('The selected gallery changed. Reopen its menu and try again.'))
             self.link_action_reported.emit(self.status.text())
             return
         if not session.can_upload():
+            QT_PHOTOS_LOGGER.warning('Qt Watcher Start: stage=no_local_upload_scope')
             self.status_message(gettext('This linked gallery does not allow uploads. Reconnect with upload access.'))
             self.link_action_reported.emit(self.status.text())
             return
         self._retire_preload()
+        phase = 'start_capture'
 
-        def launch(cancelled: Event) -> None:
-            """Transfer the registered key only after exact target admission.
+        def prepare_target(cancelled: Event) -> LinkedUploadTarget:
+            """Select the verified gallery and transfer its issued key to Watcher.
 
             Args:
                 cancelled (Event): Current explicit gallery action lifetime.
             Returns:
-                None: The capture owns the key or the unused key is retired.
+                LinkedUploadTarget: Exact verified target and temporary key.
             """
-            target = verify_linked_upload_target(session, *identity, session.approved_scope(), gallery, cancelled)
+            nonlocal phase
+            phase = 'verify_gallery'
+            QT_PHOTOS_LOGGER.info('Qt Watcher Start: stage=%s', phase)
+            target = verify_linked_upload_target(
+                session, *identity, session.approved_scope(), gallery, cancelled,
+            )
+            phase = 'open_temporary_key'
+            QT_PHOTOS_LOGGER.info('Qt Watcher Start: stage=%s', phase)
             key = session.open_watch_key(gallery, cancelled=cancelled)
             try:
                 contextual = replace(target, watch_key=key)
                 if cancelled.is_set():
                     raise ReadCancelled
-                start(
-                    contextual,
-                    select_target=lambda: connections.select(target),
-                )
-                key = None
-            finally:
-                if key is not None:
+                phase = 'select_gallery'
+                QT_PHOTOS_LOGGER.info('Qt Watcher Start: stage=%s', phase)
+                connections.select(target)
+            except BaseException:
+                try:
                     session.close_watch_key(gallery, key)
+                    QT_PHOTOS_LOGGER.info('Qt Watcher Start: stage=unused_key_closed')
+                except (OSError, RuntimeError, ValueError) as error:
+                    QT_PHOTOS_LOGGER.warning(
+                        'Qt Watcher Start: stage=close_unused_key error=%s',
+                        type(error).__name__,
+                    )
+                raise
+            phase = 'start_capture'
+            return contextual
+
+        def launch(cancelled: Event) -> WatcherStartNotice | None:
+            """Start asynchronously or return the actionable refusal to Photos.
+
+            Args:
+                cancelled (Event): Current explicit gallery action lifetime.
+            Returns:
+                WatcherStartNotice | None: Scoped refusal or successful handoff.
+            """
+            try:
+                start(prepare_target, cancelled)
+                QT_PHOTOS_LOGGER.info('Qt Watcher Start: stage=complete')
+                return None
+            except WatchFolderRequired:
+                QT_PHOTOS_LOGGER.info('Qt Watcher Start: stage=folder_required')
+                return WatcherStartNotice(
+                    session, gallery, gettext('Choose a folder to watch before starting.'),
+                    choose_folder=True,
+                )
+            except Exception as error:
+                detail = (error.safe_summary if isinstance(error, LinkingResponseError)
+                          else type(error).__name__)
+                QT_PHOTOS_LOGGER.warning(
+                    'Qt Watcher Start: stage=%s error=%s cancelled=%s',
+                    phase, detail, cancelled.is_set(),
+                )
+                if cancelled.is_set():
+                    return WatcherStartNotice(session, gallery, gettext('Watcher start cancelled.'))
+                if phase in ('verify_gallery', 'open_temporary_key') and (
+                    isinstance(error, (LinkingGrantRejected, LinkingReconnectRequired))
+                    or isinstance(error, LinkingResponseError)
+                    and error.reason in ('invalid_token', 'insufficient_scope')
+                ):
+                    return WatcherStartNotice(session, gallery, gettext(
+                        'Could not verify upload access for the selected gallery. Reconnect the linked account and try again.',
+                    ))
+                raise
 
         admitted = self._run_gallery_action(
             launch, gettext_noop('Watcher preparation started.'),
-            failure_caption=gettext(
-                'Could not verify upload access for the selected gallery. Reconnect the linked account and try again.',
-            ),
+            failure_caption=gettext('Watcher could not start preparation.'),
             transfer_busy=lambda: False,
         )
         if not admitted:
+            QT_PHOTOS_LOGGER.warning('Qt Watcher Start: stage=worker_not_admitted')
             self.status_message(gettext(
                 'Watcher could not be queued while this Photos operation is active. Try again when it finishes.',
             ))
             self.link_action_reported.emit(self.status.text())
+
+    def _prompt_contextual_watch_folder(self, session: LinkingSession, gallery: int) -> None:
+        """Choose a source folder and then continue the same gallery Start.
+
+        Args:
+            session (LinkingSession): Original still-current linked Photos session.
+            gallery (int): Gallery from the command that needed a folder.
+        Returns:
+            None: Resumes the latest gallery Start only after verified folder save.
+        """
+        choose = self.choose_watcher_folder
+        if choose is None or not self._owns_gallery(session, gallery):
+            QT_PHOTOS_LOGGER.info('Qt Watcher Start: stage=folder_picker_unavailable')
+            return
+        self._choosing_contextual_folder = True
+
+        def folder_finished(saved: bool) -> None:
+            """Apply the folder result to the newest still-pending Start.
+
+            Args:
+                saved (bool): Whether the Settings owner verified the exact folder.
+            Returns:
+                None: Continues the current command or withdraws its folder request.
+            """
+            self._choosing_contextual_folder = False
+            if not saved:
+                self._pending_contextual_watcher = None
+                self.status_message(gettext('Choose a folder to watch before starting.'))
+                return
+            if self._pending_contextual_watcher is None:
+                self._pending_contextual_watcher = session, gallery
+            self._continue_contextual_watcher()
+
+        choose(folder_finished)
     def _start_preload(
         self, session: LinkingSession, gallery: int, *,
         pinned: bool | None = None, thumbnails_only: bool = False,
@@ -1613,7 +1738,7 @@ class QtPhotosActionsMixin:
             confirmed = command(cancelled)
             publish(confirmed if isinstance(
                 confirmed,
-                (AdminScopeUpgradeCommitted, CreatedGallery, UnlinkedSite),
+                (AdminScopeUpgradeCommitted, CreatedGallery, UnlinkedSite, WatcherStartNotice),
             ) else success)
 
         self._maintenance.submit(run)
@@ -1637,6 +1762,11 @@ class QtPhotosActionsMixin:
         """
         if isinstance(result, str):
             self.status_message(result)
+            return
+        if isinstance(result, WatcherStartNotice):
+            self.status_message(result.caption)
+            if result.choose_folder:
+                self._contextual_folder_request = result.session, result.gallery
             return
         if isinstance(result, LinkedRecoveryObservation):
             if self._gallery_picker_token != result.picker_token:
@@ -1739,6 +1869,11 @@ class QtPhotosActionsMixin:
                 if self._session is not None:
                     self._viewport_timer.start()
         self.work_changed.emit(False)
+        folder_request, self._contextual_folder_request = self._contextual_folder_request, None
+        if folder_request is not None and not failure:
+            if self._pending_contextual_watcher is None:
+                self._prompt_contextual_watch_folder(*folder_request)
+            return
         photo_refresh = self._refresh_photos_after_action
         self._refresh_photos_after_action = None
         if photo_refresh is not None:

@@ -69,6 +69,7 @@ class QtReadLane(QObject, Generic[ReadValue]):
             None: Creates a lane with no admitted operation.
         """
         super().__init__(parent)
+        self._owner_name = type(parent).__name__
         self._receive = receive
         self._finish = finish
         self._dispose = dispose
@@ -197,6 +198,11 @@ class QtReadLane(QObject, Generic[ReadValue]):
                     # Even a completed worker owns its buffered terminal.
                     return
                 rejected = True
+            logging.getLogger(__name__).warning(
+                'Qt worker admission failed: owner=%s task=%s error=%s',
+                self._owner_name, getattr(task, '__qualname__', type(task).__name__),
+                type(error).__name__,
+            )
             self._active = False
             if not self._closed.is_set():
                 try:
@@ -229,6 +235,11 @@ class QtReadLane(QObject, Generic[ReadValue]):
             pass
         except BaseException as error:  # noqa: BLE001
             failure = type(error).__name__
+            logging.getLogger(__name__).warning(
+                'Qt worker failed: owner=%s task=%s error=%s',
+                self._owner_name, getattr(task, '__qualname__', type(task).__name__),
+                failure,
+            )
         finally:
             terminal = _ReadEvent(generation, None, True, failure)
             with self._terminal_lock:

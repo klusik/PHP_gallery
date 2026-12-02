@@ -844,9 +844,26 @@ class AdminScopeUpgradeCommitted:
 
     tree_state: PhotosTreePreferences
 
+@dataclass(frozen=True)
+class WatcherStartNotice:
+    """Present a scoped Start refusal and optionally request its missing folder.
+
+    Attributes:
+        session (LinkingSession): Exact Photos session that requested Start.
+        gallery (int): Selected physical gallery to retain through folder choice.
+        caption (str): Localized status without raw worker or server text.
+        choose_folder (bool): Whether the source folder has to be chosen.
+    """
+
+    session: LinkingSession = field(repr=False)
+    gallery: int
+    caption: str
+    choose_folder: bool = False
+
+
 GalleryActionResult = (
     AdminScopeUpgradeCommitted | CreatedGallery | UnlinkedSite
-    | LinkedPhoto | tuple[int, ...] | None
+    | LinkedPhoto | WatcherStartNotice | tuple[int, ...] | None
 )
 
 @dataclass(frozen=True)
@@ -877,7 +894,7 @@ class LinkedRecoveryObservation:
 
 GalleryMaintenanceResult = (
     str | AdminScopeUpgradeCommitted | CreatedGallery | UnlinkedSite
-    | LinkedRecoveryObservation
+    | LinkedRecoveryObservation | WatcherStartNotice
 )
 
 __all__ = [name for name in globals() if not name.startswith('__')]
