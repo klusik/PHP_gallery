@@ -231,6 +231,9 @@ function request_scheduler_execute_owner(
                 return 'completed';
             }
             if (($after['status'] ?? '') === 'failed') {
+                if (!empty($after['preparation_retry_scheduled']) && empty($after['recovery_blocked'])) {
+                    return 'skipped';
+                }
                 return 'failed';
             }
             return ($after['id'] ?? '') !== ($active['id'] ?? '')

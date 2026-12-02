@@ -439,11 +439,13 @@ function view_render_update_job_card(
     echo
         '<p class="muted" data-update-job-message>'
             . e(
-                (string) (
-                    !empty($job['runtime_waiting'])
+                !empty($job['retry_at'])
+                    ? t('admin.updates.job_automatic_retry_at', [
+                        'time' => date('Y-m-d H:i:s', (int) $job['retry_at']),
+                    ])
+                    : (!empty($job['runtime_waiting'])
                         ? t('admin.updates.job_waiting_runtime')
-                        : ($progress['message'] ?? 'Update job is ready to continue.')
-                ),
+                        : (string) ($progress['message'] ?? 'Update job is ready to continue.')),
             )
             . '</p>';
     echo
@@ -461,8 +463,11 @@ function view_render_update_job_card(
             . e((string) (int) ($job['attempts'] ?? 0))
             . '</span></p><p class="muted" data-update-job-runs-hint>'
             . e(t('admin.updates.job_runs_hint'))
+            . '</p><p class="muted" data-update-job-retry-reference'
+            . (empty($job['retry_at']) ? ' hidden' : '') . '>'
+            . e((string) ($job['error']['reference'] ?? ''))
             . '</p></details>';
-    if (!empty($job['error']) && is_array($job['error'])) {
+    if (empty($job['retry_at']) && !empty($job['error']) && is_array($job['error'])) {
         echo
             '<div class="notice" data-update-job-error>'
                 . e((string) ($job['error']['message'] ?? 'Update failed.'))
@@ -582,15 +587,20 @@ function view_render_update_release_summary(array $viewModel): void
         ? t('admin.updates.channel_beta')
         : t('admin.updates.channel_stable');
     // $updateStateLabel stores the high-level update state displayed in the summary.
-    $updateStateLabel = !empty($status['error'])
-        ? t('admin.updates.check_failed', 'Check failed')
-        : (
-            !empty($status['update_available'])
-                ? t('admin.updates.update_available', 'Update available')
-                : t('admin.updates.current')
-        );
+    $discoveryState = (string) ($status['discovery_state'] ?? '');
+    $discoveryDeferred = $discoveryState === 'unavailable'
+        || !empty($status['github_policy_wait']['active']);
+    $updateStateLabel = match (true) {
+        $discoveryDeferred => t('admin.updates.release_metadata_deferred'),
+        ($status['discovery_reason'] ?? '') === 'tag_identity_mismatch' =>
+            t('admin.updates.release_identity_invalid'),
+        $discoveryState === 'unknown' => t('admin.updates.release_publication_waiting'),
+        !empty($status['error']) => t('admin.updates.check_failed', 'Check failed'),
+        !empty($status['update_available']) => t('admin.updates.update_available', 'Update available'),
+        default => t('admin.updates.current'),
+    };
     // $updateStateClass stores a neutral class name for update state styling.
-    $updateStateClass = !empty($status['error'])
+    $updateStateClass = !empty($status['error']) && !$discoveryDeferred
         ? 'is-warning'
         : (!empty($status['update_available']) ? 'is-attention' : 'is-ok');
 
@@ -663,7 +673,7 @@ function view_render_update_release_summary(array $viewModel): void
             )
             . '</dd></div>';
     echo '</dl>';
-    if (!empty($status['error'])) {
+    if (!empty($status['error']) && !$discoveryDeferred) {
         echo
             '<p class="muted">Update metadata check failed. Reference: <code>'
                 . e((string) ($viewModel['status_error_reference'] ?? ''))
@@ -923,7 +933,7 @@ function view_render_update_patch_notes_viewer(array $viewModel): string
 /** Render the Updates workspace. @param array<string,mixed> $viewModel Prepared page state. @return void Emits HTML. */
 /**
  * Render the replaceable GitHub diagnostics from observed response headers.
- * @param array<string,mixed> $viewModel Prepared repository and gateway status.
+ * @param array{github_api_status?:array<string,mixed>,status?:array<string,mixed>,repository?:string,github_project_url?:string,...<string,mixed>} $viewModel Prepared repository and gateway status.
  * @return string Diagnostics markup without any remote request.
  */
 function view_render_update_api_status(array $viewModel): string
@@ -1063,6 +1073,7 @@ function view_render_update_api_status(array $viewModel): string
 function view_render_admin_update_page(array $viewModel): void
 {
     $status = (array) ($viewModel['status'] ?? []);
+    $discovery = (array) ($status['discovery_evidence'] ?? []);
     $autoupdateStatus = (array) ($viewModel['autoupdate_status'] ?? []);
     $githubApiStatus = (array) ($viewModel['github_api_status'] ?? []);
     $activeUpdateJob = isset($viewModel['active_update_job'])
@@ -1098,6 +1109,8 @@ function view_render_admin_update_page(array $viewModel): void
         'runs-hint' => 'job_runs_hint',
         'stage-label' => 'job_stage_label',
         'waiting-runtime' => 'job_waiting_runtime',
+        'retry-waiting' => 'job_automatic_retry_title',
+        'retry-at' => 'job_automatic_retry_at',
         'continuing' => 'job_continuing',
         'retry' => 'job_retry',
         'pause' => 'pause',
@@ -1304,7 +1317,12 @@ function view_render_admin_update_page(array $viewModel): void
                 . '</p>';
     }
     // $autoupdateLastResult stores the last persisted automatic updater result, if any.
-    $autoupdateLastResult = (string) ($autoupdateStatus['last_result'] ?? '');
+    $autoupdateLastResult = match ((string) ($autoupdateStatus['last_result'] ?? '')) {
+        'awaiting_publication' => t('admin.updates.release_publication_waiting'),
+        'metadata_deferred' => t('admin.updates.release_metadata_deferred'),
+        'release_deferred' => t('admin.updates.job_automatic_retry_title'),
+        default => (string) ($autoupdateStatus['last_result'] ?? ''),
+    };
     echo
         '<p class="muted"><strong>'
             . e(t('admin.updates.autoupdate_last_result_label', 'Last result'))
@@ -1393,7 +1411,17 @@ function view_render_admin_update_page(array $viewModel): void
                 'admin.updates.patch_notes_page_hint',
                 'Select an installed, latest, or older version without reloading the full admin page.',
             ))
-            . '</p></div>';
+            . '</p>';
+    if ($discovery !== []) {
+        echo '<p class="muted"><code>'
+            . e((string) ($discovery['endpoint'] ?? ''))
+            . '</code>';
+        if (!empty($discovery['http_status'])) {
+            echo ' · HTTP ' . e((string) $discovery['http_status']);
+        }
+        echo '</p>';
+    }
+    echo '</div>';
     echo
         '<div data-update-patch-notes>'
             . view_render_update_patch_notes_viewer($viewModel)

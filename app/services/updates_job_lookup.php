@@ -259,16 +259,35 @@ function application_update_manifest_mismatch_message(): string
  * @param scalar|array<array-key,mixed>|object{}|resource|null $error A Throwable
  *     contributes its message; other values are string-cast only to derive the
  *     opaque reference and retry classification. Sensitive details are omitted.
+ * @param string|null $classification Optional receiver for a recognized legacy failure category.
  * @return array{message:string,reference:string,retryable:bool} Safe message,
  *     opaque diagnostic reference and retryability, without internal details.
  */
-function application_update_safe_error(mixed $error): array
+function application_update_safe_error(mixed $error, ?string &$classification = null): array
 {
     $internal = $error instanceof Throwable
         ? $error->getMessage()
         : (string) $error;
     $reference = application_update_error_reference($internal);
     $lower = strtolower($internal);
+    // Older filesystem helpers report these fixed storage operations through
+    // RuntimeException. Keep any private paths in the redaction owner.
+    $classification = (
+        str_starts_with($internal, 'Could not create update directory:')
+        || str_starts_with($internal, 'Update directory is not writable:')
+        || in_array($internal, [
+            'Could not measure update archive bytes.',
+            'Could not create an extracted update file.',
+            'Extracted update file failed size verification.',
+            'Could not commit an extracted update file.',
+            'Could not stage a prepared update file.',
+            'Could not commit a prepared update file.',
+            'Could not prepare rollback snapshot file.',
+            'Could not prepare rollback snapshot directory.',
+            'Could not persist update job state.',
+            'Could not commit update job state.',
+        ], true)
+    ) ? 'local_storage' : null;
 
     $retryable = !($error instanceof \Error)
         && !str_contains($lower, 'call to undefined function');

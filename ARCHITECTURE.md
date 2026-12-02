@@ -3735,6 +3735,22 @@ button requests, pure-PHP entry points, and automatic background updates. Legacy
 functions in `updates_install.php` now start a durable job instead of
 downloading, extracting, copying, migrating, and cleaning in one request.
 
+Automatic stable eligibility is sourced from GitHub's published latest stable
+release, independently of mutable `main`/`master` version markers. The release
+must be published, non-draft and non-prerelease, use the canonical
+`v_<version>` tag, and expose one uploaded `production.zip` with release/asset
+ids, canonical URL, positive size and provider SHA-256. The exact Git tag ref is
+resolved and annotated tags are peeled to a commit before stable availability
+is offered. The updater persists that identity before transfer and verifies the
+downloaded length, raw digest, archive structure and target version. Explicit
+Advanced commit installs retain their separate beta/develop/feature source
+semantics; newly created Advanced commit jobs use only their selected source
+archive, while stable jobs download the exact production asset directly. This
+discovery change does not alter production membership,
+updater-owned paths, cleanup of already deployed files, or identities in
+already persisted jobs. Automatic installation requires a strictly newer
+version; same or older stable releases remain explicit return choices.
+
 ### Durable state machine and checkpoints
 
 Release jobs use the ordered stages
@@ -3753,9 +3769,12 @@ budget leaves a five-second reserve. Enabled request-time automatic discovery
 uses the saved 5/15/30/60-minute interval, default five minutes; GitHub headers
 and
 server-provided backoff windows remain authoritative. Remote release-metadata
-discovery is separately bounded to approximately eight seconds and divides the
-remaining budget across unprobed stable branches; a discovery invocation that
-creates a background update does not also download package bytes. Remote
+discovery is separately bounded to approximately eight seconds and shares its
+remaining budget across published release, exact tag-ref and asset metadata
+reads; a discovery invocation that creates a background update does not also
+download package bytes. A missing or incomplete publication remains nonterminal
+and starts no job; absence is not retained as a durable eligibility decision,
+so later discovery can observe publication. Remote
 patch-note refresh uses a five-second transport timeout and falls back to
 bundled notes. These are scheduling limits, not promises: reverse-proxy,
 FastCGI, web-server, browser, and hosting control-plane limits cannot be
@@ -3774,23 +3793,25 @@ retain their existing presentation.
 The `download` stage streams the ZIP to disk and resumes with HTTP Range when
 supported. The first trusted archive URL is persisted for the job. Response
 `ETag` or `Last-Modified` validators are retained and resumed requests send
-`If-Range`; if a stable branch head changes and the origin returns a fresh
-`200`, the local partial archive is truncated before new bytes are accepted.
+`If-Range`; if an explicit source-archive response changes and the origin
+returns a fresh `200`, the local partial archive is truncated before new bytes
+are accepted. Stable jobs begin directly from their selected production asset.
 Completion is checked against the known response size when available.
 Archive-size reads explicitly invalidate PHP's stat cache, including when an
 existing empty or partial file is overwritten. Stream writes must consume the
 whole chunk, and only successful 200/206 responses may supply package data.
-After three incomplete HTTP 200 restarts of a requested continuation, download
-selection advances in separate bounded metadata slices: pinned bootstrap
-version, published `production.zip` metadata, and exact tag-to-commit identity.
-The alternative retains the original full commit, discards the source prefix
-only after verification, and pins the provider's raw SHA-256 and byte count.
-Its canonical URL is derived from the repository and verified version; it is
-not an arbitrary provider URL. The raw asset digest is mandatory before
-extraction even when publisher per-file sweeps are disabled. Flat production
-archives and historical GitHub wrapper directories share subsequent validation,
-planning and activation. Failed archive retries clear every selection/digest
-receipt without changing the original commit. Missing/unpublished assets and
+The legacy source-to-production-asset fallback remains available only to
+already persisted jobs. Its bounded metadata slices bind the published asset
+and exact tag ref to that job's original full commit before discarding a source
+prefix; they pin provider SHA-256 and byte count. The canonical URL is derived
+from the repository and verified version, never accepted as an arbitrary
+provider URL. New Advanced commit jobs do not use this fallback. The raw asset
+digest is mandatory before extraction even when publisher per-file sweeps are disabled. Flat
+production archives and historical GitHub wrapper directories share subsequent validation,
+planning and activation. Failed retries preserve the selected immutable
+identity and completed checkpoints without changing the original commit;
+incomplete transfer bytes can be restarted independently. Missing/unpublished
+assets and
 unsupported older installed clients remain documented operational boundaries.
 `archive_validate` rejects unsafe absolute/traversal paths, symbolic links, more
 than 20,000 entries, files above 32 MiB, and more than 512 MiB total
@@ -3867,10 +3888,22 @@ migrations complete before the job records `runtime_committed` and begins
 resumable physical cleanup.
 
 An open-slice receipt detects worker death. Transient failures retry the same
-pinned package up to three times with 60/120/240-second backoffs. After 600
-seconds a failed job can release an untouched installation. An old job already
+pinned package up to three times with 60/120/240-second backoffs, always
+honoring provider waits; the historical retry budget remains intact. Once those
+retries stop, the 30-minute hard-reset window starts at the last failure. An
+eligible visit or cron can then release a stopped pre-activation job's active
+pointer automatically, without an Admin click, only when original-byte evidence
+proves that installation is untouched and no live-write intent began. The job,
+backups, trusted package bytes and completed checkpoints remain. A valid same
+transient candidate can resume from them immediately after the window, subject
+to provider waits; deterministically invalid artifacts remain excluded and
+enabled discovery can then select a newer release. An old job already
 at `activate` requires verified original and backup bytes and proof that new
-paths are still absent. Later discovery excludes matching failed identities.
+paths are still absent. Later discovery excludes deterministic invalid
+identities; a valid transient candidate retains its same-package resume path.
+Once live-write intent exists, automatic release is forbidden and recovery
+remains forward-only. The ten-minute inspection deadline for an abandoned
+manual slice is separate and unchanged. Manual FTP/repair policies are unchanged.
 
 After a file write, recovery finishes forward with the same package or a
 compatible replacement. The live installer retains original snapshots and

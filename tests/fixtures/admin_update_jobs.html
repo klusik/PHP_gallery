@@ -20,7 +20,7 @@ License: MIT
 <main><a id="open" href="/fixture-page" data-gallery-side-panel-link data-gallery-side-panel-url="/fixture-page?panel=1" data-admin-side-panel-workflow="updates" data-admin-side-panel-title="Updates">Open updates</a></main>
 <pre id="results">BROWSER PENDING</pre>
 <script type="module">
-import {setupAdminUpdateJobs} from '/public/assets/gallery-modules/admin-update-jobs.js?v=20261026-activation-drain-v4';
+import {setupAdminUpdateJobs} from '/public/assets/gallery-modules/admin-update-jobs.js?v=20261202-automatic-retry';
 import {setupAdminNavdataUpdateFeedback} from '/public/assets/gallery-modules/admin-navdata-update.js?v=20261002-navdata-ajax-v1';
 import {setupAdminRouteNavdata} from '/public/assets/gallery-modules/admin-route-navdata.js?v=20261005-route-navdata-v2';
 import {setupAdminGallerySidePanel} from '/public/assets/gallery-modules/admin-side-panel.js';
@@ -32,6 +32,7 @@ let reads = 0;
 let failRead = false;
 let failJob = false;
 let recoveryBlocked = false;
+let waitingForAutomaticRetry = false;
 let releaseVerification;
 let pauseScenario = false;
 let pauseResumed = false;
@@ -151,7 +152,19 @@ window.fetch = /** Intercept only fixture endpoints; no updater files or GitHub 
         const action = options.body.get('update_action');
         if (action === 'check_due') { periodicChecks++; return json({ok:true, html:summary(true), notes_html:notes('old')}); }
         if (action === 'force_check') { forcedChecks++; return json({ok:true, html:summary(false), notes_html:notes('new')}); }
-        if (action === 'stable_update') { starts++; return json({ok: true, job: job('running')}); }
+        if (action === 'stable_update') {
+            starts++;
+            if (waitingForAutomaticRetry) {
+                return json({ok: true, job: {
+                    ...job('failed'),
+                    retry_at: Date.parse('2026-12-03T00:00:00Z') / 1000,
+                    can_resume: false,
+                    can_reset: false,
+                    error: {message:'Upstream transport temporarily unavailable', reference:'FIXTURE-RETRY'},
+                }});
+            }
+            return json({ok: true, job: job('running')});
+        }
         if (action === 'finish_manual_deployment' || action === 'reset_updater') {
             replacementRequests++;
             return json({ok:true,job:replacementRequests === 1
@@ -466,6 +479,25 @@ try {
     await until(() => routeChecks === 7 && typeof releaseRoute === 'function');
     check(lastRouteGallery === '77' && !newEditor.querySelector('[type="submit"]').disabled, 'Post-create completion uses the server-assigned gallery identity independently of an empty route field');
     releaseRoute(); releaseRoute = null;
+    waitingForAutomaticRetry = true;
+    const beforeWait = continuations;
+    release.innerHTML = summary(true);
+    release.querySelector('[data-update-job-form]').requestSubmit();
+    await until(() => scope.querySelector('[data-update-job-title]').textContent === 'Update will continue automatically');
+    // The existing desktop and narrow fixture viewports exercise both job cards.
+    for (const width of [1280, 390]) {
+        await fixtureFetch('/__viewport?width=' + width);
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        for (const currentScope of panel.querySelectorAll('[data-update-job-scope]')) {
+            const reference = currentScope.querySelector('[data-update-job-retry-reference]');
+            check(currentScope.querySelector('[data-update-job-message]').textContent.startsWith('Next automatic attempt after')
+                && currentScope.querySelector('[data-update-job-error]').hidden
+                && !reference.hidden && reference.textContent === 'FIXTURE-RETRY'
+                && !currentScope.querySelector('[data-update-job-retry]'),
+                'A scheduled recovery shows its next opportunity and retains details without requiring Retry at ' + width);
+        }
+    }
+    check(continuations === beforeWait, 'A scheduled failure does not restart the worker from the drawer');
     document.getElementById('results').textContent = 'BROWSER PASS: ' + assertions + ' updater and route-navdata assertions';
 } catch (error) {
     document.getElementById('results').textContent = 'BROWSER FAIL: ' + error.message + '\n' + error.stack;

@@ -8457,8 +8457,9 @@ cron. Požadavky odmítnuté SEO ochranou tuto práci nespouštějí.
 Nastavená adresa instalace musí být ze~serveru dostupná s~platným TLS.
 Ztracené předání vyprší po~120~sekundách a~další návštěva je~může obnovit.
 Čekání na~GitHub a~selhání workeru mohou postup odložit. Pět minut určuje
-splatnost kontroly, nikoli celkovou délku instalace; nové budoucí vydání
-stále potřebuje vhodnou návštěvu. Viz~\filepath{docs/AUTOUPDATE.md}.
+splatnost kontroly, nikoli celkovou délku instalace; nové vydání i~opakování
+po~cooldownu vyžaduje způsobilou návštěvu, pokud hosting nemá další worker ani
+nastavený cron. Viz~\filepath{docs/AUTOUPDATE.md}.
 
 Kompaktní přehled vydání sdružuje nainstalovanou a~dostupnou verzi, kanál, stav
 a~hlavní akce; podrobnosti repozitáře a~GitHub API zůstávají ve sbalené
@@ -8490,6 +8491,26 @@ a~verzované poznámky k~vydání dostupného kanálu, aby si vlastník mohl vyd
 prohlédnout před zahájením úlohy. Stabilní a~beta kanály zůstávají samostatnými
 volbami; označení Beta náleží volbě vydání v~rozhraní administrace a~nemění
 terminologii trvalých úloh ani manifestu aktualizátoru.
+
+Automatická stabilní aktualizace vychází pouze ze zveřejněného stabilního
+vydání GitHubu, nikoli z~měnícího se ukazatele verze na~\codeword{main} či
+\codeword{master}. Vydání musí být zveřejněné, nesmí jít o~návrh ani
+předběžné vydání, musí používat kanonický tag \codeword{v\_<version>} a~mít
+jeden nahraný \filepath{production.zip} s~ID vydání a~přílohy, kanonickou URL,
+kladnou velikostí a~SHA-256 od~poskytovatele. Přesný tag se~ověří až na~úplný
+commit, včetně anotovaných tagů. Úloha uloží identitu před přenosem a~stáhne
+přímo odpovídající produkční balíček; ověří jeho velikost, surový hash,
+strukturu archivu a~cílovou verzi. Chybějící či neúplné
+vydání zůstává neznámé a~nevytváří úlohu. Pokročilé nástroje nadále umožňují
+výslovnou instalaci úplného commitu z~beta, develop či feature zdroje. Nové
+výslovné úlohy zůstávají u~vybraného zdrojového archivu. Přechod na~produkční
+balíček zůstává pouze u~starších trvalých úloh a~musí odpovídat jejich původnímu
+commitu. Tato změna neovlivňuje členství produkčního balíčku, vlastnictví
+souborů updaterem ani úklid již nasazených souborů. Automatická stabilní
+instalace vyžaduje novější verzi;
+stejné či starší vydání zůstává dostupné pro výslovný návrat ke stabilní verzi.
+Trvalé úlohy zachovávají uloženou identitu balíčku a~kontrolní body. Produkční
+ZIP může být větší než zdrojový archiv; úspora bajtů není zaručena.
 
 Poznámky k~vydání se uchovávají jako původní Markdown v~nainstalovaném souboru
 \filepath{PATCH_NOTES.md} a~v~mezipaměti jednotlivých verzí. Prohlížeč poznámek
@@ -8527,8 +8548,10 @@ minut. Každé spuštění provádí omezené vyhledání nebo posouvá existuj�
 pozadí; správnost nezávisí na \codeword{set_time_limit()} ani
 \codeword{ignore_user_abort()}.
 
-Ignoruje-li zdrojový server Range, tři nedokončené restarty celé odpovědi
-přepnou stejnou úlohu na publikovaný \filepath{production.zip}.
+U~starší trvalé úlohy, která již používá přechod ze zdrojového archivu na vydání,
+ignoruje-li zdrojový server Range, tři nedokončené restarty celé odpovědi mohou
+přepnout úlohu na publikovaný
+\filepath{production.zip}.
 Samostatné omezené požadavky na metadata musí potvrdit, že tag vydání ukazuje
 na původní úplný commit a~že příloha má kanonickou adresu, počet bajtů
 a~SHA-256.
@@ -8564,12 +8587,27 @@ migrace. Pokud hosting vyžaduje zbývající migrace nebo výslovné vypořád�
 důkazy a~může odklidit staré markery. \ui{Nainstalovat stable} stáhne
 kompatibilní balík a~umožní nahradit zastavenou úlohu i~přeinstalovat verzi.
 
+U~instalace verze~1.8.10, jejíž starý updater nezvládne první přechod,
+nasaďte celý zveřejněný \filepath{production.zip} přes FTP jako překrytí
+stávajících souborů a~podle potřeby použijte \ui{Dokončit FTP aktualizaci}.
+Zachovejte \filepath{config.php}, média, obsah databáze a~zálohy updateru.
+Tento první přechod sám o~sobě nedokazuje bezobslužný běh dalších aktualizací.
+
 \ui{Pozastavit} platí od~dalšího bezpečného bodu. Pokračování použije stejný
-připnutý balík. Přechodné chyby lze zkusit znovu po~60, 120 a~240 sekundách.
-Po~deseti minutách může nedotčená instalace uvolnit úlohu. Po~prvním zápisu
-dokončete stejný balík nebo použijte ověřenou kompatibilní náhradu. Původní
-soubory zůstávají v~záloze pro~koordinovanou opravu. Migrace běží dopředu
-a~musí snést opakování po~přerušení.
+updater může po~přechodné chybě zkusit stáhnout stejný artefakt znovu po~60,
+120 a~240 sekundách, vždy s~respektem k~delší čekací době poskytovatele.
+Po~skončení těchto historických pokusů začne od~posledního selhání běžet
+30minutová lhůta pro~hard reset. Způsobilá návštěva nebo cron může po~ní
+automaticky uvolnit zastavenou úlohu před aktivací, pokud důkazy potvrzují,
+že nezačal zápis do~běžící instalace. Není potřeba zásah v~Adminu. Úloha
+zachová ověřené bajty, kontrolní body i~zálohu. Platný opakovaný kandidát může
+hned poté pokračovat ze zachovaných dat, s~respektem k~čekání poskytovatele;
+deterministicky neplatné artefakty zůstávají vyřazené. Zapnuté automatické
+kontroly mohou objevit novější stabilní vydání. Po~začátku zápisu se~úloha
+automaticky neuvolní a~obnova pokračuje dopředu. Samostatná desetiminutová
+kontrola přerušeného manuálního workeru ani pravidla FTP opravy se~nemění.
+Původní soubory zůstávají v~záloze pro~koordinovanou opravu. Migrace běží
+dopředu a~musí snést opakování po~přerušení.
 
 \important{Uchovejte konzistentní zálohu databáze a~souborů. Po~aktualizaci
 ověřte veřejné galerie, přístup, nahrávání i~Admin. Při výměně souborů musí

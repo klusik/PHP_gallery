@@ -36,17 +36,74 @@ namespace Gallery\Services {
      * @param int $timeoutSeconds Bounded caller deadline.
      * @param list<string> $headers Requested provider media types.
      * @param bool $strict Whether transport errors should throw.
+     * @param bool $allowNotFound Whether a missing published release is ordinary.
      * @return array{body:string,status:int,headers:array<string,string>} Synthetic provider response.
      */
-    function cms_github_api_get(string $url, int $timeoutSeconds, array $headers = [], bool $strict = false): array
+    function cms_github_api_get(
+        string $url,
+        int $timeoutSeconds,
+        array $headers = [],
+        bool $strict = false,
+        bool $allowNotFound = false,
+    ): array
     {
         $GLOBALS['recovery_remote_calls'] = (int) ($GLOBALS['recovery_remote_calls'] ?? 0) + 1;
         $version = (string) ($GLOBALS['recovery_remote_version'] ?? '1.2.0');
-        $body = str_contains($url, '/commits/')
-            ? json_encode(['sha' => $GLOBALS['recovery_remote_commit'] ?? str_repeat('a', 40)], JSON_THROW_ON_ERROR)
-            : (str_contains($url, 'PATCH_NOTES.md') ? '## ' . $version
-                : "<?php const CMS_VERSION = '" . $version . "';");
-        return ['body' => $body, 'status' => 200, 'headers' => []];
+        $status = 200;
+        if (str_contains($url, '/releases/latest')) {
+            if (($GLOBALS['recovery_release_state'] ?? 'published') === 'missing') {
+                $status = $allowNotFound ? 404 : 500;
+                $body = '';
+            } else {
+                $publishedVersion = (string) (
+                    $GLOBALS['recovery_published_version'] ?? $version
+                );
+                $resolvedCommit = (string) (
+                    $GLOBALS['recovery_remote_commit'] ?? str_repeat('a', 40)
+                );
+                // Positive provider identities describe a synthetic complete
+                // asset; these fixture values are not production limits.
+                $release = [
+                    'id' => 4630,
+                    'tag_name' => 'v_' . $publishedVersion,
+                    'published_at' => '2026-12-01T00:00:00Z',
+                    'draft' => ($GLOBALS['recovery_release_state'] ?? '') === 'draft',
+                    'prerelease' => false,
+                    'target_commitish' => $resolvedCommit,
+                    'assets' => [[
+                        'id' => 4631,
+                        'name' => 'production.zip',
+                        'state' => 'uploaded',
+                        'browser_download_url' => 'https://github.com/fixture/gallery/releases/download/v_'
+                            . $publishedVersion . '/production.zip',
+                        'size' => 4096,
+                        'digest' => 'sha256:' . str_repeat('d', 64),
+                    ]],
+                ];
+                if (($GLOBALS['recovery_release_state'] ?? '') === 'incomplete') {
+                    unset($release['assets'][0]['digest']);
+                }
+                $body = json_encode($release, JSON_THROW_ON_ERROR);
+            }
+        } elseif (str_contains($url, '/git/ref/tags/')) {
+            $tag = substr($url, (int) strrpos($url, '/') + 1);
+            $body = json_encode([
+                'ref' => 'refs/tags/' . $tag,
+                'object' => [
+                    'sha' => $GLOBALS['recovery_remote_commit'] ?? str_repeat('a', 40),
+                    'type' => 'commit',
+                ],
+            ], JSON_THROW_ON_ERROR);
+        } elseif (str_contains($url, '/commits/')) {
+            $body = json_encode([
+                'sha' => $GLOBALS['recovery_remote_commit'] ?? str_repeat('a', 40),
+            ], JSON_THROW_ON_ERROR);
+        } else {
+            $body = str_contains($url, 'PATCH_NOTES.md')
+                ? '## ' . $version
+                : "<?php const CMS_VERSION = '" . $version . "';";
+        }
+        return ['body' => $body, 'status' => $status, 'headers' => []];
     }
     /** Read isolated updater preferences. @param string $key Setting name. @param string $default Missing fallback. @return string Stored value. */
     function app_setting(string $key, string $default = ''): string
@@ -130,10 +187,11 @@ namespace {
      * Bound complete update execution in this disposable integration fixture.
      * Type: int. Units: worker slices. Scope: recovery_drain watchdog.
      * Consumers: actual updater state-machine loop.
-     * Rationale: 40 exceeds thirteen stages and the twenty-slice cleanup cap,
-     * while detecting a deadlock without weakening production worker budgets.
+     * Rationale: 180 covers bounded transfer-independent validation, staging,
+     * backup and cleanup slices for this full published archive while still
+     * detecting a deadlock without weakening production worker budgets.
      */
-    const RECOVERY_FIXTURE_DRAIN_SLICES = 40;
+    const RECOVERY_FIXTURE_DRAIN_SLICES = 180;
 
     if (in_array($argv[1] ?? '', ['--worker-probe', '--admission-probe'], true)) {
         $childRoot = \GalleryWorkflow\validateFixture((string) ($argv[2] ?? ''),
@@ -313,11 +371,13 @@ namespace {
     function recovery_mature(array $job): array
     {
         $job['auto_retries'] = \Gallery\Services\APPLICATION_UPDATE_AUTO_RETRY_LIMIT;
-        $job['error']['at'] = time() - \Gallery\Services\APPLICATION_UPDATE_RECOVERY_TIMEOUT_SECONDS - 1;
+        $job['error']['at'] = time()
+            - \Gallery\Services\APPLICATION_UPDATE_STOPPED_RESET_SECONDS
+            - 1;
         $job['result']['first_failure'] = $job['error'];
         $job['failure_first_at'] = $job['error']['at'];
         $job['recovery_not_before'] = $job['error']['at']
-            + \Gallery\Services\APPLICATION_UPDATE_RECOVERY_TIMEOUT_SECONDS;
+            + \Gallery\Services\APPLICATION_UPDATE_STOPPED_RESET_SECONDS;
         \Gallery\Services\application_update_save_job($job);
         return $job;
     }
@@ -398,7 +458,12 @@ namespace {
             $job = \Gallery\Services\application_update_process_job($jobId);
             if (($job['status'] ?? '') !== 'running') { return $job; }
         }
-        throw new \RuntimeException('Update worker exceeded its bounded fixture watchdog.');
+        throw new \RuntimeException(
+            'Update worker exceeded its bounded fixture watchdog at stage '
+                . (string) ($job['stage'] ?? 'unknown')
+                . ' with progress '
+                . json_encode($job['progress'] ?? [], JSON_THROW_ON_ERROR),
+        );
     }
 
     // Twelve random bytes match the existing fixture helper's ownership format.
@@ -469,10 +534,10 @@ namespace {
             recovery_check(!\Gallery\Services\application_update_failed_recovery_due($before, time()),
                 'A fresh failure skipped retry backoff.');
             $before['auto_retries'] = \Gallery\Services\APPLICATION_UPDATE_AUTO_RETRY_LIMIT;
-            $before['result']['first_failure'] = ['at' => time()
-                - \Gallery\Services\APPLICATION_UPDATE_RECOVERY_TIMEOUT_SECONDS + 1];
+            $before['error']['at'] = time()
+                - \Gallery\Services\APPLICATION_UPDATE_STOPPED_RESET_SECONDS + 1;
             recovery_check(!\Gallery\Services\application_update_failed_recovery_due($before, time()),
-                'Rollback started before the ten-minute failure timeout.');
+                'Untouched pre-activation files released before the 30-minute stopped-job deadline.');
             $before = recovery_mature($before);
             $released = \Gallery\Services\application_update_recover_failed_job($before['id']);
             recovery_check($released['status'] === 'failed' && !empty($released['result']['recovery_released'])
@@ -492,6 +557,127 @@ namespace {
             'Untouched activate checkpoint was mistaken for partial activation.');
         recovery_check(\Gallery\Services\application_update_recover_failed_job($pristine['id'])['id'] === $pristine['id'],
             'Repeated unchanged recovery allocated another job.');
+
+        $deadlineJob = recovery_source('download', 'api');
+        $failureAt = time();
+        $deadlineAt = $failureAt
+            + \Gallery\Services\APPLICATION_UPDATE_STOPPED_RESET_SECONDS;
+        $deadlineJob['auto_retries'] = \Gallery\Services\APPLICATION_UPDATE_AUTO_RETRY_LIMIT;
+        $deadlineJob['error'] = [
+            'reference' => 'INVALIDPACKAGE',
+            'message' => 'Deterministic package refusal.',
+            'retryable' => false,
+            'classification' => 'invalid_package',
+            'at' => $failureAt,
+        ];
+        $deadlineJob['failure_first_at'] = $failureAt;
+        $deadlineJob['result']['first_failure'] = $deadlineJob['error'];
+        \Gallery\Services\application_update_save_job($deadlineJob);
+        recovery_check(!\Gallery\Services\application_update_failed_recovery_due(
+            $deadlineJob,
+            $deadlineAt - 1,
+        ) && \Gallery\Services\application_update_failed_recovery_due(
+            $deadlineJob,
+            $deadlineAt,
+        ), 'Pre-activation recovery did not release exactly at its 30-minute boundary.');
+        \Gallery\Services\application_update_set_active_job(null);
+
+        $pinnedBytes = 'retained bytes from one selected release';
+        $deferredIdentity = [
+            'version' => '1.1.1',
+            'tag' => 'v_1.1.1',
+            'commit' => str_repeat('c', 40),
+            'release_id' => 4630,
+            'asset_id' => 4632,
+            'url' => 'https://github.com/fixture/gallery/releases/download/v_1.1.1/production.zip',
+            'bytes' => strlen($pinnedBytes),
+            'sha256' => hash('sha256', $pinnedBytes),
+        ];
+        $deferredJob = \Gallery\Services\application_update_start_job(
+            'stable_update',
+            ['branch' => 'main'],
+            'background',
+            $deferredIdentity,
+        );
+        $deferredPath = \Gallery\Services\application_update_job_dir(
+            $deferredJob['id'],
+        ) . '/package.zip';
+        file_put_contents($deferredPath, $pinnedBytes);
+        $deferredJob = \Gallery\Services\application_update_load_job(
+            $deferredJob['id'],
+        );
+        $deferredJob['status'] = 'failed';
+        $deferredJob['error'] = [
+            'reference' => 'TRANSIENT',
+            'message' => 'Temporary metadata transport failure.',
+            'retryable' => true,
+            'classification' => 'transport',
+            'at' => time(),
+        ];
+        $deferredJob = recovery_mature($deferredJob);
+        $deferred = \Gallery\Services\application_update_recover_failed_job(
+            $deferredJob['id'],
+        );
+        $deferredJob = \Gallery\Services\application_update_load_job(
+            $deferredJob['id'],
+        );
+        recovery_check($deferred['status'] === 'failed'
+            && !empty($deferredJob['result']['recovery_released'])
+            && $deferredJob['result']['recovery_outcome'] === 'deferred_before_activation'
+            && $deferredJob['auto_retries'] === \Gallery\Services\APPLICATION_UPDATE_AUTO_RETRY_LIMIT
+            && $deferredJob['checkpoints']['archive_release_asset'] === $deferredIdentity
+            && file_get_contents($deferredPath) === $pinnedBytes
+            && \Gallery\Services\application_update_active_job() === null,
+            'An exhausted transient stable job was not safely deferred with its pinned bytes.');
+        // A future due timestamp models a later cron slot without sleeping.
+        $deferredJob['result']['recovery_deferred_at'] = time()
+            + \Gallery\Services\APPLICATION_UPDATE_STOPPED_RESET_SECONDS;
+        \Gallery\Services\application_update_save_job($deferredJob);
+        $notDue = \Gallery\Services\application_update_start_job(
+            'stable_update',
+            ['branch' => 'main'],
+            'background',
+            $deferredIdentity,
+        );
+        recovery_check($notDue['id'] === $deferredJob['id']
+            && $notDue['status'] === 'failed'
+            && \Gallery\Services\application_update_active_job() === null
+            && file_get_contents($deferredPath) === $pinnedBytes,
+            'A future recovery checkpoint was readmitted before its persisted due time: '
+                . json_encode([
+                    'returned_id' => $notDue['id'],
+                    'returned_status' => $notDue['status'],
+                    'deferred_at' => $deferredJob['result']['recovery_deferred_at'],
+                    'now' => time(),
+                    'active' => \Gallery\Services\application_update_active_job()['id'] ?? null,
+                    'bytes_preserved' => file_get_contents($deferredPath) === $pinnedBytes,
+                ], JSON_THROW_ON_ERROR));
+        // Move only the owned durable deadline across the due boundary.
+        $deferredJob['result']['recovery_deferred_at'] = time() - 1;
+        \Gallery\Services\application_update_save_job($deferredJob);
+        $readmitted = \Gallery\Services\application_update_start_job(
+            'stable_update',
+            ['branch' => 'main'],
+            'background',
+            $deferredIdentity,
+        );
+        $readmittedState = \Gallery\Services\application_update_load_job(
+            $deferredJob['id'],
+        );
+        recovery_check($readmitted['id'] === $deferredJob['id']
+            && $readmitted['status'] === 'running'
+            && \Gallery\Services\application_update_active_job()['id'] === $deferredJob['id']
+            && $readmittedState['auto_retries'] === \Gallery\Services\APPLICATION_UPDATE_AUTO_RETRY_LIMIT
+            && $readmittedState['checkpoints']['archive_release_asset'] === $deferredIdentity
+            && file_get_contents($deferredPath) === $pinnedBytes,
+            'Due stable recovery created a new job, reset its budget or changed its pinned bytes.');
+        $cancelledDeferred = \Gallery\Services\application_update_cancel_job(
+            $deferredJob['id'],
+        );
+        recovery_check($cancelledDeferred['status'] === 'cancelled'
+            && \Gallery\Services\application_update_active_job() === null,
+            'The readmission fixture retained active ownership after its assertions.');
+
         foreach (['changed', 'created', 'backup', 'metadata', 'intent', 'migration'] as $kind) {
             $pristine = recovery_pristine_source($root);
             if ($kind === 'changed') { file_put_contents($root . '/app/bootstrap.php', 'partial activation'); }
@@ -589,25 +775,134 @@ namespace {
         recovery_package($root, '1.0.0', 'previous release still installed');
         $before = recovery_source('package_validate', 'api');
         $before['checkpoints']['archive_commit'] = str_repeat('b', 40);
+        $before['parameters']['distribution'] = 'published_release';
+        $before['checkpoints']['archive_release_asset'] = [
+            'version' => '1.1.0',
+            'tag' => 'v_1.1.0',
+            'commit' => str_repeat('b', 40),
+            'release_id' => 4630,
+            'asset_id' => 4631,
+            'url' => 'https://github.com/fixture/gallery/releases/download/v_1.1.0/production.zip',
+            'bytes' => 4096,
+            'sha256' => str_repeat('d', 64),
+        ];
+        $before['error']['classification'] = 'invalid_package';
+        $before['error']['retryable'] = false;
         $before = recovery_mature($before);
         $released = \Gallery\Services\application_update_recover_failed_job($before['id']);
-        recovery_check(!empty($released['result']['recovery_released']),
-            'Could not establish the pre-activation failure exclusion.');
+        $failedCommits = json_decode(
+            $GLOBALS['recovery_settings']['application_update_failed_commits'] ?? '[]',
+            true,
+        );
+        recovery_check(!empty($released['result']['recovery_released'])
+            && empty($released['result']['recovery_deferred_at'])
+            && in_array(str_repeat('b', 40), $failedCommits, true)
+            && $GLOBALS['recovery_settings']['application_update_failed_stable_version'] === '1.1.0',
+            'A deterministic bad package was deferred instead of quarantined.');
+        recovery_check(
+            ($GLOBALS['recovery_settings']['application_autoupdate_check_due_after_reset'] ?? '') === '1'
+                && \Gallery\Services\application_update_discovery_last_attempt_at() === 0,
+            'Releasing a stopped stable job did not make exactly one immediate discovery opportunity due.',
+        );
         $GLOBALS['recovery_remote_version'] = '1.1.0';
+        $GLOBALS['recovery_release_state'] = 'missing';
+        $jobsBeforePublication = glob(
+            \Gallery\Services\application_update_jobs_root() . '/jobs/*/job.json',
+        ) ?: [];
+        $startedBeforePublication = count(array_filter(
+            $GLOBALS['recovery_log_events'],
+            static fn(array $event): bool => $event['event'] === 'update.autoupdate_started',
+        ));
         \Gallery\Services\application_autoupdate_run_installing_check(true);
-        recovery_check(\Gallery\Services\application_update_active_job() === null,
+        $jobsAfterPublicationWait = glob(
+            \Gallery\Services\application_update_jobs_root() . '/jobs/*/job.json',
+        ) ?: [];
+        $waitingStatus = json_decode(
+            $GLOBALS['recovery_settings']['application_update_check_status_json'],
+            true,
+        );
+        recovery_check(\Gallery\Services\application_update_active_job() === null
+            && $jobsAfterPublicationWait === $jobsBeforePublication
+            && $GLOBALS['recovery_settings']['application_autoupdate_last_result']
+                === 'awaiting_publication'
+            && !isset($GLOBALS['recovery_settings']['application_autoupdate_check_due_after_reset'])
+            && \Gallery\Services\application_update_discovery_last_attempt_at() > 0
+            && $waitingStatus['discovery_state'] === 'unknown'
+            && count(array_filter(
+                $GLOBALS['recovery_log_events'],
+                static fn(array $event): bool => $event['event'] === 'update.autoupdate_started',
+            )) === $startedBeforePublication,
+            'A branch version ahead of an absent publication created an install job or start event.');
+        $GLOBALS['recovery_published_version'] = '1.1.0';
+        $GLOBALS['recovery_release_state'] = 'published';
+        \Gallery\Services\application_autoupdate_run_installing_check(true);
+        recovery_check(\Gallery\Services\application_update_active_job() === null
+            && $GLOBALS['recovery_settings']['application_autoupdate_last_result']
+                === 'failed_version_excluded:1.1.0',
             'Automatic discovery reinstalled the known failed stable version.');
         $GLOBALS['recovery_remote_version'] = '1.2.0';
+        $GLOBALS['recovery_published_version'] = '1.2.0';
+        $GLOBALS['recovery_remote_commit'] = str_repeat('b', 40);
+        $jobsBeforeFailedCommit = glob(
+            \Gallery\Services\application_update_jobs_root() . '/jobs/*/job.json',
+        ) ?: [];
+        \Gallery\Services\application_autoupdate_run_installing_check(true);
+        $jobsAfterFailedCommit = glob(
+            \Gallery\Services\application_update_jobs_root() . '/jobs/*/job.json',
+        ) ?: [];
+        recovery_check(\Gallery\Services\application_update_active_job() === null
+            && $jobsAfterFailedCommit === $jobsBeforeFailedCommit
+            && $GLOBALS['recovery_settings']['application_autoupdate_last_result']
+                === 'failed_commit_excluded:1.2.0',
+            'Automatic admission created a job for a previously quarantined commit.');
+        $GLOBALS['recovery_remote_commit'] = str_repeat('c', 40);
         \Gallery\Services\application_autoupdate_run_installing_check(true);
         $newer = \Gallery\Services\application_update_active_job();
-        recovery_check($newer !== null && $newer['parameters']['target_version'] === '1.2.0',
-            'Restored installation did not admit a newer stable release.');
-        $GLOBALS['recovery_remote_commit'] = str_repeat('b', 40);
-        $quarantined = \Gallery\Services\application_update_process_job($newer['id']);
-        recovery_check($quarantined['status'] === 'failed' && !$quarantined['can_resume']
-            && !is_file(\Gallery\Services\application_update_job_dir($newer['id']) . '/package.zip'),
-            'A previously failed commit was downloaded again automatically.');
+        $expectedIdentity = [
+            'version' => '1.2.0',
+            'tag' => 'v_1.2.0',
+            'commit' => str_repeat('c', 40),
+            'release_id' => 4630,
+            'asset_id' => 4631,
+            'url' => 'https://github.com/fixture/gallery/releases/download/v_1.2.0/production.zip',
+            'bytes' => 4096,
+            'sha256' => str_repeat('d', 64),
+        ];
+        $startedEvents = array_values(array_filter(
+            $GLOBALS['recovery_log_events'],
+            static fn(array $event): bool => $event['event'] === 'update.autoupdate_started'
+                && ($event['context']['job_id'] ?? '') === ($newer['id'] ?? ''),
+        ));
+        recovery_check($newer !== null
+            && $newer['parameters']['target_version'] === '1.2.0'
+            && $newer['parameters']['distribution'] === 'published_release'
+            && !isset($newer['checkpoints']['archive_url'])
+            && $newer['checkpoints']['archive_commit'] === $expectedIdentity['commit']
+            && $newer['checkpoints']['archive_release_asset'] === $expectedIdentity
+            && count($startedEvents) === 1
+            && $startedEvents[0]['context']['installed_version'] === '1.0.0'
+            && $startedEvents[0]['context']['target_version'] === '1.2.0'
+            && $startedEvents[0]['context']['target_commit'] === $expectedIdentity['commit']
+            && $startedEvents[0]['context']['branch'] === 'main'
+            && $startedEvents[0]['context']['channel'] === 'stable',
+            'Automatic admission did not persist and log its exact published stable identity.');
+        $GLOBALS['recovery_remote_version'] = '1.3.0';
+        $GLOBALS['recovery_published_version'] = '1.3.0';
+        $GLOBALS['recovery_remote_commit'] = str_repeat('d', 40);
+        \Gallery\Services\application_autoupdate_run_installing_check(true);
+        $stillPinned = \Gallery\Services\application_update_active_job();
+        recovery_check($stillPinned['id'] === $newer['id']
+            && $stillPinned['parameters']['target_version'] === '1.2.0'
+            && $stillPinned['checkpoints']['archive_release_asset'] === $expectedIdentity,
+            'A later published release retargeted the active immutable job.');
+        $cancelledNewer = \Gallery\Services\application_update_cancel_job($newer['id']);
+        recovery_check($cancelledNewer['status'] === 'cancelled'
+            && \Gallery\Services\application_update_active_job() === null,
+            'The pinned admission fixture retained active ownership.');
         unset($GLOBALS['recovery_remote_commit']);
+        $GLOBALS['recovery_remote_version'] = '1.2.0';
+        $GLOBALS['recovery_published_version'] = '1.2.0';
+        $GLOBALS['recovery_release_state'] = 'published';
 
         foreach (['missing', 'corrupt', 'metadata'] as $kind) {
             $source = recovery_activated_source($root, 'admin', 'stable_update');
@@ -1002,8 +1297,33 @@ namespace {
         recovery_check($stable['id'] !== $retry['id']
             && \Gallery\Services\application_update_load_job($retry['id'])['status'] === 'cancelled'
             && \Gallery\Services\application_update_process_job($retry['id'])['status'] === 'cancelled'
-            && !empty(\Gallery\Services\application_update_load_job($stable['id'])['recovery_override']),
+            && !empty(\Gallery\Services\application_update_load_job($stable['id'])['recovery_override'])
+            && \Gallery\Services\application_update_load_job($stable['id'])['parameters']['distribution']
+                === 'published_release'
+            && \Gallery\Services\application_update_load_job($stable['id'])['checkpoints']['archive_release_asset']
+                === [
+                    'version' => '1.2.0',
+                    'tag' => 'v_1.2.0',
+                    'commit' => str_repeat('a', 40),
+                    'release_id' => 4630,
+                    'asset_id' => 4631,
+                    'url' => 'https://github.com/fixture/gallery/releases/download/v_1.2.0/production.zip',
+                    'bytes' => 4096,
+                    'sha256' => str_repeat('d', 64),
+                ],
             'Explicit stable installation retained the old active job.');
+
+        // The takeover assertion above proves current discovery selected and
+        // pinned the package. This historical malformed-manifest scenario
+        // deliberately downgrades its synthetic job state to the legacy
+        // stable-restore contract so the old warning-and-forward test remains.
+        $legacyStable = \Gallery\Services\application_update_load_job($stable['id']);
+        unset(
+            $legacyStable['parameters']['distribution'],
+            $legacyStable['checkpoints']['archive_release_asset'],
+            $legacyStable['checkpoints']['archive_commit'],
+        );
+        \Gallery\Services\application_update_save_job($legacyStable);
 
         // Confine the transport boundary: seed a complete real source tree with
         // a small synthetic inventory. The actual validation, plan, backup,
@@ -1100,12 +1420,23 @@ namespace {
         }
         file_put_contents($ordinaryRoot . '/app/bootstrap.php', str_replace(
             "'1.2.0'", "'1.2.1'", (string) file_get_contents($root . '/app/bootstrap.php')));
-        $ordinaryManifest = json_decode($savedManifest, true, flags: JSON_THROW_ON_ERROR);
-        $ordinaryManifest['version'] = '1.2.1';
-        file_put_contents($ordinaryRoot . '/app/core-manifest.json',
-            json_encode($ordinaryManifest, JSON_THROW_ON_ERROR));
         file_put_contents($ordinaryRoot . '/public/assets/styles/utilities.css',
             "\n/* Archive content accepted without the publisher sweep. */\n", FILE_APPEND);
+        $ordinaryHashes = [];
+        foreach ($ordinaryFiles as $relative) {
+            if ($relative !== 'app/core-manifest.json'
+                && \Gallery\Core\release_file_policy_is_integrity_path($relative)) {
+                $ordinaryHashes[$relative] = \Gallery\Services\application_update_manifest_hash(
+                    $ordinaryRoot . '/' . $relative,
+                );
+            }
+        }
+        file_put_contents($ordinaryRoot . '/app/core-manifest.json', json_encode([
+            'version' => '1.2.1',
+            'algorithm' => 'sha256',
+            'hash_mode' => 'normalized-text-sha256',
+            'files' => $ordinaryHashes,
+        ], JSON_THROW_ON_ERROR));
         // Exercise the actual flat published archive through validation and
         // extraction before the existing backup/activation/migration journey.
         $ordinaryArchivePath = \Gallery\Services\application_update_job_dir($ordinary['id'])
@@ -1118,8 +1449,16 @@ namespace {
                 'Cannot add a declared file to the published-archive fixture.');
         }
         recovery_check($ordinaryArchive->close(), 'Cannot finish the owned published archive.');
+        $ordinaryCommit = str_repeat('f', 40);
+        $ordinary['parameters']['distribution'] = 'published_release';
+        $ordinary['checkpoints']['archive_commit'] = $ordinaryCommit;
         $ordinary['checkpoints']['archive_release_asset'] = [
             'version' => '1.2.1',
+            'tag' => 'v_1.2.1',
+            'commit' => $ordinaryCommit,
+            'release_id' => 4630,
+            'asset_id' => 4633,
+            'url' => 'https://github.com/fixture/gallery/releases/download/v_1.2.1/production.zip',
             'bytes' => filesize($ordinaryArchivePath),
             'sha256' => hash_file('sha256', $ordinaryArchivePath),
         ];
@@ -1143,10 +1482,10 @@ namespace {
                 && $ordinaryResult['result']['version'] === '1.2.1'
                 && !$ordinaryResult['runtime_waiting']
                 && !empty($ordinaryState['checkpoints']['runtime_committed'])
-                && !isset($ordinaryState['checkpoints']['recovery_verify_index'])
-                && !isset($ordinaryState['checkpoints']['recovery_ready_index'])
+                && !empty($ordinaryState['checkpoints']['recovery_verify_index'])
+                && !empty($ordinaryState['checkpoints']['recovery_ready_verified'])
                 && !empty($ordinaryState['checkpoints']['archive_release_digest_verified'])
-                && !empty($ordinaryState['checkpoints']['publisher_integrity_disabled'])
+                && empty($ordinaryState['checkpoints']['publisher_integrity_disabled'])
                 && file_get_contents($root . '/public/assets/styles/utilities.css') === $expectedOrdinaryCss
                 && !is_file($root . '/maintenance.lock')
                 && !is_file(\Gallery\Services\application_update_jobs_root() . '/rollback-window.json'),

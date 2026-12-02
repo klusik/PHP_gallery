@@ -254,8 +254,8 @@ function application_update_release_lock($handle): void
 /**
  * Return a public/Admin-safe update job projection.
  *
- * @param array{id?:string,operation?:string,trigger?:string,status?:string,stage?:string,progress?:array<string,int|string|float|bool|null>,created_at?:int,updated_at?:int,started_at?:int,finished_at?:int,attempts?:int,error?:array{message?:string,reference?:string,retryable?:bool}|null,result?:array<string,int|string|float|bool|null|list<string>|array<string,int|string|float|bool|null|list<string>>>,checkpoints?:array<string,bool>,runtime_limits?:array<string,int|string|bool>} $job Private durable job state fields used in the public projection.
- * @return array{id:string,operation:string,trigger:string,status:string,stage:string,stage_percent:int,progress:array<string,int|string|float|bool|null>,created_at:int,updated_at:int,started_at:int,finished_at:int,attempts:int,runtime_waiting:bool,integrity_warnings:list<string>,can_reset:bool,error:?array{message?:string,reference?:string,retryable?:bool},result:array<string,int|string|float|bool|null|list<string>|array<string,int|string|float|bool|null|list<string>>>,can_resume:bool,can_cancel:bool,can_rollback:bool,background:bool,runtime_limits:array<string,int|string|bool>} Public-safe job state; attempts counts lifetime worker slices, runtime_waiting reports contention, integrity_warnings lists relative file identities and can_reset offers explicit replacement.
+ * @param array{id?:string,operation?:string,trigger?:string,status?:string,stage?:string,progress?:array<string,int|string|float|bool|null>,error?:array{message?:string,reference?:string,retryable?:bool,classification?:string}|null,result?:array<string,mixed>,checkpoints?:array<string,mixed>,...<string,mixed>} $job Private durable job fields used in the public projection.
+ * @return array{id:string,status:string,stage:string,stage_percent:int,attempts:int,progress:array<string,int|string|float|bool|null>,retry_at:int,error:?array{message?:string,reference?:string,retryable?:bool},transfer:array<string,int|string>,failure_history:list<array<string,mixed>>,can_resume:bool,can_cancel:bool,can_rollback:bool,can_reset:bool,...<string,mixed>} Public-safe state and retained failure evidence.
  */
 function application_update_job_public_state(array $job): array
 {
@@ -298,10 +298,22 @@ function application_update_job_public_state(array $job): array
         }
         $publicError['retryable'] = false;
     }
-    if ($publicError !== null && ($job['status'] ?? '') === 'failed') {
+    $retryAt = (int) ($job['result']['recovery_deferred_at'] ?? 0);
+    if ($retryAt === 0 && application_update_preparation_waiting($job)) {
+        $retryAt = (int) ($job['recovery_not_before'] ?? 0);
+    }
+    if ($publicError !== null && ($job['status'] ?? '') === 'failed' && $retryAt === 0) {
         $publicError['message'] = (string) ($publicError['message'] ?? '')
             . ' ' . application_update_recovery_guidance($job);
     }
+    $checkpoints = $job['checkpoints'] ?? [];
+    $transfer = application_update_transport_evidence([
+        'expected_bytes' => $checkpoints['archive_expected_bytes'] ?? null,
+        'transferred_bytes' => $checkpoints['archive_last_transferred_bytes'] ?? null,
+        'resume_restarts' => $checkpoints['archive_resume_restarts'] ?? null,
+        'range_result' => $checkpoints['archive_last_range_result'] ?? null,
+        'validator_result' => $checkpoints['archive_last_validator_result'] ?? null,
+    ]);
 
     return [
         'id' => (string) ($job['id'] ?? ''),
@@ -316,10 +328,16 @@ function application_update_job_public_state(array $job): array
         'started_at' => (int) ($job['started_at'] ?? 0),
         'finished_at' => (int) ($job['finished_at'] ?? 0),
         'attempts' => (int) ($job['attempts'] ?? 0),
+        'target_version' => (string) ($job['parameters']['target_version'] ?? ''),
+        'target_commit' => (string) ($checkpoints['archive_commit'] ?? ''),
+        'retry_at' => $retryAt,
+        'automatic_retries' => (int) ($job['auto_retries'] ?? 0),
+        'transfer' => $transfer,
+        'failure_history' => array_values((array) ($job['failures'] ?? [])),
         // These fields remain in the response for earlier open Admin pages.
         'runtime_waiting' => false,
         'integrity_warnings' => array_keys((array) ($job['integrity_warnings'] ?? [])),
-        'can_reset' => empty($job['result']['superseded_by'])
+        'can_reset' => $retryAt === 0 && empty($job['result']['superseded_by'])
             && in_array($job['status'] ?? '', ['running', 'paused', 'failed'], true),
         'error' => $publicError,
         'result' => isset($job['result']) && is_array($job['result'])
@@ -329,6 +347,7 @@ function application_update_job_public_state(array $job): array
             in_array((string) ($job['status'] ?? ''), ['running', 'paused'], true)
                 || (
                     (string) ($job['status'] ?? '') === 'failed'
+                    && $retryAt === 0
                     && application_update_job_error_retryable($job)
                 ),
         'can_cancel' =>
@@ -360,13 +379,15 @@ function application_update_job_public_state(array $job): array
  * @param array<string,scalar|null> $parameters Normalized semantic parameters.
  * @param string $trigger Normalized api, admin or background ownership.
  * @param string $reservedId Already journaled successor identity, or empty for a fresh ordinary job.
- * @return array<string,mixed> Durable private job with its own workspace.
+ * @param array{version:string,tag:string,commit:string,release_id:int,asset_id:int,url:string,bytes:int,sha256:string}|null $stableRelease Verified published package identity, or null for other operations.
+ * @return array{id:string,stage:string,status:string,checkpoints:array<string,mixed>,...<string,mixed>} Durable private job with its own workspace.
  */
 function application_update_create_job(
     string $operation,
     array $parameters,
     string $trigger,
     string $reservedId = '',
+    ?array $stableRelease = null,
 ): array {
     $jobId = $reservedId !== '' ? $reservedId
         : gmdate('YmdHis') . '-' . bin2hex(random_bytes(6));
@@ -407,6 +428,10 @@ function application_update_create_job(
         // Admin recovery admission even when no session remains active here.
         'admin_session_name' => session_name(),
     ];
+    if ($stableRelease !== null) {
+        $job['checkpoints']['archive_commit'] = $stableRelease['commit'];
+        $job['checkpoints']['archive_release_asset'] = $stableRelease;
+    }
     application_update_save_job($job);
     return $job;
 }

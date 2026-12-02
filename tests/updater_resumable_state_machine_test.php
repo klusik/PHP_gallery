@@ -45,6 +45,7 @@ use function Gallery\Services\application_update_backup_path_to_directory;
 use function Gallery\Services\application_update_budget_allows;
 use function Gallery\Services\application_update_changed_release_files;
 use function Gallery\Services\application_update_delete_tree_slice;
+use function Gallery\Services\application_update_failure_classification;
 use function Gallery\Services\application_update_invalidate_persistent_caches;
 use function Gallery\Services\application_update_prune_trash_root;
 use function Gallery\Services\application_update_job_public_state;
@@ -120,6 +121,16 @@ function write_updater_policy_fixture(string $root, array $paths): void
         );
     }
 }
+
+$storageFailure = new RuntimeException('Update directory is not writable: private fixture path');
+$storageCategory = null;
+$storageSafe = application_update_safe_error($storageFailure, $storageCategory);
+assert_updater_resumable(
+    application_update_failure_classification($storageFailure, $storageSafe['retryable'], $storageCategory)
+        === 'local_storage'
+    && !str_contains($storageSafe['message'], 'private fixture path'),
+    'Local storage failures must stay recoverable and exclude private paths.',
+);
 
 $expectedStages = [
     'download',
@@ -914,13 +925,25 @@ assert_updater_resumable(
 assert_updater_resumable(
     php_source_contains(
         $jobsSource,
-        'Caught failures require application_update_retry_job()',
+        'Caught failures resume only through the durable backoff owner.',
     )
         && php_source_contains(
             $jobsSource,
-            "if (in_array(\$stage, ['download', 'archive_validate', 'extract', 'package_validate'], true))",
+            "if ((string) (\$job['status'] ?? '') === 'failed')",
+        )
+        && php_source_contains(
+            $jobsSource,
+            'if ($automatic && !application_update_auto_retry_due($job, time()))',
+        )
+        && php_source_contains(
+            $jobsSource,
+            'Retry continues the same pinned package.',
+        )
+        && php_source_contains(
+            $jobsSource,
+            "if (\$stage === 'package_validate' && (\$job['operation'] ?? '') === 'manual_deploy')",
         ),
-    'Failed package jobs can bypass retry cleanup and resume untrusted artifacts directly.',
+    'Failed package jobs can bypass durable retry admission or discard the pinned release identity.',
 );
 assert_updater_resumable(
     php_source_contains(

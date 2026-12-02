@@ -7107,11 +7107,38 @@ unresolved redirects. Published fallback must perform one metadata call per
 slice, retain its full source commit, refuse draft/duplicate/unbound/digestless
 assets and another tag commit, preserve the old prefix on refusal, resume the
 selected asset, and verify its exact digest before ZIP parsing. Retry clears
-selection and digest checkpoints. Flat production and wrapped source roots both
-remain accepted. Hosted FULL discovers this fixture through the existing PHP
-registry; BASIC checks syntax and declaration documentation only. The fixture
+partial transfer state without changing the selected release identity. Flat
+production and wrapped source roots both remain accepted. Hosted FULL discovers
+this fixture through the existing PHP registry; BASIC checks syntax and
+declaration documentation only. The fixture
 requires cURL, already installed by all hosted PHP owners, and performs no
 external network requests or real installation writes.
+This source-archive fallback fixture is for explicitly pinned commit jobs;
+it preserves the same-commit fallback only for historically persisted jobs.
+New Advanced beta jobs must remain on their selected source archive, while
+normal stable jobs start with the published, identity-checked production asset.
+
+Release discovery regression must distinguish no published release from
+unavailable metadata, treat incomplete/draft/prerelease assets as nonterminal,
+and observe later publication after an uncached absence. It must bind the exact
+tag ref, including annotated-tag peeling, to the published release and asset
+ids, canonical URL, positive size, provider SHA-256 and full commit. Same or
+older published releases remain available for explicit stable return while
+automatic installation stays strictly newer than the installed version.
+Discovery must work when branch metadata is unreachable; Force-check branch
+diagnostics cannot make a release eligible. Explicit new beta jobs must never
+switch to a production asset, while older persisted fallback jobs remain bound
+to the exact same commit.
+Retry coverage must preserve immutable identity and completed checkpoints,
+honor provider wait windows, stop automatic repeats for deterministic invalid
+artifacts, and auto-release a proven untouched pre-activation job 30 minutes
+after the last failure once historical retries stop. A visit/cron should
+trigger the reset without an Admin click; valid same-candidate resume keeps
+trusted bytes/checkpoints, while deterministic invalid candidates stay
+excluded. No release is allowed after live-write intent. Preserve the separate
+ten-minute killed-manual-slice path and manual FTP/repair policies. These are
+acceptance requirements; this guide does not claim their hosted result or
+deployed-client acceptance.
 
 The 2026-10-28 read-only provider observation for develop `9cb0125e` received
 HTTP 200 for a source ZIP Range request. Its complete 16,485,474-byte response
@@ -7142,8 +7169,6 @@ class methods from namespace functions while retaining global duplicate refusal.
 Server-policy finalization receives the same validated installation root as the
 other updater stages; legacy standalone bootstrap callers keep their old
 default.
-No additional TeX manual impact: this root handoff confines fixture resources
-without changing the documented production recovery workflow.
 Browser coverage includes reset controls, enabled stable recovery during old
 work, pending ownership takeover and retained desktop/narrow drawer layout.
 

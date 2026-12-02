@@ -195,18 +195,15 @@ function cms_update_json_job_response(array $job): void
  * Cached discovery may describe the previous version, so availability displayed
  * by this page is compared against the current installation without a remote check.
  *
- * @param array<string, mixed> $status Passive discovery metadata.
- * @return array<string, mixed> Prepared release summary model.
+ * @param array{discovery_state?:string,update_available?:bool,error?:string|null,latest_version?:string|null,...<string,mixed>} $status Passive discovery metadata.
+ * @return array{status:array<string,mixed>,installed_version:string,beta_active:bool,beta_commit:string,installer_enabled:bool,csrf_html:string,status_error_reference:string} Prepared release summary model.
  */
 function cms_update_release_view_model(array $status): array
 {
     $installedVersion = cms_current_version();
-    if (empty($status['error']) && !empty($status['latest_version'])) {
-        $status['update_available'] = version_compare(
-            (string) $status['latest_version'],
-            $installedVersion,
-            '>',
-        );
+    $status['update_available'] = \Gallery\Services\application_update_status_is_pending($status);
+    if (empty($status['stable_release'])) {
+        $status['latest_version'] = null;
     }
     $safe = !empty($status['error'])
         ? application_update_safe_error((string) $status['error'])
@@ -307,15 +304,7 @@ function cms_update_start_job_for_action(string $action): array
         return application_update_start_job('clean_reinstall', [], 'admin');
     }
 
-    $status = application_update_status_for_admin(false);
-    return application_update_start_job(
-        'stable_update',
-        [
-            'branch' => (string) ($status['branch'] ?? ''),
-            'target_version' => (string) ($status['latest_version'] ?? ''),
-        ],
-        'admin',
-    );
+    return application_update_start_job('stable_update', [], 'admin');
 }
 
 /**
@@ -347,9 +336,9 @@ function cms_update_stage_label(string $stage): string
 /**
  * Build the presentation-only durable update job model.
  *
- * @param array<string,mixed>|null $job Safe job state or null when no job is active.
+ * @param array{status?:string,stage?:string,retry_at?:int,background?:bool,...<string,mixed>}|null $job Safe job state or null when no job is active.
  * @param bool $backgroundEnabled Whether automatic jobs may resume on page open.
- * @return array<string,mixed>|null Controller-prepared update job view model.
+ * @return array{stage_label:string,auto_resume:bool,display_title:string,...<string,mixed>}|null Controller-prepared update job view model or no active job.
  */
 function cms_update_job_view_model(
     ?array $job,
@@ -376,6 +365,9 @@ function cms_update_job_view_model(
         ),
         default => $job['stage_label'],
     };
+    if (!empty($job['retry_at'])) {
+        $job['display_title'] = t('admin.updates.job_automatic_retry_title');
+    }
     if (!$job['auto_resume'] && (string) ($job['status'] ?? '') === 'running') {
         $job['display_title'] = t(
             'admin.updates.job_paused_title',

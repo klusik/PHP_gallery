@@ -9,6 +9,30 @@ requests before the update trigger. Five minutes is the discovery interval,
 not a guarantee that downloading and installing every package finishes by then.
 GitHub rate-limit waiting remains mandatory.
 
+Stable eligibility comes from GitHub's published latest stable release, not a
+branch version marker. The release must be published, non-draft and
+non-prerelease, use the canonical `v_<version>` tag, and contain exactly one
+uploaded `production.zip` with a positive size and provider SHA-256. Discovery
+resolves the exact tag ref, including annotated tag objects, to a full commit
+and records the release id, asset id, canonical download URL, byte count and
+digest before transfer. The updater verifies downloaded length and raw
+SHA-256, then checks archive layout and target version before installation.
+Stable jobs download this exact production package directly.
+Missing, draft, unpublished or incomplete metadata remains unknown and creates
+no job, regardless of branch reachability. Normal discovery does not depend on
+mutable branch markers; an explicit Force check may show them as diagnostics,
+but they never authorize a stable install. Advanced tools may still install an
+explicitly chosen full commit from a beta, develop or feature branch.
+Automatic stable installation requires a version strictly newer than the
+installed version; same-version or older published releases remain available
+for explicit stable return.
+Release selection does not change production membership, updater file ownership
+or local-file cleanup policy. Existing durable jobs retain their persisted
+package identity and checkpoints instead of being rebound to this discovery
+result.
+The production ZIP may be larger than a source archive; byte savings are not
+guaranteed.
+
 Discovery creates the durable background job. After a successful visitor
 response, the server sends one private continuation to the installation's
 configured `base_url`. Each independent worker advances a normal three-second
@@ -16,8 +40,9 @@ slice and sends the next continuation. This continues through the existing
 download, validation, staging, backup, activation, migration and cleanup engine
 until the job completes. The user may close the page immediately. No hosting
 cron needs to be configured. The server does not keep an idle worker waiting
-for the next five-minute discovery boundary: discovery of a future release
-still requires another eligible visit.
+for the next five-minute discovery boundary. On a host without a worker
+successor or configured cron, a later eligible visit provides the next
+opportunity for discovery or a cooled-down retry of the same immutable artifact.
 
 The installation origin must be reachable from its own server. HTTPS uses
 normal certificate verification. The transport never uses the incoming Host
@@ -55,32 +80,41 @@ mail configuration and safe delivery events remain in Account and Admin logs.
 
 ## Download source and interrupted transfers
 
-New jobs pin the configured source to one full GitHub commit. The downloader
-refreshes PHP's stat cache before measuring an existing partial archive and
-after writing response bytes. A supported HTTP Range continuation appends to
-that exact source; HTTP 200 replaces the old prefix. Positive short writes in
-the PHP stream fallback are errors, and unresolved redirects are not ZIP data.
+Stable jobs pin the published release and asset identity and download its
+canonical `production.zip` directly. New Advanced explicit commit jobs pin one
+full GitHub commit and use only its source archive. The downloader refreshes PHP's stat
+cache before measuring an existing partial archive and after writing response
+bytes. A supported HTTP Range continuation appends to that exact source; HTTP
+200 replaces the old prefix. Positive short writes in the PHP stream fallback
+are errors, and unresolved redirects are not ZIP data.
 
-GitHub's source-archive endpoint may ignore Range. After three incomplete
-full-response restarts, the same job looks for the published `production.zip`
-instead of repeatedly fetching the same prefix. Three separate bounded metadata
-slices read the version from the pinned commit, the published release asset and
-the release tag's resolved commit. The tag must resolve to the original full
-commit. The asset must have its canonical repository/tag URL, a positive byte
-count and a provider SHA-256 digest; drafts, prereleases, duplicate assets and
-missing identities are refused. Existing partial bytes are discarded only
-after this binding succeeds. Both the ordinary source wrapper and the flat
-production ZIP layout remain supported.
+GitHub's source-archive endpoint may ignore Range. Previously persisted jobs
+that already use the source-to-release fallback can select the published
+`production.zip` only when release metadata and the exact tag ref prove it
+belongs to their original pinned commit. The asset must have its canonical
+repository/tag URL, positive byte count and provider SHA-256; drafts,
+prereleases, duplicate assets and missing identities are refused. Existing
+partial bytes are discarded only after this binding succeeds. New Advanced
+beta/commit jobs remain on their selected source archive and never switch to a
+production asset. Both the ordinary source wrapper and flat production ZIP
+layout remain supported for their respective persisted job types.
 
 The published archive must match its saved byte count and raw SHA-256 before
-extraction, independently of the optional per-file publisher verifier. A retry
-discards archive-selection and validation receipts while retaining the original
-commit. Metadata unavailability follows the existing finite retry policy. An
-asset source that also repeatedly ignores Range fails rather than chaining
-forever. Unpublished beta snapshots may have no matching release asset; they
-cannot borrow another commit's package. Use a complete manual deployment and
-**Finish FTP update** if the chosen source cannot be downloaded within hosting
-limits. Request timeouts are not extended.
+extraction, independently of the optional per-file publisher verifier. Archive
+retries preserve the job's immutable release identity and completed checkpoints.
+Provider `Retry-After` and rate-limit windows always take priority. After three
+bounded retry opportunities, a failed job with proven untouched installation
+state releases its active slot and keeps its artifacts and receipt evidence. A
+later due discovery opportunity may retry the same immutable artifact after its
+cooldown; it never substitutes a moving branch or silently switches release.
+Deterministically invalid artifacts are not automatically retried as the same
+package. A failure after activation or migration intent continues through the
+existing forward-recovery path; database migration rollback behavior is
+unchanged. An asset source that repeatedly ignores Range fails rather than
+chaining forever. Unpublished beta snapshots may have no matching release
+asset; they cannot borrow another commit's package. Use a complete manual
+deployment and **Finish FTP update** if the chosen source cannot be downloaded
+within hosting limits. Request timeouts are not extended.
 
 This mechanism starts working only after its complete release is installed.
 An older installed downloader still performs the first upgrade using its own
@@ -88,6 +122,12 @@ code. Publishing new updater files does not repair an older client's download
 loop before it has received those files. Verify that first hop on an owned
 copy of the actual installed version, or use the supported complete manual
 deployment if it cannot finish.
+
+For an installed 1.8.10 updater that cannot complete its first hop, upload the
+complete published `production.zip` as an overwrite-only FTP deployment, then
+use **Finish FTP update** to reconcile the installation. Preserve `config.php`,
+media, database contents and updater backups. This first-hop recovery is separate
+from evidence that subsequent updates run unattended on the installed host.
 
 Each handoff needs the existing private maintenance token and a random,
 single-use continuation ticket. Only the ticket's SHA-256 hash is stored.
@@ -136,13 +176,20 @@ Undefined functions, deterministic integrity failures and legacy reference
 resolve the trusted source to a full immutable GitHub commit; retries keep it.
 A legacy moving-branch download without that identity stays stopped.
 
-At least 600 seconds must pass from the first caught failure before releasing
-an untouched attempt. A later worker opportunity takes the global start and
-original worker locks. Before activation, it may release the pointer and keep
-the failed job and artifacts. An old job already at `activate` needs complete
-original-byte proof: every planned original and backup must match and every
-originally absent path must remain absent. Activation or migration intent
-requires forward repair.
+When the historical transient retries stop, the 30-minute hard-reset window
+starts at the last failure. An eligible visit or hosting cron can then
+automatically release the active pointer for a stopped pre-activation job only
+when the installation is proven untouched and no live-write intent exists; no
+Admin click is required. The job, backups, trusted package bytes and completed
+checkpoints remain. After the window, a valid transient candidate can resume
+immediately from those saved bytes and checkpoints, subject to provider waits.
+Deterministically invalid same artifacts stay excluded, while enabled stable
+discovery can find a newer release after the slot is released. An old job
+already at `activate` needs complete original-byte proof: every planned original
+and backup must match and every originally absent path must remain absent. Once
+live-write intent begins, automatic release is forbidden and recovery proceeds
+forward. This does not change manual FTP/repair policies or the separate
+ten-minute inspection deadline for a killed manual slice.
 
 ### Live file replacement
 
@@ -218,15 +265,19 @@ Staging and backup work remains bounded and activation rechecks prepared bytes.
 Missing/changed backup
 metadata or bytes stop before active file mutation.
 
-After an untouched attempt is released, discovery may install a strictly newer
-stable version. It excludes the highest failed stable version and up to 32
-recent failed full commits, without deleting any failure evidence. An explicit
-manual selection remains possible under its usual validation. A failed job that
-cannot be safely repaired still permits independently throttled metadata checks;
-it is displayed as failed with guidance, never as ordinary pending/continuing.
+After the bounded same-artifact retry budget is exhausted and an untouched
+attempt is released, later due discovery may offer that same immutable artifact
+after cooldown. If it is deterministically invalid, discovery excludes that
+identity and may offer a different strictly newer stable release. It also
+excludes up to 32 recent failed full commits, without deleting any failure
+evidence. An explicit manual selection remains possible under its usual
+validation. A failed job that cannot be safely repaired still permits
+independently throttled metadata checks; it is displayed as failed with
+guidance, never as ordinary pending/continuing.
 
-No idle worker waits through backoff. Eligible visits, an authenticated
-Updates request or hosting cron can provide the next worker opportunity.
+No idle worker waits through backoff. On a host without a worker successor or
+configured cron, the next eligible visit provides the opportunity to retry
+after cooldown.
 Passive status reads do not advance installation. Configure
 `php scripts/application_update.php` from hosting cron for idle sites.
 Updater work requires a writable private cache and working `flock`; the
@@ -253,10 +304,11 @@ waits for competing installer workers, preserves the previous jobs and backup,
 and retires accessible legacy markers after retaining identical bytes. Visitors
 continue using their normal routes, including while the action is interrupted.
 
-**Install stable** is always available in Advanced tools, including when the
+**Install stable** selects a verified published stable release in Advanced tools,
+including when the
 installed version is current or a job is stopped, paused or running. It performs
-the same ownership replacement, downloads the configured stable branch head at
-one pinned commit and overwrites every packaged application file. No FTP step,
+the same ownership replacement, pins the release's exact tag commit and
+overwrites every packaged application file. No FTP step,
 newer-version check, comparison against the damaged installation, historical DB
 rollback witness or old job checkpoint is required. It preserves configuration,
 media, unlisted local files and backups; obsolete-file pruning is skipped.

@@ -124,7 +124,7 @@ function ensureScopeMarkup(scope) {
         </div>
         <div class="admin-update-job-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span data-update-job-progress></span></div>
         <p class="muted" data-update-job-message></p>
-        <details class="admin-update-job-details"><summary>Status · <code data-update-job-code></code></summary><p class="muted"><strong data-update-job-stage-label>Stage:</strong> <span data-update-job-stage></span> · <strong data-update-job-runs-label>Processing runs:</strong> <span data-update-job-attempts></span></p><p class="muted" data-update-job-runs-hint></p></details>
+        <details class="admin-update-job-details"><summary>Status · <code data-update-job-code></code></summary><p class="muted"><strong data-update-job-stage-label>Stage:</strong> <span data-update-job-stage></span> · <strong data-update-job-runs-label>Processing runs:</strong> <span data-update-job-attempts></span></p><p class="muted" data-update-job-runs-hint></p><p class="muted" data-update-job-retry-reference hidden></p></details>
         <div class="notice" data-update-job-error hidden></div>
         <div class="notice" data-update-job-warnings hidden></div>
         <div class="notice" data-update-job-complete hidden>Update completed successfully.</div>
@@ -272,7 +272,7 @@ async function checkRelease(summary, force = false) {
  * Status and Advanced tools intentionally contain the same job surface so an
  * operation remains visible in the tab where the administrator launched it.
  * @param {HTMLElement} scope Owned synchronized surface.
- * @param {{id:string, status:string, stage?:string, attempts?:number, runtime_waiting?:boolean, replacement_waiting?:boolean, integrity_warnings?:string[], can_reset?:boolean, progress?:{percent:number, message:string}, error?:{message:string, reference:string}, can_cancel?:boolean, can_rollback?:boolean, can_resume?:boolean}} job Durable public job state.
+ * @param {{id:string, status:string, stage?:string, stage_percent?:number, attempts?:number, retry_at?:number, runtime_waiting?:boolean, replacement_waiting?:boolean, integrity_warnings?:string[], can_reset?:boolean, progress?:{percent:number, message:string}, error?:{message:string, reference:string}, can_cancel?:boolean, can_rollback?:boolean, can_resume?:boolean}} job Durable public job state.
  * @return {void} Updates presentation and available recovery controls.
  */
 function renderJobInScope(scope, job) {
@@ -298,7 +298,12 @@ function renderJobInScope(scope, job) {
     const stageHeading = scope.querySelector('[data-update-job-stage-label]');
     if (stageHeading) stageHeading.textContent = (page?.dataset.updateJobStageLabel || 'Stage') + ':';
     const title = scope.querySelector('[data-update-job-title]');
-    if (job.status === 'failed') title.textContent = page?.dataset.updateJobFailedLabel || 'Update stopped';
+    const retryAt = Number(job.retry_at) || 0;
+    if (retryAt > 0) {
+        title.textContent = page?.dataset.updateJobRetryWaiting || 'Update will continue automatically';
+    } else if (job.status === 'failed') {
+        title.textContent = page?.dataset.updateJobFailedLabel || 'Update stopped';
+    }
     if (job.status === 'paused') title.textContent = page?.dataset.updateJobPausedLabel || 'Update paused';
     if (job.status === 'cancelled') title.textContent = page?.dataset.updateJobCancelledLabel || 'Update cancelled';
     if (job.status === 'completed') title.textContent = page?.dataset.updateJobCompletedLabel || 'Update completed';
@@ -308,11 +313,18 @@ function renderJobInScope(scope, job) {
     if (code) code.textContent = String(job.id);
     scope.querySelector('[data-update-job-stage]').textContent = stageLabel(job.stage);
     scope.querySelector('[data-update-job-attempts]').textContent = String(job.attempts || 0);
-    scope.querySelector('[data-update-job-message]').textContent = job.replacement_waiting
+    const message = scope.querySelector('[data-update-job-message]');
+    message.textContent = job.replacement_waiting
         ? page?.dataset.updateJobReplacementWaiting || 'Waiting to replace the previous updater job.'
         : job.runtime_waiting
         ? page?.dataset.updateJobWaitingRuntime || 'Waiting for other website requests to finish. The update will continue automatically.'
         : String(progress.message || 'Update job is ready to continue.');
+    if (retryAt > 0) {
+        // The API uses Unix seconds. JavaScript dates use milliseconds.
+        const time = new Date(retryAt * 1000).toLocaleString();
+        const template = page?.dataset.updateJobRetryAt || 'Next automatic attempt after {time}.';
+        message.textContent = template.replace('{time}', time);
+    }
     const progressBar = scope.querySelector('[data-update-job-progress]');
     if (progressBar) progressBar.style.width = `${safePercent}%`;
     const progressShell = progressBar?.parentElement;
@@ -322,7 +334,12 @@ function renderJobInScope(scope, job) {
     if (errorBox) {
         const reference = String(job.error?.reference || '');
         errorBox.textContent = job.error ? `${String(job.error.message || 'Update failed.')} Reference: ${reference}` : '';
-        errorBox.hidden = !job.error || Boolean(job.replacement_waiting);
+        errorBox.hidden = !job.error || retryAt > 0 || Boolean(job.replacement_waiting);
+    }
+    const retryReference = scope.querySelector('[data-update-job-retry-reference]');
+    if (retryReference) {
+        retryReference.textContent = String(job.error?.reference || '');
+        retryReference.hidden = retryAt <= 0 || !retryReference.textContent;
     }
     const warnings = scope.querySelector('[data-update-job-warnings]');
     if (warnings) {
@@ -358,7 +375,7 @@ function renderJobInScope(scope, job) {
             control.dataset.updateJobControlAction = job.status === 'paused' ? 'job_resume' : 'job_pause';
             actions.append(control);
         }
-        if (job.status === 'failed' && job.can_resume !== false) {
+        if (job.status === 'failed' && retryAt <= 0 && job.can_resume !== false) {
             const retry = document.createElement('button');
             retry.type = 'button';
             retry.className = 'button secondary';
