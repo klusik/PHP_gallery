@@ -301,16 +301,31 @@ $registry = [
         'project_website_test.mjs' => ['browser' => true, 'timeout' => 180],
     ],
     'node_tests' => [
+        // Purpose: Fault-inject owned browser process-tree and graceful-close cleanup.
+        // Type: integer. Units: seconds. Scope: one isolated Node process-tree fixture.
+        // Consumers: central Node regression suite.
+        // Rationale: two bounded process-tree fault cases finish within 30 seconds; each verifies exact descendants and teardown classification.
+        'headless_browser_fixture_lifecycle_test.mjs' => ['timeout' => 30],
         'gallery_visit_progress_test.mjs' => [],
-        // Bound the claim, consent and revocation transport fixture.
-        // Type: int. Units: seconds. Scope: the browser-map linking case.
-        // Consumers: central browser suite. Rationale: 120 covers two 15-second
-        // Chromium phases, 15 for the Firefox version, 40 for Firefox startup,
-        // 15 for navigation and assertions, 10 for teardown and 10 for overhead.
-        // Use the existing serial barrier for the cross-browser launch so fresh
-        // Gecko sessions do not compete with other browser fixtures for startup.
+        // Purpose: Bound the complete claim, consent and revocation browser owner.
+        // Type: integer. Units: seconds. Scope: two Chromium viewports and optional Firefox.
+        // Consumers: central browser-map child watchdog.
+        // Rationale: 240 covers two PHP renders (30), two Chromium startups (60),
+        // two result windows (30), Chromium cleanup (24), Firefox version (15),
+        // Firefox startup/session (40), Firefox navigation/result (15), driver
+        // and profile cleanup (15), plus 21 seconds of scheduling/report overhead.
+        // Keep the existing serial barrier so fresh browser processes do not
+        // compete with other fixtures for startup resources.
         'app_linking_origin_browser_test.mjs' => [
-            'browser' => true, 'php_argument' => true, 'timeout' => 120, 'serial' => true,
+            'browser' => true, 'php_argument' => true, 'timeout' => 240, 'serial' => true,
+        ],
+        // Purpose: Repeat the canonical linking browser owner for hosted diagnostics.
+        // Type: integer. Units: seconds. Scope: one ten-attempt isolated diagnostic.
+        // Consumers: opt-in browser-linking suite only; absent from required browser-map.
+        // Rationale: ten serial attempts each have a 245-second child ceiling, with 50 seconds for wrapper reporting.
+        'app_linking_origin_browser_repeat_test.mjs' => [
+            'browser' => true, 'php_argument' => true, 'timeout' => 2500, 'serial' => true,
+            'diagnostic_only' => true,
         ],
         // Bound the real notification panel's two responsive journeys.
         // Type: int. Units: seconds. Scope: two disposable responsive journeys.
@@ -385,7 +400,16 @@ $registry = [
         ],
         'admin_panel_lifecycle_browser_test.mjs' => [
             'browser' => true,
-            'timeout' => 60,
+            'timeout' => 120,
+        ],
+        // Purpose: Bound the cover-star editor-preservation journey as an independent browser owner.
+        // Type: integer. Units: seconds. Scope: one isolated Chromium regression.
+        // Consumers: central browser-map child watchdog.
+        // Rationale: allow 15 seconds of verified startup, 30 seconds for the fixture result, 12 seconds for owned cleanup and report overhead.
+        'admin_gallery_cover_stars_browser_test.mjs' => [
+            'browser' => true,
+            'timeout' => 75,
+            'serial' => true,
         ],
         'admin_update_jobs_browser_test.mjs' => [
             'browser' => true,

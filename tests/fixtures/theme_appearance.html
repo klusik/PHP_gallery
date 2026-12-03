@@ -159,7 +159,14 @@ try {
     const leftBefore=controls.getBoundingClientRect().width, previewBefore=preview.getBoundingClientRect().width;
     const point=handle.getBoundingClientRect(), x=point.x+point.width/2, y=point.y+point.height/2;
     await mouse('mouseMoved',x,y); await mouse('mousePressed',x,y); await mouse('mouseMoved',x-70,y); await mouse('mouseReleased',x-70,y); await settle();
-    check(controls.getBoundingClientRect().width<leftBefore-40 && preview.getBoundingClientRect().width>previewBefore+40,'trusted drag narrows settings and expands shared preview');
+    const controlsAfterDrag=controls.getBoundingClientRect().width, previewAfterDrag=preview.getBoundingClientRect().width;
+    const dragSucceeded=controlsAfterDrag<leftBefore-40 && previewAfterDrag>previewBefore+40;
+    let dragDiagnostic='';
+    if(!dragSucceeded) {
+        const startTarget=document.elementFromPoint(x,y), endTarget=document.elementFromPoint(x-70,y), handleRect=handle.getBoundingClientRect();
+        dragDiagnostic='; drag='+JSON.stringify({before:{controls:leftBefore,preview:previewBefore},after:{controls:controlsAfterDrag,preview:previewAfterDrag},handle:{left:handleRect.left,top:handleRect.top,width:handleRect.width,height:handleRect.height,pointerEvents:getComputedStyle(handle).pointerEvents},startTarget:startTarget?.tagName+'#'+(startTarget?.id||'')+'.'+String(startTarget?.className||'').slice(0,100),endTarget:endTarget?.tagName+'#'+(endTarget?.id||'')+'.'+String(endTarget?.className||'').slice(0,100)});
+    }
+    check(dragSucceeded,'trusted drag narrows settings and expands shared preview'+dragDiagnostic);
     check(Math.abs(Number(handle.getAttribute('aria-valuenow'))-controls.getBoundingClientRect().width)<2,'separator ARIA reports actual controls width');
     resizeKey(handle,'Home'); await settle();
     const minimum=controls.getBoundingClientRect().width;

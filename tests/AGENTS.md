@@ -111,6 +111,18 @@ separate from retained regional observations and lifetime removal receipts.
 
 ## Browser and isolated rendering fixtures
 
+Every owned headless Chromium journey uses
+`tests/support/headless_browser_fixture.mjs`; do not add another DevTools
+launcher for an audit owner or benchmark. The shared fixture owns endpoint-file
+verification, the loopback protocol, monotonic phase deadlines, bounded close,
+exact child/descendant cleanup and its disposable profile. Preserve its native
+input path and each caller's existing assertions. Owners with phases outside
+the helper (for example GeckoDriver session creation) emit a stable
+`BROWSER PHASE <lowercase-stage>` line before the awaited operation and persist
+the last fixture step in `cache/test-audit/`; the central audit reports the last
+stage when its outer watchdog expires. Add deterministic process/protocol fault
+coverage to the central registry when lifecycle ownership changes.
+
 After a production media swap, query the currently owned image node again before
 asserting decode or geometry. Keep identity/source assertions: a detached
 initial

@@ -14,36 +14,30 @@
  */
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {readFile, mkdtemp, rm, writeFile} from 'node:fs/promises';
-import {spawn, execFileSync} from 'node:child_process';
+import {readFile} from 'node:fs/promises';
+import {execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {runHeadlessBrowserFixture} from './support/headless_browser_fixture.mjs';
 
 /** Absolute repository root used only to read first-party browser assets. */
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /**
- * Type: number. Units: milliseconds. Scope: Chromium endpoint discovery polling.
- * Consumers: owned profile discovery loop. Rationale: retry promptly while respecting startup deadline.
- */
-const PROFILE_DISCOVERY_POLL_MS = 20;
-/**
- * Type: number. Units: milliseconds. Scope: DevTools command response.
- * Consumers: command() timeout. Rationale: bound an unresponsive owned browser request.
- */
-const DEVTOOLS_COMMAND_TIMEOUT_MS = 5000;
-/**
- * Type: number. Units: milliseconds. Scope: fixture result polling.
- * Consumers: BROWSER PASS/FAIL polling loop. Rationale: check progress at a short bounded interval.
- */
-const FIXTURE_RESULT_POLL_MS = 100;
-/**
  * Type: number. Units: milliseconds. Scope: owned synthetic thumbnail response.
- * Consumers: preload concurrency observation endpoint. Rationale: expose overlap without simulating deployment latency.
+ * Consumers: serveFixture. Rationale: expose overlap without simulating deployment latency.
  */
 const SYNTHETIC_THUMBNAIL_DELAY_MS = 3;
-/** Browser process wall-clock deadline, in milliseconds; separate from virtual fixture time. */
-const browserTimeoutMs = (process.argv[3] || 'admin_panel_lifecycle.html') === 'admin_panel_lifecycle.html' ? 90000 : 45000;
-/** Allow cold hosted runners extra time for a disposable Chromium DevTools endpoint. */
+/** Purpose: Bound browser assertion collection independently from virtual fixture time.
+ * Type: number. Units: milliseconds. Scope: one Admin panel browser journey.
+ * Consumers: shared Chromium fixture result deadline.
+ * Rationale: preserve the lifecycle fixture's 60-second assertion window and the existing 45-second alias window.
+ */
+const browserResultTimeoutMs = (process.argv[3] || 'admin_panel_lifecycle.html') === 'admin_panel_lifecycle.html' ? 60000 : 45000;
+/** Purpose: Allow cold runner Chromium to publish a verified profile endpoint.
+ * Type: number. Units: milliseconds. Scope: one Admin panel Chromium startup/navigation.
+ * Consumers: shared Chromium fixture startup deadline.
+ * Rationale: retain its previous bounded 30-second startup allowance.
+ */
 const browserStartupTimeoutMs = 30000;
 /** Chromium executable supplied by the central browser registry. */
 const executable = process.argv[2];
@@ -80,114 +74,15 @@ const galleryTagsMarkup = fixtureName === 'gallery_tags.html'
 /** Actual passive regional rows and localized templates from the existing presentation fixture. */
 const cacheRegionMarkup = fixtureName === 'admin_dashboard_workspace.html'
     ? execFileSync(process.argv[4] || process.env.PHP_BINARY || 'php', [path.join(root, 'tests/support/admin_gallery_tree_render_fixture.php'), '--cache-regions'], {encoding: 'utf8', windowsHide: true}) : '';
-/** @type {WebSocket|null} Owned Chromium debugging socket, never a user browser connection. */
-let debuggingSocket = null;
 /** @type {Promise<void>} Setup barrier for fixture keyboard requests. */
-let browserReady;
-/** @type {function(): Promise<string>|null} Read bounded assertion text from the owned fixture. */
-let readFixtureResult = null;
-/** @type {function(): Promise<Object>|null} Close only the disposable browser through its own socket. */
-let closeOwnedBrowser = null;
+const browserSetup = Promise.withResolvers();
+const browserReady = browserSetup.promise;
+browserReady.catch(() => {});
+let browserSetupSettled = false;
+/** @type {()=>Promise<string>} Read the fixture's current result after the protocol adapter is ready. */
+let readFixtureResult = async () => '';
 /** Bounded runtime exceptions from the isolated fixture page, printed only on failure. */
 const pageErrors = [];
-/** Tail of the owned browser's stderr for startup/crash diagnosis. */
-let browserStderr = '';
-
-/**
- * Attach to the fresh owned tab, navigate once, and expose Chromium's native key dispatch.
- * @param {string} profilePath Exact disposable profile directory.
- * @return {Promise<void>} Resolves when native keyboard injection is ready.
- */
-async function attachKeyboard(profilePath) {
-    if (typeof WebSocket !== 'function') throw new Error('Native WebSocket support (Node 22+) is required for trusted keyboard coverage');
-    const deadline = Date.now() + browserStartupTimeoutMs;
-    let endpoint;
-    while (Date.now() < deadline) {
-        if (browser.exitCode !== null || browser.signalCode !== null) {
-            throw new Error('Owned Chromium exited before debugging startup (exit=' + browser.exitCode + ', signal=' + browser.signalCode + ')');
-        }
-        try {
-            const [port, socketPath] = (await readFile(path.join(profilePath, 'DevToolsActivePort'), 'utf8')).trim().split(/\r?\n/);
-            if (/^[0-9]+$/.test(port) && socketPath.startsWith('/devtools/browser/')) {
-                endpoint = `ws://127.0.0.1:${port}${socketPath}`;
-                break;
-            }
-        } catch { /* Chromium has not finished creating this owned profile. */ }
-        await new Promise(/** Poll only this owned profile's endpoint file. @param {function(): void} resolve Continue the bounded discovery loop. @return {NodeJS.Timeout} Timer handle ignored by the promise executor. */ resolve => setTimeout(resolve, PROFILE_DISCOVERY_POLL_MS));
-    }
-    if (!endpoint) throw new Error('Owned Chromium debugging endpoint unavailable after ' + browserStartupTimeoutMs + 'ms');
-    debuggingSocket = new WebSocket(endpoint);
-    await new Promise(/** Await the owned debugging connection before sending commands. @param {function(Event): void} resolve Accept socket-open notification. @param {function(Event): void} reject Reject socket setup failure. @return {void} Installs one-shot connection handlers. */ (resolve, reject) => {
-        debuggingSocket.addEventListener('open', resolve, {once: true});
-        debuggingSocket.addEventListener('error', reject, {once: true});
-    });
-    let sequence = 0;
-    const requests = new Map();
-    debuggingSocket.addEventListener('message', /** Resolve the matching owned DevTools command and release its timeout. @param {MessageEvent<string>} event Protocol response JSON. @return {void} Ignores unsolicited events without a pending command. */ event => {
-        const message = JSON.parse(event.data);
-        if (message.method === 'Runtime.exceptionThrown' && pageErrors.length < 5) {
-            const detail = message.params.exceptionDetails;
-            pageErrors.push(String(detail.exception?.description || detail.text || 'Unhandled fixture exception').slice(0, 1500));
-        }
-        const pending = requests.get(message.id);
-        if (!pending) return;
-        requests.delete(message.id);
-        clearTimeout(pending.timer);
-        if (message.error) pending.reject(new Error('Owned Chromium protocol request failed'));
-        else pending.resolve(message.result);
-    });
-    /**
-     * Send one request to the owned browser, optionally scoped to its fixture page.
-     * @param {string} method DevTools protocol method.
-     * @param {Record<string, unknown>} params Protocol fields selected by this fixture, such as targetId, key or evaluation expression.
-     * @param {string|undefined} sessionId Attached fixture page session.
-     * @return {Promise<Record<string, unknown>>} Method-specific DevTools response, rejected on protocol error or timeout.
-     */
-    function command(method, params = {}, sessionId = undefined) {
-        const id = ++sequence;
-        return new Promise(/** Register one command before writing its protocol request. @param {function(Record<string, unknown>): void} resolve Matching response consumer. @param {function(Error): void} reject Protocol failure consumer. @return {void} Stores request-local completion callbacks and timeout. */ (resolve, reject) => {
-            const timer = setTimeout(/** Reject only the expired command and release its registry entry. @return {void} Does not close a user-owned browser. */ () => { requests.delete(id); reject(new Error('Owned Chromium protocol timeout: ' + method)); }, DEVTOOLS_COMMAND_TIMEOUT_MS);
-            requests.set(id, {resolve, reject, timer});
-            debuggingSocket.send(JSON.stringify({id, method, params, sessionId}));
-        });
-    }
-    const {targetInfos} = await command('Target.getTargets');
-    const target = targetInfos.find(/** Select the confined page in this freshly created browser profile. @param {{type: string, url: string, targetId: string}} info DevTools target description. @return {boolean} Whether it is the fresh owned tab before fixture navigation. */ info => info.type === 'page' && info.url === 'about:blank');
-    if (!target) throw new Error('Owned fixture page not found');
-    const {sessionId} = await command('Target.attachToTarget', {targetId: target.targetId, flatten: true});
-    await command('Page.enable', {}, sessionId);
-    await command('Runtime.enable', {}, sessionId);
-    // Keep native focus and :focus-visible behavior available in this owned headless page.
-    await command('Emulation.setFocusEmulationEnabled', {enabled: true}, sessionId);
-    // Drive exactly one initial navigation after attaching; command-line URL startup
-    // can leave an empty document on Windows Chromium without a navigation event.
-    const navigation = await command('Page.navigate', {url: 'http://127.0.0.1:' + server.address().port + '/'}, sessionId);
-    if (navigation.errorText) throw new Error('Owned fixture navigation failed');
-    /** Resize only the disposable Theme page for responsive layout coverage. @param {number} width Validated viewport width. @return {Promise<void>} Resolves after metrics are applied. */
-    setFixtureWidth = async width => { await command('Emulation.setDeviceMetricsOverride', {width, height: 900, deviceScaleFactor: 1, mobile: false}, sessionId); };
-    /** Send a complete native key press to the attached fixture page. @param {string} key Confined Tab, Escape or allowlisted creation/tag/Display Enter. @param {boolean} shift Whether Shift is held. @return {Promise<void>} Resolves after key-down and key-up delivery. */
-    sendKey = async (key, shift) => {
-        const params = {key, code: key, windowsVirtualKeyCode: key === 'Tab' ? 9 : key === 'Enter' ? 13 : 27, modifiers: shift ? 8 : 0};
-        await command('Input.dispatchKeyEvent', {...params, type: key === 'Enter' ? 'keyDown' : 'rawKeyDown', ...(key === 'Enter' ? {text: '\r', unmodifiedText: '\r'} : {})}, sessionId);
-        await command('Input.dispatchKeyEvent', {...params, type: 'keyUp'}, sessionId);
-    };
-    /** Dispatch one native mouse event inside the disposable viewport.
-     * @param {string} type Validated protocol event type.
-     * @param {number} x Viewport horizontal coordinate.
-     * @param {number} y Viewport vertical coordinate.
-     * @return {Promise<void>} Resolves after trusted input delivery.
-     */
-    sendMouse = async (type, x, y) => {
-        await command('Input.dispatchMouseEvent', {type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1}, sessionId);
-    };
-    /** Read only the fixture's bounded result text from its attached page. @return {Promise<string>} Current assertion summary, never application data. */
-    readFixtureResult = async () => {
-        const response = await command('Runtime.evaluate', {expression: '(document.getElementById("results")?.textContent || "").slice(0, 4096)', returnByValue: true}, sessionId);
-        return String(response.result.value || '');
-    };
-    /** Close only the disposable browser attached through its own profile socket. @return {Promise<Record<string, unknown>>} Browser-close protocol acknowledgment. */
-    closeOwnedBrowser = () => command('Browser.close');
-}
 
 /** Per-run synthetic thumbnail concurrency; never installation media or session data. */
 const preloadResourceMetrics = new Map();
@@ -293,65 +188,53 @@ async function serveFixture(request, response) {
 
 const server = createServer(serveFixture);
 await new Promise(/** Bind an ephemeral loopback-only fixture server. @param {function(): void} resolve Listening notification. @return {import('node:http').Server} Server handle ignored by the executor. */ resolve => server.listen(0, '127.0.0.1', resolve));
-const profile = await mkdtemp(path.join(root, 'cache', 'panel-lifecycle-browser-'));
-let browser;
-let browserExit;
+let browserOutcome;
 try {
-    // A fixed creation epoch prevents active profile writes from renewing its TTL.
-    await writeFile(path.join(profile, 'cache-owner.json'), JSON.stringify({schema_version: 1,
-        producer: 'php_gallery_browser_fixture', directory: path.basename(profile), created_at: Math.floor(Date.now() / 1000)}));
-    browser = spawn(executable, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-        '--disable-background-networking', '--disable-extensions', '--disable-component-update',
-        '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
-        '--remote-debugging-port=0', ...(fixtureName === 'admin_gallery_tree.html' ? ['--window-size=1280,1000'] : []),
-        '--user-data-dir=' + profile,
-        'about:blank'], {
-            windowsHide: true,
-            // Fontconfig on hosted Linux can start without writable default caches.
-            // Keep its cache writable and confined to this test-owned browser profile.
-            env: {...process.env, XDG_CACHE_HOME: profile},
+    const result = await runHeadlessBrowserFixture(executable,
+        'http://127.0.0.1:' + server.address().port + '/', 'panel-lifecycle-', {
+            identity: 'admin-panel-' + fixtureName,
+            startupTimeoutMs: browserStartupTimeoutMs,
+            timeoutMs: browserResultTimeoutMs,
+            ...(fixtureName === 'admin_gallery_tree.html' ? {viewport: {width: 1280, height: 1000}} : {}),
+            onRuntimeException: reason => { if (pageErrors.length < 5) pageErrors.push(reason); },
+            readResult: async () => {
+                if (pageErrors.length) throw new Error('Unhandled fixture exception: ' + pageErrors[0]);
+                return readFixtureResult ? await readFixtureResult() : '';
+            },
+            interact: async api => {
+                const {evaluate, key, mouse, setViewport} = api;
+                setFixtureWidth = async width => setViewport({width, height: 900});
+                sendKey = async (value, shift) => {
+                    const modifiers = shift ? 8 : 0;
+                    await key('keyDown', value, modifiers);
+                    await key('keyUp', value, modifiers);
+                };
+                sendMouse = async (type, x, y) => {
+                    const buttons = type === 'mouseReleased' ? 0 : 1;
+                    await mouse(type, x, y, buttons, 1, {button: 'left'});
+                };
+                readFixtureResult = async () => String(await evaluate(
+                    '(document.getElementById("results")?.textContent || "").slice(0, 4096)',
+                ) || '');
+                browserSetupSettled = true;
+                browserSetup.resolve();
+            },
         });
-    browserReady = attachKeyboard(profile);
-    // The HTTP keyboard boundary reports setup failure without an unhandled rejection.
-    browserReady.catch(/** Consume the setup rejection already reported at the HTTP keyboard boundary. @return {void} Avoids an unhandled rejection without treating setup as successful. */ () => {});
-    browser.stdout.resume();
-    browser.stderr.on('data', chunk => { browserStderr = (browserStderr + chunk.toString()).slice(-16384); });
-    browserExit = new Promise(/** Observe only the disposable Chromium process lifetime. @param {function(number|null): void} resolve Process-close exit code consumer. @param {function(Error): void} reject Spawn failure consumer. @return {void} Binds process-local completion handlers. */ (resolve, reject) => { browser.on('error', reject); browser.on('close', resolve); });
-    const timer = setTimeout(/** Enforce the owned fixture's wall-clock deadline. @return {boolean} Whether the process termination signal was sent. */ () => browser.kill(), browserTimeoutMs);
-    try {
-        await browserReady;
-        const assertionTimeoutMs = fixtureName === 'admin_panel_lifecycle.html' ? 60000 : 30000;
-        const deadline = Date.now() + assertionTimeoutMs;
-        let result = '';
-        while (Date.now() < deadline) {
-            result = await readFixtureResult();
-            if (/^BROWSER (PASS|FAIL)/.test(result)) break;
-            if (pageErrors.length > 0) throw new Error('Unhandled fixture exception: ' + pageErrors[0]);
-            await new Promise(/** Pace bounded assertion-result polling. @param {function(): void} resolve Continue the result loop. @return {NodeJS.Timeout} Timer handle ignored by the promise executor. */ resolve => setTimeout(resolve, FIXTURE_RESULT_POLL_MS));
-        }
-        if (!/^BROWSER (PASS|FAIL)/.test(result)) {
-            result = 'BROWSER FAIL: fixture deadline ' + assertionTimeoutMs + 'ms expired; last progress: ' + (result || 'no assertion output');
-        }
-        console.log(result || 'BROWSER FAIL: fixture did not produce a result');
-        await closeOwnedBrowser();
-        const code = await browserExit;
-        assert.equal(code, 0, 'Owned Chromium process exits successfully');
-        assert.ok(result?.startsWith('BROWSER PASS'), 'Production drawer fixture must finish every assertion');
-    } finally { clearTimeout(timer); }
+    browserOutcome = result.result;
+    console.log(browserOutcome || 'BROWSER FAIL: fixture did not produce a result');
+    assert.equal(result.exitCode, 0, 'Owned Chromium process exits successfully.');
+    assert.ok(browserOutcome?.startsWith('BROWSER PASS'), 'Production drawer fixture must finish every assertion.');
 } catch (error) {
+    if (!browserSetupSettled) {
+        browserSetupSettled = true;
+        browserSetup.reject(error);
+    }
     console.error('BROWSER FAIL: ' + fixtureName + ': ' + error.message);
     if (pageErrors.length > 0) console.error('Fixture runtime exceptions:\n' + pageErrors.join('\n'));
-    if (browserStderr.trim()) console.error('Owned Chromium stderr (last 16 KiB):\n' + browserStderr.trim());
     throw error;
 } finally {
-    debuggingSocket?.close();
+    server.closeAllConnections();
     server.close();
-    if (browser && browser.exitCode === null) browser.kill();
-    if (browserExit) await browserExit.catch(/** Allow owned-profile cleanup after a previously reported process failure. @return {void} Consumes only the duplicate exit rejection. */ () => {});
-    // Delete only the exact unique profile created above, within the fixture cache.
-    if (path.dirname(profile) === path.join(root, 'cache') && path.basename(profile).startsWith('panel-lifecycle-browser-')) {
-        await rm(profile, {recursive: true, force: true, maxRetries: 3});
-    }
 }
 
 // Extend this existing central browser owner after its original assertions and

@@ -3166,7 +3166,8 @@ try {
     );
     $requiredBrowserCount = count(array_filter(
         $registry['node_tests'],
-        static fn(array $definition): bool => !empty($definition['browser']),
+        static fn(array $definition): bool => !empty($definition['browser'])
+            && empty($definition['diagnostic_only']),
     ));
     audit_test_assert(
         $requiredBrowserAudit['exit_code'] === 2
@@ -3180,6 +3181,23 @@ try {
                 $requiredBrowserCount . ' skip',
             ),
         'Required browser CLI must exit 2 with every registered unavailable fixture BLOCKED, never silently SKIP.',
+    );
+    $requiredBrowserDiagnosticAudit = \PhpGallery\Audit\run_process(
+        [
+            PHP_BINARY,
+            $root . '/scripts/audit.php',
+            '--suite=browser-linking',
+            '--no-report',
+        ],
+        $root,
+        20,
+    );
+    audit_test_assert(
+        $requiredBrowserDiagnosticAudit['exit_code'] === 2
+            && str_contains($requiredBrowserDiagnosticAudit['stdout'], 'Result: BLOCKED')
+            && str_contains($requiredBrowserDiagnosticAudit['stdout'], '1 blocked')
+            && !str_contains($requiredBrowserDiagnosticAudit['stdout'], '1 skip'),
+        'Opt-in browser-linking diagnostics must also block when required Chromium is unavailable.',
     );
     $requiredWebsiteAudit = \PhpGallery\Audit\run_process(
         [

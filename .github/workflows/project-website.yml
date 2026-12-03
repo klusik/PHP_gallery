@@ -146,7 +146,9 @@ jobs:
           set -euo pipefail
           for candidate in google-chrome google-chrome-stable chromium chromium-browser; do
             if command -v "$candidate" >/dev/null 2>&1; then
-              echo "PHP_GALLERY_BROWSER=$(command -v "$candidate")" >> "$GITHUB_ENV"
+              browser_path=$(command -v "$candidate")
+              echo "PHP_GALLERY_BROWSER=$browser_path" >> "$GITHUB_ENV"
+              "$browser_path" --version
               exit 0
             fi
           done
@@ -179,6 +181,7 @@ jobs:
             cache/test-audit/latest.md
             cache/test-audit/latest.json
             cache/test-audit/**/website.log
+            cache/test-audit/**/browser-fixture-*.json
             cache/website-output/release.json
             cache/website-visual/*.png
           if-no-files-found: error

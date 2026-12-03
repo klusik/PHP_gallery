@@ -13,7 +13,7 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
-import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -48,6 +48,62 @@ const protocolFailureContextLength = 120;
 // Consumers: command() request timer.
 // Rationale: distinguish transport stalls from the longer fixture state deadline.
 const protocolRequestTimeoutMs = 5000;
+// Purpose: Bound the WebSocket handshake to the private Chromium endpoint.
+// Type: integer.
+// Units: milliseconds.
+// Scope: one owned DevTools connection attempt.
+// Consumers: connectOwnedSocket() startup deadline.
+// Rationale: distinguish a listening-but-unusable endpoint from missing endpoint discovery.
+const debuggingConnectTimeoutMs = 5000;
+// Purpose: Bound one verification request to the profile-reported DevTools port.
+// Type: integer.
+// Units: milliseconds.
+// Scope: one `/json/version` ownership check.
+// Consumers: verifyOwnedEndpoint().
+// Rationale: reject stale or unrelated local listeners promptly while the overall startup deadline controls retries.
+const debuggingEndpointVerificationTimeoutMs = 1000;
+// Purpose: Reserve bounded time for owned Chromium shutdown and profile retirement.
+// Type: integer.
+// Units: milliseconds.
+// Scope: terminal cleanup for one owned fixture process.
+// Consumers: closeOwnedBrowser() and terminateOwnedProcessTree().
+// Rationale: allow graceful close, exact-child escalation and diagnostics within a fixed cleanup window.
+const browserCleanupTimeoutMs = 12000;
+// Purpose: Give Chromium a short opportunity to exit after Browser.close.
+// Type: integer.
+// Units: milliseconds.
+// Scope: graceful exit of one owned Chromium process.
+// Consumers: closeOwnedBrowser().
+// Rationale: preserve normal process shutdown while leaving time for forced termination.
+const browserGracefulCloseTimeoutMs = 2000;
+// Purpose: Bound exact owned-process termination after graceful close fails.
+// Type: integer.
+// Units: milliseconds.
+// Scope: one owned Chromium process after termination signal.
+// Consumers: terminateOwnedProcessTree().
+// Rationale: a child that ignores normal termination must not strand the PHP audit worker.
+const browserForcedCloseTimeoutMs = 3000;
+// Purpose: Bound deletion of the fixture's unique disposable profile.
+// Type: integer.
+// Units: milliseconds.
+// Scope: one profile created below the repository cache directory.
+// Consumers: runHeadlessBrowserFixture() terminal cleanup.
+// Rationale: report a locked profile instead of waiting beyond the owned cleanup budget.
+const profileCleanupTimeoutMs = 3000;
+// Purpose: Bound caller-owned browser interaction before result collection starts.
+// Type: integer.
+// Units: milliseconds.
+// Scope: one browser fixture's native interaction callback.
+// Consumers: options.interact in runHeadlessBrowserFixture().
+// Rationale: allow the established fullscreen interaction while ensuring a stalled callback reaches owned cleanup.
+const browserInteractionTimeoutMs = 90000;
+// Purpose: Poll tracked process identities until every owned descendant exits.
+// Type: integer.
+// Units: milliseconds.
+// Scope: POSIX Chromium process-tree termination.
+// Consumers: terminateOwnedProcessTree().
+// Rationale: direct-child exit does not prove that the private browser tree has settled.
+const ownedProcessPollMs = 25;
 // Purpose: Pace passive fixture-result observations without delaying successful state.
 // Type: integer.
 // Units: milliseconds.
@@ -59,16 +115,23 @@ const fixtureResultPollMs = 100;
 /**
  * Classify a concrete browser failure while retaining its original error and stack.
  * @param {unknown} error Original failure object from the dependency, browser or fixture.
- * @param {'startup'|'protocol'|'application'|'result'} phase Active owning phase when the error escaped.
- * @returns {'dependency'|'startup'|'protocol'|'protocol-timeout'|'application'|'timeout'} Stable diagnostic category, never a success/skip conversion.
+ * @param {'startup'|'protocol'|'application'|'interaction'|'result'|'teardown'} phase Active owning phase when the error escaped.
+ * @returns {'dependency'|'startup'|'protocol'|'protocol-timeout'|'application'|'timeout'|'teardown'} Stable diagnostic category, never a success/skip conversion.
  */
 export function browserFailureCategory(error, phase) {
     if (error?.code === 'ENOENT' || /Native WebSocket support/.test(String(error?.message))) return 'dependency';
     if (error?.browserFailureCategory === 'application') return 'application';
+    if (error?.browserFailureCategory === 'teardown') return 'teardown';
     if (/protocol timeout/.test(String(error?.message))) return 'protocol-timeout';
     if (error?.protocolCode !== undefined || /DevTools|debugging socket|protocol/.test(String(error?.message))) return 'protocol';
+    if (error?.browserDeadlineExpired === true || error?.name === 'TimeoutError' || error?.name === 'AbortError'
+        || /Fixture deadline expired/.test(String(error?.message))) {
+        if (phase === 'startup') return 'startup';
+        if (phase === 'protocol') return 'protocol-timeout';
+        if (phase === 'teardown') return 'teardown';
+        return 'timeout';
+    }
     if (phase === 'startup') return 'startup';
-    if (phase === 'result') return 'timeout';
     if (phase === 'protocol') return 'protocol';
     return 'application';
 }
@@ -153,7 +216,7 @@ export async function readOwnedBrowserValue(send, expression, targetId, origin) 
 /**
  * Optional native button and keyboard-modifier settings for one Chromium mouse event.
  * @typedef {{button?:'left'|'middle'|'right',modifiers?:number}} BrowserMouseInputOptions
- * @property {'left'|'middle'|'right'} [button='left'] Native button used for press and release events; ignored for mouse movement.
+ * @property {'left'|'middle'|'right'} [button='left'] Native button used for press and release events; movement includes it only when explicitly supplied.
  * @property {number} [modifiers=0] Non-negative DevTools modifier bit mask for this event; omitted to use Chromium's default.
  */
 
@@ -170,7 +233,7 @@ export async function readOwnedBrowserValue(send, expression, targetId, origin) 
  * @param {string} executable Installed Chromium or Edge executable path.
  * @param {string} url Loopback URL served by the calling fixture.
  * @param {string} profilePrefix Unique disposable profile prefix under cache.
- * @param {{readResult?:function():Promise<string>,timeoutExpression?:string,timeoutMs?:number,viewport?:{width:number,height:number},safeAreaInsets?:{top:number,right:number,bottom:number,left:number},touchEmulation?:boolean,interact?:function({evaluate:function(string):Promise<BrowserJsonValue|undefined>,captureScreenshot:function({fullPage?:boolean}=):Promise<string>,mouse:function('mouseMoved'|'mousePressed'|'mouseReleased',number,number,number,number=,BrowserMouseInputOptions=):Promise<void>,wheel:function(number,number,number,number):Promise<void>,key:function('keyDown'|'keyUp',string):Promise<void>,touch?:function('touchStart'|'touchMove'|'touchEnd'|'touchCancel',number,number,number,number=):Promise<void>,setViewport:function(BrowserViewport):Promise<void>,setVisualViewportScale:function(number):Promise<void>}):Promise<void>}} options Optional owned result reader, bounded timeout-diagnostic expression, workflow deadline, explicit CSS-pixel viewport, CSS safe-area override, optional touch emulation, and native input interaction. When supplied, safeAreaInsets must give integer CSS-pixel values from 0 through 3840 for every side; the experimental override is applied before navigation and unsupported Chromium builds fail clearly. touchEmulation enables one emulated contact before navigation. Interaction callbacks start after the owned loopback document reaches its interactive state. The evaluator returns a JSON-compatible protocol value or undefined when DevTools omits one. captureScreenshot returns base64 PNG bytes for the current full document by default; passing fullPage:false captures only the visible viewport, without navigating or starting another browser. Mouse, wheel and touch helpers dispatch native DevTools input using viewport CSS pixels. The mouse helper accepts optional inputOptions: button defaults to left for press/release and is ignored for movement; modifiers are an optional non-negative DevTools keyboard-modifier bit mask. setViewport updates the emulated CSS viewport and optional screen orientation without claiming a physical device; setVisualViewportScale emulates page scale for the visual viewport, not browser UI zoom.
+ * @param {{readResult?:function():Promise<string>,diagnosticState?:function():Record<string,unknown>,onRuntimeException?:function(string):void,identity?:string,startupTimeoutMs?:number,interactionTimeoutMs?:number,timeoutExpression?:string,timeoutMs?:number,viewport?:{width:number,height:number},safeAreaInsets?:{top:number,right:number,bottom:number,left:number},touchEmulation?:boolean,interact?:function({evaluate:function(string):Promise<BrowserJsonValue|undefined>,captureScreenshot:function({fullPage?:boolean}=):Promise<string>,mouse:function('mouseMoved'|'mousePressed'|'mouseReleased',number,number,number,number=,BrowserMouseInputOptions=):Promise<void>,wheel:function(number,number,number,number):Promise<void>,key:function('keyDown'|'keyUp',string,number=):Promise<void>,touch?:function('touchStart'|'touchMove'|'touchEnd'|'touchCancel',number,number,number,number=):Promise<void>,setViewport:function(BrowserViewport):Promise<void>,setVisualViewportScale:function(number):Promise<void>}):Promise<void>}} options Optional owned result reader, sanitized owner identity and phase state, runtime-exception observer, startup, interaction and result deadlines, bounded timeout-diagnostic expression, explicit CSS-pixel viewport, CSS safe-area override, optional touch emulation, and native input interaction. When supplied, safeAreaInsets must give integer CSS-pixel values from 0 through 3840 for every side; the experimental override is applied before navigation and unsupported Chromium builds fail clearly. touchEmulation enables one emulated contact before navigation. Interaction callbacks start after the owned loopback document reaches its interactive state. The evaluator returns a JSON-compatible protocol value or undefined when DevTools omits one. captureScreenshot returns base64 PNG bytes for the current full document by default; passing fullPage:false captures only the visible viewport, without navigating or starting another browser. Mouse, wheel and touch helpers dispatch native DevTools input using viewport CSS pixels. The mouse helper accepts optional inputOptions: button defaults to left for press/release and is ignored for movement; modifiers are an optional non-negative DevTools keyboard-modifier bit mask. setViewport updates the emulated CSS viewport and optional screen orientation without claiming a physical device; setVisualViewportScale emulates page scale for the visual viewport, not browser UI zoom.
  * @param {string} [options.timeoutExpression] Bounded page expression evaluated once after the result deadline to return optional diagnostics capped at 500 characters.
  * @return {Promise<{result:string, exitCode:number|null, timeoutDetail:string}>} Fixture marker, owned process exit code and optional bounded timeout diagnostic.
  */
@@ -201,19 +264,57 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
     let browser;
     let debuggingSocket;
     let browserExit;
+    let pendingRequests = new Map();
+    let protocolMessageHandler;
+    let protocolClosedHandler;
     let output = '';
     let errors = '';
     let phase = 'startup';
     let startupFailure = null;
+    let fixtureResult = '';
+    let timeoutDetail = '';
+    let cleanupFailure = null;
+    let primaryFailure = null;
+    let checkpointPath = '';
+    let ownedProcessSnapshot = new Map();
+    let checkpointTimer;
+    let checkpointChain = Promise.resolve();
+    let activeDeadline = performance.now() + Math.max(1000, Math.min(120000, options.startupTimeoutMs ?? startupTimeoutMs));
+    const phaseStartedAt = performance.now();
+    const stageEvidence = [];
+    const identity = (typeof options.identity === 'string' ? options.identity : profilePrefix)
+        .replace(/[^a-zA-Z0-9_.:-]/g, '-').slice(0, 100);
+    const writeCheckpoint = (stage, outcome = 'in_progress') => {
+        if (!checkpointPath) return Promise.resolve();
+        const record = JSON.stringify({schema_version: 1, identity, stage, outcome,
+            elapsed_ms: Math.round(performance.now() - phaseStartedAt), result: String(fixtureResult).slice(0, 500),
+            cleanup: cleanupFailure ? sanitizeBrowserEvidence(cleanupFailure.message || String(cleanupFailure), resolvedProfile) : null,
+            state: readDiagnosticState(options.diagnosticState),
+            stderr_tail: sanitizeBrowserEvidence(errors, resolvedProfile).slice(-1200), stages: stageEvidence}) + '\n';
+        checkpointChain = checkpointChain.then(() => writeFile(checkpointPath, record));
+        return checkpointChain;
+    };
+    const recordStage = async (stage, outcome = 'observed') => {
+        stageEvidence.push({stage, outcome, elapsed_ms: Math.round(performance.now() - phaseStartedAt)});
+        if (stageEvidence.length > 32) stageEvidence.shift();
+        console.log('BROWSER PHASE ' + stage);
+        await writeCheckpoint(stage, outcome).catch(() => {});
+    };
 
     try {
         // Record actual creation before Chromium writes mutable profile contents.
         await writeFile(path.join(profile, 'cache-owner.json'), JSON.stringify({schema_version: 1,
             producer: 'php_gallery_browser_fixture', directory: path.basename(profile), created_at: Math.floor(Date.now() / 1000)}));
+        const diagnosticsRoot = path.join(root, 'cache', 'test-audit');
+        await mkdir(diagnosticsRoot, {recursive: true});
+        checkpointPath = path.join(diagnosticsRoot, 'browser-fixture-' + process.pid + '-' + Math.floor(Date.now()) + '.json');
+        await recordStage('profile-created');
+        checkpointTimer = setInterval(() => writeCheckpoint(phase).catch(() => {}), fixtureResultPollMs * 10);
         browser = spawn(executable, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
             '--disable-background-networking', '--disable-extensions', '--disable-component-update',
             '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--remote-debugging-port=0',
-            '--user-data-dir=' + profile, 'about:blank'], {windowsHide: true});
+            '--user-data-dir=' + profile, 'about:blank'], {windowsHide: true,
+            env: {...process.env, ...(process.platform === 'linux' ? {XDG_CACHE_HOME: profile} : {})}});
         // Preserve only bounded diagnostic tails; fixture results come from the owned DevTools page.
         browser.stdout.on('data', data => { output = (output + data).slice(-2000); });
         browser.stderr.on('data', data => { errors = (errors + data).slice(-2000); });
@@ -221,26 +322,40 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
             /** Observe startup failure or the final exit of this disposable process. @param {(code:number|null)=>void} resolve Browser exit receiver. @param {(error:Error)=>void} reject Spawn failure receiver. @return {void} Registers process-local completion listeners. */
             (resolve, reject) => {
                 browser.on('error', reject);
-                browser.on('close', resolve);
+                browser.on('exit', resolve);
             });
         // Observe spawn rejection immediately even while endpoint discovery waits;
         // otherwise a missing executable can produce an unhandled promise failure.
         browserExit.catch(error => { startupFailure = error; });
 
-        const endpoint = await waitForOwnedEndpoint(profile, () => startupFailure);
+        const startupBudget = Math.max(1000, Math.min(120000, options.startupTimeoutMs ?? startupTimeoutMs));
+        activeDeadline = performance.now() + startupBudget;
+        const endpoint = await waitForOwnedEndpoint(profile, () => startupFailure, browser, activeDeadline);
+        await recordStage('endpoint-discovered');
         debuggingSocket = new WebSocket(endpoint);
-        await new Promise((resolve, reject) => {
-            debuggingSocket.addEventListener('open', resolve, {once: true});
-            debuggingSocket.addEventListener('error', reject, {once: true});
-        });
+        await waitForSocketOpen(debuggingSocket, Math.min(debuggingConnectTimeoutMs, remaining(activeDeadline)));
+        await recordStage('websocket-open');
         phase = 'protocol';
         let sequence = 0;
-        const requests = new Map();
-        debuggingSocket.addEventListener('message', event => {
-            const message = JSON.parse(event.data);
-            const pending = requests.get(message.id);
+        debuggingSocket.addEventListener('message', protocolMessageHandler = event => {
+            let message;
+            try { message = JSON.parse(event.data); }
+            catch {
+                for (const pending of pendingRequests.values()) {
+                    clearTimeout(pending.timer);
+                    pending.reject(new Error('Owned Chromium returned malformed DevTools protocol data'));
+                }
+                pendingRequests.clear();
+                return;
+            }
+            if (message.method === 'Runtime.exceptionThrown' && typeof options.onRuntimeException === 'function') {
+                const detail = message.params?.exceptionDetails;
+                const reason = String(detail?.exception?.description || detail?.text || 'Unhandled fixture exception').split('\n')[0].slice(0, 1200);
+                try { options.onRuntimeException(reason); } catch { /* Diagnostics cannot replace the fixture outcome. */ }
+            }
+            const pending = pendingRequests.get(message.id);
             if (!pending) return;
-            requests.delete(message.id);
+            pendingRequests.delete(message.id);
             clearTimeout(pending.timer);
             if (message.error) {
                 const detail = typeof message.error.message === 'string' ? message.error.message : 'unknown protocol error';
@@ -249,6 +364,13 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
                 pending.reject(failure);
             }
             else pending.resolve(message.result);
+        });
+        debuggingSocket.addEventListener('close', protocolClosedHandler = () => {
+            for (const pending of pendingRequests.values()) {
+                clearTimeout(pending.timer);
+                pending.reject(new Error('Owned Chromium debugging socket closed with commands pending'));
+            }
+            pendingRequests.clear();
         });
 
         /**
@@ -262,7 +384,7 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
             const id = ++sequence;
             return new Promise((resolve, reject) => {
                 const timer = setTimeout(() => {
-                    requests.delete(id);
+                    pendingRequests.delete(id);
                     const expression = typeof params.expression === 'string'
                         ? params.expression.replace(/\s+/g, ' ').slice(0, protocolFailureContextLength)
                         : '';
@@ -272,9 +394,14 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
                             ? 'native ' + String(params.type || 'input') + ' input'
                             : 'browser command';
                     reject(new Error('Owned Chromium protocol timeout during ' + context + ' (' + method + ')'));
-                }, protocolRequestTimeoutMs);
-                requests.set(id, {resolve, reject, timer, method});
-                debuggingSocket.send(JSON.stringify({id, method, params, sessionId}));
+                }, Math.max(1, Math.min(protocolRequestTimeoutMs, remaining(activeDeadline))));
+                pendingRequests.set(id, {resolve, reject, timer, method});
+                try { debuggingSocket.send(JSON.stringify({id, method, params, sessionId})); }
+                catch (error) {
+                    clearTimeout(timer);
+                    pendingRequests.delete(id);
+                    reject(new Error('Owned Chromium DevTools send failed for ' + method + ': ' + String(error?.message || error).slice(0, 200)));
+                }
             });
         }
 
@@ -282,11 +409,13 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
         const target = targetInfos.find(info => info.type === 'page' && info.url === 'about:blank');
         if (!target) throw new Error('Owned loopback fixture page not found');
         const {sessionId} = await command('Target.attachToTarget', {targetId: target.targetId, flatten: true});
+        await recordStage('target-attached');
         const readPageValue = expression => readOwnedBrowserValue(
             (method, params) => command(method, params, sessionId),
             expression, target.targetId, fixtureUrl.origin,
         );
         await command('Page.enable', {}, sessionId);
+        await command('Runtime.enable', {}, sessionId);
         if (options.viewport) {
             const {width, height} = options.viewport;
             if (!Number.isSafeInteger(width) || width < 320 || width > 3840
@@ -319,9 +448,9 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
         const navigation = await command('Page.navigate', {url}, sessionId);
         if (navigation.errorText) throw new Error('Owned fixture navigation failed');
         // Page.navigate returns before the loopback document replaces about:blank in this target.
-        const navigationDeadline = Date.now() + startupTimeoutMs;
+        const navigationDeadline = activeDeadline;
         let fixtureDocumentReady = false;
-        while (Date.now() < navigationDeadline) {
+        while (performance.now() < navigationDeadline) {
             const documentState = await readPageValue(
                 '({origin:location.origin,readyState:document.readyState})',
             );
@@ -331,7 +460,8 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
             }
             await new Promise(resolve => setTimeout(resolve, navigationPollIntervalMs));
         }
-        if (!fixtureDocumentReady) throw new Error('Owned loopback fixture document did not become interactive');
+        if (!fixtureDocumentReady) throw new Error('Owned loopback fixture document did not become interactive before the startup deadline');
+        await recordStage('navigation-ready');
         if (options.interact) {
             // Document focus emulation does not itself activate the browser tab;
             // native fullscreen is granted only to the active WebContents.
@@ -384,13 +514,13 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
             }
 
             /**
-             * Dispatch one native mouse input event in viewport CSS pixels, using the left button by default for press/release and an optional click count.
+             * Dispatch one native mouse input event in viewport CSS pixels, using the left button by default for press/release and forwarding optional event fields when supplied.
              * @param {'mouseMoved'|'mousePressed'|'mouseReleased'} type DevTools mouse event phase.
              * @param {number} x Horizontal viewport coordinate in CSS pixels.
              * @param {number} y Vertical viewport coordinate in CSS pixels.
              * @param {number} buttons Active mouse-button bit mask after this event.
-             * @param {number} [clickCount] Optional positive native click-sequence count for press/release events; omit during drags.
-             * @param {BrowserMouseInputOptions} [inputOptions={}] Optional button for press/release and non-negative keyboard-modifier bit mask; button defaults to left and is ignored for movement.
+             * @param {number} [clickCount] Optional positive native click-sequence count; movement omits it unless explicitly supplied.
+             * @param {BrowserMouseInputOptions} [inputOptions={}] Optional native button and non-negative keyboard-modifier bit mask; movement omits button unless explicitly supplied.
              * @returns {Promise<void>} Resolves after Chromium accepts the input event.
              */
             function mouse(type, x, y, buttons, clickCount, inputOptions = {}) {
@@ -401,17 +531,17 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
                     }
                     params.modifiers = inputOptions.modifiers;
                 }
-                if (type === 'mousePressed' || type === 'mouseReleased') {
+                if (type === 'mousePressed' || type === 'mouseReleased' || inputOptions.button !== undefined) {
                     params.button = inputOptions.button ?? 'left';
                     if (!['left', 'middle', 'right'].includes(params.button)) {
                         throw new Error('Owned Chromium mouse button must be left, middle or right');
                     }
-                    if (clickCount !== undefined) {
-                        if (!Number.isInteger(clickCount) || clickCount < 1) {
-                            throw new Error('Owned Chromium mouse clickCount must be a positive integer when supplied');
-                        }
-                        params.clickCount = clickCount;
+                }
+                if (clickCount !== undefined) {
+                    if (!Number.isInteger(clickCount) || clickCount < 1) {
+                        throw new Error('Owned Chromium mouse clickCount must be a positive integer when supplied');
                     }
+                    params.clickCount = clickCount;
                 }
                 return command('Input.dispatchMouseEvent', params, sessionId).then(() => {});
             }
@@ -434,15 +564,17 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
              * Dispatch one native keyboard phase to the owned page with DOM identity and Windows virtual-key metadata.
              * @param {'keyDown'|'keyUp'} type DevTools keyboard event phase used for both halves of activation.
              * @param {string} key Fixture key token; Space maps to DOM key ' ' and code 'Space', Tab/Enter/Space/Escape map to virtual-key codes 9/13/32/27, and keyDown sends text for Enter/Space.
+             * @param {number} [modifiers=0] Optional non-negative DevTools keyboard modifier bit mask; zero sends no modifier bits.
              * @returns {Promise<void>} Resolves after Chromium accepts the key event.
              */
-            function key(type, key) {
+            function key(type, key, modifiers = 0) {
                 const params = {
                     type,
                     key: key === 'Space' ? ' ' : key,
                     code: key === 'Space' ? 'Space' : key,
                     windowsVirtualKeyCode: key === 'Tab' ? 9 : key === 'Enter' ? 13
                         : key === 'Space' ? 32 : key === 'Escape' ? 27 : 0,
+                    ...(modifiers ? {modifiers} : {}),
                 };
                 if (type === 'keyDown' && (key === 'Enter' || key === 'Space')) {
                     params.text = key === 'Enter' ? '\r' : ' ';
@@ -506,36 +638,40 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
                 return command('Emulation.setPageScaleFactor', {pageScaleFactor: scale}, sessionId).then(() => {});
             }
 
-            phase = 'application';
-            await options.interact({evaluate, captureScreenshot, mouse, wheel, key, setViewport, setVisualViewportScale,
-                ...(options.touchEmulation ? {touch} : {})});
+            phase = 'interaction';
+            activeDeadline = performance.now() + Math.max(1000, Math.min(browserInteractionTimeoutMs, options.interactionTimeoutMs ?? browserInteractionTimeoutMs));
+            await withTimeout(options.interact({evaluate, captureScreenshot, mouse, wheel, key, setViewport, setVisualViewportScale,
+                ...(options.touchEmulation ? {touch} : {})}), remaining(activeDeadline), 'Owned browser interaction deadline');
         }
         // Bound fixture completion independently from browser startup and protocol request deadlines.
-        const deadline = Date.now() + Math.max(1000, Math.min(maximumFixtureTimeoutMs, options.timeoutMs ?? fixtureTimeoutMs));
+        await recordStage('result-wait-started');
+        activeDeadline = performance.now() + Math.max(1000, Math.min(maximumFixtureTimeoutMs, options.timeoutMs ?? fixtureTimeoutMs));
+        const deadline = activeDeadline;
         phase = 'result';
-        let result = '';
-        while (Date.now() < deadline) {
+        let lastCheckpoint = performance.now();
+        while (performance.now() < deadline) {
             if (options.readResult) {
-                result = await options.readResult();
+                fixtureResult = await withTimeout(options.readResult(), remaining(deadline), 'Fixture result read deadline');
             } else {
-                result = String(await readPageValue(
+                fixtureResult = String(await readPageValue(
                     'document.getElementById("results")?.textContent || ""',
                 ) || '');
             }
-            if (/^BROWSER (PASS|FAIL)/.test(result)) break;
+            if (/^BROWSER (PASS|FAIL)/.test(fixtureResult)) break;
+            if (performance.now() - lastCheckpoint >= 1000) {
+                await recordStage('result-waiting');
+                lastCheckpoint = performance.now();
+            }
             await new Promise(resolve => setTimeout(resolve, fixtureResultPollMs));
         }
-        if (!/^BROWSER (PASS|FAIL)/.test(result)) {
-            if (options.readResult) {
-                result = await options.readResult();
-            } else {
-                result = String(await readPageValue(
-                    'document.getElementById("results")?.textContent || ""',
-                ) || '');
-            }
+        if (!/^BROWSER (PASS|FAIL)/.test(fixtureResult)) {
+            activeDeadline = performance.now() + protocolRequestTimeoutMs;
+            if (options.readResult) fixtureResult = await withTimeout(options.readResult(), protocolRequestTimeoutMs, 'Fixture result final read timeout');
+            else fixtureResult = String(await readPageValue('document.getElementById("results")?.textContent || ""') || '');
         }
-        let timeoutDetail = '';
-        if (!/^BROWSER (PASS|FAIL)/.test(result) && typeof options.timeoutExpression === 'string') {
+        await recordStage('fixture-result', /^BROWSER (PASS|FAIL)/.test(fixtureResult) ? 'terminal' : 'deadline');
+        activeDeadline = performance.now() + protocolRequestTimeoutMs;
+        if (!/^BROWSER (PASS|FAIL)/.test(fixtureResult) && typeof options.timeoutExpression === 'string') {
             const response = await command('Runtime.evaluate', {
                 expression: options.timeoutExpression,
                 returnByValue: true,
@@ -543,26 +679,67 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
             const value = browserEvaluationResult(response);
             timeoutDetail = typeof value === 'string' ? value.slice(0, 500) : '';
         }
-        // Close the browser over its private DevTools socket before removing its profile.
-        await command('Browser.close');
-        const exitCode = await browserExit;
-        return {result, exitCode, timeoutDetail};
-    } catch (error) {
+        // Close over the private socket, but never let protocol or process teardown exceed its reserve.
+        activeDeadline = performance.now() + browserCleanupTimeoutMs;
+        ownedProcessSnapshot = await captureOwnedProcessTree(browser);
+        await closeOwnedBrowser(command, browser, browserExit, ownedProcessSnapshot,
+            () => debuggingSocket?.readyState === WebSocket.CLOSED);
+        const exitCode = browser.exitCode;
+        await recordStage('browser-exited');
+        if (cleanupFailure) throw cleanupFailure;
+        return {result: fixtureResult, exitCode, timeoutDetail};
+    } catch (caughtError) {
+        let error = caughtError;
+        if (error?.browserFailureCategory === 'teardown' && /^BROWSER FAIL\b/.test(fixtureResult)) {
+            cleanupFailure = error;
+            error = new Error('Owned fixture application assertion failed: ' + fixtureResult.slice(0, 500));
+            error.browserFailureCategory = 'application';
+        }
         if (error instanceof Error) error.message = '[' + browserFailureCategory(error, phase) + '] ' + error.message;
-        if (browser && browser.exitCode === null) browser.kill();
-        if (browserExit) await browserExit.catch(() => {});
-        const diagnostic = errors.slice(-1500) || output.slice(-1500);
-        if (diagnostic && error instanceof Error) error.message += '\n' + diagnostic;
+        const primaryError = error;
+        primaryFailure = primaryError;
+        try {
+            if (!ownedProcessSnapshot.size) ownedProcessSnapshot = await captureOwnedProcessTree(browser);
+            const forced = await terminateOwnedProcessTree(browser, browserExit, 'Chromium', ownedProcessSnapshot);
+            if (forced) cleanupFailure ??= new Error('Owned Chromium required forced process-tree termination after the primary failure.');
+        } catch (failure) {
+            cleanupFailure = failure;
+        }
+        const diagnostic = sanitizeBrowserEvidence(errors.slice(-1500) || output.slice(-1500), resolvedProfile);
+        if (primaryError instanceof Error) primaryError.message += '\nBrowser fixture evidence: ' + JSON.stringify({identity, phase, elapsed_ms: Math.round(performance.now() - phaseStartedAt), result: String(fixtureResult).slice(0, 500), timeout_detail: String(timeoutDetail).slice(0, 500), state: readDiagnosticState(options.diagnosticState), stages: stageEvidence, cleanup: cleanupFailure?.message || 'settled', stderr: diagnostic, checkpoint: checkpointPath});
         throw error;
     } finally {
+        clearInterval(checkpointTimer);
+        for (const pending of pendingRequests.values()) {
+            clearTimeout(pending.timer);
+            pending.reject(new Error('Owned Chromium fixture ended with a pending protocol request'));
+        }
+        pendingRequests.clear();
+        if (debuggingSocket && protocolMessageHandler) debuggingSocket.removeEventListener('message', protocolMessageHandler);
+        if (debuggingSocket && protocolClosedHandler) debuggingSocket.removeEventListener('close', protocolClosedHandler);
         debuggingSocket?.close();
-        if (browser && browser.exitCode === null) browser.kill();
-        if (browserExit) await browserExit.catch(() => {});
+        if (browser && browser.exitCode === null) {
+            try { await terminateOwnedProcessTree(browser, browserExit, 'Chromium', ownedProcessSnapshot); }
+            catch (error) { cleanupFailure ??= error; }
+        }
+        browser?.stdout?.destroy();
+        browser?.stderr?.destroy();
         // Remove only the unique profile created under this repository's cache directory.
         if (path.dirname(resolvedProfile) === cacheRoot && path.basename(resolvedProfile).startsWith(profilePrefix)) {
-            await rm(resolvedProfile, {recursive: true, force: true, maxRetries: 3}).catch(
-                /** Leave a locked private profile recoverable without masking fixture results. @return {void} Ignores cleanup-only failure after the checked-path removal attempt. */
-                () => {});
+            try {
+                await withTimeout(rm(resolvedProfile, {recursive: true, force: true, maxRetries: 3}), profileCleanupTimeoutMs, 'Owned Chromium profile cleanup timeout');
+            } catch (error) {
+                cleanupFailure ??= error;
+            }
+        }
+        if (cleanupFailure && primaryFailure instanceof Error && !primaryFailure.message.includes('Cleanup failure:')) {
+            primaryFailure.message += '\nCleanup failure: ' + cleanupFailure.message;
+        }
+        if (cleanupFailure) await writeCheckpoint('cleanup-failed', 'failed').catch(() => {});
+        if (cleanupFailure && !primaryFailure) {
+            const error = cleanupFailure instanceof Error ? cleanupFailure : new Error(String(cleanupFailure));
+            error.message = '[teardown] ' + error.message + '\nBrowser fixture evidence: ' + JSON.stringify({identity, phase, elapsed_ms: Math.round(performance.now() - phaseStartedAt), stages: stageEvidence, cleanup: cleanupFailure.message || String(cleanupFailure), checkpoint: checkpointPath});
+            throw error;
         }
     }
 }
@@ -571,18 +748,327 @@ export async function runHeadlessBrowserFixture(executable, url, profilePrefix, 
  * Wait for DevToolsActivePort inside the exact newly-created profile.
  * @param {string} profile Exact disposable profile path.
  * @param {function():Error|null} startupError Original spawn failure, if one occurred while endpoint discovery was pending.
+ * @param {import('node:child_process').ChildProcess} browser Exact owned Chromium process.
+ * @param {number} deadline Monotonic performance.now() deadline for owned endpoint discovery.
  * @return {Promise<string>} WebSocket endpoint for its owned browser process.
  */
-async function waitForOwnedEndpoint(profile, startupError) {
-    const deadline = Date.now() + startupTimeoutMs;
-    while (Date.now() < deadline) {
+async function waitForOwnedEndpoint(profile, startupError, browser, deadline) {
+    let lastFileState = 'missing';
+    while (performance.now() < deadline) {
         const failure = startupError();
         if (failure) throw failure;
+        if (browser.exitCode !== null || browser.signalCode !== null) {
+            throw new Error('Owned Chromium exited before debugging endpoint became usable (exit=' + browser.exitCode + ', signal=' + browser.signalCode + ', endpoint_file=' + lastFileState + ')');
+        }
         try {
-            const [port, socketPath] = (await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8')).trim().split(/\r?\n/);
-            if (/^[0-9]+$/.test(port) && socketPath.startsWith('/devtools/browser/')) return `ws://127.0.0.1:${port}${socketPath}`;
-        } catch { /* The owned browser is still starting. */ }
+            const contents = await readFile(path.join(profile, 'DevToolsActivePort'), 'utf8');
+            const [port, socketPath] = contents.trim().split(/\r?\n/);
+            if (/^[1-9][0-9]{0,4}$/.test(port) && Number(port) <= 65535 && /^\/devtools\/browser\/[A-Za-z0-9_-]+$/.test(socketPath || '')) {
+                lastFileState = 'valid';
+                const endpoint = `ws://127.0.0.1:${port}${socketPath}`;
+                if (await verifyOwnedEndpoint(Number(port), endpoint, Math.min(debuggingEndpointVerificationTimeoutMs, remaining(deadline)))) return endpoint;
+                lastFileState = 'valid-but-unreachable';
+            } else lastFileState = 'malformed';
+        } catch (error) {
+            lastFileState = error?.code === 'ENOENT' ? 'missing' : 'unreadable';
+        }
         await new Promise(resolve => setTimeout(resolve, navigationPollIntervalMs));
     }
-    throw new Error('Owned Chromium debugging endpoint unavailable');
+    throw new Error('Owned Chromium debugging endpoint unavailable after its startup deadline (endpoint_file=' + lastFileState + ')');
+}
+
+/**
+ * Verify that the exact endpoint written inside the owned profile answers a DevTools version request.
+ * @param {number} port Port read from the exact profile's DevToolsActivePort file.
+ * @param {string} endpoint WebSocket URL derived from that profile's owned port and browser path.
+ * @param {number} timeoutMs Maximum time in milliseconds to verify the loopback endpoint response.
+ * @returns {Promise<boolean>} True only when the owned loopback port identifies a Chromium DevTools endpoint.
+ */
+async function verifyOwnedEndpoint(port, endpoint, timeoutMs) {
+    try {
+        const response = await fetch('http://127.0.0.1:' + port + '/json/version', {
+            signal: AbortSignal.timeout(Math.max(1, timeoutMs)),
+        });
+        if (!response.ok) return false;
+        const version = await response.json();
+        return typeof version?.webSocketDebuggerUrl === 'string'
+            && new URL(version.webSocketDebuggerUrl).host === new URL(endpoint).host
+            && new URL(version.webSocketDebuggerUrl).pathname === new URL(endpoint).pathname;
+    } catch { return false; }
+}
+
+/**
+ * Await an owned WebSocket open/error event within an explicit handshake deadline.
+ * @param {WebSocket} socket The WebSocket created for the owned profile endpoint.
+ * @param {number} timeoutMs Maximum connection-handshake duration in milliseconds.
+ * @returns {Promise<void>} Resolves when open; rejects on error, premature close or deadline expiry.
+ */
+function waitForSocketOpen(socket, timeoutMs) {
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => finish(new Error('Owned Chromium debugging socket handshake timeout after ' + timeoutMs + 'ms')), timeoutMs);
+        const cleanup = () => {
+            clearTimeout(timer);
+            socket.removeEventListener('open', onOpen);
+            socket.removeEventListener('error', onError);
+            socket.removeEventListener('close', onClose);
+        };
+        const finish = error => { cleanup(); error ? reject(error) : resolve(); };
+        const onOpen = () => finish();
+        const onError = () => finish(new Error('Owned Chromium debugging socket connection failed'));
+        const onClose = () => finish(new Error('Owned Chromium debugging socket closed during handshake'));
+        socket.addEventListener('open', onOpen, {once: true});
+        socket.addEventListener('error', onError, {once: true});
+        socket.addEventListener('close', onClose, {once: true});
+    });
+}
+
+/**
+ * Resolve or reject a promise after a named bound without leaving its timeout active.
+ * @param {Promise<unknown>} operation Owned cleanup operation.
+ * @param {number} timeoutMs Maximum wait in milliseconds.
+ * @param {string} label Sanitized operation label for the failure.
+ * @returns {Promise<unknown>} Operation result, or a deadline error.
+ */
+function withTimeout(operation, timeoutMs, label) {
+    let timer;
+    return Promise.race([operation, new Promise((resolve, reject) => {
+        timer = setTimeout(() => {
+            const error = new Error(label + ' after ' + timeoutMs + 'ms');
+            error.browserDeadlineExpired = true;
+            reject(error);
+        }, timeoutMs);
+    })]).finally(() => clearTimeout(timer));
+}
+
+/**
+ * Capture exact process identities that Chromium could reparent during graceful shutdown.
+ * @param {import('node:child_process').ChildProcess|undefined} browser Exact child returned by spawn.
+ * @returns {Promise<Map<number,string|null>>} Linux child and descendant PIDs with start ticks; empty on other platforms.
+ */
+export async function captureOwnedProcessTree(browser) {
+    const owned = new Map();
+    if (!browser || browser.pid === undefined) return owned;
+    if (process.platform === 'linux') {
+        const startTime = await processStartTime(browser.pid);
+        if (startTime !== null) owned.set(browser.pid, startTime);
+        for (const child of await listOwnedDescendants(browser.pid)) owned.set(child.pid, child.startTime);
+    }
+    return owned;
+}
+
+/**
+ * Escalate shutdown against one captured child identity and its verified descendants.
+ * @param {import('node:child_process').ChildProcess|undefined} browser Exact child returned by spawn.
+ * @param {Promise<number|null>|undefined} browserExit Exit observation for that exact child.
+ * @param {string} [processLabel='owned browser'] Sanitized process label used in cleanup diagnostics.
+ * @param {Map<number,string|null>} [snapshot] Pre-shutdown process identities captured before a graceful-close request.
+ * @returns {Promise<boolean>} True when a forced termination signal was needed; false after graceful exit.
+ */
+export async function terminateOwnedProcessTree(browser, browserExit, processLabel = 'owned browser', snapshot = new Map()) {
+    if (!browser || browser.pid === undefined) return false;
+    const owned = new Map(snapshot);
+    if (process.platform === 'win32') {
+        if (browser.exitCode === null && browser.signalCode === null) {
+            await terminateWindowsProcessTree(browser.pid, processLabel);
+            await withTimeout(browserExit.catch(() => {}), browserForcedCloseTimeoutMs, 'Owned ' + processLabel + ' exit timeout');
+            return true;
+        }
+        return false;
+    }
+    if (process.platform === 'linux') {
+        for (const child of await listOwnedDescendants(browser.pid)) owned.set(child.pid, child.startTime);
+    }
+    if (browser.exitCode === null && browser.signalCode === null) {
+        if (process.platform === 'linux') {
+            for (const pid of [...owned.keys()].reverse()) signalOwnedPid(pid, 'SIGTERM');
+        }
+        signalOwnedPid(browser.pid, 'SIGTERM');
+        await withTimeout(browserExit.catch(() => {}), browserGracefulCloseTimeoutMs, 'Owned ' + processLabel + ' graceful termination timeout').catch(() => {});
+    }
+    if (process.platform === 'linux') {
+        for (const child of await listOwnedDescendants(browser.pid)) owned.set(child.pid, child.startTime);
+        const remainingOwned = await aliveOwnedProcesses(owned);
+        if (browser.exitCode === null && browser.signalCode === null) remainingOwned.set(browser.pid, await processStartTime(browser.pid));
+        const forced = remainingOwned.size > 0;
+        for (const pid of [...remainingOwned.keys()].reverse()) signalOwnedPid(pid, 'SIGKILL');
+        await withTimeout(waitForOwnedProcesses(remainingOwned, browserExit), browserForcedCloseTimeoutMs, 'Owned ' + processLabel + ' descendants remained after forced termination');
+        return forced;
+    } else if (browser.exitCode === null && browser.signalCode === null) {
+        signalOwnedPid(browser.pid, 'SIGKILL');
+        await withTimeout(browserExit.catch(() => {}), browserForcedCloseTimeoutMs, 'Owned ' + processLabel + ' forced termination timeout');
+        return true;
+    }
+    return false;
+}
+
+/**
+ * Signal one exact process ID, ignoring only an already-exited process.
+ * @param {number} pid Process ID verified as the child or its descendant.
+ * @param {'SIGTERM'|'SIGKILL'} signal Termination phase.
+ * @returns {void} Signals only the supplied owned PID.
+ */
+function signalOwnedPid(pid, signal) {
+    try { process.kill(pid, signal); }
+    catch (error) { if (error?.code !== 'ESRCH') throw error; }
+}
+
+/**
+ * Return the descendants of the exact Chromium child by walking live Linux parent identities.
+ * @param {number} rootPid Exact PID returned by spawn.
+ * @returns {Promise<Array<{pid:number,startTime:string}>>} Descendants with process start ticks for PID reuse checks.
+ */
+async function listOwnedDescendants(rootPid) {
+    let names;
+    try { names = await readdir('/proc'); }
+    catch { return []; }
+    const processes = new Map();
+    await Promise.all(names.filter(name => /^\d+$/.test(name)).map(async name => {
+        const pid = Number(name);
+        try {
+            const stat = await readFile('/proc/' + name + '/stat', 'utf8');
+            const fields = stat.slice(stat.lastIndexOf(')') + 2).trim().split(/\s+/);
+            if (fields[0] !== 'Z') processes.set(pid, {pid, parentPid: Number(fields[1]), startTime: fields[19]});
+        } catch { /* The process exited while the owned tree snapshot was read. */ }
+    }));
+    const descendants = [];
+    const visited = new Set([rootPid]);
+    let parents = [rootPid];
+    while (parents.length) {
+        const next = [];
+        for (const process of processes.values()) {
+            if (parents.includes(process.parentPid) && !visited.has(process.pid)) {
+                visited.add(process.pid);
+                descendants.push({pid: process.pid, startTime: process.startTime});
+                next.push(process.pid);
+            }
+        }
+        parents = next;
+    }
+    return descendants;
+}
+
+/**
+ * Read Linux start ticks for one exact process identity.
+ * @param {number} pid PID from the spawn-owned tree.
+ * @returns {Promise<string|null>} Process start ticks, or null once it has exited.
+ */
+async function processStartTime(pid) {
+    try {
+        const stat = await readFile('/proc/' + pid + '/stat', 'utf8');
+        const fields = stat.slice(stat.lastIndexOf(')') + 2).trim().split(/\s+/);
+        return fields[0] === 'Z' ? null : fields[19] || null;
+    } catch { return null; }
+}
+
+/**
+ * Retain only tracked PIDs whose start ticks still match the original snapshot.
+ * @param {Map<number,string|null>} owned Process IDs and original start ticks.
+ * @returns {Promise<Map<number,string|null>>} Exact still-live owned processes.
+ */
+async function aliveOwnedProcesses(owned) {
+    const alive = new Map();
+    for (const [pid, startTime] of owned) {
+        if (startTime !== null && await processStartTime(pid) === startTime) alive.set(pid, startTime);
+    }
+    return alive;
+}
+
+/**
+ * Wait until known owned descendants and Chromium itself have exited.
+ * @param {Map<number,string|null>} owned Process identities captured before termination.
+ * @param {Promise<number|null>} browserExit Exact child exit observation.
+ * @returns {Promise<void>} Resolves after all captured owned identities exit.
+ */
+async function waitForOwnedProcesses(owned, browserExit) {
+    await browserExit.catch(() => {});
+    const deadline = performance.now() + browserForcedCloseTimeoutMs;
+    while (performance.now() < deadline) {
+        if (!(await aliveOwnedProcesses(owned)).size) return;
+        await new Promise(resolve => setTimeout(resolve, ownedProcessPollMs));
+    }
+    if ((await aliveOwnedProcesses(owned)).size) throw new Error('Owned Chromium process descendants remained after forced termination');
+}
+
+/**
+ * Terminate the process tree rooted at one exact spawned PID on Windows.
+ * @param {number} pid Exact Chromium PID returned by spawn.
+ * @param {string} [processLabel='browser'] Sanitized owner label used in bounded taskkill diagnostics.
+ * @returns {Promise<void>} Resolves only after taskkill exits successfully.
+ */
+async function terminateWindowsProcessTree(pid, processLabel = 'browser') {
+    const killer = spawn('taskkill', ['/PID', String(pid), '/T', '/F'], {windowsHide: true, stdio: 'ignore'});
+    await withTimeout(new Promise((resolve, reject) => {
+        killer.once('error', reject);
+        killer.once('exit', code => code === 0 ? resolve() : reject(new Error('Windows failed to terminate the owned Chromium process tree')));
+    }), browserForcedCloseTimeoutMs, 'Owned ' + processLabel + ' taskkill timeout');
+}
+
+/**
+ * Attempt graceful protocol shutdown, then verify or terminate the exact owned process tree.
+ * @param {function(string,Record<string,unknown>,string|undefined):Promise<Record<string,unknown>>} command Private DevTools request sender.
+ * @param {import('node:child_process').ChildProcess} browser Exact owned child returned by spawn.
+ * @param {Promise<number|null>} browserExit Exit observation for that exact child.
+ * @param {Map<number,string|null>} snapshot Process identities captured before Browser.close.
+ * @param {function():boolean} [socketClosed] Whether the private protocol socket closed with a successful child exit.
+ * @returns {Promise<void>} Resolves after bounded graceful close or verified escalation; rejects on timeout or forced cleanup.
+ */
+export async function closeOwnedBrowser(command, browser, browserExit, snapshot, socketClosed = () => false) {
+    const started = performance.now();
+    let gracefulError = null;
+    try {
+        await withTimeout(command('Browser.close'), browserGracefulCloseTimeoutMs, 'Owned Chromium Browser.close timeout');
+    } catch (error) { gracefulError = error; }
+    try {
+        await withTimeout(browserExit, browserGracefulCloseTimeoutMs, 'Owned Chromium graceful exit timeout');
+    } catch (error) { gracefulError ??= error; }
+    if (browser.exitCode === 0 && socketClosed()) gracefulError = null;
+    try {
+        const forced = await terminateOwnedProcessTree(browser, browserExit, 'Chromium', snapshot);
+        if (forced) gracefulError ??= new Error('Owned Chromium descendants required forced termination after Browser.close');
+    }
+    catch (error) {
+        if (gracefulError) error.message += '; graceful close: ' + gracefulError.message;
+        throw error;
+    }
+    if (performance.now() - started > browserCleanupTimeoutMs) throw new Error('Owned Chromium shutdown exceeded cleanup budget');
+    if (gracefulError) {
+        const failure = new Error('Owned Chromium graceful shutdown failed; forced termination settled the owned process tree: ' + gracefulError.message);
+        failure.browserFailureCategory = 'teardown';
+        throw failure;
+    }
+}
+
+/**
+ * Return the remaining part of a monotonic deadline, never a negative delay.
+ * @param {number} deadline Performance-clock deadline in milliseconds.
+ * @returns {number} Remaining milliseconds, or zero when expired.
+ */
+function remaining(deadline) {
+    return Math.max(0, deadline - performance.now());
+}
+
+/**
+ * Read optional caller-owned progress without allowing diagnostic code to fail the browser journey.
+ * @param {function():Record<string,unknown>|undefined} stateReader Optional fixture progress callback.
+ * @returns {Record<string,unknown>|null} Bounded JSON-safe progress or null when unavailable.
+ */
+function readDiagnosticState(stateReader) {
+    if (typeof stateReader !== 'function') return null;
+    try { return JSON.parse(JSON.stringify(stateReader()).slice(0, 2000)); }
+    catch { return {unavailable: true}; }
+}
+
+/**
+ * Remove endpoint tokens, profile paths and terminal controls from bounded browser diagnostics.
+ * @param {string} value Captured browser stderr or output tail.
+ * @param {string} profile Exact disposable profile path to redact.
+ * @returns {string} Sanitized evidence bounded to the input's final 1500 characters.
+ */
+function sanitizeBrowserEvidence(value, profile) {
+    return String(value).replace(/\x1b\[[0-9;]*m/g, '')
+        .replace(/ws:\/\/[^\s]+/gi, '<owned-devtools-endpoint>')
+        .replace(/https?:\/\/[^\s]+/gi, '<owned-local-endpoint>')
+        .replaceAll(profile, '<owned-profile>')
+        .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, '')
+        .slice(-1500);
 }

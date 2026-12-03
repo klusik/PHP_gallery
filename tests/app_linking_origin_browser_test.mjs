@@ -17,7 +17,7 @@ import {homedir} from 'node:os';
 import path from 'node:path';
 import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
-import {runHeadlessBrowserFixture} from './support/headless_browser_fixture.mjs';
+import {captureOwnedProcessTree, runHeadlessBrowserFixture, terminateOwnedProcessTree} from './support/headless_browser_fixture.mjs';
 
 /**
  * Bound an isolated renderer or browser interaction.
@@ -34,10 +34,17 @@ const DEADLINE_MS = 15000;
  */
 const FIREFOX_STARTUP_MS = 40000;
 /**
+ * Bound verified Chromium endpoint publication for each required linking viewport.
+ * Type: number. Units: milliseconds. Scope: one isolated Chromium profile startup.
+ * Consumers: runHeadlessBrowserFixture startupTimeoutMs.
+ * Rationale: preserve all existing viewport journeys while covering the observed endpoint startup failures.
+ */
+const CHROMIUM_STARTUP_MS = 30000;
+/**
  * Bound each Firefox shutdown step independently of navigation.
  * Type: number. Units: milliseconds. Scope: one session deletion or driver exit.
  * Consumers: runFirefox teardown.
- * Rationale: 5000 gives each local teardown step time to finish within the audit cutoff.
+ * Rationale: 5000 gives session deletion time to finish before exact driver-tree escalation.
  */
 const FIREFOX_STOP_MS = 5000;
 /**
@@ -66,8 +73,10 @@ const posts = new Map([
     [consent, {...csrf, attempt: 'fixture-attempt', decision: 'approve'}],
     [devices, {...csrf, grant_id: '1'}],
 ]);
-/** @type {Array<{browser:string,before_fix_origin:string,origin:string,referer:string,loopback_referer:string}>} */
+/** @type {Array<{journey_id:string,browser:string,before_fix_origin:string,origin:string,referer:string,loopback_referer:string}>} */
 const evidence = [];
+/** @type {Map<string,{steps:string[],baseline:string,returned:boolean,result:string,finish:(value:string)=>void}>} */
+const journeys = new Map();
 
 /**
  * Render production markup and append a nonce-bound fixture interaction.
@@ -108,6 +117,46 @@ function render(view) {
 }
 
 const views = new Map([[start, render('start')], [devices, render('devices')]]);
+const reportDir = fileURLToPath(new URL('../cache/test-audit/', import.meta.url));
+const progressPath = path.join(reportDir, 'app-linking-progress-' + process.pid + '.json');
+const linkingStartedAt = performance.now();
+let lastLinkingStage = {stage: 'fixture-initialized', journey_id: '', elapsed_ms: 0};
+const linkingStageHistory = [];
+/**
+ * Maximum number of stage timings retained in progress and final evidence.
+ * Type: integer. Units: rows. Scope: one linking browser owner invocation.
+ * Consumers: linkingStageHistory.
+ * Rationale: retain every current browser phase while keeping the diagnostic payload compact.
+ */
+const MAX_LINKING_STAGE_HISTORY = 64;
+/**
+ * Maximum length for stable stage and journey identifiers in persisted evidence.
+ * Type: integer. Units: characters. Scope: one sanitized linking progress row.
+ * Consumers: recordLinkingStage().
+ * Rationale: current identifiers are short; cap unexpected future values before writing artifacts.
+ */
+const MAX_LINKING_IDENTIFIER_LENGTH = 40;
+/**
+ * Persist one sanitized browser owner stage before its next asynchronous operation.
+ * @param {string} stage Stable phase label retained even if the audit parent stops this child.
+ * @param {string} journeyId Stable Chromium viewport or Firefox journey identity.
+ * @returns {Promise<void>} Persists a compact progress record and emits the same label to audit stdout.
+ */
+async function recordLinkingStage(stage, journeyId) {
+    lastLinkingStage = {
+        stage: String(stage).replace(/[^a-z0-9-]/g, '').slice(0, MAX_LINKING_IDENTIFIER_LENGTH),
+        journey_id: String(journeyId).replace(/[^a-z0-9-]/g, '').slice(0, MAX_LINKING_IDENTIFIER_LENGTH),
+        elapsed_ms: Math.round(performance.now() - linkingStartedAt),
+    };
+    linkingStageHistory.push(lastLinkingStage);
+    if (linkingStageHistory.length > MAX_LINKING_STAGE_HISTORY) linkingStageHistory.shift();
+    console.log('BROWSER PHASE ' + stage);
+    await mkdir(reportDir, {recursive: true}).catch(() => {});
+    await writeFile(progressPath, JSON.stringify({schema_version: 1, owner: 'app_linking_origin_browser_test', ...lastLinkingStage,
+        stage_history: linkingStageHistory,
+        last_observed_step: journeys.get(journeyId)?.steps.slice(-1)[0] || '',
+        terminal_result: String(journeys.get(journeyId)?.result || '').slice(0, 200)}) + '\n').catch(() => {});
+}
 // Exercise the 1.5.3 RequestInit with the same document policy as the real views.
 // Log the observed baseline without requiring future browser versions to keep the bug.
 const beforeFix = `<!doctype html><script nonce="linking-fixture">
@@ -117,10 +166,14 @@ const beforeFix = `<!doctype html><script nonce="linking-fixture">
         headers: {'Accept': 'application/json'}, body: new URLSearchParams({probe: 'before-fix'})
     }).then(() => location.replace(${JSON.stringify(start)}));
 </script>`;
-/** @type {{steps:string[],baseline:string,returned:boolean,result:string,finish:(value:string)=>void}} */
-let active;
 const server = createServer(async (request, response) => {
-    const route = request.url;
+    const requestUrl = new URL(request.url, 'http://127.0.0.1');
+    const requestedJourneyId = requestUrl.searchParams.get('journey');
+    const journeyId = requestedJourneyId
+        || /(?:^|; )fixture_journey=([a-z0-9-]+)(?:;|$)/.exec(request.headers.cookie || '')?.[1];
+    const active = journeyId ? journeys.get(journeyId) : undefined;
+    requestUrl.searchParams.delete('journey');
+    const route = requestUrl.pathname + requestUrl.search;
     response.setHeader('Referrer-Policy', 'no-referrer');
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('Content-Security-Policy', [
@@ -129,6 +182,10 @@ const server = createServer(async (request, response) => {
         "base-uri 'none'", "frame-ancestors 'none'",
     ].join('; '));
     try {
+        if (!active || (requestedJourneyId && !journeys.has(requestedJourneyId))) {
+            response.writeHead(404).end('Unknown fixture journey');
+            return;
+        }
         if (request.method === 'GET') {
             if (route === callback) {
                 assert.equal(request.headers.referer, undefined, 'Callback disclosed a referrer');
@@ -137,7 +194,10 @@ const server = createServer(async (request, response) => {
             } else if (route === legacy || views.has(route)) {
                 response.writeHead(200, {
                     'Content-Type': 'text/html; charset=utf-8',
-                    'Set-Cookie': 'test_linking=admin; Path=/Galerie/; HttpOnly; SameSite=Strict',
+                    'Set-Cookie': [
+                        'test_linking=admin; Path=/Galerie/; HttpOnly; SameSite=Strict',
+                        'fixture_journey=' + journeyId + '; Path=/Galerie/; HttpOnly; SameSite=Strict',
+                    ],
                 }).end(route === legacy ? beforeFix : views.get(route));
             } else {
                 response.writeHead(404).end();
@@ -169,11 +229,13 @@ const server = createServer(async (request, response) => {
         assert.deepEqual([...new URLSearchParams(body)], Object.entries(posts.get(route)));
         active.steps.push(route);
         const json = route === start ? {ok: true, attempt: 'fixture-attempt', scope: 'link:identity'}
-            : route === consent ? {ok: true, callback: origin + callback} : {ok: true};
+            : route === consent ? {ok: true, callback: origin + callback + '?journey=' + journeyId} : {ok: true};
         response.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify(json));
     } catch (error) {
-        active.result = 'BROWSER FAIL ' + error.message;
-        active.finish(active.result);
+        if (active) {
+            active.result = 'BROWSER FAIL ' + error.message;
+            active.finish(active.result);
+        }
         response.writeHead(403).end();
     }
 });
@@ -211,26 +273,31 @@ async function firefoxDriverOrigin(output, deadline) {
  * @param {string} url Absolute session or navigation endpoint on loopback.
  * @param {string} payload Encoded JSON for session capabilities or target URL.
  * @param {AbortSignal} deadline Signal bounding the command's startup or navigation phase.
+ * @param {string} stage Stable Firefox phase used to classify command failures.
  * @return {Promise<Response>} Successful driver response, or a rejected command error.
  */
-async function firefoxCommand(url, payload, deadline) {
-    const response = await fetch(url, {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: payload, signal: deadline,
-    });
-    if (!response.ok) {
-        throw new Error('GeckoDriver command failed: ' + await response.text());
+async function firefoxCommand(url, payload, deadline, stage) {
+    try {
+        const response = await fetch(url, {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: payload, signal: deadline,
+        });
+        if (!response.ok) throw new Error('GeckoDriver command returned HTTP ' + response.status);
+        return response;
+    } catch (error) {
+        error.message = '[' + stage + '] ' + String(error?.message || error).slice(0, 300);
+        throw error;
     }
-    return response;
 }
 
 /**
  * Open the same interactive pages in a fresh automated Firefox session.
  * @param {string} driverDirectory Hosted directory containing GeckoDriver.
  * @param {Promise<string>} result Terminal result emitted by the fixture.
+ * @param {string} journeyId Stable identity for Firefox's isolated evidence journey.
  * @return {Promise<string>} Browser evidence, or an error if the browser exits or stalls.
  */
-async function runFirefox(driverDirectory, result) {
+async function runFirefox(driverDirectory, result, journeyId) {
     // A non-hidden profile root is visible to both GeckoDriver and Firefox.
     const profile = await mkdtemp(path.join(homedir(), 'linking-firefox-'));
     const startup = AbortSignal.timeout(FIREFOX_STARTUP_MS);
@@ -238,14 +305,26 @@ async function runFirefox(driverDirectory, result) {
         '--host', '127.0.0.1', '--port', '0', '--profile-root', profile,
     ], {stdio: ['ignore', 'pipe', 'inherit']});
     const exited = once(driver, 'exit');
+    const driverExit = exited.then(([code]) => code);
+    driverExit.catch(() => {});
     const stopped = exited.then(([code]) => {
         throw new Error('GeckoDriver exited with code ' + code);
     });
     let session = '';
+    let primaryFailure = null;
+    let driverSnapshot = new Map();
     try {
-        const driverOrigin = await Promise.race([
-            firefoxDriverOrigin(driver.stdout, startup), stopped,
-        ]);
+        await recordLinkingStage('firefox-startup', journeyId);
+        let driverOrigin;
+        try {
+            driverOrigin = await Promise.race([
+                firefoxDriverOrigin(driver.stdout, startup), stopped,
+            ]);
+        } catch (error) {
+            throw new Error('[firefox-startup] ' + String(error?.message || error).slice(0, 300), {cause: error});
+        }
+        await recordLinkingStage('firefox-session', journeyId);
+        console.log('BROWSER PHASE firefox-session-create');
         const created = await firefoxCommand(driverOrigin + '/session', JSON.stringify({
             capabilities: {alwaysMatch: {
                 browserName: 'firefox',
@@ -260,55 +339,83 @@ async function runFirefox(driverDirectory, result) {
                     },
                 },
             }},
-        }), startup);
+        }), startup, 'firefox-session');
         const {value} = await created.json();
         assert.ok(typeof value?.sessionId === 'string' && value.sessionId,
             'GeckoDriver did not create a Firefox session.');
         session = driverOrigin + '/session/' + encodeURIComponent(value.sessionId);
+        driverSnapshot = await captureOwnedProcessTree(driver);
         const deadline = AbortSignal.timeout(DEADLINE_MS);
-        await firefoxCommand(session + '/url', JSON.stringify({url: origin + legacy}), deadline);
+        await recordLinkingStage('firefox-navigation', journeyId);
+        await firefoxCommand(session + '/url', JSON.stringify({url: origin + legacy + '?journey=' + journeyId}), deadline, 'firefox-navigation');
         deadline.throwIfAborted();
+        await recordLinkingStage('firefox-result', journeyId);
         return await Promise.race([
             result,
             once(deadline, 'abort').then(() => 'BROWSER FAIL Firefox result deadline expired'),
             stopped,
         ]);
+    } catch (error) {
+        primaryFailure = error;
+        throw error;
     } finally {
+        let cleanupFailure = null;
+        await recordLinkingStage('firefox-teardown', journeyId);
         if (session) {
+            await recordLinkingStage('firefox-session-delete', journeyId);
             await fetch(session, {
                 method: 'DELETE', signal: AbortSignal.timeout(FIREFOX_STOP_MS),
-            }).catch(() => {});
+            }).then(response => {
+                if (!response.ok) throw new Error('WebDriver DELETE returned HTTP ' + response.status);
+            }).catch(error => { cleanupFailure = new Error('Firefox session deletion failed: ' + String(error?.message || error).slice(0, 200)); });
         }
         try {
-            if (driver.pid !== undefined && driver.exitCode === null && driver.signalCode === null) {
-                const terminated = once(driver, 'exit', {
-                    signal: AbortSignal.timeout(FIREFOX_STOP_MS),
-                });
-                driver.kill('SIGKILL');
-                await terminated;
-            }
+            await recordLinkingStage('firefox-driver-tree-termination', journeyId);
+            if (!driverSnapshot.size) driverSnapshot = await captureOwnedProcessTree(driver);
+            await terminateOwnedProcessTree(driver, driverExit, 'GeckoDriver', driverSnapshot);
+        } catch (error) {
+            cleanupFailure ??= error;
         } finally {
-            // A Firefox descendant can keep the driver's pipe open after exit.
+            // Destroy only the owned driver's streams; a descendant can inherit the driver's stdout handle.
             driver.stdout.destroy();
             driver.unref();
         }
-        await rm(profile, {recursive: true, force: true});
+        try {
+            await recordLinkingStage('firefox-profile-cleanup', journeyId);
+            let cleanupTimer;
+            try {
+                await Promise.race([rm(profile, {recursive: true, force: true, maxRetries: 3}), new Promise((resolve, reject) => {
+                    cleanupTimer = setTimeout(() => reject(new Error('Firefox profile cleanup timeout')), FIREFOX_STOP_MS);
+                })]);
+            } finally { clearTimeout(cleanupTimer); }
+        } catch (error) {
+            cleanupFailure ??= new Error('Firefox private profile cleanup failed: ' + String(error?.message || error).slice(0, 200));
+        }
+        if (cleanupFailure) {
+            const detail = 'Firefox cleanup failed: ' + cleanupFailure.message;
+            if (primaryFailure instanceof Error) primaryFailure.message += '\n' + detail;
+            else throw cleanupFailure;
+        }
     }
 }
 
 /**
  * Confirm the complete network sequence and report the observed legacy header.
+ * @param {string} journeyId Stable identity for this independent browser journey.
  * @param {string} browser Browser name and viewport description.
  * @param {string} result Terminal fixture outcome.
  * @return {void} Throws on a failed, missing or reordered approval step.
  */
-function verifyResult(browser, result) {
-    console.log(browser + ' before-fix Origin: ' + (active.baseline || 'probe not observed'));
+function verifyResult(journeyId, browser, result) {
+    const active = journeys.get(journeyId);
+    console.log('BROWSER PHASE result-verified');
+    console.log(browser + ' before-fix Origin: ' + (active?.baseline || 'probe not observed'));
     assert.match(result, /^BROWSER PASS/, result || 'No browser result arrived');
-    assert.ok(active.baseline, 'Original RequestInit probe was not observed.');
+    assert.ok(active?.baseline, 'Original RequestInit probe was not observed.');
     assert.deepEqual(active.steps, [start, consent, devices]);
     assert.equal(active.returned, true);
     evidence.push({
+        journey_id: journeyId,
         browser,
         before_fix_origin: active.baseline,
         origin: 'exact same-origin',
@@ -317,32 +424,50 @@ function verifyResult(browser, result) {
     });
 }
 
+let primaryFailure = null;
 try {
     for (const viewport of VIEWPORTS) {
-        active = {steps: [], baseline: '', returned: false, result: '', finish: () => {}};
+        const journeyId = 'chromium-' + viewport.width;
+        const journey = {steps: [], baseline: '', returned: false, result: '', finish: () => {}};
+        journeys.set(journeyId, journey);
+        journey.finish = value => { journey.result = value; };
+        await recordLinkingStage('chromium-startup', journeyId);
         const run = await runHeadlessBrowserFixture(
-            chromium, origin + legacy, 'linking-origin-',
-            {viewport, timeoutMs: DEADLINE_MS, readResult: async () => active.result},
+            chromium, origin + legacy + '?journey=' + journeyId, 'linking-origin-',
+            {identity: 'app-linking-' + journeyId, viewport, startupTimeoutMs: CHROMIUM_STARTUP_MS, timeoutMs: DEADLINE_MS,
+                readResult: async () => journey.result,
+                diagnosticState: () => ({journey_id: journeyId, steps: journey.steps.slice(-4), baseline: journey.baseline,
+                    callback_returned: journey.returned, terminal_result: journey.result.slice(0, 200)})},
         );
-        verifyResult('Chromium at ' + viewport.width + 'px', run.result);
+        verifyResult(journeyId, 'Chromium at ' + viewport.width + 'px', run.result);
         assert.equal(run.exitCode, 0);
     }
     if (process.platform === 'linux' && process.env.GECKOWEBDRIVER) {
+        await recordLinkingStage('firefox-version', 'firefox');
         const version = execFileSync('firefox', ['--version'], {
             encoding: 'utf8', timeout: DEADLINE_MS,
         }).trim();
         const {promise, resolve} = Promise.withResolvers();
-        active = {steps: [], baseline: '', returned: false, result: '', finish: resolve};
-        verifyResult(version, await runFirefox(process.env.GECKOWEBDRIVER, promise));
+        const journeyId = 'firefox';
+        const journey = {steps: [], baseline: '', returned: false, result: '', finish: resolve};
+        journeys.set(journeyId, journey);
+        verifyResult(journeyId, version, await runFirefox(process.env.GECKOWEBDRIVER, promise, journeyId));
     } else {
         console.log('Firefox not exercised in this environment.');
     }
+} catch (error) {
+    primaryFailure = error;
 } finally {
     server.closeAllConnections();
     server.close();
+    await mkdir(reportDir, {recursive: true});
+    await writeFile(path.join(reportDir, 'app-linking-browser-' + process.pid + '.json'),
+        JSON.stringify({schema_version: 1, passed: primaryFailure === null, journeys: evidence,
+            failure: primaryFailure instanceof Error ? primaryFailure.message.replace(/https?:\/\/[^\s)]+/g, 'owned-fixture').slice(0, 1200) : null,
+            last_stage: lastLinkingStage,
+            stage_history: linkingStageHistory,
+            last_states: [...journeys].map(([journey_id, journey]) => ({journey_id, steps: journey.steps.slice(-4), baseline: journey.baseline,
+                callback_returned: journey.returned, terminal_result: journey.result.slice(0, 200)}))}, null, 2) + '\n');
 }
-const reportDir = fileURLToPath(new URL('../cache/test-audit/', import.meta.url));
-await mkdir(reportDir, {recursive: true});
-await writeFile(path.join(reportDir, 'app-linking-browser-' + process.pid + '.json'),
-    JSON.stringify(evidence, null, 2) + '\n');
+if (primaryFailure) throw primaryFailure;
 console.log('PASS WinApp linking browser transport');

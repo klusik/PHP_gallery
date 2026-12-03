@@ -25,6 +25,36 @@ import {mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
  * Rationale: 4.5:1 is the normal-text AA requirement; glass must not reduce it.
  */
 const MINIMUM_TEXT_CONTRAST = 4.5;
+/** Purpose: Reserve a composable browser qualification budget beneath the website audit's 180-second child deadline.
+ * Type: integer. Units: milliseconds. Scope: all website page and viewport journeys in one test invocation.
+ * Consumers: per-browser startup, interaction, result and cleanup allocations.
+ * Rationale: 165 seconds leaves 15 seconds for fixture server shutdown, report persistence and the audit parent.
+ */
+const WEBSITE_BROWSER_BUDGET_MS = 165000;
+/** Purpose: Preserve cleanup and final-report time across every website browser journey.
+ * Type: integer. Units: milliseconds. Scope: remaining shared website browser budget.
+ * Consumers: per-journey allocation before launching Chromium.
+ * Rationale: 15000 ms covers shared helper shutdown/profile retirement and website server/report cleanup.
+ */
+const WEBSITE_CLEANUP_RESERVE_MS = 15000;
+/** Purpose: Bound one published website Chromium endpoint acquisition.
+ * Type: integer. Units: milliseconds. Scope: one isolated browser profile startup.
+ * Consumers: shared fixture endpoint discovery, handshake and navigation.
+ * Rationale: the confirmed twice-failing website audit lasted 17.17 and 22.55 seconds through endpoint failure; 30000 ms bounds acquisition without trusting stdout alone.
+ */
+const WEBSITE_STARTUP_LIMIT_MS = 30000;
+/** Purpose: Bound one website assertion callback independently of startup and teardown.
+ * Type: integer. Units: milliseconds. Scope: one tested page and CSS viewport.
+ * Consumers: production page load, keyboard interaction, screenshots and assertions.
+ * Rationale: allow a slow real page while the shared suite deadline prevents repeated phase budgets from exceeding the audit child.
+ */
+const WEBSITE_INTERACTION_LIMIT_MS = 20000;
+/** Purpose: Bound terminal result observation after website assertions complete.
+ * Type: integer. Units: milliseconds. Scope: one tested page and CSS viewport.
+ * Consumers: shared fixture result marker polling.
+ * Rationale: the callback publishes its terminal marker synchronously after its final assertion.
+ */
+const WEBSITE_RESULT_LIMIT_MS = 5000;
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const output = resolve(root, process.env.PHP_GALLERY_WEBSITE_OUTPUT || 'cache/website-output');
@@ -150,6 +180,7 @@ const server = createServer((request,response) => {
         ? bytes.toString('utf8').replace(/<script[^>]*><\/script>/g,'') : bytes);
 });
 await new Promise(done => server.listen(0,'127.0.0.1',done));
+const websiteDeadline = performance.now() + WEBSITE_BROWSER_BUDGET_MS;
 try {
     const screenshots = process.env.PHP_GALLERY_WEBSITE_SCREENSHOTS
         ? resolve(root,process.env.PHP_GALLERY_WEBSITE_SCREENSHOTS) : null;
@@ -162,16 +193,33 @@ try {
         for (const page of [...pages,...(width === 320 ? ['de/index.html?no-script=1'] : [])]) {
             const noScript = page.includes('?no-script');
             let marker = '';
+            const journeyState = {page, width, phase: 'startup'};
             const url = `http://127.0.0.1:${server.address().port}/PHP_gallery/${page.replace('index.html','')}`;
+            const availableBudgetMs = websiteDeadline - performance.now();
+            if (availableBudgetMs <= WEBSITE_CLEANUP_RESERVE_MS + 1000) {
+                throw new Error('Website browser-map budget expired before ' + page + ' at ' + width + 'px; last phase was ' + journeyState.phase);
+            }
+            const startupTimeoutMs = Math.min(WEBSITE_STARTUP_LIMIT_MS, availableBudgetMs - WEBSITE_CLEANUP_RESERVE_MS - 1000);
+            const interactionTimeoutMs = Math.min(WEBSITE_INTERACTION_LIMIT_MS,
+                Math.max(1000, availableBudgetMs - startupTimeoutMs - WEBSITE_CLEANUP_RESERVE_MS - WEBSITE_RESULT_LIMIT_MS));
+            const resultTimeoutMs = Math.min(WEBSITE_RESULT_LIMIT_MS,
+                Math.max(1000, availableBudgetMs - startupTimeoutMs - interactionTimeoutMs - WEBSITE_CLEANUP_RESERVE_MS));
             const result = await runHeadlessBrowserFixture(executable,url,'website-fixture-',{
+                identity: 'website-' + page.replace(/[^a-z0-9-]/gi, '-') + '-' + width,
+                startupTimeoutMs, interactionTimeoutMs,
+                timeoutMs: resultTimeoutMs,
+                diagnosticState: () => journeyState,
                 viewport:{width,height:900}, readResult:async () => marker,
                 interact:async ({evaluate,key,captureScreenshot}) => {
+                    journeyState.phase = 'document-ready';
                     // The shared fixture admits interactive documents before stylesheet/image
                     // completion. Measure only the fully loaded website, not its initial paint.
                     await evaluate(`document.readyState === 'complete' ? document.fonts.ready : new Promise(resolve => addEventListener('load', () => document.fonts.ready.then(resolve), {once:true}))`);
+                    journeyState.phase = 'images-decoded';
                     await evaluate(`Promise.all([...document.images].map(image=>{image.loading='eager';return image.decode()}))`);
                     const state = await evaluate(`({overflow:document.documentElement.scrollWidth>innerWidth,heading:document.querySelector('h1').textContent,styles:getComputedStyle(document.querySelector('h1')).fontFamily})`);
                     assert.equal(state.overflow,false,`${page} at ${width}px must not scroll horizontally.`);
+                    journeyState.phase = 'layout-and-contrast';
                     assert.ok(state.heading.length > 10);
                     assert.ok(state.styles.includes('Segoe UI'),`${page} at ${width}px: website heading font was ${state.styles}`);
                     // Composite translucent backgrounds through their ancestors;
@@ -216,6 +264,7 @@ try {
                         screenshotFiles.push(filename);
                     }
                     await key('keyDown','Tab'); await key('keyUp','Tab');
+                    journeyState.phase = 'keyboard-and-themes';
                     assert.equal(await evaluate(`document.activeElement.className`),'skip');
                     assert.equal(await evaluate(`getComputedStyle(document.activeElement).outlineStyle`),'solid');
                     await evaluate(`document.querySelector('.languages summary').focus()`);
@@ -272,6 +321,7 @@ try {
                         }
                     }
                     marker = 'BROWSER PASS website route, viewport, assets and keyboard';
+                    journeyState.phase = 'terminal-pass';
                 }
             });
             assert.equal(result.result,marker);

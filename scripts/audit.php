@@ -390,6 +390,7 @@ $knownSuites = [
     'js-lint',
     'js-lint-changed',
     'browser-map',
+    'browser-linking',
     'website',
     'release-consistency',
     'manifest',
@@ -1438,15 +1439,17 @@ function audit_run_runtime_performance(array $registry): array
 /**
  * Return explicit Node test definitions for one source-tree suite.
  *
- * @param array{node_tests?:array<string,array{browser?:bool,slow?:bool,timeout?:int,temporary_output?:string,php_argument?:bool,serial?:bool}>} $registry Audit registry with explicit Node test definitions.
+ * @param array{node_tests?:array<string,array{browser?:bool,slow?:bool,timeout?:int,temporary_output?:string,php_argument?:bool,serial?:bool,diagnostic_only?:bool}>} $registry Audit registry with explicit Node test definitions.
  * @param bool $includeSlow True to include slow deterministic tests.
  * @param bool $browserOnly True to select only the browser integration test.
- * @return array<string,array{browser?:bool,slow?:bool,timeout?:int,temporary_output?:string,php_argument?:bool,serial?:bool}> Selected Node test definitions keyed by filename.
+ * @param bool $diagnosticsOnly True to select registry entries reserved for opt-in browser diagnostics.
+ * @return array<string,array{browser?:bool,slow?:bool,timeout?:int,temporary_output?:string,php_argument?:bool,serial?:bool,diagnostic_only?:bool}> Selected Node test definitions keyed by filename.
  */
 function audit_select_node_tests(
     array $registry,
     bool $includeSlow,
     bool $browserOnly = false,
+    bool $diagnosticsOnly = false,
 ): array {
     $tests = is_array($registry['node_tests'] ?? null)
         ? $registry['node_tests']
@@ -1456,8 +1459,12 @@ function audit_select_node_tests(
         static function (array $definition) use (
             $includeSlow,
             $browserOnly,
+            $diagnosticsOnly,
         ): bool {
             $isBrowser = !empty($definition['browser']);
+            if (!empty($definition['diagnostic_only']) !== $diagnosticsOnly) {
+                return false;
+            }
             if ($browserOnly) {
                 return $isBrowser;
             }
@@ -1477,7 +1484,7 @@ function audit_select_node_tests(
  *
  * @param string $suiteId Stable suite identifier.
  * @param string $label Human-readable label.
- * @param array<string,array{browser?:bool,temporary_output?:string,timeout?:int,slow?:bool,php_argument?:bool,serial?:bool}> $definitions Registry-owned test paths and explicit invocation requirements.
+ * @param array<string,array{browser?:bool,temporary_output?:string,timeout?:int,slow?:bool,php_argument?:bool,serial?:bool,diagnostic_only?:bool}> $definitions Registry-owned test paths and explicit invocation requirements.
  * @param ?string $node Node executable.
  * @param ?string $browser Browser executable for browser-only tests.
  * @return array<string,mixed> Normalized suite result with pass/fail/skip/blocked counts and a bounded log link.
@@ -1540,7 +1547,8 @@ function audit_run_node_suite(
     $log = [$label . '; worker limit=' . $workers];
     $requiredBrowser =
         $suiteId === 'website'
-        || ($suiteId === 'browser-map' && browser_required());
+        || ($suiteId === 'browser-map' && browser_required())
+        || $suiteId === 'browser-linking';
     $jobs = [];
     $outputs = [];
 
@@ -1634,7 +1642,14 @@ function audit_run_node_suite(
         }
         if ($process['timed_out']) {
             $counts['failed']++;
-            $problems[] = $name . ': timed out after ' . $timeout . ' seconds.';
+            $problem = $name . ': timed out after ' . $timeout . ' seconds.';
+            if (preg_match_all('/^BROWSER PHASE ([a-z0-9-]+)$/m', $output, $browserPhases) > 0) {
+                $lastBrowserPhase = end($browserPhases[1]);
+                if (is_string($lastBrowserPhase) && $lastBrowserPhase !== '') {
+                    $problem .= ' Last browser stage: ' . $lastBrowserPhase . '.';
+                }
+            }
+            $problems[] = $problem;
             $log[] =
                 '[FAIL] '
                 . $name
@@ -4066,6 +4081,7 @@ function audit_suite_console_label(string $suiteId): string
         'node-fast' => 'Node regression (fast)',
         'node-full' => 'Node regression',
         'browser-map' => 'Chromium browser integration',
+        'browser-linking' => 'Repeated claim and revocation browser diagnostics',
         'website' => 'Static project website',
         'winapp' => 'WinApp regression',
         'winapp-partitioned' => 'WinApp complete regression (fourteen bounded child partitions)',
@@ -4223,6 +4239,16 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
             'browser-map',
             'Chromium browser integration',
             audit_select_node_tests($registry, true, true),
+            $node,
+            $browser,
+        ),
+        'browser-linking' => audit_run_node_suite(
+            'browser-linking',
+            'Repeated claim and revocation browser diagnostics',
+            array_intersect_key(
+                audit_select_node_tests($registry, true, true, true),
+                ['app_linking_origin_browser_repeat_test.mjs' => true],
+            ),
             $node,
             $browser,
         ),

@@ -11,33 +11,23 @@
  * This is not a phone benchmark or an end-to-end input/network latency test.
  */
 import {createServer} from 'node:http';
-import {spawn, execFileSync} from 'node:child_process';
-import {readFile, mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises';
+import {execFileSync} from 'node:child_process';
+import {readFile, mkdir, writeFile} from 'node:fs/promises';
 import {createHash, randomBytes} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
+import {runHeadlessBrowserFixture} from '../tests/support/headless_browser_fixture.mjs';
 
 /**
  * Bound how long the browser has to return its synthetic measurement result.
  * Type: number.
- * Units: milliseconds from browser launch.
+ * Units: milliseconds after browser startup and document readiness.
  * Scope: title-completion benchmark result collection.
  * Consumers: result timeout that resolves the measurement as unavailable.
- * Rationale: preserve a finite 30-second ceiling for browser startup and CPU measurement.
+ * Rationale: preserve a finite 30-second ceiling for the synthetic CPU measurement after startup.
  * @type {number}
  */
 const TITLE_BENCHMARK_RESULT_TIMEOUT_MS = 30000;
-
-/**
- * Bound waiting for Chromium to exit after the cleanup kill request.
- * Type: number.
- * Units: milliseconds after browser termination is requested.
- * Scope: title-completion benchmark browser cleanup.
- * Consumers: browser exit cleanup race before profile removal.
- * Rationale: preserve a finite five-second shutdown grace without stalling fixture cleanup.
- * @type {number}
- */
-const TITLE_BENCHMARK_BROWSER_EXIT_GRACE_MS = 5000;
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const executable = process.argv[2];
@@ -51,8 +41,7 @@ const currentSource = await readFile(path.join(root, relative), 'utf8');
 const currentPolicySource = await readFile(path.join(root, 'public/assets/gallery-modules/admin-interaction-policy.js'), 'utf8');
 const revision = execFileSync('git', ['rev-parse', '--verify', baseline], {cwd: root, encoding: 'utf8', windowsHide: true}).trim();
 const token = randomBytes(16).toString('hex');
-let resolveResult;
-const completed = new Promise(resolve => { resolveResult = resolve; });
+let benchmarkResult = null;
 const html = `<!doctype html><meta charset="utf-8"><title>Isolated title matcher CPU measurement</title>
 <script type="module">
 import {findGalleryTitleCompletion as legacy} from '/legacy.js';
@@ -99,9 +88,9 @@ const server = createServer(
         let body = '';
         for await (const chunk of request) {
             body += chunk;
-            if (body.length > 65536) { response.writeHead(413).end(); resolveResult(null); return; }
+            if (body.length > 65536) { response.writeHead(413).end(); benchmarkResult = null; return; }
         }
-        try { resolveResult(JSON.parse(body)); } catch { resolveResult(null); }
+        try { benchmarkResult = JSON.parse(body); } catch { benchmarkResult = null; }
         response.writeHead(204).end();
         return;
     }
@@ -113,21 +102,18 @@ const server = createServer(
         : route === '/admin-interaction-policy.js' ? currentPolicySource : currentSource);
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-await mkdir(path.join(root, 'cache'), {recursive:true});
-const profile = await mkdtemp(path.join(root, 'cache', 'title-benchmark-'));
-let browser;
-let timer;
 try {
-    browser = spawn(executable, ['--headless', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
-        '--disable-background-networking', '--disable-extensions', '--disable-component-update',
-        '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--user-data-dir=' + profile,
-        'http://127.0.0.1:' + server.address().port + '/'], {windowsHide:true, stdio:'ignore'});
-    browser.once('error', () => resolveResult(null));
-    timer = setTimeout(
-        () => resolveResult(null),
-        TITLE_BENCHMARK_RESULT_TIMEOUT_MS,
-    );
-    const result = await completed;
+    const browserRun = await runHeadlessBrowserFixture(executable,
+        'http://127.0.0.1:' + server.address().port + '/', 'title-benchmark-', {
+            identity: 'title-completion-benchmark',
+            timeoutMs: TITLE_BENCHMARK_RESULT_TIMEOUT_MS,
+            readResult: async () => benchmarkResult === null ? ''
+                : 'BROWSER ' + (benchmarkResult?.ok ? 'PASS' : 'FAIL') + ' title matcher benchmark',
+        });
+    const result = benchmarkResult;
+    if (!browserRun.result.startsWith('BROWSER PASS')) {
+        throw new Error('Owned Chromium did not complete title matcher benchmark: ' + browserRun.result.slice(0, 200));
+    }
     if (!result?.ok || !Array.isArray(result.rows) || result.rows.length !== 3) {
         throw new Error('Browser matcher measurement failed or timed out.');
     }
@@ -143,21 +129,6 @@ try {
     await writeFile(path.join(directory, 'title-completion-browser.json'), JSON.stringify(report,null,2) + '\n');
     console.log(JSON.stringify(report,null,2));
 } finally {
-    clearTimeout(timer);
+    server.closeAllConnections();
     server.close();
-    if (browser && browser.exitCode === null) {
-        const exited = new Promise(resolve => browser.once('exit', resolve));
-        browser.kill();
-        let cleanupTimer;
-        await Promise.race([exited, new Promise(resolve => {
-            cleanupTimer = setTimeout(
-                resolve,
-                TITLE_BENCHMARK_BROWSER_EXIT_GRACE_MS,
-            );
-        })]);
-        clearTimeout(cleanupTimer);
-    }
-    if (path.dirname(profile) === path.join(root,'cache') && path.basename(profile).startsWith('title-benchmark-')) {
-        await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:200});
-    }
 }
