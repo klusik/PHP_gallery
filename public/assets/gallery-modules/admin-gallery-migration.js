@@ -31,7 +31,7 @@
  *   2026-09-05
  */
 
-import { i18n } from './admin-core.js?v=20260512-modular-admin-v1';
+import { i18n } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
 
 import {
     GALLERY_MIGRATION_DEFAULT_RECONNECT_SECONDS,
@@ -50,6 +50,7 @@ class GalleryMigrationTimeoutError extends Error {
      * Create a timeout error that can be distinguished from normal HTTP errors.
      *
      * @param {string} message Visible error message.
+     * @return {GalleryMigrationTimeoutError} Initialized migration timeout error instance.
      */
     constructor(message) {
         super(message);
@@ -59,6 +60,7 @@ class GalleryMigrationTimeoutError extends Error {
 
 /**
  * Initialize gallery migration forms.
+ * @return {void} Installs delegated migration submit and cancel handlers.
  */
 export function setupAdminGalleryMigration() {
     document.addEventListener('submit', (event) => {
@@ -90,6 +92,7 @@ export function setupAdminGalleryMigration() {
  * Run one push or pull migration.
  *
  * @param {HTMLFormElement} form Migration form.
+ * @return {Promise<void>} Resolves when the migration finishes or its failure is reported in the form.
  */
 async function runGalleryMigration(form) {
     const mode = form.dataset.galleryMigrationMode || '';
@@ -211,6 +214,7 @@ async function runGalleryMigration(form) {
  * @param {Object<string, *>} result Canonical local migration mutation result.
  * @param {string} source Stable integration source name.
  * @param {Object<string, *>} options Optional panel-refresh and status behavior.
+ * @return {void} Emits the shared mutation event for a valid side-panel mutation result.
  */
 function dispatchGalleryMigrationMutationResult(form, result, source, options = {}) {
     if (!form.closest('[data-admin-side-panel]') || !result?.mutation || !Array.isArray(result?.contexts)) {
@@ -349,7 +353,7 @@ async function requestMigrationStatus(form, mode, jobId, reconnectSeconds) {
  * @param {HTMLFormElement} form Migration form.
  * @param {string} action Server action.
  * @param {Object<string, string|number>} extraFields Additional fields.
- * @param {object} options Optional behavior flags.
+ * @param {{timeoutSeconds?: number}} options Optional request timeout override in seconds.
  * @return {Promise<Object<string, *>>} JSON response.
  */
 async function postMigrationStep(form, action, extraFields, options = {}) {
@@ -447,6 +451,7 @@ function packageIsReceived(packageDescriptor, status) {
  *
  * @param {Object<string, *>|null|undefined} status Status payload.
  * @param {Set<string>} keys Mutable destination set.
+ * @return {void} Adds non-empty received asset keys from the status payload to the destination set.
  */
 function collectReceivedAssetKeys(status, keys) {
     if (!status || typeof status !== 'object' || !Array.isArray(status.received_asset_keys)) {
@@ -520,6 +525,7 @@ function sleep(milliseconds) {
  * @param {HTMLFormElement} form Migration form.
  * @param {number} percent Percentage.
  * @param {string} text Visible text.
+ * @return {void} Updates the progress bar and label when the progress element exists.
  */
 function updateMigrationProgress(form, percent, text) {
     const progress = form.querySelector('[data-gallery-migration-progress]');
@@ -542,6 +548,7 @@ function updateMigrationProgress(form, percent, text) {
  *
  * @param {HTMLFormElement} form Migration form.
  * @param {string} text Log line.
+ * @return {void} Appends the line and scrolls the visible migration log to its end when present.
  */
 function appendMigrationLog(form, text) {
     const log = form.querySelector('[data-gallery-migration-log]');
@@ -557,6 +564,7 @@ function appendMigrationLog(form, text) {
  * Clear the visible log.
  *
  * @param {HTMLFormElement} form Migration form.
+ * @return {void} Clears and hides the migration log when present.
  */
 function clearMigrationLog(form) {
     const log = form.querySelector('[data-gallery-migration-log]');

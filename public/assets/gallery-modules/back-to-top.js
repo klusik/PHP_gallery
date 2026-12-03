@@ -174,6 +174,7 @@ function updateBackToTopVisibility() {
 
 /**
  * Schedules a back-to-top visibility update for the next animation frame.
+ * @return {void} Requests one coalesced animation-frame update while the module is active.
  */
 function requestBackToTopVisibilityUpdate() {
     if (!backToTopState.controller || backToTopState.controller.signal.aborted || backToTopState.ticking) {

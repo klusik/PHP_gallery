@@ -6095,7 +6095,8 @@ PHPUnit suite.
 `scripts/audit.php` is the canonical source-tree quality gate. The `quick`
 profile uses the curated `php-fast` subset from
 `scripts/audit_php_registry.php`; `full` and `release` retain the complete PHP
-regression suite, enforced reliable source-debt budgets, and WinApp coverage.
+regression suite, whole-tree zero enforcement for reliable source contracts,
+and WinApp coverage.
 `release` adds release checks. `scripts/audit_registry.php` owns suite/profile
 membership and exceptional invocations, while `scripts/audit_php_registry.php`
 owns the fast list and serial-test reasons. PHP suites use a portable bounded
@@ -6115,8 +6116,10 @@ examples checked directly by the registered regression. Coding agents write
 named declarations and their complete documentation/types/shapes together,
 independently explaining runtime policy sites. The existing `release-preflight`
 profile is source-only feedback for ordinary authoring as well as release
-preparation; it includes syntax and reliable debt budgets without launching
-heavy regression or matrix work. It does not qualify a candidate.
+preparation. It runs syntax and the whole-tree source checks ahead of complete
+candidate qualification. The inventory validates both analyzers against the same
+admitted file set and rejects every reliable finding across that set. Historical
+measurements remain traceable through the pinned classifier and provenance.
 `scripts/audit_source_evidence.php` resolves the requested comparison base once,
 records source HEAD/dirty state, and renders all failed source findings from
 existing analyzer reports without rescanning source. Hosted candidate flows

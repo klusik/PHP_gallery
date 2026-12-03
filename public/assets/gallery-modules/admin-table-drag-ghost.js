@@ -53,6 +53,7 @@ function normalizeRows(rows) {
  *
  * @param {HTMLTableRowElement} sourceRow Real row being cloned.
  * @param {HTMLTableRowElement} cloneRow Cloned row shown inside the drag ghost.
+ * @return {void} Copies each available source cell width onto the corresponding clone cell.
  */
 export function copyTableCellWidths(sourceRow, cloneRow) {
     const sourceCells = Array.from(sourceRow.children);
@@ -75,6 +76,7 @@ export function copyTableCellWidths(sourceRow, cloneRow) {
  *
  * @param {HTMLElement} clone Cloned row or clone container.
  * @param {string[]} removeAttributes Additional data attributes to remove from the cloned row.
+ * @return {void} Removes the requested attributes and all descendant name attributes from the visual clone.
  */
 function sanitizeGhostClone(clone, removeAttributes) {
     removeAttributes.forEach((attributeName) => {
@@ -92,7 +94,7 @@ function sanitizeGhostClone(clone, removeAttributes) {
  * the caller can represent the total moved height through the placeholder.
  *
  * @param {HTMLTableRowElement|HTMLTableRowElement[]} rows One row or a list of moved rows.
- * @param {object} options Optional behavior flags.
+ * @param {{className?: string, removeAttributes?: string[]}} options Optional ghost class and root data attributes to remove.
  * @return {HTMLTableElement|null} Ghost table appended to the document body, or null when no row is available.
  */
 export function createTableDragGhost(rows, options = {}) {
@@ -126,7 +128,7 @@ export function createTableDragGhost(rows, options = {}) {
  * Creates a height-matched table placeholder for the supplied row list.
  *
  * @param {HTMLTableRowElement|HTMLTableRowElement[]} rows One row or the moved row list.
- * @param {object} options Optional behavior flags.
+ * @param {{className?: string, minHeight?: number}} options Optional placeholder class and minimum height in CSS pixels.
  * @return {HTMLTableRowElement|null} Placeholder row ready to insert, or null when no source row is available.
  */
 export function createTableDragPlaceholder(rows, options = {}) {
@@ -156,6 +158,7 @@ export function createTableDragPlaceholder(rows, options = {}) {
  * @param {HTMLTableElement|null} ghost Ghost table returned by createTableDragGhost().
  * @param {number} clientY Current pointer Y coordinate.
  * @param {number} pointerOffsetY Pointer distance from the source row top.
+ * @return {void} Updates the ghost's top position when a ghost element is supplied.
  */
 export function moveTableDragGhostY(ghost, clientY, pointerOffsetY) {
     if (!ghost) {

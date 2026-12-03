@@ -33,7 +33,11 @@ require_once __DIR__ . '/support/module_source.php';
 
 $root = dirname(__DIR__);
 
-/** @return string */
+/** Load source through the split-module-aware fixture helper.
+ *
+ * @param string $relative Repository-relative PHP source or module entry path.
+ * @return string Combined source text required for boundary assertions.
+ */
 function stage3_source(string $relative): string
 {
     global $root;
@@ -45,7 +49,12 @@ function stage3_source(string $relative): string
     return $source;
 }
 
-/** Throw a concise exception when one Stage 3 boundary is absent. */
+/** Throw a concise exception when one Stage 3 boundary is absent.
+ *
+ * @param bool $condition Whether the expected source boundary exists.
+ * @param string $message Failure context shown when the boundary is absent.
+ * @return void Returns normally when the expected boundary exists.
+ */
 function stage3_expect(bool $condition, string $message): void
 {
     if (!$condition) {

@@ -224,8 +224,24 @@ function public_presentation_create(
     return true;
 }
 
+/**
+ * Audit event identifier for public requests refused by unknown schema state.
+ * Type: string.
+ * Units: not applicable.
+ * Scope: public schema-policy refusals.
+ * Consumers: public schema failure audit logging.
+ * Rationale: distinguish unverifiable public schema policy from ordinary route failures.
+ */
 const PUBLIC_SCHEMA_UNAVAILABLE_EVENT = 'security.public_schema_inspection_unavailable';
 
+/**
+ * Audit event identifier for NSFW requests refused by unknown schema state.
+ * Type: string.
+ * Units: not applicable.
+ * Scope: NSFW guard schema-policy refusals.
+ * Consumers: NSFW guard failure audit logging.
+ * Rationale: distinguish unverifiable NSFW schema policy from ordinary access denial.
+ */
 const NSFW_GUARD_SCHEMA_UNAVAILABLE_EVENT = 'security.nsfw_schema_inspection_unavailable';
 
 /**
@@ -455,6 +471,7 @@ function cms_public_schema_unavailable(
  * Backward-compatible NSFW-specific response wrapper.
  *
  * @param string $page Resolved route identifier.
+ * @return void Emits the existing unavailable response for the NSFW guard schema.
  */
 function cms_nsfw_guard_schema_unavailable(string $page): void
 {
@@ -508,6 +525,8 @@ function send_conditional_file_headers(string $path, string $cacheControl): void
 
 /**
  * Remove inherited PHP/session cache headers before an asset route sets its own policy.
+ *
+ * @return void Removes Cache-Control, Pragma and Expires response headers.
  */
 function clear_response_cache_headers(): void
 {

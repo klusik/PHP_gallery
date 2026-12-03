@@ -5,12 +5,12 @@
  * File: scripts/source_contracts/debt_ratchet.php
  * Module Type: Source Contract Policy
  * Purpose:
- *   Apply deterministic historical category caps to already-computed source-contract reports.
+ *   Require zero reliable findings in complete source-contract reports.
  * @phpstan-type SourceDebtJsonValue null|bool|int|float|string|array<array-key, SourceDebtJsonValue>
  * Responsibilities:
  *   - Validate report and baseline schemas before classifying findings
- *   - Keep reliable category budgets separate from advisory heuristic counts
- *   - Permit only explicit decrease-only baseline refreshes
+ *   - Preserve immutable historical evidence and advisory heuristic counts
+ *   - Report every reliable violation with its exact source identity
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file)
  */
@@ -24,10 +24,18 @@ use RuntimeException;
 /**
  * Classifier format version included in every baseline.
  * Type: positive integer. Units: schema revision. Scope: category key mapping.
- * Consumers: baseline creation, validation, evaluation, and decrease-only refresh.
- * Rationale: a classifier change must be explicitly reviewed before old budgets apply.
+ * Consumers: classifier validation, evaluation, and the historical evidence lock.
+ * Rationale: a change to the rule or scope mapping requires review of preserved evidence.
  */
 const CLASSIFIER_VERSION = 1;
+
+/**
+ * SHA-256 lock for the immutable original classifier, provenance, and measured counts.
+ * Type: lowercase hexadecimal digest. Units: SHA-256. Scope: v2 baseline evidence.
+ * Consumers: validate_baseline().
+ * Rationale: prevents incomplete or altered historical evidence from being accepted as the reviewed snapshot.
+ */
+const HISTORICAL_EVIDENCE_SHA256 = '28cc30a0ccb5433198993b005cc7fdab803b229861935efab70d120d0e8fd7e1';
 
 /**
  * Return the explicit rule and dimension classification used by the ratchet.
@@ -161,10 +169,27 @@ function classifier_fingerprint(?array $definition = null): string
 }
 
 /**
+ * Accept only explicit read-only audit options.
+ * @param list<string> $arguments Process arguments, including the script name.
+ * @return array{help:bool} Whether the caller requested usage information.
+ */
+function check_mode_options(array $arguments): array
+{
+    $options = array_slice($arguments, 1);
+    if ($options === ['--help']) {
+        return ['help' => true];
+    }
+    if ($options !== ['--check']) {
+        throw new InvalidArgumentException('Only the read-only --check mode is supported.');
+    }
+    return ['help' => false];
+}
+
+/**
  * Derive an explicit repository ownership scope from a validated relative path.
  *
  * @param string $path Normalized repository-relative source path.
- * @return string Stable scope label used only to partition historical budgets.
+ * @return string Stable scope label for reporting source-contract findings.
  */
 function source_scope(string $path): string
 {
@@ -775,55 +800,20 @@ function normalize_reports(array $reports): array
             $counts[$key] = $count;
         }
     }
+    $inventory = $reports['documentation']['inventory'];
+    if ($inventory['files'] === [] || $inventory !== $reports['policy']['inventory']) {
+        throw new InvalidArgumentException(
+            'Source-contract reports must cover the same complete, nonempty inventory.',
+        );
+    }
     ksort($counts, SORT_STRING);
     return $counts;
 }
 
 /**
- * Create the explicit first baseline from complete validated source reports.
+ * Evaluate complete reports under permanent zero tolerance for reliable findings.
  *
- * @param array<string, array<string, mixed>> $reports Complete current reports from both analyzers.
- * @param string $initialBaseSha Immutable Git base used for the initial review.
- * @param string $checkpointSha Full Git SHA of the current reviewed checkpoint.
- * @return array<string, mixed> Baseline with independent observed counts and reliable caps.
- */
-function create_initial_baseline(
-    array $reports,
-    string $initialBaseSha,
-    string $checkpointSha,
-): array {
-    if (
-        preg_match('/^[0-9a-f]{40,64}$/i', $initialBaseSha) !== 1
-        || preg_match('/^[0-9a-f]{40,64}$/i', $checkpointSha) !== 1
-    ) {
-        throw new InvalidArgumentException(
-            'Initial baseline provenance must name both reviewed commits.',
-        );
-    }
-    $counts = normalize_reports($reports);
-    $caps = [];
-    foreach ($counts as $category => $count) {
-        if (!category_is_advisory($category)) {
-            $caps[$category] = $count;
-        }
-    }
-    return [
-        'schema_version' => 1,
-        'classifier_version' => CLASSIFIER_VERSION,
-        'classifier_sha256' => classifier_fingerprint(),
-        'provenance' => [
-            'initial_base_sha' => strtolower($initialBaseSha),
-            'checkpoint_sha' => strtolower($checkpointSha),
-        ],
-        'counts' => $counts,
-        'caps' => $caps,
-    ];
-}
-
-/**
- * Compare complete current reports with the historical reliable caps.
- *
- * @param array<string, mixed> $baseline Previously approved category counts and caps.
+ * @param array<string, mixed> $baseline Frozen historical counts and validated zero caps.
  * @param array<string, array<string, mixed>> $reports Complete current analyzer reports.
  * @return array<string, mixed> Deterministic counts, advisory deltas, caps, and violations.
  */
@@ -852,13 +842,18 @@ function evaluate(array $baseline, array $reports): array
             ];
             continue;
         }
-        $cap = $caps[$category] ?? 0;
-        if ($count > $cap) {
+        if ($count > 0) {
             $violations[$category] = [
-                'cap' => $cap,
+                'cap' => 0,
                 'current' => $count,
-                'increase' => $count - $cap,
+                'increase' => $count,
+                'sites' => [],
             ];
+        }
+    }
+    if ($violations !== []) {
+        foreach (violation_sites($reports, $violations) as $category => $sites) {
+            $violations[$category]['sites'] = $sites;
         }
     }
     return [
@@ -871,40 +866,42 @@ function evaluate(array $baseline, array $reports): array
 }
 
 /**
- * Lower historical reliable caps only when every current category stays within them.
- *
- * @param array<string, mixed> $baseline Existing baseline that must pass validation.
- * @param array<string, array<string, mixed>> $reports Complete current analyzer reports.
- * @return array<string, mixed> Decreased baseline preserving its original provenance.
+ * Collect exact finding details for each failed reliable category in one pass.
+ * @param array<string,array<string,mixed>> $reports Complete validated reports.
+ * @param array<string,array{cap:int,current:int,increase:int,sites:list<array{family:string,path:string,line:int,name:string,rule:string,missing?:list<string>}>}> $violations Failed categories from the normalized reports.
+ * @return array<string,list<array{family:string,path:string,line:int,name:string,rule:string,missing?:list<string>}>> Finding identities and missing documentation fields without source values.
  */
-function refresh_decrease_only(array $baseline, array $reports): array
+function violation_sites(array $reports, array $violations): array
 {
-    $evaluation = evaluate($baseline, $reports);
-    if ($evaluation['status'] !== 'PASS') {
-        throw new RuntimeException(
-            'Decrease-only refresh refused because reliable debt exceeds a cap.',
-        );
-    }
-    $counts = $evaluation['counts'];
-    $caps = $baseline['caps'];
-    $categories = array_unique(array_merge(
-        array_keys($baseline['counts']),
-        array_keys($counts),
-    ));
-    sort($categories, SORT_STRING);
-    foreach ($categories as $category) {
-        $count = $counts[$category] ?? 0;
-        if (category_is_advisory($category)) {
-            continue;
+    $sites = [];
+    foreach (['documentation', 'policy'] as $family) {
+        $files = $reports[$family]['inventory']['files'];
+        foreach ($reports[$family]['findings'] as $finding) {
+            $rule = explode(':', $finding['rule'], 2)[0];
+            $kind = $family === 'documentation' ? $finding['kind'] : 'none';
+            $key = implode('|', [
+                $family,
+                source_scope($finding['path']),
+                $files[$finding['path']],
+                $kind,
+                $rule,
+            ]);
+            if (isset($violations[$key])) {
+                $site = [
+                    'family' => $family,
+                    'path' => $finding['path'],
+                    'line' => $finding['line'],
+                    'name' => $finding['name'],
+                    'rule' => $finding['rule'],
+                ];
+                if (isset($finding['missing'])) {
+                    $site['missing'] = $finding['missing'];
+                }
+                $sites[$key][] = $site;
+            }
         }
-        $caps[$category] = min($caps[$category] ?? 0, $count);
     }
-    ksort($counts, SORT_STRING);
-    ksort($caps, SORT_STRING);
-    $baseline['counts'] = $counts;
-    $baseline['caps'] = $caps;
-    validate_baseline($baseline);
-    return $baseline;
+    return $sites;
 }
 
 /**
@@ -918,6 +915,7 @@ function validate_baseline(array $baseline): void
     $required = [
         'schema_version',
         'classifier_version',
+        'evidence_sha256',
         'classifier_sha256',
         'provenance',
         'counts',
@@ -929,7 +927,7 @@ function validate_baseline(array $baseline): void
     sort($expected, SORT_STRING);
     if (
         $keys !== $expected
-        || ($baseline['schema_version'] ?? null) !== 1
+        || ($baseline['schema_version'] ?? null) !== 2
         || ($baseline['classifier_version'] ?? null) !== CLASSIFIER_VERSION
         || ($baseline['classifier_sha256'] ?? null) !== classifier_fingerprint()
     ) {
@@ -957,6 +955,13 @@ function validate_baseline(array $baseline): void
     ) {
         throw new InvalidArgumentException('Baseline provenance is malformed.');
     }
+    if (
+        !is_string($baseline['evidence_sha256'])
+        || !hash_equals(HISTORICAL_EVIDENCE_SHA256, $baseline['evidence_sha256'])
+        || !hash_equals(HISTORICAL_EVIDENCE_SHA256, historical_evidence_fingerprint($baseline))
+    ) {
+        throw new InvalidArgumentException('Baseline historical evidence is altered or incomplete.');
+    }
     foreach (['counts', 'caps'] as $field) {
         if (!is_array($baseline[$field])) {
             throw new InvalidArgumentException(
@@ -970,6 +975,9 @@ function validate_baseline(array $baseline): void
                     'Baseline category count or cap is malformed.',
                 );
             }
+            if ($field === 'caps' && $value !== 0) {
+                throw new InvalidArgumentException('Every reliable category cap must be exactly zero.');
+            }
             if ($field === 'caps' && category_is_advisory($category)) {
                 throw new InvalidArgumentException(
                     'Advisory categories cannot have blocking caps.',
@@ -977,26 +985,46 @@ function validate_baseline(array $baseline): void
             }
         }
     }
-    foreach ($baseline['counts'] as $category => $count) {
-        if (
-            !category_is_advisory($category)
-            && !array_key_exists($category, $baseline['caps'])
-        ) {
-            throw new InvalidArgumentException(
-                'Every reliable historical count requires a separate cap.',
-            );
+    $expectedCaps = [];
+    foreach ($baseline['counts'] as $category => $_count) {
+        if (!category_is_advisory($category)) {
+            $expectedCaps[$category] = 0;
         }
     }
-    foreach ($baseline['caps'] as $category => $cap) {
-        if (
-            !array_key_exists($category, $baseline['counts'])
-            || $cap > $baseline['counts'][$category]
-        ) {
-            throw new InvalidArgumentException(
-                'A reliable cap must not exceed its recorded historical count.',
-            );
-        }
+    ksort($expectedCaps, SORT_STRING);
+    $actualCaps = $baseline['caps'];
+    ksort($actualCaps, SORT_STRING);
+    if ($actualCaps !== $expectedCaps) {
+        throw new InvalidArgumentException('Baseline reliable zero-cap evidence is incomplete or contains unknown categories.');
     }
+}
+
+/**
+ * Hash the immutable historical evidence in the reviewed baseline.
+ * @param array<string,mixed> $baseline Candidate baseline.
+ * @return string SHA-256 digest of classifier identity, provenance, and measured counts.
+ */
+function historical_evidence_fingerprint(array $baseline): string
+{
+    $evidence = [
+        'classifier_version' => $baseline['classifier_version'] ?? null,
+        'classifier_sha256' => $baseline['classifier_sha256'] ?? null,
+        'provenance' => $baseline['provenance'] ?? null,
+        'counts' => $baseline['counts'] ?? null,
+    ];
+    $sort = static function (array &$value) use (&$sort): void {
+        foreach ($value as &$item) {
+            if (is_array($item) && !array_is_list($item)) {
+                $sort($item);
+            }
+        }
+        unset($item);
+        if (!array_is_list($value)) {
+            ksort($value, SORT_STRING);
+        }
+    };
+    $sort($evidence);
+    return hash('sha256', json_encode($evidence, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
 }
 
 /**

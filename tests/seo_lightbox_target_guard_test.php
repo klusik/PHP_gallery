@@ -33,7 +33,10 @@ namespace Gallery\Core {
         return $GLOBALS['guardAdmin'] ?? false ? ['id' => 1] : null;
     }
 
-    /** Keep the request at the public GET enforcement boundary. */
+    /** Keep the request at the public GET enforcement boundary.
+     *
+     * @return string The method used by each isolated request.
+     */
     function request_method(): string
     {
         return 'GET';
@@ -41,7 +44,12 @@ namespace Gallery\Core {
 }
 
 namespace Gallery\Services {
-    /** Enable the production guard without persistent logging in this fixture. */
+    /** Provide the guard logging setting without persistence.
+     *
+     * @param string $key Setting identifier requested by the guard.
+     * @param string $default Fallback setting string for other keys.
+     * @return string Logging is disabled for its key; other keys use the fallback.
+     */
     function app_setting(string $key, string $default = ''): string
     {
         return $key === 'seo_request_guard_logging_enabled' ? '0' : $default;

@@ -44,7 +44,7 @@ require_once __DIR__ . '/gallery_description_layout_compatibility.php';
 /**
  * Return the public gallery-card description layouts supported by the renderer.
  *
- * @return array Structured result data for the caller.
+ * @return list<'vertical'|'horizontal'> The two public gallery-card layout identifiers accepted by the renderer.
  */
 function gallery_description_layout_options(): array
 {
@@ -117,8 +117,8 @@ function tag_page_gallery_description_layout(): string
  *
  * A null return value means the gallery inherits the global Theme setting.
  *
- * @param mixed $value Value to process.
- * @return ?string Text result for the caller.
+ * @param scalar|array<array-key,mixed>|Stringable|resource|null $value Submitted or stored override; cast text is normalized before checking supported values.
+ * @return ?string A supported layout identifier, or null when the override is empty, inherited, or invalid.
  */
 function gallery_description_layout_storage_value(mixed $value): ?string
 {
@@ -219,15 +219,24 @@ function gallery_description_utf8_excerpt(string $text, int $limit): string
 }
 
 /**
+ * Set the public card excerpt's default Markdown character budget.
+ * @var int
+ * Units: characters. Scope: public gallery-card description excerpt.
+ * Consumers: gallery_description_markdown_excerpt() default argument.
+ * Rationale: preserve the established 360-character preview length.
+ */
+const GALLERY_DESCRIPTION_CARD_EXCERPT_LIMIT = 360;
+
+/**
  * Produce the shortened Markdown text used by public gallery cards.
  *
- * @param string $markdown Markdown value.
- * @param int $limit Maximum number of items.
- * @return string Text result for the caller.
+ * @param string $markdown Markdown text to shorten.
+ * @param int $limit Maximum number of characters retained before the continuation marker.
+ * @return string The normalized Markdown unchanged when within the limit, otherwise a shortened excerpt with a continuation marker.
  */
 function gallery_description_markdown_excerpt(
     string $markdown,
-    int $limit = 360,
+    int $limit = GALLERY_DESCRIPTION_CARD_EXCERPT_LIMIT,
 ): string {
     // $normalized stores the description with predictable line endings so user-entered newlines survive in cards.
     $normalized = trim(str_replace(["\r\n", "\r"], "\n", $markdown));

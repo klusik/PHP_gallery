@@ -98,7 +98,12 @@ function google_auth_model_link_account(
     ]);
 }
 
-/** Delete the Google link for one local user. */
+/**
+ * Remove the Google account linkage for one local account.
+ *
+ * @param int $userId Local user identifier.
+ * @return void Deletes the linkage rows while retaining the local account.
+ */
 function google_auth_model_disconnect_account(int $userId): void
 {
     $stmt = db()->prepare('DELETE FROM user_google_accounts WHERE user_id = ?');

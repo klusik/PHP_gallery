@@ -43,8 +43,11 @@ use function Gallery\Services\admin_log_normalize_retention_days;
 
 require_once __DIR__ . '/../app/services/logs.php';
 
-/**
- * Throw when an Admin log scaling expectation fails.
+/** Throw when an Admin log scaling expectation fails.
+ *
+ * @param bool $condition Whether the source or retention contract holds.
+ * @param string $label Failure context shown when the condition is false.
+ * @return void Returns normally when the expectation holds.
  */
 function assert_admin_log_scaling(bool $condition, string $label): void
 {

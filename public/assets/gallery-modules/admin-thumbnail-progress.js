@@ -30,8 +30,8 @@
  *   2026-09-02
  */
 
-import { adminUrlWithParams, ensureThumbnailProgress, i18n, isThumbnailSubmission, thumbnailEndpoint, updateThumbnailProgress } from './admin-core.js?v=20260512-modular-admin-v1';
-import { browserThumbnailRebuildRequested, runBrowserThumbnailRebuild } from './admin-browser-thumbnail-rebuild.js?v=20261101-consistency-scope-v2';
+import { adminUrlWithParams, ensureThumbnailProgress, i18n, isThumbnailSubmission, thumbnailEndpoint, updateThumbnailProgress } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
+import { browserThumbnailRebuildRequested, runBrowserThumbnailRebuild } from './admin-browser-thumbnail-rebuild.js?v=20261101-consistency-scope-v2-20261203-r1';
 
 
 /**
@@ -39,6 +39,7 @@ import { browserThumbnailRebuildRequested, runBrowserThumbnailRebuild } from './
  *
  * @param {boolean} enabled Whether the button should be enabled.
  * @param {string} message Browser-visible status text.
+ * @returns {void} Updates targeted repair buttons and their status text.
  */
 function setCreateMissingThumbnailState(enabled, message) {
     document.querySelectorAll('[data-create-missing-thumbnails]').forEach((button) => {
@@ -58,6 +59,7 @@ function setCreateMissingThumbnailState(enabled, message) {
  * Store the server-side repair queue token in every Create missing thumbnails form.
  *
  * @param {string} token Session repair token returned by the dry-check endpoint.
+ * @returns {void} Writes the dry-check repair token into each matching form.
  */
 function setCreateMissingThumbnailRepairToken(token) {
     document.querySelectorAll('[data-create-missing-thumbnails]').forEach((button) => {
@@ -313,6 +315,7 @@ export function setupThumbnailProgress() {
  * Run a dry thumbnail maintenance check in browser-driven batches.
  *
  * @param {HTMLFormElement} form Submitted check form.
+ * @returns {Promise<void>} Runs batched server checks and updates repair controls from the final result.
  */
 async function runThumbnailMaintenanceCheck(form) {
     const progress = ensureThumbnailProgress(form);
@@ -395,6 +398,7 @@ async function runThumbnailMaintenanceCheck(form) {
  * @param {number} affectedImages Images requiring at least one thumbnail variant.
  * @param {number} missingVariants Missing or stale variant count.
  * @param {string} label Status label.
+ * @returns {void} Updates progress and status from check counts.
  */
 function updateThumbnailCheckProgress(progress, processed, total, affectedImages, missingVariants, label) {
     progress.hidden = false;
@@ -411,6 +415,7 @@ function updateThumbnailCheckProgress(progress, processed, total, affectedImages
  * Remove generated legacy JPEG thumbnail derivatives in browser-driven batches.
  *
  * @param {HTMLFormElement} form Submitted cleanup form.
+ * @returns {Promise<void>} Runs batched legacy JPEG cleanup and refreshes the authoritative inventory.
  */
 async function runLegacyJpegThumbnailCleanup(form) {
     const progress = ensureThumbnailProgress(form);
@@ -467,6 +472,7 @@ async function runLegacyJpegThumbnailCleanup(form) {
  * Replace the visible legacy JPEG inventory from a fresh authoritative server snapshot.
  *
  * @param {Record<string, *>|null} inventory Fresh metadata-backed inventory.
+ * @returns {void} Replaces the visible inventory from the supplied server snapshot.
  */
 function refreshLegacyJpegInventory(inventory) {
     if (!inventory || typeof inventory !== 'object' || !inventory.available) {
@@ -503,6 +509,7 @@ function refreshLegacyJpegInventory(inventory) {
  * @param {number} deleted Deleted file count.
  * @param {number} freedBytes Deleted byte count.
  * @param {string} label Status label.
+ * @returns {void} Updates progress and status from cleanup counts.
  */
 function updateLegacyJpegCleanupProgress(progress, processed, total, deleted, freedBytes, label) {
     progress.hidden = false;
@@ -539,6 +546,7 @@ function formatBytes(bytes) {
  *
  * @param {HTMLFormElement} form Submitted thumbnail form.
  * @param {Record<string, *>} result Final server response.
+ * @returns {void} Dispatches the successful thumbnail mutation through the shared completion coordinator.
  */
 function dispatchThumbnailMutationResult(form, result) {
     if (!(form.closest('[data-admin-side-panel]') instanceof HTMLElement)) {
@@ -710,9 +718,10 @@ function discoveryThumbnailRunningMessage(result) {
 /**
  * Handles run thumbnail job behavior for the gallery UI.
  *
- * @param {*} form Value supplied by the caller or event context.
- * @param {*} submitter Value supplied by the caller or event context.
- * @param {object} options Optional behavior flags.
+ * @param {HTMLFormElement} form Submitted thumbnail form.
+ * @param {HTMLElement|null} submitter Submitter that selected the thumbnail action.
+ * @param {{scope?:'missing'|'metadata'}} [options={}] Optional targeted repair or metadata refresh presentation scope.
+ * @returns {Promise<void>} Runs thumbnail work in sequential batches and reports completion or failure in its progress panel.
  */
 async function runThumbnailJob(form, submitter, options = {}) {
     // Variable `progress` stores this steps working value.

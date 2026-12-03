@@ -40,6 +40,15 @@ namespace Gallery\Models;
 use function Gallery\Core\db;
 
 /**
+ * Limit the default wait to acquire a gallery upload advisory lock.
+ * Type: integer. Units: seconds per lock attempt.
+ * Scope: upload automation model callers using the default timeout.
+ * Consumers: upload_automation_model_acquire_gallery_lock().
+ * Rationale: Stop a contending upload request from waiting indefinitely, using the existing ten-second default.
+ */
+const UPLOAD_AUTOMATION_GALLERY_LOCK_DEFAULT_TIMEOUT_SECONDS = 10;
+
+/**
  * Insert one active upload-automation token hash and return its database id.
  *
  * @param string $createdAt Timestamp for the created at.
@@ -165,12 +174,12 @@ function upload_automation_model_mark_token_used(
  * Attempt to acquire one gallery-scoped MySQL advisory lock.
  *
  * @param int $galleryId Identifier of the gallery.
- * @param int $timeoutSeconds Timeout seconds used by this operation.
- * @return bool True when the requested condition is met or the update affects a row.
+ * @param int $timeoutSeconds Maximum wait in seconds. Zero requests an immediate attempt.
+ * @return bool True when the shared database connection acquires the named lock.
  */
 function upload_automation_model_acquire_gallery_lock(
     int $galleryId,
-    int $timeoutSeconds = 10,
+    int $timeoutSeconds = UPLOAD_AUTOMATION_GALLERY_LOCK_DEFAULT_TIMEOUT_SECONDS,
 ): bool {
     $lockName = 'php_gallery_upload_automation_' . $galleryId;
     $stmt = db()->prepare('SELECT GET_LOCK(?, ?)');
@@ -180,6 +189,9 @@ function upload_automation_model_acquire_gallery_lock(
 
 /**
  * Release one gallery-scoped MySQL advisory lock.
+ *
+ * @param int $galleryId Identifier used to derive this gallery's lock name.
+ * @return void Asks the current database connection to release the named lock.
  */
 function upload_automation_model_release_gallery_lock(int $galleryId): void
 {

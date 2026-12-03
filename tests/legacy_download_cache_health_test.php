@@ -33,6 +33,12 @@ use function Gallery\Services\legacy_download_artifact_cache_status_for_path;
 use function Gallery\Services\legacy_download_artifact_health_exception_reason;
 
 /** Fail this deterministic fixture with one readable assertion. */
+/**
+ * Raise a cache-health regression with its actionable assertion message.
+ * @param bool $condition Whether the expected legacy cache state holds.
+ * @param string $message Failure description.
+ * @return void Returns normally when the condition is true.
+ */
 function legacy_cache_expect(bool $condition, string $message): void
 {
     if (!$condition) {

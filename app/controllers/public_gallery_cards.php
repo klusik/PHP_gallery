@@ -884,6 +884,7 @@ function render_public_image_admin_edit_link(array $image): void
  * when JavaScript is unavailable.
  *
  * @param array{id:int|string,title?:string,relative_path?:string} $image Image fields used by the delete form.
+ * @return void Renders the form when inline administration is available.
  */
 function render_public_image_admin_delete_form(array $image): void
 {

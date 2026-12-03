@@ -31,17 +31,43 @@
  *   2026-09-02
  */
 
-import {escapeHtmlAttribute, escapeHtmlText, i18n} from './admin-core.js?v=20260614-upload-order-v2';
+import {escapeHtmlAttribute, escapeHtmlText, i18n} from './admin-core.js?v=20260614-upload-order-v2-20261203-r1';
 import {captureAdminPanelOwner} from './admin-panel-lifecycle.js?v=20260920-panel-lifecycle-v1';
 
 let metadataOrganizerReady = false;
 
+/**
+ * Select the server-rendered metadata organizer root.
+ * Type: string. Units: CSS selector. Scope: one Admin metadata organizer instance.
+ * Consumers: rootForForm() and root discovery.
+ * Rationale: bind AJAX progress and log feedback to the correct editor.
+ */
 const ROOT_SELECTOR = '[data-admin-metadata-organizer]';
+/**
+ * Select the metadata preview form handled by the delegated submit listener.
+ * Type: string. Units: CSS selector. Scope: metadata preview submissions.
+ * Consumers: handleMetadataOrganizerSubmit().
+ * Rationale: route only the module's preview workflow through AJAX batches.
+ */
 const PREVIEW_FORM_SELECTOR = '[data-admin-metadata-organizer-preview-form]';
+/**
+ * Select the metadata apply form handled by the delegated submit listener.
+ * Type: string. Units: CSS selector. Scope: metadata apply submissions.
+ * Consumers: handleMetadataOrganizerSubmit().
+ * Rationale: route only the module's apply workflow through AJAX batches.
+ */
 const APPLY_FORM_SELECTOR = '[data-admin-metadata-organizer-apply-form]';
+/**
+ * Yield one zero-delay task after a paint callback before the next request begins.
+ * Type: number. Units: milliseconds. Scope: preview/apply progress feedback.
+ * Consumers: yieldToBrowser() after requestAnimationFrame.
+ * Rationale: preserve the existing task yield so progress text can paint between batches.
+ */
+const METADATA_ORGANIZER_PAINT_YIELD_DELAY_MS = 0;
 
 /**
  * Attach delegated metadata organizer handling once per page.
+ * @returns {void} Installs the delegated submit handler once for the current page.
  */
 export function setupAdminMetadataOrganizer() {
     if (metadataOrganizerReady) {
@@ -55,6 +81,7 @@ export function setupAdminMetadataOrganizer() {
  * Route preview and apply forms through the AJAX batch workflow.
  *
  * @param {SubmitEvent} event Browser submit event.
+ * @returns {Promise<void>} Routes matching preview and apply submissions through their AJAX workflows.
  */
 async function handleMetadataOrganizerSubmit(event) {
     const form = event.target;
@@ -87,6 +114,7 @@ async function handleMetadataOrganizerSubmit(event) {
  *
  * @param {HTMLFormElement} form Preview form.
  * @param {HTMLElement|null} submitter Submit button.
+ * @returns {Promise<void>} Requests preview batches and renders the accumulated preview or recoverable failure.
  */
 async function previewMetadataOrganizerDraft(form, submitter) {
     const root = rootForForm(form);
@@ -394,6 +422,7 @@ function progressForRoot(root) {
  * near the bottom of the organizer draft.
  *
  * @param {HTMLElement|null} root Organizer root.
+ * @returns {void} Scrolls the organizer drawer to its progress area when present.
  */
 function revealProgressArea(root) {
     const progress = progressForRoot(root);
@@ -442,6 +471,7 @@ function metadataOrganizerPanelTopOffset(panel) {
  * @param {HTMLElement|null} root Organizer root.
  * @param {number} percent Percent complete.
  * @param {string} text Human-readable status.
+ * @returns {void} Updates the visible progress meter and text when the progress surface exists.
  */
 function setProgress(root, percent, text) {
     const progress = progressForRoot(root);
@@ -463,6 +493,7 @@ function setProgress(root, percent, text) {
  * Clear the compact organizer log.
  *
  * @param {HTMLElement|null} root Organizer root.
+ * @returns {void} Clears and hides the compact organizer log when present.
  */
 function clearLog(root) {
     const log = root?.querySelector('[data-admin-metadata-organizer-log]');
@@ -477,6 +508,7 @@ function clearLog(root) {
  *
  * @param {HTMLElement|null} root Organizer root.
  * @param {string} message Log message.
+ * @returns {void} Appends one timestamped message to the compact organizer log when present.
  */
 function appendLog(root, message) {
     const log = root?.querySelector('[data-admin-metadata-organizer-log]');
@@ -560,7 +592,7 @@ function formatDuration(milliseconds) {
 function yieldToBrowser() {
     return new Promise((resolve) => {
         window.requestAnimationFrame(() => {
-            window.setTimeout(resolve, 0);
+            window.setTimeout(resolve, METADATA_ORGANIZER_PAINT_YIELD_DELAY_MS);
         });
     });
 }
@@ -588,6 +620,7 @@ function emptyPreviewAggregate() {
  *
  * @param {Record<string, *>} aggregate Mutable aggregate.
  * @param {Record<string, *>} plan Server plan.
+ * @returns {void} Accumulates one server plan into the mutable preview aggregate.
  */
 function mergePreviewPlan(aggregate, plan) {
     aggregate.total_images = Math.max(Number(aggregate.total_images || 0), Number(plan.total_images || 0));
@@ -632,6 +665,7 @@ function mergePreviewPlan(aggregate, plan) {
  * @param {HTMLElement|null} root Organizer root.
  * @param {HTMLFormElement} sourceForm Preview form.
  * @param {Record<string, *>} aggregate Preview aggregate.
+ * @returns {void} Replaces the organizer workspace with the completed preview results.
  */
 function renderPreviewResults(root, sourceForm, aggregate) {
     const results = root?.querySelector('[data-admin-metadata-organizer-results]');
@@ -762,6 +796,7 @@ function emptyApplyAggregate() {
  *
  * @param {Record<string, *>} target Mutable aggregate.
  * @param {Record<string, *>} payload Apply JSON response.
+ * @returns {void} Stores the validated server mutation envelope or throws when it is missing.
  */
 function mergeApplyMutationEnvelope(target, payload) {
     if (!payload.mutation || typeof payload.mutation !== 'object' || !Array.isArray(payload.contexts)) {
@@ -802,6 +837,7 @@ function refreshAfterApply(root, aggregate, panelOwner) {
  *
  * @param {Record<string, *>} target Mutable aggregate.
  * @param {Record<string, *>} source Batch result.
+ * @returns {void} Adds counts and bounded result/failure lists from one apply batch.
  */
 function mergeApplyResult(target, source) {
     ['created_galleries', 'reused_galleries', 'requested_images', 'moved_images', 'originals_moved', 'derivatives_moved'].forEach((key) => {
@@ -883,7 +919,7 @@ function fieldValue(form, name) {
 /**
  * Return a safe positive integer from a data attribute.
  *
- * @param {*} value Raw value.
+ * @param {unknown} value Raw value.
  * @param {number} fallback Fallback value.
  * @param {number} min Minimum value.
  * @param {number} max Maximum value.
@@ -912,6 +948,7 @@ function formActionUrl(form) {
  *
  * @param {HTMLFormElement} form Form value.
  * @param {boolean} disabled Disabled state.
+ * @returns {void} Enables or disables all supported controls in the form.
  */
 function setFormDisabled(form, disabled) {
     form.querySelectorAll('button, input, select, textarea').forEach((control) => {
@@ -942,6 +979,7 @@ function buttonLabelStart(button) {
  *
  * @param {HTMLElement|null} button Button value.
  * @param {string} original Previous label.
+ * @returns {void} Restores the previous button label when available.
  */
 function buttonLabelEnd(button, original) {
     if (button instanceof HTMLButtonElement && original !== '') {

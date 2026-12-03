@@ -27,6 +27,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
+/**
+ * Fail with the supplied context when a regression condition is false.
+ * @param {boolean} condition Whether the title completion expectation holds.
+ * @param {string} message Failure description.
+ * @returns {void} Returns normally when the condition is true.
+ */
 function assert(condition, message) {
     if (!condition) {
         throw new Error(message);

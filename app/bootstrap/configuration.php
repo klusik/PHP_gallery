@@ -94,7 +94,10 @@ function cms_redirect_to_installer(): void
  * fallback for manual tooling, while browser requests without config.php are
  * redirected to the one-time installer before this function is called.
  *
- * @return array Structured result data for the caller.
+ * @return array<string,mixed> Effective configuration keyed by its option
+ *   names. Standard sections include database, runtime_limits, download and
+ *   security settings; recursively merged local configuration may add
+ *   deployment-specific keys and keeps their PHP values intact.
  */
 function cms_config(): array
 {
@@ -130,7 +133,11 @@ function cms_config(): array
  * Runtime limits are deliberately addressed by stable dotted keys so feature
  * modules never redeclare numeric policy defaults locally.
  *
- * @return int|float Numeric runtime-limit value.
+ * @param string $key Stable dotted runtime-limit key, such as
+ *   `download.manifest_max_files`.
+ * @return int|float Numeric value from the effective configuration or its
+ *   canonical default.
+ * @throws \InvalidArgumentException When the key is not a configured numeric limit.
  */
 function cms_runtime_limit(string $key): int|float
 {

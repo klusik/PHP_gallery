@@ -167,6 +167,16 @@ namespace Gallery\Services {
 
 namespace Gallery\Models {
     /**
+     * Bound omitted limits in the telemetry model test double.
+     * Type: integer.
+     * Units: rows per delete call.
+     * Scope: telemetry maintenance recovery regression fixture.
+     * Consumers: telemetry_model_delete_older_than default in this model double.
+     * Rationale: mirror the production compatibility batch of 2,000 rows in the model double.
+     */
+    const TELEMETRY_MAINTENANCE_RECOVERY_FIXTURE_DEFAULT_DELETE_LIMIT = 2000;
+
+    /**
      * Read durable state without the production reporting getter's fail-open default.
      * @param string $key Canonical setting key requested by maintenance.
      * @return string|false Stored setting or confirmed absent row.
@@ -333,15 +343,16 @@ namespace Gallery\Models {
      * @param string $table Allowlisted telemetry table.
      * @param string $column Timestamp column belonging to that table.
      * @param int $days Report lookback or configured retention age in days.
-     * @param int $limit Maximum rows or items processed by this call.
+     * @param int $limit Maximum rows deleted by this call. Defaults to the model's compatibility cap.
      * @param ?string $before Exclusive date boundary already covered by durable daily rollup.
-     * @return int Result of the documented operation.
+     * @return int Number of rows deleted from the fixture.
+     * @throws \RuntimeException When hourly deletion lacks a checkpoint or a matching daily rollup.
      */
     function telemetry_model_delete_older_than(
         string $table,
         string $column,
         int $days,
-        int $limit = 2000,
+        int $limit = TELEMETRY_MAINTENANCE_RECOVERY_FIXTURE_DEFAULT_DELETE_LIMIT,
         ?string $before = null,
     ): int {
         $GLOBALS['tm']['calls'][] = 'delete:' . $table;

@@ -34,6 +34,7 @@ $lightboxSource = (string) file_get_contents($root
  *
  * @param bool $condition Assertion result.
  * @param string $message Failure diagnostic.
+ * @return void Returns normally when the lifecycle contract holds.
  */
 function lightbox_zoom_lifecycle_assert(bool $condition, string $message): void
 {

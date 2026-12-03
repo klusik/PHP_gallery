@@ -82,8 +82,9 @@ use function Gallery\Services\viewer_source_image_can_reference;
 /**
  * Send a JSON response for the lazy lightbox endpoint.
  *
- * @param array $payload JSON-serializable response payload.
+ * @param array<string, mixed> $payload JSON-serializable response fields.
  * @param int $status HTTP status code.
+ * @return void Sends the no-store JSON response.
  */
 function gallery_lightbox_json_response(array $payload, int $status = 200): void
 {

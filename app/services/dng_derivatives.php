@@ -228,6 +228,8 @@ function dng_last_conversion_error(): ?array
 
 /**
  * Clear the most recent DNG conversion diagnostic for this request.
+ *
+ * @return void Removes the request-local diagnostic so later conversions cannot observe stale error context.
  */
 function dng_clear_last_conversion_error(): void
 {
@@ -519,7 +521,8 @@ function create_dng_display_master(string $sourcePath, string $targetPath): bool
 /**
  * Apply the configured color policy to an Imagick DNG or preview image.
  *
- * @param Imagick $image Image row or image data.
+ * @param Imagick $image Imagick image whose colorspace is normalized in place when the configured policy requires it.
+ * @return void Applies supported color operations best-effort; unsupported or failing Imagick operations are ignored.
  */
 function dng_apply_imagick_color_policy(Imagick $image): void
 {

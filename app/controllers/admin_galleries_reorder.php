@@ -855,6 +855,7 @@ function cms_admin_reorder_public_galleries(): void
  *
  * @param bool $ok Whether the operation completed successfully.
  * @param string $message Human-readable result for the inline toolbar.
+ * @return void Emits the JSON result payload.
  */
 function admin_reorder_public_page_response(bool $ok, string $message): void
 {

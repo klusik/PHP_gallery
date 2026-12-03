@@ -121,7 +121,9 @@ function append_numbered_slug_suffix(string $base, string $number): string
 }
 
 /**
- * Image extensions accepted during filesystem scans.
+ * Return the image suffixes admitted by filesystem scans.
+ *
+ * @return list<string> Lowercase extensions enabled by the available converters.
  */
 function supported_image_extensions(): array
 {
@@ -144,7 +146,10 @@ function supported_image_extensions(): array
 }
 
 /**
- * Return whether a filesystem path uses the Adobe Digital Negative extension.
+ * Check whether a filesystem path uses the Adobe Digital Negative extension.
+ *
+ * @param string $path Filesystem path whose final extension is inspected.
+ * @return bool True when the extension is exactly dng, case-insensitively.
  */
 function is_dng_image_path(string $path): bool
 {
@@ -167,7 +172,10 @@ function is_supported_image_path(string $path): bool
 }
 
 /**
- * Normalize a user/filesystem relative path and reject traversal segments.
+ * Normalize a relative path and reject parent-directory traversal.
+ *
+ * @param string $path User or filesystem path using either slash convention.
+ * @return string Normalized slash-delimited path without empty or current-directory segments.
  */
 function normalize_relative_path(string $path): string
 {
@@ -234,7 +242,10 @@ function theme_cache_key(array $theme): string
 }
 
 /**
- * Escape a CSS custom property value used by the generated theme stylesheet.
+ * Remove CSS declaration delimiters from a custom-property value.
+ *
+ * @param string $value Untrusted value inserted into generated theme CSS.
+ * @return string Value with backslashes, semicolons, and braces removed.
  */
 function css_value(string $value): string
 {

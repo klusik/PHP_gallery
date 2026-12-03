@@ -143,6 +143,11 @@ function settings_test_registry_calls(string $source): array
 /**
  * Decode one quoted PHP string literal used by the registry declaration.
  */
+/**
+ * Extract the string literal expression used by the registry fixture.
+ * @param string $expression PHP expression to inspect.
+ * @return string The extracted literal expression or an empty string when absent.
+ */
 function settings_test_literal(string $expression): string
 {
     $expression = trim($expression);

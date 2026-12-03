@@ -50,6 +50,15 @@ use function Gallery\Core\e;
 use function Gallery\Core\run_migrations;
 
 /**
+ * Retain remote patch-note cache entries for the configured half-hour window.
+ * Type: int. Units: seconds. Scope: one trusted release branch's cache entry.
+ * Consumers: pending-release cache freshness checks and compatibility default.
+ * Rationale: Thirty minutes reuses release history without making a stale
+ *     remote note cache the permanent source for future releases.
+ */
+const APPLICATION_PATCH_NOTES_CACHE_TTL_SECONDS = 1800;
+
+/**
  * Application update service model.
  *
  * This module owns GitHub version checks, cached update status, release ZIP download,
@@ -66,12 +75,13 @@ use function Gallery\Core\run_migrations;
  * Return cached and bundled patch notes without spending GitHub quota.
  *
  * @param ?string $preferredBranch Preferred branch value.
- * @param int $ttlSeconds Compatibility argument; passive reads may use older release history.
+ * @param int $ttlSeconds Compatibility argument defaulting to the patch-note
+ *     cache policy; passive reads intentionally retain older release history.
  * @return array{ok:bool,branch:string,cached_at:int,source:string,versions:array<string,array<string,mixed>>,error:string} Passive release history.
  */
 function application_patch_notes_viewer_data(
     ?string $preferredBranch = null,
-    int $ttlSeconds = 1800,
+    int $ttlSeconds = APPLICATION_PATCH_NOTES_CACHE_TTL_SECONDS,
 ): array {
     // $branch stores the trusted branch selected by the update checker or fallback candidates.
     $branch = in_array(
@@ -134,7 +144,10 @@ function application_patch_notes_refresh_pending(
     string $version,
     float $deadline,
 ): void {
-    $cached = application_patch_notes_read_cache($branch, 1800);
+    $cached = application_patch_notes_read_cache(
+        $branch,
+        APPLICATION_PATCH_NOTES_CACHE_TTL_SECONDS,
+    );
     if (
         version_compare($version, cms_current_version(), '<=')
         || isset($cached['versions'][$version])
@@ -243,8 +256,11 @@ function application_patch_notes_read_cache(
 /**
  * Store a patch notes payload in the filesystem cache.
  *
- * @param string $branch Branch value.
- * @param array $data Input data.
+ * @param string $branch Trusted release branch identifier used to select the
+ *     branch-specific cache path.
+ * @param array{ok:true,branch:string,cached_at:int,source:'github-api',versions:array<string,array<string,mixed>>,error:''} $data Successful remote release-history payload to encode.
+ * @return void Writes the payload when JSON encoding succeeds; encoding and
+ *     filesystem failures leave the existing cache untouched.
  */
 function application_patch_notes_write_cache(string $branch, array $data): void
 {

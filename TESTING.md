@@ -2130,6 +2130,27 @@ commit. Each profile has a separate concurrency group per branch.
 | `ui-regression` | Complete WinApp partitions with native Tk on Linux/Xvfb and Windows. Set `source_policy` to include the Python import policy and PHP regression fixtures on Linux. |
 | `watcher-recovery` | Shared source contracts and complete WinApp partitions on Linux and Windows, with native recovery evidence on Windows. |
 | `browser-diagnostics` | The central Chromium `browser-map` suite and its reports and screenshots. |
+| `source-contracts` | Read-only shared whole-tree source-contract audit on Linux with optional candidate and comparison-base SHA inputs. |
+
+Select `source-contracts` to run the shared inventory and source checks. To
+measure an immutable source revision from the working branch, dispatch:
+
+```text
+gh workflow run winapp-gallery-sections.yml --ref <working-branch> -f profile=source-contracts -f source_contract_candidate=<sha> -f source_contract_base=<sha>
+```
+
+The candidate must be reachable from the selected workflow commit. The
+comparison base must be a distinct ancestor of the candidate. Both inputs use
+full commit SHAs. The defaults are the workflow commit and its merge base with
+`origin/main`. An explicit candidate uses its own merge base when the base input
+is empty. The job retains reports as `source-contracts-<audited SHA>` and binds
+the audit to the checked-out candidate through `PHP_GALLERY_AUDIT_CANDIDATE`.
+
+The `browser-diagnostics` profile retains the central `--suite=browser-map`
+reports and screenshots for the selected feature SHA. Interactive fixtures
+activate their browser tab with `Page.bringToFront` before trusted input.
+Native fullscreen coverage requires the real `document.fullscreenElement`,
+and refusal fails. Integration qualification uses the complete FULL matrix.
 
 ### WinApp gallery controls
 
@@ -2516,14 +2537,6 @@ SHA through `scripts/audit.php`. It runs `--profile=source-contracts` separately
 from `--suite=winapp-partitioned` on Linux and Windows. The WinApp job uses
 the registered serial partitions for complete discovery. Feature BASIC owns
 the required source result.
-
-Select `browser-diagnostics` for just the central `--suite=browser-map` owner
-on the exact feature SHA. It retains browser reports and screenshots. Profile
-concurrency lets it run independently of recovery qualification. Integration
-qualification uses the complete FULL matrix.
-Interactive fixtures activate their owned tab with `Page.bringToFront` before
-trusted input. Emulated DOM focus alone is not native fullscreen proof: native
-coverage still requires the real `document.fullscreenElement`, and refusal fails.
 
 Aggregate partition reports use the canonical complete-discovery settings even
 when a child fails or is missing. Child-only `partition_selection` remains in
@@ -8445,55 +8458,50 @@ contracts against HEAD locally, or the explicit `PHP_GALLERY_SOURCE_BASE` ref;
 the second checks documented uppercase definitions, recognized
 operational numeric assignments and direct timer literals in runtime PHP/JS.
 Missing history or failed parsing blocks the relevant gate. The policy artifact
-explicitly lists unparsed formats, embedded scripts and map-entry review gaps;
-passing this bounded gate does not mean the complete codebase has no magic
-values.
-Full/release reuse those whole-tree reports for reviewed category budgets below.
-Historical debt remains visible; three explicitly noisy policy heuristics remain
-advisory rather than being counted as reviewed violations.
+records unparsed formats, embedded scripts and configuration-map entries for
+semantic review. JavaScript lint uses explicit module syntax checking because
+Node 22 can accept malformed `.js` modules during format inference. The lint
+allows ordinary `.js` scripts to pass in explicit script mode.
 
-### Source debt category budgets
+### Whole-tree source contracts
 
-`source-contract-inventory` in full/release runs each existing analyzer once,
-stores `source-documentation.json` and `source-policy.json`, and passes their
-decoded reports to `scripts/source_contracts/debt_ratchet.php`. It stores the
-evaluation in `source-debt-ratchet.json`; quick runs the fast pure ratchet
-fixture
-and retains strict changed-source gates without a second whole-tree scan.
+The required shared source owner for integration and release runs
+`source-contract-inventory` on the exact candidate. The central audit runs each
+analyzer once, retains `source-documentation.json` and `source-policy.json`,
+and records the zero-policy evaluation in `source-debt-ratchet.json`. Quick
+retains the focused policy regression and strict changed-source checks.
 
-`scripts/source_contract_debt_baseline.json` records deterministic sorted
-counts,
-separate reliable caps, the classifier fingerprint, and reviewed Git provenance.
-Categories are report family, ownership scope, extension, declaration kind, and
-rule family. Parameter-name suffixes aggregate within their documented rule.
-Runtime, tests, tooling, native assets, and other source scopes partition
-budgets;
-they do not exempt documentation or native typing. New reliable categories have
-cap zero. Growth in any reliable category fails even if another category
-shrinks.
+The two reports must cover the same complete, nonempty inventory. Every
+reliable finding fails the gate, including findings in unchanged files and in
+new reliable categories. Each failed category reports its exact paths, lines,
+symbols and rules. Ownership scope, extension, declaration kind and rule family
+organize evidence. The parameter name remains available in the detailed rule.
 
-Only `constant.duplicate_name_review`, `policy.script_assignment_review`, and
-`policy.css_duration_review` stay advisory: they represent unresolved lexical
-symbols, unparsed script assignments, and visual CSS durations. Their counts and
-deltas remain visible. Unknown rules/formats, incomplete reports, a missing or
-malformed baseline, and classifier drift block coverage rather than silently
-granting debt allowances. Supported analyzer-scope changes require deliberate
-classifier and budget review.
+`scripts/source_contract_debt_baseline.json` pins the reviewed classifier, Git
+provenance and original measurements. Historical counts serve as evidence.
+Every reliable cap must be integer zero. Unknown rules, inconsistent reports,
+coverage errors and altered policy evidence block verification. The compatibility
+command `php scripts/generate_source_debt_baseline.php --check` performs a
+read-only audit. It rejects initialization and refresh options.
 
-After repairing historical contracts, use the explicit maintenance command:
+The existing analyzers retain three advisory families. Review each new site in
+its owning source and record its disposition with the implementation evidence.
 
-```text
-php scripts/generate_source_debt_baseline.php --check
-php scripts/generate_source_debt_baseline.php --refresh
-```
+- `constant.duplicate_name_review` needs scope and consumer verification. Check
+  whether definitions can load together and whether they define the same policy.
+  Scoped fixture mirrors and tested byte-identical compatibility assets can
+  legitimately produce lexical matches.
+- `policy.script_assignment_review` needs the actual binding, caller, units and
+  purpose. Explain genuine operational policy at its owner. Computed counters,
+  format values, ABI constants and fixture vectors require their own context.
+- `policy.css_duration_review` needs cascade and component review. Use a shared
+  owner when the same transition policy serves multiple consumers, and verify
+  loading order and reduced-motion behavior before removing a duplicate.
 
-Check never writes. Refresh refuses reliable growth and can only lower caps;
-disappeared categories retain zero caps. Review its JSON diff with the source
-repair. Initial creation is separate: `--initialize --provenance-base=REF`
-requires
-an absent baseline and resolves the reviewed base and current checkpoint to
-immutable Git SHAs. It refuses an existing file; do not delete a baseline to
-reset debt. Normal audits and CI never initialize or refresh budgets.
+Fix each confirmed violation in the source. When a demonstrated false positive
+can be resolved mechanically, update the existing analyzer with both a valid
+example and a failing regression. Preserve the documented language and parser
+limits for rules that still need judgment.
 
 Both changed gates honor `--base=REF` or `PHP_GALLERY_SOURCE_BASE`, defaulting
 to

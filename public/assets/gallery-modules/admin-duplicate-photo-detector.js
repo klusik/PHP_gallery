@@ -31,8 +31,16 @@
  *   - Prefer small, readable changes over broad rewrites.
  */
 
-import { i18n } from './admin-core.js?v=20260512-modular-admin-v1';
+import { i18n } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
 
+/**
+ * Maximum number of duplicate-candidate images inspected in one detector request.
+ * Type: number.
+ * Units: images per request batch.
+ * Scope: one browser-driven duplicate scan step.
+ * Consumers: runDuplicatePhotoDetector().
+ * Rationale: bound each request's work so progress can be returned between batches. Value: 200.
+ */
 const DUPLICATE_PHOTO_BATCH_SIZE = 200;
 
 /**
@@ -40,6 +48,7 @@ const DUPLICATE_PHOTO_BATCH_SIZE = 200;
  *
  * Delegation is required because the detector can be loaded into the existing
  * Admin side-panel shell after the main gallery entrypoint has already booted.
+ * @return {void} Installs the delegated detector form submission handler once per page body.
  */
 export function setupAdminDuplicatePhotoDetector() {
     if (document.body?.dataset.adminDuplicatePhotoDetectorBound === '1') {
@@ -200,6 +209,7 @@ async function runDuplicatePhotoLedgerAction(root, form) {
  *
  * @param {Record<string, *>} payload Successful detector JSON response.
  * @param {string} source Stable integration source name.
+ * @return {void} Emits the shared mutation event when the response has canonical mutation contexts.
  */
 function dispatchDuplicatePhotoMutationResult(payload, source) {
     if (!payload?.mutation || !Array.isArray(payload?.contexts)) {
@@ -215,6 +225,7 @@ function dispatchDuplicatePhotoMutationResult(payload, source) {
  * Remove the deleted image from any gallery/editor content already visible behind the side panel.
  *
  * @param {Record<string, *>} payload Successful delete response.
+ * @return {void} Removes the deleted image from currently visible editor and lightbox content.
  */
 function reflectDuplicatePhotoDeletionInCurrentView(payload) {
     const imageId = String(payload.deleted_image_id || '');
@@ -287,6 +298,7 @@ function duplicatePhotoDetectorJobToken(root) {
  *
  * @param {HTMLElement} root Detector component root.
  * @param {Record<string, *>} payload Parsed detector state.
+ * @return {void} Updates progress, scope, counts, and running/completed text in the detector panel.
  */
 function applyDuplicatePhotoDetectorProgress(root, payload) {
     const processed = Math.max(0, Number(payload.processed || 0));
@@ -350,6 +362,7 @@ function replaceDuplicatePhotoDetector(root, payload) {
  *
  * @param {HTMLElement} root Detector component root.
  * @param {boolean} busy Busy state.
+ * @return {void} Marks the detector busy state and disables or restores its submit buttons.
  */
 function setDuplicatePhotoDetectorBusy(root, busy) {
     root.classList.toggle('is-busy', busy);
@@ -365,6 +378,7 @@ function setDuplicatePhotoDetectorBusy(root, busy) {
  *
  * @param {HTMLElement} root Refreshed detector component root.
  * @param {string} message Success message.
+ * @return {void} Adds an in-panel success notice when the status container is available.
  */
 function setDuplicatePhotoDetectorSuccess(root, message) {
     const status = root.querySelector('[data-duplicate-photo-status]');
@@ -384,6 +398,7 @@ function setDuplicatePhotoDetectorSuccess(root, message) {
  *
  * @param {HTMLElement} root Detector component root.
  * @param {string} message Error message.
+ * @return {void} Creates or updates the in-panel error notice when the status container is available.
  */
 function setDuplicatePhotoDetectorError(root, message) {
     const status = root.querySelector('[data-duplicate-photo-status]');
@@ -405,6 +420,7 @@ function setDuplicatePhotoDetectorError(root, message) {
  * Remove a previous transient AJAX error before retrying the detector.
  *
  * @param {HTMLElement} root Detector component root.
+ * @return {void} Removes the prior transient detector error notice if present.
  */
 function clearDuplicatePhotoDetectorError(root) {
     const error = root.querySelector('[data-duplicate-photo-error]');

@@ -179,7 +179,7 @@ $_GET = [];
 $GLOBALS['exchange_enabled'] = false;
 $calls = $GLOBALS['exchange_db_calls'];
 exchange_refuses(
-    /** Disabled review is rejected before optional reads. @return void No output expected. */ static fn() => C\cms_admin_cooperative_collaborations(),
+    /** Disabled review must fail before optional storage is read. */ static function (): void { C\cms_admin_cooperative_collaborations(); },
     'feature_disabled',
 );
 exchange_check(

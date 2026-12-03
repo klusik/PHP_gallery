@@ -79,35 +79,104 @@ use function Gallery\Models\gallery_trash_model_transition_in_transaction;
 use function Gallery\Models\gallery_trash_model_update_gallery_metadata;
 use function Gallery\Models\gallery_trash_model_update_image_metadata;
 
-/** Default number of days a trashed gallery stays recoverable. */
+/**
+ * Select the default time for which trashed galleries remain recoverable.
+ * Type: integer. Units: days.
+ * Scope: Gallery Trash retention setting when missing or invalid.
+ * Consumers: retention normalization and settings fallback.
+ * Rationale: preserve the established 30-day recovery window.
+ */
 const GALLERY_TRASH_DEFAULT_RETENTION_DAYS = 30;
 
-/** Lowest retention value an administrator may configure. */
+/**
+ * Set the shortest supported Gallery Trash recovery window.
+ * Type: integer. Units: days.
+ * Scope: administrator-configurable Gallery Trash retention.
+ * Consumers: retention normalization lower bound.
+ * Rationale: require at least one full day of recoverability.
+ */
 const GALLERY_TRASH_MIN_RETENTION_DAYS = 1;
 
-/** Highest retention value an administrator may configure. */
+/**
+ * Set the longest supported Gallery Trash recovery window.
+ * Type: integer. Units: days.
+ * Scope: administrator-configurable Gallery Trash retention.
+ * Consumers: retention normalization upper bound.
+ * Rationale: cap retained trash duration at one year.
+ */
 const GALLERY_TRASH_MAX_RETENTION_DAYS = 365;
 
-/** Directory name of the persistent trash store inside the project data directory. */
+/**
+ * Name the persistent Trash directory within the project data directory.
+ * Type: string. Units: relative directory name.
+ * Scope: current Gallery Trash storage.
+ * Consumers: persistent entry and snapshot path construction.
+ * Rationale: keep recoverable gallery data under the installation's data root.
+ */
 const GALLERY_TRASH_DATA_DIRECTORY = 'gallery-trash';
 
-/** Legacy cache directory used by the first development implementation. */
+/**
+ * Name the former cache-backed Trash directory retained for migration reads.
+ * Type: string. Units: relative directory name.
+ * Scope: legacy Gallery Trash storage discovery.
+ * Consumers: legacy entry path and migration recovery checks.
+ * Rationale: preserve access to entries created before persistent storage moved under data.
+ */
 const GALLERY_TRASH_LEGACY_CACHE_DIRECTORY = 'gallery-trash';
 
-/** Default number of entries processed by one trash purge/reconciliation batch. */
+/**
+ * Select the default number of expired Trash entries handled per purge slice.
+ * Type: integer. Units: entries per purge batch.
+ * Scope: Gallery Trash purge batch setting when missing or invalid.
+ * Consumers: purge setting fallback and automatic purge.
+ * Rationale: bound each maintenance slice while making progress across repeated runs.
+ */
 const GALLERY_TRASH_DEFAULT_PURGE_BATCH = 25;
 
-/** Lowest configurable trash purge/reconciliation batch size. */
+/**
+ * Set the smallest supported Trash purge batch.
+ * Type: integer. Units: entries per purge batch.
+ * Scope: administrator-configurable Gallery Trash purge batch.
+ * Consumers: purge batch normalization lower bound.
+ * Rationale: every admitted purge slice must process at least one entry.
+ */
 const GALLERY_TRASH_MIN_PURGE_BATCH = 1;
 
-/** Highest configurable trash purge/reconciliation batch size. */
+/**
+ * Set the largest supported Trash purge batch.
+ * Type: integer. Units: entries per purge batch.
+ * Scope: administrator-configurable Gallery Trash purge batch.
+ * Consumers: purge batch normalization upper bound.
+ * Rationale: prevent one request from admitting an unbounded number of entries.
+ */
 const GALLERY_TRASH_MAX_PURGE_BATCH = 100;
 
-/** Lifecycle operations older than this may be reconciled by maintenance. */
+/**
+ * Identify transitional Trash operations old enough for reconciliation.
+ * Type: integer. Units: seconds since operation update.
+ * Scope: stale PREPARING, RESTORING and PURGING Trash entries.
+ * Consumers: transitional-entry reconciliation cutoff.
+ * Rationale: allow active operations time to finish before recovery takes ownership.
+ */
 const GALLERY_TRASH_STALE_OPERATION_SECONDS = 900;
 
-/** Current restore snapshot document version. */
+/**
+ * Identify the current serialized gallery restore snapshot format.
+ * Type: integer. Units: snapshot schema version.
+ * Scope: persisted Gallery Trash restore snapshots.
+ * Consumers: snapshot creation and restore validation.
+ * Rationale: reject incompatible snapshot data before applying a restore.
+ */
 const GALLERY_TRASH_SNAPSHOT_VERSION = 1;
+
+/**
+ * Preserve the compatibility default for direct stale-entry reconciliation calls.
+ * Type: integer. Units: transitional entries inspected per call.
+ * Scope: callers omitting the reconciliation limit.
+ * Consumers: reconcile_gallery_trash_transitional_entries default only.
+ * Rationale: retain its existing ten-entry bound; scheduled callers pass their own bounded batch.
+ */
+const GALLERY_TRASH_TRANSITIONAL_RECONCILIATION_DEFAULT_BATCH = 10;
 
 /**
  * Return whether deleted galleries should be moved to the trash bin.
@@ -555,6 +624,7 @@ function gallery_trash_gallery_path(string $folderPath): string
  * expression is built from them.
  *
  * @param string $trashToken Trash entry token.
+ * @return void Returns for a canonical 32-character lowercase hexadecimal token; otherwise throws.
  */
 function gallery_trash_assert_token(string $trashToken): void
 {
@@ -1204,7 +1274,7 @@ function gallery_trash_image_rows(int $galleryId): array
  * The restore re-scans images and therefore assigns new image ids, so the cover
  * reference is stored as a path rather than an identifier.
  *
- * @param array $gallery Gallery row.
+ * @param array{cover_image_id?:int|string|null,...} $gallery Gallery row with an optional configured title-image identifier.
  * @return ?string Cover image relative path, or null when unset.
  */
 function gallery_trash_cover_relative_path(array $gallery): ?string
@@ -1737,6 +1807,7 @@ function gallery_trash_insert_preparing_entry(
  * Delete an abandoned PREPARING row after the live filesystem has been restored.
  *
  * @param string $trashToken Trash entry token.
+ * @return void Validates the token and deletes its database row.
  */
 function gallery_trash_delete_preparing_entry(string $trashToken): void
 {
@@ -1858,6 +1929,7 @@ function gallery_trash_mark_broken(
 
 /**
  * Refresh shared caches and hierarchy after the gallery tree changed.
+ * @return void Clears maintenance summaries and synchronizes gallery hierarchy/public paths.
  */
 function gallery_trash_refresh_after_structure_change(): void
 {
@@ -2881,10 +2953,12 @@ function gallery_trash_remove_entry_directory(string $trashToken): void
  * filesystem state to finish only deterministic cases and marks ambiguous cases
  * BROKEN rather than deleting or overwriting data speculatively.
  *
- * @param int $limit Maximum stale operations inspected in this invocation.
+ * @param int $limit Maximum stale operations inspected in this invocation; defaults to ten for direct compatibility calls.
  * @return array{recovered:int,finalized:int,broken:int,failed:int,skipped:bool} Structured maintenance result.
  */
-function reconcile_gallery_trash_transitional_entries(int $limit = 10): array
+function reconcile_gallery_trash_transitional_entries(
+    int $limit = GALLERY_TRASH_TRANSITIONAL_RECONCILIATION_DEFAULT_BATCH,
+): array
 {
     if (!schema_inspection_is_available(gallery_trash_schema_status())) {
         return [
@@ -3237,7 +3311,7 @@ function gallery_trash_summary(): array
 /**
  * Return the displayed number of days left before one entry is purged.
  *
- * @param array $entry Trash entry row.
+ * @param array{purge_after?:string|null,...} $entry Trash entry with an optional purge deadline.
  * @return int Remaining calendar-style days rounded up, never negative.
  */
 function gallery_trash_days_remaining(array $entry): int

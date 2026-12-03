@@ -55,7 +55,8 @@ require_once __DIR__ . '/../app/services/browser_thumbnail_rebuild.php';
  * Used by the project test harness.
  *
  * @param bool $condition Condition value.
- * @param string $message Message value.
+ * @param string $message Failure description for the upload setting contract.
+ * @return void Returns normally when true; otherwise writes to STDERR and exits.
  */
 function browser_upload_test_assert(bool $condition, string $message): void
 {

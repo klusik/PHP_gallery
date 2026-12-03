@@ -27,22 +27,47 @@ const source = await fs.readFile(modulePath, 'utf8');
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
 const mutation = await import(moduleUrl);
 
+/** @typedef {{dataset?:Record<string,string>,querySelector?:(selector:string)=>GalleryFixtureNode|null,querySelectorAll?:(selector:string)=>GalleryFixtureNode[]}} GalleryFixtureNode Fixture node shape returned by selector facades. */
+
+/**
+ * Fail with the supplied context when a mutation contract is false.
+ * @param {boolean} condition Whether the contract holds.
+ * @param {string} message Failure description.
+ * @returns {void} Returns normally when the condition is true.
+ */
 function assert(condition, message) {
     if (!condition) {
         throw new Error(message);
     }
 }
 
+/**
+ * Build the minimal gallery DOM projection used by mutation envelope tests.
+ * @param {number} galleryId Gallery identity represented by the root.
+ * @param {number[]} cards Gallery card identities present in the grid; defaults to an empty list.
+ * @param {number[]} images Ordered photo identities present in the image list; defaults to an empty list.
+ * @returns {GalleryFixtureNode} Root selector facade over the supplied identities.
+ */
 function galleryRoot(galleryId, cards = [], images = []) {
     const cardIds = new Set(cards.map(Number));
     const imageIds = new Set(images.map(Number));
     const grid = {
+        /**
+         * Resolve the supported selector against this fixture projection.
+         * @param {string} selector Selector used by the production module.
+         * @returns {GalleryFixtureNode|null} Matching card/list node or null.
+         */
         querySelector(selector) {
             const cardMatch = selector.match(/^\[data-gallery-id="(\d+)"\]$/);
             return cardMatch && cardIds.has(Number(cardMatch[1])) ? {} : null;
         },
     };
     return {
+        /**
+         * Resolve the supported selector against the fixture gallery projection.
+         * @param {string} selector Selector used by the production module.
+         * @returns {GalleryFixtureNode|null} Matching node or null when absent.
+         */
         querySelector(selector) {
             if (selector === '.hero[data-public-gallery-id]') {
                 return galleryId > 0 ? {dataset: {publicGalleryId: String(galleryId)}} : null;
@@ -55,6 +80,11 @@ function galleryRoot(galleryId, cards = [], images = []) {
             }
             if (selector === '[data-gallery-image-list]') {
                 return {
+                    /**
+                     * Find the requested ordered image when present.
+                     * @param {string} imageSelector Ordered-image identity selector.
+                     * @returns {GalleryFixtureNode|null} Matching image stub or null.
+                     */
                     querySelector(imageSelector) {
                         const orderMatch = imageSelector.match(/^\[data-public-order-id="(\d+)"\]$/);
                         return orderMatch && imageIds.has(Number(orderMatch[1])) ? {} : null;
@@ -128,6 +158,11 @@ assert(mutation.evaluateAdminMutationPostcondition({type: 'cover_selection', gal
 assert(mutation.evaluateAdminMutationPostcondition({type: 'unknown'}, currentRoot) === false, 'Unknown postconditions must fail closed.');
 
 const adminOnlyGalleryIdRoot = {
+    /**
+     * Resolve public gallery selectors while exposing an admin-only card.
+     * @param {string} selector Selector requested by the postcondition evaluator.
+     * @returns {GalleryFixtureNode|null} Public node when supported, otherwise null.
+     */
     querySelector(selector) {
         if (selector === '[data-public-subgallery-grid]' || selector === '.public-home-gallery-grid' || selector === '.hero[data-public-gallery-id]') {
             return null;
@@ -140,6 +175,11 @@ const adminOnlyGalleryIdRoot = {
 };
 assert(mutation.evaluateAdminMutationPostcondition({type: 'gallery_present', gallery_id: 123}, adminOnlyGalleryIdRoot) === false, 'Admin/editor data-gallery-id elements must not satisfy a public gallery postcondition.');
 const adminOnlyImageIdRoot = {
+    /**
+     * Resolve public image-list selectors while exposing an admin-only image.
+     * @param {string} selector Selector requested by the postcondition evaluator.
+     * @returns {GalleryFixtureNode|null} Public node when supported, otherwise null.
+     */
     querySelector(selector) {
         if (selector === '[data-gallery-image-list]') {
             return null;
@@ -185,11 +225,21 @@ let liveHasCreatedGallery = false;
 let replaceCount = 0;
 const retryWaits = [];
 const liveGrid = {
+    /**
+     * Find the created gallery only after the fixture marks it present.
+     * @param {string} selector Gallery identity selector.
+     * @returns {GalleryFixtureNode|null} Created card stub or null.
+     */
     querySelector(selector) {
         return selector === '[data-gallery-id="123"]' && liveHasCreatedGallery ? {} : null;
     },
 };
 const liveRoot = {
+    /**
+     * Resolve the live public gallery projection selectors.
+     * @param {string} selector Selector requested by the mutation coordinator.
+     * @returns {GalleryFixtureNode|null} Current projection node or null.
+     */
     querySelector(selector) {
         if (selector === '.hero[data-public-gallery-id]') {
             return {dataset: {publicGalleryId: '55'}};

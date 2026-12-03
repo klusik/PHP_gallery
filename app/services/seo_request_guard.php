@@ -43,6 +43,14 @@ use function Gallery\Core\canonical_url_for_gallery;
 use function Gallery\Core\public_base_url;
 use function Gallery\Core\url_for;
 
+/**
+ * Type: int
+ * Units: sampled rejection events per UTC day
+ * Scope: SEO request guard Admin log emissions
+ * Consumers: seo_request_guard_log_rejection
+ * Rationale: prevent repeated rejected query traffic from filling the Admin log.
+ * Value: 25 events
+ */
 const CMS_SEO_REQUEST_GUARD_LOG_LIMIT_PER_DAY = 25;
 
 /**
@@ -59,6 +67,7 @@ function seo_request_guard_enabled(): bool
  * Persist whether public query-string spam protection is active.
  *
  * @param bool $enabled Enabled flag.
+ * @return void Persists the public query-string spam protection setting.
  */
 function set_seo_request_guard_enabled(bool $enabled): void
 {
@@ -79,6 +88,7 @@ function seo_request_guard_logging_enabled(): bool
  * Persist whether sampled rejected-query events should be written into Admin logs.
  *
  * @param bool $enabled Enabled flag.
+ * @return void Persists whether sampled rejections are written to Admin logs.
  */
 function set_seo_request_guard_logging_enabled(bool $enabled): void
 {
@@ -140,6 +150,9 @@ function seo_request_guard_route_is_non_indexable_download(string $page): bool
  * JSON manifest, source-stream, controlled error, and authorization responses
  * consistently remain outside search indexes. Normal gallery pages are not
  * affected.
+ *
+ * @param string $page Public route identifier.
+ * @return ?string `noindex, nofollow` for non-indexable download routes, otherwise null.
  */
 function seo_request_guard_route_robots_header_value(string $page): ?string
 {
@@ -151,8 +164,8 @@ function seo_request_guard_route_robots_header_value(string $page): ?string
 /**
  * Return route names where strict public query validation must not run.
  *
- * @param string $page Page number or page data.
- * @return bool True when the condition matches.
+ * @param string $page Public route identifier.
+ * @return bool True when strict public query validation is exempt for this route.
  */
 function seo_request_guard_route_is_exempt(string $page): bool
 {
@@ -194,7 +207,7 @@ function seo_request_guard_route_is_exempt(string $page): bool
 /**
  * Return known analytics parameters that do not change rendered content.
  *
- * @return array<string bool>.
+ * @return array<string,bool> Map of recognized analytics parameter names to true.
  */
 function seo_request_guard_ignored_tracking_parameters(): array
 {
@@ -494,6 +507,7 @@ function seo_request_guard_home_redirect_location(array $query): string
  * unexpected parameter-name list is logged separately, so retaining query
  * values adds credential-exposure risk without useful diagnostic value.
  *
+ * @param string $requestUri Original request URI; query values are omitted.
  * @return string Request path with a marker when a query string was present.
  */
 function seo_request_guard_safe_request_target_for_log(string $requestUri): string
@@ -520,7 +534,7 @@ function seo_request_guard_safe_request_target_for_log(string $requestUri): stri
  *
  * @param string $page Page number or page data.
  * @param list<string> $unexpected Unexpected query parameter names.
- * @param string $requestUri Original request URI, reduced to a safe path marker before logging.
+ * @param string $requestUri Original request URI; query values are redacted.
  * @param string $remoteAddress Client address truncated for sampled security logs.
  * @param string $userAgent Client User-Agent truncated for sampled security logs.
  * @return void Records a rate-limited rejection event when logging is enabled.

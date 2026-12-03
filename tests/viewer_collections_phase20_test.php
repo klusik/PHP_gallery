@@ -29,7 +29,12 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/support/php_source.php';
 
-/** Assert a Phase 2.0 regression condition and throw with its descriptive label. */
+/**
+ * Assert a Phase 2.0 viewer-collection regression condition.
+ * @param bool $condition Whether the expected collection behavior holds.
+ * @param string $label Failure description included in the exception.
+ * @return void Returns normally when the condition is true.
+ */
 function viewer_phase20_assert(bool $condition, string $label): void
 {
     if (!$condition) {

@@ -9,7 +9,7 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
-import {i18n} from './admin-core.js?v=20260614-upload-order-v2';
+import {i18n} from './admin-core.js?v=20260614-upload-order-v2-20261203-r1';
 import {OPERATION_KEY_BYTES, OPERATION_KEY_PATTERN, OPERATION_FIELDS, OPERATION_SCALAR_LIMIT} from './admin-panel-policy.js?v=20261012-pdf-fields-v1';
 /** @type {WeakMap<HTMLFormElement, AdminOperationIntent>} Original form owns uncertain work; replacement forms never inherit it. */
 const intents = new WeakMap();

@@ -30,7 +30,18 @@
  */
 
 /**
+ * Duration of the copied-report confirmation label.
+ * Type: number.
+ * Units: milliseconds.
+ * Scope: one Admin search-diagnostics copy action.
+ * Consumers: setupAdminSearchDiagnostics().
+ * Rationale: show successful copy feedback briefly before restoring the original button label. Value: 1400.
+ */
+const SEARCH_DIAGNOSTICS_COPY_FEEDBACK_MILLISECONDS = 1400;
+
+/**
  * Bind the search-diagnostics report copy button when present.
+ * @return {void} Installs the copy handler when the report and button are present and valid.
  */
 export function setupAdminSearchDiagnostics() {
     const root = document.querySelector('[data-admin-search-diagnostics]');
@@ -53,7 +64,7 @@ export function setupAdminSearchDiagnostics() {
             button.textContent = copiedLabel;
             window.setTimeout(() => {
                 button.textContent = original;
-            }, 1400);
+            }, SEARCH_DIAGNOSTICS_COPY_FEEDBACK_MILLISECONDS);
         };
 
         try {

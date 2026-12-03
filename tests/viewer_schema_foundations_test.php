@@ -27,6 +27,7 @@ declare(strict_types=1);
  *
  * @param bool $condition Condition value.
  * @param string $label Assertion label.
+ * @return void Returns normally when the schema foundation assertion holds.
  */
 function viewer_schema_assert(bool $condition, string $label): void
 {

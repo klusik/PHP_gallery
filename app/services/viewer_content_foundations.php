@@ -43,7 +43,7 @@ use Throwable;
  * These are security/resource boundaries. Future atomic mutation transactions must enforce
  * them under the same locks used for the corresponding write; UI-only enforcement is invalid.
  *
- * @return array{max_viewer_favourites_per_account:int,max_viewer_collections_per_account:int,max_viewer_items_per_collection:int,max_active_viewer_collection_shares_per_collection:int}
+ * @return array{max_viewer_favourites_per_account:int,max_viewer_collections_per_account:int,max_viewer_items_per_collection:int,max_active_viewer_collection_shares_per_collection:int} Bounded quota values copied from the account policy owner for the corresponding future mutations.
  */
 function viewer_content_quota_config(): array
 {
@@ -63,7 +63,7 @@ function viewer_content_quota_config(): array
 /**
  * Return the future collection-title plain-text policy.
  *
- * @return array{max_characters:int,max_bytes:int,allow_empty:bool,bidi_controls:string}
+ * @return array{max_characters:int,max_bytes:int,allow_empty:bool,bidi_controls:string} Plain-text collection title policy: 120 Unicode characters, 480 UTF-8 bytes, nonempty, and reject bidirectional controls.
  */
 function viewer_collection_title_policy(): array
 {

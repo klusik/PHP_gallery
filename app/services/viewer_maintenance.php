@@ -42,6 +42,17 @@ use function Gallery\Core\now_sql;
 use function Gallery\Models\viewer_maintenance_model_delete_batch;
 
 /**
+ * Bound the amount of viewer security data deleted in one cleanup slice.
+ * Type: int
+ * Units: rows per request
+ * Scope: default maximum deletion batch for viewer security maintenance
+ * Consumers: viewer_maintenance_delete_batch
+ * Rationale: cap database work and lock duration for each cooperative cleanup slice.
+ * Value: 1,000 rows
+ */
+const VIEWER_MAINTENANCE_DEFAULT_DELETE_BATCH_LIMIT = 1000;
+
+/**
  * Delete at most one bounded batch from an allowlisted viewer security table.
  *
  * @param string $kind Allowlisted semantic cleanup kind.
@@ -52,7 +63,7 @@ use function Gallery\Models\viewer_maintenance_model_delete_batch;
 function viewer_maintenance_delete_batch(
     string $kind,
     array $params,
-    int $limit = 1000,
+    int $limit = VIEWER_MAINTENANCE_DEFAULT_DELETE_BATCH_LIMIT,
 ): int {
     return viewer_maintenance_model_delete_batch($kind, $params, $limit);
 }

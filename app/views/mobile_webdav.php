@@ -353,7 +353,12 @@ function view_render_mobile_webdav_token_list(
     echo '</tbody></table></section>';
 }
 
-/** Render the minimal WebDAV PROPFIND XML body. */
+/**
+ * Render the minimal WebDAV PROPFIND XML body.
+ *
+ * @param string $href Escaped DAV collection URL included in the response.
+ * @return void Emits the existing XML multistatus body.
+ */
 function view_render_mobile_webdav_propfind_xml(string $href): void
 {
     echo '<?xml version="1.0" encoding="UTF-8"?>';

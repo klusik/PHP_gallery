@@ -25,7 +25,12 @@
 
 declare(strict_types=1);
 
-/** Assert one Admin Media Renamer MVC boundary. */
+/** Assert one Admin Media Renamer MVC boundary.
+ *
+ * @param bool $condition Whether the controller/view ownership boundary holds.
+ * @param string $label Failure context shown when the condition is false.
+ * @return void Returns normally when the boundary holds.
+ */
 function admin_media_renamer_mvc_assert(bool $condition, string $label): void
 {
     if (!$condition) {

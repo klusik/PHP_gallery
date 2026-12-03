@@ -830,14 +830,14 @@ namespace {
     admin_setup_wizard_render_assert(
         str_contains(
             $wizardJavascript,
-            './theme-form.js?v=20261009-visual-editor-overlay-routing',
+            './theme-form.js?v=20261009-visual-editor-overlay-routing-20261203-r1',
         ),
         'Wizard must version the Theme preview dependency so a cached pre-export module cannot break gallery.js.',
     );
     admin_setup_wizard_render_assert(
         str_contains(
             $galleryJavascript,
-            'admin-setup-wizard.js?v=20261009-visual-editor-overlay-routing',
+            'admin-setup-wizard.js?v=20261009-visual-editor-overlay-routing-20261203-r1',
         ),
         'Gallery entrypoint must version the changed setup wizard module.',
     );

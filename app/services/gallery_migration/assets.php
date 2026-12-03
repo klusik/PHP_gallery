@@ -249,8 +249,8 @@ function gallery_migration_asset_matches(array $asset, array $request): bool
 /**
  * Read an asset reference from request input.
  *
- * @param array $input Input value.
- * @return array Structured result data for the caller.
+ * @param array<string,mixed> $input Request asset-reference fields; source IDs and size are cast to integers.
+ * @return array{scope:'image'|'gallery'|'',source_gallery_id:int,kind:string,source_image_id:int,size:int,format:'jpg'|'webp'|''} Normalized reference with invalid scope/format replaced by empty strings.
  */
 function gallery_migration_asset_ref_from_input(array $input): array
 {

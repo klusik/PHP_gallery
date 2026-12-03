@@ -79,10 +79,10 @@ function audit_source_identity(string $root, ?string $git, string $base): array
 }
 
 /**
- * Select recorded inventory findings belonging to categories above their caps.
+ * Select recorded inventory findings in failed reliable categories.
  * @param string $family Existing classifier family: documentation or policy.
  * @param array<string,mixed> $inventory Complete existing value-free inventory report.
- * @param array<string,array{cap:int,current:int,increase:int}> $violations Existing ratchet evaluation keyed by category.
+ * @param array<string,array{cap:int,current:int,increase:int,sites:list<array{family:string,path:string,line:int,name:string,rule:string,missing?:list<string>}>}> $violations Zero-policy failures keyed by category.
  * @return list<array<string,mixed>> Findings in failed categories, retaining declaration identities and missing fields.
  */
 function audit_budget_findings(

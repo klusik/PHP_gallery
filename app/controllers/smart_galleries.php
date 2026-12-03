@@ -1307,6 +1307,7 @@ function smart_gallery_render_presentation_controls(
  * Capture one legacy presentation renderer into a trusted HTML fragment.
  *
  * @param callable():void $renderer Presentation callback.
+ * @return string Captured renderer output as an HTML fragment.
  */
 function smart_gallery_capture_html(callable $renderer): string
 {

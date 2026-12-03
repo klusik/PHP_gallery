@@ -41,26 +41,66 @@ const source = process.argv.includes('--baseline')
     ? execFileSync('git', ['show', 'HEAD:public/assets/gallery-modules/lightbox.js'], {encoding: 'utf8'})
     : readFileSync(new URL('../public/assets/gallery-modules/lightbox.js', import.meta.url), 'utf8');
 
-/** Extract an unchanged production declaration using its closure-level indentation. */
+/** Extract an unchanged production declaration using its closure-level indentation.
+ *
+ * @param {string} name Production function name to locate.
+ * @param {boolean} [optional=false] Whether absence should yield an empty source string.
+ * @returns {string} Extracted function source, or empty for an absent optional function.
+ */
 function productionFunction(name, optional = false) {
     const match = source.match(new RegExp(`^    (?:async )?function ${name}\\([^]*?^    }`, 'm'));
     if (!match && !optional) throw new Error(`Missing production function: ${name}`);
     return match?.[0] || '';
 }
 
-/** Minimal DOM card supporting the metadata attributes touched by production code. */
+/** Minimal DOM card supporting metadata attributes touched by production code. */
 class Element {
+    /**
+     * Create a lightweight DOM substitute for navigation-owned attributes.
+     *
+     * @param {Record<string, string>} [dataset={}] DOM data attributes used by navigation.
+     * @returns {void} Initialize the synthetic card state.
+     */
     constructor(dataset = {}) {
         this.dataset = dataset;
         this.hidden = false;
-        this.classList = {remove() {}, contains() { return false; }};
+        this.classList = {
+            /**
+             * Ignore class removals outside the real DOM.
+             * @returns {void} No class state is retained by this adapter.
+             */
+            remove() {},
+            /**
+             * Report that no fixture class is present.
+             * @returns {boolean} Always false for the navigation-only adapter.
+             */
+            contains() { return false; },
+        };
     }
-    setAttribute() {}
-    removeAttribute() {}
-    getAttribute(name) { return name === 'href' ? this.dataset.mapPhotoPageUrl : null; }
+    /**
+     * Ignore DOM attribute writes outside the metadata read boundary.
+     * @param {string} name Attribute name requested by production code.
+     * @param {string} value Value supplied by production code.
+     * @returns {void} Attribute writes are outside navigation coverage.
+     */
+    setAttribute(name, value) {}
+    /**
+     * Ignore DOM attribute removals outside the metadata read boundary.
+     * @param {string} name Attribute name requested by production code.
+     * @returns {void} Attribute removal is outside navigation coverage.
+     */
+    removeAttribute(name) {}
+    /**
+     * Return the mapped link when production requests its href.
+     * @param {string} name Attribute name requested by production code.
+     * @returns {string|null} Mapped href value, or null for other attributes.
+     */
+    getAttribute(name) { return name === 'href' ? this.dataset.mapPhotoPageUrl ?? null : null; }
 }
 
-/** Let fetch/JSON continuations settle without wall-clock sleeps. */
+/** Let fetch/JSON continuations settle without wall-clock sleeps.
+ * @returns {Promise<void>} Resolves after the queued microtasks have run.
+ */
 async function settle() {
     for (let i = 0; i < 12; i++) await Promise.resolve();
 }
@@ -107,7 +147,21 @@ function fixture() {
         overlay, lightboxMapSplit: split, lightboxMapSplitCanvas: null, fullscreen: false,
         // Modal focus has real-browser coverage; this adapter owns navigation only.
         closePublicModal: () => {},
-        clearLightboxSplitMapRuntime() {}, clearFullscreenMapImageFit() {}, scheduleLightboxZoomReclamp() {},
+        /**
+         * Retire map resources at the fixture boundary.
+         * @returns {void} No browser map resources are retained here.
+         */
+        clearLightboxSplitMapRuntime() {},
+        /**
+         * Clear fullscreen image-fit state at the fixture boundary.
+         * @returns {void} No fullscreen image-fit state is retained here.
+         */
+        clearFullscreenMapImageFit() {},
+        /**
+         * Ignore scheduled reclamping outside a browser.
+         * @returns {void} Layout scheduling is covered by browser tests.
+         */
+        scheduleLightboxZoomReclamp() {},
         /**
          * Accept active-photo counter updates without rendering presentation markup.
          * @return {void} Keeps this navigation fixture limited to order ownership.
@@ -118,7 +172,13 @@ function fixture() {
             querySelector: selector => selector === '[data-lightbox-config]'
                 ? lightboxConfig : mapOverlay,
             createElement: () => new Element(),
-            body: {classList: {remove() {}}},
+            body: {classList: {
+                /**
+                 * Ignore body class changes outside the real DOM.
+                 * @returns {void} The navigation fixture does not retain body classes.
+                 */
+                remove() {},
+            }},
         },
         window: {
             location: {href: 'http://localhost/gallery', assign: url => navigated.push(url)},
@@ -142,16 +202,41 @@ function fixture() {
         'fetchLightboxTargetIndex', 'closeMapOverlay', 'closeLightboxMapSplit',
         'closeMapSurfaceForPhotoNavigation', 'mapPhotoNavigationTarget', 'openMapPhotoTarget',
         'scheduleMapPhotoLinkNavigation'];
-    vm.runInContext(names.map(name => productionFunction(name)).join('\n') + '\n'
+    // Reuse the production timer declaration when the selected source defines it.
+    const mapPopupDelay = source.match(/^const MAP_POPUP_NAVIGATION_DISPATCH_DELAY_MILLISECONDS = \d+;$/m)?.[0] ?? '';
+    vm.runInContext(mapPopupDelay + '\n' + names.map(name => productionFunction(name)).join('\n') + '\n'
         + productionFunction('cancelMapPhotoNavigation', true) + '\n'
         + productionFunction('mapPhotoNavigationIsCurrent', true), context);
     return {
         context, pending, opened, navigated, overlay, split, mapOverlay,
+        /**
+         * Request navigation to a selected map photo through production code.
+         * @param {number} id Target photo identifier.
+         * @param {number} [galleryId=7] Gallery owning the target photo.
+         * @returns {void} Queue the map-photo selection.
+         */
         select(id, galleryId = 7) {
             context.scheduleMapPhotoLinkNavigation(new Element({mapOpenPhoto: String(id), mapPhotoGalleryId: String(galleryId), mapPhotoPageUrl: `/photo/${id}`}));
         },
+        /**
+         * Run queued timers and settle their promise continuations.
+         * @returns {Promise<void>} Resolves after fixture navigation work settles.
+         */
         async flush() { while (timers.length) timers.shift()(); await settle(); },
+        /**
+         * Add one returned photo to the production lightbox order.
+         * @param {number} id Photo identifier.
+         * @param {number} index Resolved gallery index.
+         * @returns {void} Merge the synthetic item into the navigation owner.
+         */
         load(id, index) { context.mergeLightboxItems([{id, index, gallery_id: 7}]); },
+        /**
+         * Resolve a pending metadata request with one target item.
+         * @param {MapFixtureRequest} request Pending fixture request.
+         * @param {number} id Returned photo identifier.
+         * @param {number} index Returned gallery index.
+         * @returns {Promise<void>} Resolves after the response continuation settles.
+         */
         async respond(request, id, index) {
             request.resolve({ok: true, json: async () => ({target_index: index, items: [{id, index, gallery_id: 7}]})});
             await settle();

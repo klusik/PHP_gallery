@@ -30,7 +30,7 @@
  *   2026-05-27
  */
 
-import { i18n } from './admin-core.js?v=20260512-modular-admin-v1';
+import { i18n } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
 import {
     ADMIN_NAVDATA_COPY_FEEDBACK_MS,
     ADMIN_NAVDATA_LOOKUP_MIN_CHARACTERS,
@@ -38,6 +38,7 @@ import {
 
 /**
  * Attach navigation-data page helpers.
+ * @return {void} Attaches copy and resolver lookup behavior to current navigation-data controls.
  */
 export function setupAdminNavigationDataPanel() {
     setupNavigationDataCopyButtons();
@@ -46,6 +47,7 @@ export function setupAdminNavigationDataPanel() {
 
 /**
  * Attach copy buttons for route-data diagnostics when the page renders them.
+ * @return {void} Installs click handlers on unbound navigation-data copy buttons.
  */
 function setupNavigationDataCopyButtons() {
     document.querySelectorAll('[data-navdata-copy]').forEach((button) => {
@@ -148,6 +150,7 @@ function showNavigationDataButtonFeedback(button, copied) {
 
 /**
  * Attach AJAX lookup tests to resolver forms.
+ * @return {void} Installs submit handlers on unbound navigation-data lookup forms.
  */
 function setupNavigationDataLookupForms() {
     document.querySelectorAll('[data-admin-navdata-lookup]').forEach((form) => {

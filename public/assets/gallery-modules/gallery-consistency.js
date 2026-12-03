@@ -11,7 +11,7 @@
 import {
     browserThumbnailRebuildAvailable,
     runBrowserThumbnailRebuild,
-} from './admin-browser-thumbnail-rebuild.js?v=20261101-consistency-scope-v2';
+} from './admin-browser-thumbnail-rebuild.js?v=20261101-consistency-scope-v2-20261203-r1';
 
 /** Bound a single source decode without automatically replaying its request.
  * Type: number. Units: milliseconds. Scope: one consistency HTTP request.

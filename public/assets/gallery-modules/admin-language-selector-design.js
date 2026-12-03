@@ -14,12 +14,26 @@
  *   Rudolf Klusal
 */
 
+/**
+ * Map design color setting keys to their preview CSS custom properties.
+ * Type: Record<string, string>. Units: setting key to CSS property name.
+ * Scope: language selector design preview colors.
+ * Consumers: language design preview rendering and transparent-color controls.
+ * Rationale: keep the editor's editable color fields aligned with the public selector stylesheet.
+ */
 const DESIGN_COLOR_PROPERTIES = {
     container_bg: '--language-selector-bg', text_color: '--language-selector-text', border_color: '--language-selector-border',
     active_bg: '--language-selector-active-bg', active_text: '--language-selector-active-text', hover_bg: '--language-selector-hover-bg',
     focus_color: '--language-selector-focus',
 };
 
+/**
+ * Map dimension setting keys to their preview CSS custom properties.
+ * Type: Record<string, string>. Units: setting key to CSS property name.
+ * Scope: language selector design preview dimensions.
+ * Consumers: preview style rendering.
+ * Rationale: keep numeric editor fields mapped to the matching public selector properties.
+ */
 const DESIGN_PIXEL_PROPERTIES = {
     selector_padding_x: '--language-selector-padding-x', selector_padding_y: '--language-selector-padding-y',
     selector_margin: '--language-selector-margin', gap: '--language-selector-gap', button_padding_x: '--language-button-padding-x',
@@ -57,18 +71,31 @@ function languageDesignPublicDefault(editor) {
     return String(control?.value || '').toUpperCase();
 }
 
-/** Return the design editor that owns a control or event target. */
+/** Return the design editor that owns a control or event target.
+ * @param {EventTarget|null} target Control or event target to inspect.
+ * @returns {HTMLElement|null} Closest language design editor, or null.
+ */
 function languageDesignEditorFrom(target) {
     return target instanceof Element ? target.closest('[data-language-design-editor]') : null;
 }
 
-/** Return one named design field within an editor by its final bracket key. */
+/** Return one named design field within an editor by its final bracket key.
+ * @param {HTMLElement} editor Designer containing the field control.
+ * @param {string} field Stable design setting key.
+ * @param {string} [preset=''] Optional preset key used to qualify the field name.
+ * @returns {HTMLInputElement|HTMLSelectElement|null} Matching field control, or null.
+ */
 function languageDesignField(editor, field, preset = '') {
     const suffix = preset ? `[presets][${preset}][${field}]` : `[${field}]`;
     return Array.from(editor.querySelectorAll('[data-language-design-field]')).find((input) => input.name.endsWith(suffix)) || null;
 }
 
-/** Read a checkbox or scalar design field value. */
+/** Read a checkbox or scalar design field value.
+ * @param {HTMLElement} editor Designer containing the field control.
+ * @param {string} field Stable design setting key.
+ * @param {string} [preset=''] Optional preset key used to qualify the field name.
+ * @returns {string|boolean} Checkbox state or current field value; missing values become an empty string.
+ */
 function languageDesignValue(editor, field, preset = '') {
     const input = languageDesignField(editor, field, preset);
     if (preset && Object.hasOwn(DESIGN_COLOR_PROPERTIES, field)) {
@@ -84,7 +111,11 @@ function languageDesignValue(editor, field, preset = '') {
     return input?.value || '';
 }
 
-/** Set one field to a value and synchronize its adjacent output. */
+/** Set one field to a value and synchronize its adjacent output.
+ * @param {HTMLInputElement|HTMLSelectElement|null} input Field to update.
+ * @param {string|number|boolean} value Value assigned using the control's native semantics.
+ * @returns {void} Updates the field and its associated output when supported.
+ */
 function setLanguageDesignFieldValue(input, value) {
     if (!(input instanceof HTMLInputElement || input instanceof HTMLSelectElement)) {
         return;
@@ -231,7 +262,10 @@ function renderLanguageDesignPreview(editor) {
     });
 }
 
-/** Reset every design field in an editor to its canonical rendered default. */
+/** Reset every design field in an editor to its canonical rendered default.
+ * @param {HTMLElement} editor Design editor whose fields and preview are reset.
+ * @returns {void} Restores field defaults and renders the matching preview.
+ */
 function resetAllLanguageDesignFields(editor) {
     editor.querySelectorAll('[data-language-design-field]').forEach((input) => setLanguageDesignFieldValue(input, input.dataset.defaultValue || ''));
     renderLanguageDesignPreview(editor);
@@ -261,7 +295,9 @@ function refreshLanguageChoicesPreviews(target) {
     });
 }
 
-/** Attach initial previews while delegated handlers cover future panel fragments. */
+/** Attach initial previews while delegated handlers cover future panel fragments.
+ * @returns {void} Renders current editors and installs the one-time delegated observer/listeners.
+ */
 export function setupAdminLanguageSelectorDesign() {
     document.querySelectorAll('[data-language-design-editor]').forEach((editor) => renderLanguageDesignPreview(editor));
     if (!document.body || document.body.dataset.languageDesignObserverBound === '1') {

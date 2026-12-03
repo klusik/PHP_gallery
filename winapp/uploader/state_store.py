@@ -53,7 +53,7 @@ from .windows_file_identity import WindowsDirectoryAnchor
 UPLOAD_STATE_SCHEMA_VERSION = 2
 _STATE_LOCK = threading.RLock()
 _ACTIVITY_LOCK = threading.RLock()
-# Keep large legacy watcher histories, but bound destructive RMW parsing.
+# Purpose: Bound destructive read-modify-write parsing of accepted upload state.
 # Type: int; Units: bytes; Scope: complete upload-state admission and RMW reads.
 # Consumers: load_upload_state_for_mutation and destination-change inspection.
 # Rationale: Match the existing strict RMW envelope so valid legacy history
@@ -122,12 +122,13 @@ ACTIVITY_WRITER_BATCH_WINDOW_SECONDS = 0.05
 #   introducing a persistent writer or delaying accepted upload state.
 ACTIVITY_WRITE_RETRY_SECONDS = 0.05
 
-# Keep the optional sidecar bounded independently from accepted upload state.
+# Purpose: Bound optional Activity storage independently from accepted upload state.
 # Type: int. Units: bytes. Scope: one complete Activity sidecar snapshot.
 # Consumers: _read_activity_document and JobStateStore.append_events.
 # Rationale: Bound optional profile storage independently; oversized histories
 # are refused without changing accepted-work state or dropping source data.
 _ACTIVITY_HISTORY_MAX_BYTES = 64 * 1024 * 1024
+# Purpose: Bound retained Activity events to the maximum supported UI history.
 # Type: int. Units: events. Scope: one profile's persisted Activity history.
 # Consumers: _read_activity_document and JobStateStore.append_events.
 # Rationale: Match the maximum user-selectable Activity history limit.
@@ -459,7 +460,13 @@ def save_recent_gallery_addresses(path: Path, addresses: tuple[str, ...]) -> Non
 
 
 def default_upload_state() -> Dict[str, Any]:
-    """Return the current upload-state document shape."""
+    """Return an empty document in the current upload-state schema.
+
+    Returns:
+        Dict[str, Any]: State mapping with the current ``schema_version``, empty
+            ``uploaded_paths``, ``uploaded_hashes``, ``failures`` and ``jobs``
+            dictionaries, and an empty ``recent_events`` list.
+    """
     return {
         "schema_version": UPLOAD_STATE_SCHEMA_VERSION,
         "uploaded_paths": {},
@@ -470,8 +477,20 @@ def default_upload_state() -> Dict[str, Any]:
     }
 
 
-def normalize_upload_state(payload: Any) -> Dict[str, Any]:
-    """Normalize an older state document without invalidating upload history."""
+def normalize_upload_state(payload: JsonValue) -> Dict[str, JsonValue]:
+    """Normalize an older state document without invalidating upload history.
+
+    Args:
+        payload (JsonValue): Decoded JSON value read from the persisted state
+            file. A mapping may contain legacy uploaded_paths, uploaded_hashes,
+            failures, jobs, and recent_events sections; malformed section
+            values are ignored.
+    Returns:
+        Dict[str, JsonValue]: Current schema mapping. Existing dictionary-valued
+            upload paths, hashes, failures and jobs are retained; dictionary
+            recent-event rows are retained; malformed or missing sections use
+            their empty defaults.
+    """
     result = default_upload_state()
     if not isinstance(payload, dict):
         return result
@@ -487,7 +506,16 @@ def normalize_upload_state(payload: Any) -> Dict[str, Any]:
 
 
 def load_upload_state(path: Path, quarantine_bad: bool = True) -> Dict[str, Any]:
-    """Load and normalize upload state, quarantining malformed JSON when requested."""
+    """Load and normalize upload state, optionally preserving bad input.
+
+    Args:
+        path (Path): Upload-state JSON file to read.
+        quarantine_bad (bool): Whether malformed or unreadable existing state
+            is copied to a timestamped diagnostic sibling.
+    Returns:
+        Dict[str, Any]: Normalized current-schema state, or an empty default
+            when the file is absent or cannot be decoded.
+    """
     if not path.is_file():
         return default_upload_state()
     try:
@@ -1566,13 +1594,25 @@ class JobStateStore:
                 raise RuntimeError("Saved import job could not be verified.")
 
     def get_job(self, job_id: str) -> Optional[ImportJob]:
-        """Return one persisted import job by id."""
+        """Return one persisted import job by identifier.
+
+        Args:
+            job_id (str): Stable identifier of the requested import job.
+        Returns:
+            Optional[ImportJob]: Hydrated job when a dictionary row exists,
+                otherwise ``None``.
+        """
         with _STATE_LOCK:
             row = self._load().get("jobs", {}).get(job_id)
         return ImportJob.from_dict(row) if isinstance(row, dict) else None
 
     def list_jobs(self) -> List[ImportJob]:
-        """Return persisted jobs sorted newest first."""
+        """Return persisted jobs sorted newest first.
+
+        Returns:
+            List[ImportJob]: Hydrated dictionary rows ordered by descending
+                ``created_at`` timestamp.
+        """
         with _STATE_LOCK:
             jobs = self._load().get("jobs", {})
         result = [ImportJob.from_dict(row) for row in jobs.values() if isinstance(row, dict)] if isinstance(jobs, dict) else []
@@ -1776,7 +1816,12 @@ class JobStateStore:
         return True
 
     def recoverable_jobs(self) -> List[ImportJob]:
-        """Return jobs that still contain resumable or retryable work."""
+        """Return jobs that still contain resumable or retryable work.
+
+        Returns:
+            List[ImportJob]: Persisted jobs whose model reports recoverable
+                work, in the same newest-first order as ``list_jobs``.
+        """
         return [job for job in self.list_jobs() if job.recoverable()]
 
     def delete_job(self, job_id: str) -> None:

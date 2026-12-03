@@ -30,8 +30,8 @@
  *   2026-05-19
  */
 
-import { createTableDragGhost, createTableDragPlaceholder, moveTableDragGhostY } from './admin-table-drag-ghost.js?v=20260519-drag-ghost-v1';
-import { i18n } from './admin-core.js?v=20260512-modular-admin-v1';
+import { createTableDragGhost, createTableDragPlaceholder, moveTableDragGhostY } from './admin-table-drag-ghost.js?v=20260519-drag-ghost-v1-20261203-r1';
+import { i18n } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
 import {captureAdminPanelOwner} from './admin-panel-lifecycle.js?v=20260920-panel-lifecycle-v1';
 
 // imageSortStates preserves the active header direction while canonical saves replace the editor fragment.
@@ -125,6 +125,7 @@ export function setupAdminImageReordering() {
      *
      * @param {string} message Human-readable state shown to the admin.
      * @param {string} state Visual state name used by CSS.
+     * @returns {void} Updates the status text and its CSS state when the status element exists.
      */
     function setStatus(message, state) {
         if (!status) {
@@ -375,6 +376,7 @@ export function setupAdminImageReordering() {
      * Moves the fixed ghost table to follow the current pointer position.
      *
      * @param {number} clientY Current viewport Y coordinate.
+     * @returns {void} Moves the fixed drag preview to the current pointer Y position.
      */
     function moveGhost(clientY) {
         moveTableDragGhostY(ghostTable, clientY, pointerOffsetY);
@@ -402,6 +404,7 @@ export function setupAdminImageReordering() {
      * Moves the placeholder to the insertion point under the pointer.
      *
      * @param {number} clientY Current viewport Y coordinate.
+     * @returns {void} Places the placeholder in the insertion position under the pointer.
      */
     function movePlaceholder(clientY) {
         if (!placeholderRow) {
@@ -473,6 +476,7 @@ export function setupAdminImageReordering() {
 
         /**
      * Removes document-level movement listeners for any active input path.
+     * @returns {void} Removes document listeners used by active pointer and mouse dragging.
      */
     function removeDocumentReorderListeners() {
         document.removeEventListener('pointermove', handleDocumentPointerMove, true);
@@ -485,6 +489,7 @@ export function setupAdminImageReordering() {
 
         /**
      * Cancels visual drag state and leaves the original order unchanged.
+     * @returns {void} Cancels visual drag state, preserves the original order, and restores row focus.
      */
     function cancelReorder() {
         if (!draggedRow) {
@@ -530,6 +535,7 @@ export function setupAdminImageReordering() {
 
         /**
      * Ends the current reorder operation and persists the new order when it changed.
+     * @returns {void} Commits the row move and saves only when its index changed.
      */
     function finishReorder() {
         if (!draggedRow) {
@@ -551,6 +557,7 @@ export function setupAdminImageReordering() {
      * Handles pointer movement for the active drag session.
      *
      * @param {PointerEvent} event Pointer event emitted anywhere in the document.
+     * @returns {void} Updates the active pointer drag preview and insertion position.
      */
     function handleDocumentPointerMove(event) {
         if (activePointerId !== null && event.pointerId !== activePointerId) {
@@ -565,6 +572,7 @@ export function setupAdminImageReordering() {
      * Handles pointer release or cancellation for the active drag session.
      *
      * @param {PointerEvent} event Pointer event emitted anywhere in the document.
+     * @returns {void} Finishes the active pointer drag after a matching release or cancellation.
      */
     function handleDocumentPointerEnd(event) {
         if (activePointerId !== null && event.pointerId !== activePointerId) {
@@ -578,6 +586,7 @@ export function setupAdminImageReordering() {
      * Handles mouse movement for the fallback mouse path.
      *
      * @param {MouseEvent} event Mouse event emitted anywhere in the document.
+     * @returns {void} Updates the fallback mouse drag preview and insertion position.
      */
     function handleDocumentMouseMove(event) {
         if (!activeMouseFallback) {
@@ -592,6 +601,7 @@ export function setupAdminImageReordering() {
      * Handles mouse release for the fallback mouse path.
      *
      * @param {MouseEvent} event Mouse event emitted anywhere in the document.
+     * @returns {void} Finishes the active fallback mouse drag.
      */
     function handleDocumentMouseEnd(event) {
         if (!activeMouseFallback) {
@@ -605,6 +615,7 @@ export function setupAdminImageReordering() {
      * Lets the admin cancel an active reorder operation with Escape.
      *
      * @param {KeyboardEvent} event Key event emitted during dragging.
+     * @returns {void} Cancels the active row drag when Escape is pressed.
      */
     function handleDocumentReorderKeydown(event) {
         if (event.key !== 'Escape') {
@@ -621,6 +632,7 @@ export function setupAdminImageReordering() {
      * @param {number} clientY Starting viewport Y coordinate.
      * @param {number|null} pointerId Pointer id for Pointer Events, or null for mouse fallback.
      * @param {boolean} mouseFallback Whether mouse events should be accepted for this session.
+     * @returns {void} Initializes row drag state and document listeners when the handle is eligible.
      */
     function startReorder(handle, clientY, pointerId, mouseFallback) {
         if (draggedRow) {

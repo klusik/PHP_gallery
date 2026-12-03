@@ -8,8 +8,8 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
-import {i18n} from './admin-core.js?v=20260512-modular-admin-v1';
-import {completeAdminMutation} from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1';
+import {i18n} from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
+import {completeAdminMutation} from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1-20261203-r1';
 
 /** Stable deferred regions keep one delegated handler across fragment replacement. */
 const owners = new WeakMap();

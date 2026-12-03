@@ -106,6 +106,7 @@ function view_render_back_to_top_button(
  *
  * @param string $title Translated heading.
  * @param string $message Translated explanatory message.
+ * @return void Renders the not-found panel.
  */
 function view_render_not_found(string $title, string $message): void
 {

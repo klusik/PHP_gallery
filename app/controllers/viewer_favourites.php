@@ -117,8 +117,9 @@ function render_viewer_favourite_lightbox_form_html(): string
 /**
  * Emit one viewer-favourites JSON response.
  *
- * @param array $payload JSON payload.
+ * @param array<string, mixed> $payload JSON response fields.
  * @param int $status HTTP status.
+ * @return void Sends the no-store JSON response.
  */
 function viewer_favourite_json_response(array $payload, int $status = 200): void
 {

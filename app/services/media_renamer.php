@@ -105,8 +105,9 @@ const MEDIA_RENAMER_STEM_DIGEST_CHARS = 12;
 /**
  * Return gallery rows with direct-image counts for the site-wide renamer UI.
  *
- * @param bool $hideEmptyGalleries Hide empty galleries value.
- * @return array Structured result data for the caller.
+ * @param bool $hideEmptyGalleries Whether galleries with no direct images are
+ *     excluded; defaults to false and retains empty galleries.
+ * @return list<array<string,mixed>&array{id:int|string,title:string,folder_path:string,direct_image_count:int|string}> Gallery rows with direct-image counts in stable filesystem order.
  */
 function media_renamer_gallery_rows(bool $hideEmptyGalleries = false): array
 {
@@ -2757,7 +2758,9 @@ function media_renamer_last_filesystem_error(): string
 /**
  * Put a staged optional derivative back to its original filename.
  *
- * @param array $entry Entry value.
+ * @param array{staging?:string|null,from?:string|null} $entry Internal staged-file record containing the temporary path and original path.
+ * @return void Renames the staged file back only when both paths are present,
+ *     the staged file exists, and the original path is still free.
  */
 function media_renamer_restore_staged_entry(array $entry): void
 {

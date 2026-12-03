@@ -258,6 +258,7 @@ function view_render_admin_gallery_media_fields(array $viewModel): void
  * Render the Admin upload API manager shortcut.
  *
  * @param array<string, mixed> $viewModel Controller-prepared URL and label.
+ * @return void Renders the API manager shortcut link.
  */
 function view_render_admin_upload_automation_manager_action(array $viewModel): void
 {
@@ -1751,6 +1752,7 @@ function view_render_admin_gallery_edit_conflict(array $viewModel): void
  * Render one-time gallery-editor notices prepared by the controller.
  *
  * @param array<string, mixed> $viewModel Controller-prepared notice messages and trusted migration fragment.
+ * @return void Renders the prepared gallery-editor notices.
  */
 function view_render_admin_gallery_editor_notices(array $viewModel): void
 {

@@ -155,7 +155,9 @@ function admin_test_run_cache_preflight(?string $root = null): array
 /**
  * Return semantic cache-family metadata for one first-level cache directory name.
  *
- * @return array<string,string>
+ * @param string $family First-level cache directory family; unsupported values
+ *     use the conservative `other` classification.
+ * @return array{semantic_name:string,retention_policy:string,reclaimability:string} Semantic label, owning retention policy, and whether diagnostics may infer reclaimability.
  */
 function admin_test_run_cache_family_policy(string $family): array
 {
@@ -207,7 +209,9 @@ function admin_test_run_cache_family_policy(string $family): array
 /**
  * Initialize one cache-family accumulator.
  *
- * @return array{mode:string,root:string,exists:bool,traversal_count:int,entry_cap:int,time_budget_ms:float,entries_visited:int,truncated:bool,truncation_reason:string,families:array<string,array<string,mixed>>,scan_elapsed_ms:float} Single-pass cache inventory with bounded traversal metadata and per-family totals/artifact dates.
+ * @param string $family First-level cache family whose metadata initializes
+ *     the accumulator.
+ * @return array{semantic_name:string,files:int,directories:int,bytes:int,oldest_artifact:null,newest_artifact:null,retention_policy:string,probable_reclaimable_or_stale:string} Empty per-family totals with semantic retention/reclaimability guidance.
  */
 function admin_test_run_cache_family_accumulator(string $family): array
 {
@@ -488,6 +492,7 @@ function admin_test_run_cache_control_analysis(array $headers): array
  * Return true when response headers contain contradictory cache directives.
  *
  * @param array<mixed> $headers Header lines or name/value map.
+ * @return bool True when contradictory freshness or storage directives exist.
  */
 function admin_test_run_cache_control_conflict(array $headers): bool
 {

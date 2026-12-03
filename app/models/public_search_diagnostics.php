@@ -42,7 +42,14 @@ use PDO;
 use Throwable;
 use function Gallery\Core\db;
 
-/** @var array<int, string> */
+/**
+ * Select the storage tables examined by public-search diagnostics.
+ * @var list<string>
+ * Units: database table names.
+ * Scope: the Admin public-search diagnostic schema and size probes.
+ * Consumers: public_search_diagnostics_database_snapshot().
+ * Rationale: Keep diagnostics limited to tables used by the search query and its enrichment.
+ */
 const PUBLIC_SEARCH_DIAGNOSTIC_TABLES = [
     'galleries',
     'images',
@@ -57,7 +64,10 @@ const PUBLIC_SEARCH_DIAGNOSTIC_TABLES = [
 /**
  * Return the request-local profiler state by reference.
  *
- * @return array{active: bool, queries: array<int, array<string, mixed>>, sequence: int}
+ * @return array{active:bool,queries:list<array{
+ *     sequence:int,label:string,elapsed_ms:float,rows_returned:int,ok:bool,
+ *     error_class:string,sql:string,params:list<scalar|null>
+ * }>,sequence:int} Mutable request-local capture flag, query records and latest sequence number.
  */
 function &public_search_diagnostics_profile_state(): array
 {
@@ -71,6 +81,8 @@ function &public_search_diagnostics_profile_state(): array
 
 /**
  * Start a fresh request-local public-search query capture.
+ *
+ * @return void Enables capture and clears earlier query records and sequence state.
  */
 function public_search_diagnostics_profile_start(): void
 {
@@ -97,6 +109,8 @@ function public_search_diagnostics_profile_stop(): array
 
 /**
  * Return true while an explicit Admin search-diagnostics run is recording queries.
+ *
+ * @return bool Whether the current request has an active diagnostic capture.
  */
 function public_search_diagnostics_profile_active(): bool
 {

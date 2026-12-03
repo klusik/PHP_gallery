@@ -63,7 +63,7 @@ use function Gallery\Views\view_render_tag_list;
 // Bound clickable tags shown in compact photo-card previews.
 // Type: integer. Units: linked photo-tag preview entries.
 // Scope: physical-gallery and Smart Gallery photo-card tag previews only.
-// Consumers: render_photo_card_tag_preview() for photo-card view models.
+// Consumers: render_photo_card_tag_preview() and the compact tag-list default.
 // Rationale: three links and one passive ellipsis keep photo overlays compact.
 const PHOTO_CARD_TAG_PREVIEW_LIMIT = 3;
 
@@ -275,8 +275,9 @@ function tag_list_view_model(array $tags, ?string $label = null): array
 /**
  * Render clickable tag pills.
  *
- * @param array $tags Tags value.
- * @param ?string $label Label value.
+ * @param list<array{name?:string,slug?:string}> $tags Tag rows containing display names and optional browse slugs.
+ * @param ?string $label Optional accessible label for the tag list.
+ * @return void Emit the prepared public tag-list markup.
  */
 function render_tag_list(array $tags, ?string $label = null): void
 {
@@ -307,10 +308,14 @@ function render_photo_card_tag_preview(array $tags): void
  * by showing the first tags inline and replacing the remaining tags with a
  * compact ellipsis indicator.
  *
- * @param array $tags Tags value.
- * @param int $visibleLimit Visible limit value.
+ * @param list<array{name?:string,slug?:string}> $tags Tag rows containing display names and optional browse slugs.
+ * @param int $visibleLimit Maximum number of tag pills shown before the ellipsis.
+ * @return void Emit the bounded compact tag-list markup.
  */
-function render_compact_tag_list(array $tags, int $visibleLimit = 3): void
+function render_compact_tag_list(
+    array $tags,
+    int $visibleLimit = PHOTO_CARD_TAG_PREVIEW_LIMIT,
+): void
 {
     if (!$tags) {
         return;

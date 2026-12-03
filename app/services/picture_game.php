@@ -52,6 +52,17 @@ use function Gallery\Models\picture_game_model_sync_voting_state;
 use function Gallery\Models\picture_game_model_top_images;
 
 /**
+ * Limit the featured winner list in one picture-game gallery.
+ * Type: int
+ * Units: winner rows
+ * Scope: default winner-list size for one picture-game gallery
+ * Consumers: picture_game_top_images when no limit is supplied
+ * Rationale: keep the featured winner list compact while allowing an explicit bounded caller limit.
+ * Value: 3 rows
+ */
+const PICTURE_GAME_DEFAULT_TOP_IMAGE_LIMIT = 3;
+
+/**
  * Picture game and gallery-voting service layer.
  *
  * This module contains only persistence and selection logic for the public
@@ -465,7 +476,7 @@ function record_picture_game_vote(
  */
 function picture_game_top_images(
     array $gallery,
-    int $limit = 3,
+    int $limit = PICTURE_GAME_DEFAULT_TOP_IMAGE_LIMIT,
     ?array $images = null,
 ): array {
     // Variable $images stores this steps working value.

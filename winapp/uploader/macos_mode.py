@@ -24,9 +24,18 @@ from .flight_jobs import WorkspaceLease
 from .upload_mode import ModeRecord, decode_mode_record, encode_mode_record
 
 
-# Darwin sys/mount.h ABI fields, including the buffer sizes used by fstatfs.
+# Purpose: Select Darwin's local-filesystem mount flag.
+# Type: int. Units: mount flag bitmask. Scope: _StatFS.flags on macOS.
+# Consumers: assert_local_macos_profile. Rationale: preserve sys/mount.h's
+# documented MNT_LOCAL mask when refusing non-local profile directories.
 _MNT_LOCAL = 0x00001000
+# Purpose: Match Darwin's statfs file-system type-name array width.
+# Type: int. Units: bytes. Scope: _StatFS.fs_type_name.
+# Consumers: _StatFS.fs_type_name. Rationale: sys/mount.h defines 16 bytes.
 _FS_TYPE_NAME_BYTES = 16
+# Purpose: Match Darwin's statfs mount and source path array widths.
+# Type: int. Units: bytes. Scope: _StatFS.mount_path and source_path.
+# Consumers: _StatFS path fields. Rationale: sys/mount.h defines 1024 bytes.
 _MOUNT_PATH_BYTES = 1024
 _FS_RESERVED_WORDS = 7
 _FS_ID_WORDS = 2

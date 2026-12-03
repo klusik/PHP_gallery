@@ -76,7 +76,8 @@ function thumbnail_metadata_model_renderable_rows(
 /**
  * Return column names for one explicitly supported thumbnail table.
  *
- * @return array<string,bool>
+ * @param string $table Requested table. Only `images` and `image_thumbnail_variants` are admitted.
+ * @return array<string,bool> Column-name map with true for each available column, or an empty map for unsupported tables.
  */
 function thumbnail_metadata_model_table_columns(string $table): array
 {

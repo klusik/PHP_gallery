@@ -48,10 +48,32 @@ use function Gallery\Models\viewer_security_operations_model_rate_limit_rows;
 use function Gallery\Models\viewer_security_operations_model_registration_capacity
 ;
 
+/**
+ * Mark a Viewer security capability whose required schema is present.
+ * Type: string. Units: Viewer operations status identifier. Scope: one
+ *     capability snapshot.
+ * Consumers: schema-state normalization and capability snapshot assembly.
+ * Rationale: Available is the only status that permits the owning operation.
+ */
 const VIEWER_SECURITY_OPERATIONS_STATUS_AVAILABLE = 'available';
 
+/**
+ * Mark a Viewer security capability whose schema is confirmed missing.
+ * Type: string. Units: Viewer operations status identifier. Scope: one
+ *     capability snapshot.
+ * Consumers: schema-state normalization and capability snapshot assembly.
+ * Rationale: Distinguish an inspected absent schema from inspection failure.
+ */
 const VIEWER_SECURITY_OPERATIONS_STATUS_UNAVAILABLE = 'unavailable';
 
+/**
+ * Mark a Viewer security capability whose schema could not be inspected.
+ * Type: string. Units: Viewer operations status identifier. Scope: one
+ *     capability snapshot.
+ * Consumers: schema-state normalization and capability snapshot assembly.
+ * Rationale: Unknown state remains distinct so failed inspection cannot be
+ *     treated as a confirmed missing or available schema.
+ */
 const VIEWER_SECURITY_OPERATIONS_STATUS_UNKNOWN = 'unknown';
 
 /**
@@ -134,8 +156,9 @@ function viewer_security_operations_rate_limit_groups(): array
  *
  * Confirmed missing schema is displayed as unavailable. Inspection failures remain unknown.
  *
- * @param array $schemaStatus Existing schema-inspection feature result.
- * @return string One of available, unavailable, or unknown.
+ * @param array{state:string} $schemaStatus Existing schema-inspection feature
+ *     result; only its three-state `state` field controls normalization.
+ * @return 'available'|'unavailable'|'unknown' Normalized capability state.
  */
 function viewer_security_operations_schema_state(array $schemaStatus): string
 {

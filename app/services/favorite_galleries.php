@@ -41,10 +41,28 @@ use PDOException;
 use function Gallery\Core\gallery_public_url;
 use function Gallery\Core\url_for;
 
+/**
+ * Name the setting that stores ordered Theme favorite-gallery shortcuts.
+ * Type: string. Units: app-setting key. Scope: site-level Theme configuration.
+ * Consumers: favorite shortcut load, save, and encode helpers.
+ * Rationale: Keep the persisted setting key stable for existing installations.
+ */
 const THEME_FAVORITE_GALLERIES_SETTING = 'theme_favorite_gallery_ids';
 
+/**
+ * Bound the favorite shortcuts configured for the Theme home page.
+ * Type: int. Units: shortcuts. Scope: one site's home-page configuration.
+ * Consumers: normalization, editor field rendering, and persistence.
+ * Rationale: Three entries keep the home-page shortcut set compact and stable.
+ */
 const THEME_FAVORITE_GALLERIES_MAX = 3;
 
+/**
+ * Identify the shortcut that links directly to the main gallery page.
+ * Type: string. Units: shortcut token. Scope: one Theme favorite list.
+ * Consumers: submitted/stored value normalization and row resolution.
+ * Rationale: Keep the main-page shortcut distinct from numeric gallery IDs.
+ */
 const THEME_FAVORITE_GALLERIES_HOME_TOKEN = 'home';
 
 /**
@@ -123,8 +141,10 @@ function theme_favorite_gallery_ids(): array
 /**
  * Encode favorite gallery IDs for the structured app setting value.
  *
- * @param array $ids Ids value.
- * @return string Text result for the caller.
+ * @param array<array-key,mixed> $ids Submitted or stored favorite values to
+ *     normalize before encoding.
+ * @return string JSON encoding of the normalized list<int|'home'>, or '[]'
+ *     when JSON encoding fails.
  */
 function theme_favorite_gallery_ids_encode(array $ids): string
 {

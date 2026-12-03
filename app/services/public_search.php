@@ -42,7 +42,23 @@ use function Gallery\Core\image_public_url;
 use function Gallery\Models\public_search_model_compatibility_gallery_rows;
 use function Gallery\Models\public_search_model_compatibility_image_rows;
 
+/**
+ * Name the setting controlling the public home-page search surface.
+ * Type: string. Units: app-setting key. Scope: site-level public UI preference.
+ * Consumers: public_home_search_enabled and its Admin save helper.
+ * Rationale: Keep the persisted key stable while the feature capability gate
+ *     remains the authoritative runtime override.
+ */
 const PUBLIC_HOME_SEARCH_SETTING = 'public_home_search_enabled';
+
+/**
+ * Bound the default number of cards returned by one public home search.
+ * Type: int. Units: result cards. Scope: one public search response.
+ * Consumers: public_search_results default argument.
+ * Rationale: Twelve cards provide a useful mixed gallery/photo list without
+ *     expanding the initial response.
+ */
+const PUBLIC_HOME_SEARCH_RESULT_LIMIT = 12;
 
 /**
  * Bound alternatives in a Boolean search expression.
@@ -82,6 +98,7 @@ function public_home_search_enabled(): bool
  * Persist the global public home search setting.
  *
  * @param bool $enabled Enabled flag.
+ * @return void Persists the normalized '1' or '0' setting value.
  */
 function set_public_home_search_enabled(bool $enabled): void
 {
@@ -247,13 +264,14 @@ function public_search_parse_groups(string $query, ?array &$quoted = null): arra
  * Return compact public search results for galleries and photos.
  *
  * @param string $query Search text normalized before candidate lookup.
- * @param int $limit Maximum number of gallery and photo result cards.
+ * @param int $limit Maximum number of gallery and photo result cards; defaults
+ *     to the public home search result policy and is capped at 30.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional gallery branch that limits matches to its subtree.
  * @return list<array{key:string,type:'gallery'|'photo',label:string,title:string,subtitle:string,url:string,score:int}> Ranked public gallery and photo result cards, or an empty list when the query is invalid.
  */
 function public_search_results(
     string $query,
-    int $limit = 12,
+    int $limit = PUBLIC_HOME_SEARCH_RESULT_LIMIT,
     ?array $contextGallery = null,
 ): array {
     $query = public_search_normalize_query($query);

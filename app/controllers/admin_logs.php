@@ -120,6 +120,14 @@ use const Gallery\Core\ADMIN_LOG_GROUP_MEMBER_PAGE_SIZE;
  */
 
 /**
+ * Bound the number of ordered group members materialized during log export.
+ * Type: int. Units: rows per page. Scope: one grouped Admin log export.
+ * Consumers: admin_log_export() keyset paging loop.
+ * Rationale: preserve the existing batch bound while limiting memory use.
+ */
+const ADMIN_LOG_GROUP_MEMBER_EXPORT_BATCH_SIZE = 250;
+
+/**
  * Translate Admin log UI labels using the active language.
  *
  * The explicit English dictionary fallback keeps the logs page alive if only
@@ -247,7 +255,7 @@ function admin_log_severity_filter_setting_key(): string
 /**
  * Return validated severity values while preserving the visible option order.
  *
- * @param mixed $rawValues Raw values value.
+ * @param scalar|null|array<array-key,scalar|null|array<array-key,scalar|null>> $rawValues Submitted severity value or a parsed nested query list.
  * @return list<string> Supported severity values in display order.
  */
 function admin_log_normalize_severity_filter(mixed $rawValues): array
@@ -386,7 +394,7 @@ function admin_log_severity_filter_summary(array $selectedSeverities): string
 /**
  * Return supported admin log page-size choices.
  *
- * @return array Structured result data for the caller.
+ * @return list<int> Supported page-size choices in ascending order.
  */
 function admin_log_page_size_options(): array
 {
@@ -396,7 +404,7 @@ function admin_log_page_size_options(): array
 /**
  * Return a validated admin log page size.
  *
- * @param mixed $value Value to process.
+ * @param scalar|null $value Requested row count before allowlist normalization.
  * @return int Integer result for the caller.
  */
 function admin_log_normalize_page_size(mixed $value): int
@@ -411,7 +419,7 @@ function admin_log_normalize_page_size(mixed $value): int
 /**
  * Return a validated admin log page number.
  *
- * @param mixed $value Value to process.
+ * @param scalar|null $value Requested one-based page number.
  * @return int Integer result for the caller.
  */
 function admin_log_normalize_page_number(mixed $value): int
@@ -422,7 +430,7 @@ function admin_log_normalize_page_number(mixed $value): int
 /**
  * Return whether similar admin log events should be grouped.
  *
- * @param mixed $value Value to process.
+ * @param scalar|null $value Submitted group-toggle value.
  * @return bool True when the condition matches.
  */
 function admin_log_grouping_enabled(mixed $value): bool
@@ -832,7 +840,7 @@ function render_admin_log_table_rows(array $logs, string $query = ''): string
 /**
  * Normalize the filesystem archive browser page number.
  *
- * @param mixed $value Submitted page value.
+ * @param scalar|null $value Requested archive page number.
  * @return int One-based page number.
  */
 function admin_log_archive_page_number(mixed $value): int
@@ -1207,7 +1215,7 @@ function render_admin_log_archive_panel(
 /**
  * Normalize the selected Admin Logs subsection.
  *
- * @param mixed $value Submitted subsection value.
+ * @param scalar|null $value Submitted subsection identifier.
  * @return string Stable subsection identifier.
  */
 function admin_log_section(mixed $value): string
@@ -2077,7 +2085,7 @@ function cms_admin_log_export(): void
     $beforeCreatedAt = null;
     $beforeId = 0;
     $written = 0;
-    $batchSize = 250;
+    $batchSize = ADMIN_LOG_GROUP_MEMBER_EXPORT_BATCH_SIZE;
     while (true) {
         // $members stores one indexed keyset page, keeping memory bounded regardless of group size.
         $members = admin_log_group_member_export_batch(

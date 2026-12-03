@@ -55,7 +55,13 @@ final class ViewerRegistrationModelRollback extends RuntimeException
     }
 }
 
-/** Abort the current registration-model transaction and return the supplied workflow result. */
+/**
+ * Signal that the registration workflow must roll back with a chosen result.
+ *
+ * @template T
+ * @param T $result Workflow value delivered to the registration transaction wrapper.
+ * @return never Always throws the registration rollback signal.
+ */
 function viewer_registration_model_abort(mixed $result): never
 {
     throw new ViewerRegistrationModelRollback($result);
@@ -168,7 +174,12 @@ function viewer_registration_model_invitation_list(int $limit): array
     return $stmt ? ($stmt->fetchAll() ?: []) : [];
 }
 
-/** Return whether an administrator user id exists. */
+/**
+ * Check whether the invitation's administrator identifier still exists.
+ *
+ * @param int $adminUserId Positive identifier of the administrator creating the invitation.
+ * @return bool Whether the selected user ID matches the supplied positive identifier.
+ */
 function viewer_registration_model_admin_exists(int $adminUserId): bool
 {
     $stmt = db()->prepare('SELECT id FROM users WHERE id = ? LIMIT 1');
@@ -851,7 +862,12 @@ function viewer_registration_model_cancel_for_invitation(
         ]);
 }
 
-/** Delete one invitation row. */
+/**
+ * Delete the selected invitation row.
+ *
+ * @param int $invitationId Persisted invitation identifier.
+ * @return bool True when exactly one row was removed.
+ */
 function viewer_registration_model_invitation_delete(int $invitationId): bool
 {
     $stmt = db()->prepare('DELETE FROM viewer_invitations WHERE id = ?');
@@ -874,7 +890,11 @@ function viewer_registration_model_maintenance_delete_verification(string $now):
     return $stmt->rowCount();
 }
 
-/** Count all staged registration rows. */
+/**
+ * Count the stored staged registration requests.
+ *
+ * @return int Total rows across all registration request statuses.
+ */
 function viewer_registration_model_request_count(): int
 {
     return (int) db()

@@ -35,9 +35,15 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Protocol, Tuple
 from .models import JsonValue
 
+# Purpose: Bound response waits for one optional simulator-location acquisition.
+# Type: float. Units: seconds. Scope: the shared handshake, camera and aircraft
+# response deadline in one current_location call.
+# Consumers: SimConnectLocationClient.__init__ default and current_location.
+# Rationale: one second reserves time for fallback providers while keeping
+# optional photo metadata from holding the upload workflow.
 SIMCONNECT_CAMERA_QUERY_TIMEOUT_SECONDS = 1.0
 SIMCONNECT_NOT_RUNNING_MESSAGE = "Microsoft Flight Simulator is not running."
 # Purpose: Bound how long optional screenshot metadata can delay FIFO upload.
@@ -67,6 +73,46 @@ SIMCONNECT_COMMON_DLL_PATHS = [Path.home() / name / "SimConnect SDK" / "lib" / "
 # Rationale: Python cannot safely cancel a thread blocked in DLL resolution or
 # ctypes; ownership must last until that call actually returns.
 _SIMCONNECT_READ_OWNER = threading.Lock()
+# ``ctypes.byref`` returns this reference wrapper rather than a POINTER instance.
+_CUInt32Byref = type(ctypes.byref(ctypes.c_uint32()))
+
+
+class _SimConnectAPI(Protocol):
+    """Describe the dynamically loaded calls used by this transport client."""
+
+    def SimConnect_GetLastSentPacketID(
+        self,
+        handle: ctypes.c_void_p,
+        packet_id: _CUInt32Byref,
+    ) -> int:
+        """Read the identifier of the most recently submitted packet.
+
+        Args:
+            handle (ctypes.c_void_p): Open SimConnect connection handle.
+            packet_id (_CUInt32Byref): Reference returned by ``ctypes.byref``
+                for the output packet identifier.
+        Returns:
+            int: HRESULT from the native call.
+        """
+        ...
+
+    def SimConnect_CallDispatch(
+        self,
+        handle: ctypes.c_void_p,
+        callback: ctypes._CFuncPtr,
+        context: ctypes.c_void_p | None,
+    ) -> int:
+        """Dispatch queued simulator responses through the callback.
+
+        Args:
+            handle (ctypes.c_void_p): Open SimConnect connection handle.
+            callback (ctypes._CFuncPtr): Strongly retained native callback.
+            context (ctypes.c_void_p | None): Optional callback context; this
+                client passes ``None``.
+        Returns:
+            int: HRESULT from the native dispatch call.
+        """
+        ...
 
 @dataclass
 class SimCameraLocation:
@@ -261,7 +307,12 @@ class SimulatorInfo:
 
     @property
     def display_name(self) -> str:
-        """Show the product generation while retaining raw server identity separately."""
+        """Show the product generation while retaining raw server identity.
+
+        Returns:
+            str: Friendly MSFS generation label, or the server-reported
+                application name for other/unknown simulator families.
+        """
         if self.family == "MSFS":
             suffix = str(self.generation) if self.generation is not None else "generation unknown"
             return "Microsoft Flight Simulator " + suffix
@@ -363,6 +414,10 @@ class SimConnectLocationClient:
 
         Called under the client lock (or during construction). Never carry a
         previous photo's coordinates/send IDs into a later connection.
+
+        Returns:
+            None: Per-acquisition native handles, results and diagnostics are
+                reset to their initial state.
         """
         self.handle = ctypes.c_void_p()
         self.location: Optional[SimCameraLocation] = None
@@ -377,7 +432,7 @@ class SimConnectLocationClient:
         self.last_recv_id: Optional[int] = None
         self.dispatch_sequence: List[int] = []
         self.aircraft_data_packets = 0
-        self.aircraft_packets: List[Dict[str, Any]] = []
+        self.aircraft_packets: List[Dict[str, JsonValue]] = []
         self.aircraft_rejection = ""
         self.camera_data_packets = 0
         self.phase = "handshake"
@@ -400,6 +455,12 @@ class SimConnectLocationClient:
 
         Without a sink, use ordinary logging. A failing diagnostic consumer must
         not interrupt native cleanup, location fallback or the photo upload.
+
+        Args:
+            level (str): Logging level name used by the sink or logging module.
+            message (str): Diagnostic message without transport credentials.
+        Returns:
+            None: The prefixed event is delivered best-effort.
         """
         text = "[simconnect] " + message
         if self.event_sink is not None:
@@ -442,7 +503,14 @@ class SimConnectLocationClient:
 
     @staticmethod
     def _pe_architecture(path: Path) -> str:
-        """Read the bounded PE header to distinguish DLL and process architecture."""
+        """Read the bounded PE header to identify its machine architecture.
+
+        Args:
+            path (Path): Candidate SimConnect DLL path.
+        Returns:
+            str: ``x64``, ``x86``, ``arm64`` or ``unknown`` when the bounded PE
+                header is absent, malformed or unreadable.
+        """
         try:
             with path.open("rb") as stream:
                 header = stream.read(64)
@@ -469,7 +537,7 @@ class SimConnectLocationClient:
         path, tried = self.resolve_dll_path()
         return f"Using SimConnect.dll: {path}" if path else "No SimConnect.dll found. Tried: " + ", ".join(map(str, tried))
 
-    def diagnostics_snapshot(self) -> Dict[str, Any]:
+    def diagnostics_snapshot(self) -> Dict[str, JsonValue]:
         """
         Copy JSON-safe state of the last acquisition without probing the server.
 
@@ -479,7 +547,7 @@ class SimConnectLocationClient:
         reported separately. Reasons and native-call history are bounded.
 
         Returns:
-            Dict[str, Any]: Runtime, identity, provider, provenance and failure
+            Dict[str, JsonValue]: Runtime, identity, provider, provenance and failure
                 data.
         """
         with self._lock:
@@ -571,7 +639,7 @@ class SimConnectLocationClient:
                 function = getattr(dll, "SimConnect_" + name)
                 function.argtypes, function.restype = args, ctypes.c_long
 
-    def _sent(self, dll: Any, phase: str) -> None:
+    def _sent(self, dll: _SimConnectAPI, phase: str) -> None:
         """
         Attribute the last successfully submitted packet to its provider phase.
 
@@ -579,13 +647,27 @@ class SimConnectLocationClient:
         previous packet ID unchanged. Send IDs correlate asynchronous EXCEPTION
         packets; they are separate from the aircraft request/definition IDs.
         Zero is unknown and is never stored as an attributable operation.
+
+        Args:
+            dll (_SimConnectAPI): Loaded SimConnect library or compatible
+                injected test double with configured send-ID API.
+            phase (str): Current provider phase associated with a sent packet.
+        Returns:
+            None: A nonzero successfully read packet ID is associated with the
+                provider phase in the client state.
         """
         send_id = ctypes.c_uint32()
         if not simconnect_hresult_failed(dll.SimConnect_GetLastSentPacketID(self.handle, ctypes.byref(send_id))):
             if send_id.value:
                 self.send_ids[int(send_id.value)] = phase
 
-    def _pump(self, dll: Any, callback: Any, deadline: float, handshake: bool = False) -> None:
+    def _pump(
+        self,
+        dll: _SimConnectAPI,
+        callback: ctypes._CFuncPtr,
+        deadline: float,
+        handshake: bool = False,
+    ) -> None:
         """
         Dispatch native responses until the phase completes or its deadline ends.
 
@@ -593,6 +675,18 @@ class SimConnectLocationClient:
         Provider-local errors end their attempt immediately; fatal connection or
         dispatch errors stop the transport. Short sleeps avoid busy polling.
         The callback remains strongly referenced by the acquisition's stack.
+
+        Args:
+            dll (_SimConnectAPI): Loaded SimConnect library or compatible
+                injected test double with configured dispatch API.
+            callback (ctypes._CFuncPtr): Strongly retained native callback
+                passed to dispatch.
+            deadline (float): Absolute monotonic cutoff for this wait phase.
+            handshake (bool): Whether completion is defined by OPEN receipt
+                rather than provider result/error.
+        Returns:
+            None: Dispatch continues until the phase finishes, an error occurs,
+                or the monotonic deadline expires.
         """
         while time.monotonic() < deadline and not self.error_message:
             phase_error = self.camera_error if self.phase == "camera" else self.aircraft_error
@@ -818,7 +912,16 @@ class SimConnectLocationClient:
                     self.handle = ctypes.c_void_p()
 
     def _dispatch_safe(self, data: ctypes.POINTER(_SimConnectRecv), size: int, context: ctypes.c_void_p) -> None:
-        """Contain callback errors because ctypes would otherwise suppress them."""
+        """Contain callback errors because ctypes would otherwise suppress them.
+
+        Args:
+            data (ctypes.POINTER(_SimConnectRecv)): Native receive packet pointer.
+            size (int): Number of bytes reported for the packet.
+            context (ctypes.c_void_p): Callback context passed by SimConnect.
+        Returns:
+            None: Dispatch errors are captured in the active provider state and
+                emitted as a warning instead of escaping the ctypes boundary.
+        """
         try:
             self.dispatch(data, size, context)
         except Exception as exc:
@@ -831,14 +934,25 @@ class SimConnectLocationClient:
                 self.error_message = reason
             self._emit("warning", reason)
 
-    def _record_aircraft_packet(self, data: ctypes.POINTER(_SimConnectRecv), cb_data: int, header: _SimConnectRecv) -> Dict[str, Any]:
+    def _record_aircraft_packet(self, data: ctypes.POINTER(_SimConnectRecv), cb_data: int, header: _SimConnectRecv) -> Dict[str, JsonValue]:
         """Copy bounded SDK metadata without reading the variable payload or padding.
 
         DWORD metadata occupies bytes 0-39; native dwData starts at byte 40.
         The user-aircraft request selector is not an echoed response object ID.
+
+        Args:
+            data (ctypes.POINTER(_SimConnectRecv)): Native packet pointer used
+                only to copy the fixed metadata header.
+            cb_data (int): Byte count supplied by the dispatch callback.
+            header (_SimConnectRecv): Previously validated common packet header.
+        Returns:
+            Dict[str, JsonValue]: Bounded metadata record with callback/header sizes,
+                receive ID, expected request/definition IDs, fixed payload
+                offsets, availability, rejection text, and decoded SDK DWORDs
+                when the metadata region is present.
         """
         available = min(cb_data, int(header.dwSize))
-        record: Dict[str, Any] = {
+        record: Dict[str, JsonValue] = {
             "cb_data": cb_data, "dw_size": int(header.dwSize), "recv_id": int(header.dwID),
             "expected_request_id": SIMCONNECT_REQUEST_ID,
             "expected_definition_id": SIMCONNECT_DEFINITION_ID,
@@ -854,8 +968,18 @@ class SimConnectLocationClient:
         logging.debug("SimConnect aircraft metadata: %s", record)
         return record
 
-    def _reject_aircraft_packet(self, record: Dict[str, Any], reason: str, fatal: bool = False) -> None:
-        """Retain a concrete bounded rejection while allowing foreign replies to pass."""
+    def _reject_aircraft_packet(self, record: Dict[str, JsonValue], reason: str, fatal: bool = False) -> None:
+        """Retain a bounded rejection while allowing foreign replies to pass.
+
+        Args:
+            record (Dict[str, JsonValue]): Mutable metadata record for the rejected
+                aircraft packet.
+            reason (str): Fixed or locally constructed rejection explanation.
+            fatal (bool): Whether the rejection ends the aircraft provider phase.
+        Returns:
+            None: The rejection is saved on the record and client state; fatal
+                rejections also set the provider error.
+        """
         record["rejection"] = reason
         self.aircraft_rejection = reason
         if fatal:

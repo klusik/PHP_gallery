@@ -44,6 +44,7 @@ require_once __DIR__ . '/support/php_source.php';
  *
  * @param bool $condition Condition value.
  * @param string $label Assertion label.
+ * @return void Returns normally when the account-management expectation holds.
  */
 function viewer_admin_account_assert(bool $condition, string $label): void
 {

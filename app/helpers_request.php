@@ -118,6 +118,7 @@ function e(?string $value): string
  * Apply cookie instructions prepared by a service or controller policy layer.
  *
  * @param array<int,array{name:string,value:string,expires:int,path?:string,httponly?:bool,samesite?:string}> $instructions Cookie instructions.
+ * @return void Emits each valid cookie instruction unless headers have been sent.
  */
 function apply_cookie_intents(array $instructions): void
 {

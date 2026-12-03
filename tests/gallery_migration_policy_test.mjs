@@ -236,7 +236,7 @@ context.postMigrationStep = originalPost;
 context.requestMigrationStatus = originalStatus;
 
 const entry = await readFile(path.join(root, 'public/assets/gallery.js'), 'utf8');
-assert.ok(entry.includes('admin-gallery-migration.js?v=20260920-gallery-migration-policy-v3'));
+assert.ok(entry.includes('admin-gallery-migration.js?v=20260920-gallery-migration-policy-v3-20261203-r1'));
 const titleBrowser = await readFile(path.join(root, 'tests/admin_gallery_title_completion_browser_test.mjs'), 'utf8');
 assert.ok(titleBrowser.includes("['/admin-interaction-policy.js', 'public/assets/gallery-modules/admin-interaction-policy.js']"));
 const benchmark = await readFile(path.join(root, 'scripts/benchmark_title_completion_browser.mjs'), 'utf8');

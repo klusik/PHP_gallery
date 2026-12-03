@@ -47,7 +47,32 @@ use RuntimeException;
 require_once __DIR__ . '/cli_guard.php';
 \gallery_guard_cli_entrypoint(__FILE__);
 
+/**
+ * Select the committed baseline used for comparison-only MVC boundary checks.
+ * Type: string. Units: repository-relative JSON path.
+ * Scope: check_mvc_boundaries.php default baseline selection.
+ * Consumers: baseline loading and --refresh-baseline destination resolution.
+ * Rationale: keep the canonical MVC debt record stable without changing its entries.
+ */
 const DEFAULT_BASELINE = 'scripts/mvc_boundary_baseline.json';
+
+/**
+ * Bound retained source excerpts for each architecture signal.
+ * Type: integer. Units: evidence rows per signal.
+ * Scope: check_mvc_boundaries.php report evidence only; total counts remain exact.
+ * Consumers: record_architecture_signal() default.
+ * Rationale: preserve eight review examples while keeping scanner output bounded.
+ */
+const ARCHITECTURE_SIGNAL_EVIDENCE_DEFAULT_LIMIT = 8;
+
+/**
+ * Bound violation details printed by one MVC boundary report section.
+ * Type: integer. Units: detail rows per section.
+ * Scope: check_mvc_boundaries.php console output.
+ * Consumers: print_violations() default.
+ * Rationale: retain thirty actionable examples without flooding console output.
+ */
+const MVC_VIOLATION_PRINT_DEFAULT_LIMIT = 30;
 
 /**
  * Return the project layer for one relative PHP path.
@@ -2195,7 +2220,7 @@ function architecture_role_for_path(string $relativePath): string
  * @param string $name Stable signal name.
  * @param int $line Source line.
  * @param string $snippet Human-readable source excerpt.
- * @param int $evidenceLimit Maximum retained evidence rows per signal.
+ * @param int $evidenceLimit Maximum retained evidence rows per signal; defaults to eight.
  * @return void Increment the signal count and retain bounded evidence.
  */
 function record_architecture_signal(
@@ -2203,7 +2228,7 @@ function record_architecture_signal(
     string $name,
     int $line,
     string $snippet,
-    int $evidenceLimit = 8,
+    int $evidenceLimit = ARCHITECTURE_SIGNAL_EVIDENCE_DEFAULT_LIMIT,
 ): void {
     if (!isset($signals[$name])) {
         $signals[$name] = ['count' => 0, 'evidence' => []];
@@ -3051,13 +3076,13 @@ function compare_with_baseline(array $current, array $baseline): array
  *
  * @param string $label Heading label.
  * @param array<int, array<string, mixed>> $violations Violation list.
- * @param int $limit Maximum printed rows.
+ * @param int $limit Maximum printed rows; defaults to thirty.
  * @return void Print up to the requested number of violation details.
  */
 function print_violations(
     string $label,
     array $violations,
-    int $limit = 30,
+    int $limit = MVC_VIOLATION_PRINT_DEFAULT_LIMIT,
 ): void {
     if ($violations === []) {
         return;

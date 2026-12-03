@@ -26,7 +26,12 @@ class SelfUpdateSourceContracts(unittest.TestCase):
     """Require the user's explicit code documentation and annotation style."""
 
     def test_updater_definitions_documented_and_typed(self) -> None:
-        """Inspect every nested definition without importing GUI/native modules."""
+        """Inspect nested definitions without importing GUI or native modules.
+
+        Returns:
+            None: Confirms every source declaration meets its documentation and
+                annotation contract without executing updater implementations.
+        """
         for relative in SOURCES:
             with self.subTest(source=relative):
                 tree = ast.parse((WINAPP / relative).read_text(encoding="utf-8"))
@@ -47,7 +52,11 @@ class SelfUpdateSourceContracts(unittest.TestCase):
                                                      location + " argument " + argument.arg)
 
     def test_version_resource_writer_is_documented_and_typed(self) -> None:
-        """Check the new installer helper without auditing legacy definitions."""
+        """Check the installer resource writer without auditing legacy definitions.
+
+        Returns:
+            None: Confirms the writer has a docstring and typed path/version inputs.
+        """
         source = (WINAPP / "build_installer.py").read_text(encoding="utf-8")
         tree = ast.parse(source)
         self.assertFalse(

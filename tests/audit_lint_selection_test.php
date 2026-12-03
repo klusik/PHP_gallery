@@ -8,6 +8,7 @@
  * Responsibilities:
  *   - Cover multi-commit and squashed histories, additions, deletions and renames
  *   - Refuse unavailable baselines and preserve unchanged files when evaluator inputs change
+ *   - Exercise explicit JavaScript parse modes for modules and ordinary scripts
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
@@ -193,6 +194,32 @@ try {
         unlink($fixture . '/scripts/audit_registry.php'),
         'Unable to remove the checker fixture.',
     );
+    $node = \PhpGallery\Audit\resolve_executable('PHP_GALLERY_NODE', ['node']);
+    if ($node !== null) {
+        $syntaxSources = [
+            'valid-module.js' => 'export function fixture() {}',
+            'invalid-module.js' => 'export function fixture() {} * @param',
+            'ordinary-script.js' => 'with ({value: 1}) {}',
+            'explicit-module.mjs' => 'with ({value: 1}) {}',
+        ];
+        foreach ($syntaxSources as $path => $content) {
+            $write($path, $content);
+        }
+        $results = \PhpGallery\Audit\run_javascript_file_checks(
+            array_map(static fn(string $path): string => $fixture . '/' . $path, array_keys($syntaxSources)),
+            $node,
+            $fixture,
+            1,
+            \PhpGallery\Audit\AUDIT_RUN_PROCESS_DEFAULT_TIMEOUT_SECONDS,
+        );
+        $assert(
+            array_column($results, 'exit_code') === [0, 1, 0, 1]
+                && str_contains($results[1]['stderr'], 'SyntaxError'),
+            'Explicit syntax checks must reject malformed ES modules and allow valid ordinary JavaScript.',
+        );
+    } else {
+        fwrite(STDOUT, "SKIP JavaScript parse-mode regression requires Node.\n");
+    }
     $write('package.json', '{"type":"module"}');
     $assert(
         $select(['js', 'mjs'])['fallback'],

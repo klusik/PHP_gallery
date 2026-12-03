@@ -40,7 +40,12 @@ namespace Gallery\Models;
 use PDO;
 use function Gallery\Core\db;
 
-/** Return the source gallery description stored for one gallery. */
+/**
+ * Read the source-language gallery description used to discover linked sites.
+ *
+ * @param int $galleryId Identifier of the physical gallery.
+ * @return string Stored description, or an empty string when no usable value is present.
+ */
 function link_favicons_model_gallery_description(int $galleryId): string
 {
     $stmt = db()->prepare('SELECT description FROM galleries WHERE id = ?');

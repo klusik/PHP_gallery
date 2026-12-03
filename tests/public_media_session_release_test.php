@@ -62,7 +62,10 @@ if (
 }
 
 /**
- * Fail the regression script with one precise contract message.
+ * Fail the regression script with one precise session-release contract message.
+ * @param bool $condition Whether the expected session state holds.
+ * @param string $message Diagnostic for a failed expectation.
+ * @return void Returns normally when true; otherwise writes to STDERR and exits.
  */
 function media_session_assert(bool $condition, string $message): void
 {

@@ -1221,7 +1221,7 @@ function admin_settings_specialized_catalog(): array
 /**
  * Normalize one Settings section identifier.
  *
- * @param mixed $section Submitted section value.
+ * @param scalar|array<array-key,mixed>|object{}|resource|null $section Submitted section value cast to lowercase text before lookup.
  * @return string Stable known section identifier.
  */
 function admin_settings_section_normalize(mixed $section): string

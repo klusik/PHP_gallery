@@ -137,6 +137,8 @@ use const Gallery\Services\VIEWER_MAIL_ACTION_VERIFICATION;
 
 /**
  * Send an explicit private/no-store policy for every viewer/pre-auth response.
+ *
+ * @return void Set privacy and crawler headers unless output has begun.
  */
 function viewer_http_no_store(): void
 {
@@ -264,6 +266,7 @@ function viewer_render_anti_automation_challenge(
  * Render a generic unavailable response for disabled, insecure, or unavailable viewer routes.
  *
  * @param int $status HTTP status code.
+ * @return void Apply the response status and render the generic unavailable page.
  */
 function viewer_render_unavailable(int $status = 404): void
 {
@@ -416,8 +419,9 @@ function viewer_render_verification_resend_link(): void
     );
 }
 
-/**
- * Render an invalid/expired verification result with generic resend recovery when available.
+/** Render an invalid/expired verification result with generic resend recovery when available.
+ *
+ * @return void Set the not-found status and render generic recovery links.
  */
 function viewer_render_verification_unavailable(): void
 {
@@ -559,8 +563,9 @@ function viewer_deliver_registration_verification_resend(array $result): array
     ];
 }
 
-/**
- * Render one shared viewer password policy hint.
+/** Render one shared viewer password policy hint.
+ *
+ * @return void Emit the common password requirements through the view owner.
  */
 function viewer_render_password_policy_hint(): void
 {
@@ -570,10 +575,10 @@ function viewer_render_password_policy_hint(): void
 /**
  * Parse one viewer account identifier without overflow or permissive numeric coercion.
  *
- * @param mixed $value Raw request value.
+ * @param int|string|array<array-key,scalar|array<array-key,scalar>>|null $value Raw query or form identifier value; non-integer and non-string values are refused.
  * @return int Positive account id, or zero when invalid.
  */
-function viewer_admin_account_id_parse($value): int
+function viewer_admin_account_id_parse(mixed $value): int
 {
     if (!is_int($value) && !is_string($value)) {
         return 0;
@@ -756,6 +761,7 @@ function viewer_admin_security_operations_bucket_label(string $bucket): string
  * Render the privacy-safe read-only Phase 4.4 Viewer security operations summary.
  *
  * @param array<string,mixed> $operations Snapshot returned by viewer_security_operations_snapshot().
+ * @return void Delegate the prepared operations summary to its view.
  */
 function viewer_render_admin_security_operations(array $operations): void
 {
@@ -2337,6 +2343,8 @@ function cms_viewer_reset_password(): void
 
 /**
  * Render the minimal authenticated viewer landing page.
+ *
+ * @return void Render the account page, redirect an anonymous visitor, or show unavailable state.
  */
 function cms_viewer_account(): void
 {

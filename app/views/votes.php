@@ -87,6 +87,7 @@ function view_vote_form_html(array $viewModel): string
  * Render the public vote controls from presentation-ready data.
  *
  * @param array<string, mixed> $viewModel Prepared vote presentation model.
+ * @return void Emits the prepared vote form HTML.
  */
 function view_render_vote_form(array $viewModel): void
 {

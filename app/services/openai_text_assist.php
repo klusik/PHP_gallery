@@ -47,14 +47,49 @@ use function Gallery\Models\openai_text_assist_model_save_image_description;
 use function Gallery\Models\openai_text_assist_model_save_settings;
 use function Gallery\Models\openai_text_assist_model_user_settings;
 
+/**
+ * Address the OpenAI Responses API used by text-assist requests.
+ * Type: string. Units: HTTPS endpoint URL. Scope: one text-assist request.
+ * Consumers: OpenAI request transport.
+ * Rationale: Keep requests on the supported Responses API endpoint.
+ */
 const OPENAI_TEXT_ASSIST_ENDPOINT = 'https://api.openai.com/v1/responses';
 
+/**
+ * Bound the time spent waiting for one OpenAI text-assist response.
+ * Type: int. Units: seconds. Scope: one outbound API request.
+ * Consumers: OpenAI request transport.
+ * Rationale: Thirty-five seconds permits normal generation while bounding
+ *     stalled requests.
+ */
 const OPENAI_TEXT_ASSIST_TIMEOUT_SECONDS = 35;
 
+/**
+ * Select the default model when no valid per-user model is configured.
+ * Type: string. Units: OpenAI model identifier. Scope: one text-assist request.
+ * Consumers: settings normalization, prompt construction, and request payload.
+ * Rationale: Use the service's current default model without changing saved
+ *     model preferences.
+ */
 const OPENAI_TEXT_ASSIST_DEFAULT_MODEL = 'gpt-5.4-mini';
 
+/**
+ * Bound the serialized context included in a text-assist request.
+ * Type: int. Units: characters with mbstring, otherwise bytes. Scope: one
+ *     prompt input.
+ * Consumers: OpenAI prompt construction.
+ * Rationale: Nine thousand text units retain useful gallery context while
+ *     limiting request size.
+ */
 const OPENAI_TEXT_ASSIST_MAX_CONTEXT_CHARS = 9000;
 
+/**
+ * Bound the visual gallery references attached to one text-assist request.
+ * Type: int. Units: gallery thumbnail references. Scope: one request.
+ * Consumers: gallery thumbnail reference selection default.
+ * Rationale: Three references provide visual context without growing the
+ *     outbound image payload unnecessarily.
+ */
 const OPENAI_TEXT_ASSIST_VISUAL_GALLERY_LIMIT = 3;
 
 /**

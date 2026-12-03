@@ -228,7 +228,12 @@ function view_render_admin_icloud_source(): void
             . '</p></noscript></details>';
 }
 
-/** @param array<string,mixed> $viewModel Controller-prepared full upload page. */
+/**
+ * Render the full Admin uploads page.
+ *
+ * @param array<string,mixed> $viewModel Controller-prepared full upload page.
+ * @return void
+ */
 function view_render_admin_upload_page(array $viewModel): void
 {
     $title = (string) ($viewModel['title'] ?? '');

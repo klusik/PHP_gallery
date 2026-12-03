@@ -69,7 +69,7 @@ use function Gallery\Services\schema_inspection_table;
  * @param TExpected $expected Value expected to match strictly, including its collection shape.
  * @param TActual $actual Value compared by strict equality, including its collection shape.
  * @param string $label Assertion label.
- * @return void Returns normally only when expected and actual match strictly.
+ * @return void Returns normally when expected and actual match strictly.
  */
 function schema_assert_same(mixed $expected, mixed $actual, string $label): void
 {
@@ -86,6 +86,7 @@ function schema_assert_same(mixed $expected, mixed $actual, string $label): void
  *
  * @param bool $condition Condition to verify.
  * @param string $label Assertion label.
+ * @return void Returns normally when the schema condition is true.
  */
 function schema_assert_true(bool $condition, string $label): void
 {
@@ -99,6 +100,7 @@ function schema_assert_true(bool $condition, string $label): void
  *
  * @param callable $callback Callback expected to throw.
  * @param string $label Assertion label.
+ * @return void Returns normally after the callback throws InvalidArgumentException.
  */
 function schema_assert_invalid(callable $callback, string $label): void
 {

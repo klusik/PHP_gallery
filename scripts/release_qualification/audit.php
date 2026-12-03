@@ -171,7 +171,15 @@ function assert_audit_fingerprint(array $report, array $snapshot): void
     }
 }
 
-/** The copied report remains verifiable if latest.json is replaced by a later run. */
+/**
+ * The copied report remains verifiable if latest.json is replaced by a later run.
+ *
+ * @param scalar|array{...}|null $evidence Decoded record value. Valid evidence
+ *   contains the report map, its original JSON, SHA-256 digest and capture time.
+ * @return void Confirms that the copied report matches the recorded evidence.
+ * @throws RuntimeException When evidence fields or copied report integrity fail.
+ * @throws JsonException When the copied report JSON is invalid.
+ */
 function validate_audit_evidence(mixed $evidence): void
 {
     if (
@@ -190,7 +198,20 @@ function validate_audit_evidence(mixed $evidence): void
     validate_audit_report($evidence['report']);
 }
 
-/** Surface skips within passing suites as well as whole-suite/environment gaps. */
+/**
+ * Surface skips within passing suites as well as whole-suite/environment gaps.
+ *
+ * @param array{
+ *   tasks:list<array{
+ *     status:string,label:string,summary:string,
+ *     counts:array{skipped?:int,blocked?:int},
+ *     details:array{gaps?:list<string>}
+ *   }>,
+ *   environment:list<array{status:string,component:string,value:string}>
+ * } $report Validated report sections inspected for skips and environment gaps.
+ * @return list<string> Unique descriptions of every incomplete task or
+ *   environment result.
+ */
 function audit_gaps(array $report): array
 {
     $gaps = [];

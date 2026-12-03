@@ -261,15 +261,21 @@ function javascript_declarations(string $source): array
     $pairs = delimiter_pairs($tokens);
     $records = [];
     $claimed = [];
+    $previousCode = '';
     foreach ($tokens as $index => $token) {
         if (in_array(
             $token['id'],
-            [T_COMMENT, T_DOC_COMMENT, T_CONSTANT_ENCAPSED_STRING],
+            [T_COMMENT, T_DOC_COMMENT],
             true,
         )) {
             continue;
         }
         $text = $token['text'];
+        $precedingCode = $previousCode;
+        $previousCode = $text;
+        if ($token['id'] === T_CONSTANT_ENCAPSED_STRING) {
+            continue;
+        }
         $start = $index;
         $name = '';
         $kind = 'callable';
@@ -318,6 +324,7 @@ function javascript_declarations(string $source): array
             }
         } elseif (
             $token['id'] === T_STRING
+            && !($text === 'await' && $precedingCode === 'for')
             && ($tokens[$index + 1]['text'] ?? '') === '('
             && !isset($claimed[$index + 1])
             && isset($pairs[$index + 1])

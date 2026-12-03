@@ -48,8 +48,8 @@ $GLOBALS['dng_policy_test_settings'] = [];
  *
  * @param string $key Lookup key.
  * @param ?string $fallback Fallback value.
- * @param array $params Params value.
- * @return string Text result for the caller.
+ * @param array<string,string|int|float|bool|null> $params Placeholder names mapped to scalar replacement values.
+ * @return string Translated fallback text with placeholder substitutions.
  */
 function t(string $key, ?string $fallback = null, array $params = []): string
 {

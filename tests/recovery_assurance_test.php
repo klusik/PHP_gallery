@@ -174,7 +174,7 @@ try {
     );
     $mixed = $set;
     $mixed['components']['database']['snapshot_id'] = 'different-set';
-    $rejects(static fn() => check_set($mixed), 'Mixed snapshots rejected');
+    $rejects(static fn(): mixed => check_set($mixed), 'Mixed snapshots rejected');
     $receiptMissing = $set;
     $receiptMissing['components']['data']['receipt_sha256'] = null;
     $assert(
@@ -372,7 +372,7 @@ try {
             'Case changes cannot bypass installation overlap',
         );
     }
-    $rejects(static fn() => read_json($temporary
+    $rejects(static fn(): mixed => read_json($temporary
         . '/config.php:stream.json'), 'Alternate streams rejected before any file read');
     mkdir($temporary . '/unmarked', 0700);
     $rejects(static fn(): mixed => validate(
@@ -458,7 +458,7 @@ try {
         'Validation does not mutate its inputs',
     );
     $rejects(
-        static fn() => write_json($reportFile, []),
+        static fn(): mixed => write_json($reportFile, []),
         'Evidence is never overwritten',
     );
     $assert(

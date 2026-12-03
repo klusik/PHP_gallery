@@ -31,19 +31,32 @@ declare(strict_types=1);
 
 namespace Gallery\Core;
 
-/** Return one viewer-owned session namespace value. */
+/** Read one value from the viewer-owned session namespace.
+ *
+ * @param string $key Fully prefixed session key owned by viewer identity.
+ * @return array<array-key,mixed>|string|null Stored structured session state, token string, or null when the key is absent.
+ */
 function viewer_identity_session_get(string $key): mixed
 {
     return $_SESSION[$key] ?? null;
 }
 
-/** Store one viewer-owned session namespace value. */
+/** Store one value in the viewer-owned session namespace.
+ *
+ * @param string $key Fully prefixed session key owned by viewer identity.
+ * @param array<array-key,mixed>|string $value Structured viewer state or token string retained for the current PHP session.
+ * @return void The value becomes available through the matching session read.
+ */
 function viewer_identity_session_set(string $key, mixed $value): void
 {
     $_SESSION[$key] = $value;
 }
 
-/** Remove one or more viewer-owned session namespace values. */
+/** Remove one or more viewer-owned session namespace values.
+ *
+ * @param string ...$keys Fully prefixed session keys to remove.
+ * @return void Each requested key is unset from the current PHP session.
+ */
 function viewer_identity_session_unset(string ...$keys): void
 {
     foreach ($keys as $key) {
@@ -51,26 +64,39 @@ function viewer_identity_session_unset(string ...$keys): void
     }
 }
 
-/** Return true when the PHP session is active for server-side viewer authority. */
+/** Check whether PHP session state is active for viewer authority.
+ *
+ * @return bool True only when the current request has an active session.
+ */
 function viewer_identity_session_active(): bool
 {
     return session_status() === PHP_SESSION_ACTIVE;
 }
 
-/** Rotate the PHP session id while preserving all current namespaced state. */
+/** Rotate the PHP session id while preserving all current namespaced state.
+ *
+ * @return bool True when no rotation was needed or PHP rotated the session id.
+ */
 function viewer_identity_session_regenerate(): bool
 {
     return session_status() !== PHP_SESSION_ACTIVE
         || session_regenerate_id(true);
 }
 
-/** Return the current request user-agent value. */
+/** Read the user-agent header from the current request.
+ *
+ * @return string Request header value, or an empty string when absent.
+ */
 function viewer_identity_request_user_agent(): string
 {
     return (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
 }
 
-/** Return one raw request cookie value by an application-owned cookie name. */
+/** Read one raw request cookie by its application-owned name.
+ *
+ * @param string $name Cookie name selected by the application.
+ * @return string Raw cookie value, or an empty string when absent.
+ */
 function viewer_identity_request_cookie(string $name): string
 {
     return (string) ($_COOKIE[$name] ?? '');
@@ -79,7 +105,7 @@ function viewer_identity_request_cookie(string $name): string
 /**
  * Emit one viewer-cookie instruction returned by a service.
  *
- * @param array{name:string,value:string,expires_at:int,path?:string,secure?:bool,httponly?:bool,samesite?:string} $instruction
+ * @param array{name:string,value:string,expires_at:int,path?:string,secure?:bool,httponly?:bool,samesite?:string} $instruction Cookie values and optional transport attributes prepared by a service.
  * @return bool True when the cookie header was emitted.
  */
 function viewer_identity_apply_cookie_instruction(array $instruction): bool
@@ -156,7 +182,10 @@ function viewer_identity_remember_cookie_clear(): void
     );
 }
 
-/** Revoke the current request's viewer remember credential and clear local browser authority. */
+/** Revoke the request's viewer remember credential and clear browser authority.
+ *
+ * @return bool Whether the persistent credential was revoked successfully.
+ */
 function viewer_identity_remember_revoke_current_cookie(): bool
 {
     $credential = viewer_identity_remember_cookie_parse_request();
@@ -171,6 +200,8 @@ function viewer_identity_remember_revoke_current_cookie(): bool
  *
  * Failed cookie emission revokes the freshly rotated persistent token and session so browser and server
  * authority cannot diverge.
+ *
+ * @return bool Whether session restoration and any returned cookie instruction succeeded.
  */
 function viewer_identity_remember_restore_request(): bool
 {

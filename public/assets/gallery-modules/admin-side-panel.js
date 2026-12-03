@@ -30,29 +30,39 @@
  *   2026-10-03
  */
 
-import { setupImageBulkMoveFields, confirmImageBulkSubmission } from './admin-bulk-actions.js?v=20261102-gallery-search-v2';
-import { setupGallerySearchPickers } from './searchable-gallery-picker.js?v=20260519-gallery-picker-v1';
-import { setupBackToTopButton, teardownBackToTopButton } from './back-to-top.js?v=20261023-compact-scroll-v2';
-import { setupGalleryLightbox, setupTagSuggestions, teardownGalleryLightbox } from './lightbox-deferred.js?v=20261102-repeat-modes-v1';
-import { setupPictureManager, teardownPictureManager } from './picture-manager.js?v=20261127-gallery-move-v2';
+import { setupImageBulkMoveFields, confirmImageBulkSubmission } from './admin-bulk-actions.js?v=20261102-gallery-search-v2-20261203-r1';
+import { setupGallerySearchPickers } from './searchable-gallery-picker.js?v=20260519-gallery-picker-v1-20261203-r1';
+import { setupBackToTopButton, teardownBackToTopButton } from './back-to-top.js?v=20261023-compact-scroll-v2-20261203-r1';
+import { setupGalleryLightbox, setupTagSuggestions, teardownGalleryLightbox } from './lightbox-deferred.js?v=20261102-repeat-modes-v3-20261203-r1';
+import { setupPictureManager, teardownPictureManager } from './picture-manager.js?v=20261127-gallery-move-v3-20261203-r1';
 import { refreshPublicWidgetFloatingGeometry } from './public-content-widgets.js?v=20261023-discovery-clearance-v1';
-import { activateAdminTabInRoot, activeAdminTabId, setupAdminTabsInRoot } from './admin-tabs.js?v=20261027-appearance-state-v1';
-import { setupAdminNestedTabs } from './admin-nested-tabs.js?v=20261027-appearance-state-v1';
-import { setupAdminImageReordering } from './admin-image-reordering.js?v=20261102-newest-order-v1';
+import { activateAdminTabInRoot, activeAdminTabId, setupAdminTabsInRoot } from './admin-tabs.js?v=20261027-appearance-state-v1-20261203-r1';
+import { setupAdminNestedTabs } from './admin-nested-tabs.js?v=20261027-appearance-state-v1-20261203-r1';
+import { setupAdminImageReordering } from './admin-image-reordering.js?v=20261102-newest-order-v1-20261203-r1';
 import { setupAdminGalleryImages, coverStarActionForState, applyCoverSelectionPresentation } from './admin-gallery-images.js?v=20261020-shift-range-v1';
-import { setupPublicGalleryPageReordering } from './admin-gallery-list.js?v=20261102-gallery-motion-v1';
-import { appendUploadProgressLog, escapeHtmlAttribute, escapeHtmlText, i18n, i18nForElement, loadAdminI18nScope, isThumbnailSubmission, thumbnailEndpoint, updateBasicProgress, updateThumbnailProgress, ensureThumbnailProgress, updateUploadProgressMetrics } from './admin-core.js?v=20261003-scoped-i18n-v1';
-import { browserUploadRequested, browserUploadZipSelected, runBrowserGalleryUpload } from './admin-browser-upload.js?v=20261115-pdf-title-v2';
-import {setupIcloudSources, beginIcloudUpload, endIcloudUpload, icloudUploadRequested, runIcloudGalleryUpload} from './admin-icloud-source.js?v=20261115-pdf-title-v2';
-import { setupAdminSmartGalleries } from './admin-smart-galleries.js?v=20261021-smart-photo-tags-v2';
-import { completeAdminMutation, replaceOwnedPublicGalleryFragments } from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1';
+import { setupPublicGalleryPageReordering } from './admin-gallery-list.js?v=20261102-gallery-motion-v2-20261203-r1';
+import { appendUploadProgressLog, escapeHtmlAttribute, escapeHtmlText, i18n, i18nForElement, loadAdminI18nScope, isThumbnailSubmission, thumbnailEndpoint, updateBasicProgress, updateThumbnailProgress, ensureThumbnailProgress, updateUploadProgressMetrics } from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';
+import { browserUploadRequested, browserUploadZipSelected, runBrowserGalleryUpload } from './admin-browser-upload.js?v=20261115-pdf-title-v2-20261203-r1';
+import {setupIcloudSources, beginIcloudUpload, endIcloudUpload, icloudUploadRequested, runIcloudGalleryUpload} from './admin-icloud-source.js?v=20261115-pdf-title-v2-20261203-r1';
+import { setupAdminSmartGalleries } from './admin-smart-galleries.js?v=20261021-smart-photo-tags-v2-20261203-r1';
+import { completeAdminMutation, replaceOwnedPublicGalleryFragments } from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1-20261203-r1';
 import {ADMIN_PANEL_MOTION_MS as adminSidePanelMotionDurationMs} from './admin-panel-policy.js?v=20261012-pdf-fields-v1';
 import {beginAdminPanelOpen, captureAdminPanelOwner, rememberAdminPanelMutation, adminPanelMutationOwner, combineAdminPanelGuards, activateAdminPanelModal, deactivateAdminPanel, focusAdminPanelContent, preserveAdminPanelFocus} from './admin-panel-lifecycle.js?v=20260920-panel-lifecycle-v1';
-import {prepareAdminPanelDrafts, allowAdminPanelTransition, adminPanelHasUnsavedText, submittedAdminPanelDraft, acknowledgeAdminPanelDraft, beginAdminPanelSave, acknowledgeAdminPanelSave} from './admin-panel-drafts.js?v=20261012-pdf-files-v1';
-import {beginAdminOperation, adminOperationBody, finishAdminOperation, adminOperationIsRunning, adminOperationOwnsInput} from './admin-operation-keys.js?v=20261012-pdf-files-v1';
+import {prepareAdminPanelDrafts, allowAdminPanelTransition, adminPanelHasUnsavedText, submittedAdminPanelDraft, acknowledgeAdminPanelDraft, beginAdminPanelSave, acknowledgeAdminPanelSave} from './admin-panel-drafts.js?v=20261012-pdf-files-v1-20261203-r1';
+import {beginAdminOperation, adminOperationBody, finishAdminOperation, adminOperationIsRunning, adminOperationOwnsInput} from './admin-operation-keys.js?v=20261012-pdf-files-v1-20261203-r1';
 import {setupAdminGalleryGridControls} from './admin-gallery-grid-controls.js?v=20261003-grid-default-v1';
 import {setupGalleryUploadClipboard} from './admin-upload-selection.js?v=20261021-upload-media-v1';
-import {setupGalleryUploadPreviews, clearGalleryUploadQueue, allowGalleryUploadQueueTransition, hasPendingGalleryUploadQueue} from './admin-upload-preview.js?v=20261029-manual-zip-v1';
+import {setupGalleryUploadPreviews, clearGalleryUploadQueue, allowGalleryUploadQueueTransition, hasPendingGalleryUploadQueue} from './admin-upload-preview.js?v=20261029-manual-zip-v1-20261203-r1';
+
+/**
+ * Duration of the public card visibility success pulse after canonical verification.
+ * Type: number.
+ * Units: milliseconds.
+ * Scope: one updated public gallery or image card.
+ * Consumers: completePublicCardVisibilityFeedback().
+ * Rationale: let the visible confirmation animation finish before clearing its class. Value: 700.
+ */
+const ADMIN_PANEL_VISIBILITY_SUCCESS_PULSE_DURATION_MILLISECONDS = 700;
 
 // Purpose: Preserve the server's signed 64-bit gallery identity in deep links.
 // Type: bigint; Units: gallery ID; Scope: Admin drawer browser navigation.
@@ -854,7 +864,7 @@ async function openAdminGalleryDeepLink() {
  * failures and never misrepresented as a failed gallery save.
  *
  * @param {HTMLElement|null} panel Active side-panel root.
- * @param {() => Promise<void>} task Asynchronous success reflection task.
+ * @param {function():Promise<void>} task Asynchronous success reflection task.
  * @return {void} Starts a handled asynchronous task; persistence has already succeeded.
  */
 function runAdminSidePanelSuccessTask(panel, task) {
@@ -1218,7 +1228,7 @@ async function prepareAdminSidePanelLoadedContent(body, workflow, sourceUrl) {
     setupAdminPanelThumbnailBoundControls(body);
     setupTagSuggestions(body);
     if (workspace instanceof HTMLElement) {
-        const {setupAdminDatePickers} = await import('./admin-date-picker.js?v=20261023-publication-local-time-v2');
+        const {setupAdminDatePickers} = await import('./admin-date-picker.js?v=20261023-publication-local-time-v2-20261203-r1');
         if (!contentIsCurrent()) return;
         setupAdminDatePickers(body);
     }
@@ -2590,7 +2600,7 @@ function completePublicCardVisibilityFeedback(target) {
     card.classList.add('is-visibility-updated');
     window.setTimeout(/** End the visibility confirmation pulse only on the captured still-connected card. @return {void} Removes its success class without looking up a replacement node. */ () => {
         if (card.isConnected) card.classList.remove('is-visibility-updated');
-    }, 700);
+    }, ADMIN_PANEL_VISIBILITY_SUCCESS_PULSE_DURATION_MILLISECONDS);
 }
 
 /**

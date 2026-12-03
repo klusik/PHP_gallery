@@ -19,9 +19,22 @@ namespace Gallery\Core {
     function cms_current_version(): string { return '1.0.0'; }
     /** Return migration audit time. @return string UTC SQL timestamp. */
     function now_sql(): string { return gmdate('Y-m-d H:i:s'); }
-    /** Trusted fixture source identity; no network is performed. */
+    /**
+     * Identify the synthetic upstream repository used by updater recovery.
+     * Type: string. Units: GitHub owner/repository slug.
+     * Scope: this updater recovery fixture's provider stubs.
+     * Consumers: updater release metadata and asset URL construction.
+     * Rationale: `fixture/gallery` keeps requests on the fixture identity and
+     * prevents any dependency on a live project repository.
+     */
     const CMS_GITHUB_REPOSITORY = 'fixture/gallery';
-    /** Only the fixture stable branch may be selected. */
+    /**
+     * Restrict recovery coverage to the one synthetic stable update branch.
+     * Type: list<string>. Units: branch names. Scope: this updater fixture.
+     * Consumers: updater branch admission and release lookup stubs.
+     * Rationale: `['main']` exercises stable updates without admitting any
+     * unmodeled release channel.
+     */
     const CMS_UPDATE_BRANCHES = ['main'];
 }
 
@@ -196,6 +209,14 @@ namespace {
     if (in_array($argv[1] ?? '', ['--worker-probe', '--admission-probe'], true)) {
         $childRoot = \GalleryWorkflow\validateFixture((string) ($argv[2] ?? ''),
             (string) ($argv[3] ?? ''));
+        /**
+         * Confine the child updater process to its validated disposable tree.
+         * Type: string. Units: absolute filesystem path.
+         * Scope: this worker or admission probe process.
+         * Consumers: updater cache, job and lock path resolution.
+         * Rationale: the validated `$childRoot` is the fixture-owned install.
+         * All child update state belongs to that disposable tree.
+         */
         define('CACHE_LIFECYCLE_TEST_ROOT', $childRoot);
         if ($argv[1] === '--admission-probe') {
             require_once dirname(__DIR__) . '/app/early_runtime.php';
@@ -471,6 +492,14 @@ namespace {
     $root = sys_get_temp_dir() . '/gallery-workflow-' . $token;
     mkdir($root, RECOVERY_FIXTURE_DIRECTORY_MODE, true);
     file_put_contents($root . '/.workflow-owner', $token);
+    /**
+     * Confine the main updater recovery run to its token-owned temporary tree.
+     * Type: string. Units: absolute filesystem path.
+     * Scope: this updater recovery fixture process.
+     * Consumers: updater cache, job and lock path resolution.
+     * Rationale: `$root` is created for this invocation and marked with its
+     * owner token so update state and cleanup stay isolated from other runs.
+     */
     define('CACHE_LIFECYCLE_TEST_ROOT', $root);
     $GLOBALS['recovery_settings'] = [];
     $options = getenv('GALLERY_WORKFLOW_FIXTURE')

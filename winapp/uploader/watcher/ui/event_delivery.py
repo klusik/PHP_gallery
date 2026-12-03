@@ -8,7 +8,7 @@
 # License: MIT License (see LICENSE file in repository)
 """Watcher event delivery behavior owner."""
 
-from typing import Dict, Optional
+from typing import Dict, List, Optional, Tuple
 
 from uploader.watcher import runtime
 from uploader.watcher import state as watcher_state

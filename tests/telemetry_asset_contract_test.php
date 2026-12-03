@@ -28,7 +28,12 @@
 
 declare(strict_types=1);
 
-/** Throw when one telemetry asset compatibility contract fails. */
+/**
+ * Throw when one telemetry asset compatibility contract fails.
+ * @param bool $condition Whether the asset compatibility expectation holds.
+ * @param string $label Failure description included in the exception.
+ * @return void Returns normally when the condition is true.
+ */
 function telemetry_asset_contract_assert(bool $condition, string $label): void
 {
     if (!$condition) {

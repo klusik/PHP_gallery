@@ -42,7 +42,13 @@ use const Gallery\Core\ADMIN_GALLERY_REPORT_MAX_BATCH_SIZE;
 use const Gallery\Core\ADMIN_GALLERY_REPORT_ROW_LIMITS;
 use function Gallery\Core\db;
 
-/** Execute a model-owned report query and return rows with failure isolation. */
+/**
+ * Read an Admin report selection without aborting the whole report on query failure.
+ *
+ * @param string $sql Report SELECT owned by this model.
+ * @param array<string|int,scalar|null> $params Bound placeholder values.
+ * @return list<array<string,scalar|null>> Rows keyed by the selected column aliases, or an empty list on failure.
+ */
 function admin_gallery_report_model_rows(string $sql, array $params = []): array
 {
     try {
@@ -380,7 +386,11 @@ function admin_gallery_report_model_largest_images(int $limit): array
     );
 }
 
-/** Return total image count. */
+/**
+ * Count all rows in the image table for the report.
+ *
+ * @return int Indexed image count, or zero when the model cannot read it.
+ */
 function admin_gallery_report_model_image_count(): int
 {
     return admin_gallery_report_model_scalar_int('SELECT COUNT(*) FROM images');
@@ -465,7 +475,11 @@ function admin_gallery_report_model_image_rows_after_id(
     }
 }
 
-/** Return MySQL or MariaDB server version. */
+/**
+ * Read the server's self-reported version string for the report.
+ *
+ * @return string MySQL or MariaDB version, or an empty string on probe failure.
+ */
 function admin_gallery_report_model_mysql_version(): string
 {
     try {

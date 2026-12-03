@@ -21,6 +21,26 @@ import {fileURLToPath} from 'node:url';
 
 /** Absolute repository root used only to read first-party browser assets. */
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+/**
+ * Type: number. Units: milliseconds. Scope: Chromium endpoint discovery polling.
+ * Consumers: owned profile discovery loop. Rationale: retry promptly while respecting startup deadline.
+ */
+const PROFILE_DISCOVERY_POLL_MS = 20;
+/**
+ * Type: number. Units: milliseconds. Scope: DevTools command response.
+ * Consumers: command() timeout. Rationale: bound an unresponsive owned browser request.
+ */
+const DEVTOOLS_COMMAND_TIMEOUT_MS = 5000;
+/**
+ * Type: number. Units: milliseconds. Scope: fixture result polling.
+ * Consumers: BROWSER PASS/FAIL polling loop. Rationale: check progress at a short bounded interval.
+ */
+const FIXTURE_RESULT_POLL_MS = 100;
+/**
+ * Type: number. Units: milliseconds. Scope: owned synthetic thumbnail response.
+ * Consumers: preload concurrency observation endpoint. Rationale: expose overlap without simulating deployment latency.
+ */
+const SYNTHETIC_THUMBNAIL_DELAY_MS = 3;
 /** Browser process wall-clock deadline, in milliseconds; separate from virtual fixture time. */
 const browserTimeoutMs = (process.argv[3] || 'admin_panel_lifecycle.html') === 'admin_panel_lifecycle.html' ? 90000 : 45000;
 /** Allow cold hosted runners extra time for a disposable Chromium DevTools endpoint. */
@@ -93,7 +113,7 @@ async function attachKeyboard(profilePath) {
                 break;
             }
         } catch { /* Chromium has not finished creating this owned profile. */ }
-        await new Promise(/** Poll only this owned profile's endpoint file. @param {function(): void} resolve Continue the bounded discovery loop. @return {NodeJS.Timeout} Timer handle ignored by the promise executor. */ resolve => setTimeout(resolve, 20));
+        await new Promise(/** Poll only this owned profile's endpoint file. @param {function(): void} resolve Continue the bounded discovery loop. @return {NodeJS.Timeout} Timer handle ignored by the promise executor. */ resolve => setTimeout(resolve, PROFILE_DISCOVERY_POLL_MS));
     }
     if (!endpoint) throw new Error('Owned Chromium debugging endpoint unavailable after ' + browserStartupTimeoutMs + 'ms');
     debuggingSocket = new WebSocket(endpoint);
@@ -126,7 +146,7 @@ async function attachKeyboard(profilePath) {
     function command(method, params = {}, sessionId = undefined) {
         const id = ++sequence;
         return new Promise(/** Register one command before writing its protocol request. @param {function(Record<string, unknown>): void} resolve Matching response consumer. @param {function(Error): void} reject Protocol failure consumer. @return {void} Stores request-local completion callbacks and timeout. */ (resolve, reject) => {
-            const timer = setTimeout(/** Reject only the expired command and release its registry entry. @return {void} Does not close a user-owned browser. */ () => { requests.delete(id); reject(new Error('Owned Chromium protocol timeout: ' + method)); }, 5000);
+            const timer = setTimeout(/** Reject only the expired command and release its registry entry. @return {void} Does not close a user-owned browser. */ () => { requests.delete(id); reject(new Error('Owned Chromium protocol timeout: ' + method)); }, DEVTOOLS_COMMAND_TIMEOUT_MS);
             requests.set(id, {resolve, reject, timer});
             debuggingSocket.send(JSON.stringify({id, method, params, sessionId}));
         });
@@ -175,7 +195,7 @@ const preloadResourceMetrics = new Map();
 // Type: number; Units: milliseconds; Scope: one synthetic thumbnail response;
 // Consumers: serveFixture; Rationale: three milliseconds make simultaneous
 // admissions measurable while retaining a fast deterministic fixture.
-const syntheticThumbnailDelayMs = 3;
+const syntheticThumbnailDelayMs = SYNTHETIC_THUMBNAIL_DELAY_MS;
 
 /**
  * Serve the single synthetic document and confined public JavaScript assets.
@@ -307,7 +327,7 @@ try {
             result = await readFixtureResult();
             if (/^BROWSER (PASS|FAIL)/.test(result)) break;
             if (pageErrors.length > 0) throw new Error('Unhandled fixture exception: ' + pageErrors[0]);
-            await new Promise(/** Pace bounded assertion-result polling. @param {function(): void} resolve Continue the result loop. @return {NodeJS.Timeout} Timer handle ignored by the promise executor. */ resolve => setTimeout(resolve, 100));
+            await new Promise(/** Pace bounded assertion-result polling. @param {function(): void} resolve Continue the result loop. @return {NodeJS.Timeout} Timer handle ignored by the promise executor. */ resolve => setTimeout(resolve, FIXTURE_RESULT_POLL_MS));
         }
         if (!/^BROWSER (PASS|FAIL)/.test(result)) {
             result = 'BROWSER FAIL: fixture deadline ' + assertionTimeoutMs + 'ms expired; last progress: ' + (result || 'no assertion output');

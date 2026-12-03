@@ -65,7 +65,7 @@ use function Gallery\Services\upload_ingestion_schema_status;
  * @param TExpected $expected Value expected to match strictly, including its collection shape.
  * @param TActual $actual Value compared by strict equality, including its collection shape.
  * @param string $label Assertion label.
- * @return void Returns normally only when expected and actual match strictly.
+ * @return void Returns normally when expected and actual match strictly.
  */
 function mutation_policy_assert_same(
     mixed $expected,
@@ -85,6 +85,7 @@ function mutation_policy_assert_same(
  *
  * @param bool $condition Condition to verify.
  * @param string $label Assertion label.
+ * @return void Returns normally when the mutation policy condition is true.
  */
 function mutation_policy_assert_true(bool $condition, string $label): void
 {

@@ -28,9 +28,20 @@
  *   - The server registry, persisted state machine, and short-lived per-job lock remain authoritative.
  */
 
+/**
+ * Wait 120 milliseconds between persisted maintenance steps in the browser loop.
+ * Type: number. Units: milliseconds. Scope: one maintenance job's sequential execution.
+ * Consumers: continueLoop() step scheduling.
+ * Rationale: yield between server-authoritative steps while keeping the UI responsive.
+ */
 const STEP_DELAY_MS = 120;
 
-/** Parse one inert JSON bootstrap block and return a safe fallback on malformed data. */
+/** Parse one inert JSON bootstrap block and return a safe fallback on malformed data.
+ * @param {ParentNode} root Document or fragment containing the bootstrap node.
+ * @param {string} selector Selector identifying the inert JSON node.
+ * @param {unknown} fallback Value returned when the node is absent, invalid, or null.
+ * @returns {unknown} Parsed JSON value or the supplied fallback.
+ */
 function parseJsonScript(root, selector, fallback) {
     const node = root.querySelector(selector);
     if (!node) return fallback;
@@ -41,18 +52,29 @@ function parseJsonScript(root, selector, fallback) {
     }
 }
 
-/** Normalize one browser-facing numeric value without allowing NaN into progress calculations. */
+/** Normalize one browser-facing numeric value without allowing NaN into progress calculations.
+ * @param {unknown} value Input value accepted by Number conversion.
+ * @param {number} fallback Finite fallback used when conversion is not finite.
+ * @returns {number} Finite numeric value or fallback.
+ */
 function finiteNumber(value, fallback = 0) {
     const number = Number(value);
     return Number.isFinite(number) ? number : fallback;
 }
 
-/** Format one non-negative integer for the active browser locale. */
+/** Format one non-negative integer for the active browser locale.
+ * @param {unknown} value Candidate count value.
+ * @returns {string} Locale-formatted rounded non-negative integer.
+ */
 function formatNumber(value) {
     return Math.max(0, Math.round(finiteNumber(value))).toLocaleString();
 }
 
-/** Format a byte count using compact binary units without claiming unknown measurements. */
+/** Format a byte count using compact binary units without claiming unknown measurements.
+ * @param {unknown} value Candidate byte count.
+ * @param {string} unknown Text used when the count is unavailable or invalid.
+ * @returns {string} Compact binary-unit byte count or unknown label.
+ */
 function formatBytes(value, unknown = 'Unknown') {
     if (value === null || value === undefined || value === '') return unknown;
     let bytes = finiteNumber(value, NaN);
@@ -67,7 +89,10 @@ function formatBytes(value, unknown = 'Unknown') {
     return `${bytes.toFixed(precision)} ${units[unit]}`;
 }
 
-/** Format a persisted duration in compact hour/minute/second notation. */
+/** Format a persisted duration in compact hour/minute/second notation.
+ * @param {unknown} seconds Candidate duration in seconds.
+ * @returns {string} Non-negative duration formatted in hours, minutes, and seconds.
+ */
 function formatDuration(seconds) {
     const total = Math.max(0, Math.round(finiteNumber(seconds)));
     const hours = Math.floor(total / 3600);
@@ -78,7 +103,10 @@ function formatDuration(seconds) {
     return `${secs}s`;
 }
 
-/** Convert one stable internal key into a readable fallback label. */
+/** Convert one stable internal key into a readable fallback label.
+ * @param {unknown} value Internal key value.
+ * @returns {string} Human-readable title-cased fallback label.
+ */
 function humanize(value) {
     return String(value || '')
         .replace(/[._-]+/g, ' ')
@@ -120,7 +148,11 @@ function createButton(label, className, action, disabled = false) {
     return button;
 }
 
-/** Resolve one task key through the server-presented translated immutable plan. */
+/** Resolve one task key through the server-presented translated immutable plan.
+ * @param {{plan?:{tasks?:Array<{key?:string, display_label?:string, label?:string}>}}|null} job Server-presented immutable plan, if available.
+ * @param {string} key Stable task key to find.
+ * @returns {string} Translated task label or a humanized key fallback.
+ */
 function taskLabel(job, key) {
     const task = (job?.plan?.tasks || []).find((candidate) => candidate?.key === key);
     return String(task?.display_label || task?.label || humanize(key));
@@ -238,7 +270,13 @@ function setupOneMaintenanceCenter(root) {
         taskTabs.dataset.activeTab = tabId;
     }
 
-    /** Send one bounded same-origin request and require the server-authoritative job envelope. */
+    /** Send one bounded same-origin request and require the server-authoritative job envelope.
+     * @param {string} url Same-origin maintenance endpoint URL.
+     * @param {Object<string, string|number|boolean|Array<string|number>>} fields Request fields; arrays are sent as repeated bracketed keys.
+     * @param {string} method HTTP method, defaulting to POST.
+     * @returns {Promise<Record<string, unknown>>} Authoritative job object from the validated response.
+     * @throws {Error} When the endpoint is absent, the request fails, or the job envelope is invalid.
+     */
     async function request(url, fields = {}, method = 'POST') {
         if (!url) throw new Error(strings.request_failed || 'Missing maintenance endpoint.');
         const options = {method, credentials: 'same-origin', headers: {'Accept': 'application/json'}};
@@ -263,7 +301,10 @@ function setupOneMaintenanceCenter(root) {
         return payload.job;
     }
 
-    /** Show or clear a browser/request interruption without altering persisted job state. */
+    /** Show or clear a browser/request interruption without altering persisted job state.
+     * @param {string} message Interruption text, or an empty string to clear it.
+     * @returns {void} Updates the browser error region when it exists.
+     */
     function setBrowserError(message = '') {
         if (!browserError) return;
         browserError.textContent = message;
@@ -582,7 +623,9 @@ function setupOneMaintenanceCenter(root) {
 
     }
 
-    /** Render bounded persisted recent activity, warnings, and errors. */
+    /** Render bounded persisted recent activity, warnings, and errors.
+     * @returns {void} Replaces the activity list and diagnostic summaries from current job state.
+     */
     function renderActivityAndDiagnostics() {
         if (activity) {
             activity.replaceChildren();
@@ -911,7 +954,9 @@ function setupOneMaintenanceCenter(root) {
     if (job?.status === 'running') void continueLoop('execution');
 }
 
-/** Initialize every Maintenance Center surface in the current document. */
+/** Initialize every Maintenance Center surface in the current document.
+ * @returns {void} Binds each rendered maintenance center independently.
+ */
 export function setupAdminMaintenanceCenter() {
     document.querySelectorAll('[data-maintenance-center]').forEach(setupOneMaintenanceCenter);
 }

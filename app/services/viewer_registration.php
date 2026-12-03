@@ -99,22 +99,82 @@ use function Gallery\Models\viewer_registration_model_verification_delete_for_re
 use function Gallery\Models\viewer_registration_model_verification_primary;
 use function Gallery\Models\viewer_registration_model_verification_resend;
 
+/**
+ * Persist the state for a staged request whose email is not yet verified.
+ * Type: string. Units: registration status code.
+ * Scope: open-origin viewer_registration_requests rows.
+ * Consumers: request creation, resend eligibility and lifecycle transitions.
+ * Rationale: distinguish unverified staging from verified and cancelled requests.
+ */
 const VIEWER_REGISTRATION_STATUS_PENDING = 'pending_verification';
 
+/**
+ * Persist the state for a staged request with a confirmed email address.
+ * Type: string. Units: registration status code.
+ * Scope: open-origin viewer_registration_requests rows.
+ * Consumers: activation eligibility and request lifecycle transitions.
+ * Rationale: retain verified staging authority separately until explicit activation.
+ */
 const VIEWER_REGISTRATION_STATUS_EMAIL_VERIFIED = 'email_verified';
 
+/**
+ * Persist the terminal state for a cancelled staged registration request.
+ * Type: string. Units: registration status code.
+ * Scope: open-origin viewer_registration_requests rows.
+ * Consumers: mode-transition retirement and cancellation workflows.
+ * Rationale: ensure cancellation remains durable if open registration is later re-enabled.
+ */
 const VIEWER_REGISTRATION_STATUS_CANCELLED = 'cancelled';
 
+/**
+ * Identify the singleton capacity-state row for staged registrations.
+ * Type: string. Units: database state-row key.
+ * Scope: viewer registration admission, recount and cleanup.
+ * Consumers: registration and security-operation capacity locks.
+ * Rationale: serialize staged-request capacity changes through one stable state owner.
+ */
 const VIEWER_REGISTRATION_STATE_KEY = 'pending_requests';
 
+/**
+ * Name the session namespace holding a viewer-registration activation grant.
+ * Type: string. Units: session-map namespace key.
+ * Scope: pre-authentication viewer activation.
+ * Consumers: activation grant issue, validation and clearing helpers.
+ * Rationale: keep activation authority isolated from ordinary viewer authentication state.
+ */
 const VIEWER_REGISTRATION_ACTIVATION_NAMESPACE = 'viewer_registration_activation';
 
+/**
+ * Bound resend verification-token rows retained for one staged request.
+ * Type: integer. Units: child token rows per registration request.
+ * Scope: one request's active resend authorities.
+ * Consumers: resend issuance cap.
+ * Rationale: limit retained authority while preserving existing valid sibling tokens.
+ */
 const VIEWER_REGISTRATION_RESEND_TOKEN_CAP = 12;
+
+/**
+ * Bound the default invitation rows returned to the Admin invitation list.
+ * Type: integer. Units: invitation rows per list call.
+ * Scope: viewer_invitation_list_for_admin() when callers omit a limit.
+ * Consumers: Admin invitation list query default.
+ * Rationale: preserve the current bounded first-page result while allowing explicit limits.
+ */
+const VIEWER_REGISTRATION_ADMIN_INVITATION_DEFAULT_LIMIT = 100;
+
+/**
+ * Bound expired staged registration rows reclaimed under the state-row lock.
+ * Type: integer. Units: request rows per cleanup call.
+ * Scope: viewer registration maintenance cleanup.
+ * Consumers: viewer_registration_cleanup_requests_locked() default.
+ * Rationale: retain the existing capped cleanup slice and recount capacity after deletion.
+ */
+const VIEWER_REGISTRATION_CLEANUP_DEFAULT_BATCH = 1000;
 
 /**
  * Return the aggregate schema capability for the dormant Phase 0.5 registration foundation.
  *
- * @return array Aggregate three-state schema inspection result.
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Three-state aggregate inspection for every table and column required by registration.
  */
 function viewer_registration_schema_status(): array
 {
@@ -520,7 +580,7 @@ function viewer_registration_pending_has_sent_valid_verification_authority(
  * The existing nullable viewer_invitation_id column is the authoritative origin marker;
  * no parallel registration-origin column is required.
  *
- * @param array $row Registration-request row.
+ * @param array{viewer_invitation_id?:int|string|null} $row Registration-request origin marker; a positive id identifies an invitation-backed request.
  * @return bool True only when the row is backed by a positive invitation id.
  */
 function viewer_registration_request_is_invitation_backed(array $row): bool
@@ -531,7 +591,7 @@ function viewer_registration_request_is_invitation_backed(array $row): bool
 /**
  * Return whether one staged registration originated from open registration.
  *
- * @param array $row Registration-request row.
+ * @param array{viewer_invitation_id?:int|string|null} $row Registration-request origin marker; a missing, null, or non-positive id identifies open origin.
  * @return bool True only when no invitation capability backs the row.
  */
 function viewer_registration_request_is_open_origin(array $row): bool
@@ -546,7 +606,7 @@ function viewer_registration_request_is_open_origin(array $row): bool
  * staged authority progresses. The policy that existed when the row was created is
  * never treated as durable authority.
  *
- * @param array $row Registration-request row.
+ * @param array{viewer_invitation_id?:int|string|null} $row Registration-request origin marker used when current mode is invite-only; other modes still follow the mode policy.
  * @return bool True when the current policy permits this request origin to continue.
  */
 function viewer_registration_request_allowed_by_current_mode(array $row): bool
@@ -625,10 +685,12 @@ function viewer_invitation_inspect(string $token): ?array
 /**
  * Return a bounded administrator-facing invitation list without exposing token hashes.
  *
- * @param int $limit Maximum invitation rows to return.
+ * @param int $limit Maximum invitation rows to return; defaults to 100.
  * @return array<int,array<string,mixed>> Invitation operational rows with derived state.
  */
-function viewer_invitation_list_for_admin(int $limit = 100): array
+function viewer_invitation_list_for_admin(
+    int $limit = VIEWER_REGISTRATION_ADMIN_INVITATION_DEFAULT_LIMIT,
+): array
 {
     if (
         $limit < 1
@@ -962,10 +1024,12 @@ function viewer_registration_capacity_recount_locked(): int
  *
  * The caller must hold the singleton registration-state row lock.
  *
- * @param int $limit Maximum rows reclaimed.
+ * @param int $limit Maximum rows reclaimed; defaults to 1000.
  * @return int Remaining staged-row count.
  */
-function viewer_registration_cleanup_requests_locked(int $limit = 1000): int
+function viewer_registration_cleanup_requests_locked(
+    int $limit = VIEWER_REGISTRATION_CLEANUP_DEFAULT_BATCH,
+): int
 {
     return viewer_registration_model_cleanup_requests_locked(
         VIEWER_REGISTRATION_STATE_KEY,

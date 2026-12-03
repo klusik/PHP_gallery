@@ -328,6 +328,8 @@ function admin_gallery_metadata_organizer_route_gallery(): ?array
 
 /**
  * Handle the dedicated metadata-organizer preview batch JSON route.
+ *
+ * @return void Authorizes and emits the preview response when the gallery is valid.
  */
 function cms_admin_metadata_organizer_preview_batch(): void
 {
@@ -345,6 +347,8 @@ function cms_admin_metadata_organizer_preview_batch(): void
 
 /**
  * Handle the dedicated metadata-organizer apply batch JSON route.
+ *
+ * @return void Authorizes and applies the batch for a valid gallery.
  */
 function cms_admin_metadata_organizer_apply_date_plan_batch(): void
 {

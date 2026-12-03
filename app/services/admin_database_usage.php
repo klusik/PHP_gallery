@@ -57,6 +57,17 @@ use function Gallery\Core\cms_config;
 const ADMIN_DATABASE_USAGE_ANALYZE_BATCH_SIZE = 5;
 
 /**
+ * Limit the dashboard ranking to the largest database tables by default.
+ * Type: int
+ * Units: ranked database table rows
+ * Scope: default dashboard table list size when no explicit limit is supplied
+ * Consumers: admin_database_usage_finalize_table_rows
+ * Rationale: keep the dashboard ranking compact while explicit callers may request another bound.
+ * Value: 10 rows
+ */
+const ADMIN_DATABASE_USAGE_DEFAULT_TABLE_ROW_LIMIT = 10;
+
+/**
  * Return table names that represent gallery content or gallery-derived metadata.
  *
  * These tables are the database counterpart to the filesystem gallery storage:
@@ -64,7 +75,7 @@ const ADMIN_DATABASE_USAGE_ANALYZE_BATCH_SIZE = 5;
  * AI metadata rows, analysis jobs, and tracked thumbnail variants. Runtime logs,
  * telemetry, settings, accounts, and update state remain outside this number.
  *
- * @return array<int string>.
+ * @return list<string> Gallery-content table names included in database usage totals.
  */
 function admin_database_usage_gallery_table_names(): array
 {
@@ -347,8 +358,8 @@ function admin_database_usage_quote_identifier(string $identifier): string
 /**
  * Normalize ANALYZE TABLE rows for admin logs.
  *
- * @param array $messages Raw rows.
- * @return array<int, array<string, string>> Normalized rows.
+ * @param list<array<string,mixed>> $messages Raw ANALYZE TABLE result rows.
+ * @return list<array{table:string,operation:string,message_type:string,message_text:string}> Normalized log-safe result rows.
  */
 function admin_database_usage_normalize_analyze_messages(array $messages): array
 {
@@ -394,7 +405,7 @@ function admin_database_usage_current_database_name(): string
  * Return raw table-size rows from information_schema.TABLES.
  *
  * @param string $databaseName Database name value.
- * @return array<int array<string, mixed>>.
+ * @return list<array<string,mixed>> Raw database table metadata rows for the selected schema.
  */
 function admin_database_usage_table_rows(string $databaseName): array
 {
@@ -405,7 +416,7 @@ function admin_database_usage_table_rows(string $databaseName): array
  * Build a safe unavailable-state payload.
  *
  * @param string $reason Reason value.
- * @return array<string mixed>.
+ * @return array<string,mixed> Safe unavailable-state payload with empty rows and the supplied diagnostic reason.
  */
 function admin_database_usage_unavailable(string $reason): array
 {
@@ -578,7 +589,7 @@ function admin_database_usage_normalize_table_row(
 function admin_database_usage_finalize_table_rows(
     array $rows,
     int $totalBytes,
-    int $limit = 10,
+    int $limit = ADMIN_DATABASE_USAGE_DEFAULT_TABLE_ROW_LIMIT,
 ): array {
     usort($rows, static function (array $left, array $right): int {
         $bytesCompare =

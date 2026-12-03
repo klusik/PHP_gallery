@@ -50,6 +50,25 @@ use function Gallery\Core\e;
 use function Gallery\Core\run_migrations;
 
 /**
+ * Default the wall-clock budget for one GitHub release discovery check.
+ * Type: float. Units: seconds. Scope: one complete public release check.
+ * Consumers: check_application_update default argument before environment
+ *     clamping and deadline admission.
+ * Rationale: Eight seconds leaves time for multiple bounded metadata requests
+ *     while the existing PHP execution and per-request caps remain in force.
+ */
+const APPLICATION_UPDATE_GITHUB_CHECK_DEFAULT_BUDGET_SECONDS = 8.0;
+
+/**
+ * Keep cached update metadata reusable for one hour by default.
+ * Type: int. Units: seconds. Scope: one installation's GitHub update status.
+ * Consumers: Admin status cache lookup and installed-version reconciliation.
+ * Rationale: Passive Admin reads reuse recent provider data without issuing
+ *     another GitHub request; explicit Force checks retain their own path.
+ */
+const APPLICATION_UPDATE_STATUS_CACHE_TTL_SECONDS = 3600;
+
+/**
  * Application update service model.
  *
  * This module owns GitHub version checks, cached update status, release ZIP download,
@@ -148,12 +167,15 @@ function application_update_resolve_stable_tag(
  * availability never determines whether an installable release is offered.
  *
  * @param bool $force Whether to include the legacy branch marker diagnostics.
- * @param float $requestedBudgetSeconds Preferred wall-clock budget for the complete check.
+ * @param float $requestedBudgetSeconds Preferred total wall-clock budget in
+ *     seconds; defaults to the service policy and is clamped to 2..10 seconds
+ *     and the current PHP execution allowance.
  * @return array{current_version:string,latest_version:?string,branch:string,repository:string,update_available:bool,version_sources:array<string,string>,version_source:string,error:?string,diagnostic:string,stable_release:?array{version:string,tag:string,commit:string,release_id:int,asset_id:int,url:string,bytes:int,sha256:string},discovery_state:string,discovery_reason:string,discovery_evidence?:array{endpoint:string,http_status:int},...<string,mixed>} Published offer or a non-installing discovery result.
  */
 function check_application_update(
     bool $force = false,
-    float $requestedBudgetSeconds = 8.0,
+    float $requestedBudgetSeconds =
+        APPLICATION_UPDATE_GITHUB_CHECK_DEFAULT_BUDGET_SECONDS,
 ): array {
     $waitState = application_update_github_wait_state();
     if (!empty($waitState['active'])) {
@@ -350,13 +372,15 @@ function application_update_discovery_unlock(mixed $lock): void
  * Return a cache-aware update status for the admin page.
  *
  * @param bool $force Force value.
- * @param int $ttlSeconds Cache lifetime in seconds.
+ * @param int $ttlSeconds Cache lifetime in seconds; defaults to the shared
+ *     update-status cache policy, with the cache helper's existing 60-second
+ *     minimum.
  * @param bool $onlyIfDue Whether a scheduled check should skip a recent concurrent discovery.
  * @return array<string,mixed> Structured result data for the caller.
  */
 function application_update_status_for_admin(
     bool $force = false,
-    int $ttlSeconds = 3600,
+    int $ttlSeconds = APPLICATION_UPDATE_STATUS_CACHE_TTL_SECONDS,
     bool $onlyIfDue = false,
 ): array {
     if (!$force) {
@@ -438,7 +462,10 @@ function application_update_installed_status(
     ) ?? throw new RuntimeException(
         'Installed package version is unavailable.',
     );
-    $status = cached_application_update_check(3600, false);
+    $status = cached_application_update_check(
+        APPLICATION_UPDATE_STATUS_CACHE_TTL_SECONDS,
+        false,
+    );
     $release = $status['stable_release'] ?? null;
     $latest = is_array($release) && application_update_stable_release_identity_valid($release)
         ? $release['version'] : null;
@@ -474,7 +501,7 @@ function application_update_installed_status(
 /**
  * Return the next safe GitHub request time according to saved rate-limit policy data.
  *
- * @return array Structured result data for the caller.
+ * @return array{active:bool,now:int,next_allowed_at:int,retry_after_until:int,primary_reset_at:int,next_allowed_label:string} Current persisted GitHub backoff state and display label.
  */
 function application_update_github_wait_state(): array
 {
@@ -512,7 +539,7 @@ function application_update_rate_limited_status(array $waitState): array
 /**
  * Return persisted GitHub API diagnostics for the update page.
  *
- * @return array Structured result data for the caller.
+ * @return array{last_checked_at:int,last_checked_label:string,last_status:string,last_url:string,last_from_cache:bool,limit:string,remaining:string,used:string,resource:string,reset_at:int,reset_label:string,retry_after:string,etag:string,last_modified:string,wait:array{active:bool,now:int,next_allowed_at:int,retry_after_until:int,primary_reset_at:int,next_allowed_label:string}} Persisted GitHub rate-limit, cache, and backoff diagnostics.
  */
 function application_update_github_api_status(): array
 {

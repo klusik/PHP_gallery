@@ -52,6 +52,17 @@ use function Gallery\Core\run_migrations;
 require_once __DIR__ . '/updates_request.php';
 
 /**
+ * Set how long the update badge can reuse a previous remote check.
+ * Type: int
+ * Units: seconds
+ * Scope: cached remote update check reuse for navigation badges
+ * Consumers: cached_application_update_check and its manual badge caller
+ * Rationale: avoid repeated GitHub checks during normal navigation while allowing explicit refresh.
+ * Value: 3,600 seconds
+ */
+const APPLICATION_UPDATE_CHECK_DEFAULT_CACHE_TTL_SECONDS = 3600;
+
+/**
  * Application update service model.
  *
  * This module owns GitHub version checks, cached update status, release ZIP download,
@@ -113,12 +124,12 @@ function application_update_assert_gallery_edit_enforcement(string $sourceRoot):
 /**
  * Return a cached update check for small UI badges.
  *
- * @param int $ttlSeconds Ttl seconds value.
+ * @param int $ttlSeconds Cache age limit in seconds.
  * @param bool $refreshWhenStale Refresh when stale value.
  * @return array{current_version:string,latest_version:?string,branch:string,repository:string,update_available:bool,version_sources:array<string,string>,version_source:string,error:?string,diagnostic?:string,remote_older_than_installed?:bool,remote_marker_missing?:bool,github_policy_wait?:array<string,int|bool|string>,local_cache_only?:bool} Cached remote update status, or an empty array when no result is available.
  */
 function cached_application_update_check(
-    int $ttlSeconds = 3600,
+    int $ttlSeconds = APPLICATION_UPDATE_CHECK_DEFAULT_CACHE_TTL_SECONDS,
     bool $refreshWhenStale = false,
 ): array {
     static $requestCache = null;
@@ -171,7 +182,7 @@ function cached_application_update_check(
 /**
  * Return a safe placeholder when no local update metadata has been cached yet.
  *
- * @return array Structured result data for the caller.
+ * @return array{current_version:string,latest_version:?string,branch:string,repository:string,update_available:bool,version_sources:array<string,string>,version_source:string,error:?string,diagnostic?:string,remote_older_than_installed?:bool,remote_marker_missing?:bool,github_policy_wait?:array<string,int|bool|string>,local_cache_only?:bool} Safe local placeholder when no remote update status is cached.
  */
 function application_update_unknown_cached_status(): array
 {
@@ -194,7 +205,8 @@ function application_update_unknown_cached_status(): array
  *
  * Part of the related application service.
  *
- * @param array $status Status value.
+ * @param array<string,mixed> $status Cached remote update status to encode for badge reads.
+ * @return void Stores the JSON status and its cache timestamp when encoding succeeds.
  */
 function cache_application_update_check(array $status): void
 {
@@ -216,7 +228,9 @@ function cache_application_update_check(array $status): void
 function application_update_pending(): bool
 {
     // $status stores an intermediate value used by the surrounding gallery workflow.
-    $status = cached_application_update_check(3600);
+    $status = cached_application_update_check(
+        APPLICATION_UPDATE_CHECK_DEFAULT_CACHE_TTL_SECONDS,
+    );
     return application_update_status_is_pending($status);
 }
 
@@ -698,7 +712,7 @@ function install_application_beta(string $commitId): array
 /**
  * Restore the published stable release using the shared updater.
  *
- * @return array Structured result data for the caller.
+ * @return array{id:string,status:string,stage:string,stage_percent:int,attempts:int,progress:array<string,int|string|float|bool|null>,retry_at:int,error:?array{message?:string,reference?:string,retryable?:bool},transfer:array<string,int|string>,failure_history:list<array<string,mixed>>,can_resume:bool,can_cancel:bool,can_rollback:bool,can_reset:bool,...<string,mixed>} Public-safe durable update job returned by the shared updater.
  */
 function restore_application_stable_release(): array
 {
@@ -708,7 +722,7 @@ function restore_application_stable_release(): array
 /**
  * Backward-compatible wrapper for the stable release restore.
  *
- * @return array Structured result data for the caller.
+ * @return array{id:string,status:string,stage:string,stage_percent:int,attempts:int,progress:array<string,int|string|float|bool|null>,retry_at:int,error:?array{message?:string,reference?:string,retryable?:bool},transfer:array<string,int|string>,failure_history:list<array<string,mixed>>,can_resume:bool,can_cancel:bool,can_rollback:bool,can_reset:bool,...<string,mixed>} Public-safe durable update job returned by the shared updater.
  */
 function restore_application_stable_backup(): array
 {
@@ -718,7 +732,7 @@ function restore_application_stable_backup(): array
 /**
  * Reinstall a compatible published stable release and remove unmanaged application files.
  *
- * @return array Structured result data for the caller.
+ * @return array{id:string,status:string,stage:string,stage_percent:int,attempts:int,progress:array<string,int|string|float|bool|null>,retry_at:int,error:?array{message?:string,reference?:string,retryable?:bool},transfer:array<string,int|string>,failure_history:list<array<string,mixed>>,can_resume:bool,can_cancel:bool,can_rollback:bool,can_reset:bool,...<string,mixed>} Public-safe durable update job returned by the shared updater.
  */
 function clean_reinstall_current_application_version(): array
 {
@@ -741,7 +755,7 @@ function application_update_nav_label(bool $pending): string
 /**
  * Install a newer published stable release over application-managed files.
  *
- * @return array Structured result data for the caller.
+ * @return array{id:string,status:string,stage:string,stage_percent:int,attempts:int,progress:array<string,int|string|float|bool|null>,retry_at:int,error:?array{message?:string,reference?:string,retryable?:bool},transfer:array<string,int|string>,failure_history:list<array<string,mixed>>,can_resume:bool,can_cancel:bool,can_rollback:bool,can_reset:bool,...<string,mixed>} Public-safe durable update job returned by the shared updater.
  */
 function install_application_update(): array
 {

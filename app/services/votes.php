@@ -115,6 +115,7 @@ function current_votes_for_images(array $imageIds): array
  * Delete the current logged-in user or anonymous visitor's vote for an image.
  *
  * @param int $imageId Image identifier.
+ * @return void Deletes the authenticated viewer's vote or the anonymous visitor's vote for this image.
  */
 function delete_current_vote_for_image(int $imageId): void
 {
@@ -132,6 +133,7 @@ function delete_current_vote_for_image(int $imageId): void
  *
  * @param int $imageId Image identifier.
  * @param int $vote Vote value.
+ * @return void Upserts the authenticated viewer's vote or the anonymous visitor's vote with the current timestamp.
  */
 function save_current_vote_for_image(int $imageId, int $vote): void
 {

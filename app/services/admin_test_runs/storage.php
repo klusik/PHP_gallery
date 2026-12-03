@@ -229,7 +229,7 @@ function admin_test_run_listing_report(string $directory): array
  *
  * @param string $path JSON file path.
  *
- * @return array<string,mixed>
+ * @return array<string,mixed> Decoded JSON object fields, or an empty array when the file is absent, unreadable, empty, or invalid.
  */
 function admin_test_run_read_json(string $path): array
 {
@@ -569,12 +569,21 @@ function admin_test_run_request_records(string $token): array
 }
 
 /**
+ * Keep the Admin recent-report page's initial page size aligned with its caller.
+ * @var int
+ * Units: finalized reports. Scope: Admin diagnostics report listing.
+ * Consumers: admin_test_run_recent_reports() default argument.
+ * Rationale: match the existing default requested by the diagnostics panel.
+ */
+const ADMIN_TEST_RUN_RECENT_REPORTS_DEFAULT_LIMIT = 10;
+
+/**
  * Return recent finalized reports for the Admin diagnostics panel.
  *
  * @param int $limit Maximum number of reports to return, defaulting to ten.
  * @return list<array{token:string,created_at:string,finalized_at:string,target_page:string,target:string,request_count:int,peak_concurrency:int,all_closed:bool,zip_available:bool}> Current Admin's newest finalized reports.
  */
-function admin_test_run_recent_reports(int $limit = 10): array
+function admin_test_run_recent_reports(int $limit = ADMIN_TEST_RUN_RECENT_REPORTS_DEFAULT_LIMIT): array
 {
     $root = admin_test_run_root();
     $items = @scandir($root);

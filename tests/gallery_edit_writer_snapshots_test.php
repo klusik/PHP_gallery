@@ -289,7 +289,7 @@ gallery_snapshot_expect_conflict(
      * @return array<string,mixed> Would-be gallery row; this case must throw instead.
      * @author Rudolf Klusal
      */
-    static fn() => $cover(7, 13, $old),
+    static fn(): array => $cover(7, 13, $old),
 );
 gallery_writer_check(
     $GLOBALS['gallery_snapshot_fixture']['sidecars'] === [],
@@ -305,7 +305,7 @@ gallery_snapshot_expect_conflict(
      * @return array<string,mixed> Would-be gallery row; changed ownership must throw instead.
      * @author Rudolf Klusal
      */
-    static fn() => $cover(7, 13, $old),
+    static fn(): array => $cover(7, 13, $old),
 );
 gallery_writer_check(
     $GLOBALS['gallery_snapshot_fixture']['rows'][7] === $current,
@@ -618,7 +618,7 @@ gallery_snapshot_expect_conflict(
      * @return array<string,mixed> Would-be fresh plan; row mismatch must throw instead.
      * @author Rudolf Klusal
      */
-    static fn() => $refreshPlan($plan),
+    static fn(): array => $refreshPlan($plan),
 );
 gallery_writer_check(
     count($GLOBALS['gallery_snapshot_fixture']['events']) === 1,
@@ -643,7 +643,7 @@ gallery_snapshot_expect_conflict(
      * @return array<string,mixed> Would-be fresh plan; item mismatch must throw instead.
      * @author Rudolf Klusal
      */
-    static fn() => $refreshPlan($plan),
+    static fn(): array => $refreshPlan($plan),
 );
 $emptyPlan = array_replace($plan, ['selected_image_ids' => [], 'items' => []]);
 gallery_snapshot_reset(['rows' => [7 => $current], 'rebuilt' => $changedPlan]);
@@ -660,7 +660,7 @@ gallery_snapshot_expect_conflict(
      * @return array<string,mixed> Would-be fresh plan; missing selection must throw instead.
      * @author Rudolf Klusal
      */
-    static fn() => $refreshPlan($unknownSelection),
+    static fn(): array => $refreshPlan($unknownSelection),
 );
 
 $sync = gallery_snapshot_subject(

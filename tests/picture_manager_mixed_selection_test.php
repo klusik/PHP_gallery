@@ -40,6 +40,7 @@ require_once __DIR__ . '/support/php_source.php';
  *
  * @param bool $condition Assertion result.
  * @param string $label Failure label.
+ * @return void Returns normally when the mixed-selection contract holds.
  */
 function picture_manager_mixed_assert(bool $condition, string $label): void
 {
@@ -302,13 +303,19 @@ picture_manager_mixed_assert(
     'Physical gallery cards must not become native drag sources.',
 );
 
-$cacheKey = '20261127-gallery-move-v2';
+$cacheRevision = '20261127-gallery-move-v3-20261203-r1';
 picture_manager_mixed_assert(
-    str_contains($entrypoint, $cacheKey),
+    str_contains(
+        $entrypoint,
+        './gallery-modules/picture-manager.js?v=' . $cacheRevision,
+    ),
     'Main browser entrypoint must bust the Picture manager module cache.',
 );
 picture_manager_mixed_assert(
-    str_contains($sidePanel, $cacheKey),
+    str_contains(
+        $sidePanel,
+        './picture-manager.js?v=' . $cacheRevision,
+    ),
     'Admin side-panel import must use the same Picture manager cache revision.',
 );
 

@@ -83,12 +83,37 @@ declare(strict_types=1);
 
 namespace Gallery\Services;
 
+/**
+ * Name the persisted site-level public thumbnail renderer setting.
+ * Type: string. Units: app-setting key. Scope: selected-gallery public cards.
+ * Consumers: renderer mode read and save helpers.
+ * Rationale: Keep the persisted key stable for existing installations.
+ */
 const PUBLIC_THUMBNAIL_RENDERING_SETTING_KEY = 'public_thumbnail_rendering_mode';
 
+/**
+ * Identify the browser-selected responsive thumbnail rendering mode.
+ * Type: string. Units: renderer mode identifier. Scope: selected-gallery cards.
+ * Consumers: mode validation, selection, and markup policy.
+ * Rationale: Preserve the installed responsive pipeline as a supported mode.
+ */
 const PUBLIC_THUMBNAIL_RENDERING_RESPONSIVE = 'responsive';
 
+/**
+ * Identify the small-first progressive thumbnail rendering mode.
+ * Type: string. Units: renderer mode identifier. Scope: selected-gallery cards.
+ * Consumers: mode validation, selection, and markup policy.
+ * Rationale: Preserve the small-first sharpening pipeline as a supported mode.
+ */
 const PUBLIC_THUMBNAIL_RENDERING_PROGRESSIVE = 'progressive';
 
+/**
+ * Select the renderer when the setting is absent or not a supported mode.
+ * Type: string. Units: renderer mode identifier. Scope: site-level preference.
+ * Consumers: mode normalization and effective mode resolution.
+ * Rationale: Progressive mode always renders a usable small image before any
+ *     JavaScript sharpening work.
+ */
 const PUBLIC_THUMBNAIL_RENDERING_DEFAULT =
     PUBLIC_THUMBNAIL_RENDERING_PROGRESSIVE;
 
@@ -111,8 +136,9 @@ function public_thumbnail_rendering_modes(): array
  * Unsupported values intentionally fall back to progressive so corrupted, stale, or manually edited
  * app_settings rows resolve to the current site default instead of selecting the legacy renderer unexpectedly.
  *
- * @param mixed $value Persisted or submitted rendering mode value.
- * @return string One of the supported public thumbnail rendering machine values.
+ * @param scalar|array<array-key,mixed>|object{}|resource|null $value Persisted or submitted candidate; only strings are accepted, all other types use the progressive default.
+ * @return 'progressive'|'responsive' A supported renderer identifier; invalid,
+ *     non-string, empty, and obsolete values resolve to the progressive default.
  */
 function public_thumbnail_rendering_mode_normalize(mixed $value): string
 {
@@ -147,8 +173,9 @@ function public_thumbnail_rendering_mode(): string
  * Invalid input is deliberately persisted as the progressive default instead of retaining an obsolete value.
  * This makes Admin POST handling deterministic while keeping validation and renderer fallback in one service.
  *
- * @param mixed $value Submitted rendering mode value.
- * @return string Normalized value that was persisted.
+ * @param scalar|array<array-key,mixed>|object{}|resource|null $value Submitted candidate; only the two supported strings are persisted, with every other type/value normalized to the progressive default.
+ * @return 'progressive'|'responsive' The normalized mode persisted to the
+ *     site-level setting.
  */
 function public_thumbnail_rendering_mode_save(mixed $value): string
 {
@@ -163,8 +190,9 @@ function public_thumbnail_rendering_mode_save(mixed $value): string
  * Both the Theme editor and centralized Settings hub use this helper so changing the renderer
  * has one canonical normalization path and one canonical cache/content-revision behavior.
  *
- * @param mixed $value Submitted rendering mode value.
- * @return string Normalized value that was persisted.
+ * @param scalar|array<array-key,mixed>|object{}|resource|null $value Submitted candidate normalized to one supported mode before persistence and revision handling.
+ * @return 'progressive'|'responsive' The normalized mode persisted to the
+ *     site-level setting, with the content revision advanced only on change.
  */
 function public_thumbnail_rendering_mode_save_with_revision(mixed $value): string
 {

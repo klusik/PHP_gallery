@@ -22,7 +22,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, TypedDict, Union
 
 from .. import http_transport
 from ..http_transport import GalleryKeyRedirectError, LINKED_INVENTORY_BATCH_SIZE, LocalThumbnail
@@ -49,6 +49,12 @@ from ..watcher.state import ConfigStore, WatcherConfig, capture_worker_config
 from ..watcher.workers import thumbnails
 from ..watcher.workers.watcher import WatcherThread, WATCHER_UPDATE_PAUSE_POLL_SECONDS
 from .policy import WATCHER_IMPORT_TREE_ROW_LIMIT
+
+# Purpose: Recheck manual-upload stop state while thumbnails are being prepared.
+# Type: float. Units: seconds. Scope: one ManualUploadThread thumbnail wait.
+# Consumers: ManualUploadThread.run_with_client_thumbnails. Rationale: retain
+# the existing 100 ms wake interval without busy polling pending futures.
+MANUAL_THUMBNAIL_RESULT_POLL_SECONDS = 0.1
 
 # Purpose: Observe the shared transport owner without releasing its pipeline lease.
 # Type: float. Units: seconds. Scope: one Import FIFO worker's transport wait.
@@ -81,6 +87,64 @@ IMPORT_RESUME_READ_ATTEMPTS = 3
 # Consumers: prepare_paused_import_resume and read_running_import_recovery.
 # Rationale: Increasing 100 ms and 200 ms waits cover state, binding or FIFO reads.
 IMPORT_RESUME_READ_RETRY_DELAYS_SECONDS = (0.1, 0.2)
+
+
+class _ImportJobControlPayload(TypedDict):
+    """Pause or resume event fields sent to the import interface.
+
+    Attributes:
+        generation (int): Worker generation owning the command result.
+        paused (bool): Whether the worker is paused after this event.
+    """
+
+    generation: int
+    paused: bool
+
+
+class _ImportJobProgressPayload(TypedDict):
+    """Progress event fields carrying one durable progress snapshot.
+
+    Attributes:
+        snapshot (ImportProgressSnapshot): Current bounded item and byte counts.
+    """
+
+    snapshot: ImportProgressSnapshot
+
+
+class _ImportJobCompletedPayload(TypedDict):
+    """Terminal worker event fields for the accepted import job.
+
+    Attributes:
+        generation (int): Worker generation that reached this boundary.
+        cancelled (bool): Whether cancellation was durably committed.
+        paused (bool): Whether a persistent pause was committed.
+        needs_review (bool): Whether durable completion requires review.
+    """
+
+    generation: int
+    cancelled: bool
+    paused: bool
+    needs_review: bool
+
+
+class _ImportThumbnailFallbackPayload(TypedDict):
+    """Fallback notice fields when local thumbnail preparation fails.
+
+    Attributes:
+        filename (str): Source filename associated with the fallback.
+        reason (str): Local decoder or thumbnail preparation error detail.
+    """
+
+    filename: str
+    reason: str
+
+
+ImportStructuredPayload = Union[
+    _ImportJobControlPayload,
+    _ImportJobProgressPayload,
+    _ImportJobCompletedPayload,
+    _ImportThumbnailFallbackPayload,
+]
 
 
 class ManualUploadThread(threading.Thread):
@@ -331,15 +395,33 @@ class ManualUploadThread(threading.Thread):
         return (not self.stop_event.is_set()
                 and not self._persistent_pause_requested.is_set())
 
-    def emit_structured(self, kind: str, payload: Dict[str, Any]) -> None:
-        """Send one structured UI event without letting worker threads touch Tk widgets."""
+    def emit_structured(self, kind: str, payload: ImportStructuredPayload) -> None:
+        """Send one typed UI event without letting worker threads touch Tk widgets.
+
+        Args:
+            kind (str): Event variant name such as job_control, job_progress,
+                job_completed, or thumbnail_fallback.
+            payload (ImportStructuredPayload): Fields for one supported event;
+                progress carries an ImportProgressSnapshot.
+
+        Returns:
+            None: Enqueues the payload and current job identifier when present.
+        """
         event = {"kind": kind, "payload": dict(payload)}
         if self.job is not None:
             event["job_id"] = self.job.id
         self.events.put(event)
 
     def item_for_path(self, path: Path) -> Optional[ImportItem]:
-        """Return the durable item record associated with one local path."""
+        """Return the durable item record associated with one local path.
+
+        Args:
+            path (Path): Local source path used by this worker.
+
+        Returns:
+            Optional[ImportItem]: Matching job item, or None when the path is
+                not part of the accepted job.
+        """
         return self.item_by_path.get(os.path.normcase(os.path.abspath(str(path))))
 
     def persist_job(self, *, complete_rows: bool = True) -> None:
@@ -614,7 +696,11 @@ class ManualUploadThread(threading.Thread):
         self.persist_job(complete_rows=False)
 
     def mark_remaining_cancelled(self) -> None:
-        """Persist cancellation for work that never reached a terminal state."""
+        """Persist cancellation for work that never reached a terminal state.
+
+        Returns:
+            None: Marks active items cancelled and saves only when state changed.
+        """
         if self.job is None:
             return
         changed = False
@@ -1377,7 +1463,7 @@ class ManualUploadThread(threading.Thread):
 
                 done, _ = concurrent.futures.wait(
                     pending_thumbnails.keys(),
-                    timeout=0.1,
+                    timeout=MANUAL_THUMBNAIL_RESULT_POLL_SECONDS,
                     return_when=concurrent.futures.FIRST_COMPLETED,
                 )
                 if not done:

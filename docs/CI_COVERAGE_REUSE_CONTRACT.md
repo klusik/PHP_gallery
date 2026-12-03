@@ -50,6 +50,12 @@ Chromium
 and the aggregate. All 27 actual native owners must pass. Failed, missing,
 duplicated, cancelled or skipped mandatory owners are not successful evidence.
 
+The shared source owner validates both complete analyzer inventories for A
+against the same admitted file set. Every reliable source-contract finding
+fails this owner, including a finding in a historical file outside the diff.
+The zero-only policy uses frozen provenance and a reviewed classifier. Advisory
+review candidates remain visible alongside the required results.
+
 The required shared source owner runs `python-import-policy` over the complete
 admitted Python tree of candidate A. Either absolute rule, postponed annotations
 or a function-local import, fails this owner and blocks the protected

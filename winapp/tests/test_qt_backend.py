@@ -190,7 +190,7 @@ SCENE_WAIT_MS = 10_000
 # Consumers: QtBackendTests.wait_for.
 # Rationale: 25 ms avoids a busy probe and keeps short read tests responsive.
 OBSERVATION_MS = 25
-# Bound the held UTC native call and all owners in its Qt integration fixture.
+# Purpose: Bound the held UTC native call and every owner in its Qt lifecycle fixture.
 # Type: float. Units: seconds. Scope: one Qt UTC lifecycle test.
 # Consumers: QtBackendTests.test_capture_utc_stop_stays_responsive_during_native_write,
 #   QtBackendTests.test_restart_and_exit_wait_for_exact_draining_utc_owner.

@@ -43,6 +43,7 @@ use function Gallery\Services\public_search_result_key;
  *
  * @param bool $condition Assertion result.
  * @param string $label Failure label.
+ * @return void Returns normally when the progressive-search contract holds.
  */
 function public_search_progressive_assert(bool $condition, string $label): void
 {

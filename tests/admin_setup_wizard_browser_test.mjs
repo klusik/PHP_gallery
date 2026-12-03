@@ -146,7 +146,7 @@ function fixtureCreateElement() { return new FakeElement(); }
 function fixtureQuerySelector(selector) { return null; }
 globalThis.Event = FakeEvent;
 globalThis.document = { createElement: fixtureCreateElement, querySelector: fixtureQuerySelector };
-const { setupAdminSetupWizard } = await import('../public/assets/gallery-modules/admin-setup-wizard.js?v=20260929-setup-wizard-v4');
+const { setupAdminSetupWizard } = await import('../public/assets/gallery-modules/admin-setup-wizard.js?v=20260929-setup-wizard-v4-20261203-r1');
 
 const root = new FakeRoot();
 const wizard = new FakeElement({adminSetupWizard: true}); wizard.dataset.adminSetupWizard = '1';

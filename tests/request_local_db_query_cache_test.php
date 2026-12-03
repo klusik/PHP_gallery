@@ -28,6 +28,8 @@ declare(strict_types=1);
 namespace Gallery\Core {
     /**
      * Return the isolated PDO fixture used by this regression test.
+     *
+     * @return \PDO The query-counting in-memory PDO subclass.
      */
     function db(): \PDO
     {
@@ -49,14 +51,15 @@ namespace {
      */
     final class RequestLocalQueryCacheStatement extends PDOStatement
     {
-        /** @var array<int,array<string,mixed>> */
+        /** @var array<int,array<string,string>> */
         private array $rows;
         private int $cursor = 0;
 
         /**
          * Construct one deterministic row set without a real database handle.
          *
-         * @param array<int,array<string,mixed>> $rows Fixture rows.
+         * @param array<int,array<string,string>> $rows Fixture rows with string fields.
+         * @return void Initialize the cursor over the supplied in-memory rows.
          */
         public function __construct(array $rows)
         {
@@ -65,6 +68,9 @@ namespace {
 
         /**
          * Simulate successful statement execution.
+         *
+         * @param ?array<int,mixed> $params Ignored bound values for the fixture query.
+         * @return bool True because the fixture recognizes its supported query shapes.
          */
         public function execute(?array $params = null): bool
         {
@@ -104,6 +110,9 @@ namespace {
 
         /**
          * Fetch the first value from the next fixture row.
+         *
+         * @param int $column Zero-based ordinal of the value to return.
+         * @return string|false String field value, or false when no row/value remains.
          */
         public function fetchColumn(int $column = 0): mixed
         {
@@ -126,6 +135,8 @@ namespace {
 
         /**
          * Construct without opening a database connection.
+         *
+         * @return void Initialize the query log without connecting to a driver.
          */
         public function __construct() {}
 
@@ -136,7 +147,7 @@ namespace {
          * @param ?int $fetchMode PDO fetch mode requested by the caller.
          * @param mixed ...$fetchModeArgs Additional PDO fetch-mode arguments.
          * @source-contract-opaque-param $fetchModeArgs These fetch-mode options are intentionally ignored by the fixture.
-         * @return PDOStatement|false Statement fixture or false if query execution fails.
+         * @return PDOStatement|false Statement fixture for recognized queries; false on execution failure.
          */
         public function query(
             string $query,

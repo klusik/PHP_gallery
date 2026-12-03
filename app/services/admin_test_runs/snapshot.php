@@ -51,7 +51,7 @@ use function Gallery\Core\url_for;
 /**
  * Return a compact type count for currently open PHP resources.
  *
- * @return array<string,int>
+ * @return array<string,int> Open PHP resource counts keyed by resource type, sorted by type; empty when enumeration is unavailable.
  */
 function admin_test_run_resource_counts(): array
 {

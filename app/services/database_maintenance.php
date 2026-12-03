@@ -97,18 +97,50 @@ use function Gallery\Models\database_maintenance_model_write_cleanup_audit;
 
 require_once __DIR__ . '/../runtime/storage_observer.php';
 
+/**
+ * Name the filesystem cache file holding the latest database maintenance report.
+ * Type: string. Units: cache filename. Scope: one installation report.
+ * Consumers: report cache path, read, and write helpers.
+ * Rationale: Keep the Admin report file stable between requests.
+ */
 const DATABASE_MAINTENANCE_REPORT_FILE = 'admin-database-maintenance-report.json';
 
+/**
+ * Name the setting containing resumable logical-cleanup progress.
+ * Type: string. Units: app-setting key. Scope: one installation cleanup job.
+ * Consumers: cleanup state load and save helpers.
+ * Rationale: Persist continuation state across bounded Admin requests.
+ */
 const DATABASE_MAINTENANCE_STATE_SETTING = 'database_maintenance_cleanup_state';
 
+/**
+ * Default the number of logical-cleanup rows processed in one request.
+ * Type: int. Units: rows per batch. Scope: one cleanup continuation.
+ * Consumers: database_maintenance_cleanup_step default argument.
+ * Rationale: 250 rows bound request work while allowing progress to resume.
+ */
 const DATABASE_MAINTENANCE_DEFAULT_BATCH_SIZE = 250;
 
+/**
+ * Cap the caller-selected logical-cleanup batch size.
+ * Type: int. Units: rows per batch. Scope: one cleanup continuation.
+ * Consumers: database_maintenance_cleanup_step input normalization.
+ * Rationale: 1000 rows limits database work even when callers request more.
+ */
 const DATABASE_MAINTENANCE_MAX_BATCH_SIZE = 1000;
 
+/**
+ * Identify the schema repair migration used by database maintenance.
+ * Type: string. Units: migration version identifier. Scope: one repair run.
+ * Consumers: repair readiness, execution, and migration state reporting.
+ * Rationale: Bind repair checks to the exact versioned migration contract.
+ */
 const DATABASE_MAINTENANCE_REPAIR_VERSION = '202607250001_database_maintenance_schema_repair';
 
 /**
  * Return the project root directory.
+ *
+ * @return string Absolute project-root filesystem path.
  */
 function database_maintenance_project_root(): string
 {
@@ -437,6 +469,9 @@ function database_maintenance_table_policies(): array
 
 /**
  * Return a protected fallback policy for a dynamically discovered table.
+ *
+ * @param string $tableName Discovered table name without SQL fragments.
+ * @return array{category:'unknown/unclassified',owner:string,orphan_rule:string,retention_rule:string,duplicate_rule:string,protected_rule:string,cleanup_mode:'disabled',physical_optimization:'manual'} Conservative policy that disables automatic cleanup for an unclassified table.
  */
 function database_maintenance_unknown_policy(string $tableName): array
 {
@@ -769,6 +804,10 @@ function database_maintenance_normalize_inventory(
 
 /**
  * Derive a character set name from a collation.
+ *
+ * @param string $collation Database collation identifier.
+ * @return string Prefix before the first underscore, or the input unchanged
+ *     when it contains no underscore.
  */
 function database_maintenance_charset_from_collation(string $collation): string
 {

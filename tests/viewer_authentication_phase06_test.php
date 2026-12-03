@@ -123,6 +123,7 @@ namespace {
      *
      * @param bool $condition Condition value.
      * @param string $label Assertion label.
+     * @return void Returns normally when the Phase 0.6 expectation holds.
      */
     function viewer_phase06_assert(bool $condition, string $label): void
     {

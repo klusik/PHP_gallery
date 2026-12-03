@@ -50,7 +50,12 @@ function database_helpers_model_column_exists(
     return (bool) ($stmt && $stmt->fetch());
 }
 
-/** Return whether one validated table exists. */
+/**
+ * Probe the shared connection for a table using its quoted name.
+ *
+ * @param string $table Model-supplied table name.
+ * @return bool True when the server's SHOW TABLES filter returns a row.
+ */
 function database_helpers_model_table_exists(string $table): bool
 {
     $stmt = db()->query('SHOW TABLES LIKE ' . db()->quote($table));

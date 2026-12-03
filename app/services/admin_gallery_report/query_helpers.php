@@ -229,7 +229,7 @@ function admin_gallery_report_finalize_group_rows(
     $rows = array_values(array_filter(
         $groups,
         /** Keep valid aggregate rows only. @param array<string,mixed>|scalar|null $row Candidate aggregate. @return bool Whether a row can be ranked. */
-        static fn($row): bool => is_array($row),
+        static fn(mixed $row): bool => is_array($row),
     ));
     /**
      * Order aggregates by descending numeric rank and stable ascending label.

@@ -20,7 +20,7 @@ import tempfile
 import threading
 import unittest
 import urllib.request
-from typing import Any, cast
+from typing import cast
 import urllib.error
 from unittest.mock import patch
 
@@ -36,6 +36,7 @@ from uploader.self_update import (API_URL, DISCOVERY_BUDGET_SECONDS,
                                  format_update_diagnostic, verify_installer,
                                  _installer_download_budget_seconds,
                                  _safe_exception_facts)
+from uploader.models import JsonValue
 
 DATA = b"deterministic installer content"
 SHA = hashlib.sha256(DATA).hexdigest()
@@ -49,12 +50,23 @@ TEST_TLS_VERIFY_CODE = 817
 class Response(io.BytesIO):
     """Response deterministic update test fixture."""
     def __init__(self, body: bytes, url: str) -> None:
-        """Check init."""
+        """Wrap response bytes with their trusted request URL.
+
+        Args:
+            body (bytes): Deterministic response content read by the update code.
+            url (str): Request URL returned by ``geturl`` for redirect checks.
+        Returns:
+            None: Initializes the byte stream and stores its final URL.
+        """
         super().__init__(body)
         self.url = url
 
     def geturl(self) -> str:
-        """Check geturl."""
+        """Return the final URL associated with this response.
+
+        Returns:
+            str: Original request URL retained by the fixture response.
+        """
         return self.url
 
     def getcode(self) -> int:
@@ -68,8 +80,20 @@ class Response(io.BytesIO):
 
 class Opener:
     """Opener deterministic update test fixture."""
-    def __init__(self, pages: list[list[dict[str, Any]]] | None = None, body: bytes = DATA) -> None:
-        """Check init."""
+    def __init__(
+        self,
+        pages: list[list[dict[str, JsonValue]]] | None = None,
+        body: bytes = DATA,
+    ) -> None:
+        """Select public metadata pages and installer bytes for fake requests.
+
+        Args:
+            pages (list[list[dict[str, JsonValue]]] | None): Ordered release rows
+                returned for paginated GitHub API requests, or None for no rows.
+            body (bytes): Response bytes returned for installer or manifest URLs.
+        Returns:
+            None: Stores the fixture responses and initializes request capture.
+        """
         self.pages = pages or []
         self.body = body
         self.requests = []
@@ -97,13 +121,34 @@ class Opener:
         return Response(body, url)
 
     @staticmethod
-    def assert_no_credentials(request: Any) -> None:
-        """Check assert no credentials."""
+    def assert_no_credentials(request: urllib.request.Request) -> None:
+        """Reject credentials attached to a public update request.
+
+        Args:
+            request (urllib.request.Request): Request sent to public release metadata.
+        Returns:
+            None: The assertion passes only when no Authorization header exists.
+        """
         assert not request.has_header("Authorization")
 
 
-def release(version: str | None = None, identifier: int = 1, **changes: Any) -> dict[str, Any]:
-    """Check release."""
+def release(
+    version: str | None = None,
+    identifier: int = 1,
+    **changes: JsonValue,
+) -> dict[str, JsonValue]:
+    """Build a GitHub release row with an optional installer asset.
+
+    Args:
+        version (str | None): Installer version encoded in the asset filename,
+            or None to create a release without an installer.
+        identifier (int): Release and default asset ID used by the fixture.
+        **changes (JsonValue): Additional release fields such as ``draft`` or
+            ``prerelease`` that override the fixture defaults.
+    Returns:
+        dict[str, JsonValue]: Release fields and, when requested, one asset with
+            ID, name, size, SHA-256 digest and public download URL.
+    """
     assets = []
     if version:
         name = f"PHPGalleryUploader-{version}-Setup.exe"
@@ -117,7 +162,11 @@ def release(version: str | None = None, identifier: int = 1, **changes: Any) -> 
 
 
 def asset() -> ReleaseAsset:
-    """Check asset."""
+    """Build the valid canonical installer used by download tests.
+
+    Returns:
+        ReleaseAsset: Version, public URL, size, digest and release asset IDs.
+    """
     item = release("0.3.0")["assets"][0]
     return ReleaseAsset("0.3.0", item["name"], item["browser_download_url"], len(DATA), SHA, 1, 1)
 
@@ -125,7 +174,11 @@ def asset() -> ReleaseAsset:
 class SelfUpdateTests(unittest.TestCase):
     """SelfUpdateTests deterministic update test fixture."""
     def test_pagination_numeric_versions_and_cms_tags(self) -> None:
-        """Check pagination numeric versions and cms tags."""
+        """Follow release pages and compare numeric installer versions.
+
+        Returns:
+            None: Confirms pagination skips draft, prerelease and CMS-only tags.
+        """
         first = [release(identifier=index + 10) for index in range(99)] + [release("0.9.0")]
         second = [release("0.10.0", 2), release("88.0.0", 3, prerelease=True),
                   release("99.0.0", 4, draft=True)]
@@ -135,7 +188,11 @@ class SelfUpdateTests(unittest.TestCase):
         self.assertEqual(len(opener.requests), 2)
 
     def test_no_installer_is_not_cms_update(self) -> None:
-        """Check no installer is not cms update."""
+        """Ignore a newer CMS release that has no Windows installer asset.
+
+        Returns:
+            None: Confirms discovery returns no companion update for CMS-only rows.
+        """
         self.assertIsNone(find_update("0.2.0", opener=Opener([[release(), release("0.2.0")]])))
 
     def test_installer_variants_select_only_the_requested_release_asset(self) -> None:
@@ -169,26 +226,42 @@ class SelfUpdateTests(unittest.TestCase):
             find_update('0.2.0', opener=Opener([[canonical, conflicting, legacy]]))
 
     def test_duplicate_versions_refused(self) -> None:
-        """Check duplicate versions refused."""
+        """Refuse duplicate installer versions with conflicting digests.
+
+        Returns:
+            None: Confirms ambiguous bytes cannot be selected as an update.
+        """
         conflicting = release("0.3.0", 2)
         conflicting["assets"][0]["digest"] = "sha256:" + "1" * 64
         with self.assertRaises(UpdateError):
             find_update("0.2.0", opener=Opener([[release("0.3.0"), conflicting]]))
 
     def test_identical_installer_reattached_to_cms_release(self) -> None:
-        """Check identical installer reattached to cms release."""
+        """Accept identical installer bytes reattached to a later CMS release.
+
+        Returns:
+            None: Confirms the latest matching release asset is selected.
+        """
         found = find_update("0.2.0", opener=Opener([[release("0.3.0"), release("0.3.0", 2)]]))
         self.assertEqual(found.asset_id, 2)
 
     def test_missing_highest_digest_does_not_fall_back(self) -> None:
-        """Check missing highest digest does not fall back."""
+        """Refuse the newest installer when its digest is absent.
+
+        Returns:
+            None: Confirms an older valid version cannot mask incomplete metadata.
+        """
         newest = release("0.4.0", 2)
         newest["assets"][0]["digest"] = None
         with self.assertRaisesRegex(UpdateError, "SHA256"):
             find_update("0.2.0", opener=Opener([[release("0.3.0"), newest]]))
 
     def test_invalid_asset_schema_and_urls(self) -> None:
-        """Check invalid asset schema and urls."""
+        """Reject malformed asset metadata and untrusted download addresses.
+
+        Returns:
+            None: Confirms invalid sizes, IDs, digests and URLs raise UpdateError.
+        """
         for field, value in [("size", True), ("id", -1), ("digest", "sha256:no"),
                              ("browser_download_url", "http://github.com/klusik/PHP_gallery/releases/download/v/a.exe"),
                              ("browser_download_url", "https://github.com/other/repo/releases/download/v/a.exe")]:
@@ -314,7 +387,11 @@ class SelfUpdateTests(unittest.TestCase):
         self.assertEqual([float(TIMEOUT), 5.0], opener.timeouts)
 
     def test_download_and_prelaunch_verification(self) -> None:
-        """Check download and prelaunch verification."""
+        """Download the selected installer and verify its size and digest.
+
+        Returns:
+            None: Confirms the valid file passes and changed bytes are refused.
+        """
         with tempfile.TemporaryDirectory() as folder:
             progress = []
             path = download_update(asset(), Path(folder), lambda done, total: progress.append((done, total)),
@@ -750,7 +827,11 @@ class SelfUpdateTests(unittest.TestCase):
         self.assertNotIn('private-local-path.exe', rendered)
 
     def test_failure_and_cancel_preserve_unrelated_partial(self) -> None:
-        """Check failure and cancel preserve unrelated partial."""
+        """Remove only owned partial files after download failure or cancellation.
+
+        Returns:
+            None: Confirms unrelated files survive and incomplete installer bytes do not.
+        """
         for body in [b"short", b"x" * len(DATA), DATA + b"oversize"]:
             with tempfile.TemporaryDirectory() as folder:
                 directory = Path(folder)
@@ -763,18 +844,41 @@ class SelfUpdateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             cancel = threading.Event()
             def progress(done: int, total: int) -> None:
-                """Check progress."""
+                """Cancel the transfer when its first progress update arrives.
+
+                Args:
+                    done (int): Installer bytes received at the update callback.
+                    total (int): Expected installer byte count for the download.
+                Returns:
+                    None: Signals cancellation without altering the progress values.
+                """
                 cancel.set()
             with self.assertRaises(UpdateCancelled):
                 download_update(asset(), Path(folder), progress, cancel, opener=Opener())
             self.assertEqual(list(Path(folder).iterdir()), [])
 
     def test_untrusted_redirect_response(self) -> None:
-        """Check untrusted redirect response."""
+        """Reject an installer response redirected to an untrusted host.
+
+        Returns:
+            None: Confirms no file remains in the destination directory.
+        """
         class RedirectOpener(Opener):
             """RedirectOpener deterministic update test fixture."""
-            def open(self, request: Any, timeout: float) -> Response:
-                """Check open."""
+            def open(
+                self,
+                request: urllib.request.Request,
+                timeout: float,
+            ) -> Response:
+                """Return installer bytes with an untrusted final response URL.
+
+                Args:
+                    request (urllib.request.Request): Trusted public request issued
+                        by the update downloader.
+                    timeout (float): Bounded timeout passed to the opener.
+                Returns:
+                    Response: Installer body carrying the untrusted redirect URL.
+                """
                 return Response(DATA, "https://evil.example/installer.exe")
         with tempfile.TemporaryDirectory() as folder:
             with self.assertRaises(UpdateError):

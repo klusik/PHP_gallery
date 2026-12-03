@@ -35,6 +35,24 @@ use function GalleryWorkflow\freePort;
 use function GalleryWorkflow\removeFixture;
 
 /**
+ * Poll owned MySQL workflow processes while waiting for process-state changes.
+ * Type: integer. Units: microseconds per process status check.
+ * Scope: bounded child execution and private-server shutdown loops.
+ * Consumers: workflow child timeout loop and final daemon reap loop.
+ * Rationale: retain 100 ms status checks inside the existing independent deadlines.
+ */
+const GALLERY_WORKFLOW_MYSQL_PROCESS_STATUS_POLL_MICROSECONDS = 100000;
+
+/**
+ * Space connection attempts while the private MySQL server becomes ready.
+ * Type: integer. Units: microseconds between connection attempts.
+ * Scope: private MySQL startup readiness loop only.
+ * Consumers: bounded PDO connection retry loop.
+ * Rationale: preserve the 100 ms retry cadence for at most 200 attempts, a 20-second startup window.
+ */
+const GALLERY_WORKFLOW_MYSQL_READY_RETRY_INTERVAL_MICROSECONDS = 100000;
+
+/**
  * Run one bounded child without forwarding potentially sensitive server diagnostics.
  *
  * @param array<int,string> $command Argument vector for the child process.
@@ -71,7 +89,7 @@ function gallery_workflow_mysql_child(
         $status = proc_get_status($process);
         if (!$status['running'])
             break;
-        usleep(100000);
+        usleep(GALLERY_WORKFLOW_MYSQL_PROCESS_STATUS_POLL_MICROSECONDS);
     } while (microtime(true) < $deadline);
     if ($status['running'])
         proc_terminate($process);
@@ -202,7 +220,7 @@ try {
             ]);
             break;
         } catch (Throwable) {
-            usleep(100000);
+            usleep(GALLERY_WORKFLOW_MYSQL_READY_RETRY_INTERVAL_MICROSECONDS);
         }
     }
     check($pdo instanceof PDO, 'Private MySQL did not become ready.');
@@ -290,7 +308,7 @@ try {
             proc_get_status($process)['running']
             && microtime(true) < $deadline
         )
-            usleep(100000);
+            usleep(GALLERY_WORKFLOW_MYSQL_PROCESS_STATUS_POLL_MICROSECONDS);
         if (proc_get_status($process)['running'])
             proc_terminate($process);
         proc_close($process);

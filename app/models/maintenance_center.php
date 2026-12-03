@@ -43,6 +43,15 @@ use RuntimeException;
 use function Gallery\Core\db;
 
 /**
+ * Bound terminal history removal when no cleanup batch is supplied.
+ * Type: integer. Units: job rows per cleanup call.
+ * Scope: Maintenance Center model default for terminal jobs older than the cutoff.
+ * Consumers: maintenance_center_model_cleanup_history().
+ * Rationale: Keep the default history deletion within the existing 100-row slice.
+ */
+const MAINTENANCE_HISTORY_CLEANUP_DEFAULT_BATCH = 100;
+
+/**
  * Acquire a short-lived database-scoped single-flight lock for one job step.
  *
  * @param int $jobId Maintenance job identifier used to scope the lock.
@@ -462,12 +471,12 @@ function maintenance_center_model_request_cancel(
  * Remove a bounded batch of old terminal jobs.
  *
  * @param string $finishedBefore Cutoff SQL timestamp for finished jobs.
- * @param int $limit Maximum rows to delete, bounded by the model.
+ * @param int $limit Maximum rows to delete, defaulting to 100 and clamped to 1–500.
  * @return int Number of old terminal rows deleted.
  */
 function maintenance_center_model_cleanup_history(
     string $finishedBefore,
-    int $limit = 100,
+    int $limit = MAINTENANCE_HISTORY_CLEANUP_DEFAULT_BATCH,
 ): int {
     $limit = max(1, min(500, $limit));
     $stmt = db()->prepare(

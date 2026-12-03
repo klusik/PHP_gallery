@@ -38,38 +38,44 @@ from uploader.flight_recorder import (
 )
 import test_simconnect_flight as simconnect_fixture
 
-# Numeric fixture policy boundaries use one-second samples to make expected
-# transition times transparent. These are synthetic vectors, not runtime defaults.
+# Purpose: Keep test sample timestamps aligned to transparent transition vectors.
+# Type: float. Units: simulated seconds per sample. Scope: synthetic recorder tests.
+# Consumers: make_sample and phase-boundary test fixtures.
+# Rationale: one-second samples make expected transition times explicit without changing runtime defaults.
 TEST_SAMPLE_INTERVAL_SECONDS = 1.0
 TAXI_SAMPLE_COUNT = 4
 LANDING_APPROACH_SAMPLE_COUNT = 16
 LONG_HAUL_SAMPLE_COUNT = 9000
+# Purpose: Exercise sparse cruise writes in the long-haul recorder replay.
 # Type: int. Units: simulated seconds. Scope: recorder replay fixture.
-# Consumers: longhaul persistence test. Rationale: exercise sparse cruise writes.
+# Consumers: test_recorder_longhaul_storage_is_sparse_and_keeps_dense_landing. Rationale: exercise sparse cruise writes.
 RECORDER_LONG_HAUL_SECONDS = 3600
+# Purpose: Model the raw frame cadence used by long-haul replay samples.
 # Type: float. Units: seconds per raw frame. Scope: recorder replay fixture.
-# Consumers: longhaul persistence test. Rationale: model 20 Hz acquisition.
+# Consumers: test_recorder_longhaul_storage_is_sparse_and_keeps_dense_landing. Rationale: model 20 Hz acquisition.
 RECORDER_FRAME_INTERVAL_SECONDS = 0.05
 # Type: int. Units: frames. Scope: approach and contact fixture.
-# Consumers: longhaul persistence test. Rationale: retain four seconds of evidence.
+# Consumers: test_recorder_longhaul_storage_is_sparse_and_keeps_dense_landing. Rationale: retain four seconds of evidence.
 RECORDER_APPROACH_FRAME_COUNT = 80
 # Model a restart well after touchdown, outside a short recent-sample tail.
 # Type: int. Units: frames. Scope: one persisted rollout restart fixture.
 # Consumers: test_resume_restores_only_verified_dense_rollout_capture.
 # Rationale: Eighty 20 Hz ground frames span four seconds after contact.
 RECORDER_RESTART_ROLLOUT_FRAME_COUNT = 80
-# Bound each close-retry synchronization wait in the recorder regression.
+# Purpose: Bound close-retry synchronization waits in the recorder regression.
 # Type: float. Units: seconds. Scope: one synthetic close retry case.
 # Consumers: test_native_close_failure_retains_recorder_until_release_is_confirmed.
 # Rationale: deterministic barriers should fail promptly rather than hang CI.
 FLIGHT_CLOSE_RETRY_FIXTURE_WAIT_SECONDS = 2.0
+# Purpose: Let the genuine reconnect path retry promptly under fixture barriers.
 # Type: float. Units: seconds. Scope: one recorder reconnect fixture.
 # Consumers: test_quit_close_hold_reopens_inside_one_recorder.
-# Rationale: let the genuine reconnect path retry promptly under barriers.
+# Rationale: preserve the existing short retry cadence during the held close.
 FLIGHT_RECONNECT_FIXTURE_RETRY_SECONDS = 0.01
+# Purpose: Persist a reopened provider observation immediately in the reconnect fixture.
 # Type: float. Units: seconds. Scope: one recorder reconnect fixture.
 # Consumers: test_quit_close_hold_reopens_inside_one_recorder.
-# Rationale: persist the reopened provider observation regardless of retry timing.
+# Rationale: make the post-reopen sample independent of retry timing.
 FLIGHT_RECONNECT_FIXTURE_CRUISE_INTERVAL_SECONDS = 0.0
 # Type: int. Units: frames. Scope: touchdown-analysis fixture.
 # Consumers: test_taxi_is_ignored_and_descent_uses_simulator_clock.

@@ -47,15 +47,42 @@ use function Gallery\Core\cms_config;
 use function Gallery\Core\cms_runtime_limit;
 use function Gallery\Core\path_inside;
 
+/**
+ * Type: integer. Units: metadata format revision. Scope: completed legacy ZIP metadata.
+ * Consumers: metadata writes and cache-reuse validation.
+ * Rationale: invalidate artifacts when their persisted metadata contract changes.
+ * Value: 1.
+ */
 const LEGACY_DOWNLOAD_ARTIFACT_CACHE_FORMAT_VERSION = 1;
 
+/**
+ * Type: string. Units: filename. Scope: one completed legacy artifact directory.
+ * Consumers: archive path resolution, streaming and cleanup.
+ * Rationale: give each published ZIP a fixed, private path within its artifact directory.
+ * Value: archive.zip.
+ */
 const LEGACY_DOWNLOAD_ARTIFACT_ARCHIVE_NAME = 'archive.zip';
 
+/**
+ * Type: string. Units: filename. Scope: one completed legacy artifact directory.
+ * Consumers: metadata writes and artifact validation.
+ * Rationale: keep the JSON reuse record beside the archive under a stable name.
+ * Value: metadata.json.
+ */
 const LEGACY_DOWNLOAD_ARTIFACT_METADATA_NAME = 'metadata.json';
 
+/**
+ * Type: string. Units: filename. Scope: one completed legacy artifact directory.
+ * Consumers: artifact stream leases and exclusive cleanup coordination.
+ * Rationale: serialize readers and cleanup through a stable per-artifact lock file.
+ * Value: artifact.lock.
+ */
 const LEGACY_DOWNLOAD_ARTIFACT_LEASE_NAME = 'artifact.lock';
 
-/** Return the configured ZIP-cache path without creating or normalizing filesystem state. */
+/** Return the configured ZIP-cache path without creating or normalizing filesystem state.
+ *
+ * @return string Trimmed configured path with trailing directory separators removed, or an empty string when unconfigured.
+ */
 function legacy_download_artifact_configured_cache_path(): string
 {
     $config = cms_config();
@@ -66,7 +93,11 @@ function legacy_download_artifact_configured_cache_path(): string
     return rtrim($path, DIRECTORY_SEPARATOR);
 }
 
-/** Convert one cache-health reason into the bounded exception reason used by controllers and logs. */
+/** Convert one cache-health reason into the bounded exception reason used by controllers and logs.
+ *
+ * @param string $reason Cache-health reason to normalize.
+ * @return string Lowercase `legacy_cache_` reason bounded to 48 characters, with an unavailable fallback.
+ */
 function legacy_download_artifact_health_exception_reason(string $reason): string
 {
     $reason =
@@ -231,7 +262,7 @@ function legacy_download_artifact_cache_status_for_path(
 
     $probe = $freeSpaceProbe;
     if ($probe === null && function_exists('disk_free_space')) {
-        $probe = static fn(string $path) => @disk_free_space($path);
+        $probe = static fn(string $path): float|false => @disk_free_space($path);
     }
     if ($probe !== null) {
         try {
@@ -693,7 +724,11 @@ function legacy_download_artifact_find(
     )['archive'];
 }
 
-/** Return the number of ZIP entries expected from the normalized build-entry list. */
+/** Return the number of ZIP entries expected from the normalized build-entry list.
+ *
+ * @param list<array{type?:string,zip_path?:string,absolute?:string,...}|scalar|object|resource|null> $entries Normalized build entries; non-array values and entries without archive paths are ignored.
+ * @return int Count of directory entries plus file entries whose source files currently exist.
+ */
 function legacy_download_artifact_expected_entry_count(array $entries): int
 {
     $count = 0;
@@ -1069,7 +1104,11 @@ function legacy_download_artifact_capacity_reserve(
     }
 }
 
-/** Release one owned cache-capacity reservation. */
+/** Release one owned cache-capacity reservation.
+ *
+ * @param ?string $reservationPath Reservation file path, or null when no reservation was acquired.
+ * @return void Removes the reservation only when it exists beneath the managed state directory.
+ */
 function legacy_download_artifact_capacity_release(?string $reservationPath): void
 {
     if (
@@ -1445,7 +1484,11 @@ function legacy_download_artifact_stream_descriptor(
     ];
 }
 
-/** Release a shared artifact stream lease obtained from legacy_download_artifact_stream_descriptor(). */
+/** Release a shared artifact stream lease obtained from legacy_download_artifact_stream_descriptor().
+ *
+ * @param resource|bool|int|float|string|array{...}|object|null $leaseHandle Lease resource; non-resource values are ignored.
+ * @return void Unlocks and closes the lease resource when one was supplied.
+ */
 function legacy_download_artifact_stream_release(mixed $leaseHandle): void
 {
     if (!is_resource($leaseHandle)) {

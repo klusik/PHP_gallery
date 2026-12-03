@@ -41,12 +41,36 @@ namespace Gallery\Services;
 use InvalidArgumentException;
 
 /**
+ * Choose the default amount of randomness for a new opaque token.
+ * Type: int
+ * Units: random bytes
+ * Scope: default entropy for URL-safe opaque authority tokens
+ * Consumers: security_opaque_token_generate callers omitting the entropy override
+ * Rationale: provide 256 bits of random input within the helper's 16–64 byte accepted range.
+ * Value: 32 bytes
+ */
+const SECURITY_OPAQUE_TOKEN_DEFAULT_ENTROPY_BYTES = 32;
+
+/**
+ * Choose the default amount of randomness for a persistent token selector.
+ * Type: int
+ * Units: selector bytes before hexadecimal encoding
+ * Scope: default selector entropy for persistent-token records
+ * Consumers: security_token_selector_generate callers omitting the size override
+ * Rationale: keep selectors distinct and unguessable within the helper's 12–32 byte range.
+ * Value: 18 bytes
+ */
+const SECURITY_TOKEN_SELECTOR_DEFAULT_ENTROPY_BYTES = 18;
+
+/**
  * Generate a URL-safe opaque token with a bounded amount of cryptographic entropy.
  *
  * @param int $entropyBytes Number of random bytes before encoding.
  * @return string URL-safe token without padding.
  */
-function security_opaque_token_generate(int $entropyBytes = 32): string
+function security_opaque_token_generate(
+    int $entropyBytes = SECURITY_OPAQUE_TOKEN_DEFAULT_ENTROPY_BYTES,
+): string
 {
     if ($entropyBytes < 16 || $entropyBytes > 64) {
         throw new InvalidArgumentException(
@@ -66,7 +90,9 @@ function security_opaque_token_generate(int $entropyBytes = 32): string
  * @param int $entropyBytes Number of selector bytes before hexadecimal encoding.
  * @return string Lowercase hexadecimal selector.
  */
-function security_token_selector_generate(int $entropyBytes = 18): string
+function security_token_selector_generate(
+    int $entropyBytes = SECURITY_TOKEN_SELECTOR_DEFAULT_ENTROPY_BYTES,
+): string
 {
     if ($entropyBytes < 12 || $entropyBytes > 32) {
         throw new InvalidArgumentException(

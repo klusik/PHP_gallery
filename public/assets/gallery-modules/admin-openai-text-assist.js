@@ -31,7 +31,7 @@
  *   2026-05-29
  */
 
-import { i18nForElement } from './admin-core.js?v=20261003-scoped-i18n-v1';
+import { i18nForElement } from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';
 
 /**
  * Attach OpenAI text-assistance behavior to admin editor controls.

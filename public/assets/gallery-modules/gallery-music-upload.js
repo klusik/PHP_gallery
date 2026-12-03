@@ -9,8 +9,8 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
-import {assertAdminOperationCurrent} from './admin-operation-keys.js?v=20261012-pdf-files-v1';
-import {normalizeAdminMutationEnvelope} from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1';
+import {assertAdminOperationCurrent} from './admin-operation-keys.js?v=20261012-pdf-files-v1-20261203-r1';
+import {normalizeAdminMutationEnvelope} from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1-20261203-r1';
 
 /**
  * Identify audio before image decoding, using MIME hints or supported

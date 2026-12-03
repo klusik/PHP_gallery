@@ -51,16 +51,18 @@ namespace Gallery\Tests\Phase40 {
         /** @var array<int,string> Registration mode observed when cancellation SQL executed. */
         public array $cancellationObservedModes = [];
 
-        /**
-         * Return whether the fixture transaction is active.
+        /** Return whether the fixture transaction is active.
+         *
+         * @return bool Current synthetic transaction state.
          */
         public function inTransaction(): bool
         {
             return $this->transaction;
         }
 
-        /**
-         * Begin one fixture transaction.
+        /** Begin one fixture transaction.
+         *
+         * @return bool True after marking the transaction active.
          */
         public function beginTransaction(): bool
         {
@@ -68,8 +70,9 @@ namespace Gallery\Tests\Phase40 {
             return true;
         }
 
-        /**
-         * Commit one fixture transaction.
+        /** Commit one fixture transaction.
+         *
+         * @return bool True after clearing the active transaction state.
          */
         public function commit(): bool
         {
@@ -77,8 +80,9 @@ namespace Gallery\Tests\Phase40 {
             return true;
         }
 
-        /**
-         * Roll back one fixture transaction.
+        /** Roll back one fixture transaction.
+         *
+         * @return bool True after clearing the active transaction state.
          */
         public function rollBack(): bool
         {
@@ -88,6 +92,9 @@ namespace Gallery\Tests\Phase40 {
 
         /**
          * Prepare one SQL statement used by the focused lifecycle cleanup contract.
+         *
+         * @param string $sql SQL statement interpreted by the fixture.
+         * @return RegistrationPolicyStatement Statement sharing this PDO-like owner.
          */
         public function prepare(string $sql): RegistrationPolicyStatement
         {
@@ -121,7 +128,7 @@ namespace Gallery\Tests\Phase40 {
         /**
          * Execute one supported focused SQL contract.
          *
-         * @param array<int,mixed> $parameters Bound SQL parameters.
+         * @param array<int,string|int|null> $parameters Bound SQL parameters in placeholder order.
          * @return bool Whether the fixture accepted the SQL operation.
          */
         public function execute(array $parameters = []): bool
@@ -190,6 +197,8 @@ namespace Gallery\Tests\Phase40 {
 
         /**
          * Return one scalar fixture value.
+         *
+         * @return int|false Count from the capacity query, or false when unset.
          */
         public function fetchColumn(): mixed
         {
@@ -198,6 +207,8 @@ namespace Gallery\Tests\Phase40 {
 
         /**
          * Return the affected-row count from the latest execution.
+         *
+         * @return int Number of rows cancelled by the latest UPDATE.
          */
         public function rowCount(): int
         {
@@ -210,7 +221,8 @@ namespace Gallery\Core {
     /**
      * Return mutable viewer-account configuration for the Phase 4.0 policy test.
      *
-     * @return array<string,mixed> Fixture configuration.
+     * @return array{viewer_accounts:array{enabled:bool,registration_mode:string}}
+     *     Effective Viewer Accounts configuration used by this test.
      */
     function cms_config(): array
     {
@@ -219,14 +231,18 @@ namespace Gallery\Core {
 
     /**
      * Return the deterministic Phase 4.0 database fixture.
+     *
+     * @return RegistrationPolicyPdo Shared in-memory transaction and row state.
      */
-    function db(): object
+    function db(): \Gallery\Tests\Phase40\RegistrationPolicyPdo
     {
         return $GLOBALS['viewer_phase40_pdo'];
     }
 
     /**
      * Return one deterministic SQL timestamp for cancellation assertions.
+     *
+     * @return string Fixed MySQL DATETIME value used in cancellation rows.
      */
     function now_sql(): string
     {
@@ -251,6 +267,10 @@ namespace Gallery\Services {
 
     /**
      * Return one mutable in-memory application setting.
+     *
+     * @param string $key Setting identifier requested by the service.
+     * @param string|null $default Fallback value when the setting is absent.
+     * @return string|null Stored fixture value, or the supplied default.
      */
     function app_setting(string $key, ?string $default = null): ?string
     {
@@ -261,6 +281,10 @@ namespace Gallery\Services {
 
     /**
      * Persist one mutable in-memory application setting.
+     *
+     * @param string $key Setting identifier to update.
+     * @param string $value New setting value.
+     * @return void Store the value in fixture state.
      */
     function set_app_setting(string $key, string $value): void
     {
@@ -284,7 +308,8 @@ namespace Gallery\Services {
     /**
      * Return one available table requirement fixture.
      *
-     * @return array<string,string> Available table fixture.
+     * @param string $table Table name requested by schema inspection.
+     * @return array{state:'available'} Available table capability state.
      */
     function schema_inspection_table(string $table): array
     {
@@ -294,7 +319,9 @@ namespace Gallery\Services {
     /**
      * Return one available column requirement fixture.
      *
-     * @return array<string,string> Available column fixture.
+     * @param string $table Table name containing the requested column.
+     * @param string $column Column name requested by schema inspection.
+     * @return array{state:'available'} Available column capability state.
      */
     function schema_inspection_column(string $table, string $column): array
     {
@@ -305,6 +332,7 @@ namespace Gallery\Services {
      * Resolve the focused aggregate schema fixture as available.
      *
      * @param array<string,mixed> $status Aggregate schema status.
+     * @return bool Whether the aggregate schema status is available.
      */
     function schema_inspection_is_available(array $status): bool
     {
@@ -326,6 +354,10 @@ namespace {
 
     /**
      * Throw when one Phase 4.0 policy expectation fails.
+     *
+     * @param bool $condition Whether the asserted policy invariant holds.
+     * @param string $label Failure explanation.
+     * @return void Throw RuntimeException when the condition is false.
      */
     function viewer_phase40_assert(bool $condition, string $label): void
     {

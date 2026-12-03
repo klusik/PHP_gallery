@@ -197,6 +197,8 @@ function cms_download_failure_safe_referer(): string
  *
  * The raw address is never stored. The existing trusted-proxy resolver and
  * viewer-security keyed fingerprint primitive define the privacy boundary.
+ *
+ * @return string Keyed client-address fingerprint, or an empty string when unavailable.
  */
 function cms_download_failure_client_ip_fingerprint(): string
 {
@@ -283,6 +285,7 @@ function cms_download_failure_request_context(
  * Return a controlled retryable response when legacy ZIP build capacity is busy.
  *
  * @param LegacyDownloadBuildBusyException $exception Admission refusal with bounded retry delay.
+ * @return void Emit the controlled 503 response with its retry delay.
  */
 function cms_download_legacy_busy_response(LegacyDownloadBuildBusyException $exception): void
 {
@@ -296,6 +299,9 @@ function cms_download_legacy_busy_response(LegacyDownloadBuildBusyException $exc
 /**
  * Return a controlled capacity response when the managed legacy artifact cache
  * cannot safely reserve configured storage or filesystem free-space headroom.
+ *
+ * @param LegacyDownloadBuildCapacityException $exception Bounded capacity refusal from the artifact-cache owner.
+ * @return void Emit the controlled 507 response.
  */
 function cms_download_legacy_capacity_response(LegacyDownloadBuildCapacityException $exception): void
 {
@@ -305,7 +311,11 @@ function cms_download_legacy_capacity_response(LegacyDownloadBuildCapacityExcept
     echo $exception->getMessage();
 }
 
-/** Return a controlled response when the configured legacy server ZIP fallback is unavailable. */
+/** Return a controlled response when the configured server ZIP fallback is unavailable.
+ *
+ * @param LegacyDownloadBuildUnavailableException $exception Bounded unavailable reason from the cache owner.
+ * @return void Emit the controlled 503 response.
+ */
 function cms_download_legacy_unavailable_response(LegacyDownloadBuildUnavailableException $exception): void
 {
     http_response_code(503);
@@ -358,7 +368,10 @@ function cms_download_required_legacy_capability(
     return $token;
 }
 
-/** Emit headers used by all capability-bearing progressive download responses. */
+/** Emit headers used by capability-bearing progressive download responses.
+ *
+ * @return void Set the shared private-cache and no-referrer headers.
+ */
 function cms_download_progressive_capability_headers(): void
 {
     header('Cache-Control: private, no-store, max-age=0');
@@ -414,6 +427,7 @@ function cms_download_positive_request_id(array $source, string $key): ?int
  * Return a cheap bounded 400 response for malformed download parameters.
  *
  * @param bool $jsonResponse Whether to emit the stable JSON error envelope.
+ * @return void Emit the selected error response and return to the route handler.
  */
 function cms_download_bad_request(bool $jsonResponse = false): void
 {
@@ -821,7 +835,10 @@ function cms_download_smart_gallery_start(): void
     );
 }
 
-/** Emit prepared manifest profiling headers at the HTTP boundary. */
+/** Emit prepared manifest profiling headers at the HTTP boundary.
+ *
+ * @return void Apply the profile headers unless response output has begun.
+ */
 function cms_download_emit_manifest_profile_headers(): void
 {
     if (headers_sent()) {
@@ -1661,8 +1678,9 @@ function cms_picture_manager_download_selection(): void
     }
 }
 
-/**
- * Download an admin ZIP containing all imported galleries.
+/** Download an Admin ZIP containing all imported galleries.
+ *
+ * @return void Stream the built archive through the download response boundary.
  */
 function cms_download_all(): void
 {

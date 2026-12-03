@@ -151,7 +151,7 @@ function admin_auth_remember_cookie_value(): string
  * Cookie emission and request-local cookie mirroring belong to the HTTP/session adapter,
  * not the credential service. Invalid instructions fail closed without emitting a header.
  *
- * @param array{name?:string,value?:string,expires_at?:int,path?:string,httponly?:bool,samesite?:string} $instruction
+ * @param array{name?:string,value?:string,expires_at?:int,path?:string,httponly?:bool,samesite?:string} $instruction Cookie attributes and value supplied by the auth service.
  * @return bool True when the cookie header was emitted.
  */
 function admin_auth_apply_remember_cookie_instruction(array $instruction): bool

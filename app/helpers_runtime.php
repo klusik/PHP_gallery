@@ -229,6 +229,8 @@ function request_method(): string
 
 /**
  * Return the current timestamp in the format used by MySQL DATETIME columns.
+ *
+ * @return string Current local timestamp formatted as YYYY-MM-DD HH:MM:SS.
  */
 function now_sql(): string
 {

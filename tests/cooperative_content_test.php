@@ -84,7 +84,7 @@ namespace {
     );
     exchange_refuses(
         /** Public rendering cannot substitute for the local decision. @return array<string,mixed> Refused shell. */
-        static fn() => S\cooperative_content_page($id),
+        static fn(): array => S\cooperative_content_page($id),
         'content_unauthorized',
     );
     foreach (['b', 'c'] as $node) {
@@ -109,7 +109,7 @@ namespace {
     exchange_node('a');
     exchange_refuses(
         /** Even unanimous stored decisions cannot publish participants before fresh activation. @return array<string,mixed> Refused shell. */
-        static fn() => S\cooperative_content_page($id),
+        static fn(): array => S\cooperative_content_page($id),
         'content_unauthorized',
     );
     for ($step = 0; $step < 5; $step++) {
@@ -249,7 +249,7 @@ namespace {
         );
         exchange_refuses(
             /** No original scope is implemented by the media endpoint. @return array<string,mixed> Refused original. */
-            static fn() => S\cooperative_content_media($ticket, 'original'),
+            static fn(): array => S\cooperative_content_media($ticket, 'original'),
             'content_unauthorized',
         );
         exchange_refuses(
@@ -266,7 +266,7 @@ namespace {
         $expired = S\cooperative_content_seal($expired, 'media');
         exchange_refuses(
             /** Renewal cannot revive an expired issued capability. @return array<string,mixed> Refused media. */
-            static fn() => S\cooperative_content_media($expired, 'thumbnail'),
+            static fn(): array => S\cooperative_content_media($expired, 'thumbnail'),
             'content_unauthorized',
         );
         $db = $GLOBALS['exchange_nodes']['b']['db'];
@@ -337,7 +337,7 @@ namespace {
         );
         exchange_refuses(
             /** Unknown storage cannot disclose bytes. @return array<string,mixed> Refused media. */
-            static fn() => S\cooperative_content_media($ticket, 'thumbnail'),
+            static fn(): array => S\cooperative_content_media($ticket, 'thumbnail'),
             'content_unauthorized',
         );
         S\schema_inspection_set_query_executor_for_tests(
@@ -346,7 +346,7 @@ namespace {
         S\cooperative_peer_revoke($a);
         exchange_refuses(
             /** Directed friendship revocation closes old tickets immediately. @return array<string,mixed> Refused media. */
-            static fn() => S\cooperative_content_media($ticket, 'thumbnail'),
+            static fn(): array => S\cooperative_content_media($ticket, 'thumbnail'),
             'content_unauthorized',
         );
     } finally {
@@ -358,7 +358,7 @@ namespace {
     content_fixture_admission_elapsed($id);
     exchange_refuses(
         /** A failed remote source is surfaced without a credential-bearing error. @return array<string,mixed> Refused page. */
-        static fn() => S\cooperative_content_read($id, $b),
+        static fn(): array => S\cooperative_content_read($id, $b),
         'peer_unavailable',
     );
     $GLOBALS['exchange_enabled'] = false;
@@ -370,7 +370,7 @@ namespace {
     );
     exchange_refuses(
         /** Capability OFF rejects media before optional storage. @return array<string,mixed> Refused media. */
-        static fn() => S\cooperative_content_media($ticket, 'thumbnail'),
+        static fn(): array => S\cooperative_content_media($ticket, 'thumbnail'),
         'feature_disabled',
     );
 

@@ -65,10 +65,31 @@ use function Gallery\Models\viewer_authentication_model_revoke_after_first_login
 use function Gallery\Models\viewer_authentication_model_revoke_after_password_reset
 ;
 
+/**
+ * Isolate pre-authentication state for viewer password-reset authorization.
+ * Type: string. Units: PHP session namespace key. Scope: one browser session.
+ * Consumers: reset challenge state access and cleanup helpers.
+ * Rationale: Keep reset authority separate from the authenticated viewer
+ *     identity namespace.
+ */
 const VIEWER_PASSWORD_RESET_NAMESPACE = 'viewer_password_reset';
 
+/**
+ * Isolate temporary authority for forced first-login password replacement.
+ * Type: string. Units: PHP session namespace key. Scope: one browser session.
+ * Consumers: first-login replacement state access and cleanup helpers.
+ * Rationale: Temporary-password proof must not grant normal viewer identity
+ *     or other viewer capabilities.
+ */
 const VIEWER_FIRST_LOGIN_PASSWORD_NAMESPACE = 'viewer_first_login_password';
 
+/**
+ * Expire forced first-login password replacement authority after fifteen minutes.
+ * Type: int. Units: seconds. Scope: one browser session's replacement state.
+ * Consumers: first-login state creation and expiry validation.
+ * Rationale: A short window supports immediate replacement while bounding the
+ *     temporary authority if the user leaves the flow incomplete.
+ */
 const VIEWER_FIRST_LOGIN_PASSWORD_LIFETIME_SECONDS = 900;
 
 /**
@@ -217,6 +238,9 @@ function viewer_first_login_password_namespace_key(): string
 
 /**
  * Clear only forced first-login password replacement authority.
+ *
+ * @return void Removes the isolated first-login replacement namespace without
+ *     clearing authenticated viewer identity or unrelated session state.
  */
 function viewer_first_login_password_state_clear(): void
 {
@@ -651,6 +675,9 @@ function viewer_password_reset_namespace_key(): string
 
 /**
  * Clear only viewer password-reset pre-authentication state.
+ *
+ * @return void Removes the isolated password-reset namespace without clearing
+ *     unrelated session state.
  */
 function viewer_password_reset_state_clear(): void
 {

@@ -204,8 +204,8 @@ Reisesammlungen oder eine große persönliche Bibliothek.
 Das Handbuch orientiert sich an den Aufgaben, die ein Betreiber tatsächlich
 ausführt. Die ersten Abschnitte behandeln die Installation und die erste
 Galerie; der mittlere Teil behandelt Veröffentlichung, Medien, Datenschutz,
-Präsentation und Wartung. Architektur und Entwicklerthemen stehen weiter hinten,
-damit sie die alltägliche Administration nicht unterbrechen.
+Präsentation und Wartung. Spätere Abschnitte erläutern zusätzlich den
+Laufzeitweg von Anfragen und die dauerhafte Datenhaltung.
 
 Beginnen Sie bei einer neuen Installation mit Abschnitt~\ref{sec:first-hour}.
 Die Planung Ihrer Sammlung behandelt Abschnitt~\ref{sec:planning}; die
@@ -231,14 +231,7 @@ Referenzinformationen stehen in Aufzählungen oder Tabellen. Technische Hinweise
 sind nur enthalten, wenn sie ein sichtbares Verhalten, eine
 Wiederherstellungsentscheidung oder eine Wartungsanforderung erklären.
 
-\subsection{Weitere Projektreferenzen}
-
-Referenzen für Entwicklung und Hosting bleiben von diesem Betreiberhandbuch
-getrennt. Der Abschnitt mit den Quellen führt die Repository-Dokumente zu
-Architektur, Datenbank, Quellcodeverantwortung, Tests und Beitragsregeln auf
-\cite{readme,architecture,database,codemap,testing,agents}.\footnote{Diese
-Dateien sind die bessere Quelle, wenn Sie Code ändern, Schemadetails prüfen oder
-eine Veröffentlichung vorbereiten.}
+\subsection{Projektwebsite und Dokumentation}
 
 Die \href{https://phpgallery.site/}{Projektwebsite} bietet
 die veröffentlichte Version und Dokumentation auf Englisch, Tschechisch,
@@ -369,15 +362,11 @@ ohne Umschreibregeln.\\
 \bottomrule
 \end{longtable}
 
-Die gepflegte Supportmatrix qualifiziert MySQL 8.4 LTS, MariaDB 10.11 LTS und
-MariaDB 11.4 LTS als unmittelbar in der vorgeschriebenen CI getestete Vertreter.
-Das kanonische Dokument führt MySQL 8.0 und MariaDB 10.4--10.10 als ältere
-Versionen mit Unterstützung nach bestem Bemühen auf; für sie gibt es weder einen
-vorgeschriebenen Datenbank-CI-Lauf noch eine projektseitige Regressions- oder
-Sicherheitszusage. Sie liegen außerhalb der gepflegten Qualifizierung. MySQL 5.7
-und älter sowie MariaDB 10.3 und älter werden nicht unterstützt. Andere
-Datenbankserien bleiben unqualifiziert, bis sie direkt durch die vorgeschriebene
-CI abgedeckt sind; eine höhere Versionsnummer allein belegt keine
+MySQL 8.4 LTS, MariaDB 10.11 LTS und MariaDB 11.4 LTS sind die gepflegten
+Datenbankversionen. MySQL 8.0 und MariaDB 10.4--10.10 können nach bestem
+Bemühen funktionieren, sind jedoch ältere Versionen. MySQL 5.7 und älter sowie
+MariaDB 10.3 und älter werden nicht unterstützt. Andere Datenbankserien sind
+nicht zugesichert; eine höhere Versionsnummer allein belegt keine
 Kompatibilität. Einzelheiten enthält \filepath{docs/DATABASE_SUPPORT.md}.
 
 Ausgehender HTTPS-Zugriff unterstützt Anwendungsaktualisierungen und entfernte
@@ -482,8 +471,7 @@ Typische Schritte sind:
 
 \subsubsection{Lokale Befehle}
 
-Das Repository bietet einfache PHP-Skripte für Migrationen und die
-Administratorerstellung:
+Für Migrationen und die Administratorerstellung stehen PHP-Skripte bereit:
 
 \begin{lstlisting}[language=bash]
 php scripts/migrate.php
@@ -2224,9 +2212,6 @@ oder nächstes Bild. Hash-Inventar und requestlokale IDs sind keine
 Operationsbelege. Idle-Updates fordern keine Capture-Fortsetzung, aktive
 prüfen Nonce und Version streng. Diagnose behält Kopf, Anzahl,
 Producer/Consumer, Fortschritt, nächsten Versuch und historischen Fehler.
-BASIC prüft nur Quellen; installierter Windows-Betrieb, Layout und
-bereitgestellter Server benötigen separate Abnahme.
-Der dauerhafte Vertrag steht in \texttt{docs/UPLOADER\_QUEUE.md}.
 
 \subsection{Aufbau}
 
@@ -2488,10 +2473,7 @@ diese Berechtigung nicht aus. Der Betreiberbefehl
 \texttt{inspect\_gallery\_visibility.php} ist standardmäßig schreibgeschützt.
 Nur ein aktuelles \texttt{--reconcile=FINGERPRINT} kann passende Sidecar-Daten
 der Version zwei korrigieren und den Marker nach synchronisiertem Readback
-entfernen; Datenbankzeile und Revision bleiben unverändert. Marker der Version
-eins sind nur lesbar. Kandidat \texttt{8de8e50a} bestand BASIC-Lauf
-\texttt{42107055888} und WinApp-Lauf \texttt{42107055797}. Installiertes GUI,
-MariaDB und produktives Verhalten sind noch nicht qualifiziert.
+entfernen; Datenbankzeile und Revision bleiben unverändert. Marker der Version eins sind nur lesbar.
 Eine aktive Verknüpfung mit Galerieliste erlaubt das Anzeigen gelisteter,
 öffentlicher Fotos ohne sensible Inhalte. Unterstützte Server bieten beim
 normalen Verknüpfen die ausdrückliche Zustimmung zu \texttt{presentation:read}
@@ -2569,7 +2551,8 @@ und aktualisieren Baum und Kopf;
 der tatsächliche Serverordner samt Unterbaum wird nach der bestehenden
 Bereinigung umbenannt. IDs bleiben erhalten; untergeordnete und verfügbare
 öffentliche Pfade folgen dem Umzug. Belegte Ziele werden abgelehnt. Unklare
-Commits oder Sidecar-Ergebnisse werden automatisch durch Lesen abgeglichen.
+Schreibvorgänge oder Sidecar-Ergebnisse werden automatisch durch Lesen
+abgeglichen.
 
 Der Medienumbenenner erhält Sequenznummern beim Kürzen langer Galeriekontexte.
 Die ursprünglichen Positionen bleiben über alle Stapel stabil. Analyse und
@@ -4804,24 +4787,6 @@ den umgebrochenen Text und die vollständige Schaltflächenzeile an. Text und
 Schaltflächenzeile haben denselben Hintergrund wie das Fenster; die Hauptaktion
 \ui{Update} bleibt hervorgehoben.
 
-Der Quellstand des unabhängigen Uploaders zielt jetzt auf Version 0.8.0. Ein
-separat angeforderter Installer-Build legt den Installer und die passenden
-generierten Metadaten \filepath{winapp-update.json} unter
-\filepath{winapp/dist/0.8.0/} ab. Installer und Metadaten gehören zur selben
-gehosteten Veröffentlichung. Diese Build-Prüfung ersetzt keine Abnahme der
-installierten Windows-Anwendung oder des Simulators. Vorhandene Versionsordner
-einschließlich 0.4.0 bleiben erhalten.
-
-Die Develop-Integration vergleicht alle Installer-Eingaben mit dem aktuellen
-\texttt{main}. Änderungen an WinApp-Laufzeitcode, Ressourcen, Abhängigkeiten
-oder Build-Eingaben erfordern eine höhere Version als auf main; Tests, README
-und Anweisungen bleiben ausgenommen. Mehrere Integrationen dürfen dieselbe
-kommende Version behalten, solange main noch die ältere Version enthält.
-Nach Veröffentlichung und Fortschritt von main erfordert die nächste
-Laufzeitänderung eine weitere Erhöhung. Die Prüfung erfolgt vor FULL und erneut
-vor dem geschützten Schreiben; Releases vertrauen weiterhin qualifiziertem
-develop.
-
 \subsection{Administrativer Arbeitsbereich}
 
 Nach der Anmeldung sieht ein Administrator private Steuerungen für Übersicht,
@@ -5673,8 +5638,7 @@ Gesamtgröße; Entfernen, Auswahl leeren und Pfeiltasten ändern die tatsächlic
 Dateiauswahl und Uploadreihenfolge. Betätigen Sie anschließend einmal die
 normale Uploadschaltfläche. Sowohl der Upload in eine vorhandene Galerie als
 auch das Erstellen mit Upload im Seitenbereich verwenden diese Warteschlange;
-die eigenständige Uploadseite behält ihr bisheriges Auswahlverhalten. Es
-entstehen weder Serverentwürfe noch eine Veröffentlichungsaktion Commit.
+die eigenständige Uploadseite behält ihr bisheriges Auswahlverhalten.
 
 Vorschauen werden bedarfsgesteuert mit einem Decoder und höchstens zwölf
 Miniaturressourcen erzeugt; PNG-Miniaturen haben höchstens 256 Pixel an der
@@ -6707,9 +6671,6 @@ Ganzseitenanpassung halten das PDF auch nach einer Größenänderung des gezoomt
 Dokuments lesbar und proportional. Bei einem Darstellungsfehler bleibt der~Link
 zum geschützten Original-PDF zugänglich. Sichtbarkeit, Passwort-
 und~NSFW-Zugriffsregeln der~Galerie gelten weiterhin für~Anzeige und~Download.
-Der~obligatorische Chromium-CI-Lauf bewahrt die~ausführliche Datei
-\codeword{browser-map.log} als~Artefakt zur~Diagnose fehlgeschlagener
-Dokumentanzeigetests auf.
 
 Die~linke und~rechte Pfeiltaste wechseln jeweils eine~PDF-Seite; beim
 Gedrückthalten folgen weitere Seiten in~kontrolliertem Tempo nach Abschluss
@@ -8013,13 +7974,11 @@ Ein Sprachpaket kann auch als JSON exportiert, außerhalb von PHP Gallery
 Datei ein JSON-Objekt mit Textwerten ist; Übersetzer können somit am Paket
 arbeiten, ohne Zugriff auf den Galerieserver zu erhalten.
 
-Für Entwickler und Betreuer liegen die gepflegten Kataloge unter
-\filepath{app/lang/}. JSON ist das kanonische bearbeitbare Format. Englische,
-tschechische, deutsche und schwedische PHP-Wörterbücher bleiben nur als
-Kompatibilitätsersatz für Installationen ohne entsprechende JSON-Datei erhalten.
-Serverseitig dargestellte Seiten und Browser-JavaScript verwenden dasselbe
-Modell aus aktiver Sprache und englischem Ersatz, sodass Übersetzungen nicht in
-getrennten Frontend- und Backendkatalogen dupliziert werden müssen.
+Die Sprachkataloge liegen unter \filepath{app/lang/}. JSON enthält die
+bearbeitbaren Sprachpakete. Englische, tschechische, deutsche und schwedische
+PHP-Wörterbücher bleiben als Kompatibilitätsersatz für Installationen ohne
+entsprechende JSON-Datei erhalten. Serverseitige Seiten und Browser-JavaScript
+verwenden dieselbe aktive Sprache mit englischem Ersatz.
 
 Benutzerdefiniertes CSS unterstützt installationsspezifische visuelle
 Verfeinerung. Designerzeugtes CSS stellt validierte Variablen und berechnete
@@ -8276,28 +8235,11 @@ Geöffnete Hilfe bleibt bis zum Schließen zugänglich.
 
 \subsection{Migrationen}
 
-Migrationscallbacks verwenden die explizite Datenbankverbindung und unabhängige
-Migrationsmodelle. Der Dateiaustausch lädt ein bereits eingebundenes
-Laufzeitmodell
-nicht erneut; \codeword{require\_once} behält dessen alte Definitionen. Der
-erste
-Inhaltsindex verwendet deshalb ein separates Modell mit festen
-Migrationsgrenzen.
-FULL führt den echten Callback nach geladenem Altmodell und Dateiaustausch mit
-gefüllten physischen Galerien, Smart Galleries, PDF und Musik aus. Alte
-Seed-Symbole, Wiederholung, optionale Bereitschaft und SQL-Rollback sind
-abgedeckt.
-Datenbank-Shards verwenden isolierte MySQL/MariaDB-Datenbanken, Quellcode-Shards
-einen isolierten SQLite-Adapter. Tests der Erstinstallation bleiben separat.
-
 Schemaänderungen liegen in PHP-Dateien mit Zeitstempel unter
 \filepath{database/migrations/}. Der Migrationsläufer prüft ausstehende
 Definitionen vorab, wendet sie in Dateinamenreihenfolge an und vermerkt
-erfolgreiche Versionen. Neue Schemaarbeit erhält eine neue Migrationsdatei,
-damit vorhandene Installationen einen deterministischen Verlauf
-behalten.\footnote{Manche Migrationen enthalten neben SQL auch
-Reparaturcallbacks. Kompatibilitätstests schützen Teilaktualisierungsszenarien,
-in denen ein älterer Läufer auf neuere Migrationsdefinitionen trifft.}
+erfolgreiche Versionen. So behalten vorhandene Installationen einen
+deterministischen Verlauf.
 
 Datenbankbereitschaftsprüfungen werden nur für die aktuelle PHP-Anfrage
 gespeichert. Das verringert normalerweise wiederholte Metadatenabfragen; eine
@@ -8715,10 +8657,9 @@ Besuch. Vorschauen, Medien und Fehlerantworten lösen keine Arbeit aus.
 Deaktivierung, zentrale Wartungsansprüche und Aufbewahrungsfristen bleiben
 gültig.
 
-\subsection{Laufzeitdiagnose, Integrität und Galeriebenchmark}
+\subsection{Laufzeitdiagnose und Integrität}
 \index{l00160@Laufzeitdiagnose}
 \index{i00151@Integritätsprüfung}
-\index{g00119@Galeriebenchmark}
 
 \ui{Laufzeitdiagnose} bietet eine kopierbare Umgebungs- und Supportansicht für
 PHP, Datenbankbereitschaftsklassen, Hostinggrenzen, GD, Imagick/ImageMagick und
@@ -8738,51 +8679,12 @@ Zustandskategorien; verwenden Sie den dokumentierten
 Befehlszeilen-Wiederherstellungsablauf für einen ausdrücklichen Vorgang, statt
 Dateiverschiebungen von der Diagnoseseite zu erwarten.
 
-Der getrennte Schalter \ui{Entwicklungsdiagnose} ist nur für Administratoren.
-Bei Aktivierung für einen angemeldeten Administrator ergänzt er
-Betrachterinstrumentierung für Vorladen, Cache, Speicher, Netzwerk und
-Bildzeitmessung im öffentlichen/Lightbox-/Vollbilderlebnis. Er aktiviert diese
-Diagnosen nicht für gewöhnliche anonyme Besucher. Lassen Sie ihn im normalen
-Betrieb aus, außer zur Untersuchung von Darstellungs- oder Leistungsverhalten;
-der Galeriebenchmark hängt ebenfalls von diesem Entwicklungsdiagnosekontext ab.
-
-Das DEV-Dashboard im Lightbox-Betrachter öffnet eine kompakte Übersicht.
-Einfrieren und Fortsetzen steuern die Beobachtung; Einklappen behält die
-Übersicht und Erweitern öffnet einzelne Seiten für Medien, Vorladen, Diagramme,
-Ansichtsgröße und Lebenszyklus. Die Seiten passen ohne Scrollleisten in den
-verfügbaren Platz, behalten die Auswahl bei Aktualisierungen und bleiben auch im
-nativen Vollbild innerhalb des Betrachters. Die Medienseite unterscheidet das
-angezeigte Foto vom noch ausstehenden Navigationsziel und zeigt geladene
-Abmessungen sowie angezeigte und angeforderte Qualität. Quellbeschriftungen
-verbergen Zugangsdaten, Abfrageparameter und URL-Fragmente.
-
-Drei Diagramme besitzen eigene beschriftete Skalen: geschätzter Pixelspeicher
-gehaltener dekodierter Bilder, Cacheeinträge und aktive separate Ladevorgänge
-sowie Animationsbildintervalle mit einer 16,7~ms-Referenz. Höchstens 90
-Messpunkte im Abstand von 350~ms umfassen ungefähr 31 Sekunden. Die
-Pixelschätzung schließt das aktive Bild, GPU-Speicher und den Browserheap aus;
-Bildintervalle enthalten auch Ablaufplanung und Hintergrunddrosselung. Früheres
-erfolgreiches Dekodieren beweist keinen aktuellen Cachebesitz. Nicht
-unterstützte Messungen erscheinen als nicht verfügbar. Die Diagnose beobachtet
-vorhandene Arbeit ohne zusätzliche Medien- oder Metadatenanfragen; Schließen
-stoppt die Beobachtung und Aufräumen entfernt das Dashboard. Bei ausgeschaltetem
-DEV wird dessen Modul nicht geladen.
-
 Der administrative Ablauf \ui{Integrität} prüft integritätsverwaltete
 Kerndateien gegen das installierte Manifest und hilft, unvollständige oder
 unerwartete Bereitstellungsänderungen zu erkennen. Er ist ein
 Laufzeitprüfwerkzeug; abgestimmte Sicherungen bleiben erforderlich, weil ein
 Integritätsmanifest keine Benutzerfotos enthält und keine
 Wiederherstellungsmedien ersetzt.
-
-Bei verfügbarer Entwicklungsdiagnose kann ein angemeldeter Administrator für die
-aktuelle Galerie einen \ui{Benchmark zum Laden der öffentlichen Galerie}
-starten. Der Browser lädt die Galerie mehrfach in einem verborgenen Frame
-desselben Ursprungs mit anonymer Vorschau, kombiniert PHP-Darstellungszähler mit
-Browsernavigationstiming und bietet anschließend das Benchmarkprotokoll als JSON
-an. Verwenden Sie zum Vergleich zweier Änderungen dieselbe Galerie, denselben
-Präsentationsmodus und dieselben Netzwerk-/Cachebedingungen; der Benchmark ist
-als Vorher-/Nachhermessung nützlicher denn als universelle Punktzahl.
 
 \subsection{Geplante Websitewartung}
 
@@ -8875,12 +8777,9 @@ bleiben ungeprüft. OFF erhält Register und Fortschritt. Die authentifizierte
 Serverfortsetzung braucht keinen offenen Browser; eine beendete Kette benötigt
 eine spätere Startgelegenheit.
 
-Registrierte temporäre Browserprofile und versionierte Release-Arbeitskopien
-haben eine feste Lebensdauer von 24 Stunden. Nutzung verlängert sie nicht.
-Neue Browserprofile speichern den Erstellungszeitpunkt; ältere Arbeitskopien
-verwenden einen einmal gespeicherten Dateisystem-Zeitanker. Pins und unsichere
-oder belegte Ressourcen können die physische Löschung verzögern. Dauerhafte
-Release-Vorbereitungs- und Qualifikationsdaten bleiben geschützt.
+Temporäre Browserprofile haben eine feste Lebensdauer von 24 Stunden. Nutzung
+verlängert sie nicht. Pins und unsichere oder belegte Ressourcen können die
+physische Löschung verzögern.
 
 Medien und Cache bietet zusätzlich \emph{Cache analysieren} und die
 ausdrückliche
@@ -8889,10 +8788,8 @@ Analyse
 löscht nichts und bleibt auf der Seite. Die kompakte Tabelle zeigt gemessene und
 bereinigbare Bytes, Beispiele, unvollständige Bereiche und tatsächliche
 Freigabe.
-Abgeschlossene Testaudits und verifizierte heruntergeladene CI-Diagnosen bleiben
-24 Stunden, verwaltete Download-ZIPs sieben Tage. Neue Audit-Besitzermarker
-ermöglichen auch die Bereinigung abgebrochener Berichte nach Ablauf und Freigabe
-der Produzentensperre. Updates haben keine zeitliche Ablaufgrenze: aktuelle
+Verwaltete Download-ZIPs bleiben sieben Tage verfügbar. Updates haben keine
+zeitliche Ablaufgrenze: aktuelle
 Installation und letzte erfolgreiche Rollback-Daten erhalten aktuelle/vorherige
 Version; aktive Jobs, ausgewählte Beta-Wiederherstellung und Rollback-Quellen
 sind
@@ -8901,7 +8798,7 @@ bereinigbar;
 fehlgeschlagene Jobs und Legacy-Sicherungen ohne Versionsidentität erfordern
 Prüfung. Unbekannte Daten, Originale, Upload-Fortsetzung und
 \texttt{.keep}-Marker
-bleiben erhalten. GitHub-Metadaten bleiben einen Tag; SimBrief-Entwürfe haben
+bleiben erhalten. Veröffentlichungsmetadaten bleiben einen Tag; SimBrief-Entwürfe haben
 die
 bisherige 30-Minuten-Frist plus eine Minute Reserve. Cron mit
 \texttt{--cache-only} setzt auch diesen unabhängigen Lebenszyklus fort und gibt
@@ -9404,17 +9301,10 @@ austauschbares verborgenes Web-Cron-Token,
 Vorschaubild-/Metadaten-/Bereinigungs-/Telemetrie-/Protokollarchivaufgaben und
 Nachgeben bei zentralem Änderungsanspruch der Wartungszentrale.\\
 Laufzeitdiagnose & PHP-/Hosting-/Datenbankbereitschaft,
-GD-/Imagick-/ImageMagick-/Formatunterstützung, DNG-Richtlinie, kopierbare
-Supportzusammenfassung, administratorbeschränkte Entwicklungsdiagnose für
-Betrachtervorladen/Cache/Speicher/Netzwerk/Bildzeitmessung und
-entwicklungsbeschränkte Benchmarkeinstiege.\\
+GD-/Imagick-/ImageMagick-/Formatunterstützung, DNG-Richtlinie und kopierbare
+Supportzusammenfassung.\\
 Integrität & Hashprüfung des installierten Kernmanifests für verwaltete
-Anwendungsdateien und Manifestgenerierung/-prüfung bei Veröffentlichung;
-getrennt von Benutzerdatensicherung.\\
-Galeriebenchmark & Entwicklungsbeschränkter authentifizierter Browserbenchmark
-mit anonymen Vorschauladungen, verborgenen Frames desselben Ursprungs,
-Serverdarstellungszählern und Navigationstiming, anschließendem JSON-Export für
-Vorher-/Nachhervergleiche.\\
+Anwendungsdateien; getrennt von Benutzerdatensicherung.\\
 Aktualisierungssystem & Stable-/Beta-Erkennung, zwischengespeicherte
 Versionshinweise, fortsetzbare dauerhafte Aufträge, Downloadfortsetzung per
 Range, Archiv-/Manifestprüfung, Vorbereitung, Rücknahmemomentaufnahme,
@@ -9422,9 +9312,6 @@ Aktivierung, Migrationen, Bereinigung, Sperren/Wiederherstellung veralteter
 Sperren, Wiederholung/Abbruch vor Aktivierung, Dateirücknahme nach Aktivierung,
 Stable-Wiederherstellung/saubere Neuinstallation/Beta-Installation,
 CLI-Fortsetzung und Notfall-\filepath{reset.php}.\\
-Produktionspakete & Ein portables PHP-Werkzeug für Ordner und ZIPs, positives
-Inventar, Prüfung vollständiger Quelldaten, Versionsmetadaten und
-Kernmanifestgenerierung.\\
 \bottomrule
 \end{longtable}
 \subsection{Anwendungsaktualisierungen}
@@ -9439,21 +9326,17 @@ offenes Updatepanel und Hosting-Cron sind unnötig. Vom SEO-Schutz abgewiesene
 Anfragen starten diese Arbeit nicht. Die konfigurierte Installationsadresse
 muss vom Server mit gültigem TLS erreichbar sein. Verlorene Übergaben laufen
 nach 120~Sekunden ab und können durch einen späteren Besuch erneuert werden.
-GitHub-Wartezeiten und Workerfehler können den Fortschritt verzögern. Fünf
+Anbieterwartezeiten und Workerfehler können den Fortschritt verzögern. Fünf
 Minuten bestimmen die Fälligkeit der Prüfung, nicht die gesamte
-Installationszeit;
-eine künftige Veröffentlichung oder ein erneuter Versuch nach der Abkühlzeit
-benötigt einen geeigneten Besuch, wenn der Host weder einen Worker-Nachfolger
-noch Cron hat. Siehe \filepath{docs/AUTOUPDATE.md}.
+Installationszeit. Eine weitere sichere Anfrage oder ein eingerichteter Cronlauf
+kann die Arbeit fortsetzen, wenn die Website nur wenig besucht wird.
 
 Die kompakte Versionsübersicht fasst installierte und verfügbare Version, Kanal,
-Status und Hauptaktionen zusammen; Repository- und GitHub-API-Details bleiben in
-einem eingeklappten Diagnosebereich. Nach Abschluss eines Auftrags aktualisiert
-der Browser die Übersicht direkt aus lokalen Metadaten, hält das Panel offen und
-die URL unverändert und blendet eine überholte Aktion für stabile Updates aus.
-Dabei erfolgt keine weitere GitHub-Prüfung. Schlägt das Laden fehl, wiederholt
-die Schaltfläche zur Statusaktualisierung nur den lokalen Lesevorgang, ohne die
-Installation zu wiederholen.
+Status und Hauptaktionen zusammen. Nach Abschluss eines Auftrags aktualisiert
+der Browser die Übersicht aus lokalen Metadaten, hält das Panel offen und die
+URL unverändert und blendet eine überholte Aktion für stabile Updates aus.
+Schlägt das Laden fehl, wiederholt die Schaltfläche zur Statusaktualisierung nur
+den lokalen Lesevorgang, ohne die Installation zu wiederholen.
 
 Unter Windows sind für das atomare Ersetzen eines Aktualisierungs-Kontrollpunkts
 bis zu zehn Versuche mit Pausen von 50~ms und einer gesamten Pausengrenze von
@@ -9483,39 +9366,19 @@ Beta-Bezeichnung gehört zur Veröffentlichungsauswahl der
 Administrationsoberfläche und verändert nicht die Terminologie dauerhafter
 Aktualisierungsaufträge oder Manifeste.
 
-Automatische Stable-Berechtigung basiert ausschließlich auf einer
-veröffentlichten GitHub-Stable-Version, nicht auf einem veränderlichen
-Versionsmarker von \codeword{main} oder \codeword{master}. Die Veröffentlichung
-muss veröffentlicht sein, darf kein Entwurf oder Vorab-Release sein, muss den
-kanonischen Tag \codeword{v\_<version>} verwenden und genau eine hochgeladene
-\filepath{production.zip} mit Release- und Asset-ID, kanonischer URL, positiver
-Größe und Provider-SHA-256 enthalten. Der exakte Tag-Ref wird bis zum
-vollständigen Commit aufgelöst, auch bei annotierten Tags. Der Auftrag speichert diese
-Identität vor dem Transfer und lädt genau dieses Produktionspaket direkt;
-anschließend prüft er Länge, Roh-Hash, Archivstruktur und Zielversion. Fehlende
-oder unvollständige Veröffentlichungen bleiben unbekannt
-und erzeugen keinen Auftrag. Advanced Tools behalten die ausdrückliche
-Installation eines vollständigen Commits aus Beta-, develop- oder
-Feature-Quellen. Neue explizite Commit-Aufträge bleiben bei ihrem ausgewählten
-Quellarchiv. Der Wechsel zum Produktionspaket bleibt älteren gespeicherten
-Aufträgen vorbehalten und muss zu deren ursprünglichem Commit passen.
-Automatische Stable-Installation erfordert eine neuere Version; dieselbe oder
-eine ältere Veröffentlichung bleibt für eine
-ausdrückliche Stable-Wiederherstellung verfügbar. Bereits gespeicherte Aufträge
-behalten Paketidentität und Kontrollpunkte. Produktionsmitgliedschaft,
-Updater-Dateibesitz und Bereinigung bereits bereitgestellter Dateien ändern
-sich dadurch nicht. Das Produktions-ZIP kann größer als ein Quellarchiv sein;
-Byte-Einsparungen sind nicht garantiert.
+Automatische Stable-Updates bieten nur veröffentlichte stabile Versionen an;
+Entwürfe oder Vorabversionen erscheinen nicht als Stable-Aktualisierung. Das
+Update prüft Paketlänge, Integrität, Archivstruktur und Zielversion vor dem
+Austausch. Stable- und Beta-Kanäle bleiben getrennte Entscheidungen. Ein
+Stable-Update installiert eine neuere Version; eine Wiederherstellung kann eine
+gespeicherte stabile Version erneut installieren. Ausdrücklich gespeicherte
+Aufträge behalten ihr Paket und ihre abgeschlossenen Kontrollpunkte.
 
-Versionshinweise werden als rohes Markdown in~der~installierten Datei
-\filepath{PATCH_NOTES.md} und~im~versionsbezogenen Cache gespeichert.
-Die~Administrationsansicht rendert die~ausgewählte Version erst beim Anzeigen,
-auch wenn Einträge aus~älteren Caches stammen; früher zwischengespeichertes HTML
-wird verworfen statt als vertrauenswürdig übernommen. Das~bloße Öffnen verwendet
-lokale oder bereits zwischengespeicherte Inhalte ohne weitere GitHub-Anfrage.
-Ein~separater zeitlich begrenzter Schritt der~Versionssuche kann entfernte
-Hinweise aktualisieren; bei einem Fehler bleiben die~mitgelieferten Hinweise
-verfügbar.
+Die Administrationsansicht zeigt die Versionshinweise des ausgewählten Kanals.
+Sie rendert den gespeicherten Text erst beim Anzeigen und behandelt Links
+sicher; das Öffnen kann lokale oder zwischengespeicherte Hinweise verwenden.
+Eine gesonderte Aktualisierung kann entfernte Hinweise abrufen; bei einem Fehler
+bleiben die mitgelieferten Hinweise verfügbar.
 
 Markdown-Links wie~\codeword{[Aufgabe](https://example.org/issue/123)},
 Autolinks in~spitzen Klammern und~reine HTTP(S)-Adressen werden anklickbar. Sie
@@ -9547,74 +9410,20 @@ alle fünf Minuten. Jeder Aufruf führt begrenzte Erkennung aus oder setzt
 vorhandene Hintergrundarbeit fort; die Korrektheit hängt nicht von
 \codeword{set_time_limit()} oder \codeword{ignore_user_abort()} ab.
 
-Bei einem älteren gespeicherten Auftrag mit bestehendem Wechsel vom Quellarchiv
-zum Release können drei unvollständige Neustarts der Quellarchiv-Antwort bei
-ignoriertem Range zum veröffentlichten
-\filepath{production.zip}. Getrennte begrenzte Metadatenabfragen müssen
-bestätigen, dass das Versions-Tag auf den ursprünglichen vollständigen Commit
-zeigt und der Anhang seine kanonische URL, Bytezahl und SHA-256 besitzt.
-Der Archiv-Hash wird vor dem Entpacken auch bei ausgeschalteter optionaler
-Einzeldateiprüfung geprüft. Flache Produktionsarchive und umschlossene
-Quellarchive verwenden dieselben weiteren Installationsschritte.
-Fehlende oder unpassende Anhänge behalten die endliche Fehlerbehandlung;
-Zeitlimits werden nicht erhöht. Ein älterer installierter Updater kann diese
-Reparatur erst nach deren Empfang verwenden. Prüfen Sie den ersten Übergang
-auf einer Testkopie oder übertragen Sie die vollständige kompatible Version
-manuell und verwenden Sie \ui{FTP-Aktualisierung abschließen}.
-
-Aktuelle Veröffentlichungen gleichen außerdem die kleine Menge anwendungseigener
-Serverrichtliniendateien während Vorbereitung und Aktivierung ab. Das schützt
-Installationen, deren älteres Aktualisierungssystem eine Richtliniendatei
-übersprungen hat: Die validierte Veröffentlichungskopie wird verglichen und
-atomar bereitgestellt, Rücknahmemetadaten werden vor dem Austausch erweitert,
-und ein migrationsgestützter Initialisierungsweg kann einen bereits aktivierten
-älteren Baum reparieren. Der Abgleich ist auf bekannte Richtlinienpfade begrenzt
-und verändert weder Galeriemedien noch Benutzerkonfiguration.
+Bei einem abgebrochenen oder inkompatiblen Update verwenden Sie die
+Wiederherstellungsoptionen der Administrationsoberfläche oder den dokumentierten
+FTP-Abschlussweg. Bewahren Sie vor manuellen Dateiaustauschen eine abgestimmte
+Sicherung auf und ersetzen Sie weder Konfiguration noch Galeriedaten.
 
 Ein vorbereiteter Auftrag lässt sich bis zum ersten Dateiaustausch abbrechen.
-Dateien werden einzeln im bestehenden Installationsverzeichnis ersetzt.
-Vor jedem Austausch prüft der Updater die vollständige temporäre Datei.
-Gewöhnliche Anfragen laufen weiter. Worker sind untereinander serialisiert.
-Bei einer Fortsetzung überspringt derselbe Auftrag bereits identische Dateien.
-
-Alte Dateien wie \codeword{maintenance.lock} und private Aktivierungsmarker
-haben keine Wirkung auf öffentliche Anfragen. Nach erfolgreicher Antwort
-wird die alte Datei entfernt, sofern das Hosting es erlaubt. Bei einer blockierten
-Gallery~1.4.3 entpacken Sie die vollständige geprüfte \filepath{production.zip}
-von Gallery~1.5.0 über der Installation. Konfiguration, Medien, Daten, Aufträge
-und Sicherungen bleiben erhalten. Vermeiden Sie gleichzeitige Schreibvorgänge
-eines Installers. Dieser Übergang enthält keine neuen Datenbankmigrationen.
-Für ausstehende Migrationen oder einen expliziten Abschluss verwenden Sie
-\ui{Updater zurücksetzen / FTP abschließen}. Dabei bleiben alte Belege
-erhalten, und frühere Marker können entfernt werden. \ui{Stable installieren}
-kann einen stehen gebliebenen Auftrag ersetzen oder dieselbe Version erneut
-installieren.
-
-Bei einer Gallery-Installation~1.8.10, deren alter Updater den ersten Schritt
-nicht abschließen kann, übertragen Sie das vollständige veröffentlichte
-\filepath{production.zip} per FTP über die vorhandenen Dateien und verwenden
-bei Bedarf \ui{FTP-Aktualisierung abschließen}. Bewahren Sie
-\filepath{config.php}, Medien, Datenbankinhalt und Updater-Sicherungen auf.
-Dieser erste Schritt beweist nicht, dass spätere Updates auf diesem Host
-unbeaufsichtigt laufen.
-
+Dateien werden einzeln im Installationsverzeichnis ersetzt; vor jedem Austausch
+prüft der Updater die vorbereitete Datei. Gewöhnliche Websiteanfragen laufen
+weiter, und ein fortgesetzter Auftrag überspringt bereits identische Dateien.
 Eine Pause gilt ab dem nächsten sicheren Kontrollpunkt. Bei der Fortsetzung
-bleibt das ausgewählte Paket gleich. Vorübergehende Fehler erlauben denselben
-Download nach 60, 120 und~240 Sekunden; längere Anbieterwartezeiten haben
-Vorrang. Wenn diese historischen Versuche enden, beginnt ab dem letzten Fehler
-ein 30-minütiges Hard-Reset-Fenster. Ein geeigneter Besuch oder Cron kann danach
-einen gestoppten Auftrag vor der Aktivierung automatisch freigeben, sofern die
-Belege bestätigen, dass noch keine Schreibabsicht für die aktive Installation
-begann. Ein Admin-Klick ist nicht nötig. Auftrag, geprüfte Bytes, Kontrollpunkte
-und Sicherung bleiben erhalten. Ein gültiger vorübergehend fehlgeschlagener
-Kandidat kann danach sofort mit diesen Daten fortfahren; Anbieterwartezeiten
-gelten weiter. Deterministisch ungültige Artefakte bleiben ausgeschlossen, und
-aktivierte automatische Prüfungen können eine neuere stabile Version finden.
-Nach Beginn der Live-Schreibabsicht erfolgt keine automatische Freigabe; die
-Wiederherstellung läuft vorwärts. Die separate zehnminütige Prüfung eines
-abgebrochenen manuellen Workers und die FTP-/Reparaturregeln bleiben unverändert.
-Originaldateien bleiben zur abgestimmten Reparatur in der Sicherung.
-Migrationen laufen vorwärts und müssen eine Wiederholung vertragen.
+bleibt das ausgewählte Paket gleich. Vorübergehende Fehler behalten Auftrag,
+geprüfte Bytes, Kontrollpunkte und Sicherung zur Wiederaufnahme. Nach Beginn des
+Austauschs wird die Wiederherstellung vorwärts abgeschlossen; Datenbankmigrationen
+werden nicht durch ein Zurücksetzen von Dateien rückgängig gemacht.
 
 \important{Bewahren Sie eine konsistente Sicherung von Datenbank und Dateien
 auf. Prüfen Sie Galerien, Zugriff, Uploads und Admin nach dem Update. Alter und
@@ -9622,24 +9431,16 @@ neuer Code sowie das Schema müssen während des Dateiaustauschs kompatibel sein
 
 Die frühe Laufzeit meldet fatale PHP-Fehler weiterhin mit einer sicheren
 Antwort. Auf Produktivsystemen bleibt \codeword{display\_errors} deaktiviert.
-Die Verfahren stehen in \filepath{docs/AUTOUPDATE.md}.
+Folgen Sie bei einem Fehler dem Wiederherstellungsablauf in der
+Administrationsoberfläche und bewahren Sie die aktuelle Sicherung auf.
 
 \subsection{Integritätsmanifest}
 \index{k00156@Kernmanifest}
 
-\filepath{app/core-manifest.json} vermerkt Anwendungsversion und Hashes
-integritätsverwalteter Kerndateien. Der lokale Generator unter
-\filepath{scripts/generate_manifest.php} berechnet nach Laufzeitänderungen
-endgültige Hashes. Die Einbeziehung von Dokumentation und Benutzerdaten folgt
-der etablierten Generatorrichtlinie.
-Für~die~deterministische Release-Vorbereitung akzeptiert der~Manifestgenerator
-den~optionalen Build-Zeitstempel \codeword{SOURCE_DATE_EPOCH} für~das~Feld
-\codeword{generated_at}; ohne ihn gilt die~aktuelle Uhrzeit. Der~gehostete
-Workflow leitet diesen Zeitpunkt aus~den~Release-Metadaten ab und~verwendet ihn
-für~die~Handbuch-PDFs und~das~abschließende Manifest. Bei identischen
-vorbereiteten Eingaben bleiben die~Zeitstempel dadurch reproduzierbar. Nach
-Änderungen an~integritätsverwalteten Anwendungsdateien muss das~Manifest dennoch
-neu erzeugt werden.
+\filepath{app/core-manifest.json} vermerkt Anwendungsversion und SHA-256-Hashes
+integritätsverwalteter Kerndateien. Der Integritätsabgleich vergleicht diese
+Werte mit den installierten Dateien. Das Manifest enthält keine Benutzerfotos
+und ersetzt keine abgestimmte Sicherung von Datenbank und Galeriedateien.
 
 \section{Optionaler Hintergrund: Wie PHP Gallery funktioniert}
 \label{sec:architecture}
@@ -9648,21 +9449,15 @@ neu erzeugt werden.
 \index{d00077@Dienste}
 \index{a00018@Ansichten}
 
-Die folgenden Seiten beschreiben den Anfrageweg der Anwendung. Sie betreffen
-hauptsächlich Wartung und Entwicklung; normale Galerieverwaltung erfordert sie
-nicht.
+Die folgenden Seiten erklären den Anfrageweg der Anwendung und die dauerhafte
+Datenhaltung. Sie helfen, Zugriff, Darstellung, Updates und Sicherungen im
+Betrieb einzuordnen.
 
-Der generierte Modulplan erklärt gemeinsame Abhängigkeiten und eine kanonische
-Dateireihenfolge, die die vollständigen Routenabhängigkeiten und Ladereihenfolge
-erhält. Halten Sie bei Routenänderungen Abhängigkeitseingaben und generierten
-Plan zusammen. Request-/Session-Adapter besitzen den Transportzugriff; Sprache,
-Navigationstoken, Galeriezugriffe, NSFW-Bestätigung und Flash-Nachrichten
-bleiben bei ihren bisherigen Verantwortlichen. Die Lightbox trennt
-Navigationsgenerationen und dekodierte Ressourcen; der Viewer behält Darstellung
-und autorisierte Qualitätsauswahl. Diese Trennung schafft Regressionsgrenzen,
-belegt jedoch keinen schnelleren Browserbetrieb. Siehe
-\filepath{docs/BROWSER_LIFECYCLE.md} und
-\filepath{docs/COMPATIBILITY_LIFECYCLE.md}.
+Request-/Session-Adapter halten Transportzugriff und Anfragezustand getrennt.
+Sprache, Navigationstoken, Galeriezugriffe, NSFW-Bestätigung und
+Flash-Nachrichten bleiben an ihre jeweiligen Laufzeitverantwortlichen gebunden.
+Die Lightbox trennt Navigationswechsel und dekodierte Ressourcen; der Viewer
+behält Darstellung und autorisierte Qualitätsauswahl.
 
 \subsection{Initialisierung, Routing und Dispatch}
 \index{i00148@Initialisierung}
@@ -9684,16 +9479,7 @@ geprüfter generierter Plan lädt logische Module für die gewählte Route;
 Produktionsanfragen scannen keine Quelldateien, kompilieren keine Abhängigkeiten
 und besitzen keinen Ersatzweg zum Laden der gesamten Anwendung. PHP~8.1 und
 bisheriges Shared Hosting reichen weiterhin aus, ohne Composer oder Node-Build.
-Ältere CLI-/Testverbraucher können \filepath{app/bootstrap\_full.php} für die
-vollständige prozedurale API verwenden.
-
-Gemeinsame Admin-Hilfe und die Anzeige der Werkseinstellungen gehören zum
-bestehenden \filepath{app/views/admin\_ui.php}; Maintenance-Abschnitte bleiben
-verzögert geladen. Theme verwendet die vollständige Galerie-Zugriffsrichtlinie,
-die Auswahl und Vorschau bereits benötigen; einzelne Speichervorgänge behalten
-kanonische Mutationsantworten. Diese Zuständigkeiten fügen weder logische
-Module noch Laufzeitdateien hinzu. Gehostete Vorbereitung und FULL prüfen die
-unveränderten Grenzen doppelter Dateizuständigkeit.
+Maintenance-Ansichten werden bei gewöhnlichen Anfragen verzögert geladen.
 
 Der Loader prüft den vollständigen Modulplan bei jeder Anfrage. Er prüft die
 kanonische Schicht-/Pfadreihenfolge in einem Durchlauf, jeden ausgewählten
@@ -9703,22 +9489,10 @@ Pfade erneut. Zwischen Anfragen wird kein Prüfergebnis gespeichert; Updates
 und parallele Anfragen brauchen deshalb keine zusätzliche Cache-Invalidierung.
 Die optionale OPcache bleibt eine Servereinstellung: ihren Zustand im Web-PHP
 prüfen und Zeitstempelprüfung oder Zurücksetzen beim Deployment sicherstellen.
-Die bestehende Test-Run-Aufzeichnung trennt Planladen, vollständige Prüfung,
-Abhängigkeitsplanung und Includes. Entwicklermessungen verwenden isolierte
-öffentliche und Admin-Anfragen mit kalten und warmen Opcode-Stichproben;
-Produktionslatenz wird damit nicht nachgewiesen.
 Gemeinsame Update-Erkennung liest sichere Fehler und undurchsichtige
 Referenzen aus dem schlanken Job-Reader. Öffentliche Galerien laden dafür
 keinen Updater-Worker. Explizite Admin-/Hintergrundinstallationen behalten den
 vollständigen Worker; optionale Diagnose beobachtet bereits geladene Owner.
-
-Der Compiler prüft den privaten Trace-Callback ausdrücklich; nur lokale
-Loader-Operationen übergeben ihn, ohne zusätzliche Modulabhängigkeit.
-
-Die Auslieferung von Vorschaubildern verwendet das vorhandene vollständige
-Modul für öffentliche Medien gemeinsam. Die Kompilierung akzeptiert diese
-Abhängigkeit nur, wenn dessen gesamte Dateimenge bereits zum Vorschaumodul
-gehört. Routenlimits und die Prüfung doppelter Dateizuständigkeit bleiben aktiv.
 
 Die Initialisierung liest lokale Konfiguration und stellt den Anfragekontext
 her: Datenbankzugriff bei Bedarf, Sprache, Sitzungszustand,
@@ -9917,15 +9691,13 @@ ausschließlich autorisierte Galerien und Schlüssel verwenden.
 
 Diese Referenz beschreibt die bestehende HTTP-API mit galeriegebundenem
 \codeword{pgu_}-Schlüssel. Sie richtet sich auch an unabhängig entwickelte Clients, nicht
-nur an den Windows-Uploader. Geprüfte Grundlage ist PHP Gallery \codeword{1.0.4}, Commit
-\codeword{150160d3771f97f5b96dab86e98ac6fe5365ccb4}. Diese Angabe bezeichnet den geprüften
-Quellstand; sie ist weder eine Versionsaushandlung zur Laufzeit noch eine Zusage, dass
-ältere Installationen alle optionalen Aktionen unterstützen.
+nur an den Windows-Uploader. Sie ist keine Versionsaushandlung zur Laufzeit und keine
+Zusage, dass ältere Installationen alle optionalen Aktionen unterstützen.
 
 Hierzu gehören ausschließlich explizite, durch einen Galerieschlüssel autorisierte
 Operationen. Automatisches Durchsuchen, serverweite Galerieerkennung/-auflistung/-suche,
-Dateisystemerkennung, Watcher-Verzeichnisdurchlauf, browserbestätigte Verknüpfung und die
-Ressourcen-API aus Issue \#345 sind nicht Teil dieses öffentlichen Vertrags. WebDAV
+Dateisystemerkennung, Watcher-Verzeichnisdurchlauf, browserbestätigte Verknüpfung und eine
+allgemeine Ressourcen-API sind nicht Teil dieses öffentlichen Vertrags. WebDAV
 verwendet ein eigenes Protokoll und eigene Zugangsdaten. Eine Inventaranfrage vergleicht vom
 Client gelieferte Dateikandidaten; sie dient nicht zum Durchsuchen aller Galerien. Die
 interne Registrierung nach Uploads ist Serverimplementierung, kein öffentlicher Scanbefehl.
@@ -11392,487 +11164,18 @@ curl --silent --show-error --proto '=https' --max-time 120 \
   "$TARGET_BASE/index.php?page=gallery_migration_receive_complete"
 \end{lstlisting}
 
-\subsection{\texorpdfstring{Implementierungsübersicht und Pflege}{Implementierungsübersicht und Pflege}}
-
-\label{api352:source-map}
-
-Der öffentliche Vertrag ist bewusst von interner Funktionsdokumentation getrennt. Folgende
-Implementierungsstellen dienen zur Prüfung von Typen, Verfügbarkeitsbedingungen und
-Fehlerverhalten. Bei Änderungen der Übertragungsverträge Kommentare/Docstrings erhalten und
-Markdown sowie alle vier Handbücher pflegen. Eine reine Branchimplementierung ist nicht
-automatisch veröffentlichte API. Automatisches Browsen, serverweite Listen und
-browserbestätigte APIs nicht allein wegen existierender Routen hinzufügen. docs/API.MD ist
-die englische Referenz; entsprechende Handbuchkapitel enthalten denselben technischen Inhalt
-in der Ausgabesprache.
-
-\begin{lstlisting}[language={}]
-app/bootstrap.php
-app/bootstrap/routing.php
-app/bootstrap/dispatch.php
-app/controllers/upload_automation.php
-app/services/upload_automation.php
-app/models/upload_automation.php
-app/views/upload_automation.php
-app/services/ai_image_analysis.php
-app/services/upload_flight_reports.php
-app/services/gallery_pdf_documents.php
-app/controllers/gallery_migration.php
-app/services/gallery_migration/versions.php
-app/services/gallery_migration/manifest.php
-app/services/gallery_migration/metadata.php
-app/services/gallery_migration/assets.php
-app/services/gallery_migration/target_setup.php
-app/services/gallery_migration/install.php
-app/services/gallery_migration/packages.php
-app/services/gallery_migration/jobs.php
-app/services/gallery_migration/recovery.php
-winapp/uploader/simconnect_location.py
-winapp/uploader/flight_delivery.py
-docs/HTTP_ENTRYPOINTS.md
-docs/COMPATIBILITY_LIFECYCLE.md
-docs/AGENTS.md
-docs/LATEX_BUILD.md
-\end{lstlisting}
-
 % END gallery-key-api reference (#352)
 
-\section{Optionale Referenz für Entwickler}
-\label{sec:development}
-\index{e00087@Entwicklung}
-\index{c00053@Codestil}
-
-Diese Referenz richtet sich an Personen, die PHP Gallery selbst verändern.
-Betreiber, die nur Veröffentlichungs- und Wartungsprüfungen benötigen, können
-mit Abschnitt~\ref{sec:testing} fortfahren.
-
-\subsection{Repositoryorganisation}
-
-\begin{longtable}{%
-    >{\ttfamily}>{\hspace{0pt}}p{0.27\linewidth}%
-    >{\hspace{0pt}}p{0.65\linewidth}%
-}
-\toprule
-\textrm{Ort} & \textrm{Verantwortung}\\
-\midrule
-\endhead
-app/controllers/ & HTTP-Controller und Antwortkoordination.\\
-app/services/ & Wiederverwendbare Domänen- und Infrastrukturdienste.\\
-app/views/ & Layout und wiederverwendbare serverseitige Ansichtshilfen.\\
-app/lang/ & Server- und Browserübersetzungskataloge.\\
-database/migrations/ & Schemaentwicklung mit Zeitstempeln.\\
-public/assets/ & Frameworkfreies JavaScript, CSS und öffentliche Ressourcen.\\
-scripts/ & Migrations-, Integritäts-, Bereitstellungs- und Wartungswerkzeuge.\\
-tests/ & Eigenständige PHP- und gezielte JavaScript-Tests.\\
-winapp/ & Windows-spezifische Werkzeuge und Integrationen.\\
-winapp/gallery\_watch\_upload.pyw & Stabiler Bootstrap für frühe Startparameter.\\
-winapp/uploader/launcher.py & CLI-Verteilung und Zusammensetzung des Desktop-Backends.\\
-winapp/uploader/watcher/ & Watcher-Laufzeit, Status, Warteschlange, Wiederherstellung, Worker und Tk-Oberfläche.\\
-winapp/uploader/watcher/configuration.py & Konfigurationsrichtlinien des Watchers.\\
-winapp/uploader/watcher/ui/settings/ & Watcher-Module für Voreinstellungen, Updates und Beenden.\\
-winapp/uploader/imports/ & Richtlinien, Vorprüfung und Upload-Worker für manuelle Importe.\\
-winapp/uploader/ai/ & Optionale KI-Analyse, Worker, Heartbeat und Laufzeitabhängigkeiten.\\
-winapp/uploader/linking/ & Zuständigkeit für verknüpften Transport, Sitzungen und Tk-Oberfläche.\\
-winapp/uploader/flight/reports/ & Kanonische Implementierung der Flugberichte; \texttt{flight\_report.py} bleibt eine ältere Navigations-/Import-Fassade.\\
-winapp/uploader/flight/ui/ & Verhalten der Flugfunktionen hinter dem \texttt{FlightUI}-Kompositionseinstieg in~\texttt{flight\_ui.py}.\\
-WinApp-Updater und Installationsprüfung & \texttt{self\_update.py}, \texttt{update\_ui.py}, \texttt{update\_helper.py}, \texttt{installer.iss}, Watcher-Einstellungen unter \texttt{watcher/ui/settings/} und~\texttt{qualify\_installer\_updates.py}. Gehostete Updateprüfungen verwenden die veröffentlichten WinApp-Setups 1.7.1 und~2.0.0 sowie einen exakten Kandidaten-Build; siehe \texttt{TESTING.md} im Repository-Stamm.\\
-winapp/uploader/translation\_catalog/ & Flugberichtkataloge nach Sprache und Oberflächenbereich gegliedert.\\
-\bottomrule
-\end{longtable}
-
-Neue und wesentlich geänderte Admin-Oberflächen folgen den dauerhaften
-Gestaltungsregeln in~\filepath{docs/ADMIN_DESIGN.md}. Sie beschreiben den
-kompakten Medienplayer- und WinApp-Stil sowie die CSS-Prüfung im
-Funktionsumfang.
-
-\subsection{Codekonventionen}
-
-Neue PHP-Dateien verwenden strikte Typen und Einrückung mit vier Leerzeichen.
-Controller koordinieren Anfrageverhalten; Dienste besitzen wiederverwendbare
-Logik. Neues JavaScript und CSS bleiben frameworkfrei und gehören zu den
-öffentlichen Ressourcen. Migrationen verwenden Dateinamen mit Zeitstempelpräfix.
-Bestehende erklärende Kommentare, Docstrings und PHPDoc werden bei
-Verhaltensentwicklung erhalten und korrigiert.
-
-Docstrings sind für benannte Funktionen, Methoden und Klassen oder vergleichbare
-Deklarationen einschließlich Interfaces, Traits und Enums erforderlich.
-PHPDoc/JSDoc steht unmittelbar über der Deklaration; Python-Docstrings stehen
-zuerst im~Deklarationskörper. Benannte Funktionen und Methoden benötigen eine
-sachliche Zweckbeschreibung, einen typisierten und beschriebenen Eintrag für
-jeden expliziten Parameter sowie einen typisierten Rückgabeeintrag
-einschließlich void. Klassen benötigen eine sachliche Zweckbeschreibung. Anonyme
-Funktionen, Closures, Pfeilfunktionen, Callbacks, Variablen, Konstanten und
-Klasseneigenschaften benötigen keine Deklarations-Docstrings; benannte
-Deklarationen innerhalb von Callbacks werden weiterhin geprüft. Dateiköpfe mit
-Autorenangaben, native Signaturtypen, Kommentare zu Betriebsrichtlinien und
-Parserabdeckung bleiben eigenständige Anforderungen.
-
-Atomare Module sollten eine zusammenhängende Verantwortung besitzen. Gemeinsame
-Verträge verdienen normalisierte Eingaben, ausdrückliche Ausgaben und gezielte
-Tests. Dynamische administrative und öffentliche Fragmente benötigen
-lebenszyklussichere Einrichtung und Abbau.
-
-\subsection{Code vor der Quellprüfung schreiben}
-
-Die~Lesbarkeitsempfehlung gilt für Code sowie TeX- und~Markdown-Quellen.
-Sie~bevorzugt handgeschriebene Zeilen mit etwa 80 Anzeigespalten, natürliche
-Umbrüche bei~81--100 und~eine aktive Suche nach sinnvoller Aufteilung über 100.
-Dies ist~ein Hinweis, keine Obergrenze oder CI-Bedingung. Lange Argumente
-und~Sammlungseinträge gehören auf~einzelne eingerückte Zeilen; Bedingungen
-werden gruppiert und~logische Schritte/Deklarationen durch passende Leerzeilen
-getrennt. Dokumentationsprosa wird an~bestehenden Leerzeichen umgebrochen;
-Absätze, TeX-Befehle, geschützte Bindungen und~Markdown-Struktur bleiben
-erhalten.
-Semantik, Typen, Kommentare und~Docstrings bleiben erhalten; notwendige lange
-Literale und~URLs sind zulässig.
-
-Für~einen optionalen Gesamtbericht öffnen Sie~\ui{Code readability report}
-in~GitHub Actions, wählen \ui{Run workflow} und~nur den~Zweig. Workflow,
-Prüfer, Regeln und~Quellen verwenden dessen exaktes Ereignis-SHA;
-die~Zusammenfassung nennt Zweig/SHA. Das~Artefakt enthält vollständige HTML-,
-Markdown-, JSON-Berichte und~Dateidiagnosen für~PHP, JS, MJS, Python, CSS,
-TeX und~Markdown. Hinweise lassen CI niemals scheitern und~schreiben keine
-Quellen um; Werkzeugfehler bleiben sichtbar. Nach geprüfter Installation
-im~Standardzweig erscheint der~Workflow in~der~Seitenleiste. Regeln, Ausnahmen,
-Unicode-/Tabulatormessung und~gezielte Beispiele stehen
-in~\filepath{docs/CODE_READABILITY.md}; das~optionale zentrale Auditprofil
-heißt \codeword{readability}. Erforderliche Qualifikation bleibt unverändert.
-
-\filepath{AGENTS.md} macht User Experience First für Entwurf, Implementierung
-und Prüfung verbindlich. Messbare Nutzerziele, Bedienung und Wiederherstellung
-werden gemäß \filepath{docs/PRODUCT_DESIGN_PRINCIPLES.md} geprüft.
-
-Die~kanonische Datei \filepath{AGENTS.md} verlangt benannte Deklarationen
-und~ihre vollständige Dokumentation in~derselben Änderung. Vor den~Tags steht
-ein sachlicher Zweck; beschreiben Sie jeden expliziten Parameter einschließlich
-Standardwerten und~neuen Parametern, tatsächliche Rückgabevarianten sowie
-konkrete Sammlungselemente und~Objektfelder. Native PHP/Python-Typen bleiben
-eigenständig. Anonyme Callbacks benötigen keinen Deklarations-Docstring;
-benannte Deklarationen darin schon. Laufzeitrichtlinien benötigen unmittelbar
-am~betroffenen Ort zusätzlich Zweck, Typ, Einheiten, Geltungsbereich,
-Verbraucher und~Begründung. Die~Beispiele in~\filepath{docs/AGENT_AUTHORING.md}
-werden durch bestehende Scanner in~einem registrierten Regressionstest geprüft;
-negative Fixtures erhalten Fehler für unvollständige Verträge.
-
-Python-Quellen verwenden einheitlich typisierte Google-Abschnitte
-\texttt{Args:} und \texttt{Returns:}. Jeder Parametereintrag nennt Argument,
-Typ und tatsächliche Bedeutung; Prozeduren dokumentieren \texttt{None}.
-Native Annotationen bleiben eigenständig erforderlich. Der Parser unterstützt
-ältere Tag-Eingaben weiterhin zur Kompatibilität; verfasste Python-Docstrings
-verwenden das einheitliche Format.
-
-GitHub Actions führt die Quellvorprüfung vor der gehosteten Vorbereitung aus.
-Agenten folgen CI-first: aktuellen autorisierten Arbeitszweig, HEAD und
-auftragsbezogene Zweig-/Push-Berechtigung prüfen, Quellen/Tests/Dokumentation
-fertigstellen, committen und genau diesen Zweig pushen. \codeword{develop} und
-\codeword{main} niemals direkt ändern. Fehlender Zugriff bedeutet BLOCKED.
-Lokale Audits, Generatoren und Testschleifen sind Ausnahmediagnosen. CI behält
-die unveränderliche Merge-Base mit \codeword{origin/main}; Releases verwenden
-den vorherigen stabilen Tag. Rotes oder langsames CI rechtfertigt keine rein
-lokale Qualifikation.
-
-Ein Implementierungs- oder Reparaturauftrag erlaubt automatisch einen passenden
-codeword{feature/*}-Zweig aus geprüftem codeword{origin/develop}, Wechsel,
-Commits, exakten Push und hosted BASIC ohne erneute Routine-Rückfrage.
-Integration, Squash, Release, Tags und Veröffentlichung benötigen weiterhin
-gesonderte ausdrückliche Zustimmung gemäß ilepath{AGENTS.md}.
-
-Für Diagnosen mit einer temporären MySQL-Datenbank bietet
-\filepath{scripts/gallery_workflow_mysql.php} den Modus
-\codeword{--audit-php-regression} über die zentrale PHP-Regressionstestsuite.
-Auch der Checkout benötigt eine isolierte Kopie, um seinen Cache zu isolieren.
-
-Die~fokussierte Suite \codeword{gallery-request} wählt bestehende
-PHP-Regressionen aus dem zentralen Register: Thumbnails, öffentliche URLs,
-Smart-Galerien, Telemetrie, Admin-Berichte, Sitzungen, Zugriffs-/NSFW-Policy
-und~Laufzeitmodule sowie zentrale Audit-Nachweise und~Feature-Policy-
-Core/Adapter. Der~temporäre CI-Modus \codeword{--gallery-request}
-delegiert an~\codeword{--audit-gallery-request}; jeder ausgewählte Kindtest
-muss ohne verstecktes SKIP bestehen. Der~nur lesende Workflow
-\filepath{.github/workflows/gallery-request-performance.yml} erhält die
-Feature-Historie, bindet PHP~8.1/MariaDB~10.11 und~PHP~8.5/MySQL~8.4 an~Event-SHA
-und~feste Main-Merge-Base und~erstellt/prüft alle drei generierten
-Metadatendateien. Vollständige Artefakte, Quellidentität, Kurzberichte
-und~Kindprotokolle aufbewahren. Ausgaben nur im~autorisierten Feature-Zweig
-speichern; das~neue SHA benötigt frisches BASIC, gehostete Vorbereitung
-und~Byte-Gleichheit mit gespeicherten Ausgaben. BASIC, fokussierte Korrektheit
-und~FULL bleiben getrennt; geschützte Integration, Squash und~Veröffentlichung
-benötigen gesonderte Zustimmung. Optional vergleicht
-\filepath{scripts/gallery_http_compare.py} exakte saubere Baseline-/Kandidaten-
-Commits über fest gebundenen Localhost: fünf wechselnde Blöcke, dreißig Wellen
-je~Variante, C1/C2/C4/C8, Antwortzeiten und~Markup-Hashes ohne Benutzer-Cookies.
-Außerhalb der~Sandbox ausführen; Feature-Ref und~Checkout werden ohne
-Reset/Force erhalten. Messungen beweisen keinen Server-/OPcache-Reload
-und~ersetzen keine gehostete Qualifikation. Siehe \filepath{TESTING.md}
-und~\filepath{docs/performance/gallery-http-comparison.md}.
-Für jeden Session-Fall \texttt{same} muss
-\filepath{--session-cookie-name} den~ausdrücklich konfigurierten Namen
-des~PHP-Session-Cookies der~Installation enthalten, niemals seinen Wert.
-Die~synthetische Session mit~einer Aufwärmanfrage ohne Cookies beginnen;
-vor~der~gemessenen Wiederverwendung ist~eine passende
-\texttt{Set-Cookie}-Antwort erforderlich. Keine Browser-Cookies übernehmen
-oder Cookie-Werte in~Nachweisen speichern. Eine fehlende oder unpassende
-Session-Bestätigung macht die~gesamte Messgruppe derselben Session ungültig.
-
-Die~gehostete Qualifikation umfasst PHP/Node/WinApp-Tests, Quellverträge,
-erforderliches Chromium, echte MySQL/MariaDB-Abläufe, PHP-Kompatibilität
-und~verbindliche Paketprüfungen auf~Linux und~Windows; macOS läuft separat
-als~informative Prüfung. Alle erforderlichen Jobs und~das~Gate für~das~exakte
-SHA müssen erfolgreich sein. Der~Release-Workflow erstellt alle vier
-PDF-Handbücher einmal nach den~letzten Quelländerungen, nicht bei~jeder
-Entwicklungsänderung.
-
-Die optionale Audit-Suite \codeword{watcher-tk-performance} misst die
-bestehende Tkinter/ttk-Oberfläche mit synthetischen Offline-Daten auf einem
-gehosteten Windows-Runner. Ihr versioniertes Protokoll trennt kalte und warme
-Anwendungscaches, erfasst exakte Quellen und Runner-Umgebung und verlangt
-wiederholte Baseline-Messungen vor der Optimierung. Der abschließende Vergleich
-paart unveränderte Baseline und Kandidat in getrennten Prozessen derselben VM.
-Callback-Abschluss und Tk-Übergabe belegen weder die physische Bildschirmanzeige
-noch die Beseitigung von Flackern. Rohmessungen und Unsicherheit bleiben von der
-Funktionsqualifikation getrennt; das Experiment erteilt keine Merge- oder
-Release-Berechtigung.
-
-Eine Messanforderung muss mit \codeword{[tk-measure]} in der Commit-Nachricht
-beginnen. Markierungen innerhalb der erhaltenen Squash-Historie starten keine
-neue Messung. Die Bereinigung beendet ältere Funktions- und Benchmark-Läufe nur
-im eigenen Feature-Branch und lässt Messungen desselben SHA unverändert.
-
-Das Scroll-Protokoll verwendet den optimierten Kontrollstand aus PR~398.
-Die primäre Matrix nimmt 100, 500 und 2.000 Fotos über echte Seiten mit
-64 Einträgen auf. Sie verlangt 12 Pilot-, 60 wiederholte Baseline- und
-120 gepaarte Vergleichsprozesse. 5.000 Fotos bleiben ein separater Stresstest;
-ein dokumentierter Timeout blockiert P1 nicht. Eine gültige wiederholte
-primäre Baseline erlaubt den Canvas-Prototyp. Nach der ersten funktionalen
-Version folgen sofort gezielte Hosted-Tests und eine orientierende A/B-Messung.
-Die früheren Versuche mit vier Umfängen unten bleiben historische Fehlschläge. Die Anfangsgeometrie ist
-900×680 am Ursprung; Größenänderungen verwenden Clientbreiten von 640 und
-960 Pixeln am Ursprung, nach Prüfung der Bildschirm-/Fenstergrenzen und vor
-der unveränderten exakten Breitenprüfung. Der vollständige Pilot mit 16
-Prozessen (Lauf~44011416072, Workflow-/Harness-SHA
-\codeword{01379b6b78ca178d1b87d892c2a3ef27fb830d3f}) und der gezielte Pilot
-(Lauf~44012529759, SHA \codeword{9d4ea91b0766032aef3153939da06892cce8d23b})
-sind ungültige Versuche. Der gezielte Lauf verlangte 1.100 Pixel, doch Windows
-begrenzte den Client auf 1028×680; das Warten auf die exakte Breite hing,
-obwohl alle 24 sichtbaren Einträge geladen waren und weder Arbeit anstand noch
-ein Worker lief. Der Benchmarktreiber veröffentlicht das vollständige
-\codeword{summary.md} und kompaktes JSON in der Actions-Jobzusammenfassung.
-Anwendungsbaseline A ist \codeword{ab245719ddf65ccba51a83ac10564a795a03dee9};
-Workflow-/Harness-SHAs sind getrennt. Keine Baseline ist angenommen;
-Canvas-Änderungen bleiben gesperrt. Tk-Rückmeldung belegt keine physische Anzeige.
-
-Der Recorder trennt Setup und Messinteraktionen. Er zählt echte Tk-Operationen
-in beiden Phasen, fasst Setup-Callback-Zeiten in festen Anzahl-, Gesamt- und
-Maximalwerten zusammen und hält Zeiten für Mount, erste Seite, erstes
-Viewport und Gesamtkatalog getrennt. Gemessene kalte/warme Scrollereignisse
-beginnen erst nach der Katalogaufnahme; das Warm-up bleibt ausgeschlossen.
-Das Ereignislimit von 20.000 und die Fristen von 90/2.400 Sekunden bleiben
-unverändert; abgeschnittene Messereignisse führen weiterhin zum Fehlschlag.
-
-Die Fixture-Vorbereitung verwendet ein deterministisches Archiv mit festem
-Zeitstempel, das einmal je Benchmark-Driver erstellt wird. Jeder unabhängige
-Prozess prüft Archiv- und Datensatzidentität und lädt nur seinen Katalog;
-Anwendungsprofile und Caches bleiben getrennt. Die gemeinsame Fixture-Zeit wird
-mit dem Archivladen separat ausgewiesen. Der Szenario-Timer beginnt nach
-geprüftem Laden und endet vor dem Lifecycle; der vollständige Prozesszeitraum
-enthält Laden und Teardown. GUI-Startwerte und die CPU-Grenze der Scrollmessung bleiben
-unverändert. Zwei wiederholte P0-Pilotläufe und der formale Vergleich mit 120 Prozessen
-sind akzeptiert. Der Vergleich bestand das zentrale Audit, aber G4 bleibt ein
-historischer NO-GO für eine allgemeine Leistungsqualifikation; die
-Eigentümerentscheidung vom 2026-11-17 stuft es nicht um. Nach der positiven
-Desktop-Scroll-Erfahrung des Benutzers wurde Canvas zum gespeicherten Standard
-für neue Profile und ältere Profile ohne Einstellungsschlüssel. Ein
-ausdrücklich gespeichertes False behält native Widgets bei. Tk-Proxy-Messungen
-belegen weder physische Bildausgabe noch Screenreader-Parität.
-
-Das~Protokoll der~zweiten Phase für~die WinApp-Reaktionszeit verwendet
-\codeword{watcher-tk-performance} auf~GitHub-gehostetem Windows. Es~erfasst
-eine unveränderliche Baseline und~gepaarte Läufe für~Watcher, Import, Photos
-und~Lightbox mit~isolierten synthetischen Profilen. Der~Workflow speichert
-Rohdaten, Software-Reaktionszeiten, Ressourcennutzung und~Fehlbefunde.
-
-Der~Watcher behält seine Anzeige bei und~aktualisiert Beschriftungen
-und~Bedienelemente bei~geänderten Anzeigewerten. Activity-Einträge
-behalten ihre Reihenfolge. Ein~Stapel zeigt den letzten Eintrag in~der
-Fußleiste. Die~Activity-Tabelle gleicht beim Öffnen die~Einträge ab.
-Der~Diagnosebereich zeigt die~letzten Zeilen. Open log file öffnet
-die~rotierende Protokolldatei.
-
-Import zeigt den~gespeicherten Fortschritt in~Gruppen und~aktualisiert
-geänderte Zeilen innerhalb der~Anzeigegrenze. Activity lädt den~Verlauf
-und~die~Details des~gewählten Imports im Hintergrund. Beim Öffnen eines
-Bereichs erscheint der aktuelle Fortschritt.
-
-WinApp Lightbox bereitet Bildvorschauen im Hintergrund vor. Nach
-Ende der~Eingabe erscheint die~Ansicht in voller Resampling-Qualität.
-Leiste und~Status können sich bei~sichtbarem Bild aktualisieren.
-
-Metadatenaufnahme, Tk-Idle-Rückmeldung
-und stabiler Viewport bleiben getrennte Messungen. Die freigegebene Datei
-\codeword{issue_399_tk_protocol.json} wird über
-\codeword{PHP_GALLERY_TK_PERF_PROTOCOL} gewählt. Das geplante Profil \codeword{issue_399_tk_cache_protocol.json} ist noch
-nicht implementiert oder für einen Lauf ausgewählt; Ergebnisse zur Cache-Kapazität
-gibt es nicht. Es soll für jeden festen Renderer 16~MiB/256 Einträge mit
-256~MiB/4.096 Einträgen vergleichen, mit Katalogen aus 100, 500 und 2.000 Fotos,
-kalt/warm und zehn unabhängigen gepaarten Prozessen je Zelle. Die einzelne
-sessionweite dekodierte PIL-LRU verwendet konservative 4~Byte pro Pixel; sie
-begrenzt nicht den RSS-Wert und schließt Allokator-, Tk- und Widget-Overhead aus.
-PhotoImages können bei erneuter Viewport-Aufnahme begrenzter Tk-Slots neu erzeugt
-werden; ein berechtigter PIL-Treffer spart nur das Dekodieren. Session-Einträge
-überstehen Galerie-Wechsel und enden mit Workspace/Session; der eigene Cache
-eines einzelnen Viewers wird beim Schließen geleert. Disk-/Detail-Quoten,
-Validierung und TTL bleiben unverändert. Die geplanten vollständigen Hin-und-
-zurück-Durchläufe und Wiederholungen müssen alle N Miniaturbilder anfordern;
-bei der Rückkehr muss der ursprüngliche N-Foto-Katalog erneut geöffnet und
-durchlaufen werden. Die vorhandene 100-Foto-Lifecycle-Stichprobe ersetzt keine
-2.000-Foto-Kapazitätsmessung. Der geplante Bericht fasst Cache-Treffer/-Fehler,
-Evictions, Dekodierungen, PhotoImage-Publikations-P95/P99, CPU und Peak-RSS pro
-Prozess zusammen; Eingabeereignisse sind keine unabhängigen Stichproben.
-Timeouts, fehlende Zähler oder Trunkierung blockieren die Qualifizierung; die
-90-Sekunden-Grenze pro Prozess, die 2.400-Sekunden-Drivergrenze und das
-20.000-Ereignislimit bleiben unverändert. 5.000 Fotos bleiben separater,
-nicht blockierender Stress. Es gibt noch kein Kapazitätsergebnis; dieser Plan
-ändert G4-NO-GO oder den nativen Standard nicht. Die gespeicherte Option
-\codeword{experimental_canvas_gallery_renderer} ist ein strikter Boolean mit Standardwert false, der beim Start geladen wird. Der genaue
-Name lautet “Experimental Canvas gallery renderer”, die Hilfe lautet “Use
-experimental virtualized Canvas rendering for photo galleries. Requires
-application restart.” Eine Änderung erfordert einen Neustart.
-\codeword{PHP_GALLERY_CANVAS_GRID} hat Vorrang: ohne Variable gilt der gespeicherte
-Wert, genau \codeword{1} aktiviert Canvas, genau \codeword{0} wählt native
-Widgets, jeder andere vorhandene Wert wählt native Widgets.
-Native Feature-Prüfungen
-erfordern \codeword{[winapp-full]} oder einen manuellen Start.
-
-Der WinApp-Partitionskoordinator ermittelt das vollständige Testinventar einmal.
-Jeder Kindprozess lädt nur seine zugewiesenen lokalen Module und muss jede
-ausgewählte Identität melden. Modul-/Klassen-Fixtures, der vollständige disjunkte
-Identitätsnachweis und die bisherigen Prozess-/Koordinatorfristen bleiben Pflicht.
-Vierzehn serielle Prozesse teilen die Viewer-Tests in zwei Gruppen. Vier gemessene
-Klassen, die gepaarte native Visual-Suite und die Tk-Fokusklasse erhalten je
-einen eigenen Prozess. Zwei Gruppen prüfen den Watcher-Neustart mit später
-Wiederherstellung und Tray-Beenden sowie Wiederholung und unbestätigten Uploads.
-Die übrigen Klassen
-verteilen sich auf vier deterministische Gruppen. Jeder Prozess erhält
-explizite Quell-/Test-Importpfade.
-
-Bei ausgewählten nativen Visualtests speichert macOS zuerst das gewöhnliche
-Audit des exakten Quell-SHA und führt anschließend die delegierte Visual-Suite
-auf einem separaten frischen Runner aus. Das zentrale Audit prüft vor der
-Übernahme des Artefakts den sauberen Quellstand, die Python-Laufzeit und die
-vollständige Menge delegierter Identitäten. Vor der Aufnahme laufen auf dem
-Visual-Host keine gewöhnlichen socketbasierten Tests; der Job ändert weder
-macOS-Datenschutzrechte noch schließt er Systemdialoge. Ohne Visualauswahl
-bleibt der bestehende informative macOS-Standardlauf unverändert.
-
-Der gehostete portable WinApp-Job installiert die festgelegten Abhängigkeiten
-aus \filepath{winapp/requirements-core.txt} in~den Audit-Interpreter. Pillow
-ist dort für~den Pixeltest der~Tray-Anzeige erforderlich. Die~separaten
-Qt-Jobs verwenden die~vollständigen Abhängigkeiten für~den Quellstart.
-
-Die~Regression für~das~Galerietitelbild erweitert die~bereits registrierten
-Admin-Seitenpanel- und~Browser-Lifecycle-Suiten sowie die~bestehende
-HTTP-/Datenbank-Suite zur Galerie-Editorkonkurrenz. Diese Fixtures bleiben
-Bestandteil von \filepath{scripts/audit.php}; sie~fügen weder einen
-YAML-Testeigentümer noch einen alternativen Runner hinzu, und~das~geschützte
-Evaluator-Register bleibt unverändert.
-
-Berichte erfassen HEAD, aufgelöstes Vergleichs-SHA und~Arbeitsbaumzustand. Ein
-geänderter Checkout liefert Rückmeldung, keine Qualifikation eines sauberen
-Commits. Die~verknüpfte Datei \filepath{source-failures.md} enthält alle Befunde
-fehlgeschlagener Änderungsprüfungen, Blockaden und~Befunde überzogener
-Kategorien; vollständige wertfreie JSON-Berichte erhalten Belege
-und~kennzeichnen historische Schulden. Kandidaten-Workflows laden diese
-gemeinsam hoch. Reparieren Sie die~gesamte Änderungsgruppe vor Wiederholung;
-unveränderte Eingaben sind keine Reparatur. Vervollständigen Sie alle vier
-Handbuchquellen und~pushen Sie nur den~genehmigten Arbeitszweig. Die~gehostete
-Kandidatenvorbereitung aktualisiert generierte Artefakte nach der~letzten
-Änderung und~führt die~verbindliche vollständige CI-Matrix für~das~exakte
-vorbereitete SHA aus. Erfassen Sie SHA, Basis, Profil/Ergebnis und~wesentliche
-Abdeckungslücken. Messen Sie Erstversuchsergebnisse und~Reparaturzyklen aus
-tatsächlichen Berichten; erwartete Einsparungen bleiben bis zur Beobachtung
-unbekannt.
-
-\subsection{Eine Funktion hinzufügen}
-
-Eine typische Funktionsänderung folgt dieser Abfolge:
-
-\begin{enumerate}
-  \item Verfolgen Sie die aktuelle Implementierung und bestimmen Sie zuständige
-  Controller, Dienste, Ansichten, Browsermodule, Speicherung und Tests.
-  \item Definieren Sie Verträge für Zugriff, CSRF, Umfang, Ersatzwege, Migration
-  und Nutzung ohne JavaScript.
-  \item Ergänzen Sie gezielte Dienste und Routenintegration.
-  \item Ergänzen Sie nur neue Migrationen, wenn dauerhafte Schemaänderungen
-  erforderlich sind.
-  \item Ergänzen Sie übersetzte Oberflächentexte.
-  \item Ergänzen Sie gezielte automatisierte Tests und dokumentierte manuelle
-  Prüfung.
-  \item Aktualisieren Sie dauerhafte Markdown-Referenzen und~alle vier
-  TeX-Handbuchquellen, wenn sich Benutzer-, Admin-, Architektur- oder
-  Entwickleranweisungen ändern.
-  \item Gehostete Candidate preparation führt
-  \filepath{scripts/prepare_candidate.php} und die schreibgeschützte Prüfung
-  aus: Laufzeitmodule, indexbasiertes Produktionsinventar und Hashes
-  vollständiger Dateien entstehen in Abhängigkeitsreihenfolge. Nur geänderte
-  Artefakte werden auf denselben autorisierten Zweig committet; konkurrierende
-  Änderungen werden abgewiesen und genau das vorbereitete SHA qualifiziert.
-  Agenten pushen Quellcommits und prüfen CI statt lokal erneut zu generieren.
-  \item Die Übergabe nennt GitHub-Actions-URL, Arbeitszweig, genaues
-  vorbereitetes SHA, unveränderliche Vergleichsbasis, Pflichtjobs und
-  manuelle/fehlende Abdeckung. Veraltete, fehlende, übersprungene, abgebrochene,
-  rote oder blockierte Pflichtprüfungen sind keine grüne Qualifikation. Quellen
-  korrigieren und denselben Zweig für neues CI pushen.
-\end{enumerate}
-
-\subsection{Quellkandidaten für CI vorbereiten}
-
-Während der Entwicklung sind kleine, getrennte Commits erlaubt. Die
-Qualifikation muss sich jedoch auf~eine konkrete Quellrevision beziehen, zu~der
-alle generierten Artefakte passen. Dauerhafte technische Dokumentation gehört
-zur~gleichen Änderungsgruppe. Änderungen an~Administration, Architektur,
-Laufzeitabhängigkeiten, Sicherheit, Paketierung oder CI erfordern die~Prüfung
-aller vier TeX-Handbuchquellen, nicht nur der~sichtbaren Benutzeroberfläche. Bei
-normaler Entwicklung bleiben \filepath{PATCH_NOTES.md} und~die gespeicherten
-Handbuch-PDFs unverändert.
-
-Die Vorbereitung eines temporären CI-Checkouts aktualisiert nicht den lokalen
-Checkout. Alle drei kanonischen Ausgaben im Feature-Branch speichern und vor
-der Übergabe eines lauffähigen Checkouts durch gehostete Vorbereitung der
-endgültigen SHA unverändert reproduzieren lassen. Beim Start wird jede
-registrierte Route geprüft, auch optionale Routen mit deaktivierter Capability.
-Ist ein Localhost-Smoke ausdrücklich angefordert, danach den exakten Mount und
-eine Inhaltsseite neu laden; Fehlerreferenzen mit dem PHP-Notfallprotokoll
-abgleichen und die Browserprüfung nach der Reparatur wiederholen.
-
-\begin{enumerate}
-  \item Gehostete Candidate preparation führt
-  \filepath{scripts/prepare_candidate.php} und die schreibgeschützte Prüfung
-  aus: Laufzeitmodule, indexbasiertes Produktionsinventar und Hashes
-  vollständiger Dateien entstehen in Abhängigkeitsreihenfolge. Nur geänderte
-  Artefakte werden auf denselben autorisierten Zweig committet; konkurrierende
-  Änderungen werden abgewiesen und genau das vorbereitete SHA qualifiziert.
-  Agenten pushen Quellcommits und prüfen CI statt lokal erneut zu generieren.
-  \item Die Übergabe nennt GitHub-Actions-URL, Arbeitszweig, genaues
-  vorbereitetes SHA, unveränderliche Vergleichsbasis, Pflichtjobs und
-  manuelle/fehlende Abdeckung. Veraltete, fehlende, übersprungene, abgebrochene,
-  rote oder blockierte Pflichtprüfungen sind keine grüne Qualifikation. Quellen
-  korrigieren und denselben Zweig für neues CI pushen.
-\end{enumerate}
-
-Der~aktuelle Qualifikations- und~Release-Ablauf steht im~Abschnitt
-zur~Maintainer-Verifikation und~in~\filepath{RELEASE.md}.
-
-\section{Ihre Galerie vor der Veröffentlichung prüfen}
+\section{Galerie vor dem Teilen prüfen}
 \label{sec:testing}
-\index{t00241@Tests}
-\index{q00199@Qualitätssicherung}
+\index{v00253@Veröffentlichungscheckliste}
 
-Für Galeriebetreiber bedeutet Testen, die Website als vorgesehene Zielgruppe zu
-durchlaufen. Eine technisch fehlerfreie Seite kann dennoch einen privaten Ort,
-unklaren Titel, falsches Datum, versehentliche Downloaderlaubnis oder
-unhandliches mobiles Layout enthalten. Eine kurze menschliche Prüfung erkennt
-solche Präsentations- und Datenschutzprobleme.
+Eine technisch fehlerfreie Seite kann dennoch einen privaten Ort, unklaren Titel,
+falsches Datum, versehentliche Downloaderlaubnis oder unhandliches mobiles
+Layout enthalten. Eine kurze menschliche Prüfung erkennt solche
+Präsentations- und Datenschutzprobleme.
 
-\subsection{Eine besucherorientierte Veröffentlichungsprüfung}
+\subsection{Besucherorientierte Veröffentlichungsprüfung}
 \index{v00253@Veröffentlichungscheckliste}
 
 Öffnen Sie ein privates Browserfenster und folgen Sie dem Link, den Sie teilen
@@ -11895,168 +11198,6 @@ möchten. Prüfen Sie:
 Bitten Sie eine andere Person, die Galerie ohne Anleitung auszuprobieren. Ihr
 erster Klick und ihre erste Frage zeigen häufig Navigation oder Formulierungen,
 die nur dem Betreiber offensichtlich erschienen.
-
-\subsection{Automatisierte Prüfungen für Softwarebetreuer}
-
-Der zentrale Audit prüft MIME-Typen und Namen aus der Zwischenablage,
-synthetische Einfügeereignisse im Browser, normales Multipart-Hochladen und den
-Erhalt des Seitenbereichs. Diese Tests lesen nicht die
-Betriebssystem-Zwischenablage. Erfassen Sie tatsächliche Ergebnisse für Windows
-Chrome/Edge/Firefox, Linux Chromium/Firefox und macOS Safari/Chrome/Firefox
-anhand der manuellen Matrix in \filepath{TESTING.md}, mit Browser- und
-Servervorbereitung auf direkter Seite und im Seitenbereich. Nicht ausgeführte
-Prüfungen bleiben offen.
-
-Die registrierten Miniaturtests prüfen begrenzte Rasterheader, Abbruch und
-Ressourcenfreigabe. Chromium-Fixtures prüfen außerdem FileList-Gleichheit bei
-100 Einträgen, einen 320 Pixel breiten Seitenbereich, Bereinigung bei
-Zurücksetzen und Navigation, Fokus sowie klassische und vorbereitete
-Wiederholungen ohne doppelte Übernahme. URL-/Decoderzahlen sind keine Messung
-des gesamten Prozessspeichers; echte Betriebssystem-Zwischenablage sowie
-Firefox/Safari bleiben manuell zu prüfen.
-
-Auf Grundlage der gehosteten Timeout-Evidenz ordnet der Windows-Featurejob
-mit dem Befehl \codeword{php scripts/audit.php --suite=winapp-partitioned}
-die Viewer-Tests zwei Prozessen und die gemessenen Klassen eigenen Prozessen zu.
-Zwei Neustartgruppen und vier weitere Prozesse decken die übrigen Tests ab.
-Alle vierzehn seriellen Prozesse behalten das bestehende 90-Sekunden-Limit.
-Für diese Prozesse sowie
-Inventar- und Reportverarbeitung gilt ein äußeres Limit von 480~Sekunden. Der
-zentrale Audit prüft alle Schema-1-Berichte und die vollständige
-disjunkte Vereinigung der Test-IDs, bevor er echte Ergebnisse zusammenführt.
-Fehlende, unvollständige, fehlerhafte, doppelte, fehlgeschlagene oder
-abgelaufene Nachweise führen zum Fehlschlag. Der normale Vollsuite-Owner behält
-sein bisheriges Einzelprozessverhalten und Limit; frühere Gesamt-, Zwei-, Drei-
-und Vier-Prozess-Timeouts bleiben fehlgeschlagene Läufe.
-Die optionale Suite \codeword{winapp-simbrief-preview} führt die Galerie unter
-Windows aus und speichert Aufnahmen vor und nach dem Laden eines Testplans.
-Das ausgewählte Prozessprotokoll gibt den vollständigen Fehler-Traceback direkt
-nach dem FAIL/ERROR-Endeintrag aus; so bleibt der Grund erhalten, wenn ein
-späteres Timeout den abschließenden JSON-Bericht verhindert.
-Die optionale Suite \codeword{winapp-watcher-capacity} misst synthetische
-Journale mit 1.000 bis 19.900 Einträgen, dauerhafte Schreibvorgänge,
-Reconciliation, Consumer-Sperrwartezeit, Tk-Ereignisschleife und Speicher.
-Sie verwendet kein Netzwerk; die Tk-Messung bildet nicht die gesamte Anwendung ab.
-Nach einer Kapazitätsablehnung blockiert in~Tk ein dauerhaftes Profilregister neue
-Starts mit demselben oder einem überlappenden Aufnahmeordner, auch bei einem
-Zielwechsel. Bewahren Sie die exakte alte Sitzung sowie angenommene und ungewisse
-Originale. Für nachweislich nie angenommene Fotos starten Sie Watcher in einem
-anderen leeren Ordner, warten auf die bereite Anfangsgrenze und verschieben die
-Fotos erst danach hinein; vorgefüllte Ordner werden beim Start ausgeschlossen.
-Der autorisierte normale Import darf nur nachweislich nie angenommene Fotos
-auswählen, sobald der Schutz des alten Schreibers dies erlaubt.
-
-Der manuelle Workflow \ui{WinApp diagnostics} läuft auf der gewählten
-Feature-SHA. Das Profil \codeword{gallery} prüft die Galerie unter Windows und
-bietet optional Qt-Screenshots vor und nach der Änderung sowie Upgrades
-installierter Versionen. Unter Linux und Windows prüft
-\codeword{ui-regression} die native Oberfläche. \codeword{watcher-recovery}
-prüft die Wiederherstellung des Watchers und führt getrennte Quellcodeprüfungen
-aus. Unter Windows führt die Option \codeword{watcher_liveness} statt der
-vollständigen Recovery-Partitionen nur die exakt ausgewählten nativen Tk/Qt-
-Regressionen aus; fehlende Toolkits oder übersprungene Tests verhindern PASS.
-Neustartfälle für Qt und Tk laufen in getrennten Jobs mit denselben Auditgrenzen.
-\codeword{browser-diagnostics} führt nur den zentralen Befehl
-\codeword{php scripts/audit.php --suite=browser-map} aus und speichert
-Berichte sowie Screenshots. Jedes Profil hat je Branch eine eigene Gruppe für
-die Nebenläufigkeit. Die Integrationsqualifikation erfordert die vollständige
-FULL-Matrix.
-Interaktive Fixtures aktivieren vor vertrauenswürdiger Eingabe ihren eigenen
-Browser-Tab; emulierter DOM-Fokus beweist keinen nativen Vollbildmodus.
-
-GitHub Actions ist für Agenten die normale und maßgebliche Prüfumgebung
-(CI-first). Die folgenden zentralen Audit-Befehle beschreiben den gehosteten
-Runner; Agenten führen sie standardmäßig nicht lokal aus. Lokale Reproduktion
-bleibt eine Ausnahme bei einem beobachteten umgebungsabhängigen CI-Fehler,
-tatsächlich unerreichbarem CI oder ausdrücklicher Anforderung. Lokale Nachweise
-ersetzen keine gehostete Pflichtabdeckung.
-
-\begin{lstlisting}[language=bash]
-# Hosted source feedback (exceptional local diagnosis only):
-php scripts/audit.php --profile=release-preflight
-php scripts/audit.php --profile=quick
-# Hosted full source qualification:
-php scripts/audit.php --profile=full
-# Hosted authoritative release job:
-php scripts/audit.php --profile=release
-\end{lstlisting}
-
-Der~aktuelle Qualifikations- und~Release-Ablauf steht im~Abschnitt
-zur~Maintainer-Verifikation und~in~\filepath{RELEASE.md}.
-
-Der registrierte Breadcrumb-Designtest vergleicht die Stillisten für Design und
-physische Galerien in \filepath{docs/ADMIN_SETTINGS_INVENTORY.md} mit
-\codeword{breadcrumb_style_registry()}. Er schützt außerdem den Fallback
-\codeword{chevron} und den nur für Galerievererbung vorgesehenen Wert
-\codeword{inherit}. Ergänzen Sie bei einem neuen Stil beide dokumentierten
-Listen; \codeword{inherit} ist kein visueller Designstil.
-
-\subsection{Manuelle Browserprüfung}
-
-\subsubsection{Netzwerk- und Interaktionsprüfungen}
-
-Browserabhängige Softwareprüfungen verwenden repräsentative Daten, anonyme und
-authentifizierte Sitzungen, leeren Cache, mobile und Desktopansichten,
-gegebenenfalls Betrieb ohne JavaScript, reduzierte Bewegungspräferenzen und
-Netzwerkdrosselung.
-
-Prüfen Sie für öffentliche Vorschaubilddarstellung die Bereiche Elemente und
-Netzwerk. Responsiver Modus sollte seinen vollständigen aktiven Kandidatensatz
-bereitstellen. Progressiver Modus sollte vor Aktivierung einen kleinen aktiven
-Kandidaten und inaktive größere Kandidaten bereitstellen und danach höchstens
-die dokumentierte Zahl gleichzeitiger Steigerungen für relevante Karten
-ausführen. Prüfen Sie Layoutstabilität, Cachewiederverwendung, Fehlerersatz,
-Lightbox-Interaktion, Karten, Abstimmung, geschützte Medien und direkte Links.
-
-\subsection{Sorgfalt bei Veröffentlichungen}
-
-Der vollständige Release-Ablauf steht in \filepath{RELEASE.md}. Vergleichen Sie
-den genauen vorherigen stabilen Tag, vervollständigen Sie Versionshinweise und
-dauerhafte Dokumentation und gleichen Sie alle vier Handbuchausgaben ab.
-Erstellen Sie jedes PDF mit der indizierten Mehrpassfolge aus
-\filepath{docs/LATEX_BUILD.md}; prüfen Sie Compiler-Erfolg, Verweise,
-Indexeinträge und Layoutwarnungen. Visuelle PDF-Prüfung ist ausdrücklichen
-Anforderungen oder der Diagnose eines konkreten Layoutproblems vorbehalten; ein
-erfolgreicher Routinebau benötigt keine zusätzliche visuelle Freigabe.
-
-Die Befehle dieses Abschnitts beschreiben gehostete Releases und den erhaltenen
-lokalen Wiederherstellungspfad für Maintainer. Normale Vorbereitung und
-Qualifikation laufen auf GitHub; Agenten führen diese Befehle standardmäßig
-nicht lokal aus. Lokale Wiederherstellung setzt eine ausdrückliche Anforderung
-oder tatsächlich unerreichbares CI voraus und bleibt ohne gehostete Nachweise
-BLOCKED. Der später beschriebene Review-Workflow führt geschützten Merge und
-Tag-Erstellung aus; die GitHub-Release-Veröffentlichung bleibt manuell.
-
-Der~aktuelle Qualifikations- und~Release-Ablauf steht im~Abschnitt
-zur~Maintainer-Verifikation und~in~\filepath{RELEASE.md}.
-
-Erstellen Sie Produktionsordner oder ZIP-Dateien nur auf ausdrückliche
-Anforderung; die gehosteten Release-Artefakte verwenden dasselbe PHP-Werkzeug
-automatisch. Übergeben Sie den Kandidatenzeitpunkt mit \codeword{--timestamp}
-für deterministische Metadaten. Veraltete Manifeste und vorhandene Ausgaben
-werden abgelehnt; \filepath{scripts/release_files.php} prüft nur die
-Mitgliedschaft. Verbindliche Linux/Windows-Paketverantwortliche prüfen das~echte
-Werkzeug unabhängig von~der Datenbankmatrix; macOS wiederholt dieselbe Suite
-in~einem separaten informativen Lauf. Der ausschließlich auf main ausgeführte,
-gesperrte TinyTeX-Cache-Aufbau benötigt vor gemeinsamer Nutzung durch
-Release-Zweige eine geprüfte Installation. Eine reine CMS-Änderung benötigt
-keinen neuen WinApp-Installer. Commit, Tag, Veröffentlichung, Upload und
-Bereitstellung benötigen ausdrückliche Erlaubnis. CI prüft PHP 8.1 als
-Kompatibilitätsuntergrenze und PHP 8.5 als neuesten Vertreter. Alle drei
-Datenbankvarianten verwenden PHP 8.5; historische Nachweise behalten ihre
-tatsächlichen Versionen.
-
-Während der~gewöhnlichen Entwicklung bearbeiten und~prüfen Sie die~Inhalte aller
-vier \codeword{.tex}-Quelldateien gemeinsam; erstellen Sie die~verfolgten PDFs
-nicht nach jeder Änderung neu. Die~PDFs dürfen bis~zur endgültigen
-Release-Vorbereitung hinter ihren Quellen zurückliegen. Automatische Versions-
-und~Datumsänderungen erzeugen keine sachliche Dokumentation: Neue Funktionen,
-Sicherheitsaspekte, Kompatibilität und~Betriebsverfahren müssen
-in~den~englischen, tschechischen, deutschen und~schwedischen Handbüchern
-redaktionell ergänzt werden.
-
-Der~aktuelle Qualifikations- und~Release-Ablauf steht im~Abschnitt
-zur~Maintainer-Verifikation und~in~\filepath{RELEASE.md}.
 
 \section{Die Galerie schnell wirken lassen}
 \label{sec:performance}
@@ -12101,28 +11242,6 @@ Bildsteigerungen. Wiederholen Sie mit der zu vergleichenden Renderer- oder
 Seitengrößeneinstellung; andernfalls machen zwischengespeicherte Dateien den
 Vergleich unzuverlässig.
 
-\subsection{Technische Messungen für Betreuer}
-
-Profilierung öffentlicher Darstellung und Browserdiagnose helfen, wenn ein
-subjektiver Bericht Zahlen benötigt. Vermerken Sie mindestens:
-
-\begin{itemize}
-  \item Zeit bis zum ersten Byte und serverseitige Darstellungsdauer;
-  \item HTML-Übertragungsgröße;
-  \item Anfrageanzahl und übertragene Bytes anfänglicher Vorschaubilder;
-  \item Zeit bis zum stabilen größten sichtbaren Inhalt;
-  \item Layoutverschiebungen beim Laden von Karten und Medien;
-  \item Browsermodulen zurechenbare Arbeit des Hauptthreads;
-  \item Anzahl und Größe progressiver Kandidatensteigerungen;
-  \item Datenbankabfrageanzahl des Entwicklungsprofilers, soweit verfügbar;
-  \item Bilddekodierungs-/Speicherdruck bei sehr großen Originalen oder starkem
-  Lightbox-Zoom.
-\end{itemize}
-
-Entwicklungsprofiler und erfasste Benchmarkdatensätze dienen
-Vorher-/Nachhervergleichen zwischen Renderermodi und Galerielayouts. Verwenden
-Sie repräsentative hochdichte Bildschirme und eingeschränkte Verbindungen, statt
-sich nur auf einen schnellen Desktop mit warmem Cache zu verlassen.
 \section{Fehlersuche}
 \label{sec:troubleshooting}
 \index{f00103@Fehlersuche}
@@ -12173,14 +11292,6 @@ Bleibt der begrenzte Fehler bestehen, prüfen Sie die Laufzeitdiagnose und geben
 Sie die Anfragereferenz an Betreuer oder Hoster weiter; fügen Sie keine
 Datenbankzugangsdaten oder unverarbeiteten Produktionsdaten in Supportberichte
 ein.
-
-\subsection{PDF-Handbuchkompilierung scheitert}
-
-Führen Sie die Befehle in \filepath{docs/LATEX_BUILD.md} aus. Prüfen Sie die
-Installation von \codeword{pdflatex} und \codeword{makeindex}. Ein erster
-MiKTeX-Lauf kann übliche Pakete anfordern. Löschen Sie nach einem
-fehlgeschlagenen Paketwechsel ignorierte Zwischen-Builddateien und wiederholen
-Sie die dokumentierte Abfolge.
 
 \section{Checkliste für Sicherung und Wiederherstellung}
 \label{sec:backup}
@@ -12236,202 +11347,6 @@ Geheimnisse in Berichte zu kopieren. Verwenden Sie
 Dateirücknahme des Aktualisierungssystems kehrt Datenbankmigrationen weiterhin
 nicht um.
 
-\section{Betreuerprüfung und Veröffentlichungsnachweise}
-\label{sec:release-evidence}
-
-\subsection{Quellqualifikation aus dem gewählten Feature-Workflow}
-
-Feature-Push und~abschließender Squash erhalten BASIC für Syntax und
-Deklarationsdokumentation. Wählen Sie~in GitHub Actions
-\ui{Integrate into develop}, unter \ui{Use workflow from} main oder~den
-gewünschten Feature-Zweig und~anschließend den~Quellzweig.
-Der~ausdrückliche Start durch den~Eigentümer führt Workflow, Audit und~Tests
-dieser Revision aus. Test- und~Registry-Änderungen benötigen keine vorherige
-Installation auf~main.
-
-Die~Quelle ist~ein Commit über dem beobachteten develop. Die~gehostete
-Vorbereitung erzeugt Runtime-Module, Inventar und~Manifest, übernimmt geänderte
-generierte Daten in~den endgültigen Kandidaten und~startet frisches BASIC.
-Ein separater Autoritäts-Checkout prüft den~sauberen Kandidaten.
-FULL behält alle 27 Pflichtbesitzer: Quellverträge, Node/WinApp,
-Linux/Windows-Pakete, vier Shards je~Datenbank bei~drei Datenbanken,
-vier Shards je~PHP-8.1/8.5-Quellumgebung, Chromium und~Gesamtprüfung.
-Fehlende, rote, abgebrochene oder~übersprungene Pflichtbesitzer stoppen
-die~Integration.
-
-Nach der~Vorbereitung startet der~gewählte Feature-Workflow macOS-Paketprüfungen
-als~separaten informativen Lauf mit~demselben exakten Kandidaten und~derselben
-Basis. Die~zentrale Paketsuite speichert das~tatsächliche Ergebnis
-und~Diagnosen.
-Runner-Warteschlangen, Timeout, Abbruch, Fehler oder~Startverweigerung
-blockieren
-die~Integration nicht. Getrennte Parallelitätsgruppen und~Prüfnamen schützen
-das~verbindliche FULL. Historische Besitzerverträge 1--3 behalten verpflichtende
-macOS-Nachweise; authentifizierte unveränderliche Workflow-Quellen bestimmen
-den~jeweiligen Vertrag.
-
-Erfolgreiche Ausführung wird vor~dem geschützten normalen Fast-forward
-gesichert. \codeword{qualify_only} speichert sie ohne develop-Schreibzugriff.
-Ihre Lauf-ID als~\codeword{qualified_run} erlaubt die~spätere Integration
-derselben Kandidaten-, Eingabebaum- und~Basisidentität ohne erneutes FULL.
-Geänderte Eingaben erfordern neue Ausführung; Besitzer, Läufe, Ref-Leases
-und~GitHub-Schutz bleiben verbindlich.
-
-Nach erfolgreicher Integration und~Speicherung des~Nachweises löscht
-der~Workflow
-den~gewählten entfernten Feature-Zweig mit~einer Lease auf~die~exakte
-Kandidaten-SHA. Neuere Commits verhindern die~Löschung.
-\codeword{qualify_only} und~\codeword{recover_existing} erhalten den~Zweig.
-Ein Fehler beim Aufräumen lässt Integration und~gespeicherte Nachweise bestehen.
-
-Für~eine ausdrücklich gewünschte reine CI-Installation vor~der~Version
-erstellen Sie~den Feature-Zweig aus main und~starten
-\ui{Basic source checks} mit~\codeword{install_ci}. Vollständiges FULL und
-Release-Audit erzeugen einen Bot-PR; eine echte menschliche Freigabe erlaubt
-das~normale geschützte Auto-Merge.
-
-Der~Publisher bindet dasselbe geprüfte FULL an~Checks und~einen regulären
-Actions-Commit-Status, weil Dispatch-Checks in~GitHubs Branch-Regelübersicht
-fehlen können. Vor jedem geschützten Fast-Forward prüft er~Status-ID,
-Zustand und~Lauf erneut.
-
-Nach Qualifikation und~geschützter Installation erlaubt eine alleinige
-HTTP~422-Ablehnung wegen des~neuen erforderlichen Matrix-Checks höchstens sechs
-Schreibversuche mit zwei Sekunden Abstand. Jeder erneute Versuch prüft aktiven
-Lauf, BASIC/FULL-Nachweise, ursprüngliche Check-IDs und~Branch-Stände erneut.
-Andere Fehler stoppen den~Lauf; FULL wird nicht wiederholt.
-
-\subsection{Release-Zusammenstellung aus qualifiziertem develop}
-
-Starten Sie~in GitHub Actions \ui{Begin Release} vom~Branch mit~der gewünschten
-Workflow-Version, normalerweise \codeword{develop}, und~geben Sie~die Version
-einschließlich \codeword{v_} ein, zum~Beispiel \codeword{v_0.136.2}.
-Der~Workflow liest unabhängig davon aktuelles geschütztes develop, fixiert
-dessen SHA, erstellt \codeword{release/v_0.136.2} und~startet ausdrücklich
-die~Zusammenstellung auf~diesem Branch. Neue Workflows und~Skripte werden
-bereits vor~ihrer Aufnahme in~main verwendet. BASIC/FULL wird nicht wiederholt.
-Die~Initialisierung prüft ursprünglichen Maintainer, Startlauf, Versuch
-und~Version;
-die~Bot-Identität allein genügt nicht. Wiederholungen verwenden unveränderte
-Refs erneut und~vermeiden doppelte aktive Builds. Bei~fortgeschrittenem
-Release-Ref setzen Sie~dessen Zusammenstellung direkt fort. PR-Freigabe
-und~Veröffentlichung bleiben getrennte Maintainer-Aktionen.
-
-Vor~der~PR-Freigabe bleiben fixierte main-Historie und~vorbereiteter Baum
-erhalten.
-Nach Freigabe und~Tag wird unverändertes develop per Fast-forward direkt auf
-den~tatsächlich markierten main-Commit gesetzt. Beide Zweige zeigen danach auf
-denselben Commit; es~entsteht kein zusätzlicher Commit als Inhaltskopie.
-Der~Status bezeichnet geprüfte Zusammenstellung und~qualifizierte Quellhistorie;
-funktionales FULL wird nicht wiederholt. Parallele develop-Arbeit bleibt
-erhalten.
-Der~dauerhafte Nachweis enthält tatsächliches main-Ergebnis, Baum und~Basis.
-Der~develop-Schutz muss freigegebene main-Merges zulassen und~Force-Updates,
-Bypass sowie fehlende Actions-Prüfungen weiterhin verhindern. Die~alte Pflicht
-zu~linearer Historie blockiert Bereitschaft und~PR-Erstellung ausdrücklich;
-nur der~Maintainer ändert die~installierte Richtlinie separat. Eine spätere
-Version kann bestehende getrennte Historien ohne Umschreiben verbinden.
-Alte Inhaltskopie-Nachweise bleiben lesbar; sofortiges Angleichen der~Refs
-benötigt eine separate Autorisierung.
-Die~nächste Version vertraut geschütztem develop ohne historische
-Abgleicharchive. Nur der~nach der~Zusammenstellung gestartete Beobachter
-verarbeitet
-auch frühe Freigaben; erfolgreicher Origin-Git-Push benötigt keinen sofortigen
-REST-Readback.
-
-Ein in~geschütztes develop aufgenommener Commit ist~qualifiziert.
-Registrierte Markdown-Versionsmarker akzeptieren Zeilenumbrüche innerhalb
-desselben Absatzes. Vorbereitung und~Konsistenzprüfung erhalten den~Umbruch
-und~historische Versionsangaben; nur~der registrierte Wert wird aktualisiert.
-Änderungen nur~an WinApp-README, Agentenanweisungen und~Tests lösen keinen
-Installer-Neubau aus; Laufzeit- und~Build-Eingaben erfordern ihn weiterhin.
-Dieselben Ausnahmen gelten beim Übernehmen verifizierter veröffentlichter
-Installer-Dateien in~den Release-Entwurf. Wiederherstellung nach dem~Tagging
-bewahrt Q, M und~den~Tag.
-Erstellen Sie~daraus den~separat autorisierten Zweig
-\codeword{release/v_X.Y[.Z]}. Das~Release wiederholt kein BASIC/FULL und~lädt
-keine alten Qualifikationsarchive. Es~fixiert A, aktualisiert Metadaten und
-Patch Notes, gleicht alle vier Handbuchausgaben ab, erstellt ihre PDFs mit
-festgelegtem TinyTeX und~reproduzierbarer Zeit und~erzeugt zuletzt Inventar
-und~vollständiges Manifest. Geänderte WinApp-Eingaben benötigen den~Installer;
-sonst bleiben unabhängige Version und~geprüfte vorhandene Dateien erhalten.
-
-Neue Patch Notes verlinken jedes belegte Issue oder~PR direkt bei~der Änderung,
-die~es~im~aktuellen Release behandelt. Vollständige Commit-Metadaten enthalten
-die~geänderten Pfade jedes Commits zum~Abgleich mit~Quell-Diff und~Belegdigest.
-Frühere Notizen liefern nur~den Stil; historische Beispiele und~routinemäßige
-Release-Metadaten belegen keine aktuelle Issue-Arbeit. Origin-Nachrichten
-und~PR-Rahmentext ergänzen keine festen Referenzen. Neue Arbeit an~älteren
-Issues
-bleibt zulässig. Kann Copilot Extraktion, Zusammenführung oder~belegte Synthese
-nicht zuverlässig abschließen, etwa bei~einer wesentlichen ungeklärten
-Issue-Beziehung, darf es~\codeword{NOTES_REVIEW_REQUIRED} zurückgeben.
-Die~Validierung nutzt dann dieselbe unten beschriebene externe JSON-Übergabe.
-Formatprüfungen beweisen keine inhaltliche Relevanz.
-
-Fertiger redaktioneller Text bleibt erhalten; andernfalls arbeitet die
-begrenzte Copilot-Erzeugung mit~vollständigen Git-Belegen. Vor~der Einrichtung
-des~Anbieters erlaubt die~Automatik höchstens 100000 Diff-Bytes, 20 Quelldateien
-und~180000 Prompt-Bytes. Größere Änderungen, fehlende Zugangsdaten, ausdrücklich
-externer Modus oder~Copilot-, Kontingent- und~Ausgabefehler erzeugen
-\codeword{NOTES_PENDING}. Laden Sie~\codeword{release-notes-handoff} aus~dem
-Actions-Lauf und~geben Sie~\filepath{prompt.txt} der~gewählten KI.
-Das~30 Tage gespeicherte Artefakt enthält die~vollständige Vorlage,
-Commit-Belege, Quell-Diff und~Hashmanifest. Prüfen Sie~die einzeilige
-JSON-Antwort, wählen Sie~denselben Release-Branch unter~\ui{Release
-qualification > Run workflow}, fügen Sie~sie in~\codeword{external_notes}
-ein und~starten Sie~die Fortsetzung. Die~README enthält den~CLI-Befehl, falls
-die~Schaltfläche auf~main noch nicht registriert ist. JSON erhält
-Markdown-Zeilenumbrüche. Repository, Version, Branch, Quell-SHA und~Prompthash
-müssen den~neu erstellten Belegen entsprechen; geänderte Belege benötigen
-ein~neues Paket. Fertige Notizen bleiben maßgeblich. Warten belegt keinen
-Runner und~erstellt weder vorbereiteten Commit, Qualifikationscheck,
-Handbücher noch Release-PR. Die~Fortsetzung ergänzt kein BASIC/FULL.
-Ungültiger Text wird nicht angewendet. Buildfehler, fehlende Anhänge
-und~veraltete generierte
-Hashes stoppen die~Zusammenstellung, keine neue Quellqualifikation.
-Lebenszyklusschema 4 speichert develop-Quelle und~Zusammenstellungsergebnis.
-
-Der~stabile Tag bleibt nach CI-Wartung auf~main unverändert.
-Die~Initialisierung folgt der~First-Parent-Historie statt eines neuen Tags
-oder~einer versionsgebundenen Ausnahme. Ref-Leases schützen konkurrierende
-Schreiber; alte Identitäten und~veröffentlichte Dateien bleiben unverändert.
-
-\subsection{Freigabe, Version und~vollständige Anhänge}
-
-Der~Workflow öffnet den~exakten Bot-PR nach main. Genehmigen Sie~Q einmal.
-Die~Automatik führt den~geschützten Standard-Merge aus, prüft Eltern/Baum,
-erstellt den~unveränderlichen Versionstag, versucht sichere
-develop-Synchronisierung
-und~füllt einen unveröffentlichten Entwurf mit~Original-ZIP, Metadaten,
-Prüfsummen, vier PDFs, Notizen und~dauerhaften Abschlussbelegen.
-Fehlende geprüfte Anhänge werden ergänzt, identische vorhandene bleiben
-erhalten.
-
-Warten Sie~auf \codeword{DRAFT_READY} und~wählen Sie~manuell
-\ui{Publish release}. \codeword{TAGGED / DRAFT_PENDING} wird für~dasselbe Q
-fortgesetzt; Kandidat und~korrekter Tag werden nicht neu aufgebaut
-oder~verschoben.
-Paralleles develop blockiert unsichere Synchronisierung, keinen korrekten Tag
-oder~Entwurf. Nach \codeword{DRAFT_READY} und~Speicherung der~Abschlussbelege
-entfernt der~letzte Job automatisch den~genauen Release-Zweig mit~einer
-Q-SHA-Lease.
-Er~prüft erneut Anhang-Hashes, genehmigten Merge/Tag, main/develop-Abstammung
-und~abhängige offene PRs oder~aktive Workflows. Unvollständige Synchronisierung
-behält den~Zweig; fehlerhafte Belege stoppen die~Bereinigung und~erhalten
-den~Entwurf.
-Nur den~fehlgeschlagenen Bereinigungsjob wiederholen; unveränderliches Q
-und~gespeicherte
-Belege unterstützen auch einen bereits gelöschten Zweig. Dies gilt ab~dem~ersten
-Release mit~der~Änderung im~qualifizierten develop. Veröffentlichung
-und~manuelle
-Hosting-/Browserprüfung bleiben separat. Historische Zweige behalten
-den~gesondert
-genehmigten Stilllegungsworkflow.
-Siehe \filepath{RELEASE.md}, \filepath{docs/RELEASE_LIFECYCLE.md},
-\filepath{docs/CI_COVERAGE_REUSE_CONTRACT.md}
-und~\filepath{docs/LATEX_BUILD.md}.
-
 \section{Glossar}
 \label{sec:glossary}
 \index{g00142@Glossar}
@@ -12480,30 +11395,14 @@ PHP-Gallery-Projekt, \emph{README.md}, lokale Produktübersicht,
 Funktionsleitfaden, Anforderungen und Installationsdokumentation,
 Version~\version.
 
-\bibitem{architecture}
-PHP-Gallery-Projekt, \emph{ARCHITECTURE.md}, lokale Anwendungsarchitektur und
-Referenz des Teilsystemlebenszyklus, Version~\version.
-
 \bibitem{database}
 PHP-Gallery-Projekt, \emph{DATABASE.md}, lokale Migrations- und dauerhafte
 Schemareferenz, Version~\version.
-
-\bibitem{codemap}
-PHP-Gallery-Projekt, \emph{CODEMAP.md}, lokale Quellcodezuständigkeit und
-Wartungsübersicht, Version~\version.
 
 \bibitem{settingsinventory}
 PHP-Gallery-Projekt, \emph{docs/ADMIN\_SETTINGS\_INVENTORY.md}, kanonisches
 Inventar globaler Einstellungszuständigkeiten, Ersatzwerte, Sensibilität und
 Migrationen, Version~\version.
-
-\bibitem{testing}
-PHP-Gallery-Projekt, \emph{TESTING.md}, lokaler Leitfaden automatisierter und
-manueller Prüfung, Version~\version.
-
-\bibitem{agents}
-PHP-Gallery-Projekt, \emph{AGENTS.md}, lokale Repository-Beitrags- und
-Sicherheitsrichtlinien.
 
 \bibitem{phpmanual}
 The PHP Documentation Group, \emph{PHP-Handbuch},

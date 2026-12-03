@@ -670,7 +670,12 @@ class UpdateControllerTests(unittest.TestCase):
         controller.app.cancel_update_checkpoint.assert_not_called()
 
     def test_hourly_check_state_is_independent_and_handles_clock_reversal(self) -> None:
-        """Verify hourly check state is independent and handles clock reversal."""
+        """Keep updater check state independent and handle clock reversal.
+
+        Returns:
+            None: Confirms malformed, future and elapsed timestamps admit checks
+                according to the existing hourly policy.
+        """
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'state.json'
             self.assertTrue(check_due(path, 100))
@@ -1104,7 +1109,11 @@ class UpdateControllerTests(unittest.TestCase):
         controller.app.set_update_available.assert_not_called()
 
     def test_handoff_does_not_emit_ready_before_helper_acknowledgment(self) -> None:
-        """A failed helper readiness handshake cannot trigger application shutdown."""
+        """Keep the application open when the helper handshake fails.
+
+        Returns:
+            None: Confirms no ready event or window shutdown follows refusal.
+        """
         controller = self.controller()
         with patch('uploader.update_helper.prepare_helper', return_value=Path('ticket.json')), patch('uploader.update_helper.launch_helper', side_effect=RuntimeError('not ready')):
             with self.assertRaisesRegex(RuntimeError, 'not ready'):
@@ -1239,7 +1248,11 @@ class UpdateControllerTests(unittest.TestCase):
         ))
 
     def test_nonfinite_and_oversized_throttle_state_recovers(self) -> None:
-        """NaN/infinity and oversized caches cannot suppress future automatic checks."""
+        """Recover from nonfinite timestamps and oversized throttle state.
+
+        Returns:
+            None: Confirms invalid or oversized cache data cannot suppress checks.
+        """
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'state.json'
             for number in ('NaN', 'Infinity', '-Infinity', '"NaN"', '"inf"'):
@@ -1325,8 +1338,24 @@ class UpdateControllerTests(unittest.TestCase):
         """
         controller = self.controller()
         controller.run_worker = lambda operation: operation()
-        def fixture_download(asset: ReleaseAsset, directory: Path, progress: Callable[[int, int], None], cancel: threading.Event) -> Path:
-            """Create only a registered harmless generated file inside the owned session."""
+        def fixture_download(
+            asset: ReleaseAsset,
+            directory: Path,
+            progress: Callable[[int, int], None],
+            cancel: threading.Event,
+        ) -> Path:
+            """Create a registered harmless file inside the owned download session.
+
+            Args:
+                asset (ReleaseAsset): Verified installer metadata requested by the controller.
+                directory (Path): Controller-owned download session directory.
+                progress (Callable[[int, int], None]): Byte progress callback, unused by
+                    this fixture because no transfer occurs.
+                cancel (threading.Event): Cancellation event owned by the controller;
+                    verification triggers it in this test after download returns.
+            Returns:
+                Path: Registered fixture file within the owned session.
+            """
             path = directory / 'uploader-update-abcdefgh.exe'
             path.write_bytes(b'fixture')
             _record_download_file(directory, path.name)

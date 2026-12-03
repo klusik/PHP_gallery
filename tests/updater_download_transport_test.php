@@ -16,9 +16,22 @@
 declare(strict_types=1);
 
 namespace Gallery\Core {
-    /** Identify a synthetic repository without making external requests. */
+    /**
+     * Identify the synthetic upstream used by the download transport fixture.
+     * Type: string. Units: GitHub owner/repository slug.
+     * Scope: this fixture's updater metadata and transport stubs.
+     * Consumers: release metadata and asset URL construction.
+     * Rationale: `fixture/gallery` keeps endpoint identities synthetic and
+     * prevents requests from targeting a live repository.
+     */
     const CMS_GITHUB_REPOSITORY = 'fixture/gallery';
-    /** Preserve the updater's stable-branch admission contract. */
+    /**
+     * Restrict transport scenarios to the fixture's single stable branch.
+     * Type: list<string>. Units: branch names. Scope: this downloader fixture.
+     * Consumers: updater branch admission and release lookup stubs.
+     * Rationale: `['main']` covers stable asset selection without admitting
+     * unmodeled branch policies.
+     */
     const CMS_UPDATE_BRANCHES = ['main'];
 
     /** Return the installed fixture version. @return string Installed version. */
@@ -270,6 +283,14 @@ namespace {
         throw new RuntimeException('Downloader regression requires the hosted cURL extension.');
     }
     $root = sys_get_temp_dir() . '/gallery-download-' . bin2hex(random_bytes(6));
+    /**
+     * Confine downloader cache and job state to this invocation's temp tree.
+     * Type: string. Units: absolute filesystem path.
+     * Scope: this transport regression process.
+     * Consumers: updater cache, job and lock path resolution.
+     * Rationale: the unique `gallery-download-*` directory isolates payloads
+     * and durable job state from the real installation and other test runs.
+     */
     define('CACHE_LIFECYCLE_TEST_ROOT', $root);
     $GLOBALS['download_short_write'] = false;
     $GLOBALS['download_transport'] = 'curl';

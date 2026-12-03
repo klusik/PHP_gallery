@@ -60,7 +60,7 @@ use function Gallery\Core\now_sql;
 /**
  * Return the three-state schema capability required by private viewer collections.
  *
- * @return array Aggregate schema inspection result.
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Three-state aggregate inspection for every table required by private collections.
  */
 function viewer_collections_schema_status(): array
 {
@@ -75,6 +75,9 @@ function viewer_collections_schema_status(): array
 
 /**
  * Return true only when the existing Phase 0 private collection schema is verifiably available.
+ *
+ * @return bool True only when viewer accounts are enabled and all required
+ *     collection schema objects are verifiably present.
  */
 function viewer_collections_storage_available(): bool
 {
@@ -89,7 +92,7 @@ function viewer_collections_storage_available(): bool
  * authoritative validator can reject them rather than silently normalizing them away.
  *
  * @param string $rawTitle Submitted collection title.
- * @return array{valid:bool,title:string,reason:string}
+ * @return array{valid:bool,title:string,reason:string} ASCII-space-trimmed title and its canonical plain-text validation outcome, including a stable rejection reason.
  */
 function viewer_collection_title_prepare(string $rawTitle): array
 {

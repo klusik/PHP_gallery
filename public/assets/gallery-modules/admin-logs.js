@@ -30,7 +30,17 @@
  *   2026-05-12
  */
 
-import { i18n } from './admin-core.js?v=20260512-modular-admin-v1';
+import { i18n } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
+
+/**
+ * Wait before refreshing logs after a live-filter change.
+ * Type: number.
+ * Units: milliseconds.
+ * Scope: one admin log filter sequence.
+ * Consumers: scheduleRefresh() in setupAdminLogStatusForms().
+ * Rationale: coalesce rapid filter edits into one request. Value: 250.
+ */
+const ADMIN_LOG_FILTER_DEBOUNCE_MILLISECONDS = 250;
 
 /**
  * Bind delegated copy, scoped TXT downloads and page selection for live log fragments.
@@ -225,6 +235,7 @@ function setupAdminLogExports() {
  * Handle setup admin log status forms.
  *
  * Used by browser-side gallery behavior.
+ * @return {void} Attaches status-select and live-filter handlers to current log forms.
  */
 export function setupAdminLogStatusForms() {
     document.querySelectorAll('[data-admin-log-status-select]').forEach((select) => {
@@ -609,7 +620,7 @@ export function setupAdminLogLiveFilters() {
         filterGeneration++;
         if (activeRequest) activeRequest.abort();
         setLiveState(liveText.searching);
-        debounceHandle = window.setTimeout(refreshLogs, 250);
+        debounceHandle = window.setTimeout(refreshLogs, ADMIN_LOG_FILTER_DEBOUNCE_MILLISECONDS);
     };
 
     form.querySelectorAll('[data-admin-log-live-filter]').forEach((control) => {

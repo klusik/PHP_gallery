@@ -32,10 +32,10 @@
  *   2026-09-02
  */
 
-import { appendUploadProgressLog, i18n, i18nForElement, updateBasicProgress, updateUploadProgressMetrics } from './admin-core.js?v=20261003-scoped-i18n-v1';
-import {adminOperationBody, assertAdminOperationCurrent} from './admin-operation-keys.js?v=20261012-pdf-files-v1';
-import {isBrowserUploadAudioFile, uploadGalleryMusicFiles} from './gallery-music-upload.js?v=20261017-music-v3';
-import {createBrowserUploadSelectionStream} from './browser-upload-archive-stream.js?v=20261029-manual-zip-v1';
+import { appendUploadProgressLog, i18n, i18nForElement, updateBasicProgress, updateUploadProgressMetrics } from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';
+import {adminOperationBody, assertAdminOperationCurrent} from './admin-operation-keys.js?v=20261012-pdf-files-v1-20261203-r1';
+import {isBrowserUploadAudioFile, uploadGalleryMusicFiles} from './gallery-music-upload.js?v=20261017-music-v3-20261203-r1';
+import {createBrowserUploadSelectionStream} from './browser-upload-archive-stream.js?v=20261029-manual-zip-v1-20261203-r1';
 
 /**
  * Prepared uploader's existing session retained only for the current document's explicit retries.
@@ -101,7 +101,7 @@ import {createBrowserUploadSelectionStream} from './browser-upload-archive-strea
  * @typedef {PreparedSelectionUploadAttempt|PreparedFileStreamUploadAttempt} PreparedUploadAttempt
  */
 
-const workerScriptUrl = new URL('./browser-image-worker.js?v=20261013-icloud-auto-v2', import.meta.url);
+const workerScriptUrl = new URL('./browser-image-worker.js?v=20261013-icloud-auto-v2-20261203-r1', import.meta.url);
 const tempDatabaseName = 'php_gallery_browser_uploads';
 const tempStoreName = 'prepared_batches';
 
@@ -895,7 +895,7 @@ export function browserArchiveUploadConfig(form) {
 /**
  * Clamp an integer value.
  *
- * @param {*} value Input value.
+ * @param {unknown} value Input value.
  * @param {number} fallback Fallback value.
  * @param {number} minimum Minimum value.
  * @param {number} maximum Maximum value.
@@ -910,7 +910,7 @@ function clampInteger(value, fallback, minimum, maximum) {
 /**
  * Normalize image export quality from a 0 to 100 PHP setting.
  *
- * @param {*} value Input value.
+ * @param {unknown} value Input value.
  * @param {number} fallback Fallback percentage.
  * @return {number} Canvas quality from 0.1 to 0.95.
  */
@@ -998,7 +998,8 @@ function browserProgressMetrics(state) {
  * Append server-reported upload events to the rolling progress log.
  *
  * @param {HTMLElement} progress Progress container.
- * @param {Array<Record<string, *>>} events Server events.
+ * @param {Array<{message?:string,elapsed_ms?:number}>} events Server-reported upload log entries.
+ * @returns {void} Appends each non-empty event message to the progress log.
  */
 function appendServerUploadEvents(progress, events) {
     if (!Array.isArray(events)) {
@@ -1114,7 +1115,7 @@ function isBrowserUploadPdfFile(file) {
  *     clears the separate PDF picker only after success.
  */
 async function uploadSelectedGalleryPdfFiles(form, progress, files, operation, baseResult) {
-    const helper = await import('./admin-pdf-documents.js?v=20261115-pdf-title-v2');
+    const helper = await import('./admin-pdf-documents.js?v=20261115-pdf-title-v2-20261203-r1');
     if (typeof helper.uploadGalleryPdfFiles !== 'function') {
         throw new Error(i18n('pdf.upload.helper_unavailable', 'The PDF upload workflow is unavailable. No PDF was attached.'));
     }
@@ -1141,12 +1142,18 @@ async function uploadSelectedGalleryPdfFiles(form, progress, files, operation, b
     return result;
 }
 
-/** Return whether the current selection contains a user ZIP archive. */
+/** Return whether the current selection contains a user ZIP archive.
+ * @param {HTMLFormElement} form Upload form whose selected photo/ZIP files are inspected.
+ * @returns {boolean} Whether at least one selected source is a ZIP file.
+ */
 export function browserUploadZipSelected(form) {
     return selectedBrowserUploadFiles(form).some(isBrowserUploadZipFile);
 }
 
-/** Return whether one selected file is a ZIP archive intended for browser import. */
+/** Return whether one selected file is a ZIP archive intended for browser import.
+ * @param {File} file Selected file to classify.
+ * @returns {boolean} Whether the extension or MIME type identifies a ZIP archive.
+ */
 function isBrowserUploadZipFile(file) {
     const type = String(file?.type || '').toLowerCase();
     return file instanceof File && (/\.zip$/i.test(file.name) || ['application/zip', 'application/x-zip-compressed'].includes(type));
@@ -1315,7 +1322,7 @@ function processFilesWithWorkerPool(files, config, onItem) {
          *
          * Used by browser-side gallery behavior.
          *
-         * @param {*} error Error value.
+         * @param {Error&{httpStatus?:number,retryable?:boolean}} error Upload failure with optional HTTP status and retry override.
          */
         const rejectOnce = (error) => {
             if (rejected) {
@@ -1862,7 +1869,7 @@ function uploadPreparedBatch(form, config, galleryId, uploadSessionId, batch, ba
 /**
  * Return whether a prepared upload failure should be retried.
  *
- * @param {*} error Error value.
+ * @param {Error&{httpStatus?:number,retryable?:boolean}} error Upload failure with optional HTTP status and retry override.
  * @return {boolean} True when retry is useful.
  */
 function isRetryablePreparedUploadError(error) {
@@ -1902,7 +1909,7 @@ function browserUploadServerErrorMessage(result, fallbackMessage) {
 /**
  * Return a compact validation context summary for browser-visible failures.
  *
- * @param {*} context Validation context.
+ * @param {{validation_stage?:string,original_name?:string,prepared_name?:string,original_path?:string,extension?:string,detected_format?:string,payload_bytes?:number|string,signature_hex?:string}|null} context Server validation context fields safe for a compact message.
  * @return {string} Summary text.
  */
 function browserUploadContextSummary(context) {
@@ -2015,8 +2022,9 @@ function emptyBrowserAggregate(seed, galleryId, totalBatches) {
 /**
  * Merge one batch response into the aggregate response.
  *
- * @param {Record<string, *>} aggregate Aggregate response.
- * @param {Record<string, *>} result Batch response.
+ * @param {Record<string, *>} aggregate Mutable aggregate response.
+ * @param {Record<string, *>} result Batch response to merge.
+ * @returns {void} Merges ids, URLs, events, and canonical mutation data into the aggregate.
  */
 function mergeBrowserResult(aggregate, result) {
     aggregate.gallery_id = Number(result.gallery_id || aggregate.gallery_id || 0);
@@ -2103,8 +2111,8 @@ function delay(milliseconds, signal = null) {
 /**
  * Package entries in a worker so ZIP creation does not run on the main thread.
  *
- * @param {*} entries Entries value.
- * @return {Promise<Blob>} ZIP blob.
+ * @param {Array<{path:string,blob:Blob}>} entries Named file entries to package.
+ * @return {Promise<Blob>} ZIP archive produced by the worker, rejecting on worker or payload failure.
  */
 function createStoreOnlyZipInWorker(entries) {
     return new Promise((resolve, reject) => {

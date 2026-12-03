@@ -61,7 +61,7 @@ $GLOBALS['thumbnail_compatibility_test_legacy_inventory'] = [
  *
  * @param string $key Lookup key.
  * @param string $fallback Fallback value.
- * @param array $parameters Parameters value.
+ * @param array<string,string|int|float|bool|null> $parameters Placeholder names mapped to scalar replacement values.
  * @return string Text result for the caller.
  */
 function t(string $key, string $fallback = '', array $parameters = []): string
@@ -95,6 +95,7 @@ function app_setting(string $key, ?string $default = null): ?string
  *
  * @param string $key Lookup key.
  * @param string $value Value to process.
+ * @return void Stores the value in the fixture settings map.
  */
 function set_app_setting(string $key, string $value): void
 {
@@ -125,7 +126,7 @@ function dng_derivative_generation_supported(): bool
 /**
  * Minimal thumbnail size list used by cleanup tests.
  *
- * @return array<int int>.
+ * @return list<int> The two configured thumbnail widths, 300 and 600.
  */
 function thumbnail_sizes(): array
 {

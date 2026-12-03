@@ -320,8 +320,9 @@ function gallery_migration_build_manifest(
 /**
  * Return flat asset references in transfer order.
  *
- * @param array $manifest Manifest value.
- * @return array<int array<string, mixed>>.
+ * @param array<string,mixed> $manifest Tree or legacy root-level migration
+ *     manifest; malformed nested rows are skipped.
+ * @return list<array{scope:'image',source_gallery_id:int,kind:'original'|'thumbnail',source_image_id:int,filename:string,file_size:int,checksum_sha256:string,mime_type:string,relative_path?:string,size?:int,format?:'jpg'|'webp',label:string}|array{scope:'gallery',source_gallery_id:int,kind:'cover_image_path'|'banner_image_path'|'logo_image_path'|'separator_image_path',relative_path:string,filename:string,file_size:int,checksum_sha256:string,mime_type:string,label:string}> Image and gallery artwork descriptors in transfer order, each with a source gallery and display label.
  */
 function gallery_migration_manifest_asset_refs(array $manifest): array
 {
@@ -369,8 +370,9 @@ function gallery_migration_manifest_asset_refs(array $manifest): array
 /**
  * Return flat asset references with stable transfer keys attached.
  *
- * @param array $manifest Manifest value.
- * @return array<int array<string, mixed>> Transfer assets with asset_key values.
+ * @param array<string,mixed> $manifest Tree or legacy root-level migration
+ *     manifest accepted by gallery_migration_manifest_asset_refs.
+ * @return list<array{scope:'image',source_gallery_id:int,kind:'original'|'thumbnail',source_image_id:int,filename:string,file_size:int,checksum_sha256:string,mime_type:string,relative_path?:string,size?:int,format?:'jpg'|'webp',label:string,asset_key:string}|array{scope:'gallery',source_gallery_id:int,kind:'cover_image_path'|'banner_image_path'|'logo_image_path'|'separator_image_path',relative_path:string,filename:string,file_size:int,checksum_sha256:string,mime_type:string,label:string,asset_key:string}> Ordered image and gallery asset descriptors enriched with their stable transfer key.
  */
 function gallery_migration_manifest_asset_refs_with_keys(array $manifest): array
 {

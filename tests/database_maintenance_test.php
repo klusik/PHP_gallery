@@ -61,8 +61,11 @@ require_once __DIR__ . '/../app/models/database_maintenance.php';
 require_once __DIR__ . '/../app/services/admin_database_usage.php';
 require_once __DIR__ . '/../app/services/database_maintenance.php';
 
-/**
- * Throw when a database-maintenance expectation fails.
+/** Throw when a database-maintenance expectation fails.
+ *
+ * @param bool $condition Whether the maintenance expectation holds.
+ * @param string $label Failure context shown when the condition is false.
+ * @return void Returns normally when the expectation holds.
  */
 function assert_database_maintenance(bool $condition, string $label): void
 {

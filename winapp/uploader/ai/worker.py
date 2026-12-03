@@ -153,6 +153,9 @@ def enter_background_thread_mode() -> None:
     This keeps optional image analysis from competing aggressively with the tray
     UI and ordinary uploads. Unsupported platforms silently continue because the
     worker can still run correctly without this scheduling hint.
+
+    Returns:
+        None: Applies a Windows background priority hint when available.
     """
     if os.name != "nt":
         return
@@ -213,6 +216,9 @@ class AIAnalysisWorkerThread(threading.Thread):
     def stop(self) -> None:
         """
         Request the worker loop to stop.
+
+        Returns:
+            None: Signals the worker's stop event.
         """
         self.stop_event.set()
 

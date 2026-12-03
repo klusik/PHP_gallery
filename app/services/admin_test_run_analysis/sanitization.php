@@ -188,7 +188,8 @@ function admin_test_run_sanitize_text(string $value): string
 /**
  * Replace one exact opaque Test Run token anywhere in a report value.
  *
- * @param mixed $value Diagnostic value.
+ * @param scalar|array<array-key,mixed>|object|resource|null $value Diagnostic scalar, nested array, object, resource, or null; strings and nested array values are redacted.
+ * @param string $token Exact opaque token to replace in strings.
  * @return array<array-key,mixed>|string|int|float|bool|object|null Recursively redacted arrays and strings, preserving non-string scalar/object values.
  */
 function admin_test_run_redact_exact_token(mixed $value, string $token): mixed

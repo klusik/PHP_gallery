@@ -43,8 +43,22 @@ use function Gallery\Models\duplicate_photo_ledger_model_clear;
 use function Gallery\Models\duplicate_photo_ledger_model_gallery_ids;
 use function Gallery\Models\duplicate_photo_ledger_model_pairs;
 
+/**
+ * Name the pair table owned by the duplicate-photo ledger schema.
+ * @var string
+ * Type: string. Units: SQL table identifier. Scope: duplicate-photo ledger persistence.
+ * Consumers: duplicate-photo ledger model adapters.
+ * Rationale: match the table created by the ledger migration.
+ */
 const DUPLICATE_PHOTO_LEDGER_PAIR_TABLE = 'duplicate_photo_ledger_pairs';
 
+/**
+ * Name the gallery table owned by the duplicate-photo ledger schema.
+ * @var string
+ * Type: string. Units: SQL table identifier. Scope: duplicate-photo ledger persistence.
+ * Consumers: duplicate-photo ledger model adapters.
+ * Rationale: match the table created by the ledger migration.
+ */
 const DUPLICATE_PHOTO_LEDGER_GALLERY_TABLE = 'duplicate_photo_ledger_galleries';
 
 /**

@@ -53,7 +53,7 @@ use function Gallery\Services\url_rewrite_should_emit_clean_urls;
 /**
  * Minimal config shim used by helpers.php in this isolated test process.
  *
- * @return array<string mixed>.
+ * @return array{base_url:string} Fixture configuration containing the site base URL.
  */
 function cms_config(): array
 {

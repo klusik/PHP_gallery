@@ -39,13 +39,50 @@ declare(strict_types=1);
 
 namespace PhpGallery\Audit;
 
+/**
+ * Mark an audit task whose required operation completed successfully.
+ * Type: string. Units: normalized audit status token.
+ * Scope: central audit task and suite reports.
+ * Consumers: process outcome classification, reporting and release checks.
+ * Rationale: keep successful coverage distinct from skipped or failed work.
+ */
 const STATUS_PASS = 'PASS';
 
+/**
+ * Mark an audit task whose executed checks failed.
+ * Type: string. Units: normalized audit status token.
+ * Scope: central audit task and suite reports.
+ * Consumers: process outcome classification, reporting and release checks.
+ * Rationale: represent observed failures separately from unavailable coverage.
+ */
 const STATUS_FAIL = 'FAIL';
 
+/**
+ * Mark optional audit work that was intentionally not executed.
+ * Type: string. Units: normalized audit status token.
+ * Scope: central audit task and suite reports.
+ * Consumers: process outcome classification, reporting and release checks.
+ * Rationale: retain optional-coverage visibility without misreporting a failure.
+ */
 const STATUS_SKIP = 'SKIP';
 
+/**
+ * Mark required audit coverage that could not be established.
+ * Type: string. Units: normalized audit status token.
+ * Scope: central audit task and suite reports.
+ * Consumers: process outcome classification, reporting and release checks.
+ * Rationale: prevent unavailable required checks from appearing successful.
+ */
 const STATUS_BLOCKED = 'BLOCKED';
+
+/**
+ * Bound a one-off audit child when its caller supplies no specific timeout.
+ * Type: integer. Units: seconds per child process.
+ * Scope: run_process() convenience wrapper default.
+ * Consumers: one-shot process helper callers without a task-specific deadline.
+ * Rationale: preserve a finite 30-second ceiling while allowing explicit deadlines for known workloads.
+ */
+const AUDIT_RUN_PROCESS_DEFAULT_TIMEOUT_SECONDS = 30;
 
 /**
  * Extract one optional, bounded numeric metric record from a PHP regression child's stdout.
@@ -265,8 +302,8 @@ function relative_path(string $path, ?string $rootPath = null): string
 /**
  * Parse the supported audit command-line options.
  *
- * @param array $arguments Full argv array.
- * @return array Structured option values.
+ * @param list<string> $arguments Full command-line argument vector, including the script name.
+ * @return array{profile:string,suite:?string,report:?string,json:?string,no_report:bool,help:bool,changed:bool} Normalized audit options; strings are supplied values and flags are booleans.
  */
 function parse_options(array $arguments): array
 {
@@ -659,13 +696,13 @@ function resolve_browser_executable(): ?string
  *
  * @param array<int,string> $command Executable followed by arguments.
  * @param string $cwd Working directory.
- * @param int $timeoutSeconds Timeout in seconds.
+ * @param int $timeoutSeconds Timeout in seconds; defaults to 30.
  * @return array{exit_code:int,stdout:string,stderr:string,timed_out:bool,blocked?:bool,duration:float} Process result.
  */
 function run_process(
     array $command,
     string $cwd,
-    int $timeoutSeconds = 30,
+    int $timeoutSeconds = AUDIT_RUN_PROCESS_DEFAULT_TIMEOUT_SECONDS,
 ): array {
     return run_process_pool(
         [['command' => $command, 'timeout' => $timeoutSeconds]],
@@ -696,6 +733,60 @@ function run_file_checks(
         'timeout' => $timeoutSeconds,
     ], $files);
     return run_process_pool($jobs, $cwd, $workers);
+}
+
+/**
+ * Check JavaScript sources with explicit Node parse modes.
+ *
+ * Node 22 can return success for malformed ES module syntax in a .js file
+ * when it infers the module format. Try the module grammar explicitly, then
+ * allow ordinary .js scripts to pass with module inference disabled.
+ *
+ * @param list<string> $files Ordered absolute .js and .mjs source paths.
+ * @param string $node Node executable selected by the audit.
+ * @param string $cwd Child working directory.
+ * @param int $workers Maximum concurrently running syntax checks.
+ * @param int $timeoutSeconds Deadline in seconds for each parser invocation.
+ * @return list<array{exit_code:int,stdout:string,stderr:string,timed_out:bool,blocked?:bool,duration:float}> One result per source in input order.
+ */
+function run_javascript_file_checks(
+    array $files,
+    string $node,
+    string $cwd,
+    int $workers,
+    int $timeoutSeconds,
+): array {
+    $moduleResults = run_file_checks(
+        $files,
+        [$node, '--experimental-default-type=module', '--check'],
+        $cwd,
+        $workers,
+        $timeoutSeconds,
+    );
+    $scriptFiles = [];
+    foreach ($moduleResults as $index => $result) {
+        if (
+            $result['exit_code'] !== 0
+            && !$result['timed_out']
+            && !($result['blocked'] ?? false)
+            && strtolower(pathinfo($files[$index], PATHINFO_EXTENSION)) === 'js'
+        ) {
+            $scriptFiles[$index] = $files[$index];
+        }
+    }
+    $scriptIndices = array_keys($scriptFiles);
+    foreach (run_file_checks(
+        array_values($scriptFiles),
+        [$node, '--experimental-default-type=commonjs', '--no-experimental-detect-module', '--check'],
+        $cwd,
+        $workers,
+        $timeoutSeconds,
+    ) as $index => $result) {
+        if ($result['exit_code'] === 0 && !$result['timed_out']) {
+            $moduleResults[$scriptIndices[$index]] = $result;
+        }
+    }
+    return $moduleResults;
 }
 
 /**
@@ -1398,7 +1489,7 @@ function audit_delegated_checkout_integrity(array $before, array $after): array
 /**
  * Return the overall status for a set of normalized task results.
  *
- * @param array $tasks Task results.
+ * @param list<array{status:string,...}> $tasks Normalized task records; only each outcome status is needed for aggregation.
  * @return string Overall status.
  */
 function overall_status(array $tasks): string

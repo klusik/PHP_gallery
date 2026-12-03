@@ -30,8 +30,11 @@ declare(strict_types=1);
 
 $GLOBALS['admin_settings_test_store'] = [];
 
-/**
- * Read an application setting from the test-local in-memory store.
+/** Read an application setting from the test-local in-memory store.
+ *
+ * @param string $key Setting identifier to read.
+ * @param ?string $default Value returned when the key is not stored.
+ * @return ?string Stored string value or the supplied default.
  */
 function app_setting(string $key, ?string $default = null): ?string
 {
@@ -40,16 +43,22 @@ function app_setting(string $key, ?string $default = null): ?string
         : $default;
 }
 
-/**
- * Persist an application setting in the test-local in-memory store.
+/** Persist an application setting in the test-local in-memory store.
+ *
+ * @param string $key Setting identifier to write.
+ * @param string $value String value retained by the fixture.
+ * @return void The value is available to later fixture reads.
  */
 function set_app_setting(string $key, string $value): void
 {
     $GLOBALS['admin_settings_test_store'][$key] = $value;
 }
 
-/**
- * Build the minimal Admin URL required by settings normalization tests.
+/** Build the minimal Admin URL required by settings normalization tests.
+ *
+ * @param string $page Admin route name encoded as the page query value.
+ * @param array<array-key,mixed> $params Ignored compatibility route parameters.
+ * @return string Relative Admin entry URL containing the encoded page name.
  */
 function url_for(string $page, array $params = []): string
 {

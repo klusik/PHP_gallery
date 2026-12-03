@@ -915,7 +915,7 @@ namespace {
     $GLOBALS['pair_enabled'] = false;
     $GLOBALS['pair_db_calls'] = 0;
     pairing_refuses(
-        /** Run the isolated fixture assertion. @return array<string,mixed>|never Fixture result or expected refusal. */ static fn() => S\cooperative_pairing_identity(),
+        /** Run the isolated fixture assertion. */ static fn(): array => S\cooperative_pairing_identity(),
         'feature_disabled',
     );
     pairing_check($GLOBALS['pair_db_calls'] === 0, 'OFF path touched storage.');

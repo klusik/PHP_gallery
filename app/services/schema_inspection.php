@@ -54,16 +54,57 @@ use function Gallery\Models\schema_inspection_model_table_engine_state;
 use function Gallery\Models\schema_inspection_model_table_snapshot_rows;
 use function Gallery\Models\schema_inspection_model_unique_index_state;
 
+/**
+ * Identify metadata evidence that a required schema object is present.
+ * Type: string. Units: schema-state token. Scope: one inspection result.
+ * Consumers: result construction and available-state predicates.
+ * Rationale: `available` authorizes callers to follow the object's supported
+ *     path.
+ */
 const SCHEMA_INSPECTION_AVAILABLE = 'available';
 
+/**
+ * Identify a successful metadata query that confirms an object is absent.
+ * Type: string. Units: schema-state token. Scope: one inspection result.
+ * Consumers: result construction and missing-state predicates.
+ * Rationale: `missing` remains distinct from failed inspection so callers can
+ *     apply only their explicitly documented compatibility behavior.
+ */
 const SCHEMA_INSPECTION_MISSING = 'missing';
 
+/**
+ * Identify schema state that could not be established reliably.
+ * Type: string. Units: schema-state token. Scope: one inspection result.
+ * Consumers: result construction and unknown-state predicates.
+ * Rationale: `unknown` prevents query failures from being treated as absence.
+ */
 const SCHEMA_INSPECTION_UNKNOWN = 'unknown';
 
+/**
+ * Name a table as the inspected schema object kind.
+ * Type: string. Units: object-kind token. Scope: one inspection result.
+ * Consumers: identifier validation, metadata models and capability reports.
+ * Rationale: `table` routes inspection through the table-specific metadata
+ *     path.
+ */
 const SCHEMA_INSPECTION_OBJECT_TABLE = 'table';
 
+/**
+ * Name a column as the inspected schema object kind.
+ * Type: string. Units: object-kind token. Scope: one inspection result.
+ * Consumers: identifier validation, metadata models and capability reports.
+ * Rationale: `column` routes inspection through the column-specific metadata
+ *     path.
+ */
 const SCHEMA_INSPECTION_OBJECT_COLUMN = 'column';
 
+/**
+ * Name an index as the inspected schema object kind.
+ * Type: string. Units: object-kind token. Scope: one inspection result.
+ * Consumers: identifier validation, metadata models and capability reports.
+ * Rationale: `index` routes inspection through the index-specific metadata
+ *     path.
+ */
 const SCHEMA_INSPECTION_OBJECT_INDEX = 'index';
 
 /**
@@ -75,9 +116,25 @@ const SCHEMA_INSPECTION_OBJECT_INDEX = 'index';
  */
 const SCHEMA_INSPECTION_OBJECT_FOREIGN_KEY = 'foreign_key';
 
+/**
+ * Provide the bounded fallback error code for failed schema inspection.
+ * Type: string. Units: diagnostic code. Scope: an unknown inspection result.
+ * Consumers: schema result construction and downstream health diagnostics.
+ * Rationale: `inspection_failed` describes unavailable evidence without
+ *     exposing a database driver exception.
+ */
 const SCHEMA_INSPECTION_ERROR_FAILED = 'inspection_failed';
 
-const SCHEMA_INSPECTION_DIAGNOSTIC_FAILED = 'Database schema inspection failed.';
+/**
+ * Provide a generic safe diagnostic when schema inspection fails.
+ * Type: string. Units: user-safe diagnostic sentence.
+ * Scope: an unknown inspection result.
+ * Consumers: bounded Admin health and schema capability responses.
+ * Rationale: this fixed sentence explains the failure without leaking SQL,
+ *     connection details, or raw database exception text.
+ */
+const SCHEMA_INSPECTION_DIAGNOSTIC_FAILED =
+    'Database schema inspection failed.';
 
 /**
  * Bound the expected columns inspected for one security-critical index.
@@ -121,6 +178,7 @@ function &schema_inspection_request_cache(): array
  * inspection failures never turn unknown schema state into confirmed absence.
  *
  * @return array<string,array{exists:bool,columns:array<string,array{column_type:string,is_nullable:bool}>}>
+ *     Request-local snapshots keyed by validated table name.
  */
 function &schema_inspection_table_snapshot_cache(): array
 {
@@ -135,7 +193,9 @@ function &schema_inspection_table_snapshot_cache(): array
  * the application's shared PDO connection. Keeping the seam inside this small
  * service avoids introducing a repository-wide dependency-injection system.
  *
- * @return mixed Null or a callable accepting object type, table, object, and optional definition token.
+ * @return null|callable(string,string,string,mixed=):bool Null in production
+ *     or a test executor receiving object type, table, object and optional
+ *     definition-specific value.
  */
 function &schema_inspection_query_executor_override(): mixed
 {
@@ -150,7 +210,10 @@ function &schema_inspection_query_executor_override(): mixed
  * results produced by one executor cannot leak into another test scenario.
  * Application feature code must not use this test seam.
  *
- * @param ?callable $executor Callable returning true when an object or definition token exists.
+ * @param null|callable(string,string,string,mixed=):bool $executor Test
+ *     executor returning whether an object or definition token exists; null
+ *     restores production PDO queries.
+ * @return void Replaces the executor and clears request-local schema results.
  */
 function schema_inspection_set_query_executor_for_tests(?callable $executor): void
 {
@@ -336,7 +399,12 @@ function schema_inspection_prime_optional_table_snapshots(array $tables): bool
 }
 
 /**
- * Return a snapshotted table existence answer, or null when not primed.
+ * Return the cached table answer without querying when no snapshot is primed.
+ *
+ * @param string $table Validated table identifier to look up in the request
+ *     snapshot.
+ * @return bool|null True or false for a primed table, or null when it has not
+ *     been snapshotted.
  */
 function schema_inspection_snapshot_table_exists(string $table): ?bool
 {
@@ -1077,7 +1145,8 @@ function schema_inspection_table_engine(string $table, string $engine): array
 /**
  * Return true when an inspection result confirms object availability.
  *
- * @param array $result Schema inspection result.
+ * @param array{state?:string,...} $result Inspection result with an optional
+ *     state token and other result fields.
  * @return bool True only for available state.
  */
 function schema_inspection_is_available(array $result): bool
@@ -1088,7 +1157,8 @@ function schema_inspection_is_available(array $result): bool
 /**
  * Return true when an inspection result confirms object absence.
  *
- * @param array $result Schema inspection result.
+ * @param array{state?:string,...} $result Inspection result with an optional
+ *     state token and other result fields.
  * @return bool True only for missing state.
  */
 function schema_inspection_is_missing(array $result): bool
@@ -1099,7 +1169,8 @@ function schema_inspection_is_missing(array $result): bool
 /**
  * Return true when an inspection could not establish object state.
  *
- * @param array $result Schema inspection result.
+ * @param array{state?:string,...} $result Inspection result with an optional
+ *     state token and other result fields.
  * @return bool True only for unknown state.
  */
 function schema_inspection_is_unknown(array $result): bool

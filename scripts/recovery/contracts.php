@@ -32,6 +32,13 @@ namespace Gallery\Recovery;
 
 require_once __DIR__ . '/io.php';
 
+/**
+ * Define the recovery-set component identities required by the contract.
+ * Type: list<string>. Units: component keys in recovery evidence.
+ * Scope: the recovery set's components map.
+ * Consumers: unverified template creation, key-set validation and fixture setup.
+ * Rationale: require explicit evidence for every recovery-critical component.
+ */
 const COMPONENTS = [
     'database',
     'originals',
@@ -41,6 +48,13 @@ const COMPONENTS = [
     'application',
 ];
 
+/**
+ * Define the operational isolation controls recorded on a recovery marker.
+ * Type: list<string>. Units: control keys with boolean completion state.
+ * Scope: recovery marker controls map.
+ * Consumers: marker template creation, validation and recovery fixtures.
+ * Rationale: make network, jobs, integrations, uploads and database isolation explicit.
+ */
 const CONTROLS = [
     'network_egress_blocked',
     'email_disabled',
@@ -50,6 +64,13 @@ const CONTROLS = [
     'database_isolated',
 ];
 
+/**
+ * Define the operator verification steps required for recovery observations.
+ * Type: list<string>. Units: check keys with pending/pass/fail state.
+ * Scope: recovery observation checks map.
+ * Consumers: observation template creation and key-set validation.
+ * Rationale: keep the evidence checklist complete and consistent across recovery sets.
+ */
 const OPERATOR_CHECKS = [
     'database_import',
     'gallery_relationships',
@@ -64,6 +85,13 @@ const OPERATOR_CHECKS = [
     'uploads',
 ];
 
+/**
+ * Define the durable entity counts required in recovery evidence.
+ * Type: list<string>. Units: count-field keys.
+ * Scope: recovery-set and observation count maps.
+ * Consumers: default templates and count-key validation.
+ * Rationale: preserve explicit evidence for images, galleries and trash entries.
+ */
 const COUNT_FIELDS = ['images', 'galleries', 'trash_entries'];
 
 /**
@@ -275,7 +303,13 @@ function check_isolation(string $root, array $set): array
     return $marker;
 }
 
-/** Create pending evidence for the current isolated run without implying success. */
+/**
+ * Create pending evidence for the current isolated run without implying success.
+ *
+ * @param array{schema:int,set_id:string,recovery_point:string,backup:array{method:string,consistent:bool,off_host:bool,retention_days:?int,previous_restore_verified:bool},targets:array{rto_seconds:?int,rpo_seconds:?int},components:array<string,array{state:string,snapshot_id:?string,receipt_sha256:?string}>,application:array{version:string,manifest_sha256:?string},counts:array{images:int,galleries:int,trash_entries:int},originals:list<array{path:string,sha256:?string}>} $set Validated recovery-set document whose content digest identifies this run.
+ * @param array{schema:int,set_sha256:string,run_id:string,controls:array<string,bool>} $marker Validated isolation marker for the exact set and active run.
+ * @return array{schema:int,set_sha256:string,run_id:string,started_at:null,completed_at:null,counts:array{images:null,galleries:null,trash_entries:null},orphan_images:null,orphan_galleries:null,pending_migrations:null,checks:array<string,string>,evidence_sha256:null} Pending operator observations; no evidence or successful checks are implied.
+ */
 function observations_template(array $set, array $marker): array
 {
     return [

@@ -70,6 +70,14 @@
  *   2026-08-24
  */
 
+/**
+ * Maximum device density multiplied into progressive thumbnail source demand.
+ * Type: number.
+ * Units: device-pixel ratio.
+ * Scope: source width requested for one rendered gallery card image.
+ * Consumers: progressiveThumbnailRequiredWidth().
+ * Rationale: prevent very dense displays from requesting disproportionate derivatives. Value: 2.
+ */
 export const PROGRESSIVE_THUMBNAIL_DEVICE_PIXEL_RATIO_CAP = 2;
 
 /**
@@ -293,6 +301,7 @@ function preloadProgressiveThumbnailCandidate(candidate, signal = null) {
  * Activate one planned target after its format has been proven loadable.
  *
  * @param {{element: Element, candidate: {url: string, width: number}, sizes: string}|null} target Planned target.
+ * @return {void} Updates the target's responsive image attributes to use the verified candidate.
  */
 function applyProgressiveThumbnailTarget(target) {
     if (!target) {

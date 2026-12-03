@@ -31,6 +31,7 @@ declare(strict_types=1);
  *
  * @param bool $condition Assertion result.
  * @param string $label Failure label.
+ * @return void Returns normally when the public gallery boundary holds.
  */
 function public_gallery_mvc_assert(bool $condition, string $label): void
 {

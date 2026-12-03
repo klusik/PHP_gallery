@@ -48,7 +48,7 @@ require_once __DIR__ . '/../app/services/duplicate_photo_ledger.php';
  * @param TExpected $expected Value expected to strictly equal the actual value, including its collection shape when applicable.
  * @param TActual $actual Value compared with the expected value by strict equality, including its collection shape when applicable.
  * @param string $label Assertion label.
- * @return void Returns normally only when expected and actual match strictly.
+ * @return void Returns normally when expected and actual match strictly.
  */
 function assert_duplicate_ledger_same(
     mixed $expected,
@@ -68,6 +68,7 @@ function assert_duplicate_ledger_same(
  *
  * @param bool $condition Condition to verify.
  * @param string $label Assertion label.
+ * @return void Returns normally when the ledger condition is true.
  */
 function assert_duplicate_ledger_true(bool $condition, string $label): void
 {

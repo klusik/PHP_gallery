@@ -21,29 +21,126 @@
  *   MIT License (see LICENSE file in repository)
  */
 
-import {ZipStreamWriter} from './zip-stream-writer.js?v=20260831-client-zip-v1';
+import {ZipStreamWriter} from './zip-stream-writer.js?v=20260831-client-zip-v3-20261203-r1';
 
+/**
+ * Default memory warning threshold for Blob-based ZIP fallback.
+ * @type {number}
+ * Type: number. Units: bytes.
+ * Scope: browser ZIP fallback estimate when no server threshold is supplied.
+ * Consumers: galleryDownloadMemoryPolicy().
+ * Rationale: warn before the fallback retains a large archive in browser memory.
+ */
 const DEFAULT_WARNING_BYTES = 256 * 1024 * 1024;
+/**
+ * Default hard memory estimate limit for Blob-based ZIP fallback.
+ * @type {number}
+ * Type: number. Units: bytes.
+ * Scope: browser ZIP fallback estimate when no server limit is supplied.
+ * Consumers: galleryDownloadMemoryPolicy().
+ * Rationale: refuse archives whose estimated retained output exceeds this bound.
+ */
 const DEFAULT_MAX_MEMORY_BYTES = 512 * 1024 * 1024;
+/**
+ * Header carrying the short-lived capability for authorized progressive reads.
+ * @type {string}
+ * Type: string. Units: HTTP request header name.
+ * Scope: same-origin manifest and file requests in the staged browser download.
+ * Consumers: download-start capability validation and fetch request headers.
+ * Rationale: keep bearer authority out of URL query strings and referrers. Value: `X-PHP-Gallery-Download-Capability`.
+ */
 const DOWNLOAD_CAPABILITY_HEADER = 'X-PHP-Gallery-Download-Capability';
+/**
+ * Maximum accepted capability string length.
+ * @type {number}
+ * Type: number. Units: characters.
+ * Scope: untrusted capability metadata before attaching it to a request.
+ * Consumers: validGalleryDownloadStart() and fetchGalleryDownloadEntry().
+ * Rationale: bound client-side bearer metadata accepted from the start response.
+ */
 const MAX_DOWNLOAD_CAPABILITY_LENGTH = 4096;
+/**
+ * Minimum remaining capability lifetime required before starting a download.
+ * @type {number}
+ * Type: number. Units: seconds.
+ * Scope: capability renewal decision immediately before progressive download.
+ * Consumers: GalleryDownloadController.start().
+ * Rationale: renew early enough to leave time for sequential file transfers.
+ */
 const CAPABILITY_RENEWAL_SAFETY_SECONDS = 30;
+/**
+ * Baseline ZIP directory/header allowance in the in-memory archive estimate.
+ * @type {number}
+ * Type: number. Units: bytes.
+ * Scope: Blob fallback archive estimate.
+ * Consumers: galleryDownloadMemoryPolicy().
+ * Rationale: reserve baseline bytes for archive records even with no file names.
+ */
+const ZIP_FALLBACK_BASE_OVERHEAD_BYTES = 1024;
+/**
+ * Minimum estimated ZIP metadata allowance per file.
+ * @type {number}
+ * Type: number. Units: bytes per file.
+ * Scope: Blob fallback archive estimate.
+ * Consumers: galleryDownloadMemoryPolicy().
+ * Rationale: retain a conservative floor for local and central entry records.
+ */
+const ZIP_ENTRY_MINIMUM_METADATA_BYTES = 512;
+/**
+ * Fixed estimated ZIP metadata allowance per file before its encoded name.
+ * @type {number}
+ * Type: number. Units: bytes per file.
+ * Scope: Blob fallback archive estimate.
+ * Consumers: galleryDownloadMemoryPolicy().
+ * Rationale: account for fixed local and central directory fields.
+ */
+const ZIP_ENTRY_FIXED_METADATA_BYTES = 160;
+/**
+ * Name allowance multiplier for the conservative per-entry ZIP estimate.
+ * @type {number}
+ * Type: number. Units: estimated bytes per encoded name byte.
+ * Scope: Blob fallback archive estimate.
+ * Consumers: galleryDownloadMemoryPolicy().
+ * Rationale: reserve space for duplicated UTF-8 names in local and central records.
+ */
+const ZIP_ENTRY_NAME_OVERHEAD_MULTIPLIER = 2;
+/**
+ * Delay before revoking the temporary Blob URL after the download click.
+ * @type {number}
+ * Type: number. Units: milliseconds.
+ * Scope: Blob fallback URL lifecycle.
+ * Consumers: GalleryDownloadController.createOutput().complete().
+ * Rationale: allow the browser to begin consuming the clicked download URL.
+ */
+const BLOB_URL_REVOKE_DELAY_MILLISECONDS = 60000;
 
 /** Stable error used when a progressive bearer capability must be renewed. */
 class DownloadCapabilityRejectedError extends Error {
-    /** Create the stable client-side signal for an expired or rejected capability. */
+    /**
+     * Create the stable client-side signal for an expired or rejected capability.
+     * @returns {DownloadCapabilityRejectedError} The named error instance.
+     */
     constructor() {
         super(tr('download.progress.authorization_expired', 'Download authorization expired. Retry to restart the download safely.'));
         this.name = 'DownloadCapabilityRejectedError';
     }
 }
 
-/** strings supports the browser ZIP download workflow. */
+/**
+ * Read the optional PHP Gallery translation dictionary from the browser global.
+ * @returns {Record<string,string>} Available translated strings, or an empty map.
+ */
 function strings() {
     return globalThis.window?.PHP_GALLERY_I18N?.strings || {};
 }
 
-/** tr supports the browser ZIP download workflow. */
+/**
+ * Translate one key and interpolate named scalar replacement values.
+ * @param {string} key Translation dictionary key.
+ * @param {string} fallback Text used when the key is unavailable.
+ * @param {Record<string,string|number>} [replacements={}] Values replacing matching `{name}` markers.
+ * @returns {string} Translated or fallback text with replacements applied.
+ */
 function tr(key, fallback, replacements = {}) {
     let text = String(strings()[key] ?? fallback);
     Object.entries(replacements).forEach(([name, value]) => {
@@ -52,7 +149,11 @@ function tr(key, fallback, replacements = {}) {
     return text;
 }
 
-/** formatBytes supports the browser ZIP download workflow. */
+/**
+ * Format a byte count using binary units for download progress text.
+ * @param {number} bytes Nonnegative byte count to display.
+ * @returns {string} Human-readable byte count using B, KiB, MiB, GiB, or TiB.
+ */
 function formatBytes(bytes) {
     const value = Number(bytes) || 0;
     if (value < 1024) return `${value} B`;
@@ -66,7 +167,13 @@ function formatBytes(bytes) {
     return `${scaled >= 10 ? scaled.toFixed(1) : scaled.toFixed(2)} ${units[index]}`;
 }
 
-/** validGalleryDownloadManifest supports the browser ZIP download workflow. */
+/**
+ * Validate the untrusted file list and aggregate values in a download manifest.
+ * @param {unknown} payload Candidate JSON response body; a valid object has
+ *   `ok:true`, numeric `total_files` and `total_bytes`, and `files` entries
+ *   containing string `name`/`url` and nonnegative integer `size` fields.
+ * @returns {boolean} True only for a safe, unique-name manifest with consistent totals.
+ */
 export function validGalleryDownloadManifest(payload) {
     if (!payload || payload.ok !== true || !Array.isArray(payload.files)) return false;
     if (!Number.isSafeInteger(payload.total_files) || payload.total_files < 0) return false;
@@ -92,7 +199,13 @@ export function validGalleryDownloadManifest(payload) {
     return sum === payload.total_bytes;
 }
 
-/** Validate the cheap Stage 3 download-start response before using bearer metadata. */
+/**
+ * Validate the Stage 3 response before using its capability or manifest URL.
+ * @param {unknown} payload Candidate JSON response body; a valid object has
+ *   a string `capability`, integer `issued_at`/`expires_at`, header transport
+ *   metadata, and a same-origin `manifest_url`.
+ * @returns {boolean} True for an unexpired, bounded capability and same-origin HTTP(S) manifest URL.
+ */
 export function validGalleryDownloadStart(payload) {
     if (!payload || payload.ok !== true) return false;
     if (typeof payload.capability !== 'string' || payload.capability.length < 32 || payload.capability.length > MAX_DOWNLOAD_CAPABILITY_LENGTH) return false;
@@ -112,16 +225,25 @@ export function validGalleryDownloadStart(payload) {
 }
 
 
-/** galleryDownloadMemoryPolicy supports the browser ZIP download workflow. */
+/**
+ * Estimate ZIP output memory and decide warning/admission for the browser fallback.
+ * @param {{total_bytes?:number,memory_fallback_warning_bytes?:number,memory_fallback_max_bytes?:number,files?:Array<{name?:string}>}} payload Validated manifest metadata or a partial policy probe.
+ * @param {boolean} [directStreaming=supportsDirectFileStreaming()] Whether output streams directly to a file handle.
+ * @returns {{directStreaming:boolean,estimatedArchiveBytes:number,warning:boolean,allowed:boolean}} Estimate and fallback decisions.
+ */
 export function galleryDownloadMemoryPolicy(payload, directStreaming = supportsDirectFileStreaming()) {
     const warningLimit = Number(payload?.memory_fallback_warning_bytes) || DEFAULT_WARNING_BYTES;
     const hardLimit = Number(payload?.memory_fallback_max_bytes) || DEFAULT_MAX_MEMORY_BYTES;
     const sourceBytes = Number(payload?.total_bytes) || 0;
     const encoder = new TextEncoder();
-    let zipOverheadBytes = 1024;
+    let zipOverheadBytes = ZIP_FALLBACK_BASE_OVERHEAD_BYTES;
     for (const entry of payload?.files || []) {
         const nameBytes = encoder.encode(String(entry?.name || '')).byteLength;
-        zipOverheadBytes += Math.max(512, 160 + (2 * nameBytes));
+        zipOverheadBytes += Math.max(
+            ZIP_ENTRY_MINIMUM_METADATA_BYTES,
+            ZIP_ENTRY_FIXED_METADATA_BYTES
+                + (ZIP_ENTRY_NAME_OVERHEAD_MULTIPLIER * nameBytes),
+        );
     }
     const estimated = sourceBytes + zipOverheadBytes;
     const estimatedArchiveBytes = Number.isSafeInteger(estimated) ? estimated : Number.POSITIVE_INFINITY;
@@ -133,7 +255,16 @@ export function galleryDownloadMemoryPolicy(payload, directStreaming = supportsD
     };
 }
 
-/** fetchGalleryDownloadEntry supports the browser ZIP download workflow. */
+/**
+ * Fetch one same-origin file response using the current capability header.
+ * @param {{name:string,url:string,size:number}} entry Validated manifest file metadata.
+ * @param {AbortSignal} signal Signal controlling cancellation of this request.
+ * @param {function(string,RequestInit):Promise<Response>} [fetchImpl=globalThis.fetch] Fetch implementation used by the fixture or browser.
+ * @param {string} [capability=''] Current bearer capability; omitted for legacy responses.
+ * @returns {Promise<Response>} Successful response with a readable body and matching declared length when provided.
+ * @throws {DownloadCapabilityRejectedError} If the capability is malformed or the server rejects it with 403.
+ * @throws {Error} If the URL is cross-origin/unsupported, the response fails, or its declared length differs.
+ */
 export async function fetchGalleryDownloadEntry(entry, signal, fetchImpl = globalThis.fetch, capability = '') {
     const baseUrl = globalThis.location?.href || 'https://gallery.invalid/';
     const targetUrl = new URL(entry.url, baseUrl);
@@ -167,38 +298,58 @@ export async function fetchGalleryDownloadEntry(entry, signal, fetchImpl = globa
     return response;
 }
 
+/** Retain ZIP chunks in memory for the bounded Blob fallback. */
 class MemorySink {
-/** constructor supports the browser ZIP download workflow. */
+    /**
+     * Initialize an empty in-memory ZIP sink.
+     * @returns {MemorySink} The initialized sink instance.
+     */
     constructor() {
         this.chunks = [];
         this.size = 0;
     }
 
-/** write supports the browser ZIP download workflow. */
+    /**
+     * Copy one ZIP chunk into the retained output buffer.
+     * @param {Uint8Array} bytes Chunk emitted by ZipStreamWriter.
+     * @returns {Promise<void>} Resolves after the copied chunk is retained.
+     */
     async write(bytes) {
         const copy = bytes.slice();
         this.chunks.push(copy);
         this.size += copy.byteLength;
     }
 
-/** toBlob supports the browser ZIP download workflow. */
+    /**
+     * Combine retained chunks into an application/zip Blob.
+     * @returns {Blob} Complete in-memory ZIP archive.
+     */
     toBlob() {
         return new Blob(this.chunks, {type: 'application/zip'});
     }
 
-/** discard supports the browser ZIP download workflow. */
+    /**
+     * Release all retained chunks and reset the tracked byte count.
+     * @returns {void} Clears this sink's in-memory archive state.
+     */
     discard() {
         this.chunks.length = 0;
         this.size = 0;
     }
 }
 
-/** supportsDirectFileStreaming supports the browser ZIP download workflow. */
+/**
+ * Check for the browser APIs used to stream output directly to a file.
+ * @returns {boolean} True when both File System Access and writable-stream APIs are available.
+ */
 function supportsDirectFileStreaming() {
     return typeof window.showSaveFilePicker === 'function' && typeof window.WritableStream === 'function';
 }
 
-/** createPanel supports the browser ZIP download workflow. */
+/**
+ * Create and attach the hidden dialog used by the progressive download flow.
+ * @returns {HTMLDialogElement} The attached download dialog and its controls.
+ */
 function createPanel() {
     const dialog = document.createElement('dialog');
     dialog.className = 'gallery-download-dialog';
@@ -232,8 +383,13 @@ function createPanel() {
     return dialog;
 }
 
+/** Own the download dialog, request lifecycle, progress, and output sinks. */
 class GalleryDownloadController {
-/** constructor supports the browser ZIP download workflow. */
+    /**
+     * Bind dialog controls and initialize download state.
+     * @param {HTMLDialogElement} panel Dialog containing the required download controls.
+     * @returns {GalleryDownloadController} The initialized controller instance.
+     */
     constructor(panel) {
         this.panel = panel;
         this.title = panel.querySelector('#gallery-download-title');
@@ -286,7 +442,10 @@ class GalleryDownloadController {
         });
     }
 
-/** show supports the browser ZIP download workflow. */
+    /**
+     * Reveal the dialog, set the body presentation state, and focus Cancel.
+     * @returns {void} Updates dialog visibility and focus.
+     */
     show() {
         this.panel.hidden = false;
         document.body.classList.add('gallery-download-modal-open');
@@ -298,7 +457,10 @@ class GalleryDownloadController {
         this.cancelButton.focus();
     }
 
-/** close supports the browser ZIP download workflow. */
+    /**
+     * Close an idle dialog, clear its current authorization, and restore focus.
+     * @returns {void} Does nothing while a download is running.
+     */
     close() {
         if (this.running) return;
         if (typeof this.panel.close === 'function' && this.panel.open) {
@@ -319,7 +481,10 @@ class GalleryDownloadController {
         }
     }
 
-/** resetButtons supports the browser ZIP download workflow. */
+    /**
+     * Restore the initial button visibility and Cancel label.
+     * @returns {void} Updates dialog action controls.
+     */
     resetButtons() {
         this.startButton.hidden = true;
         this.retryButton.hidden = true;
@@ -328,7 +493,13 @@ class GalleryDownloadController {
         this.closeButton.hidden = true;
     }
 
-/** prepare supports the browser ZIP download workflow. */
+    /**
+     * Obtain and validate a fresh capability and manifest for a start URL.
+     * @param {string} startUrl Same-origin Stage 3 POST endpoint.
+     * @param {boolean} [rememberFocus=true] Whether to remember the active element for later dialog close.
+     * @returns {Promise<void>} Resolves when the manifest is ready or the UI has handled cancellation/empty/refused output.
+     * @throws {Error} Rejects for invalid URLs, failed requests, rejected capability, or an invalid manifest.
+     */
     async prepare(startUrl, rememberFocus = true) {
         if (rememberFocus) {
             this.returnFocus = document.activeElement;
@@ -446,7 +617,11 @@ class GalleryDownloadController {
         }
     }
 
-/** createOutput supports the browser ZIP download workflow. */
+    /**
+     * Choose direct file output or the in-memory Blob fallback.
+     * @returns {Promise<{sink:{write:function(Uint8Array):Promise<void>},complete:function():Promise<void>,abort:function():Promise<void>,memory:boolean}>} Sink and lifecycle callbacks for the selected output path.
+     * @throws {Error} Rejects if the user agent cannot create the selected output handle or writable stream.
+     */
     async createOutput() {
         if (supportsDirectFileStreaming()) {
             const handle = await window.showSaveFilePicker({
@@ -481,7 +656,10 @@ class GalleryDownloadController {
                     anchor.click();
                     anchor.remove();
                 } finally {
-                    setTimeout(() => URL.revokeObjectURL(url), 60000);
+                    setTimeout(
+                        () => URL.revokeObjectURL(url),
+                        BLOB_URL_REVOKE_DELAY_MILLISECONDS,
+                    );
                 }
             },
             abort: async () => sink.discard(),
@@ -489,7 +667,11 @@ class GalleryDownloadController {
         };
     }
 
-/** start supports the browser ZIP download workflow. */
+    /**
+     * Renew near-expiry authority or stream all manifest files into a ZIP output.
+     * @returns {Promise<void>} Resolves after UI completion/cancellation; returns immediately if already running or no manifest exists.
+     * @throws {Error} Rejects on fetch, stream, ZIP, or output failure after aborting partial output.
+     */
     async start() {
         if (this.running || !this.manifest) return;
         const nowSeconds = Math.floor(Date.now() / 1000);
@@ -555,7 +737,10 @@ class GalleryDownloadController {
         }
     }
 
-/** showCancelled supports the browser ZIP download workflow. */
+    /**
+     * Present the cancelled state and expose Retry and Close actions.
+     * @returns {void} Updates status, buttons, and focus.
+     */
     showCancelled() {
         this.status.textContent = tr('download.progress.cancelled', 'Download cancelled.');
         this.current.textContent = '';
@@ -567,7 +752,10 @@ class GalleryDownloadController {
         this.retryButton.focus();
     }
 
-/** cancel supports the browser ZIP download workflow. */
+    /**
+     * Abort the active request or close the dialog when idle.
+     * @returns {void} Signals cancellation through the current AbortController.
+     */
     cancel() {
         if (!this.running) {
             this.close();
@@ -576,7 +764,11 @@ class GalleryDownloadController {
         this.abortController?.abort();
     }
 
-/** fail supports the browser ZIP download workflow. */
+    /**
+     * Present a safe failure message and expose retry/close controls.
+     * @param {unknown} error Rejected value from preparation, transfer, ZIP, or output.
+     * @returns {void} Updates the dialog and clears stale capability after authorization rejection.
+     */
     fail(error) {
         this.running = false;
         this.abortController?.abort();
@@ -605,6 +797,7 @@ let controller = null;
  * The server-rendered form remains authoritative when JavaScript is unavailable.
  * Once this module is active, every activation of the download submit control is
  * intercepted so modifier keys cannot accidentally enter the expensive legacy path.
+ * @returns {void} Installs one controller and one activation handler per matching control.
  */
 export function setupGalleryDownload() {
     const controls = Array.from(document.querySelectorAll('[data-gallery-download][data-gallery-download-start-url]'));

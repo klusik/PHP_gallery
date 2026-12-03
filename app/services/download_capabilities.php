@@ -42,14 +42,49 @@ use RuntimeException;
 use function Gallery\Core\cms_config;
 use function Gallery\Core\cms_runtime_limit;
 
+/**
+ * Version the signed download-capability claim format.
+ * Type: integer. Units: payload format version.
+ * Scope: stateless download capability tokens.
+ * Consumers: capability issuance and verification.
+ * Rationale: reject unsupported claim structures instead of misreading token authority.
+ */
 const DOWNLOAD_CAPABILITY_FORMAT_VERSION = 1;
 
+/**
+ * Identify capabilities for the progressive manifest and authorized file flow.
+ * Type: string. Units: capability scope identifier.
+ * Scope: progressive download tokens for registered resources.
+ * Consumers: resource/scope contract validation and token claims.
+ * Rationale: keep progressive authority distinct while source membership remains separately checked.
+ */
 const DOWNLOAD_CAPABILITY_SCOPE_PROGRESSIVE = 'progressive';
 
+/**
+ * Identify capabilities issued for the legacy download flow.
+ * Type: string. Units: capability scope identifier.
+ * Scope: legacy download tokens for registered resources.
+ * Consumers: resource/scope contract validation and token claims.
+ * Rationale: preserve compatibility authority as a scope separate from progressive access.
+ */
 const DOWNLOAD_CAPABILITY_SCOPE_LEGACY = 'legacy';
 
+/**
+ * Identify a standard gallery as the capability's resource type.
+ * Type: string. Units: resource type identifier.
+ * Scope: signed download capability resource claims.
+ * Consumers: resource/scope contract validation and token claims.
+ * Rationale: bind each token to the standard gallery authorization owner.
+ */
 const DOWNLOAD_CAPABILITY_RESOURCE_GALLERY = 'gallery';
 
+/**
+ * Identify a Smart Gallery as the capability's resource type.
+ * Type: string. Units: resource type identifier.
+ * Scope: signed download capability resource claims.
+ * Consumers: resource/scope contract validation and token claims.
+ * Rationale: keep Smart Gallery authority distinct from standard gallery authority.
+ */
 const DOWNLOAD_CAPABILITY_RESOURCE_SMART_GALLERY = 'smart_gallery';
 
 /** Stable capability-validation failure with a machine-readable reason. */
@@ -74,7 +109,9 @@ final class DownloadCapabilityException extends RuntimeException
             : 'invalid_capability';
     }
 
-    /** Return the stable validation reason. */
+    /** Return the stable validation reason.
+     * @return string Lowercase stable reason code, falling back to `invalid_capability` for unsupported input.
+     */
     public function reason(): string
     {
         return $this->reason;

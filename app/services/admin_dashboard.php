@@ -1053,7 +1053,7 @@ function admin_presentation_schema_health_statuses(): array
 /**
  * Inspect NSFW Guard and return its normalized Admin-health model.
  *
- * @return array{state:string,feature:string,request_id:string,affected_objects:array<int,string>,suggested_checks:array<int,string>}
+ * @return array{state:string,feature:string,request_id:string,affected_objects:list<string>,suggested_checks:list<string>} One normalized health record for NSFW Guard, including read-only diagnostics when schema state is unknown.
  */
 function admin_nsfw_schema_health_status(): array
 {
@@ -1183,8 +1183,11 @@ function admin_dashboard_format_bytes(
 /**
  * Return direct child gallery ids indexed by parent id for dashboard rendering.
  *
- * @param array $rows Rows to process.
- * @return array<int array<int, int>>.
+ * @param list<array{id?:int|string|null,parent_id?:int|string|null}> $rows
+ *     Gallery rows whose missing IDs normalize to zero and whose missing
+ *     parent IDs identify the root gallery group.
+ * @return array<int,list<int>> Direct child gallery IDs keyed by normalized
+ *     parent ID, including zero for root galleries.
  */
 function admin_gallery_children_by_parent(array $rows): array
 {

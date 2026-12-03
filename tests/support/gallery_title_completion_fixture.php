@@ -16,7 +16,10 @@
 declare(strict_types=1);
 
 namespace Gallery\Core {
-    /** Supply the isolated database to the real gallery model. */
+    /** Supply the isolated database to the real gallery model.
+     *
+     * @return \Gallery\Tests\TitleCompletionFixtureDatabase Disposable SQLite fixture.
+     */
     function db(): \Gallery\Tests\TitleCompletionFixtureDatabase
     {
         return $GLOBALS['title_completion_fixture'];
@@ -78,7 +81,11 @@ namespace Gallery\Tests {
             $this->failAtQuery = null;
         }
 
-        /** Wrap a real model statement so execution and fetch costs are captured. */
+        /** Wrap a real model statement so execution and fetch costs are captured.
+         *
+         * @param string $sql Prepared model query to run through SQLite.
+         * @return TitleCompletionFixtureStatement Instrumented statement wrapper.
+         */
         public function prepare(string $sql): TitleCompletionFixtureStatement
         {
             return new TitleCompletionFixtureStatement($this, $sql);
@@ -132,7 +139,11 @@ namespace Gallery\Tests {
             $this->statement->execute($params);
         }
 
-        /** Fetch the bounded page and record materialized rows and elapsed time. */
+        /** Fetch the bounded page and record materialized rows and elapsed time.
+         *
+         * @param int $mode PDO fetch mode requested by the gallery model.
+         * @return list<array{id:int,parent_id:?int,title:string,created_at:string}> Materialized gallery rows returned by SQLite.
+         */
         public function fetchAll(int $mode): array
         {
             $rows = $this->statement->fetchAll($mode);

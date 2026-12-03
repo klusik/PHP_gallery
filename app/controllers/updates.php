@@ -96,6 +96,16 @@ use function Gallery\Views\view_render_update_api_status;
  */
 
 /**
+ * Default lifetime for the patch-notes viewer cache.
+ * Type: integer.
+ * Units: seconds.
+ * Scope: updater patch-notes model default only.
+ * Consumers: cms_update_patch_notes_model callers that omit the TTL.
+ * Rationale: reuse fetched notes for one hour without making new releases wait a full day.
+ */
+const UPDATE_PATCH_NOTES_CACHE_TTL_SECONDS = 3600;
+
+/**
  * Build the patch notes viewer model for the updates screen.
  *
  * @param array{branch?:string} $status Cached update status fields used to choose the notes branch.
@@ -106,7 +116,7 @@ use function Gallery\Views\view_render_update_api_status;
 function cms_update_patch_notes_model(
     array $status,
     ?string $requestedVersion = null,
-    int $ttlSeconds = 3600,
+    int $ttlSeconds = UPDATE_PATCH_NOTES_CACHE_TTL_SECONDS,
 ): array {
     // $patchNotesData stores parsed release notes fetched from GitHub or the bundled fallback file.
     $patchNotesData = application_patch_notes_viewer_data(
@@ -143,7 +153,7 @@ function cms_update_patch_notes_model(
  *
  * Compatibility wrapper retained for existing updater call sites and tests.
  *
- * @param array $patchNotesModel Patch notes model value.
+ * @param array{data:array{ok:bool,branch:string,cached_at:int,source:string,versions:array<string,array{version:string,title:string,released_at:?string,released_label:string,markdown:string}>,error:string},versions:array<string,array{version:string,title:string,released_at:?string,released_label:string,markdown:string}>,selected_version:string} $patchNotesModel Controller-prepared notes source data, version entries, and selected version.
  * @return string Text result for the caller.
  */
 function cms_render_update_patch_notes_fragment(array $patchNotesModel): string

@@ -34,17 +34,26 @@ use InvalidArgumentException;
 use function Gallery\Core\db;
 
 /**
+ * Bound each deletion of expired or retired Viewer data.
+ * Type: integer. Units: rows per DELETE statement.
+ * Scope: allowlisted Viewer maintenance kinds.
+ * Consumers: viewer_maintenance_model_delete_batch() default and upper limit.
+ * Rationale: Retain the existing 1,000-row cap so maintenance can continue in bounded slices.
+ */
+const VIEWER_MAINTENANCE_DELETE_BATCH_CAP = 1000;
+
+/**
  * Delete one bounded batch for a fixed semantic Viewer maintenance kind.
  *
  * @param string $kind Allowlisted Viewer data kind to clean.
  * @param list<string> $params Cutoff timestamps matching the kind's fixed predicate.
- * @param int $limit Maximum rows to delete, bounded by the model.
+ * @param int $limit Maximum rows to delete, defaulting to the model's 1,000-row cap.
  * @return int Number of rows deleted.
  */
 function viewer_maintenance_model_delete_batch(
     string $kind,
     array $params,
-    int $limit = 1000,
+    int $limit = VIEWER_MAINTENANCE_DELETE_BATCH_CAP,
 ): int {
     $definitions = [
         'email_verification_tokens' => [
@@ -94,7 +103,7 @@ function viewer_maintenance_model_delete_batch(
             'Viewer maintenance parameter count is invalid.',
         );
     }
-    $limit = max(1, min(1000, $limit));
+    $limit = max(1, min(VIEWER_MAINTENANCE_DELETE_BATCH_CAP, $limit));
     $stmt = db()->prepare(
         'DELETE FROM ' . $table . ' WHERE ' . $predicate . ' LIMIT ' . $limit,
     );

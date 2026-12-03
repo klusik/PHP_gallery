@@ -2,9 +2,10 @@
 # Repository: https://github.com/klusik/PHP_gallery
 # File: .github/workflows/winapp-gallery-sections.yml
 # Module Type: Manual WinApp Diagnostics Workflow
-# Purpose: Verify WinApp gallery, native UI and Watcher recovery on demand.
+# Purpose: Run targeted WinApp and source-contract diagnostics on demand.
 # Responsibilities:
-#   - Run the selected central audit profile or suite on the exact event SHA.
+#   - Run the selected central audit profile or suite on its verified source SHA.
+#   - Allow isolated source-contract review against a selected immutable base.
 #   - Retain native screenshots, installed upgrade and failed child evidence.
 #   - Isolate Chromium diagnosis and testing from protected publication.
 # Author: Rudolf Klusal
@@ -25,6 +26,7 @@ on:
           - ui-regression
           - watcher-recovery
           - browser-diagnostics
+          - source-contracts
       native_only:
         description: Run only the central native viewer owner in the gallery profile
         required: false
@@ -57,6 +59,16 @@ on:
         default: false
       watcher_workload_baseline:
         description: Optional full ancestor SHA for isolated pre-fix liveness workload replay
+        required: false
+        type: string
+        default: ''
+      source_contract_candidate:
+        description: Optional full source SHA to audit in the source-contracts profile
+        required: false
+        type: string
+        default: ''
+      source_contract_base:
+        description: Optional distinct full ancestor SHA for source comparison
         required: false
         type: string
         default: ''
@@ -958,15 +970,16 @@ jobs:
           retention-days: 7
 
   recovery-source:
-    if: inputs.profile == 'watcher-recovery' && !inputs.watcher_capacity_benchmark
-    name: Recovery source contracts
+    if: >-
+      inputs.profile == 'source-contracts' ||
+      (inputs.profile == 'watcher-recovery' && !inputs.watcher_capacity_benchmark)
+    name: ${{ inputs.profile == 'source-contracts' && 'Source contracts' || 'Recovery source contracts' }}
     runs-on: ubuntu-24.04
     # Type: int. Units: minutes. Scope: one source-contract job.
     # Consumers: Actions timeout. Rationale: fifteen minutes bounds central
     # whole-tree scanners without changing their existing per-owner limits.
     timeout-minutes: 15
     env:
-      PHP_GALLERY_AUDIT_CANDIDATE: ${{ github.sha }}
       PHP_GALLERY_SOURCE_OWNER: shared-source-contracts
       PHP_GALLERY_BROWSER: disabled
       GALLERY_WORKFLOW_BROWSER: disabled
@@ -988,22 +1001,49 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.14'
-      - name: Verify immutable source and run central contracts
+      - name: Validate source selection and run central contracts
+        id: source
         shell: bash
         env:
-          EXPECTED_SHA: ${{ github.sha }}
+          WORKFLOW_SHA: ${{ github.sha }}
+          SOURCE_CONTRACT_CANDIDATE: ${{ inputs.profile == 'source-contracts' && inputs.source_contract_candidate || github.sha }}
+          SOURCE_CONTRACT_BASE: ${{ inputs.profile == 'source-contracts' && inputs.source_contract_base || '' }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
-          source_base="$(git merge-base HEAD origin/main)"
-          test -n "$source_base"
+          full_sha_re='^[0-9a-f]{40}$'
+          test "$(git rev-parse HEAD)" = "$WORKFLOW_SHA"
+          [[ "$WORKFLOW_SHA" =~ $full_sha_re ]]
+
+          candidate="$SOURCE_CONTRACT_CANDIDATE"
+          [[ "$candidate" =~ $full_sha_re ]] || {
+            echo 'Source-contract candidate must be a full immutable SHA.' >&2
+            exit 1
+          }
+          test "$(git rev-parse --verify "$candidate^{commit}")" = "$candidate"
+          git merge-base --is-ancestor "$candidate" "$WORKFLOW_SHA"
+
+          source_base="${SOURCE_CONTRACT_BASE:-$(git merge-base "$candidate" origin/main)}"
+          [[ "$source_base" =~ $full_sha_re ]] || {
+            echo 'Immutable source base is unavailable or not a full SHA.' >&2
+            exit 1
+          }
+          test "$(git rev-parse --verify "$source_base^{commit}")" = "$source_base"
+          test "$source_base" != "$candidate"
+          git merge-base --is-ancestor "$source_base" "$candidate"
+
+          if [[ "$candidate" != "$WORKFLOW_SHA" ]]; then
+            git checkout --detach "$candidate"
+          fi
+          test "$(git rev-parse HEAD)" = "$candidate"
+          echo "audited_sha=$candidate" >> "$GITHUB_OUTPUT"
+          export PHP_GALLERY_AUDIT_CANDIDATE="$candidate"
           export PHP_GALLERY_SOURCE_BASE="$source_base"
           php scripts/audit.php --profile=source-contracts
       - name: Retain source outcomes and child diagnostics
         if: always()
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: issue-381-source-${{ github.sha }}
+          name: ${{ inputs.profile == 'source-contracts' && format('source-contracts-{0}', steps.source.outputs.audited_sha) || format('issue-381-source-{0}', github.sha) }}
           path: cache/test-audit/**/*
           if-no-files-found: error
           # Type: int. Units: days. Scope: source evidence artifact.

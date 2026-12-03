@@ -243,6 +243,7 @@ PARENT_ID = 12001
 # Consumers: build_gallery. Rationale: 30100 starts a positive deterministic range.
 FIRST_IMAGE_ID = 30100
 
+# Purpose: Stop warm-cache preparation from consuming unbounded time before measurement.
 # Bound warm priming without starting a measured phase over incomplete caches.
 # Type: int. Units: milliseconds. Scope: one warm process.
 # Consumers: prime and begin_measurement. Rationale: 15 seconds admits bounded
@@ -268,6 +269,7 @@ IMPORT_BURST_CADENCE = 4
 # Type: int. Units: gallery ID. Scope: one isolated session.
 # Consumers: gallery switching. Rationale: 44002 differs from the first album.
 SECOND_GALLERY_ID = GALLERY_ID + 1
+# Purpose: Keep fixture teardown bounded after measured work completes.
 # Bound worker joins outside the measured phase.
 # Type: float. Units: seconds. Scope: one retired fixture worker.
 # Consumers: teardown. Rationale: one second permits owned cancellation to finish.
@@ -277,6 +279,7 @@ WORKER_SHUTDOWN_SECONDS = 1.0
 # Consumers: make_hires_body. Rationale: 320x180 provides detailed deterministic
 # texture without constructing eight million Python pixel tuples.
 HIRES_TEXTURE_SIZE = (320, 180)
+# Purpose: Set the synthetic source grid spacing used to make resized detail visible.
 # Draw a visible structural grid over the 4K source fixture.
 # Type: int. Units: pixels. Scope: one synthetic detail.
 # Consumers: make_hires_body. Rationale: 128px spacing remains visible after resize.

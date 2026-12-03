@@ -10,7 +10,7 @@
  */
 import {
     scanPdfPageCountCells,
-} from './gallery-pdf-metadata.js?v=20261017-media-summary-v1';
+} from './gallery-pdf-metadata.js?v=20261017-media-summary-v1-20261203-r1';
 import {
     galleryPresentationOptions, GALLERY_PRESENTATION_SPEEDS,
 } from './gallery-presentation.js?v=20261024-short-presentation-v1';

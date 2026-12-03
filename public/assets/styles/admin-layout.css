@@ -541,9 +541,6 @@
         font-size: clamp(1.8rem, 9vw, 2.5rem);
     }
 }
-.public-page .gallery-card {
-    transition: transform 0.16s ease, box-shadow 0.16s ease;
-}
 
 .public-page .gallery-card:hover,
 .public-page .gallery-card:focus-within {

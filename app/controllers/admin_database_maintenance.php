@@ -57,6 +57,8 @@ use function Gallery\Services\t;
 
 /**
  * Require a POST request for a database maintenance action.
+ *
+ * @return bool True for POST; otherwise sends the not-found response and returns false.
  */
 function admin_database_maintenance_require_post(): bool
 {
@@ -69,6 +71,8 @@ function admin_database_maintenance_require_post(): bool
 
 /**
  * Redirect to the dedicated database maintenance tab.
+ *
+ * @return void Sends the redirect response.
  */
 function admin_database_maintenance_redirect(): void
 {

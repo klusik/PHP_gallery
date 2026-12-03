@@ -109,6 +109,7 @@ function view_render_public_tag_page(array $viewModel): void
  * Render compact public tag Admin controls.
  *
  * @param array<string, mixed> $viewModel Prepared Admin action presentation model.
+ * @return void
  */
 function view_render_public_tag_admin_actions(array $viewModel): void
 {
@@ -141,6 +142,7 @@ function view_render_public_tag_admin_actions(array $viewModel): void
  * Render the public tag delete action.
  *
  * @param array<string, mixed> $viewModel Prepared Admin action presentation model.
+ * @return void
  */
 function view_render_public_tag_admin_delete_form(array $viewModel): void
 {
@@ -543,6 +545,7 @@ function view_render_public_gallery_card_tag_items(array $items): void
  * Render compact gallery-card tag pills.
  *
  * @param array<string, mixed> $viewModel Prepared compact tag-list presentation model.
+ * @return void
  */
 function view_render_compact_tag_list(array $viewModel): void
 {

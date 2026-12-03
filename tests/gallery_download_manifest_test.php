@@ -22,19 +22,31 @@
 declare(strict_types=1);
 
 namespace Gallery\Tests {
-    /** Return deterministic database rows for gallery download manifest queries. */
+    /**
+     * Provide deterministic gallery and image query rows to the manifest model.
+     *
+     * Query matching is limited to the two SELECT shapes used by this fixture.
+     */
     final class FakeStatement
     {
         private string $sql;
         private array $params = [];
 
-        /** Test double for __construct(). */
+        /** Test double for __construct().
+         *
+         * @param string $sql Prepared SELECT statement inspected by fetchAll().
+         * @return void Store the query shape for later fixture execution.
+         */
         public function __construct(string $sql)
         {
             $this->sql = $sql;
         }
 
-        /** Test double for execute(). */
+        /** Test double for execute().
+         *
+         * @param list<int|string|null> $params Bound values in query placeholder order.
+         * @return bool True because the in-memory statement executes synchronously.
+         */
         public function execute(array $params = []): bool
         {
             $this->params = $params;
@@ -108,9 +120,14 @@ namespace Gallery\Tests {
         }
     }
 
+    /** Supply FakeStatement instances to the production manifest model. */
     final class FakeDb
     {
-        /** Test double for prepare(). */
+        /** Test double for prepare().
+         *
+         * @param string $sql SELECT query passed by the manifest model.
+         * @return FakeStatement In-memory statement retaining the SQL shape.
+         */
         public function prepare(string $sql): FakeStatement
         {
             return new FakeStatement($sql);
@@ -119,19 +136,29 @@ namespace Gallery\Tests {
 }
 
 namespace Gallery\Core {
-    /** Test double for db(). */
+    /** Test double for db().
+     *
+     * @return \Gallery\Tests\FakeDb In-memory SELECT adapter for the manifest model.
+     */
     function db(): \Gallery\Tests\FakeDb
     {
         return new \Gallery\Tests\FakeDb();
     }
 
-    /** Test double for cms_config(). */
+    /** Test double for cms_config().
+     *
+     * @return array{zip_cache_path:string} Cache path configuration for the fixture.
+     */
     function cms_config(): array
     {
         return ['zip_cache_path' => sys_get_temp_dir()];
     }
 
-    /** Return centralized runtime limits while keeping the manifest fixture database-free. */
+    /** Return centralized runtime limits while keeping the manifest fixture database-free.
+     *
+     * @param string $key Runtime limit key requested by the manifest service.
+     * @return int|float Configured numeric limit; unknown keys throw.
+     */
     function cms_runtime_limit(string $key): int|float
     {
         static $limits = null;
@@ -149,13 +176,20 @@ namespace Gallery\Core {
         return $limits[$key] + 0;
     }
 
-    /** Test double for now_sql(). */
+    /** Test double for now_sql().
+     *
+     * @return string Fixed MySQL DATETIME value used in manifest metadata.
+     */
     function now_sql(): string
     {
         return '2026-08-31 12:00:00';
     }
 
-    /** Test double for normalize_relative_path(). */
+    /** Test double for normalize_relative_path().
+     *
+     * @param string $path Relative path to normalize.
+     * @return string Slash-separated relative path, or throw when traversal occurs.
+     */
     function normalize_relative_path(string $path): string
     {
         $segments = [];
@@ -208,13 +242,22 @@ namespace Gallery\Core {
         ));
     }
 
-    /** Test double for image_public_asset_version(). */
+    /** Test double for image_public_asset_version().
+     *
+     * @param array{id:int} $image Image identity used for the deterministic version.
+     * @return string Stable synthetic asset version.
+     */
     function image_public_asset_version(array $image): string
     {
         return 'v' . (int) $image['id'];
     }
 
-    /** Test double for url_for(). */
+    /** Test double for url_for().
+     *
+     * @param string $page Route page name.
+     * @param array<string,scalar|null> $params Query parameters appended to the URL.
+     * @return string Relative query URL used by manifest entries.
+     */
     function url_for(string $page, array $params = []): string
     {
         return '/index.php?' . http_build_query(['page' => $page] + $params);
@@ -237,7 +280,12 @@ namespace Gallery\Services {
     $GLOBALS['cms_app_settings_cache'] = [];
     $GLOBALS['cms_app_settings_cache_loaded'] = true;
 
-    /** Test double for find_gallery(). */
+    /** Test double for find_gallery().
+     *
+     * @param int $id Gallery identifier.
+     * @return array{id:int,folder_path:string,title:string,allowed:bool}|null
+     *     Fixture gallery row, or null when absent.
+     */
     function find_gallery(int $id): ?array
     {
         foreach ($GLOBALS['gallery_download_test_galleries'] as $row)
@@ -246,7 +294,13 @@ namespace Gallery\Services {
         return null;
     }
 
-    /** Test double for find_image(). */
+    /** Test double for find_image().
+     *
+     * @param int $id Image identifier.
+     * @return array{id:int,gallery_id:int,visibility:string,sort_order:int,
+     *     filename:string,relative_path:string,_path:string}|null Fixture image
+     *     row, or null when absent.
+     */
     function find_image(int $id): ?array
     {
         foreach ($GLOBALS['gallery_download_test_images'] as $row)
@@ -255,19 +309,33 @@ namespace Gallery\Services {
         return null;
     }
 
-    /** Test double for gallery_zip_signature(). */
+    /** Test double for gallery_zip_signature().
+     *
+     * @param int $galleryId Gallery whose archive signature is requested.
+     * @param bool $publicOnly Whether only public images should be considered.
+     * @return string Fixed unused signature; archive caching is outside this fixture.
+     */
     function gallery_zip_signature(int $galleryId, bool $publicOnly): string
     {
         return 'unused';
     }
 
-    /** Test double for image_abs_path(). */
+    /** Test double for image_abs_path().
+     *
+     * @param array{_path?:string} $image Fixture image row with optional _path.
+     * @param array<string,mixed> $gallery Owning gallery row supplied by the service.
+     * @return string Fixture source path, or an empty string when absent.
+     */
     function image_abs_path(array $image, array $gallery): string
     {
         return (string) ($image['_path'] ?? '');
     }
 
-    /** Test double for gallery_abs_path(). */
+    /** Test double for gallery_abs_path().
+     *
+     * @param string $folderPath Relative gallery folder key.
+     * @return string Fixture filesystem root, or empty string when not mapped.
+     */
     function gallery_abs_path(string $folderPath): string
     {
         return (string) (
@@ -291,7 +359,11 @@ namespace Gallery\Services {
         return null;
     }
 
-    /** Test double for picture_manager_normalize_image_ids(). */
+    /** Test double for picture_manager_normalize_image_ids().
+     *
+     * @param list<int|string> $ids Requested image identifiers.
+     * @return list<int|string> The unchanged identifiers supplied by the fixture.
+     */
     function picture_manager_normalize_image_ids(array $ids): array
     {
         return $ids;
@@ -328,13 +400,23 @@ namespace Gallery\Services {
             && visitor_can_access_gallery($gallery);
     }
 
-    /** Test double for t(). */
+    /** Test double for t().
+     *
+     * @param string $key Translation key requested by the manifest service.
+     * @param string $fallback English fixture fallback text.
+     * @param array<string,scalar|null> $replace Optional placeholder substitutions.
+     * @return string The supplied fallback text.
+     */
     function t(string $key, string $fallback, array $replace = []): string
     {
         return $fallback;
     }
 
-    /** Test double for visitor_can_access_gallery(). */
+    /** Test double for visitor_can_access_gallery().
+     *
+     * @param array<string,mixed> $gallery Fixture gallery row with optional allowed flag.
+     * @return bool Whether the gallery row is marked as accessible.
+     */
     function visitor_can_access_gallery(array $gallery): bool
     {
         return !empty($gallery['allowed']);
@@ -350,7 +432,12 @@ namespace Gallery\Tests {
     use function Gallery\Services\gallery_download_authorized_source;
     use function Gallery\Services\gallery_download_manifest;
 
-    /** Test double for expect(). */
+    /** Test double for expect().
+     *
+     * @param bool $condition Whether the asserted manifest contract passed.
+     * @param string $message Assertion failure explanation.
+     * @return void Exit with failure when the condition is false.
+     */
     function expect(bool $condition, string $message): void
     {
         if (!$condition) {

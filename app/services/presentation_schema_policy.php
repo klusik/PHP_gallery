@@ -67,6 +67,8 @@ final class PresentationSchemaUnavailableException extends RuntimeException
 
     /**
      * Return the affected presentation feature identifier.
+     *
+     * @return string Stable presentation feature key.
      */
     public function feature(): string
     {
@@ -75,6 +77,8 @@ final class PresentationSchemaUnavailableException extends RuntimeException
 
     /**
      * Return the observed schema capability state.
+     *
+     * @return string Observed schema state such as available, missing, or unknown.
      */
     public function state(): string
     {
@@ -83,6 +87,8 @@ final class PresentationSchemaUnavailableException extends RuntimeException
 
     /**
      * Return the attempted operation identifier.
+     *
+     * @return string Stable operation key supplied when the exception was created.
      */
     public function operation(): string
     {
@@ -137,7 +143,7 @@ function presentation_schema_table_set_status(
  * Return bounded unavailable object names for diagnostics and logs.
  *
  * @param array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} $status Aggregate state, feature key, and individual schema requirement results.
- * @return array<int,string>
+ * @return list<string> Validated table and column names for unavailable or unknown requirements.
  */
 function presentation_schema_affected_objects(array $status): array
 {
@@ -302,7 +308,10 @@ function presentation_schema_assert_known(
     );
 }
 
-/** @return array{state:string,feature:string,requirements:array} */
+/** Return the aggregate schema status for optional GPS and EXIF presentation fields.
+ *
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Availability and diagnostics for the required gallery and image metadata columns.
+ */
 function presentation_gps_exif_schema_status(): array
 {
     return presentation_schema_tables_status('presentation.gps_exif', [
@@ -388,7 +397,10 @@ function presentation_gallery_attachment_usage_music_schema_status(): array
     );
 }
 
-/** @return array{state:string,feature:string,requirements:array} */
+/** Return the aggregate schema status for metadata-organizer capture-date support.
+ *
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Availability and diagnostics for the image capture-date column.
+ */
 function presentation_metadata_organizer_schema_status(): array
 {
     return schema_inspection_feature('presentation.metadata_organizer_capture_date', [
@@ -825,7 +837,10 @@ function presentation_navigation_cache_schema_status(): array
     ]);
 }
 
-/** @return array{state:string,feature:string,requirements:array} */
+/** Return the aggregate schema status for the Navigraph account store.
+ *
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Availability and diagnostics for the account table and its required credential, token, claims, package, and timestamp columns.
+ */
 function presentation_navigation_account_schema_status(): array
 {
     return presentation_schema_tables_status('presentation.navigation_account', [
@@ -850,7 +865,10 @@ function presentation_navigation_account_schema_status(): array
     ]);
 }
 
-/** @return array{state:string,feature:string,requirements:array} */
+/** Return the aggregate schema status required to delete a Navigraph account.
+ *
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Availability and diagnostics for the account table and deletion selector columns.
+ */
 function presentation_navigation_account_delete_schema_status(): array
 {
     return presentation_schema_tables_status('presentation.navigation_account_delete', [
@@ -858,13 +876,19 @@ function presentation_navigation_account_delete_schema_status(): array
     ]);
 }
 
-/** @return array{state:string,feature:string,requirements:array} */
+/** Return the aggregate schema status for local navigation data.
+ *
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} The existing flight-navdata feature status, including all inspected object details.
+ */
 function presentation_navigation_local_schema_status(): array
 {
     return presentation_flight_navdata_schema_status();
 }
 
-/** @return array{state:string,feature:string,requirements:array} */
+/** Return the aggregate schema status for telemetry settings storage.
+ *
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Availability and diagnostics for telemetry setting fields.
+ */
 function presentation_telemetry_settings_schema_status(): array
 {
     return presentation_schema_tables_status('presentation.telemetry_settings', [
@@ -872,7 +896,10 @@ function presentation_telemetry_settings_schema_status(): array
     ]);
 }
 
-/** @return array{state:string,feature:string,requirements:array} */
+/** Return the aggregate schema status for telemetry reporting tables.
+ *
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Availability and diagnostics for every required telemetry table.
+ */
 function presentation_telemetry_schema_status(): array
 {
     return presentation_schema_table_set_status('presentation.telemetry_reporting', [
@@ -886,7 +913,10 @@ function presentation_telemetry_schema_status(): array
     ]);
 }
 
-/** @return array{state:string,feature:string,requirements:array} */
+/** Return the aggregate schema status for the Admin gallery report.
+ *
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Availability and diagnostics for every required report table.
+ */
 function presentation_admin_gallery_report_schema_status(): array
 {
     return presentation_schema_table_set_status('presentation.admin_gallery_report', [

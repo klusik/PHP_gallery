@@ -319,7 +319,8 @@ function admin_mobile_uploads_available_view_model(
 /**
  * Render credentials for a newly created token.
  *
- * @param array $created Created value.
+ * @param array{id:int,label:string,username:string,password:string,path_token:string,gallery:array<string,mixed>,url:string} $created Authorized one-time credential result returned by token creation.
+ * @return void Renders the password and connection URL once for copying.
  */
 function render_mobile_webdav_created_credentials(array $created): void
 {
@@ -328,6 +329,8 @@ function render_mobile_webdav_created_credentials(array $created): void
 
 /**
  * Render the form used to create a scoped mobile connection.
+ *
+ * @return void Emits the creation form with its action, CSRF field and gallery choices.
  */
 function render_mobile_webdav_create_form(): void
 {
@@ -482,7 +485,8 @@ function cms_mobile_webdav(): void
 /**
  * Return a minimal PROPFIND XML response for WebDAV connection tests.
  *
- * @param string $pathToken Path token filesystem path.
+ * @param string $pathToken Opaque WebDAV token used to construct the DAV collection URL.
+ * @return void Sends the existing 207 XML response and renders its escaped href.
  */
 function mobile_webdav_propfind_response(string $pathToken): void
 {

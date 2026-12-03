@@ -29,10 +29,32 @@ declare(strict_types=1);
 
 namespace PhpGallery\ReleaseQualification;
 
+/**
+ * Version the persisted release-qualification record structure.
+ * Type: integer. Units: record schema version.
+ * Scope: serialized release-qualification records.
+ * Consumers: record creation and schema validation.
+ * Rationale: reject unsupported record layouts rather than interpreting them as current.
+ */
 const SCHEMA_VERSION = 1;
 
+/**
+ * Version the source-scope fingerprint contract independently of record layout.
+ * Type: integer. Units: source-scope version.
+ * Scope: release-qualification candidate fingerprints.
+ * Consumers: fingerprint creation and record identity validation.
+ * Rationale: allow scope semantics to evolve without conflating them with record schema.
+ */
 const SCOPE_VERSION = 1;
 
+/**
+ * Define the manual checks required before and after release publication.
+ * Type: array<string,array{label:string,phase:string}>.
+ * Units: check identifiers with a display label and lifecycle phase.
+ * Scope: release-qualification records and operator completion workflow.
+ * Consumers: record initialization, key validation and manual-check updates.
+ * Rationale: keep the current publication checklist explicit and reject missing or unknown checks.
+ */
 const MANUAL_CHECKS = [
     'pdf-title' => [
         'label' => 'PDF title, target version and edition date',

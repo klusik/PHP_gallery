@@ -58,7 +58,7 @@ use const Gallery\Core\GOOGLE_AUTH_STATE_RANDOM_BYTES;
 /**
  * Return Google login configuration merged with safe defaults.
  *
- * @return array Structured result data for the caller.
+ * @return array{enabled:bool,client_id:string,client_secret:string,redirect_uri:string,prompt:string} Normalized Google login configuration with safe defaults.
  */
 function google_auth_config(): array
 {
@@ -119,7 +119,7 @@ function google_auth_configuration_ready(?array $config = null): bool
 /**
  * Return structured schema status for external Google identity links.
  *
- * @return array Structured schema-inspection result.
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Three-state linked-identity table capability.
  */
 function google_auth_schema_status(): array
 {
@@ -651,7 +651,7 @@ function google_auth_verify_id_token(string $idToken): array
  * Exchange a Google authorization code for verified OpenID Connect claims.
  *
  * @param string $code Code value.
- * @return array Structured result data for the caller.
+ * @return array{sub:string,aud?:string,iss?:string,exp?:int|string,email?:string,email_verified?:bool|string,name?:string,picture?:string,...} Verified OpenID Connect claims; validation requires stable subject, matching audience/issuer, an unexpired token and verified email.
  */
 function google_auth_claims_from_code(string $code): array
 {
@@ -677,7 +677,7 @@ function google_auth_claims_from_code(string $code): array
  * Return the Google account linked to one user, if present.
  *
  * @param int $userId User id identifier.
- * @return ?array Structured result data for the caller.
+ * @return array{user_id:int|string,google_sub:string,email:?string,email_verified:int|string,name:?string,picture_url:?string,...}|null Linked Google account row, or null when absent.
  */
 function google_auth_linked_account(int $userId): ?array
 {
@@ -763,6 +763,7 @@ function google_auth_link_account(int $userId, array $claims): void
  * Disconnect Google login from one user profile.
  *
  * @param int $userId User id identifier.
+ * @return void Removes the linked identity when its schema operation is available.
  */
 function google_auth_disconnect_account(int $userId): void
 {
@@ -777,6 +778,7 @@ function google_auth_disconnect_account(int $userId): void
  * Record a successful Google login timestamp.
  *
  * @param int $googleAccountId Google account id identifier.
+ * @return void Touches the non-authorizing last-login timestamp when schema support is available; failures do not change completed login authorization.
  */
 function google_auth_touch_login(int $googleAccountId): void
 {

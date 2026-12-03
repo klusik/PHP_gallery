@@ -42,7 +42,8 @@ use function Gallery\Core\db;
 /**
  * Return aggregate status for the shared remote navigation cache.
  *
- * @return array{count:int,last_update:string}.
+ * @return array{count:int,last_update:string} Cached row count and latest update time,
+ *     with an empty timestamp for an unused cache.
  */
 function navigation_data_model_cache_status(): array
 {
@@ -58,7 +59,11 @@ function navigation_data_model_cache_status(): array
     ];
 }
 
-/** Return the number of imported local navigation points. */
+/**
+ * Count the imported local navigation points.
+ *
+ * @return int Number of rows in the local navigation catalog.
+ */
 function navigation_data_model_local_point_count(): int
 {
     $stmt = db()->prepare('SELECT COUNT(*) FROM flight_map_nav_points');
@@ -66,7 +71,14 @@ function navigation_data_model_local_point_count(): int
     return (int) $stmt->fetchColumn();
 }
 
-/** Return the preferred imported local navigation point for one identifier. */
+/**
+ * Find the preferred local point for one navigation identifier.
+ *
+ * @param string $ident Normalized identifier used in the imported navigation catalog.
+ * @return array{ident:string,kind:string,region:string|null,latitude:float|string,
+ *     longitude:float|string,source:string|null,cycle:string|null}|null
+ *     Highest-priority point by kind and ID, or null when the catalog has no match.
+ */
 function navigation_data_model_local_point(string $ident): ?array
 {
     $stmt = db()->prepare("SELECT ident, kind, region, latitude, longitude, source, cycle FROM flight_map_nav_points
@@ -86,7 +98,14 @@ function navigation_data_model_local_point(string $ident): ?array
     return is_array($row) ? $row : null;
 }
 
-/** Return one non-expired cached remote navigation point. */
+/**
+ * Find a cached remote navigation result that is still valid.
+ *
+ * @param string $ident Normalized navigation identifier.
+ * @param string $now SQL timestamp at which the entry's expiry is checked.
+ * @return array{payload_json:string,source:string,cycle:string|null}|null
+ *     Serialized point and provider metadata, or null when no valid entry remains.
+ */
 function navigation_data_model_cached_point(string $ident, string $now): ?array
 {
     $stmt = db()->prepare("SELECT payload_json, source, cycle FROM navigation_data_cache

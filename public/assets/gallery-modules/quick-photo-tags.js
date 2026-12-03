@@ -14,11 +14,11 @@
 import {
     completeAdminMutation,
     normalizeAdminMutationEnvelope,
-} from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1';
+} from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1-20261203-r1';
 import {
     normalizeTagName as normalize,
     suggestionScore,
-} from './tag-suggestions.js?v=20261021-shared-photo-tag-normalization-v1';
+} from './tag-suggestions.js?v=20261021-shared-photo-tag-normalization-v1-20261203-r1';
 
 // Purpose: Keep the last server-confirmed photo-tag addition available while browsing this tab.
 // Type: string.

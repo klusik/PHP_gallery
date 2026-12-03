@@ -140,7 +140,7 @@ function duplicate_photo_detector_job_gallery_ids(array $job): array
 /**
  * Normalize one non-empty textual EXIF value for deterministic comparison.
  *
- * @param mixed $value Raw stored value.
+ * @param scalar|array<array-key,mixed>|object{}|resource|null $value Raw stored value; only non-empty scalars produce a normalized text value.
  * @return string|null Normalized text, or null when no meaningful value exists.
  */
 function duplicate_photo_detector_normalize_text(mixed $value): ?string
@@ -263,7 +263,7 @@ function duplicate_photo_detector_normalize_numeric(
  * to one deterministic value so an upload-path difference cannot hide a
  * duplicate candidate.
  *
- * @param mixed $value Raw stored aperture value.
+ * @param scalar|array<array-key,mixed>|object{}|resource|null $value Raw stored aperture value; non-scalars return null.
  * @return string|null Canonical aperture value, or null when unavailable.
  */
 function duplicate_photo_detector_normalize_aperture(mixed $value): ?string
@@ -288,7 +288,7 @@ function duplicate_photo_detector_normalize_aperture(mixed $value): ?string
  * the original EXIF rational. Removing presentation-only units lets values such
  * as "0.5 s" and "1/2" compare as the same exposure time.
  *
- * @param mixed $value Raw stored exposure-time value.
+ * @param scalar|array<array-key,mixed>|object{}|resource|null $value Raw stored exposure-time value; non-scalars return null.
  * @return string|null Canonical exposure-time value, or null when unavailable.
  */
 function duplicate_photo_detector_normalize_exposure_time(mixed $value): ?string
@@ -311,7 +311,7 @@ function duplicate_photo_detector_normalize_exposure_time(mixed $value): ?string
 /**
  * Normalize one ISO value while accepting optional display prefixes.
  *
- * @param mixed $value Raw stored ISO value.
+ * @param scalar|array<array-key,mixed>|object{}|resource|null $value Raw stored ISO value; non-scalars return null.
  * @return string|null Canonical ISO value, or null when unavailable.
  */
 function duplicate_photo_detector_normalize_iso(mixed $value): ?string
@@ -494,7 +494,7 @@ function duplicate_photo_detector_candidate_exif_fingerprint(array $image): ?arr
 /**
  * Normalize one stored SHA-256 checksum for exact matching.
  *
- * @param mixed $value Raw checksum value.
+ * @param scalar|array<array-key,mixed>|object{}|resource|null $value Raw checksum value; only a scalar containing exactly 64 hexadecimal characters is accepted.
  * @return string|null Lowercase checksum, or null when missing/invalid.
  */
 function duplicate_photo_detector_normalize_checksum(mixed $value): ?string

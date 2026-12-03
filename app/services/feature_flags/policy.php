@@ -44,6 +44,7 @@ namespace Gallery\Services;
  * intentionally deprecated.
  *
  * @param string $key Normalized capability key.
+ * @return void Records an unknown canonical key at most once per request, subject to the helper's log cap.
  */
 function feature_capability_report_unknown(string $key): void
 {
@@ -632,6 +633,7 @@ function feature_flag_enabled(string $key): bool
  *
  * @param string $key Lookup key.
  * @param bool $enabled Enabled flag.
+ * @return void Persists the requested state only for a registered feature key; unknown keys are ignored.
  */
 function set_feature_flag_enabled(string $key, bool $enabled): void
 {

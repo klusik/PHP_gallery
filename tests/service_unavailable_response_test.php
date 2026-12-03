@@ -74,6 +74,7 @@ namespace Gallery\Services {
 
     /**
      * Return a deterministic request identifier for response correlation tests.
+     * @return string Stable synthetic request ID used by response assertions.
      */
     function telemetry_request_id(): string
     {

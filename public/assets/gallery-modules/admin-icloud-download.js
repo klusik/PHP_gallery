@@ -10,7 +10,7 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
-import {i18n} from './admin-core.js?v=20260614-upload-original-diagnostics-v1';
+import {i18n} from './admin-core.js?v=20260614-upload-original-diagnostics-v1-20261203-r1';
 
 /** Bound one metadata response before JSON decoding.
  * Type: number. Units: bytes. Scope: one Apple metadata response.

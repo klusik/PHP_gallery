@@ -141,7 +141,7 @@ function public_sitemap_entries(): array
 /**
  * Build the homepage sitemap entry using the newest public gallery timestamp.
  *
- * @return array Structured result data for the caller.
+ * @return array{type:'home',loc:string,lastmod:?string,priority:'1.0',images:list<never>} Homepage sitemap record with the newest public gallery timestamp when available.
  */
 function public_homepage_sitemap_entry(): array
 {
@@ -163,7 +163,7 @@ function public_homepage_sitemap_entry(): array
 /**
  * Fetch public galleries in their stable path order.
  *
- * @return array Structured result data for the caller.
+ * @return list<array<string,mixed>> Public gallery rows in the model's stable path order, after public visibility policy readiness checks.
  */
 function public_sitemap_gallery_rows(): array
 {
@@ -173,13 +173,22 @@ function public_sitemap_gallery_rows(): array
 }
 
 /**
+ * Bound each sitemap gallery image query to its established page size.
+ * @var int
+ * Units: image rows. Scope: one gallery's sitemap image list.
+ * Consumers: public_sitemap_gallery_images() default argument.
+ * Rationale: preserve the existing 50-row sitemap query bound.
+ */
+const PUBLIC_SITEMAP_GALLERY_IMAGE_LIMIT = 50;
+
+/**
  * Fetch public images suitable for sitemap output for one gallery.
  *
  * @param array<string,mixed> $gallery Gallery row containing its ID and visibility data.
  * @param int $limit Maximum number of items.
  * @return list<array<string,mixed>> Public image rows that pass visitor visibility checks.
  */
-function public_sitemap_gallery_images(array $gallery, int $limit = 50): array
+function public_sitemap_gallery_images(array $gallery, int $limit = PUBLIC_SITEMAP_GALLERY_IMAGE_LIMIT): array
 {
     $images = [];
     foreach (public_path_model_public_images(

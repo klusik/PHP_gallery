@@ -630,6 +630,7 @@ function theme_override_settings(): array
  * legitimately combine a CSS skin with a wider or full-width public layout.
  * The custom-width pixel value is kept for the same reason, and also so users
  * can switch between presets without losing their tuned custom width.
+ * @return void Deletes the saved skin overrides while retaining structural page-width preferences.
  */
 function clear_theme_overrides(): void
 {
@@ -655,8 +656,8 @@ function clear_theme_overrides(): void
 /**
  * Normalize the GPS pin size used in the public image overlay.
  *
- * @param mixed $value Value to process.
- * @return int Integer result for the caller.
+ * @param scalar|array{...}|object|resource|null $value Stored or submitted pin size candidate converted to an integer before bounds are applied.
+ * @return int Default size 26 for nonpositive input; otherwise a value from 14 through 48 pixels.
  */
 function theme_gps_pin_size_value(mixed $value): int
 {
@@ -670,8 +671,8 @@ function theme_gps_pin_size_value(mixed $value): int
 /**
  * Normalize the GPS pin background size used in the public image overlay.
  *
- * @param mixed $value Value to process.
- * @return int Integer result for the caller.
+ * @param scalar|array{...}|object|resource|null $value Stored or submitted background size candidate converted to an integer before bounds are applied.
+ * @return int Default size 22 for nonpositive input; otherwise a value from 0 through 48 pixels.
  */
 function theme_gps_pin_background_size_value(mixed $value): int
 {
@@ -704,8 +705,8 @@ function theme_page_width_mode(string $value): string
  * server-side before the value reaches generated CSS. This keeps the final CSS
  * predictable even if a browser bypasses the slider limits.
  *
- * @param mixed $value Value to process.
- * @return int Integer result for the caller.
+ * @param scalar|array{...}|object|resource|null $value Stored or submitted custom width converted to an integer before bounds are applied.
+ * @return int Default width 1440 for nonpositive input; otherwise a value from 1024 through 2048 pixels.
  */
 function theme_page_width_custom_value(mixed $value): int
 {
@@ -720,8 +721,8 @@ function theme_page_width_custom_value(mixed $value): int
 /**
  * Normalize the number of hero tags shown before the browser offers expansion.
  *
- * @param mixed $value Value to process.
- * @return int Integer result for the caller.
+ * @param scalar|array{...}|object|resource|null $value Stored or submitted visible-tag count converted to an integer before bounds are applied.
+ * @return int Default count 20 for nonpositive input; otherwise a value from 1 through 200 tags.
  */
 function theme_hero_tag_visible_limit_value(mixed $value): int
 {
@@ -777,8 +778,8 @@ function theme_hero_tag_scrollbar_enabled(): bool
 /**
  * Normalize the visible-row threshold used before hero-tag scrolling is enabled.
  *
- * @param mixed $value Value to process.
- * @return int Integer result for the caller.
+ * @param scalar|array{...}|object|resource|null $value Stored or submitted row count converted to an integer before bounds are applied.
+ * @return int Default threshold 5 for nonpositive input; otherwise a value from 1 through 12 rows.
  */
 function theme_hero_tag_scrollbar_rows_value(mixed $value): int
 {
@@ -809,8 +810,8 @@ function theme_hero_tag_scrollbar_rows(): int
  * Supported modes are usage, which sorts highest assignment count first, and
  * alphabetical. Unsupported or empty values intentionally fall back to usage.
  *
- * @param mixed $value Value to process.
- * @return string Text result for the caller.
+ * @param scalar|\Stringable|array{...}|resource|null $value Stored or submitted sort mode converted to text before validation.
+ * @return 'usage'|'alphabetical' The supported mode, defaulting to usage for unsupported or empty values.
  */
 function theme_hero_tag_sort_mode_normalize(mixed $value): string
 {
@@ -839,8 +840,8 @@ function theme_hero_tag_sort_mode(): string
  * values constrain the separator container to a fixed pixel width while still
  * allowing it to shrink on narrow screens.
  *
- * @param mixed $value Value to process.
- * @return int Integer result for the caller.
+ * @param scalar|array{...}|object|resource|null $value Stored or submitted width converted to an integer before bounds are applied.
+ * @return int Zero for nonpositive input; otherwise a value from 160 through 3840 pixels.
  */
 function theme_branding_separator_width_value(mixed $value): int
 {
@@ -855,8 +856,8 @@ function theme_branding_separator_width_value(mixed $value): int
 /**
  * Normalize the public header separator image height limit.
  *
- * @param mixed $value Value to process.
- * @return int Integer result for the caller.
+ * @param scalar|array{...}|object|resource|null $value Stored or submitted height converted to an integer before bounds are applied.
+ * @return int Default height 72 for nonpositive input; otherwise a value from 8 through 512 pixels.
  */
 function theme_branding_separator_height_value(mixed $value): int
 {
@@ -875,8 +876,8 @@ function theme_branding_separator_height_value(mixed $value): int
  * makes the configured width and height an exact render box, allowing intentional
  * horizontal or vertical distortion for decorative separators.
  *
- * @param mixed $value Value to process.
- * @return bool True when the condition matches.
+ * @param scalar|\Stringable|array{...}|resource|null $value Stored or submitted stretch flag converted to text.
+ * @return bool True only when the converted value is exactly `1`.
  */
 function theme_branding_separator_stretch_enabled(mixed $value): bool
 {
@@ -934,8 +935,8 @@ function theme_css_defaults(): array
  * Extract selected CSS custom properties from a stylesheet.
  *
  * @param string $path Filesystem path.
- * @param array $names Names value.
- * @return array Structured result data for the caller.
+ * @param list<string> $names CSS custom-property names to extract.
+ * @return array<string,string> Last matching value for each requested property found in a root block; empty when the file or a root block cannot be read.
  */
 function css_custom_properties_from_file(string $path, array $names): array
 {

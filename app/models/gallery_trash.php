@@ -81,7 +81,12 @@ function gallery_trash_model_image_rows(int $galleryId): array
     return $stmt->fetchAll() ?: [];
 }
 
-/** Resolve an image relative path by id. */
+/**
+ * Read the stored image path for the trash operation.
+ *
+ * @param int $imageId Persistent image identifier.
+ * @return string|null Nonempty gallery-relative path, or null when the row or path is missing.
+ */
 function gallery_trash_model_image_relative_path(int $imageId): ?string
 {
     $stmt = db()->prepare('SELECT relative_path FROM images WHERE id = ?');

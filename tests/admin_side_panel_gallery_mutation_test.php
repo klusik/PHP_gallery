@@ -25,21 +25,30 @@
 declare(strict_types=1);
 
 namespace Gallery\Core {
-    /** Track that the production controller still enforces the admin gate. */
+    /** Track that the production controller still enforces the admin gate.
+     *
+     * @return void Increment the fixture counter for each gate call.
+     */
     function require_admin(): void
     {
         $GLOBALS['side_panel_test_require_admin_calls'] =
             ($GLOBALS['side_panel_test_require_admin_calls'] ?? 0) + 1;
     }
 
-    /** Track that the production controller still enforces CSRF validation. */
+    /** Track that the production controller still enforces CSRF validation.
+     *
+     * @return void Increment the fixture counter for each validation call.
+     */
     function verify_csrf(): void
     {
         $GLOBALS['side_panel_test_verify_csrf_calls'] =
             ($GLOBALS['side_panel_test_verify_csrf_calls'] ?? 0) + 1;
     }
 
-    /** Return POST so the real create controller takes its mutation branch. */
+    /** Return POST so the real create controller takes its mutation branch.
+     *
+     * @return string Fixed request method for the mutation scenario.
+     */
     function request_method(): string
     {
         return 'POST';
@@ -217,19 +226,31 @@ namespace Gallery\Services {
         ];
     }
 
-    /** Mirror the public root listing policy used by the Stage 4 context-count helper. */
+    /** Mirror the public root listing policy used by the Stage 4 context-count helper.
+     *
+     * @param string $alias SQL table alias supplied by the production helper.
+     * @return string Alias-qualified public visibility predicate.
+     */
     function public_gallery_listing_sql_fragment(string $alias = 'g'): string
     {
         return $alias . ".visibility = 'public'";
     }
 
-    /** Treat this focused fixture as a listed public root gallery. */
+    /** Treat this focused fixture as a listed public root gallery.
+     *
+     * @param array<string,mixed> $gallery Gallery row to evaluate.
+     * @return bool True because every gallery admitted by this fixture is public and listed.
+     */
     function gallery_is_public_listed(array $gallery): bool
     {
         return true;
     }
 
-    /** Preserve the controller's visibility normalization dependency. */
+    /** Preserve the controller's visibility normalization dependency.
+     *
+     * @param string $visibility Submitted or stored gallery visibility.
+     * @return string The supplied visibility unchanged.
+     */
     function gallery_visibility_storage_value(string $visibility): string
     {
         return $visibility;
@@ -355,13 +376,20 @@ namespace Gallery\Views {
 }
 
 namespace Gallery\Controllers {
-    /** Resolve the parent query without loading the rest of the controller stack. */
+    /** Resolve the parent query without loading the rest of the controller stack.
+     *
+     * @param string $key Request parameter name for the selected gallery ID.
+     * @return int Cast value from REQUEST, POST, GET precedence, or zero when absent.
+     */
     function selected_gallery_id_from_query(string $key): int
     {
         return (int) ($_REQUEST[$key] ?? $_POST[$key] ?? $_GET[$key] ?? 0);
     }
 
-    /** Mirror the application's existing AJAX detection for this focused test. */
+    /** Mirror the application's existing AJAX detection for this focused test.
+     *
+     * @return bool Whether POST requests identify an AJAX or panel response.
+     */
     function admin_wants_json(): bool
     {
         return !empty($_POST['ajax']) || !empty($_POST['panel']);
@@ -370,7 +398,12 @@ namespace Gallery\Controllers {
     require_once __DIR__ . '/../app/helpers_mutation.php';
     require_once __DIR__ . '/../app/controllers/admin_galleries_discovery.php';
 
-    /** Fail fast with a useful message instead of relying on assert.ini. */
+    /** Fail fast with a useful message instead of relying on assert.ini.
+     *
+     * @param bool $condition Whether the controller contract holds.
+     * @param string $message Failure explanation.
+     * @return void Throw RuntimeException when the condition is false.
+     */
     function side_panel_test_expect(bool $condition, string $message): void
     {
         if (!$condition) {

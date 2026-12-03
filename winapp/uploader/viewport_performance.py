@@ -20,18 +20,26 @@ import time
 
 # Purpose: Match the five-minute passive A2 observation interval.
 # Type: int. Units: monotonic seconds. Scope: one native viewer instance.
+# Consumers: ViewportPerformanceWindow._expire and snapshot. Rationale: retain recent
+# visible-band latency without implying an unbounded lifetime measurement.
 VIEWPORT_PERFORMANCE_WINDOW_SECONDS = 300
 
 # Purpose: Limit retained settled viewport durations regardless of scrolling.
 # Type: int. Units: samples. Scope: one native viewer instance.
+# Consumers: ViewportPerformanceWindow.__init__. Rationale: retain enough observations for
+# stable summaries while bounding per-viewer memory.
 VIEWPORT_PERFORMANCE_SAMPLE_LIMIT = 256
 
 # Purpose: Prevent invalid or unbounded viewport counters from entering output.
 # Type: int. Units: visible tiles. Scope: one accepted Tk viewport.
+# Consumers: ViewportPerformanceWindow.begin. Rationale: reject implausible
+# widget counts before they enter diagnostics or presentation.
 VIEWPORT_PERFORMANCE_MAX_VISIBLE = 10_000
 
 # Purpose: Reject impossible or stale elapsed viewport durations.
 # Type: float. Units: milliseconds. Scope: one visible band.
+# Consumers: ViewportPerformanceWindow.settle. Rationale: reject stale or corrupt
+# elapsed values without changing accepted viewport rendering.
 VIEWPORT_PERFORMANCE_MAX_MS = 600_000.0
 
 

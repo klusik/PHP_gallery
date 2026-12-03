@@ -182,6 +182,7 @@ namespace Gallery\Controllers {
      * Record that a protected route handler was reached.
      *
      * @param string $route Route identifier.
+     * @return void Mark the protected handler reached and emit its sentinel body.
      */
     function nsfw_policy_fixture_handler(string $route): void
     {
@@ -189,31 +190,46 @@ namespace Gallery\Controllers {
         echo 'protected-handler-output:' . $route;
     }
 
-    /** Handle the public gallery fixture route. */
+    /** Handle the public gallery fixture route.
+     *
+     * @return void Record that dispatch reached the gallery sentinel.
+     */
     function cms_gallery(): void
     {
         nsfw_policy_fixture_handler('gallery');
     }
 
-    /** Handle the protected public-media fixture route. */
+    /** Handle the protected public-media fixture route.
+     *
+     * @return void Record that dispatch reached the media sentinel.
+     */
     function cms_public_media(): void
     {
         nsfw_policy_fixture_handler('public_media');
     }
 
-    /** Handle the protected public-thumbnail fixture route. */
+    /** Handle the protected public-thumbnail fixture route.
+     *
+     * @return void Record that dispatch reached the thumbnail sentinel.
+     */
     function cms_public_thumb(): void
     {
         nsfw_policy_fixture_handler('public_thumb');
     }
 
-    /** Handle the lazy lightbox metadata fixture route. */
+    /** Handle the lazy lightbox metadata fixture route.
+     *
+     * @return void Record that dispatch reached the lightbox sentinel.
+     */
     function cms_gallery_lightbox_data(): void
     {
         nsfw_policy_fixture_handler('gallery_lightbox_data');
     }
 
-    /** Handle the lazy map metadata fixture route. */
+    /** Handle the lazy map metadata fixture route.
+     *
+     * @return void Record that dispatch reached the map sentinel.
+     */
     function cms_gallery_map_data(): void
     {
         nsfw_policy_fixture_handler('gallery_map_data');

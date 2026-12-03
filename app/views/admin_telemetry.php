@@ -634,7 +634,9 @@ function view_telemetry_export_metric_card(
 /**
  * Format one numeric telemetry value for the standalone report.
  *
- * @param mixed $value Numeric value.
+ * @param int|float|string|null $value Prepared numeric metric value; null and
+ *     the existing empty-string case render as zero, and numeric strings are
+ *     converted using PHP's float-cast behavior.
  * @param int $decimals Decimal places.
  * @return string Formatted number.
  */
@@ -649,7 +651,8 @@ function view_telemetry_report_number(mixed $value, int $decimals = 0): string
 /**
  * Format one duration for the standalone telemetry report.
  *
- * @param mixed $seconds Duration in seconds.
+ * @param int|float|string|null $seconds Prepared duration in seconds; null
+ *     becomes zero before rounding and negative values are clamped to zero.
  * @return string Human-readable duration.
  */
 function view_telemetry_report_duration(mixed $seconds): string
@@ -1517,7 +1520,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'approx_rows_per_day',
@@ -1525,7 +1528,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v, 1),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v, 1),
                 ],
                 [
                     'key' => 'data_bytes',
@@ -1533,7 +1536,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => format_bytes((float) $v, 1),
+                     */ fn(mixed $v): string => format_bytes((float) $v, 1),
                 ],
                 [
                     'key' => 'index_bytes',
@@ -1541,7 +1544,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => format_bytes((float) $v, 1),
+                     */ fn(mixed $v): string => format_bytes((float) $v, 1),
                 ],
                 [
                     'key' => 'total_bytes',
@@ -1549,7 +1552,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => format_bytes((float) $v, 1),
+                     */ fn(mixed $v): string => format_bytes((float) $v, 1),
                 ],
                 ['key' => 'oldest_row', 'label' => $labels['oldest_row']],
                 ['key' => 'newest_row', 'label' => $labels['newest_row']],
@@ -1559,7 +1562,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'overdue_rows',
@@ -1570,7 +1573,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
             ],
             t(
@@ -1591,7 +1594,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'route_cardinality',
@@ -1599,7 +1602,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'gallery_cardinality',
@@ -1607,7 +1610,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'image_cardinality',
@@ -1615,7 +1618,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'device_cardinality',
@@ -1623,7 +1626,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'media_variant_cardinality',
@@ -1631,7 +1634,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'cache_cardinality',
@@ -1639,7 +1642,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
             ],
             t('admin.telemetry.export.no_samples', 'No samples'),
@@ -1719,7 +1722,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'daily_samples',
@@ -1727,7 +1730,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'sample_difference',
@@ -1735,7 +1738,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'hourly_events',
@@ -1743,7 +1746,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'daily_events',
@@ -1751,7 +1754,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'event_difference',
@@ -1759,7 +1762,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'hourly_value_sum',
@@ -1767,7 +1770,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v, 4),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v, 4),
                 ],
                 [
                     'key' => 'daily_value_sum',
@@ -1775,7 +1778,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v, 4),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v, 4),
                 ],
                 [
                     'key' => 'value_difference',
@@ -1783,7 +1786,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v, 4),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v, 4),
                 ],
             ],
             t('admin.telemetry.export.rollup_no_samples', 'No samples'),
@@ -1809,7 +1812,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'failed_calls',
@@ -1817,7 +1820,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'total_ms',
@@ -1825,7 +1828,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v, 2),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v, 2),
                 ],
                 [
                     'key' => 'avg_ms',
@@ -1833,7 +1836,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v, 2),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v, 2),
                 ],
                 [
                     'key' => 'max_ms',
@@ -1841,7 +1844,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v, 2),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v, 2),
                 ],
             ],
             t('admin.telemetry.export.no_samples', 'No samples'),
@@ -1868,7 +1871,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => $v === null || $v === ''
+                     */ fn(mixed $v): string => $v === null || $v === ''
                         ? ''
                         : view_telemetry_report_number($v),
                 ],
@@ -1883,7 +1886,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => $v === null || $v === ''
+                     */ fn(mixed $v): string => $v === null || $v === ''
                         ? ''
                         : view_telemetry_report_number($v),
                 ],
@@ -1893,7 +1896,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => $v === null || $v === ''
+                     */ fn(mixed $v): string => $v === null || $v === ''
                         ? ''
                         : view_telemetry_report_number($v, 1),
                 ],
@@ -1936,7 +1939,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'misses',
@@ -1944,7 +1947,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'hit_percent',
@@ -1955,7 +1958,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v, 1),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v, 1),
                 ],
             ],
             !empty($cachePhases['available'])
@@ -1974,7 +1977,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
             'format' => /** Format a bounded report cell.
              * @param int|float|string|null $v Value supplied by the prepared report row.
              * @return string Formatted display value.
-             */ fn($v) => view_telemetry_report_number($v),
+             */ fn(mixed $v): string => view_telemetry_report_number($v),
         ],
         [
             'key' => 'failed_count',
@@ -1982,7 +1985,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
             'format' => /** Format a bounded report cell.
              * @param int|float|string|null $v Value supplied by the prepared report row.
              * @return string Formatted display value.
-             */ fn($v) => view_telemetry_report_number($v),
+             */ fn(mixed $v): string => view_telemetry_report_number($v),
         ],
         [
             'key' => 'total_latency_ms',
@@ -1990,7 +1993,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
             'format' => /** Format a bounded report cell.
              * @param int|float|string|null $v Value supplied by the prepared report row.
              * @return string Formatted display value.
-             */ fn($v) => view_telemetry_report_number($v) . ' ms',
+             */ fn(mixed $v): string => view_telemetry_report_number($v) . ' ms',
         ],
         [
             'key' => 'avg_latency_ms',
@@ -1998,7 +2001,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
             'format' => /** Format a bounded report cell.
              * @param int|float|string|null $v Value supplied by the prepared report row.
              * @return string Formatted display value.
-             */ fn($v) => view_telemetry_report_number($v, 2) . ' ms',
+             */ fn(mixed $v): string => view_telemetry_report_number($v, 2) . ' ms',
         ],
     ];
     $fingerprintDiagnosticsHtml =
@@ -2266,7 +2269,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'photo_views',
@@ -2274,7 +2277,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'photo_seconds',
@@ -2282,7 +2285,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_duration($v),
+                     */ fn(mixed $v): string => view_telemetry_report_duration($v),
                 ],
                 [
                     'key' => 'media_bytes',
@@ -2290,7 +2293,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => format_bytes((float) $v, 1),
+                     */ fn(mixed $v): string => format_bytes((float) $v, 1),
                 ],
             ])
             . '</section>'
@@ -2305,7 +2308,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'photo_views',
@@ -2313,7 +2316,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'client_errors',
@@ -2321,7 +2324,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'media_bytes',
@@ -2329,7 +2332,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => format_bytes((float) $v, 1),
+                     */ fn(mixed $v): string => format_bytes((float) $v, 1),
                 ],
             ])
             . '</section>'
@@ -2344,7 +2347,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'page_views',
@@ -2352,7 +2355,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'avg_duration_seconds',
@@ -2360,7 +2363,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_duration($v),
+                     */ fn(mixed $v): string => view_telemetry_report_duration($v),
                 ],
             ])
             . '</div><div><h2>'
@@ -2374,7 +2377,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'page_views',
@@ -2382,7 +2385,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'avg_duration_seconds',
@@ -2390,7 +2393,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_duration($v),
+                     */ fn(mixed $v): string => view_telemetry_report_duration($v),
                 ],
             ])
             . '</div></section>'
@@ -2455,7 +2458,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                 [
                     'key' => 'bucket',
                     'label' => $labels['photo_open_bucket'],
-                    'format' => static fn($v) => match ((string) $v) {
+                    'format' => static fn(mixed $v): string => match ((string) $v) {
                         '0' => '0',
                         '1' => '1',
                         '2_5' => '2–5',
@@ -2473,7 +2476,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'photo_opens',
@@ -2481,7 +2484,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'avg_opens',
@@ -2489,7 +2492,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v, 2),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v, 2),
                 ],
                 [
                     'key' => 'max_opens',
@@ -2497,7 +2500,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
             ])
             . '</div><div><h3>'
@@ -2513,7 +2516,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                         'format' => /** Format a bounded report cell.
                          * @param int|float|string|null $v Value supplied by the prepared report row.
                          * @return string Formatted display value.
-                         */ fn($v) => view_telemetry_report_number($v),
+                         */ fn(mixed $v): string => view_telemetry_report_number($v),
                     ],
                 ],
                 $photoOpenOriginsAvailable
@@ -2531,7 +2534,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'photo_opens',
@@ -2539,7 +2542,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'avg_opens_per_session',
@@ -2547,7 +2550,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v, 2),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v, 2),
                 ],
                 [
                     'key' => 'max_opens_per_session',
@@ -2555,7 +2558,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
             ])
             . '</section>'
@@ -2570,7 +2573,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'value_sum',
@@ -2578,7 +2581,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => format_bytes((float) $v, 1),
+                     */ fn(mixed $v): string => format_bytes((float) $v, 1),
                 ],
             ])
             . '</div><div><h2>'
@@ -2592,7 +2595,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'value_sum',
@@ -2600,7 +2603,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => format_bytes((float) $v, 1),
+                     */ fn(mixed $v): string => format_bytes((float) $v, 1),
                 ],
             ])
             . '</div></section>'
@@ -2647,7 +2650,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
             ])
             . '</div><div><h2>'
@@ -2661,7 +2664,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
             ])
             . '</div></section>'
@@ -2697,7 +2700,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'avg_value',
@@ -2705,7 +2708,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v, 2),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v, 2),
                 ],
                 [
                     'key' => 'min_value',
@@ -2713,7 +2716,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v, 2),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v, 2),
                 ],
                 [
                     'key' => 'max_value',
@@ -2721,7 +2724,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v, 2),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v, 2),
                 ],
             ])
             . '</section>'
@@ -2737,7 +2740,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 ['key' => 'last_seen', 'label' => $labels['last_seen']],
             ])
@@ -2779,7 +2782,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'failed_count',
@@ -2787,7 +2790,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'slow_count',
@@ -2795,7 +2798,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'latency_ms_sum',
@@ -2803,7 +2806,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v) . ' ms',
+                     */ fn(mixed $v): string => view_telemetry_report_number($v) . ' ms',
                 ],
                 [
                     'key' => 'latency_ms_max',
@@ -2811,7 +2814,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v) . ' ms',
+                     */ fn(mixed $v): string => view_telemetry_report_number($v) . ' ms',
                 ],
                 [
                     'key' => 'rows_returned_sum',
@@ -2830,7 +2833,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
             ])
             . '<h3>'
@@ -2850,7 +2853,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'failed_count',
@@ -2858,7 +2861,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'slow_count',
@@ -2866,7 +2869,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 [
                     'key' => 'avg_latency_ms',
@@ -2874,7 +2877,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v, 2) . ' ms',
+                     */ fn(mixed $v): string => view_telemetry_report_number($v, 2) . ' ms',
                 ],
                 [
                     'key' => 'max_latency_ms',
@@ -2882,7 +2885,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v) . ' ms',
+                     */ fn(mixed $v): string => view_telemetry_report_number($v) . ' ms',
                 ],
             ])
             . '</section>'
@@ -2918,7 +2921,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => $v === null || $v === ''
+                     */ fn(mixed $v): string => $v === null || $v === ''
                         ? ''
                         : format_bytes((float) $v, 1),
                 ],
@@ -2928,7 +2931,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => $v === null || $v === ''
+                     */ fn(mixed $v): string => $v === null || $v === ''
                         ? ''
                         : view_telemetry_report_number($v) . ' ms',
                 ],
@@ -2938,7 +2941,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => $v === null || $v === ''
+                     */ fn(mixed $v): string => $v === null || $v === ''
                         ? ''
                         : view_telemetry_report_number((float) $v / 1000, 2)
                             . ' s',
@@ -2959,7 +2962,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => $v === null || $v === ''
+                     */ fn(mixed $v): string => $v === null || $v === ''
                         ? ''
                         : view_telemetry_report_number((float) $v / 1000, 2)
                             . ' s',
@@ -2972,7 +2975,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => $v === null || $v === ''
+                     */ fn(mixed $v): string => $v === null || $v === ''
                         ? ''
                         : view_telemetry_report_number($v),
                 ],
@@ -2982,7 +2985,7 @@ function view_render_admin_telemetry_export_document(array $viewModel): string
                     'format' => /** Format a bounded report cell.
                      * @param int|float|string|null $v Value supplied by the prepared report row.
                      * @return string Formatted display value.
-                     */ fn($v) => view_telemetry_report_number($v),
+                     */ fn(mixed $v): string => view_telemetry_report_number($v),
                 ],
                 ['key' => 'error_kind', 'label' => $labels['error']],
             ])

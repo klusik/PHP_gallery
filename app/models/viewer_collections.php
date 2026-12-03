@@ -54,13 +54,25 @@ final class ViewerCollectionModelRollback extends RuntimeException
     }
 }
 
-/** Abort the current collection-model transaction and return the supplied workflow result. */
+/**
+ * Signal that the collection workflow must roll back with a chosen result.
+ *
+ * @template T
+ * @param T $result Workflow value caught by the collection transaction wrapper.
+ * @return never Always throws the rollback signal.
+ */
 function viewer_collection_model_abort(mixed $result): never
 {
     throw new ViewerCollectionModelRollback($result);
 }
 
-/** Execute one collection persistence unit of work inside the current or a new transaction. */
+/**
+ * Execute a collection persistence operation inside the shared transaction or a new one.
+ *
+ * @template T
+ * @param callable():T $operation Collection operation using the shared database connection.
+ * @return T The committed operation result or the workflow's selected rollback result.
+ */
 function viewer_collection_model_transaction(callable $operation): mixed
 {
     $pdo = db();

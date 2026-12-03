@@ -39,7 +39,13 @@ use function Gallery\Core\db;
 /** Domain-level signal for a uniqueness conflict while changing viewer email. */
 final class ViewerLifecycleEmailConflict extends RuntimeException {}
 
-/** Execute one lifecycle persistence unit of work inside the current or a new transaction. */
+/**
+ * Execute a viewer lifecycle operation inside the current or a new transaction.
+ *
+ * @template T
+ * @param callable():T $operation Persistence work using the shared database connection.
+ * @return T Result supplied by the operation after any wrapper-owned commit.
+ */
 function viewer_lifecycle_model_transaction(callable $operation): mixed
 {
     $pdo = db();
@@ -61,7 +67,13 @@ function viewer_lifecycle_model_transaction(callable $operation): mixed
     }
 }
 
-/** Return one viewer account without acquiring a row lock. */
+/**
+ * Read the viewer account row outside a locking SELECT.
+ *
+ * @param int $viewerAccountId Durable viewer account identifier.
+ * @return array{id:int|string,email:string,normalized_email:string,password_hash:string|null,
+ *     status:string,...}|null Stored account row, or null if the account is absent.
+ */
 function viewer_lifecycle_model_account_get(int $viewerAccountId): ?array
 {
     $stmt = db()->prepare('SELECT * FROM viewer_accounts WHERE id = ? LIMIT 1');

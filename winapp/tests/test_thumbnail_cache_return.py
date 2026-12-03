@@ -57,11 +57,14 @@ TEST_DISK_MEDIA_ID = (73, 19)
 # a persisted or user-owned session lifetime.
 TEST_SESSION_LIFETIME_SECONDS = 120.0
 
-# Purpose: Move proof clocks across freshness and retry boundaries precisely.
+# Purpose: Separate timestamp vectors on either side of freshness and retry edges.
 # Type: float. Units: seconds. Scope: deterministic timestamp test vectors.
-# Consumers: ThumbnailRamProofTests. Rationale: 10 ms separates either side
-# of the retry boundary while one second creates a newer metadata proof.
+# Consumers: ThumbnailRamProofTests. Rationale: ten milliseconds isolates either
+# side of the retry boundary without adding meaningful elapsed time.
 TEST_CLOCK_EDGE_SECONDS = 0.01
+# Purpose: Move proof clocks beyond the prior metadata observation.
+# Type: float. Units: seconds. Scope: deterministic timestamp test vectors.
+# Consumers: ThumbnailRamProofTests. Rationale: one second creates a clearly newer metadata proof.
 TEST_PROOF_ADVANCE_SECONDS = 1.0
 
 # Purpose: Keep synthetic monotonic timestamps positive and independent of host uptime.

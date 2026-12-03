@@ -58,10 +58,10 @@ use function Gallery\Views\view_render_weighted_tag_suggestions_attribute;
 use const Gallery\Core\GALLERY_PICKER_HTML_MAX_BYTES;
 
 /**
- * Handles visibility options logic for the gallery application.
+ * Render select options for the supported gallery visibility values.
  *
- * @param mixed $selected Input used by this operation.
- * @return mixed Result produced by this operation.
+ * @param string $selected Current gallery visibility, normalized before comparison.
+ * @return string HTML option elements with the selected visibility marked.
  */
 function visibility_options(string $selected): string
 {
@@ -78,10 +78,10 @@ function visibility_options(string $selected): string
 }
 
 /**
- * Handles image visibility options logic for the gallery application.
+ * Render select options for the supported image visibility values.
  *
- * @param mixed $selected Input used by this operation.
- * @return mixed Result produced by this operation.
+ * @param string $selected Current image visibility used to mark the matching option.
+ * @return string HTML option elements with the selected visibility marked.
  */
 function image_visibility_options(string $selected): string
 {
@@ -97,7 +97,9 @@ function image_visibility_options(string $selected): string
 }
 
 /**
- * Handles render tag datalist logic for the gallery application.
+ * Render the current tag names as the Admin form datalist.
+ *
+ * @return void Emit the tag-name datalist through its view renderer.
  */
 function render_tag_datalist(): void
 {
@@ -118,10 +120,10 @@ function admin_weighted_tag_suggestions_attribute(int $galleryId): string
 }
 
 /**
- * Handles gallery parent options logic for the gallery application.
+ * Render parent-gallery options while excluding the current gallery and its descendants.
  *
- * @param mixed $currentGallery Input used by this operation.
- * @return mixed Result produced by this operation.
+ * @param array{id:int|string,folder_path:string,parent_id?:int|string|null} $currentGallery Current gallery identity and path, with its optional selected parent.
+ * @return string HTML option elements for eligible parent galleries.
  */
 function gallery_parent_options(array $currentGallery): string
 {
@@ -147,10 +149,10 @@ function gallery_parent_options(array $currentGallery): string
 }
 
 /**
- * Handles gallery parent options for new logic for the gallery application.
+ * Render parent-gallery options for a new gallery form.
  *
- * @param int $selectedGalleryId Selected gallery id identifier.
- * @return mixed Result produced by this operation.
+ * @param int $selectedGalleryId Gallery ID to mark selected, or zero when none is selected.
+ * @return string HTML option elements for available parent galleries.
  */
 function gallery_parent_options_for_new(int $selectedGalleryId = 0): string
 {
@@ -471,11 +473,11 @@ function gallery_cover_options(
 }
 
 /**
- * Handles unique slug for value logic for the gallery application.
+ * Resolve a slug that is unique among galleries, excluding the edited gallery.
  *
- * @param mixed $slug Input used by this operation.
- * @param mixed $excludeGalleryId Input used by this operation.
- * @return mixed Result produced by this operation.
+ * @param string $slug Requested slug to normalize and check.
+ * @param int $excludeGalleryId Gallery ID excluded from the uniqueness check, or zero for a new gallery.
+ * @return string Unique normalized slug returned by the gallery editor service.
  */
 function unique_slug_for_value(string $slug, int $excludeGalleryId): string
 {

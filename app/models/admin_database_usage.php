@@ -34,7 +34,11 @@ namespace Gallery\Models;
 
 use function Gallery\Core\db;
 
-/** Return the active database/schema name from the shared connection. */
+/**
+ * Read the active schema name from the shared connection.
+ *
+ * @return string Trimmed schema name, or an empty string when no schema is selected.
+ */
 function admin_database_usage_model_current_database_name(): string
 {
     $row = db()->query('SELECT DATABASE() AS database_name')->fetch() ?: [];
@@ -63,7 +67,13 @@ function admin_database_usage_model_table_rows(string $databaseName): array
     return $stmt->fetchAll();
 }
 
-/** Execute ANALYZE TABLE for one validated table name. */
+/**
+ * Execute the database statistics analysis for one table.
+ *
+ * @param string $tableName Table in the active schema that has been admitted by the caller.
+ * @return list<array{Table:string,Op:string,Msg_type:string,Msg_text:string}>
+ *     Server status rows from the analysis, or an empty list when no rows are read.
+ */
 function admin_database_usage_model_analyze_table(string $tableName): array
 {
     $quoted = '`' . str_replace('`', '``', $tableName) . '`';

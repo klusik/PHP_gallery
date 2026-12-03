@@ -120,7 +120,13 @@ function assert_local_path(string $root, string $path): void
     }
 }
 
-/** Read every byte of one regular input; linked inputs are not qualified. */
+/**
+ * Read every byte of one regular input; linked inputs are not qualified.
+ *
+ * @param string $path Absolute or root-relative path to the release input.
+ * @return string Lowercase SHA-256 digest of the complete file contents.
+ * @throws RuntimeException When the path is missing, linked, or cannot be hashed.
+ */
 function content_hash(string $path): string
 {
     if (is_link($path) || !is_file($path)) {

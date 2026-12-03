@@ -30,13 +30,20 @@
 declare(strict_types=1);
 
 namespace Gallery\Core {
-    /** Return deterministic request data for the isolated observer fixture. */
+    /** Return deterministic request data for the isolated observer fixture.
+     *
+     * @param ?string $bucket Request-data bucket requested by the service.
+     * @return array{page:string}|array<never,never> Gallery route data or an empty bucket.
+     */
     function request_data(?string $bucket = null): array
     {
         return $bucket === 'query' ? ['page' => 'gallery'] : [];
     }
 
-    /** Return deterministic persistence time for the isolated observer fixture. */
+    /** Return deterministic persistence time for the isolated observer fixture.
+     *
+     * @return string Fixed SQL datetime used for observer records.
+     */
     function now_sql(): string
     {
         return '2026-09-19 09:00:00';
@@ -112,19 +119,29 @@ namespace Gallery\Core {
 }
 
 namespace Gallery\Services {
-    /** Keep the telemetry capability enabled for the isolated fixture. */
+    /** Keep the telemetry capability enabled for the isolated fixture.
+     *
+     * @param string $feature Capability identifier queried by the service.
+     * @return bool True only for the telemetry capability.
+     */
     function feature_capability_effective_enabled(string $feature): bool
     {
         return $feature === 'telemetry';
     }
 
-    /** Report the complete telemetry schema as available for the fixture. */
+    /** Report the complete telemetry schema as available for the fixture.
+     *
+     * @return true The fixture provides every schema shape used by the observer.
+     */
     function telemetry_schema_ready(): bool
     {
         return true;
     }
 
-    /** Return deterministic DB telemetry settings without any database access. */
+    /** Return deterministic DB telemetry settings without database access.
+     *
+     * @return array<string,string> Telemetry settings keyed by setting identifier.
+     */
     function telemetry_all_settings(): array
     {
         return $GLOBALS['telemetry_db_observer_fixture_settings'] ?? [

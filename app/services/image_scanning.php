@@ -365,7 +365,7 @@ function scan_image_upload_fast_metadata(
 /**
  * Normalize client-provided EXIF orientation for upload-time metadata.
  *
- * @param array $metadata Browser-provided source metadata.
+ * @param array{exif_orientation?:int|string,original_exif_orientation?:int|string,exif?:array{exif_orientation?:int|string,...},...} $metadata Browser-provided source metadata.
  * @return int EXIF orientation from 1 to 8.
  */
 function scan_image_upload_exif_orientation(array $metadata): int
@@ -387,8 +387,8 @@ function scan_image_upload_exif_orientation(array $metadata): int
  * browser. This helper accepts only fields that map directly to the images table
  * and keeps server-side EXIF parsing out of the upload request.
  *
- * @param ?array $metadata Browser-provided source metadata.
- * @return array<string, mixed> Safe metadata for database writes.
+ * @param ?array<string,mixed> $metadata Browser-provided source metadata with EXIF values at the root or under `exif`.
+ * @return array{exif_taken_at?:string,exif_camera_make?:string,exif_camera_model?:string,exif_lens_model?:string,exif_focal_length?:string,exif_aperture?:string,exif_exposure_time?:string,exif_iso?:int,gps_lat?:float,gps_lng?:float,gps_altitude?:float,gps_extracted_at?:string} Safe normalized EXIF/GPS values; null and empty fields are omitted.
  */
 function scan_image_upload_exif_metadata(?array $metadata): array
 {
@@ -459,14 +459,14 @@ function scan_image_upload_exif_metadata(?array $metadata): array
     }
     return array_filter(
         $result,
-        static fn($value): bool => $value !== null && $value !== '',
+        static fn(mixed $value): bool => $value !== null && $value !== '',
     );
 }
 
 /**
  * Return whether a normalized EXIF metadata array contains useful values.
  *
- * @param array $metadata Normalized EXIF metadata.
+ * @param array<string,scalar|null> $metadata Normalized EXIF metadata fields.
  * @return bool True when at least one supported field is available.
  */
 function scan_image_upload_exif_metadata_has_values(array $metadata): bool
@@ -518,9 +518,9 @@ function scan_image_upload_exif_datetime(mixed $value): ?string
 /**
  * Normalize a short EXIF string for direct database storage.
  *
- * @param mixed $value Raw string value.
+ * @param scalar|array<array-key,mixed>|object{}|resource|null $value Raw candidate cast to string before trimming.
  * @param int $maxLength Maximum stored length.
- * @return string|null Clean string or null.
+ * @return ?string NUL-free trimmed string truncated to the requested character/byte bound, or null when empty.
  */
 function scan_image_upload_exif_string(mixed $value, int $maxLength): ?string
 {
@@ -537,8 +537,8 @@ function scan_image_upload_exif_string(mixed $value, int $maxLength): ?string
 /**
  * Normalize an EXIF ISO value.
  *
- * @param mixed $value Raw ISO value.
- * @return int|null ISO value or null.
+ * @param int|float|string|null $value Raw numeric ISO candidate from browser EXIF metadata.
+ * @return ?int Rounded positive ISO value no greater than 1,000,000, or null when invalid.
  */
 function scan_image_upload_exif_iso(mixed $value): ?int
 {
@@ -1198,7 +1198,7 @@ function next_gallery_image_sort_order(int $galleryId): int
  *
  * Part of the related application service.
  *
- * @return array Structured result data for the caller.
+ * @return array{galleries:int,images:int} Number of gallery scans attempted and images reported changed.
  */
 function scan_all_imported_gallery_images(): array
 {

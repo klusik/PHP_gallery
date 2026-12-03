@@ -3153,6 +3153,7 @@
         "tests/support/theme_css_fixture.php",
         "tests/support/thumbnail_compatibility_shims.php",
         "tests/support/viewer_anti_automation_context_fixture.php",
+        "tests/support/viewer_token_fixture_policy.php",
         "tests/tag_metadata_mysql_compatibility_test.php",
         "tests/tag_page_theme_model_test.php",
         "tests/telemetry_asset_contract_test.php",

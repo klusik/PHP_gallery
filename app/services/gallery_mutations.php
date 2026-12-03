@@ -780,6 +780,7 @@ function gallery_stage_file_for_deletion(
  * Restore staged deletion files after a database failure.
  *
  * @param array<int,array{original:string,staged:string}> $stagedFiles Staged file mappings.
+ * @return void Attempts to rename each existing staged file back to its original path in reverse staging order.
  */
 function gallery_restore_staged_deletion_files(array $stagedFiles): void
 {
@@ -1784,6 +1785,7 @@ function gallery_image_derivative_move_paths(
  * Move already-renamed files back to their original locations after a failed operation.
  *
  * @param array<int,array{from:string,to:string,kind:string}> $movedFiles File moves completed before failure.
+ * @return void Reverses completed moves in reverse order when the destination exists and source is absent.
  */
 function gallery_rollback_image_file_moves(array $movedFiles): void
 {
@@ -2241,10 +2243,10 @@ function gallery_folder_move_rollback(array $move): void
 }
 
 /**
- * Handles ensure gallery ancestors for path logic for the gallery application.
+ * Create missing gallery rows for existing ancestor folders in a relative folder path.
  *
- * @param mixed $folderPath Input used by this operation.
- * @return mixed Result produced by this operation.
+ * @param string $folderPath Normalizable relative folder path beneath the galleries root.
+ * @return list<int> IDs of ancestor gallery rows created for existing folders, in path order.
  */
 function ensure_gallery_ancestors_for_path(string $folderPath): array
 {

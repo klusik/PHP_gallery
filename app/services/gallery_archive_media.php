@@ -22,6 +22,17 @@ require_once __DIR__ . '/simbrief_ofp_attachments.php';
 require_once __DIR__ . '/gallery_music.php';
 
 /**
+ * Limit the serialized size of one gallery's media archive preferences.
+ * Type: int
+ * Units: bytes
+ * Scope: serialized per-gallery media archive preference setting
+ * Consumers: gallery_archive_media preference write validation
+ * Rationale: bound the shared-hosted app_setting payload for one media kind.
+ * Value: 32,768 bytes
+ */
+const GALLERY_ARCHIVE_MEDIA_PREFERENCES_MAX_JSON_BYTES = 32768;
+
+/**
  * Validate the only supported non-photo archive media kinds.
  *
  * @param string $kind Media kind supplied by the settings or download caller.
@@ -213,12 +224,12 @@ function gallery_archive_media_save_item(
     } else {
         unset($items[$itemId]);
     }
-    // Shared-hosted app_setting payloads remain independently bounded.
-    // Type: int; Units: bytes; Scope: one physical gallery/media type;
-    // Consumers: Admin media editor; Rationale: prevent unbounded metadata.
-    $maxJsonBytes = 32768;
+    // Bound serialized preferences independently for each gallery and media kind.
+    // Type: int; Units: bytes; Scope: one gallery/media-type setting;
+    // Consumers: this preference writer; Rationale: prevent unbounded shared-hosted app_setting payloads.
+    // Value: 32,768 bytes.
     $encoded = json_encode($items, JSON_THROW_ON_ERROR);
-    if (strlen($encoded) > $maxJsonBytes) {
+    if (strlen($encoded) > GALLERY_ARCHIVE_MEDIA_PREFERENCES_MAX_JSON_BYTES) {
         throw new \RuntimeException('Too many media archive preferences.');
     }
     set_app_setting(

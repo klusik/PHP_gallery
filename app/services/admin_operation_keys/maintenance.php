@@ -140,7 +140,7 @@ function admin_operation_pending_report(string $cursor = ''): array
         return [
             'counts' => array_map(
                 /** Normalize a database aggregate without exposing query details. @param int|numeric-string|null $value Observed aggregate count. @return int Nonnegative count. */
-                static fn($value): int => max(0, (int) $value),
+                static fn(mixed $value): int => max(0, (int) $value),
                 array_intersect_key(
                     $counts,
                     array_flip(['pending', 'needs_reconciliation', 'unknown']),

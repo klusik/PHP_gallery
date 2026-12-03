@@ -52,6 +52,7 @@ class BrowserUploadValidationException extends RuntimeException
      *
      * @param string $message Human-readable failure message.
      * @param array<string,mixed> $details Structured diagnostic context.
+     * @return void Initializes the RuntimeException message and stores diagnostic details.
      */
     public function __construct(string $message, array $details = [])
     {

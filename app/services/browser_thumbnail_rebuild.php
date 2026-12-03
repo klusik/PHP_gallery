@@ -118,6 +118,14 @@ function browser_thumbnail_rebuild_record_consistency_variant(
     \Gallery\Core\session_context_set('gallery_consistency_job', $job);
 }
 
+/**
+ * Type: int
+ * Units: bytes
+ * Scope: maximum uncompressed size of one ZIP source entry inspected by browser rebuilds
+ * Consumers: source archive entry validation
+ * Rationale: enforce the classic ZIP 32-bit entry-size ceiling before extraction.
+ * Value: 4,294,967,295 bytes (`0xffffffff`)
+ */
 const BROWSER_THUMBNAIL_SOURCE_ZIP_MAX_ENTRY_BYTES = 0xffffffff;
 
 /**

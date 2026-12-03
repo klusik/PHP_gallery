@@ -166,7 +166,7 @@ function setupOneGallerySearchPicker(picker) {
      * Fetch one page, rejecting obsolete responses even if abort is ignored.
      * @param {string} nextQuery Literal search text.
      * @param {string} afterId Exclusive page cursor, empty initially.
-     * @return {Promise<void>}
+     * @return {Promise<void>} Resolves after the current page is rendered or its request failure is handled; obsolete responses are ignored.
      */
     async function search(nextQuery, afterId = '') {
         invalidate();

@@ -54,7 +54,8 @@ namespace Gallery\Services {
      * Persist one deterministic app setting for thumbnail compatibility tests.
      *
      * @param string $key Lookup key.
-     * @param string $value Value to process.
+     * @param string $value Setting value stored in the in-memory fixture map.
+     * @return void Updates the fixture setting map.
      */
     function set_app_setting(string $key, string $value): void
     {
@@ -130,7 +131,10 @@ namespace Gallery\Services {
         ];
     }
 
-    /** Report durable thumbnail metadata as available in this isolated fixture. */
+    /**
+     * Report durable thumbnail metadata as available in this isolated fixture.
+     * @return bool Always true for this fixture's schema-ready path.
+     */
     function thumbnail_metadata_schema_ready(): bool
     {
         return true;
@@ -138,7 +142,10 @@ namespace Gallery\Services {
 }
 
 namespace Gallery\Models {
-    /** Return the deterministic legacy JPEG inventory configured by the fixture. */
+    /**
+     * Return the deterministic legacy JPEG inventory configured by the fixture.
+     * @return array{registered_variant_count:int,valid_variant_count:int,affected_image_count:int,registered_bytes:int,missing_status_count:int,non_valid_status_count:int} Named inventory counters consumed by compatibility policy assertions.
+     */
     function thumbnail_metadata_model_legacy_jpg_inventory(): array
     {
         return $GLOBALS['thumbnail_compatibility_test_legacy_inventory'] ?? [

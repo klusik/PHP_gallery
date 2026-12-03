@@ -61,6 +61,7 @@ function &db_schema_helper_request_cache(): array
 
 /**
  * Clear request-local legacy schema helper answers after same-request DDL.
+ * @return void Empties the request-local table/column capability cache.
  */
 function db_schema_helper_reset_request_cache(): void
 {

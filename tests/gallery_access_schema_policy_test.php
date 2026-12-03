@@ -260,12 +260,14 @@ gallery_access_policy_assert_same(
     'partial access not legacy',
 );
 gallery_access_policy_assert_throws(
-    static fn() => gallery_access_assert_public_policy_available(),
+    static function (): void {
+        gallery_access_assert_public_policy_available();
+    },
     GalleryAccessSchemaUnavailableException::class,
     'partial access assertion',
 );
 gallery_access_policy_assert_throws(
-    static fn() => gallery_access_requirement($currentGallery),
+    static fn(): ?array => gallery_access_requirement($currentGallery),
     GalleryAccessSchemaUnavailableException::class,
     'partial access requirement',
 );
@@ -299,7 +301,9 @@ gallery_access_policy_assert_same(
     'unknown access redaction',
 );
 gallery_access_policy_assert_throws(
-    static fn() => gallery_access_assert_public_policy_available(),
+    static function (): void {
+        gallery_access_assert_public_policy_available();
+    },
     GalleryAccessSchemaUnavailableException::class,
     'unknown access assertion',
 );
@@ -362,7 +366,7 @@ gallery_access_policy_assert_same(
     'unknown visibility state',
 );
 gallery_access_policy_assert_throws(
-    static fn() => gallery_visibility_storage_value('unpublished'),
+    static fn(): string => gallery_visibility_storage_value('unpublished'),
     GalleryVisibilitySchemaUnavailableException::class,
     'unknown visibility storage',
 );
@@ -412,7 +416,7 @@ schema_inspection_set_query_executor_for_tests(static function (
     return true;
 });
 gallery_access_policy_assert_throws(
-    static fn() => request_share_token_allows_gallery($currentGallery),
+    static fn(): bool => request_share_token_allows_gallery($currentGallery),
     GalleryShareTokenSchemaUnavailableException::class,
     'unknown share-token refusal',
 );

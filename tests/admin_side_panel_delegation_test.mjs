@@ -25,6 +25,12 @@ const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 const sidePanelPath = path.join(projectRoot, 'public/assets/gallery-modules/admin-side-panel.js');
 const source = await fs.readFile(sidePanelPath, 'utf8');
 
+/**
+ * Fail with the supplied explanation when a source contract is absent.
+ * @param {boolean} condition Whether the source assertion passes.
+ * @param {string} message Failure description.
+ * @returns {void} Returns normally when the condition is true.
+ */
 function assert(condition, message) {
     if (!condition) {
         throw new Error(message);

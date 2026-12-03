@@ -12,8 +12,8 @@
  * Document-lifetime recovery of explicitly allowlisted gallery text. Drafts never
  * serialize forms, credentials, file inputs, access settings or browser storage.
  */
-import {i18nForElement} from './admin-core.js?v=20261003-scoped-i18n-v1';
-import {allowAdminOperationTransition} from './admin-operation-keys.js?v=20261012-pdf-files-v1';
+import {i18nForElement} from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';
+import {allowAdminOperationTransition} from './admin-operation-keys.js?v=20261012-pdf-files-v1-20261203-r1';
 import {ADMIN_PANEL_DRAFT_FIELDS, ADMIN_PANEL_DRAFT_LIMIT, ADMIN_PANEL_DRAFT_TEXT_LIMIT, ADMIN_PANEL_REVISION_LENGTH_LIMIT, ADMIN_PANEL_SAVED_REVISION_PATTERN} from './admin-panel-policy.js?v=20261012-pdf-fields-v1';
 
 /**

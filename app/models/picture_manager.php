@@ -41,7 +41,11 @@ use RuntimeException;
 use Throwable;
 use function Gallery\Core\db;
 
-/** Return the current images table columns in database order. */
+/**
+ * Inspect the image table columns supported by the installed schema.
+ *
+ * @return list<string> Nonempty column names in database order.
+ */
 function picture_manager_model_image_table_columns(): array
 {
     $rows = db()->query('SHOW COLUMNS FROM images')->fetchAll() ?: [];

@@ -51,6 +51,10 @@ RUN_COMMAND_MAX_CHARACTERS = 260
 ERROR_ALREADY_EXISTS = 183
 WAIT_OBJECT_0 = 0
 WAIT_ABANDONED = 0x80
+# Purpose: Identify a timed-out WaitForSingleObject result.
+# Type: int. Units: Win32 wait-status code. Scope: one activation or mutex wait.
+# Consumers: WindowsInstance. Rationale: preserve the documented WAIT_TIMEOUT
+# ABI value so timeouts remain distinct from signaled and abandoned handles.
 WAIT_TIMEOUT = 0x102
 ASFW_ANY = 0xFFFFFFFF
 LOAD_LIBRARY_SEARCH_SYSTEM32 = 0x800

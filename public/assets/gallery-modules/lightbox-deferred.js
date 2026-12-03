@@ -32,12 +32,40 @@
  *   2026-08-11
  */
 
-import { i18n } from './admin-core.js?v=20260512-modular-admin-v1';
+import { i18n } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
 import {openPublicModal, closePublicModal} from './public-modal-lifecycle.js?v=20261030-smart-paint-v5';
 import {galleryPresentationOptions, galleryPresentationRequested} from './gallery-presentation.js?v=20261024-short-presentation-v1';
 import {
     stopGalleryMusicViewer,
 } from './gallery-music-player.js?v=20261102-repeat-modes-v1';
+
+/**
+ * Delay between page load and asking the browser for an idle callback.
+ * Type: number.
+ * Units: milliseconds.
+ * Scope: one deferred lightbox setup generation.
+ * Consumers: scheduleIdleLightboxActivation().
+ * Rationale: let initial page-load work settle before scheduling full viewer setup. Value: 700.
+ */
+const LIGHTBOX_AFTER_LOAD_DELAY_MILLISECONDS = 700;
+/**
+ * Fallback delay before activating the lightbox when requestIdleCallback is unavailable.
+ * Type: number.
+ * Units: milliseconds.
+ * Scope: one deferred lightbox setup generation in browsers without requestIdleCallback.
+ * Consumers: scheduleIdleLightboxActivation().
+ * Rationale: preserve deferred activation without requiring the idle callback API. Value: 1600.
+ */
+const LIGHTBOX_IDLE_FALLBACK_DELAY_MILLISECONDS = 1600;
+/**
+ * Maximum wait allowed for the browser to provide an idle callback for lightbox setup.
+ * Type: number.
+ * Units: milliseconds.
+ * Scope: one deferred lightbox setup generation.
+ * Consumers: scheduleIdleLightboxActivation().
+ * Rationale: ensure viewer setup eventually runs when the page stays busy. Value: 4500.
+ */
+const LIGHTBOX_IDLE_CALLBACK_TIMEOUT_MILLISECONDS = 4500;
 
 const lightboxModuleUrl = (() => {
     const moduleUrl = new URL('./lightbox.js', import.meta.url);
@@ -79,6 +107,7 @@ function loadLightboxModule() {
 
 /**
  * Cancels only the lightweight deferred activation listeners and timers.
+ * @return {void} Aborts the setup listener and cancels any pending idle callback or timeout.
  */
 function cancelDeferredActivation() {
     if (deferredLightboxState.controller) {
@@ -191,6 +220,7 @@ function hideDeferredLightboxLoader() {
  * Replays the visitor interaction that caused the full lightbox to load.
  *
  * @param {Element|null} target Element that should receive the second click.
+ * @return {void} Replays the triggering click after the full lightbox module loads, when still valid.
  */
 function replayDeferredClick(target) {
     if (!(target instanceof HTMLElement) || !target.isConnected) {
@@ -246,37 +276,34 @@ function deferredActivationTarget(target) {
  * Schedules full viewer setup after the page load and an idle period.
  *
  * @param {number} setupToken Token for the current server-rendered page state.
+ * @return {void} Registers activation for the current page lifecycle.
  */
 function scheduleIdleLightboxActivation(setupToken) {
     /**
-     * Schedule idle.
-     *
-     * Used by browser-side gallery behavior.
+     * Request idle activation if the current page still owns the setup token.
      */
     const scheduleIdle = () => {
         if (setupToken !== deferredLightboxState.setupToken) {
             return;
         }
         /**
-         * Run run.
+         * Start the viewer from an idle callback or its fallback timer.
          *
-         * @return {*} Result value for the caller.
+         * @return {Promise<void>} Resolves after lightbox activation settles; activation rejection is absorbed here.
          */
         const run = () => activateFullLightbox(setupToken).catch(() => {});
         if ('requestIdleCallback' in window) {
-            deferredLightboxState.idleHandle = window.requestIdleCallback(run, {timeout: 4500});
+            deferredLightboxState.idleHandle = window.requestIdleCallback(run, {timeout: LIGHTBOX_IDLE_CALLBACK_TIMEOUT_MILLISECONDS});
             return;
         }
-        deferredLightboxState.idleTimer = window.setTimeout(run, 1600);
+        deferredLightboxState.idleTimer = window.setTimeout(run, LIGHTBOX_IDLE_FALLBACK_DELAY_MILLISECONDS);
     };
 
     /**
-     * Schedule after load.
-     *
-     * Used by browser-side gallery behavior.
+     * Allow the load event to settle before requesting an idle callback.
      */
     const scheduleAfterLoad = () => {
-        deferredLightboxState.idleTimer = window.setTimeout(scheduleIdle, 700);
+        deferredLightboxState.idleTimer = window.setTimeout(scheduleIdle, LIGHTBOX_AFTER_LOAD_DELAY_MILLISECONDS);
     };
 
     if (document.readyState === 'complete') {
@@ -351,6 +378,7 @@ export function setupGalleryLightbox() {
 
 /**
  * Releases deferred and full lightbox lifecycle state before public content changes.
+ * @return {void} Invalidates pending activation work and tears down the loaded lightbox module.
  */
 export function teardownGalleryLightbox() {
     deferredLightboxState.setupToken += 1;
@@ -364,7 +392,8 @@ export function teardownGalleryLightbox() {
 /**
  * Loads tag suggestions only on admin forms that actually render tag inputs.
  *
- * @param {*} root Root value.
+ * @param {Document|Element} root Search root for tag inputs; defaults to the current document.
+ * @return {void} Loads and initializes tag suggestions only when the root contains a tag input.
  */
 export function setupTagSuggestions(root = document) {
     const scope = root && typeof root.querySelectorAll === 'function' ? root : document;

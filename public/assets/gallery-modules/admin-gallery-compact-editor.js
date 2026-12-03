@@ -9,9 +9,9 @@
  * License: MIT License
  */
 
-import { i18nForElement } from './admin-core.js?v=20261003-scoped-i18n-v1';
-import { completeAdminMutation } from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1';
-import { beginAdminPanelSave, acknowledgeAdminPanelSave } from './admin-panel-drafts.js?v=20261012-pdf-files-v1';
+import { i18nForElement } from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';
+import { completeAdminMutation } from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1-20261203-r1';
+import { beginAdminPanelSave, acknowledgeAdminPanelSave } from './admin-panel-drafts.js?v=20261012-pdf-files-v1-20261203-r1';
 import { captureAdminPanelOwner } from './admin-panel-lifecycle.js?v=20260920-panel-lifecycle-v1';
 
 /** Bound one isolated switch write without retrying an uncertain mutation.

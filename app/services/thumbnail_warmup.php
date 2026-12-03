@@ -44,6 +44,17 @@ use function Gallery\Core\e;
 use function Gallery\Core\url_for;
 
 /**
+ * Delay another public warmup attempt for a recently failing image.
+ * Type: int
+ * Units: seconds
+ * Scope: default per-image public thumbnail warmup cooldown
+ * Consumers: thumbnail_warmup_image_is_cooling_down
+ * Rationale: suppress repeated attempts for a recently failing image.
+ * Value: 60 seconds
+ */
+const THUMBNAIL_WARMUP_DEFAULT_COOLDOWN_SECONDS = 60;
+
+/**
  * Return true when public media fallbacks may request background thumbnail repair.
  *
  * @return bool True when the condition matches.
@@ -203,8 +214,8 @@ function thumbnail_warmup_candidate_attributes(
 /**
  * Return a normalized list of thumbnail sizes accepted by the warmup endpoint.
  *
- * @param array $sizes Sizes value.
- * @return array<int int>.
+ * @param array<array-key,mixed> $sizes Requested generated thumbnail sizes.
+ * @return list<int> Supported positive thumbnail widths, deduplicated in first-seen order.
  */
 function thumbnail_warmup_normalize_sizes(array $sizes): array
 {
@@ -265,7 +276,7 @@ function thumbnail_warmup_cooldown_path(int $imageId): string
  */
 function thumbnail_warmup_image_is_cooling_down(
     int $imageId,
-    int $cooldownSeconds = 60,
+    int $cooldownSeconds = THUMBNAIL_WARMUP_DEFAULT_COOLDOWN_SECONDS,
 ): bool {
     // $path stores the last-attempt marker for this image.
     $path = thumbnail_warmup_cooldown_path($imageId);
@@ -278,6 +289,7 @@ function thumbnail_warmup_image_is_cooling_down(
  * Mark one image as recently attempted by the background warmup worker.
  *
  * @param int $imageId Image identifier.
+ * @return void Touches the image's cooldown marker for subsequent warmup requests.
  */
 function thumbnail_warmup_touch_cooldown(int $imageId): void
 {
@@ -329,7 +341,7 @@ function thumbnail_warmup_log_request_context(): array
                 ? substr($userAgent, 0, 180)
                 : null,
         ],
-        static fn($value): bool => $value !== null && $value !== '',
+        static fn(mixed $value): bool => $value !== null && $value !== '',
     );
 }
 

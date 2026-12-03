@@ -46,6 +46,28 @@ use ZipArchive;
 use function Gallery\Core\run_migrations_bounded;
 
 /**
+ * Set the default wall-clock budget for foreground update requests.
+ * Type: float
+ * Units: seconds
+ * Scope: default per-request forward update slice
+ * Consumers: application_update_time_budget() and application_update_process_job().
+ * Rationale: keep normal update work well below common shared-host request limits.
+ * Value: 8.0 seconds; the helper clamps all supplied budgets to 1–12 seconds.
+ */
+const APPLICATION_UPDATE_TIME_BUDGET_DEFAULT_SECONDS = 8.0;
+
+/**
+ * Reserve enough time to save the checkpoint before beginning more work.
+ * Type: float
+ * Units: seconds
+ * Scope: default time reserve before beginning another normal checkpoint unit
+ * Consumers: application_update_budget_allows
+ * Rationale: retain time to persist the current checkpoint before request termination.
+ * Value: 0.75 seconds; supplied reserves are bounded below by 0.05 seconds.
+ */
+const APPLICATION_UPDATE_BUDGET_DEFAULT_RESERVE_SECONDS = 0.75;
+
+/**
  * Return a conservative wall-clock budget for one update worker request.
  *
  * PHP's max_execution_time is only one possible limit. Reverse proxies, FastCGI,
@@ -56,7 +78,9 @@ use function Gallery\Core\run_migrations_bounded;
  * @param float $requestedSeconds Preferred upper wall-clock slice.
  * @return array{started_at:float,deadline:float,seconds:float,php_max_execution_time:int,memory_limit:string} Request start, deadline, bounded slice duration, and PHP runtime limits.
  */
-function application_update_time_budget(float $requestedSeconds = 8.0): array
+function application_update_time_budget(
+    float $requestedSeconds = APPLICATION_UPDATE_TIME_BUDGET_DEFAULT_SECONDS,
+): array
 {
     $startedAt = microtime(true);
     $requestedSeconds = max(1.0, min(12.0, $requestedSeconds));
@@ -88,7 +112,7 @@ function application_update_time_budget(float $requestedSeconds = 8.0): array
  */
 function application_update_budget_allows(
     array $budget,
-    float $reserveSeconds = 0.75,
+    float $reserveSeconds = APPLICATION_UPDATE_BUDGET_DEFAULT_RESERVE_SECONDS,
 ): bool {
     return (
         (microtime(true) + max(0.05, $reserveSeconds))

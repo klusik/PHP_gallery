@@ -73,6 +73,14 @@ const WORKER_COUNT = 3;
 const POLL_MICROSECONDS = 10000;
 
 /**
+ * Pause curl-multi fallback polling for 1000 microseconds per iteration.
+ * Type: int. Units: microseconds. Scope: disposable session-contention transport.
+ * Consumers: curl_multi_exec() loop when curl_multi_select() reports no descriptors.
+ * Rationale: preserve the existing 1 ms fallback to avoid spinning without delaying active workers.
+ */
+const CURL_MULTI_FALLBACK_POLL_MICROSECONDS = 1000;
+
+/**
  * Convert seconds to milliseconds with the exact factor 1000.
  * Type: int. Units: milliseconds per second. Scope: session-contention tests.
  * Consumers: HTTP and session-start measurement normalization.
@@ -358,8 +366,11 @@ function response_metrics(\CurlHandle $handle, string $response): array
  *
  * @param \CurlMultiHandle $multi Active concurrent transport owner.
  * @param array<string,\CurlHandle> $handles Requests indexed by fixed role.
- * @param array<string,array<string,mixed>> $completed Results updated as requests finish.
- * @return void Nonzero transfer results fail without echoing cURL errors.
+ * @param array<string,array{status:int,total_ms:float,first_byte_ms:float,
+ *     session_start_ms:float,handler:string,json:array<string,mixed>}> $completed
+ *     Fixture response metrics updated by worker role as requests finish.
+ * @return void Advances the active requests and records completed metrics.
+ * @throws \RuntimeException When the transport fails or a completion is unexpected.
  */
 function pump(\CurlMultiHandle $multi, array $handles, array &$completed): void
 {
@@ -381,6 +392,6 @@ function pump(\CurlMultiHandle $multi, array $handles, array &$completed): void
     }
     // Bounded wait prevents a busy loop while keeping cross-worker requests active.
     if (curl_multi_select($multi, 0.01) === -1) {
-        usleep(1000);
+        usleep(CURL_MULTI_FALLBACK_POLL_MICROSECONDS);
     }
 }

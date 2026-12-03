@@ -86,6 +86,14 @@ require_once dirname(__DIR__) . '/services/admin_operation_keys.php';
 require_once dirname(__DIR__) . '/services/gallery_creation_preferences.php';
 
 /**
+ * Bound processing for one asynchronous directory discovery request.
+ * Type: int. Units: seconds. Scope: one Admin gallery discovery request.
+ * Consumers: cms_admin_discover_ajax() time-limit configuration.
+ * Rationale: preserve the existing two-minute allowance for bounded batches.
+ */
+const ADMIN_GALLERY_DISCOVERY_TIME_LIMIT_SECONDS = 120;
+
+/**
  * Render the Admin gallery discovery page or process its Ajax batches.
  *
  * The visible page no longer performs filesystem recursion during initial
@@ -137,7 +145,7 @@ function cms_admin_discover_ajax(): void
     ob_start();
     try {
         verify_csrf();
-        @set_time_limit(120);
+        @set_time_limit(ADMIN_GALLERY_DISCOVERY_TIME_LIMIT_SECONDS);
 
         $action = (string) ($_POST['action'] ?? 'step');
         $token = preg_replace(
@@ -302,7 +310,8 @@ function admin_gallery_discovery_controller_payload(array $state): array
 /**
  * Emit a JSON response for Admin discovery endpoints.
  *
- * @param array<string, mixed> $payload Payload written to the browser.
+ * @param array<string, mixed> $payload Controller-prepared response payload.
+ * @return void Emit a JSON response with its content type header.
  */
 function admin_gallery_discovery_json_response(array $payload): void
 {
@@ -932,7 +941,10 @@ function admin_new_gallery_success_response(array $gallery): array
 }
 
 /**
- * Capture trusted HTML produced by an existing presentation renderer for inclusion in a view model.
+ * Capture HTML emitted by an existing renderer for a prepared view model.
+ *
+ * @param callable():void $renderer Zero-argument presentation callback that emits markup.
+ * @return string Captured renderer output, or an empty string when it emits nothing.
  */
 function admin_gallery_discovery_capture_html(callable $renderer): string
 {
@@ -943,6 +955,8 @@ function admin_gallery_discovery_capture_html(callable $renderer): string
 
 /**
  * Render compact Markdown formatting guidance for gallery description fields.
+ *
+ * @return void Emit the shared description-formatting hint markup.
  */
 function render_gallery_description_formatting_hint(): void
 {

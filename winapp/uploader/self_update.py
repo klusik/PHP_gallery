@@ -20,11 +20,12 @@ from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from pathlib import Path
 from types import TracebackType
-from typing import Callable, Iterator, Optional, Any, Protocol, TypeVar
+from typing import Callable, Iterator, Literal, Optional, Protocol, TypeVar, TypedDict
 import hashlib
 import uuid
 import math
 import json
+import http.client
 import os
 import re
 import socket
@@ -43,10 +44,29 @@ from .windows_file_identity import reject_reparse_path
 HandoffResult = TypeVar('HandoffResult')
 REPOSITORY = "klusik/PHP_gallery"
 API_URL = "https://api.github.com/repos/" + REPOSITORY + "/releases"
+# Purpose: Reject release installers larger than the supported local transfer cap.
+# Type: int. Units: bytes. Scope: one published installer asset.
+# Consumers: find_update and download_update. Rationale: preserve the existing
+# one-GiB safety ceiling for bounded transfer and staging.
 MAX_INSTALLER_SIZE = 1024 * 1024 * 1024
+# Purpose: Bound each release API or manifest JSON document before decoding.
+# Type: int. Units: bytes. Scope: one updater metadata response.
+# Consumers: _json. Rationale: preserve the existing four-megabyte response cap.
 MAX_JSON_SIZE = 4 * 1024 * 1024
+# Purpose: Bound release-history pagination during one discovery operation.
+# Type: int. Units: release pages. Scope: one find_update invocation.
+# Consumers: find_update. Rationale: scan at most 2,000 release records while
+# preserving the existing finite discovery cost.
 MAX_PAGES = 20
+# Purpose: Bound total time spent discovering a newer release.
+# Type: int. Units: seconds. Scope: one find_update invocation.
+# Consumers: find_update and its deadline-aware HTTP reads. Rationale: retain
+# the existing two-minute overall deadline across release pages.
 DISCOVERY_BUDGET_SECONDS = 120
+# Purpose: Bound socket inactivity for each updater HTTP operation.
+# Type: int. Units: seconds. Scope: one HTTP open or response read.
+# Consumers: _open, find_update and installer download. Rationale: retain the
+# existing 30-second per-operation limit under the shared total deadline.
 TIMEOUT = 30
 # Purpose: Permit slow but usable installer transfers under one total deadline.
 # Type: int. Units: bytes per second. Scope: one installer download.
@@ -74,6 +94,10 @@ UPDATE_JSON_READ_CHUNK_BYTES = 64 * 1024
 # Rationale: Values outside the protocol's three-digit status range are not
 # retained as server responses.
 UPDATE_HTTP_STATUS_MIN = 100
+# Purpose: Reject updater response codes above the HTTP status range.
+# Type: int. Units: status code. Scope: updater diagnostics and response checks.
+# Consumers: _safe_exception_facts, _record_update_diagnostic and _open.
+# Rationale: preserve 599 as the highest accepted three-digit HTTP status.
 UPDATE_HTTP_STATUS_MAX = 599
 # Purpose: Bound numeric OS and TLS codes written to updater logs.
 # Type: int. Units: absolute integer code. Scope: one diagnostic event.
@@ -658,22 +682,50 @@ class InstallGate:
 
 
 def _version(value: str) -> tuple[int, int, int]:
-    """Parse a canonical numeric uploader version without lexical ordering."""
+    """Parse a canonical numeric uploader version without lexical ordering.
+
+    Args:
+        value (str): Three-component uploader version in ``major.minor.patch``
+            form.
+    Returns:
+        tuple[int, int, int]: Numeric major, minor and patch components.
+    Raises:
+        UpdateError: The value is not a canonical, bounded numeric version.
+    """
     if not isinstance(value, str) or len(value) > 32 or not _VERSION.fullmatch(value):
         raise UpdateError("Invalid uploader version; expected major.minor.patch.")
     major, minor, patch = value.split(".")
     return int(major), int(minor), int(patch)
 
 
-def _positive(value: Any, maximum: int) -> int:
-    """Validate bounded JSON integers while excluding booleans."""
+def _positive(value: JsonValue, maximum: int) -> int:
+    """Validate bounded JSON integers while excluding booleans.
+
+    Args:
+        value (JsonValue): Untrusted decoded JSON value expected to be an integer.
+        maximum (int): Inclusive upper bound for the accepted value.
+    Returns:
+        int: Positive integer value no greater than ``maximum``.
+    Raises:
+        UpdateError: The value is a boolean, non-integer, zero, negative, or
+            above the supplied limit.
+    """
     if type(value) is not int or not 0 < value <= maximum:
         raise UpdateError("GitHub returned invalid update metadata.")
     return value
 
 
-def _asset_url(url: Any, name: str) -> str:
-    """Require the exact repository and filename before any download request."""
+def _asset_url(url: JsonValue, name: str) -> str:
+    """Require the exact repository and filename before download requests.
+
+    Args:
+        url (JsonValue): Untrusted decoded JSON value for the release asset URL.
+        name (str): Expected installer filename from the same metadata record.
+    Returns:
+        str: Original URL after HTTPS host, repository path and filename checks.
+    Raises:
+        UpdateError: URL syntax, origin, release path or filename is invalid.
+    """
     if not isinstance(url, str) or len(url) > 4096:
         raise UpdateError("Invalid installer download URL.")
     try:
@@ -693,7 +745,14 @@ def _asset_url(url: Any, name: str) -> str:
 
 
 def _trusted_url(url: str) -> bool:
-    """Allow GitHub's exact public API/download hosts, never wildcard domains."""
+    """Allow GitHub's exact public API/download hosts, never wildcard domains.
+
+    Args:
+        url (str): Candidate absolute redirect or request URL.
+    Returns:
+        bool: Whether HTTPS and an explicitly trusted host are present and no
+            fragment is included.
+    """
     try:
         parsed = urllib.parse.urlsplit(url)
     except ValueError:
@@ -739,9 +798,33 @@ def _endpoint_facts(url: str) -> tuple[str, str]:
 
 class _Redirects(urllib.request.HTTPRedirectHandler):
     """Reject unsupported redirect hosts before urllib sends a request."""
-    def redirect_request(self, req: Any, fp: Any, code: int, msg: str,
-                         headers: Any, newurl: str) -> Any:
-        """Validate the destination before following an HTTP redirect."""
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: http.client.HTTPResponse,
+        code: int,
+        msg: str,
+        headers: http.client.HTTPMessage,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        """Validate the destination before following an HTTP redirect.
+
+        Args:
+            req (urllib.request.Request): Original request being redirected.
+            fp (http.client.HTTPResponse): Original HTTP response supplied by
+                urllib.
+            code (int): HTTP redirect status code.
+            msg (str): HTTP reason text supplied by urllib.
+            headers (http.client.HTTPMessage): Original response headers
+                supplied by urllib.
+            newurl (str): Resolved redirect destination to validate.
+        Returns:
+            urllib.request.Request | None: Request produced by the standard
+                redirect handler, or ``None`` when it declines the redirect.
+        Raises:
+            UpdateError: The redirect destination is not an explicitly trusted
+                public update host.
+        """
         if not _trusted_url(newurl):
             raise UpdateError("GitHub redirected the update to an untrusted address.")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
@@ -1074,7 +1157,10 @@ def find_update(
         UpdateError: Release metadata, redirect, digest or transport is refused.
     """
     current = _version(current_version)
-    candidates: list[tuple[tuple[int, int, int], dict[str, Any], dict[str, Any], str]] = []
+    candidates: list[tuple[
+        tuple[int, int, int], dict[str, JsonValue],
+        dict[str, JsonValue], str,
+    ]] = []
     deadline = time.monotonic() + DISCOVERY_BUDGET_SECONDS
     for page in range(1, MAX_PAGES + 1):
         _update_deadline_remaining(deadline)
@@ -1161,8 +1247,19 @@ def _validate(asset: ReleaseAsset) -> None:
 
 
 
-def validated_release_asset(payload: object, current_version: str) -> ReleaseAsset:
-    """Validate persisted metadata and require a strictly newer uploader version."""
+def validated_release_asset(payload: JsonValue, current_version: str) -> ReleaseAsset:
+    """Validate persisted metadata and require a newer uploader version.
+
+    Args:
+        payload (JsonValue): Decoded cached JSON value expected to contain the
+            release asset fields.
+        current_version (str): Running uploader version in canonical form.
+    Returns:
+        ReleaseAsset: Validated cached installer metadata newer than the running
+            version.
+    Raises:
+        UpdateError: Metadata is malformed, fails trust checks, or is not newer.
+    """
     if not isinstance(payload, dict):
         raise UpdateError("Invalid cached update metadata.")
     try:
@@ -1178,6 +1275,22 @@ def validated_release_asset(payload: object, current_version: str) -> ReleaseAss
 _DOWNLOAD_SESSION = re.compile(r"download-[a-f0-9]{32}\Z")
 _DOWNLOAD_FILE = re.compile(r"uploader-update-[a-zA-Z0-9_-]{8}\.(?:part|exe)\Z")
 _DOWNLOAD_MARKER = "ownership.json"
+
+
+class _DownloadOwnership(TypedDict):
+    """Validated schema for one private updater download-session marker.
+
+    Attributes:
+        schema (Literal[1]): Marker schema version accepted by this helper.
+        session (str): Exact generated session directory name.
+        created (int | float): Finite Unix timestamp when the session was made.
+        files (list[str]): Unique generated partial or installer filenames.
+    """
+
+    schema: Literal[1]
+    session: str
+    created: int | float
+    files: list[str]
 
 
 def _safe_download_path(path: Path) -> Path:
@@ -1203,8 +1316,20 @@ def _safe_download_path(path: Path) -> Path:
         raise UpdateError("Download storage must not contain reparse points.") from exc
 
 
-def _download_ownership(path: Path, updates_directory: Path) -> dict[str, object]:
-    """Read a bounded marker only for an immediate child of the fixed owner root."""
+def _download_ownership(path: Path, updates_directory: Path) -> _DownloadOwnership:
+    """Read a bounded marker for an immediate child of the owner root.
+
+    Args:
+        path (Path): Candidate managed download-session directory.
+        updates_directory (Path): Fixed application update-storage directory.
+    Returns:
+        _DownloadOwnership: Validated schema marker with schema 1, the exact
+            directory name, a finite timestamp and at most four unique file
+            names.
+    Raises:
+        UpdateError: Paths, marker shape, ownership or generated-file list are
+            not recognized as a managed session.
+    """
     root = _safe_download_path(updates_directory)
     session = _safe_download_path(path)
     if session.parent != root or not _DOWNLOAD_SESSION.fullmatch(session.name):
@@ -1229,7 +1354,16 @@ def _download_ownership(path: Path, updates_directory: Path) -> dict[str, object
 
 
 def create_download_session(updates_directory: Path) -> Path:
-    """Create an exact named, marked session under the fixed safe update root."""
+    """Create a marked session under the fixed safe update root.
+
+    Args:
+        updates_directory (Path): Application-owned update-storage root.
+    Returns:
+        Path: Newly created session directory with an ownership marker.
+    Raises:
+        UpdateError: The root traverses redirected storage.
+        OSError: Directory or ownership marker creation fails.
+    """
     root = _safe_download_path(updates_directory)
     root.mkdir(parents=True, exist_ok=True)
     session = root / ("download-" + uuid.uuid4().hex)
@@ -1240,7 +1374,19 @@ def create_download_session(updates_directory: Path) -> Path:
 
 
 def _record_download_file(directory: Path, name: str) -> None:
-    """Record only this call's created names when using a managed download session."""
+    """Record a generated name when using a managed download session.
+
+    Args:
+        directory (Path): Download directory that may be a managed session.
+        name (str): Generated partial or installer filename to record.
+    Returns:
+        None: Managed-session marker is updated; unmanaged directories are
+            intentionally ignored.
+    Raises:
+        UpdateError: Existing ownership is unrecognized or the generated file
+            name/count exceeds the marker contract.
+        OSError: The managed marker cannot be updated.
+    """
     if not _DOWNLOAD_SESSION.fullmatch(directory.name):
         return
     payload = _download_ownership(directory, directory.parent)
@@ -1256,7 +1402,19 @@ def _record_download_file(directory: Path, name: str) -> None:
 
 
 def retire_download_session(path: Path, updates_directory: Path) -> None:
-    """Delete only marked generated files; refuse unknown contents before any deletion."""
+    """Delete marked generated files after validating all session contents.
+
+    Args:
+        path (Path): Managed download-session directory to retire.
+        updates_directory (Path): Fixed owner root used to validate the session.
+    Returns:
+        None: Marked generated files, marker and empty session directory are
+            removed after all entries pass the ownership checks.
+    Raises:
+        UpdateError: Ownership or contents are unknown, redirected, or not
+            regular files; no deletion begins before these checks pass.
+        OSError: A validated entry cannot be removed.
+    """
     payload = _download_ownership(path, updates_directory)
     session = _safe_download_path(path)
     allowed = {_DOWNLOAD_MARKER, *payload["files"]}
@@ -1275,7 +1433,18 @@ def retire_download_session(path: Path, updates_directory: Path) -> None:
 
 
 def cleanup_old_download_sessions(updates_directory: Path, now: float) -> None:
-    """Retire only complete owned sessions older than one week, preserving unknown data."""
+    """Retire owned sessions older than one week while preserving unknown data.
+
+    Args:
+        updates_directory (Path): Fixed application update-storage root.
+        now (float): Current Unix timestamp used to check session age.
+    Returns:
+        None: Expired recognized sessions are retired; unknown or unsafe sessions
+            are left in place.
+    Raises:
+        UpdateError: The update root itself is not a trusted storage path.
+        OSError: The update root cannot be inspected.
+    """
     root = _safe_download_path(updates_directory)
     if not root.exists():
         return

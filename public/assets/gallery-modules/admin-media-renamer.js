@@ -30,7 +30,7 @@
  *   2026-06-03
  */
 
-import {i18nForElement} from './admin-core.js?v=20261003-scoped-i18n-v1';
+import {i18nForElement} from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';
 import {captureAdminPanelOwner} from './admin-panel-lifecycle.js?v=20260920-panel-lifecycle-v1';
 
 // Bound each physical request while retaining the existing site-wide cadence.
@@ -882,7 +882,7 @@ async function submitAvailabilityBatch(form, batchIds) {
  * Submit the final refresh after all availability batches have completed.
  *
  * @param {HTMLFormElement} form Submitted form.
- * @param {object} availability Availability counts keyed by gallery id.
+ * @param {Record<string, {rename_count: number, warning_count: number}>} availability Availability counts keyed by gallery id.
  * @return {Promise<Response>} Fetch response.
  */
 async function submitAvailabilityFinalRefresh(form, availability) {
@@ -1068,6 +1068,7 @@ function setRenamerProgress(progress, percent, label) {
  *
  * @param {HTMLFormElement} form Submitted form.
  * @param {boolean} disabled Disabled state.
+ * @return {void} Disables or restores submit buttons while preserving form field values for FormData.
  */
 function setRenamerFormDisabled(form, disabled) {
     form.querySelectorAll('button').forEach((control) => {
@@ -1153,7 +1154,8 @@ function buildNonJsonMessage(response, contentType, snippet, form) {
  * Send browser-detected non-JSON response diagnostics to the PHP Admin Logs.
  *
  * @param {HTMLFormElement} form Submitted form.
- * @param {object} details Diagnostic details.
+ * @param {{message?: string, status?: number, statusText?: string, contentType?: string, responseUrl?: string, requestUrl?: string, redirected?: boolean, snippet?: string}} details Browser-detected response diagnostics.
+ * @return {Promise<void>} Resolves after the diagnostic request completes or returns early when logging is unavailable.
  */
 async function logRenamerClientError(form, details) {
     const token = form.querySelector('input[name="csrf_token"]');

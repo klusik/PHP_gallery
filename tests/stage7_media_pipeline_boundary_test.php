@@ -82,7 +82,11 @@ if (is_dir($browserUploadDirectory)) {
 $serviceFiles = array_values(array_unique($serviceFiles));
 sort($serviceFiles);
 
-/** Return whether one PHP string token contains executable SQL syntax. */
+/**
+ * Detect executable SQL syntax in one PHP string token.
+ * @param string $value Token content to inspect.
+ * @return bool True when a recognized SQL statement pattern occurs.
+ */
 function stage7_media_looks_like_sql(string $value): bool
 {
     foreach ([

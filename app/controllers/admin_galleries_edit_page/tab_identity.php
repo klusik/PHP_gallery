@@ -368,6 +368,7 @@ function admin_edit_gallery_smart_gallery_attachments_view_model(array $gallery)
  * Render the Smart Gallery attachment card inside the Identity tab.
  *
  * @param array<string, mixed> $gallery Gallery row being edited.
+ * @return void Renders the attachment card when its view model is available.
  */
 function admin_edit_gallery_render_smart_gallery_attachments(array $gallery): void
 {

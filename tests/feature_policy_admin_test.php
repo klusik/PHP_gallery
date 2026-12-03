@@ -67,7 +67,12 @@ namespace Gallery\Services {
             : $default;
     }
 
-    /** Persist one in-memory application setting for the isolated Admin policy test. */
+    /** Persist one in-memory application setting for the isolated Admin policy test.
+     *
+     * @param string $key Setting identifier to update.
+     * @param string $value Stored setting string.
+     * @return void Subsequent fixture reads observe the stored value.
+     */
     function set_app_setting(string $key, string $value): void
     {
         $GLOBALS['feature_policy_admin_settings'][$key] = $value;
@@ -95,7 +100,12 @@ namespace {
     use function Gallery\Services\save_feature_flags_from_post;
     use function Gallery\Services\set_feature_flag_enabled;
 
-    /** Throw when one Admin capability-dashboard expectation fails. */
+    /** Throw when one Admin capability-dashboard expectation fails.
+     *
+     * @param bool $condition Whether the checked capability expectation holds.
+     * @param string $label Failure context shown when the condition is false.
+     * @return void Returns normally when the expectation holds.
+     */
     function feature_policy_admin_assert(bool $condition, string $label): void
     {
         if (!$condition) {
@@ -103,7 +113,10 @@ namespace {
         }
     }
 
-    /** Return all currently configured enabled editable capability keys. */
+    /** Return all currently configured enabled editable capability keys.
+     *
+     * @return list<string> Enabled capability identifiers accepted by the registry.
+     */
     function feature_policy_admin_enabled_payload(): array
     {
         $enabled = [];

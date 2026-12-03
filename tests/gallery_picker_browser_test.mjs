@@ -120,7 +120,13 @@ class Element {
     }
     /** Return the first matching descendant or no match. @param {string} selector Data attribute selector. @return {Element|null} First match. */
     querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
-    /** Retain a listener and its optional abort lifetime. @param {string} type Event name. @param {(event:FakeEvent)=>void} fn Handler. @param {{signal?:AbortSignal}} options Lifetime cancellation; absent signal stays active. @return {void} */
+    /**
+     * Retain a listener with its optional abort lifetime.
+     * @param {string} type Event name.
+     * @param {function(FakeEvent):void} fn Handler called during dispatch.
+     * @param {{signal?: AbortSignal}} [options={}] Optional listener lifetime.
+     * @returns {void} The listener is stored on the fixture element.
+     */
     addEventListener(type, fn, options = {}) {
         const list = this.listeners.get(type) || [];
         list.push({fn, signal: options.signal}); this.listeners.set(type, list);

@@ -125,8 +125,8 @@ function view_duplicate_photo_dimensions_label(array $image): string
 /**
  * Normalize a SHA-256 checksum for duplicate-result presentation.
  *
- * @param mixed $value Candidate checksum value.
- * @return ?string Canonical lowercase checksum or null when invalid.
+ * @param string|int|float|bool|resource|object|array|null $value Candidate value to validate; non-scalar values are rejected.
+ * @return string|null Canonical lowercase checksum or null when invalid.
  */
 function view_duplicate_photo_normalize_checksum(mixed $value): ?string
 {

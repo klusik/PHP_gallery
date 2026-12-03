@@ -87,8 +87,9 @@ use function Gallery\Services\admin_log_event;
 /**
  * Emit one JSON response for migration routes.
  *
- * @param array $payload Payload value.
- * @param int $status Status value.
+ * @param array<string,mixed> $payload Route-specific migration response fields to encode as JSON.
+ * @param int $status HTTP status code, defaulting to 200.
+ * @return void Sets the HTTP status and emits the UTF-8 JSON payload.
  */
 function gallery_migration_json(array $payload, int $status = 200): void
 {
@@ -806,7 +807,7 @@ function gallery_migration_admin_pull_asset(int $targetGalleryId): array
                 'size' => $request['size'],
                 'format' => $request['format'],
             ],
-            static fn($value): bool => $value !== '' && $value !== 0,
+            static fn(string|int $value): bool => $value !== '' && $value !== 0,
         ),
     );
     $tmp = gallery_migration_http_get_to_file(

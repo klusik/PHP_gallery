@@ -5,10 +5,10 @@
  * File: tests/source_contract_debt_ratchet_test.php
  * Module Type: Source Contract Regression Fixture
  * Purpose:
- *   Verify category-count ratchet classification, growth limits, and fail-closed validation.
+ *   Verify zero-only source-contract classification and fail-closed validation.
  * Responsibilities:
  *   - Exercise advisory and reliable category behavior across scopes
- *   - Reject malformed reports and unsafe baseline refreshes
+ *   - Reject incomplete evidence, positive caps and historical mutation commands
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file)
  */
@@ -17,13 +17,12 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/scripts/source_contracts/debt_ratchet.php';
 
 use function PhpGallery\SourceDebt\category_is_advisory;
+use function PhpGallery\SourceDebt\check_mode_options;
 use function PhpGallery\SourceDebt\classifier_definition;
 use function PhpGallery\SourceDebt\classifier_fingerprint;
-use function PhpGallery\SourceDebt\create_initial_baseline;
 use function PhpGallery\SourceDebt\evaluate;
 use function PhpGallery\SourceDebt\normalize_report;
 use function PhpGallery\SourceDebt\normalize_reports;
-use function PhpGallery\SourceDebt\refresh_decrease_only;
 use function PhpGallery\SourceDebt\validate_baseline;
 
 /**
@@ -31,21 +30,41 @@ use function PhpGallery\SourceDebt\validate_baseline;
  *
  * @param string $family Source analyzer family used to select its finding shape.
  * @param array<int, array<string, mixed>> $findings Findings to include in the report.
+ * @param list<string>|null $inventoryPaths Exact admitted inventory paths; null uses the shared nonempty fixture inventory.
  * @return array<string, mixed> Complete report fixture accepted by the ratchet schema.
  */
-function debt_test_report(string $family, array $findings): array
+function debt_test_report(
+    string $family,
+    array $findings,
+    ?array $inventoryPaths = null,
+): array
 {
+    $inventoryPaths ??= [
+        'app/services/example.php',
+        'app/services/new.php',
+        'app/header.php',
+        'app/policy.php',
+        'app/constants.php',
+        'app/numeric_policy.php',
+        'app/timer_policy.php',
+        'tests/example.php',
+        'scripts/review.py',
+        'scripts/constants.php',
+        'custom_css/review.css',
+    ];
     $files = [];
+    foreach ($inventoryPaths as $path) {
+        $files[$path] = strtolower(pathinfo(
+            $path,
+            PATHINFO_EXTENSION,
+        )) ?: 'htaccess';
+    }
     $rules = [];
     $languages = [];
     $declarations = [];
     $findingPaths = [];
     $definitions = [];
     foreach ($findings as $finding) {
-        $files[$finding['path']] = strtolower(pathinfo(
-            $finding['path'],
-            PATHINFO_EXTENSION,
-        )) ?: 'htaccess';
         $ruleFamily = explode(':', $finding['rule'], 2)[0];
         $rules[$ruleFamily] = ($rules[$ruleFamily] ?? 0) + 1;
         $findingPaths[$finding['path']] = true;
@@ -243,6 +262,10 @@ function run_source_contract_debt_ratchet_tests(): void
         ])),
         'report family input order does not affect sorted category output',
     );
+    debt_test_assert(
+        $documentation['inventory']['files'] === $policy['inventory']['files'],
+        'both nonempty analyzer reports use the same admitted source inventory',
+    );
     $headerReport = debt_test_report('documentation', [[
         'path' => 'app/header.php',
         'line' => 1,
@@ -258,13 +281,24 @@ function run_source_contract_debt_ratchet_tests(): void
         'native-header rules preserve their intentionally empty declaration name',
     );
 
-    $baseSha = str_repeat('a', 40);
-    $baseline = create_initial_baseline(
-        $reports,
-        $baseSha,
-        str_repeat('b', 40),
+    $baseline = json_decode(
+        (string) file_get_contents(
+            dirname(__DIR__) . '/scripts/source_contract_debt_baseline.json',
+        ),
+        true,
+        512,
+        JSON_THROW_ON_ERROR,
     );
     validate_baseline($baseline);
+    debt_test_assert(
+        ($baseline['schema_version'] ?? null) === 2
+            && $baseline['caps'] !== []
+            && count(array_filter(
+                $baseline['caps'],
+                static fn(mixed $cap): bool => $cap !== 0,
+            )) === 0,
+        'pinned v2 baseline has only exact zero reliable caps',
+    );
     $advisoryKeys = array_values(array_filter(
         array_keys($counts),
         static fn(string $key): bool => category_is_advisory($key),
@@ -273,9 +307,9 @@ function run_source_contract_debt_ratchet_tests(): void
         count($advisoryKeys) === 3,
         'all and only the three reviewed policy heuristics are advisory',
     );
-    $capsBefore = $baseline['caps'];
-    $changed = $reports;
-    $changed['policy'] = debt_test_report('policy', [
+    $changed = [
+        'documentation' => debt_test_report('documentation', []),
+        'policy' => debt_test_report('policy', [
         debt_test_policy_finding('scripts/review.py'),
         debt_test_policy_finding('scripts/review.py'),
         debt_test_policy_finding(
@@ -294,25 +328,21 @@ function run_source_contract_debt_ratchet_tests(): void
             'app/policy.php',
             'constant.duplicate_name_review',
         ),
-        debt_test_policy_finding('app/constants.php', 'constant.documentation'),
-        debt_test_policy_finding(
-            'app/numeric_policy.php',
-            'policy.named_numeric_assignment',
-        ),
-        debt_test_policy_finding(
-            'app/timer_policy.php',
-            'policy.timer_literal',
-        ),
-    ]);
+        ]),
+    ];
     $advisoryEvaluation = evaluate($baseline, $changed);
     debt_test_assert(
         $advisoryEvaluation['status'] === 'PASS',
-        'all three advisory policy heuristics can grow without blocking',
+        'advisory growth does not block when no reliable findings remain',
     );
-    foreach ($advisoryKeys as $advisoryKey) {
+    foreach ([
+        'policy|tooling|py|none|policy.script_assignment_review',
+        'policy|other|css|none|policy.css_duration_review',
+        'policy|runtime|php|none|constant.duplicate_name_review',
+    ] as $advisoryKey) {
         debt_test_assert(
-            $advisoryEvaluation['advisory'][$advisoryKey]['delta'] === 1,
-            'each advisory policy increase remains visible as a delta',
+            ($advisoryEvaluation['advisory'][$advisoryKey]['current'] ?? null) === 2,
+            'each reviewed advisory remains visible in the central result',
         );
     }
     foreach ([
@@ -360,47 +390,34 @@ function run_source_contract_debt_ratchet_tests(): void
         'moving reliable debt from runtime to tooling cannot escape its zero-budget category',
     );
 
-    $reliable = $reports;
-    $reliable['documentation'] = debt_test_report('documentation', array_merge($documentation['findings'], [
-        debt_test_doc_finding('app/services/example.php', 'fourth'),
-    ]));
+    $reliable = [
+        'documentation' => debt_test_report('documentation', [
+            debt_test_doc_finding('app/services/example.php', 'fourth'),
+        ]),
+        'policy' => debt_test_report('policy', []),
+    ];
     debt_test_assert(
         evaluate($baseline, $reliable)['status'] === 'FAIL',
-        'one reliable finding above its category cap fails',
+        'one reliable finding fails under the pinned zero cap',
     );
-    debt_test_assert_throws(static fn(): array => refresh_decrease_only(
-        $baseline,
-        $reliable,
-    ), RuntimeException::class);
-
-    $decreased = $reports;
-    $decreased['documentation'] = debt_test_report('documentation', [
-        debt_test_doc_finding('app/services/example.php', 'first'),
-        debt_test_doc_finding('tests/example.php', 'third'),
-    ]);
-    $lowered = refresh_decrease_only($baseline, $decreased);
-    foreach ($capsBefore as $category => $cap) {
-        debt_test_assert(
-            ($lowered['caps'][$category] ?? 0) <= $cap,
-            'refresh never raises an existing cap',
-        );
-    }
     debt_test_assert(
         array_key_exists(
             'documentation|runtime|php|callable|parameter.missing',
-            $lowered['caps'],
+            $baseline['caps'],
         ),
-        'a disappeared known category remains in the baseline with a zero cap',
+        'a historically measured category retains its exact zero cap',
     );
 
-    $newCategory = $reports;
-    $newCategory['documentation'] = debt_test_report('documentation', array_merge($documentation['findings'], [[
-        'path' => 'app/services/new.php',
-        'line' => 1,
-        'kind' => 'callable',
-        'name' => 'new',
-        'rule' => 'return.missing',
-    ]]));
+    $newCategory = [
+        'documentation' => debt_test_report('documentation', [[
+            'path' => 'app/services/new.php',
+            'line' => 1,
+            'kind' => 'callable',
+            'name' => 'new',
+            'rule' => 'return.type',
+        ]]),
+        'policy' => debt_test_report('policy', []),
+    ];
     $newEvaluation = evaluate($baseline, $newCategory);
     debt_test_assert(
         $newEvaluation['status'] === 'FAIL',
@@ -408,10 +425,53 @@ function run_source_contract_debt_ratchet_tests(): void
     );
     debt_test_assert(
         (
-            $newEvaluation['violations']['documentation|runtime|php|callable|return.missing']['cap']
+            $newEvaluation['violations']['documentation|runtime|php|callable|return.type']['cap']
             ?? null
         ) === 0,
         'new category failure reports its implicit zero cap',
+    );
+    debt_test_assert(
+        count($newEvaluation['violations']['documentation|runtime|php|callable|return.type']['sites']) === 1
+            && $newEvaluation['violations']['documentation|runtime|php|callable|return.type']['sites'][0]['path'] === 'app/services/new.php',
+        'reliable violations list the exact source site',
+    );
+
+    $beforeReplacement = [
+        'documentation' => debt_test_report('documentation', [
+            debt_test_doc_finding('app/services/example.php', 'first'),
+            debt_test_doc_finding('app/services/example.php', 'second'),
+        ]),
+        'policy' => debt_test_report('policy', []),
+    ];
+    $afterReplacement = [
+        'documentation' => debt_test_report('documentation', [
+            debt_test_doc_finding('app/services/example.php', 'first'),
+            [
+                'path' => 'app/services/example.php',
+                'line' => 17,
+                'kind' => 'callable',
+                'name' => 'replacement',
+                'rule' => 'return.type',
+            ],
+        ]),
+        'policy' => debt_test_report('policy', []),
+    ];
+    $beforeCounts = normalize_reports($beforeReplacement);
+    $afterCounts = normalize_reports($afterReplacement);
+    debt_test_assert(
+        $beforeReplacement['documentation']['inventory']['files']
+                === $afterReplacement['documentation']['inventory']['files']
+            && array_sum($beforeCounts) === array_sum($afterCounts)
+            && ($afterCounts['documentation|runtime|php|callable|parameter.missing'] ?? 0) === 1
+            && ($afterCounts['documentation|runtime|php|callable|return.type'] ?? 0) === 1,
+        'same-file replacement preserves inventory and total count while shifting categories',
+    );
+    $compensationEvaluation = evaluate($baseline, $afterReplacement);
+    debt_test_assert(
+        $compensationEvaluation['status'] === 'FAIL'
+            && isset($compensationEvaluation['violations']['documentation|runtime|php|callable|return.type'])
+            && $compensationEvaluation['violations']['documentation|runtime|php|callable|return.type']['sites'][0]['name'] === 'replacement',
+        'a new reliable site still fails when a decrease elsewhere compensates the total',
     );
 
     $wrongFindingCount = $documentation;
@@ -436,6 +496,24 @@ function run_source_contract_debt_ratchet_tests(): void
     unset($missingInventory['inventory']);
     debt_test_assert_throws(static fn(): array => normalize_reports([
         'documentation' => $missingInventory,
+        'policy' => $policy,
+    ]), InvalidArgumentException::class);
+    $missingCoverage = $documentation;
+    unset($missingCoverage['coverage']);
+    debt_test_assert_throws(static fn(): array => normalize_reports([
+        'documentation' => $missingCoverage,
+        'policy' => $policy,
+    ]), InvalidArgumentException::class);
+    $extraCoverageSection = $documentation;
+    $extraCoverageSection['coverage']['unreviewed'] = 'not part of the analyzer contract';
+    debt_test_assert_throws(static fn(): array => normalize_reports([
+        'documentation' => $extraCoverageSection,
+        'policy' => $policy,
+    ]), InvalidArgumentException::class);
+    $emptyCoverageDescription = $documentation;
+    $emptyCoverageDescription['coverage']['php'] = '   ';
+    debt_test_assert_throws(static fn(): array => normalize_reports([
+        'documentation' => $emptyCoverageDescription,
         'policy' => $policy,
     ]), InvalidArgumentException::class);
     $missingSummary = $documentation;
@@ -491,6 +569,12 @@ function run_source_contract_debt_ratchet_tests(): void
         'documentation' => $documentation,
         'policy' => $policySuffix,
     ]), InvalidArgumentException::class);
+    $multipleDetailSuffixes = $documentation;
+    $multipleDetailSuffixes['findings'][0]['rule'] = 'parameter.missing:first:second';
+    debt_test_assert_throws(static fn(): array => normalize_reports([
+        'documentation' => $multipleDetailSuffixes,
+        'policy' => $policy,
+    ]), InvalidArgumentException::class);
     $wrongDefinitionCount = $policy;
     $wrongDefinitionCount['summary']['definitions']++;
     debt_test_assert_throws(static fn(): array => normalize_reports([
@@ -521,6 +605,73 @@ function run_source_contract_debt_ratchet_tests(): void
         $drifted,
         $reports,
     ), InvalidArgumentException::class);
+    $legacy = $baseline;
+    $legacy['schema_version'] = 1;
+    debt_test_assert_throws(static fn(): array => evaluate(
+        $legacy,
+        $reports,
+    ), InvalidArgumentException::class);
+    $tamperedEvidence = $baseline;
+    unset($tamperedEvidence['counts']['documentation|other|php|callable|return.missing']);
+    debt_test_assert_throws(static fn(): array => evaluate(
+        $tamperedEvidence,
+        $reports,
+    ), InvalidArgumentException::class);
+    $unknownEvidence = $baseline;
+    $unknownEvidence['counts']['documentation|runtime|php|callable|unknown.rule'] = 0;
+    debt_test_assert_throws(static fn(): array => evaluate(
+        $unknownEvidence,
+        $reports,
+    ), InvalidArgumentException::class);
+    $positiveCap = $baseline;
+    $positiveCap['caps']['documentation|runtime|php|callable|parameter.missing'] = 1;
+    debt_test_assert_throws(static fn(): array => evaluate(
+        $positiveCap,
+        $reports,
+    ), InvalidArgumentException::class);
+    $badEvidenceHash = $baseline;
+    $badEvidenceHash['evidence_sha256'] = str_repeat('0', 64);
+    debt_test_assert_throws(static fn(): array => evaluate(
+        $badEvidenceHash,
+        $reports,
+    ), InvalidArgumentException::class);
+
+    $inventoryMismatch = [
+        'documentation' => debt_test_report(
+            'documentation',
+            [],
+            ['app/services/example.php'],
+        ),
+        'policy' => debt_test_report('policy', []),
+    ];
+    debt_test_assert_throws(static fn(): array => normalize_reports(
+        $inventoryMismatch,
+    ), InvalidArgumentException::class);
+    $emptyInventory = [
+        'documentation' => debt_test_report('documentation', [], []),
+        'policy' => debt_test_report('policy', [], []),
+    ];
+    debt_test_assert_throws(static fn(): array => normalize_reports(
+        $emptyInventory,
+    ), InvalidArgumentException::class);
+
+    foreach ([
+        ['test.php'],
+        ['test.php', '--initialize'],
+        ['test.php', '--refresh'],
+        ['test.php', '--provenance-base=HEAD'],
+        ['test.php', '--check', '--refresh'],
+    ] as $unsafeOptions) {
+        debt_test_assert_throws(
+            static fn(): array => check_mode_options($unsafeOptions),
+            InvalidArgumentException::class,
+        );
+    }
+    debt_test_assert(
+        check_mode_options(['test.php', '--check']) === ['help' => false]
+            && check_mode_options(['test.php', '--help']) === ['help' => true],
+        'only explicit read-only check and help modes are accepted',
+    );
     $changedClassifier = classifier_definition();
     $changedClassifier['scope_prefixes']['scripts/'] = 'tests';
     debt_test_assert(

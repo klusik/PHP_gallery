@@ -35,6 +35,7 @@
  * Handle setup picture game.
  *
  * Used by browser-side gallery behavior.
+ * @return {void} Installs left/right keyboard activation when the picture game is present.
  */
 export function setupPictureGame() {
     // Variable `game` stores this steps working value.

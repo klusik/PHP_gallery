@@ -108,8 +108,8 @@ function gallery_migration_package_hard_limit_bytes(): int
  * assets remain independent so one unusually large branding asset does not force
  * otherwise unrelated gallery assets into an oversized package.
  *
- * @param array $manifest Manifest value.
- * @return array<int,array<int,array<string,mixed>>> Asset groups.
+ * @param array<string,mixed> $manifest Validated migration manifest containing gallery, image, and asset entries.
+ * @return list<list<array<string,mixed>>> Asset groups kept atomic for packaging; each inner list contains related asset rows.
  */
 function gallery_migration_package_asset_groups(array $manifest): array
 {
@@ -162,7 +162,7 @@ function gallery_migration_package_asset_groups(array $manifest): array
 /**
  * Return a deterministic ZIP-entry name for one migration asset.
  *
- * @param array $asset Asset value.
+ * @param array<string,mixed> $asset Migration asset descriptor containing the fields used to derive its stable asset key.
  * @return string Archive entry name.
  */
 function gallery_migration_package_entry_name(array $asset): string
@@ -287,7 +287,7 @@ function gallery_migration_package_plan(
 /**
  * Return one package descriptor from a target job.
  *
- * @param array $job Job value.
+ * @param array<string,mixed> $job Migration job descriptor whose packages are searched by package_id.
  * @param string $packageId Package identifier.
  * @return ?array<string,mixed> Package descriptor or null.
  */

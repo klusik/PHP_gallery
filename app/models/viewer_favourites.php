@@ -35,17 +35,26 @@ use Throwable;
 use function Gallery\Core\db;
 
 /**
+ * Bound the default list of image IDs used per favourite lookup.
+ * Type: integer. Units: image identifiers per prepared SELECT.
+ * Scope: Viewer favourite membership lookups using the model default.
+ * Consumers: viewer_favourites_model_for_image_ids().
+ * Rationale: Keep each lookup below parameter limits with the existing 200-ID batch.
+ */
+const VIEWER_FAVOURITES_DEFAULT_LOOKUP_CHUNK = 200;
+
+/**
  * Return favourite image ids for one viewer account using bounded chunks.
  *
  * @param int $viewerAccountId Viewer account identifier.
  * @param array<int,int> $imageIds Positive image identifiers.
- * @param int $chunkSize Maximum ids per prepared statement.
+ * @param int $chunkSize Maximum image IDs per statement, with a default of 200 and a floor of one.
  * @return array<int,bool> True state keyed by image id.
  */
 function viewer_favourites_model_for_image_ids(
     int $viewerAccountId,
     array $imageIds,
-    int $chunkSize = 200,
+    int $chunkSize = VIEWER_FAVOURITES_DEFAULT_LOOKUP_CHUNK,
 ): array {
     $ids = array_values(array_unique(array_filter(
         array_map('intval', $imageIds),

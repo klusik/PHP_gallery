@@ -14,6 +14,17 @@ import {setupAdminGalleryTitleCompletion} from '/title.js';
 import {setupPictureManager} from '/picture-manager.js';
 import {completeAdminMutation} from '/admin-mutation-completion.js';
 
+/**
+ * Type: number. Units: milliseconds. Scope: parent integration polling.
+ * Consumers: waitFor(). Rationale: let one browser task complete between observations.
+ */
+const PARENT_INTEGRATION_POLL_MS = 20;
+/**
+ * Type: number. Units: milliseconds. Scope: disabled-parent negative observation.
+ * Consumers: the no-request assertion. Rationale: span the production suggestion debounce.
+ */
+const DISABLED_PARENT_OBSERVATION_MS = 250;
+
 const calls = [];
 let moveFields = null;
 /** One synthetic destination with the same public row fields as the real endpoint.
@@ -120,9 +131,9 @@ async function checkPictureManagerMove() {
 }
 
 /**
- * Wait for a specific async module effect, never for the complete application.
- * @param {()=>unknown} predicate Observable fixture condition, interpreted by truthiness.
- * @return {Promise<void>} Resolves on that condition or fails after a bounded wait.
+ * Wait for a specific asynchronous module effect.
+ * @param {function(): boolean} predicate Fixture condition checked for truthiness.
+ * @returns {Promise<void>} Resolves when the condition holds or rejects on timeout.
  */
 async function waitFor(predicate) {
     const deadline = performance.now() + 5000;
@@ -130,7 +141,7 @@ async function waitFor(predicate) {
         if (performance.now() > deadline) throw new Error('Timed out awaiting parent integration');
         await new Promise(
             /** Yield briefly while the real browser module completes its bounded work. @param {()=>void} resolve Resume this wait iteration. @return {number} Browser timer handle. */
-            (resolve) => setTimeout(resolve, 20));
+            (resolve) => setTimeout(resolve, PARENT_INTEGRATION_POLL_MS));
     }
 }
 
@@ -210,7 +221,7 @@ async function run() {
     form.querySelector('input[name="parent_id"]:disabled').dispatchEvent(new Event('change', {bubbles: true}));
     await new Promise(
         /** Allow the normal debounce window to expose any incorrectly triggered request. @param {()=>void} resolve End the negative-observation interval. @return {number} Timer handle. */
-        (resolve) => setTimeout(resolve, 250));
+        (resolve) => setTimeout(resolve, DISABLED_PARENT_OBSERVATION_MS));
     check(calls.length === ignoredStart, 'Disabled hidden changes do not request title suggestions');
     const bulk = document.getElementById('bulk-form');
     check(!bulk.querySelector('select[name="new_gallery_parent_id"]'), 'Bulk new-parent select is replaced');

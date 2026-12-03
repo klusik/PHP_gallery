@@ -320,6 +320,8 @@ function cms_password_reset_schema_ready(): bool
 
 /**
  * Remove expired or already used password reset rows so the table stays small.
+ *
+ * @return void No value; expired and used reset tokens are removed when schema is available.
  */
 function cms_cleanup_password_reset_tokens(): void
 {
@@ -418,10 +420,10 @@ function cms_mail_header_value(string $value): string
 /**
  * Read one SMTP response and return its numeric code plus raw lines for diagnostics.
  *
- * @param resource $socket Connected SMTP stream.
+ * @param resource $socket Connected SMTP stream used to read the server response.
  * @return array<string,mixed> Configured settings or bounded delivery metadata for the caller.
  */
-function cms_smtp_read_response($socket): array
+function cms_smtp_read_response(mixed $socket): array
 {
     return \Gallery\Services\cms_smtp_read_response($socket);
 }
@@ -429,7 +431,7 @@ function cms_smtp_read_response($socket): array
 /**
  * Send an SMTP command and validate the response code.
  *
- * @param resource $socket Connected SMTP stream. PHP 8.1 has no native
+ * @param resource $socket Connected SMTP stream used to read the server response. PHP 8.1 has no native
  *     stream-resource type, so the signature uses `mixed` without narrowing
  *     the existing accepted input type.
  * @param string $command SMTP command line sent to the connected server.

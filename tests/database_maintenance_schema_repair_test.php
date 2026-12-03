@@ -70,6 +70,10 @@ final class DatabaseMaintenanceRepairStatement extends PDOStatement
 
     /**
      * Create a repair statement double bound to its fake PDO connection.
+     *
+     * @param DatabaseMaintenanceRepairPdo $pdo Mutable schema fixture to query.
+     * @param string $sql Prepared information-schema statement text.
+     * @return void Retain the fixture and SQL for later execution.
      */
     public function __construct(DatabaseMaintenanceRepairPdo $pdo, string $sql)
     {
@@ -81,6 +85,7 @@ final class DatabaseMaintenanceRepairStatement extends PDOStatement
      * Store positional information_schema parameters.
      *
      * @param array<int|string,mixed>|null $params Bound values.
+     * @return bool Always true after storing the values for the next probe.
      */
     public function execute(?array $params = null): bool
     {
@@ -91,7 +96,8 @@ final class DatabaseMaintenanceRepairStatement extends PDOStatement
     /**
      * Return the current fake-schema probe result.
      *
-     * @return mixed Probe result.
+     * @param int $column PDO result column ordinal, unused by this single-value probe.
+     * @return bool Whether the requested information-schema object exists.
      */
     public function fetchColumn(int $column = 0): mixed
     {

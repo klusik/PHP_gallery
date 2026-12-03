@@ -32,7 +32,7 @@
  *   2026-10-21
  */
 
-import { i18nForElement } from './admin-core.js?v=20261003-scoped-i18n-v1';
+import { i18nForElement } from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';
 
 /**
  * Attach enhanced tag editors to all server-rendered tag inputs in a DOM scope.
@@ -93,6 +93,7 @@ function createTagEditor(input) {
 
         /**
      * Sync the hidden comma-separated payload and redraw the visible controls.
+     * @returns {void} Serializes selected tags and refreshes pills and suggestions.
      */
     function syncEditor() {
         hiddenInput.value = Array.from(selected).join(', ');
@@ -126,6 +127,7 @@ function createTagEditor(input) {
      * Remove one selected tag pill.
      *
      * @param {string} rawName Raw tag name from the clicked pill.
+     * @returns {void} Removes the tag and synchronizes the input, hidden payload and pills.
      */
     function removeTag(rawName) {
         selected.delete(normalizeTagName(rawName));
@@ -137,6 +139,7 @@ function createTagEditor(input) {
 
         /**
      * Commit all complete tags typed into the input and keep an unfinished tail.
+     * @returns {void} Moves complete entries into selection and preserves any partial tag in the input.
      */
     function commitSeparatedInput() {
         const text = String(input.value || '');
@@ -302,7 +305,8 @@ function readWeightedSuggestions(input) {
  *
  * @param {HTMLElement} container Target pill container.
  * @param {Set<string>} selected Selected normalized tag names.
- * @param {(name: string) => void} removeTag Callback used by remove buttons.
+ * @param {function(string):void} removeTag Callback invoked with the selected tag name.
+ * @returns {void} Replaces the pill list and binds its remove buttons.
  */
 function renderSelectedPills(container, selected, removeTag) {
     container.innerHTML = '';

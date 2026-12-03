@@ -32,13 +32,20 @@
 declare(strict_types=1);
 
 namespace Gallery\Core {
-    /** Return one deterministic SQL timestamp for the telemetry fixture. */
+    /** Return one deterministic SQL timestamp for the telemetry fixture.
+     *
+     * @return string Fixed datetime stored by production telemetry logic.
+     */
     function now_sql(): string
     {
         return '2026-09-19 08:00:00';
     }
 
-    /** Return an empty request bucket because every fixture event supplies its route. */
+    /** Return an empty request bucket because events supply their route.
+     *
+     * @param ?string $bucket Request-data bucket requested by the service.
+     * @return array<never,never> No request metadata is needed by these events.
+     */
     function request_data(?string $bucket = null): array
     {
         return [];
@@ -50,6 +57,7 @@ namespace Gallery\Models {
      * Emulate the telemetry_sessions INSERT ... ON DUPLICATE KEY UPDATE contract.
      *
      * @param array<int,mixed> $params Ordered production upsert parameters.
+     * @return void Persist the initial row or apply the production counter increments.
      */
     function telemetry_model_upsert_session(array $params): void
     {
@@ -76,13 +84,21 @@ namespace Gallery\Models {
 }
 
 namespace Gallery\Services {
-    /** Return the fixture's configured visible-time cap. */
+    /** Return the fixture's configured visible-time cap.
+     *
+     * @return int Maximum photo-view duration in milliseconds.
+     */
     function telemetry_max_photo_view_ms(): int
     {
         return 900_000;
     }
 
-    /** Disable optional geography for the deterministic fixture. */
+    /** Disable optional geography for the deterministic fixture.
+     *
+     * @param string $key Optional telemetry setting being checked.
+     * @param string $default Default setting string supplied by the service.
+     * @return false Geography stays disabled for every fixture setting.
+     */
     function telemetry_setting_enabled(string $key, string $default = '0'): bool
     {
         return false;

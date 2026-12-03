@@ -66,7 +66,7 @@ use function Gallery\Services\schema_inspection_set_query_executor_for_tests;
  * @param TExpected $expected Value expected to match strictly, including its collection shape.
  * @param TActual $actual Value compared by strict equality, including its collection shape.
  * @param string $label Assertion label.
- * @return void Returns normally only when expected and actual match strictly.
+ * @return void Returns normally when expected and actual match strictly.
  */
 function nsfw_policy_assert_same(
     mixed $expected,
@@ -86,6 +86,7 @@ function nsfw_policy_assert_same(
  *
  * @param callable $callback Callback expected to fail closed.
  * @param string $label Assertion label.
+ * @return void Returns normally once the expected schema exception has been observed.
  */
 function nsfw_policy_assert_unavailable(callable $callback, string $label): void
 {

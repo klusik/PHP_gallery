@@ -29,8 +29,15 @@
  *   - Only one continuation request may be in flight for a job in this browser document.
  */
 
-import {setupAdminUpdateNotes, refreshUpdateNotes} from './admin-update-notes.js?v=20261016-readability-v1';
+import {setupAdminUpdateNotes, refreshUpdateNotes} from './admin-update-notes.js?v=20261016-readability-v1-20261203-r1';
 
+/**
+ * Own at most one continuation request per durable updater job id.
+ * Type: Map<string, AbortController>. Units: one controller per active job request.
+ * Scope: this browser document's updater UI.
+ * Consumers: scheduleContinuation(), pause and reset actions.
+ * Rationale: serialize continuation work while allowing an explicit control to abort it.
+ */
 const ACTIVE_REQUESTS = new Map();
 /**
  * Space ordinary updater continuations without concurrent browser requests.
@@ -48,6 +55,7 @@ const CONTINUATION_DELAY_MS = 250;
 const RUNTIME_WAIT_DELAY_MS = 2000;
 /**
  * Purpose: Serialize passive summary requests for each current DOM fragment.
+ * Type: WeakMap<Element, string>.
  * Units: one completed job ID or discovery marker per pending summary request.
  * Scope: this browser document; detached fragments are weakly held.
  * Consumers: refreshReleaseSummary(), checkRelease().
@@ -81,12 +89,18 @@ const STAGE_LABELS = {
     completed: 'Completed',
 };
 
-/** Return the administrator-facing label for an updater stage. */
+/** Return the administrator-facing label for an updater stage.
+ * @param {string} stage Durable updater stage identifier.
+ * @returns {string} Configured display label or a humanized fallback.
+ */
 function stageLabel(stage) {
     return STAGE_LABELS[stage] || String(stage || '').replaceAll('_', ' ').replace(/^./, (value) => value.toUpperCase());
 }
 
-/** Find all updater job surfaces relevant to a DOM context. */
+/** Find all updater job surfaces relevant to a DOM context.
+ * @param {Document|Element} [context=document] Current fragment or document to search.
+ * @returns {HTMLElement[]} Relevant update-job scopes, falling back to document scopes for detached contexts.
+ */
 function findUpdateScopes(context = document) {
     if (context instanceof Element && context.matches('[data-update-job-scope]')) {
         return [context];
@@ -98,12 +112,18 @@ function findUpdateScopes(context = document) {
     return Array.from(document.querySelectorAll('[data-update-job-scope]'));
 }
 
-/** Return the first updater job surface relevant to a DOM context. */
+/** Return the first updater job surface relevant to a DOM context.
+ * @param {Document|Element} [context=document] Current fragment or document to search.
+ * @returns {HTMLElement|null} First relevant scope, or null when none exists.
+ */
 function findUpdateScope(context = document) {
     return findUpdateScopes(context)[0] || null;
 }
 
-/** Read the nearest available CSRF token without leaving the current panel. */
+/** Read the nearest available CSRF token without leaving the current panel.
+ * @param {Document|Element|null} context Current panel or document.
+ * @returns {string} Token value, or an empty string when unavailable.
+ */
 function csrfTokenFrom(context) {
     return String(context?.querySelector?.('input[name="csrf_token"]')?.value || document.querySelector('input[name="csrf_token"]')?.value || '');
 }
@@ -409,7 +429,15 @@ function renderJobInScope(scope, job) {
     }
 }
 
-/** Post one bounded updater transition and return its durable job state. */
+/** Post one bounded updater transition and return its durable job state.
+ * @param {string} endpoint Same-origin updater endpoint URL.
+ * @param {string} csrfToken Token for a newly created request body.
+ * @param {string} action Durable updater action name.
+ * @param {string} jobId Existing job id, or empty when creating a job.
+ * @param {FormData|null} sourceBody Existing form body to submit unchanged apart from async mode.
+ * @returns {Promise<Record<string, unknown>>} Validated durable job state.
+ * @throws {Error} When the request is rejected or the response omits a valid job envelope.
+ */
 async function postJob(endpoint, csrfToken, action, jobId = '', sourceBody = null) {
     const body = sourceBody instanceof FormData ? sourceBody : new FormData();
     if (!(sourceBody instanceof FormData)) {
@@ -433,7 +461,10 @@ async function postJob(endpoint, csrfToken, action, jobId = '', sourceBody = nul
     return payload.job;
 }
 
-/** Resolve the updater endpoint from a form or the current page fallback. */
+/** Resolve the updater endpoint from a form or the current page fallback.
+ * @param {HTMLFormElement|HTMLElement|null} formOrScope Update form or owning scope.
+ * @returns {string} Form action when available, otherwise the current page URL.
+ */
 function endpointFor(formOrScope) {
     if (formOrScope instanceof HTMLFormElement && formOrScope.action) {
         return formOrScope.action;
@@ -547,7 +578,10 @@ async function retryJob(button, action = 'job_retry') {
     }
 }
 
-/** Cancel a prepared update before active files are replaced. */
+/** Cancel a prepared update before active files are replaced.
+ * @param {HTMLButtonElement} button Cancel control activated by the operator.
+ * @returns {Promise<void>} Submits cancellation and renders the resulting job or recoverable error.
+ */
 async function cancelJob(button) {
     const scope = button.closest('[data-update-job-scope]');
     const id = String(button.dataset.updateJobCancel || scope?.dataset.updateJobId || '');
@@ -568,7 +602,10 @@ async function cancelJob(button) {
     }
 }
 
-/** Restore application files from the updater's pre-activation snapshot. */
+/** Restore application files from the updater's pre-activation snapshot.
+ * @param {HTMLButtonElement} button Rollback control activated by the operator.
+ * @returns {Promise<void>} Submits rollback and schedules further work when the server reports it.
+ */
 async function rollbackJob(button) {
     const scope = button.closest('[data-update-job-scope]');
     const id = String(button.dataset.updateJobRollback || scope?.dataset.updateJobId || '');

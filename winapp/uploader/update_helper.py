@@ -30,6 +30,7 @@ from typing import Callable, Protocol, TYPE_CHECKING
 
 from uploader.self_update import _version
 from uploader.gui_backend import public_executable
+from uploader.models import JsonValue
 from uploader.windows_file_identity import (
     FILE_ATTRIBUTE_REPARSE_POINT as UPDATE_REPARSE_POINT_ATTRIBUTE,
     reject_reparse_path,
@@ -52,15 +53,15 @@ except ImportError:
 if TYPE_CHECKING:
     from uploader.self_update import ReleaseAsset
 
-# Allow the app to finish its existing graceful shutdown before setup starts.
+# Purpose: Allow graceful application shutdown before installer setup starts.
 # Type: float; Units: seconds; Scope: one helper installation.
 # Consumers: perform_update. Rationale: preserve the existing 30-second wait.
 SHUTDOWN_TIMEOUT_SECONDS = 30.0
-# Poll exact-target process state without busy-waiting.
+# Purpose: Recheck the exact application process during graceful shutdown.
 # Type: float; Units: seconds; Scope: shutdown observation.
 # Consumers: perform_update. Rationale: 0.1 seconds retains responsive handoff.
 SHUTDOWN_POLL_SECONDS = 0.1
-# Bound the uploader-to-helper proceed handshake before any installation.
+# Purpose: Bound the uploader-to-helper proceed handshake before installation.
 # Type: float; Units: seconds; Scope: one update session.
 # Consumers: main worker. Rationale: preserve the existing 25-second handshake.
 HANDSHAKE_TIMEOUT_SECONDS = 25.0
@@ -68,7 +69,7 @@ HANDSHAKE_TIMEOUT_SECONDS = 25.0
 # Type: float. Units: seconds. Scope: one staged update helper launch.
 # Consumers: launch_helper. Rationale: retain the existing 20-second bound.
 HELPER_READY_TIMEOUT_SECONDS = 20.0
-# Yield between proceed/cancel marker observations.
+# Purpose: Yield between proceed and cancel marker observations.
 # Type: float; Units: seconds; Scope: one update session.
 # Consumers: main worker. Rationale: 0.05 seconds avoids a spin loop.
 HANDSHAKE_POLL_SECONDS = 0.05
@@ -82,11 +83,11 @@ HELPER_POLL_MS = 100
 # Consumers: find_legacy_update_ticket. Rationale: 128 exceeds ordinary retained
 # updater history without allowing an unbounded startup directory scan.
 LEGACY_UPDATE_SESSION_LIMIT = 128
-# Preserve the old fixed-size ticket reader's bounded local metadata limit.
+# Purpose: Preserve the old fixed-size local update-ticket metadata bound.
 # Type: int; Units: bytes; Scope: one update-ticket read.
 # Consumers: load_ticket. Rationale: tickets contain only fixed identity fields.
 UPDATE_TICKET_MAX_BYTES = 4096
-# Refuse marker files with any bytes beyond the old helper's exact sentinel.
+# Purpose: Reject legacy update marker files beyond the exact sentinel byte.
 # Type: int; Units: bytes; Scope: one legacy ready/proceed marker read.
 # Consumers: _legacy_marker_is_fresh. Rationale: old helpers write one byte.
 LEGACY_UPDATE_MARKER_MAX_BYTES = 1
@@ -151,15 +152,35 @@ SEE_MASK_FLAG_NO_UI = 0x00000400
 class Backend(Protocol):
     """Injectable privilege and process boundary for deterministic tests."""
     def target_running(self, executable: str) -> bool:
-        """Check every exact installed executable process."""
+        """Check whether the exact installed executable is still running.
+
+        Args:
+            executable (str): Verified registered launcher path.
+        Returns:
+            bool: Whether a process for this exact installation remains active.
+        """
         ...
 
     def install(self, ticket: UpdateTicket, progress: Progress) -> int:
-        """Run elevated setup and return its actual result."""
+        """Run elevated setup and return its actual process result.
+
+        Args:
+            ticket (UpdateTicket): Validated installer and install identity.
+            progress (Progress): Callback receiving numeric phase/percent data,
+                or ``None`` when advisory status is unavailable.
+        Returns:
+            int: Actual setup process exit code.
+        """
         ...
 
     def version(self, executable: str) -> str:
-        """Read the installed PE resource."""
+        """Read the installed executable's PE version resource.
+
+        Args:
+            executable (str): Installed application executable path.
+        Returns:
+            str: Canonical major.minor.patch version string.
+        """
         ...
 
     def restart(self, executable: str, *, update_session: str) -> None:
@@ -180,7 +201,13 @@ class SetupLaunchError(OSError):
 
 
 def updates_root() -> Path:
-    """Return the current user's fixed helper storage owner."""
+    """Return the current user's fixed helper storage owner.
+
+    Returns:
+        Path: Per-user updater directory beneath ``LOCALAPPDATA``.
+    Raises:
+        KeyError: ``LOCALAPPDATA`` is unavailable in the process environment.
+    """
     return Path(os.environ["LOCALAPPDATA"]) / "PHPGalleryUploader" / "updates"
 
 
@@ -363,20 +390,20 @@ def bind_capture_resume(ticket_path: Path, resume_capture: bool) -> None:
         temporary.unlink(missing_ok=True)
 
 
-def _strict_ticket_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+def _strict_ticket_object(pairs: list[tuple[str, JsonValue]]) -> dict[str, JsonValue]:
     """Reject duplicate JSON fields in the fixed updater ticket format.
 
     Args:
-        pairs (list[tuple[str, object]]): Ordered key/value pairs from the
+        pairs (list[tuple[str, JsonValue]]): Ordered key/value pairs from the
             standard JSON decoder.
 
     Returns:
-        dict[str, object]: Unique-key mapping accepted by the ticket schema.
+        dict[str, JsonValue]: Unique-key mapping accepted by the ticket schema.
 
     Raises:
         ValueError: A key appears more than once in the same object.
     """
-    result: dict[str, object] = {}
+    result: dict[str, JsonValue] = {}
     for key, value in pairs:
         if key in result:
             raise ValueError("Duplicate update ticket field")
@@ -522,7 +549,17 @@ def find_legacy_update_ticket(
 
 
 def verify_ticket_installer(ticket: UpdateTicket) -> None:
-    """Rehash all installer bytes immediately before execution."""
+    """Rehash installer bytes immediately before execution.
+
+    Args:
+        ticket (UpdateTicket): Validated ticket containing installer path,
+            expected size and expected SHA256.
+    Returns:
+        None: The exact installer contents match the ticket identity.
+    Raises:
+        ValueError: Size or digest differs from the ticket.
+        OSError: The installer cannot be inspected or read.
+    """
     path = Path(ticket.installer_path)
     if path.stat().st_size != ticket.expected_size:
         raise ValueError("Installer size changed")
@@ -847,7 +884,14 @@ def launch_helper(
 
 
 def installer_arguments(ticket: UpdateTicket) -> list[str]:
-    """Supply only locally derived Inno switches and exact installation path."""
+    """Supply locally derived Inno switches and the exact installation path.
+
+    Args:
+        ticket (UpdateTicket): Validated install path and session identity.
+    Returns:
+        list[str]: Fixed setup switches plus install, log and status paths
+            derived from the validated ticket.
+    """
     session = Path(ticket.installer_path).parent
     return ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/RESTARTEXITCODE=3010",
             "/SP-", "/NORESTARTAPPLICATIONS", "/SELFUPDATE=1",
@@ -856,7 +900,14 @@ def installer_arguments(ticket: UpdateTicket) -> list[str]:
 
 
 def parse_status(data: bytes) -> tuple[int, int] | None:
-    """Parse a small advisory installer status record."""
+    """Parse a small advisory installer status record.
+
+    Args:
+        data (bytes): ASCII record containing a phase and percentage.
+    Returns:
+        tuple[int, int] | None: Phase and percentage when the record is valid,
+            otherwise ``None``; malformed advisory status is non-fatal.
+    """
     try:
         text = data.decode("ascii")
         if len(text) > 32 or not re.fullmatch(r"[0-4] [0-9]{1,3}", text):
@@ -870,7 +921,11 @@ def parse_status(data: bytes) -> tuple[int, int] | None:
 class WindowsBackend:
     """Windows process APIs loaded only when the standalone helper runs."""
     def __init__(self) -> None:
-        """Declare native argument widths before touching any process handles."""
+        """Declare native argument widths before using process handles.
+
+        Returns:
+            None: System32 Windows APIs are loaded and their signatures set.
+        """
         self.kernel = ctypes.WinDLL("kernel32.dll", use_last_error=True, winmode=LOAD_LIBRARY_SEARCH_SYSTEM32)
         self.kernel.OpenProcess.restype = wintypes.HANDLE
         self.kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
@@ -988,7 +1043,14 @@ class WindowsBackend:
                 self.kernel.CloseHandle(pipe)
 
     def create_status_pipe(self, session_id: str) -> int | None:
-        """Open one advisory pipe with remote clients rejected and no wait I/O."""
+        """Open one advisory pipe with remote clients rejected and no wait I/O.
+
+        Args:
+            session_id (str): Non-secret session identifier used in the pipe
+                name.
+        Returns:
+            int | None: Native pipe handle, or ``None`` when creation fails.
+        """
         self.kernel.CreateNamedPipeW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
                                                wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
                                                wintypes.DWORD, ctypes.c_void_p]
@@ -998,7 +1060,14 @@ class WindowsBackend:
         return None if handle == ctypes.c_void_p(-1).value else handle
 
     def poll_status_pipe(self, handle: int) -> tuple[int, int] | None:
-        """Poll a bounded numeric record; missing progress is never fatal."""
+        """Poll one bounded numeric record; missing progress is non-fatal.
+
+        Args:
+            handle (int): Native named-pipe handle created for this installer.
+        Returns:
+            tuple[int, int] | None: Parsed phase and percentage, or ``None`` if
+                no complete valid advisory record is available.
+        """
         self.kernel.ConnectNamedPipe.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
         self.kernel.ConnectNamedPipe.restype = wintypes.BOOL
         self.kernel.ReadFile.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD,
@@ -1017,7 +1086,16 @@ class WindowsBackend:
         return None
 
     def version(self, executable: str) -> str:
-        """Read fixed PE version data rather than trusting setup's exit code."""
+        """Read fixed PE version data rather than trusting setup's exit code.
+
+        Args:
+            executable (str): Installed executable whose version resource is
+                checked after setup.
+        Returns:
+            str: Canonical major.minor.patch version string.
+        Raises:
+            OSError: The version resource is absent, malformed or unreadable.
+        """
         # The explicit extension avoids PyInstaller matching the bundled VERSION text file.
         library = ctypes.WinDLL("version.dll", use_last_error=True, winmode=LOAD_LIBRARY_SEARCH_SYSTEM32)
         library.GetFileVersionInfoSizeW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(wintypes.DWORD)]

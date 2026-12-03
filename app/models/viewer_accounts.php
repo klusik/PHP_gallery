@@ -43,10 +43,10 @@ use function Gallery\Core\db;
  * The model owns begin/commit/rollback so services never manipulate PDO transactions.
  *
  * @template T
- * @param callable():T $operation
- * @return T
+ * @param callable():T $operation Viewer account persistence operation sharing the current connection.
+ * @return T The operation's result after any transaction owned by this wrapper has committed.
  */
-function viewer_account_model_transaction(callable $operation)
+function viewer_account_model_transaction(callable $operation): mixed
 {
     $pdo = db();
     $ownsTransaction = !$pdo->inTransaction();

@@ -43,7 +43,7 @@ require_once
 
 return [
     'statements' => [],
-    'after' => static function ($_pdo): void {
+    'after' => static function (\PDO $_pdo): void {
         \Gallery\Services\application_update_reconcile_server_policy_files_from_active_job();
     },
 ];

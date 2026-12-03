@@ -34,8 +34,23 @@
 
 declare(strict_types=1);
 
+/**
+ * Download the canonical application archive for standalone bootstrap installs.
+ * @var string
+ * Units: HTTPS URL. Scope: a fresh installation through this bootstrap page.
+ * Consumers: gallery_bootstrap_download().
+ * Rationale: a standalone installer has no installed application metadata from
+ * which to resolve the package location.
+ */
 const GALLERY_BOOTSTRAP_ARCHIVE_URL = 'https://github.com/klusik/PHP_gallery/archive/refs/heads/main.zip';
 
+/**
+ * Identify the archive shown on the bootstrap confirmation page.
+ * @var string
+ * Units: display text. Scope: the bootstrap package selection summary.
+ * Consumers: the bootstrap page renderer.
+ * Rationale: name the fixed download source before extraction begins.
+ */
 const GALLERY_BOOTSTRAP_ARCHIVE_LABEL = 'PHP_gallery main branch archive';
 
 session_name('gallery_cms_bootstrap_installer');
@@ -546,8 +561,8 @@ function gallery_bootstrap_copy_tree(
 /**
  * Create a directory and verify that it is writable.
  *
- * @param string $path Filesystem path.
- * @return bool True when the condition matches.
+ * @param string $path Directory to create or check.
+ * @return bool True when the directory exists and is writable.
  */
 function gallery_bootstrap_ensure_directory(string $path): bool
 {
@@ -562,6 +577,8 @@ function gallery_bootstrap_ensure_directory(string $path): bool
  * Write the bootstrap lock file.
  *
  * @param string $path Filesystem path.
+ * @return void Writes the timestamped completion marker after ensuring its parent exists.
+ * @throws RuntimeException When the parent directory or lock file cannot be written.
  */
 function gallery_bootstrap_write_lock(string $path): void
 {
@@ -584,6 +601,7 @@ function gallery_bootstrap_write_lock(string $path): void
  * Remove a directory tree recursively.
  *
  * @param string $path Filesystem path.
+ * @return void Removes the file or tree when possible; missing paths are ignored.
  */
 function gallery_bootstrap_remove_tree(string $path): void
 {
@@ -615,8 +633,8 @@ function gallery_bootstrap_remove_tree(string $path): void
 /**
  * Build installer environment checks.
  *
- * @param string $root Root value.
- * @return array Structured result data for the caller.
+ * @param string $root Installation root checked for the bootstrap prerequisites.
+ * @return list<array{label:string,ok:bool,required:bool,detail:string}> Environment checks shown by the bootstrap page.
  */
 function gallery_bootstrap_environment_checks(string $root): array
 {
@@ -692,6 +710,8 @@ function gallery_bootstrap_render_locked(
 
 /**
  * Render the page shown after the package was already downloaded.
+ *
+ * @return void Emits the page that links to the normal installer.
  */
 function gallery_bootstrap_render_already_downloaded(): void
 {

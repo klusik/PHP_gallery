@@ -30,8 +30,8 @@
  *   2026-09-25
  */
 
-import { i18n } from './admin-core.js?v=20260512-modular-admin-v1';
-import { setupAdminNestedTabs } from './admin-nested-tabs.js?v=20261027-appearance-state-v1';
+import { i18n } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
+import { setupAdminNestedTabs } from './admin-nested-tabs.js?v=20261027-appearance-state-v1-20261203-r1';
 
 import {startGalleryImagesPreload} from './admin-gallery-images-preload.js?v=20261016-cover-in-place-v1';
 
@@ -111,6 +111,7 @@ function normalizedAdminTabHash(hash) {
  *
  * @param {HTMLElement} panel Panel value.
  * @param {boolean} isVisible Is visible flag.
+ * @return {void} Shows or hides the panel and schedules removal of its entrance class when needed.
  */
 function setAdminPanelVisibility(panel, isVisible) {
     panel.classList.remove('is-admin-panel-entering');
@@ -266,7 +267,8 @@ function syncAdminSidebarHashSelection(activeHash) {
  *
  * Used by browser-side gallery behavior.
  *
- * @param {*} root Root value.
+ * @param {ParentNode} root Document or fragment containing admin tab groups.
+ * @return {void} Delegates setup to each admin tab group in the supplied root.
  */
 export function setupAdminTabs(root = document) {
     setupAdminTabsInRoot(root);
@@ -542,6 +544,7 @@ export function activeAdminTabId(root) {
  *
  * @param {ParentNode} root DOM root that contains admin tabs.
  * @param {string} targetId Tab panel id to show.
+ * @return {void} Clicks the matching tab when the requested target is present.
  */
 export function activateAdminTabInRoot(root, targetId) {
     if (!targetId) {

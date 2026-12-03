@@ -1364,6 +1364,7 @@ function view_render_admin_database_policy_item(
  * Format foreign-key ownership and delete rules.
  *
  * @param array<string, array<string, mixed>> $foreignKeys Foreign keys.
+ * @return string Comma-separated foreign-key names, source-to-target columns and delete rules.
  */
 function view_admin_database_foreign_key_summary(array $foreignKeys): string
 {
@@ -1393,6 +1394,7 @@ function view_admin_database_foreign_key_summary(array $foreignKeys): string
  * Format ENUM and SET definitions.
  *
  * @param array<string, string> $definitions Definitions keyed by column.
+ * @return string Comma-separated column names and database definitions.
  */
 function view_admin_database_enum_set_summary(array $definitions): string
 {
@@ -1407,6 +1409,7 @@ function view_admin_database_enum_set_summary(array $definitions): string
  * Format primary-key/index column rows.
  *
  * @param array<int, array<string, mixed>> $columns Columns.
+ * @return string Comma-separated nonempty column names in their supplied order.
  */
 function view_admin_database_index_columns(array $columns): string
 {

@@ -59,6 +59,33 @@ use function Gallery\Models\viewer_token_model_remember_lock;
 use function Gallery\Models\viewer_token_model_remember_rotate;
 
 /**
+ * Allow one day to redeem a newly issued email verification token.
+ * Type: integer. Units: seconds. Scope: default email verification token lifetime.
+ * Consumers: viewer_email_verification_token_issue parameter default.
+ * Rationale: provide a one-day verification window within the accepted 5-minute to 7-day range.
+ * Value: 86400.
+ */
+const VIEWER_EMAIL_VERIFICATION_TOKEN_DEFAULT_LIFETIME_SECONDS = 86400;
+
+/**
+ * Allow one hour to redeem a newly issued password reset token.
+ * Type: integer. Units: seconds. Scope: default password reset token lifetime.
+ * Consumers: viewer_password_reset_token_issue parameter default.
+ * Rationale: limit reset authority to one hour within the accepted 5-minute to 24-hour range.
+ * Value: 3600.
+ */
+const VIEWER_PASSWORD_RESET_TOKEN_DEFAULT_LIFETIME_SECONDS = 3600;
+
+/**
+ * Bound the inactive remember-token rows removed by a locked cleanup.
+ * Type: integer. Units: inactive token rows. Scope: per-account cleanup invocation.
+ * Consumers: viewer_remember_token_cleanup_account_locked parameter default.
+ * Rationale: bound the number of inactive remember tokens removed in one locked cleanup operation.
+ * Value: 100.
+ */
+const VIEWER_REMEMBER_TOKEN_CLEANUP_DEFAULT_LIMIT = 100;
+
+/**
  * Return true only when one allowlisted viewer token table is verifiably available.
  *
  * @param string $table Allowlisted viewer token table.
@@ -113,7 +140,7 @@ function viewer_one_time_token_row_is_usable(array $row, ?int $now = null): bool
 function viewer_email_verification_token_issue(
     int $viewerAccountId,
     string $email,
-    int $lifetimeSeconds = 86400,
+    int $lifetimeSeconds = VIEWER_EMAIL_VERIFICATION_TOKEN_DEFAULT_LIFETIME_SECONDS,
 ): string {
     if (
         !viewer_accounts_enabled()
@@ -184,7 +211,7 @@ function viewer_email_verification_token_consume(string $token): ?array
 function viewer_password_reset_token_issue(
     int $viewerAccountId,
     int $securityVersion,
-    int $lifetimeSeconds = 3600,
+    int $lifetimeSeconds = VIEWER_PASSWORD_RESET_TOKEN_DEFAULT_LIFETIME_SECONDS,
 ): string {
     if (
         !viewer_accounts_enabled()
@@ -299,7 +326,7 @@ function viewer_one_time_token_consume(string $table, string $token): ?array
 function viewer_remember_token_cleanup_account_locked(
     int $viewerAccountId,
     string $now,
-    int $limit = 100,
+    int $limit = VIEWER_REMEMBER_TOKEN_CLEANUP_DEFAULT_LIMIT,
 ): int {
     return viewer_token_model_remember_cleanup($viewerAccountId, $now, $limit);
 }

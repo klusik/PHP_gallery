@@ -50,6 +50,7 @@ function adminSubtabScope(tabsRoot) {
  *
  * @param {HTMLElement} panel Panel value.
  * @param {boolean} isVisible Is visible flag.
+ * @return {void} Shows or hides the subtab panel and removes its entrance class after animation setup.
  */
 function setAdminSubtabPanelVisibility(panel, isVisible) {
     panel.classList.remove('is-admin-panel-entering');
@@ -198,6 +199,7 @@ function setupAdminNestedTabGroup(tabsRoot) {
  * Attach all reusable local Admin subtab groups in one DOM root.
  *
  * @param {ParentNode} root DOM root that contains admin subtab controls.
+ * @return {void} Attaches behavior to each subtab group in the supplied DOM root.
  */
 export function setupAdminNestedTabs(root = document) {
     root.querySelectorAll('[data-admin-subtabs]').forEach((tabsRoot) => {

@@ -79,9 +79,9 @@ function gallery_shows_filenames(array $gallery): bool
  * Manually authored image titles remain visible. Raw file names are used only
  * when the containing gallery has enabled filename display in gallery settings.
  *
- * @param array $image Image row or image data.
- * @param array $gallery Gallery row or gallery data.
- * @return string Text result for the caller.
+ * @param array{title?:string|null,filename?:string|null,...} $image Image fields used for manual-title and filename fallback.
+ * @param array{show_filenames?:int|string|null,...} $gallery Gallery filename-display setting.
+ * @return string Manually authored title, permitted filename fallback, or empty string when no public title is available.
  */
 function public_image_display_title(array $image, array $gallery): string
 {

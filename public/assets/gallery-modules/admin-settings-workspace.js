@@ -9,7 +9,7 @@
  * License: MIT License (see LICENSE file in repository)
  */
 
-import {completeAdminMutation} from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1';
+import {completeAdminMutation} from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1-20261203-r1';
 
 /**
  * Keep Settings help beside its trigger and inside the viewport.

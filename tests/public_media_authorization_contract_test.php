@@ -29,19 +29,33 @@
 declare(strict_types=1);
 
 namespace Gallery\Core {
-    /** Return the isolated authenticated user for this policy fixture. */
+    /** Return the isolated authenticated user for this policy fixture.
+     *
+     * @return array{id:int,username:string}|false Current test administrator,
+     *     or false for the anonymous request state.
+     */
     function current_user(): array|false
     {
         return $GLOBALS['public_media_authorization_user'] ?? false;
     }
 
-    /** Return a stable timestamp for unused mutation paths in this fixture. */
+    /** Return a stable timestamp for unused mutation paths in this fixture.
+     *
+     * @return string Fixed MySQL DATETIME value for any unused mutation path.
+     */
     function now_sql(): string
     {
         return '2026-09-19 00:00:00';
     }
 
-    /** Return an empty configuration value for unused compatibility paths. */
+    /** Return an empty configuration value for unused compatibility paths.
+     *
+     * @param string $key Configuration key requested by a compatibility path.
+     * @param scalar|array<array-key,mixed>|object|resource|null $default
+     *     Caller-provided fallback returned unchanged by this adapter.
+     * @return scalar|array<array-key,mixed>|object|resource|null The exact
+     *     fallback value, or null when no fallback was supplied.
+     */
     function cms_config(string $key, mixed $default = null): mixed
     {
         return $default;
@@ -49,7 +63,14 @@ namespace Gallery\Core {
 }
 
 namespace Gallery\Services {
-    /** Return one deterministic gallery from the isolated ancestry map. */
+    /** Return one deterministic gallery from the isolated ancestry map.
+     *
+     * @param int $galleryId Gallery key in the fixture ancestry map.
+     * @return array{id:int,parent_id:int|null,visibility:string,
+     *     access_listing:string,access_mode:string,access_password_hash:string|null,
+     *     access_token_hash:null,access_token_expires_at:null,nsfw_enabled:int}|null
+     *     Stored gallery policy row, or null when no row exists.
+     */
     function find_gallery(int $galleryId): ?array
     {
         $gallery =
@@ -58,7 +79,13 @@ namespace Gallery\Services {
         return is_array($gallery) ? $gallery : null;
     }
 
-    /** Return a fully available synthetic schema requirement. */
+    /** Return a fully available synthetic schema requirement.
+     *
+     * @param string $table Table name requested by the access policy.
+     * @param string $column Column name requested by the access policy.
+     * @return array{state:'available',table:string,column:string} Synthetic
+     *     available inspection result retaining the request identifiers.
+     */
     function schema_inspection_column(string $table, string $column): array
     {
         return ['state' => 'available', 'table' => $table, 'column' => $column];
@@ -103,19 +130,31 @@ namespace Gallery\Services {
         ];
     }
 
-    /** Return true for the fully available synthetic state. */
+    /** Return true for the fully available synthetic state.
+     *
+     * @param array{state?:string} $status Schema inspection result.
+     * @return bool Whether the state token is exactly available.
+     */
     function schema_inspection_is_available(array $status): bool
     {
         return ($status['state'] ?? '') === 'available';
     }
 
-    /** Return true only for an explicit synthetic missing state. */
+    /** Return true only for an explicit synthetic missing state.
+     *
+     * @param array{state?:string} $status Schema inspection result.
+     * @return bool Whether the state token is exactly missing.
+     */
     function schema_inspection_is_missing(array $status): bool
     {
         return ($status['state'] ?? '') === 'missing';
     }
 
-    /** Return true only for an explicit synthetic unknown state. */
+    /** Return true only for an explicit synthetic unknown state.
+     *
+     * @param array{state?:string} $status Schema inspection result.
+     * @return bool Whether the state token is exactly unknown.
+     */
     function schema_inspection_is_unknown(array $status): bool
     {
         return ($status['state'] ?? '') === 'unknown';

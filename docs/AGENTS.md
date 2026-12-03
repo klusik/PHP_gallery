@@ -39,22 +39,18 @@ UI does not change. Do not defer such explanations to a future release branch.
 
 Update the relevant Markdown references (for example `README.md`,
 `ARCHITECTURE.md`, `CODEMAP.md`, `DATABASE.md`, `TESTING.md`, and applicable
-`docs/*.md`) and the corresponding sections of **all four** maintained
-`docs/PHP_Gallery_Manual*.tex` sources whenever their current behavior,
-instructions, safety requirements, or architecture would otherwise be stale.
-A change to generated-artifact preparation or CI gating, for example, belongs
-in the TeX manuals' developer/maintainer reference, not only in `AGENTS.md`.
-Describe the current supported behavior in the existing topical sections;
-never append an issue-by-issue change log to a permanent manual.
+`docs/*.md`). Document internal Git, CI, test, build and release workflows in
+the maintainer references, including `TESTING.md` and `RELEASE.md`. Cover
+product usage, administration, deployment and upgrades in the corresponding
+sections of **all four** maintained `docs/PHP_Gallery_Manual*.tex` sources.
+Describe current supported behavior in the existing topical sections.
 
 Review documentation impact before the final source commit and hosted
 preparation and
 the authoritative hosted handoff qualification. The documentation updates belong
-in the same
-source candidate as the implementation. If no TeX section is affected by a
-truly internal change, explicitly record `No TeX manual impact` with a brief
-reason in the implementation handoff or issue instead of silently omitting it.
-An internal-only or CI-only label does not by itself justify omission.
+in the same source candidate as the implementation. For an internal change
+with no effect on using or administering the gallery, record
+`No TeX manual impact` with a brief reason in the implementation handoff or issue.
 
 During ordinary development update **TeX sources only**, preserving existing
 edition version/date markers. Do not compile, rewrite, inspect, or commit
@@ -83,13 +79,13 @@ indivisible constructs are valid exceptions. This is advice, never a CI gate.
 
 ### All manual language editions
 
-Every relevant product, operational, developer, testing, or release
-documentation change must keep all four maintained source editions aligned:
+Every change to user or administrator guidance must keep all four maintained
+source editions aligned:
 `docs/PHP_Gallery_Manual.tex` (English), `docs/PHP_Gallery_Manual_CZ.tex`
 (Czech), `docs/PHP_Gallery_Manual_DE.tex` (German), and
 `docs/PHP_Gallery_Manual_SV.tex` (Swedish). Keep feature coverage, compatibility
-notes, operating instructions, and developer workflows equivalent across
-languages. `scripts/prepare_release.php` updates only the English edition
+notes, and operating instructions equivalent across languages.
+`scripts/prepare_release.php` updates only the English edition
 markers, while hosted release preparation aligns all four version/date markers;
 neither writes missing manual prose. Updating English alone is not a completed
 manual-source handoff.

@@ -26,7 +26,14 @@ class FrozenSmokeDispatchTests(unittest.TestCase):
     """The diagnostic invokes the actual backend interface without update actions."""
 
     def exercise_dispatch(self, actual_version: str | Exception) -> int:
-        """Execute only the launcher prefix with an observed version backend."""
+        """Execute the launcher prefix with a controlled version backend.
+
+        Args:
+            actual_version (str | Exception): Reported PE version or native
+                loader failure returned by the fake backend.
+        Returns:
+            int: Smoke-mode exit code raised by the launcher prefix.
+        """
         launcher = Path(__file__).resolve().parents[1] / "gallery_watch_upload.pyw"
         prefix = launcher.read_text(encoding="utf-8").split("\nimport logging", 1)[0]
         backend = mock.Mock()
@@ -58,11 +65,19 @@ class FrozenSmokeDispatchTests(unittest.TestCase):
                 return result.exception.code
 
     def test_matching_version_exits_successfully(self) -> None:
-        """A matching PE version finishes without any application initialization."""
+        """Accept a matching PE version before application initialization.
+
+        Returns:
+            None: Confirms the smoke entrypoint exits successfully.
+        """
         self.assertEqual(0, self.exercise_dispatch("0.3.2"))
 
     def test_mismatch_and_native_failure_exit_nonzero(self) -> None:
-        """Both mismatched metadata and loader failure stop packaging."""
+        """Reject mismatched metadata and native version-load failures.
+
+        Returns:
+            None: Confirms each smoke-mode failure returns a nonzero exit code.
+        """
         for result in ("0.3.1", OSError("Native version library unavailable")):
             with self.subTest(result=result):
                 self.assertEqual(1, self.exercise_dispatch(result))

@@ -31,9 +31,33 @@
  *   2026-05-19
  */
 
+/**
+ * Custom event emitted when a public photo drag resolves to a destination gallery.
+ * Type: string.
+ * Units: DOM custom event name.
+ * Scope: public photo move requests within the current document.
+ * Consumers: dispatchPublicPhotoMove() and the Picture Manager move handler.
+ * Rationale: let interaction modules report normalized moves while Picture Manager owns their behavior. Value: `php-gallery:picture-manager-drop-move`.
+ */
 export const PUBLIC_PHOTO_MOVE_EVENT = 'php-gallery:picture-manager-drop-move';
 
+/**
+ * Selector for public subgallery cards that can receive dropped photos.
+ * Type: string.
+ * Units: CSS selector.
+ * Scope: visible subgallery targets in a public gallery page.
+ * Consumers: publicPhotoDropTargets() and publicPhotoDropTargetAtPoint().
+ * Rationale: constrain destinations to gallery-id elements inside the subgallery section. Value: `[data-public-subgallery-section] [data-gallery-id]`.
+ */
 const PUBLIC_SUBGALLERY_TARGET_SELECTOR = '[data-public-subgallery-section] [data-gallery-id]';
+/**
+ * Dedicated native drag payload type for comma-separated image IDs.
+ * Type: string.
+ * Units: DataTransfer MIME-like format key.
+ * Scope: one browser photo drag session.
+ * Consumers: publicPhotoImageIdsFromDataTransfer() and writePublicPhotoImageIdsToDataTransfer().
+ * Rationale: carry the gallery-specific payload alongside the plain-text compatibility fallback. Value: `application/x-php-gallery-image-ids`.
+ */
 const PHOTO_IDS_TRANSFER_TYPE = 'application/x-php-gallery-image-ids';
 
 /**
@@ -71,7 +95,7 @@ export function publicPhotoDropTargets(sourceGalleryId, root = document) {
  *
  * @param {number} clientX Pointer X coordinate.
  * @param {number} clientY Pointer Y coordinate.
- * @param {object} options Optional behavior flags.
+ * @param {{sourceGalleryId?: string, ignoreWithinSelector?: string}} options Source gallery and optional hit-test exclusion selector.
  * @return {HTMLElement|null} Destination subgallery card, or null.
  */
 export function publicPhotoDropTargetAtPoint(clientX, clientY, options = {}) {
@@ -106,6 +130,7 @@ export function publicPhotoDropTargetAtPoint(clientX, clientY, options = {}) {
  *
  * @param {string} sourceGalleryId Current source gallery ID.
  * @param {boolean} isActive Whether drop targets should look available.
+ * @return {void} Toggles the drop-ready class and clears hover state when inactive.
  */
 export function setPublicPhotoDropTargetsActive(sourceGalleryId, isActive) {
     publicPhotoDropTargets(sourceGalleryId).forEach((target) => {
@@ -121,6 +146,7 @@ export function setPublicPhotoDropTargetsActive(sourceGalleryId, isActive) {
  *
  * @param {HTMLElement|null} activeTarget Target currently under the pointer.
  * @param {string} sourceGalleryId Current source gallery ID.
+ * @return {void} Highlights the active target and clears hover styling from other eligible targets.
  */
 export function highlightPublicPhotoDropTarget(activeTarget, sourceGalleryId) {
     publicPhotoDropTargets(sourceGalleryId).forEach((target) => {
@@ -164,6 +190,7 @@ export function publicPhotoImageIdsFromDataTransfer(dataTransfer) {
  *
  * @param {DataTransfer|null} dataTransfer Browser native drag data.
  * @param {string[]} imageIds Image IDs selected for movement.
+ * @return {void} Writes the serialized image IDs and move effect into the native drag payload when available.
  */
 export function writePublicPhotoImageIdsToDataTransfer(dataTransfer, imageIds) {
     if (!dataTransfer) {
@@ -183,6 +210,7 @@ export function writePublicPhotoImageIdsToDataTransfer(dataTransfer, imageIds) {
  *
  * @param {string} destinationGalleryId Destination gallery ID.
  * @param {string[]} imageIds Image IDs to move.
+ * @return {void} Dispatches the canonical document event with normalized destination and image IDs.
  */
 export function dispatchPublicPhotoMove(destinationGalleryId, imageIds) {
     document.dispatchEvent(new CustomEvent(PUBLIC_PHOTO_MOVE_EVENT, {

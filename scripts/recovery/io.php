@@ -35,7 +35,12 @@ use RuntimeException;
 require_once dirname(__DIR__, 2) . '/app/helpers_files.php';
 require_once dirname(__DIR__, 2) . '/app/integrity.php';
 
-/** Errors contain fixed codes only: paths, JSON values and exception messages stay private. */
+/** Reject failed recovery preconditions using a fixed error code only.
+ *
+ * @param bool $condition Whether the required safety or I/O condition holds.
+ * @param string $code Fixed code used as the exception message on failure.
+ * @return void Returns normally when the condition is true; otherwise throws `RuntimeException` with the supplied code.
+ */
 function demand(bool $condition, string $code): void
 {
     if (!$condition) {
@@ -59,13 +64,22 @@ function json_text(array $value): string
     );
 }
 
-/** Bind evidence to the complete ordered JSON document; any edit invalidates it. */
+/** Bind evidence to the complete ordered JSON document; any edit invalidates it.
+ *
+ * @param array<string,mixed> $value Evidence document whose key and item order is preserved by JSON encoding.
+ * @return string Lowercase SHA-256 fingerprint of the encoded document.
+ */
 function fingerprint(array $value): string
 {
     return hash('sha256', json_text($value));
 }
 
-/** Compare canonical paths using the host filesystem case convention. */
+/** Compare canonical paths using the host filesystem case convention.
+ *
+ * @param string $left First canonical path.
+ * @param string $right Second canonical path.
+ * @return bool True when paths match after slash/trailing-separator normalization and host-specific case handling.
+ */
 function same_path(string $left, string $right): bool
 {
     $left = rtrim(str_replace('\\', '/', $left), '/');
@@ -131,7 +145,12 @@ function external_directory(string $path): string
     return $resolved;
 }
 
-/** Apply the existing containment owner with consistent Windows path casing. */
+/** Apply the existing containment owner with consistent Windows path casing.
+ *
+ * @param string $root Canonical path that must contain the candidate.
+ * @param string $path Canonical candidate path.
+ * @return bool True when the shared filesystem policy considers the candidate inside the root.
+ */
 function contains_path(string $root, string $path): bool
 {
     if (PHP_OS_FAMILY === 'Windows') {
@@ -202,7 +221,12 @@ function regular_file(string $path): string
     return $resolved;
 }
 
-/** Resolve an approved relative file strictly beneath its isolated root. */
+/** Resolve an approved relative file strictly beneath its isolated root.
+ *
+ * @param string $root Isolated evidence root.
+ * @param string $relative Validated forward-slash relative file path.
+ * @return string Canonical readable regular-file path beneath the root; throws a fixed-code exception for invalid or unsafe paths.
+ */
 function contained_file(string $root, string $relative): string
 {
     $path = regular_file($root . '/' . relative_path($relative));
@@ -294,7 +318,12 @@ function timestamp(mixed $value): int
     return $parsed;
 }
 
-/** Reject missing and unexpected fields rather than retaining arbitrary metadata. */
+/** Reject missing and unexpected fields rather than retaining arbitrary metadata.
+ *
+ * @param array<string,mixed> $value Document fields to compare.
+ * @param list<string> $expected Exact required field names.
+ * @return void Returns normally for an exact key-set match; otherwise throws the fixed `invalid_fields` error.
+ */
 function keys(array $value, array $expected): void
 {
     $actual = array_keys($value);
@@ -303,13 +332,21 @@ function keys(array $value, array $expected): void
     demand($actual === $expected, 'invalid_fields');
 }
 
-/** Recognize a lowercase SHA-256 receipt without interpreting its source. */
+/** Recognize a lowercase SHA-256 receipt without interpreting its source.
+ *
+ * @param string|bool|int|float|array{...}|object|resource|null $value Candidate receipt value; non-string values do not match.
+ * @return bool True only for a lowercase 64-character hexadecimal string.
+ */
 function digest(mixed $value): bool
 {
     return is_string($value) && preg_match('/^[a-f0-9]{64}$/D', $value) === 1;
 }
 
-/** Recognize bounded integer counts and second-based recovery targets. */
+/** Recognize bounded integer counts and second-based recovery targets.
+ *
+ * @param string|bool|int|float|array{...}|object|resource|null $value Candidate count or target value; only integers are accepted.
+ * @return bool True only for an integer from zero through 2147483647 inclusive.
+ */
 function nonnegative(mixed $value): bool
 {
     return is_int($value) && $value >= 0 && $value <= 2147483647;

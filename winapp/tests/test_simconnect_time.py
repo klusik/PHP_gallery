@@ -33,6 +33,7 @@ from uploader.watcher.utc_preference import UtcPreference
 from test_simconnect import FakeSimConnectDLL, NativeFunction, packet_header
 from test_redesign import MAIN
 
+# Purpose: Bound release barriers and joins around held native UTC calls.
 # Type: float; Units: seconds; Scope: UTC native fixture; Consumers: barriers.
 # Rationale: Five seconds bounds a broken fake-native barrier without using sleeps.
 UTC_FIXTURE_BARRIER_SECONDS = 5.0

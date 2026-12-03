@@ -50,7 +50,49 @@ use function Gallery\Models\thumbnail_maintenance_model_inventory_state;
 use function Gallery\Models\thumbnail_maintenance_model_rows;
 use function Gallery\Models\thumbnail_maintenance_model_rows_by_ids;
 
+/**
+ * Store the latest completed dry-run thumbnail maintenance report.
+ * Type: string. Units: app-setting key. Scope: one installation-wide report.
+ * Consumers: report persistence, load, and invalidation helpers.
+ * Rationale: A stable setting key lets the Admin media card reuse the last
+ *     completed report across requests.
+ */
 const THUMBNAIL_MAINTENANCE_LAST_CHECK_SETTING = 'thumbnail_maintenance_last_check_report';
+
+/**
+ * Default the number of source rows inspected by one dry-run batch.
+ * Type: int. Units: images per batch. Scope: one thumbnail check continuation.
+ * Consumers: thumbnail_maintenance_check_batch default argument.
+ * Rationale: 150 bounds each pass while leaving the existing 500-row hard cap.
+ */
+const THUMBNAIL_MAINTENANCE_CHECK_DEFAULT_BATCH_SIZE = 150;
+
+/**
+ * Bound gallery summaries retained in the durable dry-run report.
+ * Type: int. Units: gallery rows. Scope: one persisted maintenance report.
+ * Consumers: thumbnail_maintenance_finalize_check_report.
+ * Rationale: Fifty rows keep the report readable and bounded; truncation is
+ *     explicitly reported to callers.
+ */
+const THUMBNAIL_MAINTENANCE_REPORT_GALLERY_LIMIT = 50;
+
+/**
+ * Bound affected image IDs retained in the durable dry-run report.
+ * Type: int. Units: image IDs. Scope: one persisted maintenance report.
+ * Consumers: report accumulation and finalization.
+ * Rationale: Two thousand IDs preserve a useful exact repair set while
+ *     bounding the app-setting payload; truncation is explicitly reported.
+ */
+const THUMBNAIL_MAINTENANCE_REPORT_IMAGE_ID_LIMIT = 2000;
+
+/**
+ * Keep dashboard thumbnail summaries fresh for a short cache interval.
+ * Type: int. Units: seconds. Scope: one gallery-scoped summary cache entry.
+ * Consumers: cached summary lookup and its non-warming variant.
+ * Rationale: Three minutes avoids repeated filesystem scans while explicit
+ *     generation invalidation makes maintenance changes visible immediately.
+ */
+const THUMBNAIL_MAINTENANCE_SUMMARY_CACHE_TTL_SECONDS = 180;
 
 /**
  * Return maintenance status for a limited set of thumbnail sizes.
@@ -585,14 +627,15 @@ function thumbnail_maintenance_check_report_from_rows(
  * Build one dry-run thumbnail check batch.
  *
  * @param ?list<int|string> $galleryIds Optional gallery scope; null selects the full inventory.
- * @param int $offset Starting offset.
- * @param int $batchSize Batch size value.
+ * @param int $offset Zero-based row offset for this continuation.
+ * @param int $batchSize Maximum source rows requested for this pass; defaults
+ *     to the service batch policy and is clamped to 1..500.
  * @return array{checked_at:string,images_scanned:int,images_with_missing:int,missing_variants:int,webp_skipped:int,invalid_geometry_detected:int,limited:bool,affected_gallery_count:int,affected_galleries:list<array{id:int,title:string,folder_path:string,images_with_missing:int,missing_variants:int,sample_images:list<array{id:int,filename:string,missing_variants:int}>}>,affected_galleries_truncated:bool,affected_image_ids:list<int>,affected_image_ids_truncated:bool,inventory_fingerprint:string,total:int,processed:int,next_offset:int,done:bool} One dry-run batch and progress state.
  */
 function thumbnail_maintenance_check_batch(
     ?array $galleryIds = null,
     int $offset = 0,
-    int $batchSize = 150,
+    int $batchSize = THUMBNAIL_MAINTENANCE_CHECK_DEFAULT_BATCH_SIZE,
 ): array {
     if ($galleryIds !== null) {
         $galleryIds = array_values(array_unique(array_filter(
@@ -729,7 +772,7 @@ function thumbnail_maintenance_merge_check_reports(
         )),
         static fn(int $id): bool => $id > 0,
     )));
-    $affectedImageLimit = 2000;
+    $affectedImageLimit = THUMBNAIL_MAINTENANCE_REPORT_IMAGE_ID_LIMIT;
     $base['affected_image_ids_truncated'] =
         !empty($base['affected_image_ids_truncated'])
         || !empty($addition['affected_image_ids_truncated'])
@@ -753,15 +796,15 @@ function thumbnail_maintenance_finalize_check_report(array $report): array
 {
     $affectedGalleryRows = array_values(array_filter(
         (array) ($report['affected_galleries'] ?? []),
-        static fn($row): bool => is_array($row),
+        static fn(mixed $row): bool => is_array($row),
     ));
     $affectedGalleryCount = count($affectedGalleryRows);
-    $storedGalleryLimit = 50;
+    $storedGalleryLimit = THUMBNAIL_MAINTENANCE_REPORT_GALLERY_LIMIT;
     $affectedImageIds = array_values(array_unique(array_filter(
         array_map('intval', (array) ($report['affected_image_ids'] ?? [])),
         static fn(int $id): bool => $id > 0,
     )));
-    $storedImageLimit = 2000;
+    $storedImageLimit = THUMBNAIL_MAINTENANCE_REPORT_IMAGE_ID_LIMIT;
 
     $report['affected_gallery_count'] = $affectedGalleryCount;
     $report['affected_galleries'] = array_slice(
@@ -786,8 +829,9 @@ function thumbnail_maintenance_finalize_check_report(array $report): array
 /**
  * Return an empty dry thumbnail check report.
  *
- * @param ?array $galleryIds Gallery ids value.
- * @return array<string mixed>.
+ * @param ?list<int|string> $galleryIds Optional gallery scope; null means the
+ *     full image inventory used to compute the report fingerprint.
+ * @return array{checked_at:string,images_scanned:int,images_with_missing:int,missing_variants:int,webp_skipped:int,invalid_geometry_detected:int,limited:bool,affected_gallery_count:int,affected_galleries:list<array{id:int,title:string,folder_path:string,images_with_missing:int,missing_variants:int,sample_images:list<array{id:int,filename:string,missing_variants:int}>}>,affected_galleries_truncated:bool,affected_image_ids:list<int>,affected_image_ids_truncated:bool,inventory_fingerprint:string} Empty report with the complete dry-run report shape.
  */
 function thumbnail_maintenance_empty_check_report(?array $galleryIds = null): array
 {
@@ -995,14 +1039,16 @@ function thumbnail_maintenance_debug_image_statuses(array $imageIds): array
  * next admin load.
  *
  * @param ?list<int|string> $galleryIds Optional gallery scope; null selects the full inventory.
- * @param int $maxImagesToScan Max images to scan value.
- * @param int $ttlSeconds Ttl seconds value.
+ * @param int $maxImagesToScan Maximum image rows to inspect when rebuilding;
+ *     defaults to the existing 1000-image dashboard scan bound.
+ * @param int $ttlSeconds Maximum cache age in seconds; defaults to the
+ *     summary cache policy and retains the existing 30-second floor.
  * @return array{images_scanned:int,images_with_missing:int,missing_variants:int,webp_skipped:int,limited:bool,inventory_fingerprint:string} Fresh or cached scan totals tied to the inventory fingerprint.
  */
 function cached_thumbnail_maintenance_summary(
     ?array $galleryIds = null,
     int $maxImagesToScan = 1000,
-    int $ttlSeconds = 180,
+    int $ttlSeconds = THUMBNAIL_MAINTENANCE_SUMMARY_CACHE_TTL_SECONDS,
 ): array {
     // $galleryIds stores the normalized optional gallery scope used by both cache keys and summary queries.
     $galleryIds = $galleryIds === null
@@ -1071,14 +1117,16 @@ function cached_thumbnail_maintenance_summary(
  * actions still use thumbnail_maintenance_summary() and can refresh the cache.
  *
  * @param ?list<int|string> $galleryIds Optional gallery scope; null selects the full inventory.
- * @param int $maxImagesToScan Max images to scan value.
- * @param int $ttlSeconds Ttl seconds value.
+ * @param int $maxImagesToScan Maximum image rows to inspect when rebuilding;
+ *     defaults to the existing 1000-image dashboard scan bound.
+ * @param int $ttlSeconds Maximum cache age in seconds; defaults to the
+ *     summary cache policy and retains the existing 30-second floor.
  * @return array{images_scanned:int,images_with_missing:int,missing_variants:int,webp_skipped:int,limited:bool,inventory_fingerprint:string,deferred?:bool} Fresh cached totals, or an empty-scope result marked deferred.
  */
 function cached_thumbnail_maintenance_summary_if_available(
     ?array $galleryIds = null,
     int $maxImagesToScan = 1000,
-    int $ttlSeconds = 180,
+    int $ttlSeconds = THUMBNAIL_MAINTENANCE_SUMMARY_CACHE_TTL_SECONDS,
 ): array {
     // $galleryIds stores the normalized optional gallery scope used by both cache keys and summary queries.
     $galleryIds = $galleryIds === null
@@ -1247,7 +1295,8 @@ function thumbnail_maintenance_summary_cache_clear(?array &$diagnostics = null):
 /**
  * Invalidate the thumbnail-maintenance summary cache and return nested timing only for Admin Test Run diagnostics.
  *
- * @return array<string,mixed>
+ * @return array<string,mixed> Empty diagnostics when not requested; otherwise
+ *     nested cache-invalidation timing records collected by the helper.
  */
 function thumbnail_maintenance_summary_cache_clear_diagnostic(): array
 {

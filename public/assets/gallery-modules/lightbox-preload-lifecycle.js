@@ -19,13 +19,42 @@
  */
 
 /**
+ * Bound how long idle scheduling may wait before draining queued previews.
+ * Type: number. Units: milliseconds. Scope: one idle queue drain request.
+ * Consumers: scheduler.requestIdleCallback() timeout.
+ * Rationale: preserve the existing upper bound for deferred preview work.
+ */
+const LIGHTBOX_PRELOAD_IDLE_TIMEOUT_MILLISECONDS = 350;
+
+/**
+ * Yield briefly before draining when idle callbacks are unavailable.
+ * Type: number. Units: milliseconds. Scope: fallback queue drain request.
+ * Consumers: scheduler.setTimeout() fallback.
+ * Rationale: preserve the existing delay before background work enters the queue.
+ */
+const LIGHTBOX_PRELOAD_TIMER_FALLBACK_MILLISECONDS = 80;
+
+/**
+ * Browser scheduling operations used by the preview queue.
+ * @typedef {Object} LightboxPreloadScheduler
+ * @property {function(function():void, {timeout:number}):number} [requestIdleCallback] Schedule a low-priority drain with a finite timeout.
+ * @property {function(number):void} [cancelIdleCallback] Cancel an idle callback handle.
+ * @property {function(function():void, number):number} setTimeout Schedule the fallback drain.
+ * @property {function(number):void} clearTimeout Cancel the fallback timer handle.
+ */
+
+/**
  * Own the nearby-preview queue for one lightbox setup instance.
  *
  * The viewer supplies authorized sources, decoding, and connection policy. This
  * module owns only queue generations, concurrency, scheduling, and cancellation;
  * it never selects media, changes the DOM, or owns foreground navigation tokens.
+ *
+ * @param {{signal:AbortSignal, preload:function(string, {signal:AbortSignal}, string):Promise<unknown>|unknown, concurrency:function():number, onError?:function(unknown, string):void, scheduler?:LightboxPreloadScheduler}} options Lifecycle owner signal, authorized preload operation, concurrency provider and optional scheduler/diagnostics hooks.
+ * @returns {{enqueue:function(string, string, number=):void, reset:function({abortActive?:boolean=}):void, dispose:function():void, generation:number, signal:AbortSignal, snapshot:function():{queued:number, queuedSources:number, active:number, generation:number, scheduled:boolean, disposed:boolean}}} Frozen queue lifecycle API.
  */
-export function createLightboxPreloadLifecycle({signal, preload, concurrency, onError = () => {}, scheduler = globalThis}) {
+export function createLightboxPreloadLifecycle(options) {
+    const {signal, preload, concurrency, onError = () => {}, scheduler = globalThis} = options;
     // lightboxPreloadQueue holds nearby preview work so opening a photo does not start all downloads at once.
     const lightboxPreloadQueue = [];
     // lightboxQueuedSources prevents duplicate queued work while still allowing cached image reuse.
@@ -42,7 +71,9 @@ export function createLightboxPreloadLifecycle({signal, preload, concurrency, on
     let lightboxPreloadDrainUsesIdleCallback = false;
     let disposed = false;
 
-    /** Schedule a low-priority drain of the nearby-image preload queue. */
+    /** Schedule a low-priority drain of the nearby-image preload queue.
+     * @returns {void} Schedules one idle callback or fallback timer when none is pending.
+     */
     function scheduleLightboxPreloadDrain() {
         if (lightboxPreloadDrainHandle !== null || disposed) {
             return;
@@ -60,14 +91,17 @@ export function createLightboxPreloadLifecycle({signal, preload, concurrency, on
         };
         if (typeof scheduler.requestIdleCallback === 'function') {
             lightboxPreloadDrainUsesIdleCallback = true;
-            lightboxPreloadDrainHandle = scheduler.requestIdleCallback(drain, {timeout: 350});
+            lightboxPreloadDrainHandle = scheduler.requestIdleCallback(drain, {timeout: LIGHTBOX_PRELOAD_IDLE_TIMEOUT_MILLISECONDS});
             return;
         }
         lightboxPreloadDrainUsesIdleCallback = false;
-        lightboxPreloadDrainHandle = scheduler.setTimeout(drain, 80);
+        lightboxPreloadDrainHandle = scheduler.setTimeout(drain, LIGHTBOX_PRELOAD_TIMER_FALLBACK_MILLISECONDS);
     }
 
-    /** Cancel queued nearby-image preload work that has not started yet. */
+    /** Cancel queued nearby-image preload work that has not started yet.
+     * @param {{abortActive?:boolean}} [options={}] Whether to abort active background preloads and advance their cancellation signal.
+     * @returns {void} Clears queued work and the pending drain; active work is aborted unless disabled.
+     */
     function resetLightboxPreloadQueue(options = {}) {
         if (disposed) {
             return;
@@ -91,7 +125,12 @@ export function createLightboxPreloadLifecycle({signal, preload, concurrency, on
         }
     }
 
-    /** Add one low-priority nearby-image preload to the queue. */
+    /** Add one low-priority nearby-image preload to the queue.
+     * @param {string} src Authorized image source to preload.
+     * @param {string} reason Diagnostic reason for the queued preload.
+     * @param {number} [generation=lightboxPreloadGeneration] Queue generation that owns the request.
+     * @returns {void} Queues the source once when the lifecycle and generation are current.
+     */
     function queueDecodedLightboxPreload(src, reason, generation = lightboxPreloadGeneration) {
         if (!src || disposed || generation !== lightboxPreloadGeneration || lightboxQueuedSources.has(src)) {
             return;
@@ -101,7 +140,10 @@ export function createLightboxPreloadLifecycle({signal, preload, concurrency, on
         scheduleLightboxPreloadDrain();
     }
 
-    /** Start queued nearby-image preloads within the current concurrency limit. */
+    /**
+     * Start queued nearby-image preloads within the current concurrency limit.
+     * @returns {void} Starts eligible queued work and consumes synchronous preload failures.
+     */
     function drainLightboxPreloadQueue() {
         const limit = concurrency();
         while (!disposed && activeLightboxPreloads < limit && lightboxPreloadQueue.length > 0) {
@@ -125,7 +167,10 @@ export function createLightboxPreloadLifecycle({signal, preload, concurrency, on
         }
     }
 
-    /** Release one settled preload slot and schedule remaining work for a live owner. */
+    /**
+     * Release one settled preload slot and schedule remaining work for a live owner.
+     * @returns {void} Decrements active work and schedules another drain when queued items remain.
+     */
     function releaseSlot() {
         activeLightboxPreloads = Math.max(0, activeLightboxPreloads - 1);
         if (!disposed && lightboxPreloadQueue.length > 0) {
@@ -133,7 +178,11 @@ export function createLightboxPreloadLifecycle({signal, preload, concurrency, on
         }
     }
 
-    /** Report a synchronous preload failure without letting diagnostics interrupt the queue. */
+    /** Report a synchronous preload failure without letting diagnostics interrupt the queue.
+     * @param {unknown} error Synchronous error thrown by the preload operation.
+     * @param {string} src Source whose preload failed.
+     * @returns {void} Invokes optional diagnostics and consumes any diagnostics exception.
+     */
     function reportError(error, src) {
         try {
             onError(error, src);
@@ -142,7 +191,10 @@ export function createLightboxPreloadLifecycle({signal, preload, concurrency, on
         }
     }
 
-    /** Permanently retire this setup instance; closing the viewer uses reset instead. */
+    /**
+     * Permanently retire this setup instance; closing the viewer uses reset instead.
+     * @returns {void} Clears queued work, aborts active preloads, and removes the owner abort listener.
+     */
     function dispose() {
         if (disposed) {
             return;
@@ -162,8 +214,10 @@ export function createLightboxPreloadLifecycle({signal, preload, concurrency, on
         enqueue: queueDecodedLightboxPreload,
         reset: resetLightboxPreloadQueue,
         dispose,
+        /** Current generation; reset advances it to invalidate stale queue entries. @returns {number} Monotonic generation for this lifecycle instance. */
         get generation() { return lightboxPreloadGeneration; },
         // Immediate current-preview warming shares cancellation, but not queue slots.
+        /** Signal used by active preloads; aborting reset replaces it for reopened work. @returns {AbortSignal} Current nearby-preload cancellation signal. */
         get signal() { return lightboxPreloadAbortController.signal; },
         snapshot: () => ({
             queued: lightboxPreloadQueue.length,

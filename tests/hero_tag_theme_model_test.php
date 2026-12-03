@@ -59,12 +59,23 @@ namespace Gallery\Core {
         public function fetchAll(): array;
     }
 
+    /** Database operations consumed by the hero-tag aggregate fixture. */
+    interface HeroTagThemeDatabaseFixture
+    {
+        /**
+         * Prepare the tag-usage query for the in-memory statement fixture.
+         *
+         * @param string $sql Query supplied by the production tag-usage model.
+         * @return HeroTagThemeStatementFixture Statement that records the execution and exposes fixture rows.
+         */
+        public function prepare(string $sql): HeroTagThemeStatementFixture;
+    }
+
     /**
      * Minimal database accessor used by the tag-usage sorting fixture.
-     *
-     * @return object Fake PDO-compatible object for the focused aggregate query.
+     * @return HeroTagThemeDatabaseFixture Fake database exposing the prepared aggregate statement.
      */
-    function db(): object
+    function db(): HeroTagThemeDatabaseFixture
     {
         return $GLOBALS['hero_tag_theme_test_db'];
     }
@@ -279,7 +290,7 @@ namespace {
     // The fake database returns the aggregate rows that the real bounded UNION query would return.
     $GLOBALS['hero_tag_theme_test_db'] = new
     /** Minimal PDO-compatible adapter for the tag-usage aggregate query fixture. */
-    class {
+    class implements \Gallery\Core\HeroTagThemeDatabaseFixture {
         /** @var string Last prepared SQL for contract assertions. */
         public string $sql = '';
 

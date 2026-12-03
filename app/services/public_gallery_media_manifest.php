@@ -48,8 +48,8 @@ use function Gallery\Services\url_rewrite_should_emit_clean_urls;
 /**
  * Return unique image rows keyed by their database id.
  *
- * @param array $images Image rows to normalize.
- * @return array<int,array<string,mixed>> Image rows keyed by id.
+ * @param list<array{id?:int|string,...}> $images Visible gallery image rows; IDs are cast to positive integers.
+ * @return array<int,array{id?:int|string,...}> First row for each positive image ID, keyed by ID; duplicate/invalid IDs are omitted.
  */
 function public_gallery_media_manifest_images_by_id(array $images): array
 {

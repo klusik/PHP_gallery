@@ -142,7 +142,9 @@ self.addEventListener('message', (event) => {
 /**
  * Process one image file and return generated variants.
  *
- * @param {Record<string, *>} payload Worker payload.
+ * @param {{id:number|string,file:File,sizes:Array<number|string>,formats:string[],jpegQuality?:number,webpQuality?:number}} payload Source file identity and requested thumbnail variants.
+ * @returns {Promise<void>} Posts the prepared original and variants through the worker message channel.
+ * @throws {Error} When decoding, canvas encoding, file validation, or original format detection fails.
  */
 async function processUploadImage(payload) {
     if (!self.OffscreenCanvas || !self.createImageBitmap) {
@@ -488,7 +490,7 @@ function readExifIfd(view, tiffStart, ifdOffset, segmentEnd, littleEndian) {
  * @param {number} valueCount TIFF value count.
  * @param {number} segmentEnd APP1 segment end offset.
  * @param {boolean} littleEndian Whether TIFF data is little-endian.
- * @return {*} Decoded value.
+ * @return {string|number|number[]|{numerator:number,denominator:number}|null} Decoded ASCII, numeric, rational, or byte-array tag value.
  */
 function readExifTagValue(view, tiffStart, valueFieldOffset, type, valueCount, segmentEnd, littleEndian) {
     const typeSizes = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 9: 4, 10: 8};
@@ -603,7 +605,7 @@ function firstString(...values) {
 /**
  * Normalize one EXIF ASCII value.
  *
- * @param {*} value Value to normalize.
+ * @param {unknown} value EXIF value that may be a scalar or an array.
  * @return {string} Clean string.
  */
 function cleanExifString(value) {
@@ -627,7 +629,7 @@ function exifDateToSql(value) {
 /**
  * Return a normalized EXIF orientation value.
  *
- * @param {*} value Orientation tag value.
+ * @param {unknown} value Orientation tag scalar or single-value array.
  * @return {number} Orientation from 1 to 8.
  */
 function normalizedExifOrientation(value) {
@@ -638,7 +640,7 @@ function normalizedExifOrientation(value) {
 /**
  * Convert a rational EXIF field to a JavaScript number.
  *
- * @param {*} value EXIF value.
+ * @param {unknown} value Scalar, array, or rational object returned by EXIF decoding.
  * @return {number} Numeric value or zero.
  */
 function numberFromExifValue(value) {
@@ -654,7 +656,7 @@ function numberFromExifValue(value) {
 /**
  * Convert an EXIF field to an integer when possible.
  *
- * @param {*} value EXIF value.
+ * @param {unknown} value Scalar, array, or rational object returned by EXIF decoding.
  * @return {number|null} Integer value or null.
  */
 function integerFromExifValue(value) {
@@ -679,7 +681,7 @@ function compactDecimal(value, places = 2) {
 /**
  * Convert EXIF focal length to display text.
  *
- * @param {*} value EXIF focal length value.
+ * @param {unknown} value EXIF rational or numeric focal length value.
  * @return {string|null} Display text or null.
  */
 function focalLengthText(value) {
@@ -690,7 +692,7 @@ function focalLengthText(value) {
 /**
  * Convert EXIF aperture to display text.
  *
- * @param {*} value EXIF aperture value.
+ * @param {unknown} value EXIF rational or numeric aperture value.
  * @return {string|null} Display text or null.
  */
 function apertureText(value) {
@@ -701,7 +703,7 @@ function apertureText(value) {
 /**
  * Convert EXIF exposure time to display text.
  *
- * @param {*} value EXIF exposure time value.
+ * @param {{numerator?:number|string,denominator?:number|string}|number|string|null} value EXIF rational or scalar exposure time.
  * @return {string|null} Display text or null.
  */
 function exposureTimeText(value) {
@@ -736,7 +738,7 @@ function gpsMetadataFromIfd(gpsIfd) {
 /**
  * Convert one GPS coordinate from degrees/minutes/seconds to decimal degrees.
  *
- * @param {*} value GPS rational value.
+ * @param {Array<unknown>} value GPS degrees, minutes, and seconds rational values.
  * @param {string} ref Coordinate reference.
  * @return {number|null} Decimal coordinate or null.
  */
@@ -760,8 +762,8 @@ function gpsCoordinate(value, ref) {
 /**
  * Convert EXIF GPS altitude to meters.
  *
- * @param {*} value Altitude rational value.
- * @param {*} ref Altitude reference value.
+ * @param {unknown} value EXIF altitude rational or numeric value.
+ * @param {number|string|Array<number|string>} ref EXIF altitude sign flag, optionally in a one-value array.
  * @return {number|null} Altitude value or null.
  */
 function gpsAltitude(value, ref) {
@@ -781,7 +783,7 @@ function gpsAltitude(value, ref) {
  * Remove null, empty string, and undefined values from an object.
  *
  * @param {Record<string, *>} value Object to compact.
- * @return {Record<string, *>} Compacted object.
+ * @return {Record<string, unknown>} Copy omitting null, undefined, and empty-string properties.
  */
 function compactObject(value) {
     const result = {};
@@ -867,7 +869,7 @@ function detectImageFormatFromSignature(bytes) {
 /**
  * Create a store-only ZIP blob from named blob entries.
  *
- * @param {*} entries Entries value.
+ * @param {Array<{path:string,blob:Blob}>} entries Named file entries to encode in the ZIP archive.
  * @return {Promise<Blob>} ZIP blob.
  */
 async function createStoreOnlyZipBlob(entries) {

@@ -68,13 +68,23 @@ namespace Gallery\Services {
         return $text;
     }
 
-    /** In-memory setting reader used only by the focused inventory test. */
+    /** Read one in-memory setting used by the focused inventory test.
+     *
+     * @param string $key Setting identifier to read.
+     * @param ?string $default Value returned when the key is not stored.
+     * @return ?string Stored setting value, or the supplied fallback.
+     */
     function app_setting(string $key, ?string $default = null): ?string
     {
         return $GLOBALS['feature_policy_inventory_settings'][$key] ?? $default;
     }
 
-    /** In-memory setting writer used only by the focused inventory test. */
+    /** Write one in-memory setting used by the focused inventory test.
+     *
+     * @param string $key Setting identifier to update.
+     * @param string $value Setting value retained by the fixture.
+     * @return void Subsequent fixture reads observe the written value.
+     */
     function set_app_setting(string $key, string $value): void
     {
         $GLOBALS['feature_policy_inventory_settings'][$key] = $value;

@@ -73,11 +73,60 @@
  *   2026-08-09
  */
 
+/**
+ * Select server-marked thumbnails for the selected gallery's passive report.
+ * Type: string. Units: CSS selector. Scope: renderer diagnostics.
+ * Consumers: all DOM thumbnail measurements.
+ * Rationale: server markup marks only images belonging to the active renderer pipeline.
+ */
 const PUBLIC_THUMBNAIL_DIAGNOSTIC_SELECTOR = 'img[data-public-thumbnail-rendering-mode]';
+/**
+ * Debounce passive DOM and Resource Timing refreshes during viewer activity.
+ * Type: number. Units: milliseconds. Scope: scroll, resize, load, and resource samples.
+ * Consumers: scheduleRefresh() debounce timer.
+ * Rationale: coalesce rapid events without materially delaying the diagnostic report.
+ */
 const PUBLIC_THUMBNAIL_DIAGNOSTIC_REFRESH_MS = 120;
-const PUBLIC_THUMBNAIL_PROGRESSIVE_MODULE_URL = './progressive-thumbnail-renderer.js?v=20260824-aspect-aware-thumbnail-selection';
+/**
+ * Load the existing progressive scheduler's read-only aggregate diagnostics.
+ * Type: string. Units: module URL. Scope: progressive renderer report details.
+ * Consumers: publicThumbnailDiagnosticProgressiveState().
+ * Rationale: query the existing scheduler without starting a separate renderer instance.
+ */
+const PUBLIC_THUMBNAIL_PROGRESSIVE_MODULE_URL = './progressive-thumbnail-renderer.js?v=20260824-aspect-aware-thumbnail-selection-v2-20261203-r1';
+/**
+ * Keep copied feedback visible briefly after a successful copy.
+ * Type: number. Units: milliseconds. Scope: diagnostic copy button label.
+ * Consumers: copy button feedback reset timer.
+ * Rationale: preserve existing visible feedback interval.
+ */
+const PUBLIC_THUMBNAIL_DIAGNOSTIC_COPIED_FEEDBACK_MS = 1400;
+/**
+ * Capture initial late image-resource measurements shortly after page load.
+ * Type: number. Units: milliseconds. Scope: first delayed report refresh.
+ * Consumers: setupPublicThumbnailRenderDiagnostics() timer.
+ * Rationale: include resources finishing just after the initial sample.
+ */
+const PUBLIC_THUMBNAIL_DIAGNOSTIC_EARLY_SAMPLE_MS = 350;
+/**
+ * Capture image-resource measurements after progressive requests have started.
+ * Type: number. Units: milliseconds. Scope: second delayed report refresh.
+ * Consumers: setupPublicThumbnailRenderDiagnostics() timer.
+ * Rationale: preserve the existing intermediate snapshot timing.
+ */
+const PUBLIC_THUMBNAIL_DIAGNOSTIC_MIDDLE_SAMPLE_MS = 1200;
+/**
+ * Capture a final early-page sample after the main thumbnail wave settles.
+ * Type: number. Units: milliseconds. Scope: third delayed report refresh.
+ * Consumers: setupPublicThumbnailRenderDiagnostics() timer.
+ * Rationale: preserve the existing later snapshot timing.
+ */
+const PUBLIC_THUMBNAIL_DIAGNOSTIC_LATE_SAMPLE_MS = 3200;
 
-/** Resolve one possibly relative media URL into the absolute form used by Resource Timing. */
+/** Resolve one possibly relative media URL into the absolute form used by Resource Timing.
+ * @param {string} value Candidate media URL.
+ * @returns {string} Absolute URL, or an empty string when it cannot be resolved.
+ */
 function publicThumbnailDiagnosticAbsoluteUrl(value) {
     const raw = String(value || '').trim();
     if (!raw) {
@@ -90,7 +139,10 @@ function publicThumbnailDiagnosticAbsoluteUrl(value) {
     }
 }
 
-/** Parse width-descriptor candidates from one srcset string. */
+/** Parse width-descriptor candidates from one srcset string.
+ * @param {string} srcset Responsive or progressive srcset text.
+ * @returns {Array<{url:string, width:number}>} Valid positive width candidates in source order.
+ */
 export function parsePublicThumbnailDiagnosticSrcset(srcset) {
     return String(srcset || '')
         .split(',')
@@ -107,7 +159,10 @@ export function parsePublicThumbnailDiagnosticSrcset(srcset) {
         .filter(Boolean);
 }
 
-/** Return a compact human-readable byte count without pretending unavailable Resource Timing bytes are known. */
+/** Return a compact human-readable byte count without pretending unavailable Resource Timing bytes are known.
+ * @param {number} bytes Reported byte count, where zero remains a known zero value.
+ * @returns {string} Rounded bytes or compact KiB/MiB text.
+ */
 export function formatPublicThumbnailDiagnosticBytes(bytes) {
     const value = Math.max(0, Number(bytes) || 0);
     if (value < 1024) {
@@ -119,7 +174,10 @@ export function formatPublicThumbnailDiagnosticBytes(bytes) {
     return `${(value / (1024 * 1024)).toFixed(2)} MiB`;
 }
 
-/** Collect every candidate URL and width descriptor already exposed by selected-gallery picture markup. */
+/** Collect every candidate URL and width descriptor already exposed by selected-gallery picture markup.
+ * @param {HTMLImageElement[]} images Server-rendered, renderer-marked thumbnail images.
+ * @returns {Map<string, number>} Absolute candidate URL to width descriptor; zero marks an unclassified current src.
+ */
 function publicThumbnailDiagnosticCandidateMap(images) {
     const widthsByUrl = new Map();
     images.forEach((image) => {
@@ -145,7 +203,10 @@ function publicThumbnailDiagnosticCandidateMap(images) {
     return widthsByUrl;
 }
 
-/** Count numeric values and return a width-sorted report fragment. */
+/** Count numeric values and return a width-sorted report fragment.
+ * @param {number[]} widths Candidate widths, with zero representing unknown width.
+ * @returns {string} Sorted width and count summary, or `none` when empty.
+ */
 function publicThumbnailDiagnosticWidthHistogram(widths) {
     const counts = new Map();
     widths.forEach((width) => {
@@ -162,7 +223,10 @@ function publicThumbnailDiagnosticWidthHistogram(widths) {
         .join(', ');
 }
 
-/** Return min/average/max CSS card widths for the currently rendered selected-gallery thumbnails. */
+/** Return min/average/max CSS card widths for the currently rendered selected-gallery thumbnails.
+ * @param {HTMLImageElement[]} images Marked thumbnail images in the selected gallery.
+ * @returns {string} CSS-pixel minimum, average and maximum, or `unknown` when none are measurable.
+ */
 function publicThumbnailDiagnosticCardWidths(images) {
     const widths = images
         .map((image) => {
@@ -177,7 +241,11 @@ function publicThumbnailDiagnosticCardWidths(images) {
     return `${Math.min(...widths).toFixed(1)} / ${(total / widths.length).toFixed(1)} / ${Math.max(...widths).toFixed(1)} CSS px`;
 }
 
-/** Read the current browser-selected URL width for each marked thumbnail without causing any additional image work. */
+/** Read the current browser-selected URL width for each marked thumbnail without causing any additional image work.
+ * @param {HTMLImageElement[]} images Marked thumbnail images in DOM order.
+ * @param {Map<string, number>} widthsByUrl Known candidate URL widths gathered from existing markup.
+ * @returns {number[]} Selected candidate widths in image order; zero means unknown.
+ */
 function publicThumbnailDiagnosticCurrentWidths(images, widthsByUrl) {
     return images.map((image) => {
         const currentUrl = publicThumbnailDiagnosticAbsoluteUrl(image.currentSrc || image.getAttribute('src') || '');
@@ -188,7 +256,10 @@ function publicThumbnailDiagnosticCurrentWidths(images, widthsByUrl) {
     });
 }
 
-/** Return Resource Timing entries that correspond only to candidate URLs already present in selected-gallery cards. */
+/** Return Resource Timing entries that correspond only to candidate URLs already present in selected-gallery cards.
+ * @param {Map<string, number>} widthsByUrl Candidate URLs already present in selected-gallery markup.
+ * @returns {PerformanceResourceTiming[]} Matching resource entries, or an empty list when unsupported.
+ */
 function publicThumbnailDiagnosticResourceEntries(widthsByUrl) {
     if (!('performance' in window) || typeof performance.getEntriesByType !== 'function') {
         return [];
@@ -196,7 +267,10 @@ function publicThumbnailDiagnosticResourceEntries(widthsByUrl) {
     return performance.getEntriesByType('resource').filter((entry) => widthsByUrl.has(String(entry.name || '')));
 }
 
-/** Load aggregate progressive scheduler diagnostics without starting or reinitializing the renderer. */
+/** Load aggregate progressive scheduler diagnostics without starting or reinitializing the renderer.
+ * @param {string} mode Effective server-selected renderer mode.
+ * @returns {Promise<object|null>} Read-only scheduler snapshot, or null when inactive or unavailable.
+ */
 async function publicThumbnailDiagnosticProgressiveState(mode) {
     if (mode !== 'progressive') {
         return null;
@@ -211,7 +285,10 @@ async function publicThumbnailDiagnosticProgressiveState(mode) {
     }
 }
 
-/** Build the full copy-friendly comparison report from current DOM and Resource Timing state. */
+/** Build the full copy-friendly comparison report from current DOM and Resource Timing state.
+ * @param {HTMLElement} panel Server-rendered admin diagnostic panel with renderer metadata.
+ * @returns {Promise<string>} Plain-text renderer, layout, request and scheduler measurements.
+ */
 async function publicThumbnailDiagnosticReport(panel) {
     const mode = String(panel.dataset.thumbnailRenderingMode || 'unknown');
     const serverTotalMs = Number(panel.dataset.serverTotalMs || 0);
@@ -280,7 +357,10 @@ async function publicThumbnailDiagnosticReport(panel) {
     return lines.join('\n');
 }
 
-/** Copy the current readonly report with a legacy selection fallback for restricted clipboard contexts. */
+/** Copy the current readonly report with a legacy selection fallback for restricted clipboard contexts.
+ * @param {HTMLTextAreaElement} textarea Readonly report field to copy.
+ * @returns {Promise<void>} Copies the field or selects it and invokes the browser copy command.
+ */
 async function copyPublicThumbnailDiagnosticReport(textarea) {
     const value = textarea.value;
     if (navigator.clipboard?.writeText) {
@@ -293,7 +373,9 @@ async function copyPublicThumbnailDiagnosticReport(textarea) {
     textarea.setSelectionRange(0, 0);
 }
 
-/** Initialize the live admin-only thumbnail renderer comparison report when its server-rendered panel is present. */
+/** Initialize the live admin-only thumbnail renderer comparison report when its server-rendered panel is present.
+ * @returns {void} Binds passive report updates and the optional copy action once per panel.
+ */
 export function setupPublicThumbnailRenderDiagnostics() {
     const panel = document.querySelector('[data-public-thumbnail-diagnostics]');
     if (!panel || panel.dataset.diagnosticsBound === '1') {
@@ -331,7 +413,7 @@ export function setupPublicThumbnailRenderDiagnostics() {
             copyButton.textContent = copyButton.dataset.copiedLabel || 'Copied';
             window.setTimeout(() => {
                 copyButton.textContent = original;
-            }, 1400);
+            }, PUBLIC_THUMBNAIL_DIAGNOSTIC_COPIED_FEEDBACK_MS);
         } catch (_) {
             textarea.focus();
             textarea.select();
@@ -351,7 +433,7 @@ export function setupPublicThumbnailRenderDiagnostics() {
     }
 
     scheduleRefresh();
-    window.setTimeout(scheduleRefresh, 350);
-    window.setTimeout(scheduleRefresh, 1200);
-    window.setTimeout(scheduleRefresh, 3200);
+    window.setTimeout(scheduleRefresh, PUBLIC_THUMBNAIL_DIAGNOSTIC_EARLY_SAMPLE_MS);
+    window.setTimeout(scheduleRefresh, PUBLIC_THUMBNAIL_DIAGNOSTIC_MIDDLE_SAMPLE_MS);
+    window.setTimeout(scheduleRefresh, PUBLIC_THUMBNAIL_DIAGNOSTIC_LATE_SAMPLE_MS);
 }

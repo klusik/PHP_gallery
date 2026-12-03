@@ -31,7 +31,7 @@
  *   2026-10-04
  */
 
-import { i18n } from './admin-core.js?v=20260512-modular-admin-v1';
+import { i18n } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
 
 /**
  * Attach the shared storage refresh action to the active storage page.

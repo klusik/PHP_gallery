@@ -87,8 +87,10 @@ namespace {
     require_once __DIR__ . '/../app/services/schema_inspection.php';
     require_once __DIR__ . '/../app/services/presentation_schema_policy.php';
 
-    /**
-     * Fail the test process with one message.
+    /** Fail the test process with one message.
+     *
+     * @param string $message Diagnostic written to STDERR before failure exit.
+     * @return never This helper terminates the test process with status 1.
      */
     function presentation_policy_fail(string $message): never
     {
@@ -96,8 +98,11 @@ namespace {
         exit(1);
     }
 
-    /**
-     * Require a boolean condition.
+    /** Require a boolean condition.
+     *
+     * @param bool $condition Whether the presentation schema contract holds.
+     * @param string $message Failure context passed to the terminating helper.
+     * @return void Returns normally only when the condition is true.
      */
     function presentation_policy_assert(bool $condition, string $message): void
     {

@@ -429,8 +429,9 @@ namespace Gallery\Services {
     /**
      * Strictly normalize the fixture Admin upload source-format adapter.
      *
-     * @param mixed $value Candidate value.
-     * @return string Canonical value.
+     * @param scalar|array<array-key,mixed>|object|null $value Untrusted
+     *     candidate; the fixture accepts only the two documented mode strings.
+     * @return 'server_supported'|'phone_jpeg' Normalized allowed upload mode.
      */
     function admin_upload_client_format_mode_validate(mixed $value): string
     {
@@ -443,7 +444,12 @@ namespace Gallery\Services {
         return trim($value);
     }
 
-    /** Strictly normalize the fixture upload auto-rename adapter. */
+    /** Strictly normalize the fixture upload auto-rename adapter.
+     *
+     * @param scalar|array<array-key,scalar|null>|object|null $value Candidate
+     *     from the setting adapter; only string 0 or 1 is accepted.
+     * @return '0'|'1' Normalized enabled/disabled value.
+     */
     function admin_upload_auto_rename_setting_normalize(mixed $value): string
     {
         if (!is_string($value) || !in_array(trim($value), ['0', '1'], true)) {
@@ -456,7 +462,8 @@ namespace Gallery\Services {
      * Strictly normalize one fixture browser-upload scalar.
      *
      * @param string $id Registered browser-upload setting identifier.
-     * @param string $value Candidate setting value; other types are rejected.
+     * @param scalar|array<array-key,mixed>|object|null $value Candidate setting
+     *     value; only string 0 or 1 is accepted.
      * @return string Normalized fixture value.
      */
     function browser_upload_safe_scalar_normalize(
@@ -473,7 +480,13 @@ namespace Gallery\Services {
         return trim($value);
     }
 
-    /** Strictly normalize one fixture telemetry scalar. */
+    /** Strictly normalize one fixture telemetry scalar.
+     *
+     * @param string $id Registered telemetry setting identifier.
+     * @param scalar|array<array-key,mixed>|object|null $value Candidate value;
+     *     only string 0 or 1 is accepted.
+     * @return '0'|'1' Normalized enabled/disabled value.
+     */
     function telemetry_admin_setting_normalize(string $id, mixed $value): string
     {
         if (
@@ -486,7 +499,12 @@ namespace Gallery\Services {
         return trim($value);
     }
 
-    /** Persist a fixture Admin upload mode through its owner adapter. */
+    /** Persist a fixture Admin upload mode through its owner adapter.
+     *
+     * @param scalar|array<array-key,mixed>|object|null $value Candidate mode
+     *     passed to the production-shaped adapter.
+     * @return 'server_supported'|'phone_jpeg' Persisted normalized format mode.
+     */
     function save_admin_upload_client_format_mode(mixed $value): string
     {
         $normalized = admin_upload_client_format_mode_validate($value);
@@ -494,7 +512,12 @@ namespace Gallery\Services {
         return $normalized;
     }
 
-    /** Persist a fixture upload auto-rename value through its owner adapter. */
+    /** Persist a fixture upload auto-rename value through its owner adapter.
+     *
+     * @param scalar|array<array-key,mixed>|object|null $value Candidate value
+     *     passed to the normalization adapter.
+     * @return '0'|'1' Persisted normalized enabled/disabled value.
+     */
     function save_admin_upload_auto_rename_setting(mixed $value): string
     {
         $normalized = admin_upload_auto_rename_setting_normalize($value);
@@ -502,7 +525,13 @@ namespace Gallery\Services {
         return $normalized;
     }
 
-    /** Persist a fixture browser-upload scalar through its owner adapter. */
+    /** Persist a fixture browser-upload scalar through its owner adapter.
+     *
+     * @param string $id Registered browser-upload setting identifier.
+     * @param scalar|array<array-key,mixed>|object|null $value Candidate value
+     *     passed to the normalization adapter.
+     * @return '0'|'1' Persisted normalized enabled/disabled value.
+     */
     function browser_upload_safe_scalar_save(string $id, mixed $value): string
     {
         $normalized = browser_upload_safe_scalar_normalize($id, $value);
@@ -510,7 +539,13 @@ namespace Gallery\Services {
         return $normalized;
     }
 
-    /** Persist a fixture telemetry scalar through its owner adapter. */
+    /** Persist a fixture telemetry scalar through its owner adapter.
+     *
+     * @param string $id Registered telemetry setting identifier.
+     * @param scalar|array<array-key,scalar|null>|object|null $value Candidate
+     *     from the setting adapter passed to normalization.
+     * @return '0'|'1' Persisted normalized enabled/disabled value.
+     */
     function telemetry_admin_setting_save(string $id, mixed $value): string
     {
         $normalized = telemetry_admin_setting_normalize($id, $value);
@@ -518,7 +553,10 @@ namespace Gallery\Services {
         return $normalized;
     }
 
-    /** Return the fixture telemetry settings schema status. */
+    /** Return the fixture telemetry settings schema status.
+     *
+     * @return array{state:string} Current configured telemetry schema state.
+     */
     function presentation_telemetry_settings_schema_status(): array
     {
         return ['state' => (string) $GLOBALS['wizard_telemetry_schema_state']];

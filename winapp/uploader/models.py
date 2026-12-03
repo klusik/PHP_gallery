@@ -21,7 +21,7 @@ Data models used by the Windows uploader import and activity workflows.
 
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Dict, List, Optional, Union
 import time
 import uuid
 
@@ -155,7 +155,7 @@ class ImportItem:
         state (str): Current item state.
         attempt_count (int): Number of upload attempts made.
         reason (str): Human-readable skip/failure detail.
-        server_result (Dict[str, Any]): Small server result object safe to
+        server_result (Dict[str, JsonValue]): Small server result object safe to
             persist locally.
         last_update (float): Unix timestamp of the last state transition.
         from_archive (bool): Whether the local path is temporary ZIP staging
@@ -171,14 +171,24 @@ class ImportItem:
     state: str = "discovered"
     attempt_count: int = 0
     reason: str = ""
-    server_result: Dict[str, Any] = field(default_factory=dict)
+    server_result: Dict[str, JsonValue] = field(default_factory=dict)
     last_update: float = field(default_factory=time.time)
     from_archive: bool = False
     local_decode: str = "unknown"
 
     @classmethod
     def create(cls, path: Path, source_label: Optional[str] = None, from_archive: bool = False) -> "ImportItem":
-        """Create a new item with a stable random identifier."""
+        """Create an item with a stable identifier and current source size.
+
+        Args:
+            path (Path): Local source file selected for import.
+            source_label (Optional[str]): Optional source description shown in
+                the import history; an omitted or empty label uses the path text.
+            from_archive (bool): Whether the source is extracted ZIP staging.
+        Returns:
+            ImportItem: New discovered item with a random ID and best-effort
+                file size; a stat failure records zero bytes.
+        """
         try:
             size = int(path.stat().st_size)
         except OSError:
@@ -213,13 +223,26 @@ class ImportItem:
         self.reason = reason
         self.last_update = time.time()
 
-    def to_dict(self) -> Dict[str, Any]:
-        """Return a JSON-compatible item dictionary."""
+    def to_dict(self) -> Dict[str, JsonValue]:
+        """Return the item as a JSON-compatible dictionary.
+
+        Returns:
+            Dict[str, JsonValue]: Serialized item fields, including its
+                JSON-valued server result when present.
+        """
         return asdict(self)
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "ImportItem":
-        """Build one item from persisted JSON data."""
+    def from_dict(cls, data: Dict[str, JsonValue]) -> "ImportItem":
+        """Build one item from persisted JSON data.
+
+        Args:
+            data (Dict[str, JsonValue]): Serialized item fields and optional
+                server-result mapping.
+        Returns:
+            ImportItem: Reconstructed item with defaults for absent or invalid
+                state labels.
+        """
         state = str(data.get("state", "discovered") or "discovered")
         if state not in ITEM_STATES:
             state = "failed_retryable"
@@ -295,8 +318,19 @@ class ImportJob:
     restart_client_thumbnails: bool | None = None
 
     @classmethod
-    def create(cls, source_kind: str, source_label: str, target_gallery_label: str) -> "ImportJob":
-        """Create a new empty import job."""
+    def create(
+        cls, source_kind: str, source_label: str, target_gallery_label: str,
+    ) -> "ImportJob":
+        """Create a new empty import job with a stable random identifier.
+
+        Args:
+            source_kind (str): Import source category, such as files, folder or
+                zip.
+            source_label (str): Human-readable source description.
+            target_gallery_label (str): Non-secret target label for history.
+        Returns:
+            ImportJob: New job with no items and zeroed progress counters.
+        """
         return cls(
             id=uuid.uuid4().hex,
             source_kind=source_kind,
@@ -305,7 +339,12 @@ class ImportJob:
         )
 
     def counts(self) -> Dict[str, int]:
-        """Return aggregate counts derived from current item states."""
+        """Return aggregate counts derived from current item states.
+
+        Returns:
+            Dict[str, int]: Counts for discovered, accepted, uploaded, failed,
+                cancelled, duplicates, active and skipped items.
+        """
         result = {
             "discovered": len(self.items),
             "accepted": len(self.items),
@@ -330,7 +369,13 @@ class ImportJob:
         return result
 
     def recoverable(self) -> bool:
-        """Return whether the job contains work that can be resumed or retried."""
+        """Return whether the job contains resumable or retryable work.
+
+        Returns:
+            bool: Whether any item is in a state listed by
+                ``RECOVERABLE_ITEM_STATES``, except a finished job with no such
+                remaining item.
+        """
         if self.finished_at and not any(item.state in RECOVERABLE_ITEM_STATES for item in self.items):
             return False
         return any(item.state in RECOVERABLE_ITEM_STATES for item in self.items)
@@ -356,8 +401,13 @@ class ImportJob:
             )
         )
 
-    def to_dict(self) -> Dict[str, Any]:
-        """Return a JSON-compatible job dictionary."""
+    def to_dict(self) -> Dict[str, JsonValue]:
+        """Return the job and its items as a JSON-compatible dictionary.
+
+        Returns:
+            Dict[str, JsonValue]: Serialized job fields with each item converted
+                to its JSON-compatible mapping.
+        """
         data = asdict(self)
         data["items"] = [item.to_dict() for item in self.items]
         return data
@@ -419,11 +469,12 @@ class ImportJob:
         return state, thumbnails
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "ImportJob":
+    def from_dict(cls, data: Dict[str, JsonValue]) -> "ImportJob":
         """Build one typed accepted job from its persisted JSON object.
 
         Args:
-            data (Dict[str, Any]): Serialized ImportJob fields and item objects.
+            data (Dict[str, JsonValue]): Serialized ImportJob fields and item
+                objects.
         Returns:
             ImportJob: Reconstructed mutable job with legacy pause defaults.
         Raises:
@@ -483,5 +534,9 @@ class ImportPlan:
     warnings: List[str] = field(default_factory=list)
 
     def accepted_paths(self) -> List[Path]:
-        """Return local accepted paths that can be passed to the upload worker."""
+        """Return accepted local paths for the upload worker.
+
+        Returns:
+            List[Path]: Paths from all items admitted to this import plan.
+        """
         return [Path(item.path) for item in self.job.items]

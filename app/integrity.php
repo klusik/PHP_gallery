@@ -40,6 +40,14 @@ require_once __DIR__ . '/release_file_policy.php';
 
 use function Gallery\Services\t;
 
+/**
+ * Maximum age of a cached integrity status before it is recalculated.
+ * Type: integer.
+ * Units: seconds.
+ * Scope: integrity status cache for this application installation.
+ * Consumers: integrity status reader.
+ * Rationale: reuse recent full-tree verification while refreshing stale status daily.
+ */
 const CMS_INTEGRITY_CACHE_TTL = 86400;
 
 /**

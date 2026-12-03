@@ -45,12 +45,41 @@ require_once dirname(__DIR__) . '/policy_constants.php';
 require_once __DIR__ . '/gallery_edit_concurrency.php';
 require_once __DIR__ . '/gallery_description_layout_compatibility.php';
 
+/**
+ * Identify the manifest contract version used by gallery migration peers.
+ * Type: int. Units: protocol version. Scope: one migration manifest exchange.
+ * Consumers: manifest creation and incoming manifest compatibility checks.
+ * Rationale: Version 2 preserves the current source/target field contract.
+ */
 const GALLERY_MIGRATION_PROTOCOL_VERSION = 2;
 
+/**
+ * Retain the module's named HTTP timeout value without changing its public
+ * namespace value.
+ * Type: int. Units: seconds. Scope: intended migration request timeout.
+ * Consumers: none in the current repository; the active timeout resolver uses
+ *     GALLERY_MIGRATION_RECONNECT_SECONDS as its default instead.
+ * Rationale: This declaration is currently unused; preserve it pending an
+ *     owner decision about removal or a future explicit consumer.
+ */
 const GALLERY_MIGRATION_TIMEOUT_SECONDS = 45;
 
+/**
+ * Default the migration reconnect interval and timeout resolver fallback.
+ * Type: int. Units: seconds. Scope: one resumable migration job/request.
+ * Consumers: reconnect settings normalization and request timeout fallback.
+ * Rationale: Thirty seconds bounds idle polling and remains the established
+ *     service default.
+ */
 const GALLERY_MIGRATION_RECONNECT_SECONDS = 30;
 
+/**
+ * Bound the assets accepted or planned in one gallery migration package.
+ * Type: int. Units: assets. Scope: one migration package/manifest.
+ * Consumers: package planning, validation, and decoded manifest admission.
+ * Rationale: 2048 caps large transfers and parsing work without changing the
+ *     existing supported package size.
+ */
 const GALLERY_MIGRATION_PACKAGE_MAX_ASSETS = 2048;
 
 // This module is split into focused part files under app/services/gallery_migration/.

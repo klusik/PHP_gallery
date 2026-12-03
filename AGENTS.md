@@ -100,26 +100,25 @@ controllers own HTTP/auth/CSRF/responses/prepared view models; views own present
 Find existing owners; pass semantic inputs, never SQL fragments. Views cannot
 discover domain policy. Never add MVC baseline debt.
 
-[The complete authoring rules](docs/AGENT_AUTHORING.md) are mandatory, including
-all declaration/type/header/policy details and narrow exceptions; this summary
-grants no exemption:
+[The complete authoring rules](docs/AGENT_AUTHORING.md) govern declarations,
+types, headers, policies and narrow exceptions.
 
 - New sources need native-comment Project, Repository, tracked File, Module Type,
   Purpose, Responsibilities, Author (Rudolf Klusal), License. Correct copied paths.
-- Changed/new named functions/methods need purpose, every typed/described parameter
-  (defaults/nullable/variadic too), all return variants including void/None/failure,
-  concrete collection/object shapes. No bare array/Object/mixed/any. PHPDoc/JSDoc
-  precedes declarations; Python first-inside docstrings use typed Google
-  `Args:`/`Returns:`. Native types are independent; PHP constructor/destructor
-  return docs have no native return type.
-- Every class, anonymous included, needs purpose docs. Anonymous callbacks/arrows
-  and variables/constants/properties need no declaration docstring; nested named
-  declarations do. Explicit PHP callback parameters need native types. Preserve
-  comments/reasoning; no helpers just for docs or docblocks inside arguments.
-- Numeric policies, tools/tests included, require named constants/config and
-  purpose, `Type:` (or @var/@type), `Units:`, `Scope:`, `Consumers:`, `Rationale:`,
-  value/reason at each site. Headers do not substitute; explain structural literals
-  locally. Preserve scanner budgets/scope; tooling exemptions exclude no inventory.
+- Document changed or new named functions and methods with purpose, typed and
+  described parameters, defaults, nullability, variadics, all return variants, and
+  concrete collection/object shapes. Use PHPDoc/JSDoc above declarations and typed
+  Google `Args:`/`Returns:` in Python docstrings. Native types apply independently.
+  Document PHP constructor/destructor returns without declaring native return types.
+- Document every class, including anonymous classes, and nested named declarations.
+  Anonymous callbacks/arrows and variables/constants/properties are exempt from
+  declaration docstrings. Type explicit PHP callback parameters natively. Preserve
+  reasoning in comments and keep docs attached to their declaration or policy owner.
+- Name numeric policies in code/config, including tooling and fixtures. State the
+  value, purpose, `Type:` or `@var`/`@type`, `Units:`, `Scope:`, `Consumers:` and
+  `Rationale:` at the owner. Explain structural literals locally.
+- Maintain zero reliable findings across the entire admitted tree. Repair violations
+  at source and preserve fail-closed coverage, classifier checks and frozen evidence.
 - Changed fallbacks need reason, protected behavior/environment, owner and
   retirement proof/permanent-support rationale. Record high-impact regression/
   usage evidence (or unknown) in lifecycle docs; retain support until safe
@@ -162,8 +161,9 @@ draft and publication.
 - Review the whole diff/new files, tools/fixtures included; check declarations,
   headers/paths, types/shapes and policy comments.
 - Preserve MVC, security/routes and Admin contracts; finish permanent docs with code.
-- Update all four affected TeX sources or record `No TeX manual impact` with reason.
-  Follow docs rules for PDFs, markers and typography.
+- Keep user and administrator guidance aligned in all four affected TeX sources.
+  For internal changes, update the maintainer references and record
+  `No TeX manual impact` with reason. Follow docs rules for PDFs, markers and typography.
 - PATCH_NOTES.md, packages/installers and release actions require their authorized
   lifecycle. Use focused imperative commits; explain behavior, schema/filesystem
   impact and validation.

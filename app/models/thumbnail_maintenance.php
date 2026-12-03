@@ -196,6 +196,8 @@ function thumbnail_maintenance_model_inventory_state(?array $galleryIds): array
 
 /**
  * Delete all durable generated thumbnail-variant metadata rows.
+ *
+ * @return void Clears the variant table so metadata can be rebuilt from the current assets.
  */
 function thumbnail_maintenance_model_clear_variant_metadata(): void
 {

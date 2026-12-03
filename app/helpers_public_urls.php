@@ -445,7 +445,7 @@ function image_public_thumbnail_urls(
 /**
  * Build the canonical public URL for one gallery.
  *
- * @param array $gallery Gallery row or gallery data.
+ * @param array{url_path?:string|null,slug?:string|null,folder_path?:string|null,title?:string|null} $gallery Gallery path, slug, folder and title values used to construct the canonical route.
  * @return string Canonical public URL for the gallery.
  */
 function canonical_url_for_gallery(array $gallery): string
@@ -456,8 +456,8 @@ function canonical_url_for_gallery(array $gallery): string
 /**
  * Return the best public title for one gallery page.
  *
- * @param array $gallery Gallery row or gallery data.
- * @return string Text result for the caller.
+ * @param array{folder_path?:string,title?:string,description?:string,_content_localization?:array{title?:string,description?:string}} $gallery Gallery metadata fields used for the localized public title.
+ * @return string Best public gallery title from localized data, sidecar metadata or the folder name.
  */
 function gallery_seo_title(array $gallery): string
 {
@@ -469,8 +469,8 @@ function gallery_seo_title(array $gallery): string
 /**
  * Return the best public description for one gallery page.
  *
- * @param array $gallery Gallery row or gallery data.
- * @return string Text result for the caller.
+ * @param array{folder_path?:string,title?:string,description?:string,_content_localization?:array{title?:string,description?:string}} $gallery Gallery metadata fields used for the localized public description.
+ * @return string Best public gallery description with the resolved title as its final fallback.
  */
 function gallery_seo_description(array $gallery): string
 {

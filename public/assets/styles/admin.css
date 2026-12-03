@@ -282,7 +282,6 @@
     line-height: 1;
     opacity: 0;
     transform: translateY(0.75rem);
-    transition: opacity 0.18s ease, transform 0.18s ease, box-shadow 0.18s ease;
 }
 .back-to-top-button[data-scroll-to-bottom-button] {
     grid-row: 2;
@@ -535,9 +534,6 @@
         font-size: clamp(1.8rem, 9vw, 2.5rem);
     }
 }
-.public-page .gallery-card {
-    transition: transform 0.16s ease, box-shadow 0.16s ease;
-}
 
 .public-page .gallery-card:hover,
 .public-page .gallery-card:focus-within {
@@ -601,7 +597,6 @@
     -webkit-backdrop-filter: blur(4px);
     box-shadow: none;
     line-height: 1;
-    transition: background-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
 }
 
 /* Keeps the vote overlay anchored to the actual picture instead of the surrounding card chrome. */
@@ -621,7 +616,6 @@
     color: var(--accent-dark);
     font-weight: 800;
     line-height: 1;
-    transition: background-color 140ms ease, box-shadow 140ms ease;
 }
 
 /* Overrides the generic vote-row span width inside image overlays so the arrow, score, and hover buttons stay compact. */
@@ -652,7 +646,6 @@
     overflow: hidden;
     pointer-events: none;
     transform: translateX(-0.25rem);
-    transition: max-width 140ms ease, opacity 140ms ease, transform 140ms ease;
 }
 
 /* Reveals the vote buttons on hover and keyboard focus. */
@@ -792,7 +785,6 @@
 }
 .leaflet-fade-anim .leaflet-tile {
     opacity: 0;
-    transition: opacity 0.2s linear;
     will-change: opacity;
 }
 .leaflet-fade-anim .leaflet-tile-loaded {
@@ -2480,7 +2472,6 @@ body.admin-image-order-active {
     font-size: 0.84rem;
     font-weight: 760;
     line-height: 1;
-    transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease, color 0.16s ease, transform 0.16s ease;
 }
 
 .admin-log-severity-choice span::before {
@@ -4394,7 +4385,6 @@ button.gallery-row-action.secondary {
     color: var(--admin-accent, #2271b1);
     font-size: 1.1rem;
     line-height: 1;
-    transition: transform 0.16s ease;
 }
 
 .patch-notes-picker.is-open .patch-notes-picker-chevron {
@@ -4420,7 +4410,6 @@ button.gallery-row-action.secondary {
     pointer-events: none;
     transform: translateY(-0.25rem) scale(0.985);
     transform-origin: top left;
-    transition: opacity 0.14s ease, transform 0.14s ease;
 }
 
 .patch-notes-picker.is-open .patch-notes-picker-menu {
@@ -4473,7 +4462,6 @@ button.gallery-row-action.secondary {
     color: #334155;
     text-align: left;
     cursor: pointer;
-    transition: background 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease, color 0.12s ease;
 }
 
 .patch-notes-version-option:hover,

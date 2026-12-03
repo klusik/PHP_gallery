@@ -81,7 +81,10 @@ function maintenance_center_log_lifecycle(
     }
 }
 
-/** Return a translated browser-safe plan without changing persisted immutable plan data. */
+/** Prepare translated task labels for browser presentation without mutating persisted plan data.
+ * @param array{tasks?:array<array-key,array{label?:string,key?:string,label_key?:string,...}>,...} $plan Immutable analyzed Maintenance Center plan.
+ * @return array{tasks?:list<array{label?:string,key?:string,label_key?:string,display_label?:string,...}>,...} Presentation copy with invalid task entries omitted.
+ */
 function maintenance_center_present_plan(array $plan): array
 {
     $presented = $plan;
@@ -103,7 +106,10 @@ function maintenance_center_present_plan(array $plan): array
     return $presented;
 }
 
-/** Extract completed report evidence from persisted state. */
+/** Extract report evidence from the top-level or verification task state.
+ * @param array<string,mixed> $state Decoded persisted Maintenance Center job state.
+ * @return array<string,mixed> Report payload, or an empty array when no report is stored.
+ */
 function maintenance_center_report_from_state(array $state): array
 {
     if (is_array($state['report'] ?? null)) {
@@ -113,7 +119,12 @@ function maintenance_center_report_from_state(array $state): array
     return is_array($report) ? $report : [];
 }
 
-/** Return one actor-authorized job status for page/AJAX presentation. */
+/** Load and present a job only when it belongs to the requesting actor.
+ * @param int $jobId Maintenance Center job identifier.
+ * @param int $actorId Authenticated administrator account identifier.
+ * @return array<string,mixed> Browser-facing job status and presentation data.
+ * @throws RuntimeException When the job is missing or belongs to another actor.
+ */
 function maintenance_center_job_status(int $jobId, int $actorId): array
 {
     $row = maintenance_center_model_job($jobId);

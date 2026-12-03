@@ -23,7 +23,11 @@ import {
     ADMIN_SETTINGS_SEARCH_HIGHLIGHT_MS,
 } from './admin-interaction-policy.js?v=20260920-admin-interaction-policy-v1';
 
-/** Normalize searchable text while keeping matching friendly across translated accents. */
+/**
+ * Normalize searchable text while keeping matching friendly across translated accents.
+ * @param {unknown} value Any value coerced to text; falsy values become empty text.
+ * @return {string} Trimmed lowercase text with combining accent marks removed.
+ */
 function normalizeSettingsSearchText(value) {
     return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase().trim();
 }
@@ -179,7 +183,11 @@ function setupAdminSettingsSearchRoot(root) {
     document.addEventListener('pointerdown', (event) => { if (!root.contains(event.target)) closeResults(); });
 }
 
-/** Initialize all centralized Settings search controls in a document fragment. */
+/**
+ * Initialize all centralized Settings search controls in a document fragment.
+ * @param {ParentNode} root Document or fragment containing Settings search controls.
+ * @return {void} Attaches search behavior to each matching unbound root in the supplied scope.
+ */
 export function setupAdminSettingsSearch(root = document) {
     root.querySelectorAll('[data-admin-settings-search]').forEach(setupAdminSettingsSearchRoot);
 }

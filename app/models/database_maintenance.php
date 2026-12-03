@@ -40,7 +40,13 @@ use RuntimeException;
 use Throwable;
 use function Gallery\Core\db;
 
-/** Quote one validated database identifier. */
+/**
+ * Validate and quote an identifier used in a maintenance query.
+ *
+ * @param string $identifier Candidate table or column identifier.
+ * @return string Backtick-quoted identifier ready for a model-owned SQL statement.
+ * @throws RuntimeException When the identifier contains unsupported characters.
+ */
 function database_maintenance_model_quote_identifier(string $identifier): string
 {
     if (preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $identifier) !== 1) {
@@ -49,7 +55,17 @@ function database_maintenance_model_quote_identifier(string $identifier): string
     return '`' . $identifier . '`';
 }
 
-/** Return raw information_schema rows needed to normalize the current schema inventory. */
+/**
+ * Read the metadata used to construct the database schema inventory.
+ *
+ * @param string $databaseName Schema name bound to each information_schema query.
+ * @return array{
+ *     tables:list<array{TABLE_NAME:string,ENGINE:string|null,...}>,
+ *     columns:list<array{TABLE_NAME:string,COLUMN_NAME:string,DATA_TYPE:string,...}>,
+ *     indexes:list<array{TABLE_NAME:string,INDEX_NAME:string,COLUMN_NAME:string|null,...}>,
+ *     constraints:list<array{TABLE_NAME:string,CONSTRAINT_NAME:string,COLUMN_NAME:string,...}>
+ * } Raw table, column, index and constraint rows in their stable query order.
+ */
 function database_maintenance_model_schema_inventory_rows(string $databaseName): array
 {
     $queries = [

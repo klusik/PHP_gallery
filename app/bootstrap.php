@@ -38,23 +38,32 @@ namespace Gallery\Core;
 
 /**
  * Identify the installed application release for compatibility and update checks.
- *
  * @var string
- * Units: dotted release identifier. Scope: installation-wide application identity.
- * Consumers: runtime diagnostics, release checks, updater compatibility, public assets and documentation.
- * Rationale: keep one canonical machine-readable version synchronized by the release preparation workflow.
+ * Units: dotted release identifier. Scope: installed application.
+ * Consumers: diagnostics, updater, assets, release checks and manuals.
+ * Rationale: synchronize the canonical version during release preparation.
  */
 const CMS_VERSION = '1.9.1';
 
+/**
+ * Canonical repository used by updater source links and release metadata.
+ * Type: string. Units: not applicable.
+ * Scope: application update integration. Consumers: updater services and release metadata readers.
+ * Rationale: centralize the upstream repository identity for API requests and links.
+ */
 const CMS_GITHUB_REPOSITORY = 'klusik/PHP_gallery';
 
+/**
+ * Branch names accepted by update discovery.
+ * Type: list<string>. Units: branch identifiers.
+ * Scope: update source selection. Consumers: update status and patch-notes services.
+ * Rationale: restrict discovery to the two maintained upstream branch names.
+ */
 const CMS_UPDATE_BRANCHES = ['main', 'master'];
 
 require_once __DIR__ . '/early_runtime.php';
-
 require_once __DIR__ . '/runtime/autoload.php';
 require_once __DIR__ . '/runtime/bridge.php';
-
 function_exists('Gallery\Diagnostics\admin_test_run_early_phase_start')
     && \Gallery\Diagnostics\admin_test_run_early_phase_start('configuration');
 require __DIR__ . '/bootstrap/configuration.php';
@@ -100,12 +109,8 @@ function_exists('Gallery\Diagnostics\admin_test_run_early_phase_start')
 require __DIR__ . '/bootstrap/dispatch.php';
 function_exists('Gallery\Diagnostics\admin_test_run_early_phase_end')
     && \Gallery\Diagnostics\admin_test_run_early_phase_end('dispatch_bootstrap');
-
 /**
- * Start the session, resolve the requested route, and dispatch to a controller.
- *
- * The project intentionally uses a small route table instead of a framework so
- * it remains easy to run on shared hosting.
+ * Start the session and dispatch through the small shared-hosting request kernel.
  * @return void Delegates the request lifecycle to the request-local runtime kernel.
  */
 function cms_run(): void

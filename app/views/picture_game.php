@@ -43,6 +43,7 @@ use function Gallery\Core\e;
  * Render the temporary-unavailable picture-game body.
  *
  * @param array<string, mixed> $viewModel Prepared error presentation model.
+ * @return void Renders the temporary-unavailable body.
  */
 function view_render_picture_game_unavailable(array $viewModel): void
 {
@@ -129,6 +130,7 @@ function view_render_picture_game_page(array $viewModel): void
  * Render one selectable picture-game choice.
  *
  * @param array<string, mixed> $viewModel Prepared image-choice model.
+ * @return void Renders one selectable image choice.
  */
 function view_render_picture_game_choice(array $viewModel): void
 {

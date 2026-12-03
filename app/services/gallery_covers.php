@@ -52,6 +52,15 @@ use function Gallery\Services\schema_inspection_is_available;
 use function Gallery\Services\schema_inspection_is_missing;
 
 /**
+ * Limit the default recursive selection to the supported cover collage slots.
+ * Type: integer. Units: collage image slots. Scope: default recursive cover collage selection.
+ * Consumers: gallery_cover_collage_images() when callers omit a limit.
+ * Rationale: preserve the established maximum four-slot manual or legacy child-cover selection.
+ * Value: 4.
+ */
+const GALLERY_COVER_COLLAGE_DEFAULT_LIMIT = 4;
+
+/**
  * Gallery cover model.
  *
  * This module resolves gallery cover images, cover asset URLs, collage candidates, and sidecar cover choices. It avoids the separate theme background and favicon storage paths.
@@ -78,10 +87,10 @@ function ensure_gallery_cover(int $galleryId): void
 }
 
 /**
- * Handles gallery cover path logic for the gallery application.
+ * Return the trimmed persisted cover path when one is present.
  *
- * @param mixed $gallery Input used by this operation.
- * @return mixed Result produced by this operation.
+ * @param array{cover_image_path?:string|null,...} $gallery Gallery row with its optional persisted cover path.
+ * @return string|null Non-empty trimmed cover path, or null when unset or blank.
  */
 function gallery_cover_path(array $gallery): ?string
 {
@@ -394,13 +403,13 @@ function gallery_cover_asset_url(array $gallery, bool $publicOnly): string
  *
  * @param int $galleryId Owning gallery identifier.
  * @param bool $publicOnly Exclude unpublished photos and inaccessible child galleries.
- * @param int $limit Remaining collage slots available to this recursion.
+ * @param int $limit Remaining collage slots available to this recursion; defaults to the established four-slot limit.
  * @return list<array{id:int|string,gallery_id:int|string,relative_path:string,visibility:string}> Ordered collage candidates.
  */
 function gallery_cover_collage_images(
     int $galleryId,
     bool $publicOnly,
-    int $limit = 4,
+    int $limit = GALLERY_COVER_COLLAGE_DEFAULT_LIMIT,
 ): array {
     static $cache = [];
     $cacheKey = $galleryId . ':' . ($publicOnly ? '1' : '0') . ':' . $limit;
@@ -506,11 +515,11 @@ function gallery_cover_collage_images(
 }
 
 /**
- * Handles gallery cover choices logic for the gallery application.
+ * Collect cover image choices from the selected gallery and its descendants.
  *
- * @param mixed $galleryId Input used by this operation.
- * @param mixed $publicOnly Input used by this operation.
- * @return mixed Result produced by this operation.
+ * @param int $galleryId Root gallery identifier.
+ * @param bool $publicOnly Whether to omit unpublished or inaccessible descendants and images.
+ * @return list<array{gallery_id:int,gallery_title:string,image:array{...}}> Ordered choices for galleries that currently have an eligible direct cover; empty when the root gallery is absent.
  */
 function gallery_cover_choices(int $galleryId, bool $publicOnly): array
 {

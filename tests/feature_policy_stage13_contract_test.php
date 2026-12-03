@@ -107,13 +107,21 @@ namespace Gallery\Services {
             : $default;
     }
 
-    /** Persist one isolated app setting without touching subsystem data. */
+    /** Persist one isolated app setting without touching subsystem data.
+     *
+     * @param string $key Setting identifier written to the fixture store.
+     * @param string $value String value retained for later policy reads.
+     * @return void The in-memory setting is stored for subsequent assertions.
+     */
     function set_app_setting(string $key, string $value): void
     {
         $GLOBALS['feature_policy_stage13_settings'][$key] = $value;
     }
 
-    /** Return the isolated thumbnail-warmup domain setting. */
+    /** Return whether background thumbnail warmup is enabled in the fixture.
+     *
+     * @return bool True unless the stored setting is the explicit string "0".
+     */
     function thumbnail_warmup_enabled(): bool
     {
         return app_setting('thumbnail_background_warmup_enabled', '1') !== '0';
@@ -133,13 +141,20 @@ namespace Gallery\Services {
         );
     }
 
-    /** Return the isolated Development Diagnostics domain setting. */
+    /** Return whether Development Diagnostics is enabled in the fixture.
+     *
+     * @return bool True unless the stored setting is the explicit string "0".
+     */
     function dev_mode_enabled(): bool
     {
         return app_setting('dev_mode_enabled', '0') !== '0';
     }
 
-    /** Persist the isolated Development Diagnostics domain setting. */
+    /** Persist the isolated Development Diagnostics domain setting.
+     *
+     * @param bool $enabled Whether Development Diagnostics should be enabled.
+     * @return void Store the setting as the string "1" or "0".
+     */
     function set_dev_mode_enabled(bool $enabled): void
     {
         set_app_setting('dev_mode_enabled', $enabled ? '1' : '0');
@@ -155,7 +170,12 @@ namespace {
     use function Gallery\Services\feature_flag_route_enabled;
     use function Gallery\Services\set_feature_capability_enabled;
 
-    /** Throw when one cross-feature capability contract fails. */
+    /** Throw when one cross-feature capability contract fails.
+     *
+     * @param bool $condition Whether the checked capability contract holds.
+     * @param string $label Failure context shown when the condition is false.
+     * @return void Returns normally when the condition holds.
+     */
     function feature_policy_stage13_assert(bool $condition, string $label): void
     {
         if (!$condition) {

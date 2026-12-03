@@ -25,6 +25,13 @@ namespace Gallery\Core {
 }
 
 namespace Gallery\Services {
+    /**
+     * Match the production basename for linked-visibility pending markers.
+     * Type: string. Units: one filename. Scope: the discovery service fixture.
+     * Consumers: admin_gallery_discovery_marker_absent and marker observations.
+     * Rationale: `.gallery-visibility-pending.json` makes candidate and ancestor
+     * checks model the same marker identity as the gallery sidecar owner.
+     */
     const LINKED_VISIBILITY_PENDING_MARKER = '.gallery-visibility-pending.json';
 
     /**

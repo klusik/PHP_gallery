@@ -22,9 +22,17 @@
 declare(strict_types=1);
 
 namespace Gallery\Services {
+    /**
+     * Represent a controlled manifest failure returned through the HTTP fixture.
+     *
+     * The message is intentionally safe so response assertions can inspect it.
+     */
     final class GalleryDownloadManifestException extends \RuntimeException
     {
-        /** Return the stable fixture reason expected by the production controller. */
+        /** Return the stable fixture reason expected by the production controller.
+         *
+         * @return string Stable manifest failure category.
+         */
         public function reason(): string
         {
             return 'manifest_failed';
@@ -38,7 +46,10 @@ namespace Gallery\Services {
     final class LegacyDownloadBuildUnavailableException extends
         \RuntimeException
     {
-        /** Return the stable fixture reason. */
+        /** Return the stable fixture reason.
+         *
+         * @return string Stable legacy-build refusal category.
+         */
         public function reason(): string
         {
             return 'legacy_cache_unavailable';
@@ -77,13 +88,21 @@ namespace Gallery\Services {
      */
     const DOWNLOAD_CAPABILITY_SCOPE_LEGACY = 'legacy';
 
-    /** Test double for find_gallery(). */
+    /** Test double for find_gallery().
+     *
+     * @param int $id Gallery identifier used to index the fixture rows.
+     * @return array<string,mixed>|null Fixture gallery row, or null when absent.
+     */
     function find_gallery(int $id): ?array
     {
         return $GLOBALS['gallery_download_controller_galleries'][$id] ?? null;
     }
 
-    /** Test double for visitor_can_access_gallery(). */
+    /** Test double for visitor_can_access_gallery().
+     *
+     * @param array<string,mixed> $gallery Fixture gallery row with optional allowed flag.
+     * @return bool Whether the fixture row is marked as accessible.
+     */
     function visitor_can_access_gallery(array $gallery): bool
     {
         return !empty($gallery['allowed']);
@@ -152,7 +171,12 @@ namespace Gallery\Services {
         }
     }
 
-    /** Test double for build_legacy_gallery_zip(). */
+    /** Test double for build_legacy_gallery_zip().
+     *
+     * @param int $galleryId Gallery whose requested archive is being built.
+     * @param array<string,mixed> $manifest Prepared manifest supplied by the controller.
+     * @return string Fixed unused archive path returned by this stub.
+     */
     function build_legacy_gallery_zip(int $galleryId, array $manifest): string
     {
         $GLOBALS['gallery_download_controller_build_calls']++;
@@ -184,10 +208,21 @@ namespace Gallery\Services {
         ];
     }
 
-    /** Test double for legacy_download_artifact_stream_release(). */
+    /** Test double for legacy_download_artifact_stream_release().
+     *
+     * @param resource|null $leaseHandle Production passes a cache stream lease
+     *     resource or null; this fixture's descriptor always supplies null.
+     * @return void No lease is acquired at this fixture boundary, so release is inert.
+     */
     function legacy_download_artifact_stream_release(mixed $leaseHandle): void {}
 
-    /** Test double for t(). */
+    /** Test double for t().
+     *
+     * @param string $key Translation key requested by the controller.
+     * @param string $fallback English fixture fallback text.
+     * @param array<string,scalar|null> $replace Optional placeholder substitutions.
+     * @return string The supplied fallback text.
+     */
     function t(string $key, string $fallback, array $replace = []): string
     {
         return $fallback;
@@ -262,10 +297,16 @@ namespace Gallery\Services {
         int $resourceId,
     ): void {}
 
-    /** Keep manifest profiling outside this controller-only fixture. */
+    /** Keep manifest profiling outside this controller-only fixture.
+     *
+     * @return void No profile is active in this controller-only fixture.
+     */
     function download_manifest_profile_finish(): void {}
 
-    /** Keep manifest profiling outside this controller-only fixture. */
+    /** Keep manifest profiling outside this controller-only fixture.
+     *
+     * @return array<string,string> No additional response headers are supplied.
+     */
     function download_manifest_profile_response_headers(): array
     {
         return [];
@@ -295,61 +336,100 @@ namespace Gallery\Services {
         return false;
     }
 
-    /** Return a stable generic archive diagnostic for this isolated controller fixture. */
+    /** Return a stable generic archive diagnostic for this isolated controller fixture.
+     *
+     * @param \Throwable $exception Failure observed by the controller; its message is ignored.
+     * @return string Constant safe diagnostic category.
+     */
     function gallery_zip_failure_reason(\Throwable $exception): string
     {
         return 'test';
     }
 
-    /** Return a deterministic request identifier for bounded failure diagnostics. */
+    /** Return a deterministic request identifier for bounded failure diagnostics.
+     *
+     * @return string Stable fixture request identifier.
+     */
     function telemetry_request_id(): string
     {
         return 'download-controller-test';
     }
 
-    /** Return a deterministic client address for bounded failure diagnostics. */
+    /** Return a deterministic client address for bounded failure diagnostics.
+     *
+     * @return string Loopback address used in fixture diagnostics.
+     */
     function request_client_ip(): string
     {
         return '127.0.0.1';
     }
 
-    /** Return a deterministic privacy-safe fingerprint for bounded failure diagnostics. */
+    /** Return a deterministic privacy-safe fingerprint for bounded failure diagnostics.
+     *
+     * @param string $purpose Fingerprint purpose label supplied by the caller.
+     * @param string $value Sensitive value intentionally ignored by the stub.
+     * @return string Fixed non-sensitive fixture fingerprint.
+     */
     function viewer_security_fingerprint(string $purpose, string $value): string
     {
         return 'fixture-fingerprint';
     }
 
-    /** Test double for build_all_zip(). */
+    /** Test double for build_all_zip().
+     *
+     * @return string Fixed unused archive path returned by this stub.
+     */
     function build_all_zip(): string
     {
         return '/tmp/unused.zip';
     }
 
-    /** Test double for build_smart_gallery_zip(). */
+    /** Test double for build_smart_gallery_zip().
+     *
+     * @param array<string,mixed> $gallery Prepared Smart Gallery row.
+     * @return string Fixed unused archive path returned by this stub.
+     */
     function build_smart_gallery_zip(array $gallery): string
     {
         return '/tmp/unused.zip';
     }
 
-    /** Test double for build_selected_images_zip(). */
+    /** Test double for build_selected_images_zip().
+     *
+     * @param int $galleryId Gallery owning the requested images.
+     * @param list<int> $ids Ordered requested image identifiers.
+     * @return string Fixed unused archive path returned by this stub.
+     */
     function build_selected_images_zip(int $galleryId, array $ids): string
     {
         return '/tmp/unused.zip';
     }
 
-    /** Test double for smart_gallery_effective_presentation(). */
+    /** Test double for smart_gallery_effective_presentation().
+     *
+     * @param array<string,mixed> $gallery Smart Gallery row to prepare.
+     * @return array<string,mixed> Empty prepared values for this isolated route fixture.
+     */
     function smart_gallery_effective_presentation(array $gallery): array
     {
         return [];
     }
 
-    /** Test double for smart_gallery_find_public_by_id(). */
+    /** Test double for smart_gallery_find_public_by_id().
+     *
+     * @param int $id Smart Gallery identifier requested by the controller.
+     * @return null No Smart Gallery is exposed by this fixture.
+     */
     function smart_gallery_find_public_by_id(int $id): ?array
     {
         return null;
     }
 
-    /** Test double for smart_gallery_zip_failure_reason(). */
+    /** Test double for smart_gallery_zip_failure_reason().
+     *
+     * @param \Throwable $exception Failure observed by the controller; its message is ignored.
+     * @return string Constant safe diagnostic category.
+     */
     function smart_gallery_zip_failure_reason(\Throwable $exception): string
     {
         return 'test';
@@ -357,13 +437,20 @@ namespace Gallery\Services {
 }
 
 namespace Gallery\Core {
-    /** Return the fixture request method used by the production download controller. */
+    /** Return the fixture request method used by the production download controller.
+     *
+     * @return string Uppercase request method, defaulting to GET when unset.
+     */
     function request_method(): string
     {
         return strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET'));
     }
 
-    /** Return centralized runtime limits without duplicating production numeric policy. */
+    /** Return centralized runtime limits without duplicating production numeric policy.
+     *
+     * @param string $key Runtime limit key requested by the controller.
+     * @return int|float Configured numeric limit; unknown keys throw.
+     */
     function cms_runtime_limit(string $key): int|float
     {
         static $limits = null;
@@ -381,37 +468,59 @@ namespace Gallery\Core {
         return $limits[$key] + 0;
     }
 
-    /** Test double for slugify(). */
+    /** Test double for slugify().
+     *
+     * @param string $value Title supplied for slug generation.
+     * @return string Fixed slug used by controller route assertions.
+     */
     function slugify(string $value): string
     {
         return 'gallery';
     }
 
-    /** Test double for require_admin(). */
+    /** Test double for require_admin().
+     *
+     * @return void This route fixture does not model administrator sessions.
+     */
     function require_admin(): void {}
 
-    /** Test double for verify_csrf(). */
+    /** Test double for verify_csrf().
+     *
+     * @return void This route fixture does not model CSRF tokens.
+     */
     function verify_csrf(): void {}
 }
 
 namespace Gallery\Controllers {
-    /** Test double for cms_not_found(). */
+    /** Test double for cms_not_found().
+     *
+     * @return void Set the response to 404 and emit the fixture body.
+     */
     function cms_not_found(): void
     {
         http_response_code(404);
         echo 'not found';
     }
 
-    /** Test double for picture_manager_image_ids_from_post(). */
+    /** Test double for picture_manager_image_ids_from_post().
+     *
+     * @return list<int> No selected image identifiers are supplied.
+     */
     function picture_manager_image_ids_from_post(): array
     {
         return [];
     }
 
-    /** Test double for picture_manager_require_logged_in_user(). */
+    /** Test double for picture_manager_require_logged_in_user().
+     *
+     * @return void This fixture does not model logged-in user state.
+     */
     function picture_manager_require_logged_in_user(): void {}
 
-    /** Test double for picture_manager_source_gallery_from_post(). */
+    /** Test double for picture_manager_source_gallery_from_post().
+     *
+     * @return array<string,mixed> Empty source gallery data for this fixture.
+     */
     function picture_manager_source_gallery_from_post(): array
     {
         return [];
@@ -425,7 +534,12 @@ namespace Gallery\Tests {
     use function Gallery\Controllers\cms_download_gallery_file;
     use function Gallery\Controllers\cms_download_gallery_manifest;
 
-    /** Test double for expect(). */
+    /** Test double for expect().
+     *
+     * @param bool $condition Whether the route contract passed.
+     * @param string $message Assertion failure explanation.
+     * @return void Exit with failure when the condition is false.
+     */
     function expect(bool $condition, string $message): void
     {
         if (!$condition) {
@@ -434,7 +548,11 @@ namespace Gallery\Tests {
         }
     }
 
-    /** Test double for runRequest(). */
+    /** Test double for runRequest().
+     *
+     * @param callable():void $callback Controller action executed within output capture.
+     * @return array{0:int,1:string} HTTP response status and captured body.
+     */
     function runRequest(callable $callback): array
     {
         http_response_code(200);
@@ -464,16 +582,22 @@ namespace Gallery\Tests {
 
     $_SERVER['REQUEST_METHOD'] = 'GET';
     $_GET = ['id' => '999', 'capability' => 'valid-capability'];
-    [$status] = runRequest(static fn() => cms_download_gallery_manifest());
+    [$status] = runRequest(static function (): void {
+        cms_download_gallery_manifest();
+    });
     expect($status === 404, 'Unknown gallery manifest must return 404.');
 
     $_GET = ['id' => '2', 'capability' => 'valid-capability'];
-    [$status] = runRequest(static fn() => cms_download_gallery_manifest());
+    [$status] = runRequest(static function (): void {
+        cms_download_gallery_manifest();
+    });
     expect($status === 404, 'Unauthorized gallery manifest must return 404.');
 
     $_GET = ['id' => '1', 'capability' => 'valid-capability'];
     [$status, $body] = runRequest(
-        static fn() => cms_download_gallery_manifest(),
+        static function (): void {
+            cms_download_gallery_manifest();
+        },
     );
     expect($status === 200, 'Authorized gallery manifest must return 200.');
     $decoded = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
@@ -487,7 +611,9 @@ namespace Gallery\Tests {
     $_SERVER['REQUEST_METHOD'] = 'GET';
     $_GET = ['id' => '1', 'capability' => 'valid-capability'];
     [$status, $body] = runRequest(
-        static fn() => cms_download_gallery_manifest(),
+        static function (): void {
+            cms_download_gallery_manifest();
+        },
     );
     expect(
         $status === 200,
@@ -504,7 +630,9 @@ namespace Gallery\Tests {
     $_SERVER['REQUEST_METHOD'] = 'POST';
     $_POST = ['id' => '1', 'capability' => 'valid-capability'];
     $_GET = [];
-    [$status, $body] = runRequest(static fn() => cms_download_gallery());
+    [$status, $body] = runRequest(static function (): void {
+        cms_download_gallery();
+    });
     expect(
         $status === 503,
         'Unavailable legacy server ZIP fallback must return a controlled 503 response.',
@@ -529,7 +657,9 @@ namespace Gallery\Tests {
     $_POST = [];
     $_GET = ['id' => '1', 'capability' => 'valid-capability'];
     [$status, $body] = runRequest(
-        static fn() => cms_download_gallery_manifest(),
+        static function (): void {
+            cms_download_gallery_manifest();
+        },
     );
     expect(
         $status === 422 && str_contains($body, 'manifest failed safely'),
@@ -547,7 +677,9 @@ namespace Gallery\Tests {
     $_SERVER['REQUEST_METHOD'] = 'POST';
     $_POST = ['id' => '1', 'capability' => 'valid-capability'];
     $_GET = [];
-    [$status] = runRequest(static fn() => cms_download_gallery());
+    [$status] = runRequest(static function (): void {
+        cms_download_gallery();
+    });
     expect(
         $status === 422,
         'Oversized legacy POST download must fail before server ZIP construction.',
@@ -565,7 +697,9 @@ namespace Gallery\Tests {
         'v' => 'aaaaaaaaaaaaaaaa',
         'capability' => 'valid-capability',
     ];
-    [$status] = runRequest(static fn() => cms_download_gallery_file());
+    [$status] = runRequest(static function (): void {
+        cms_download_gallery_file();
+    });
     expect(
         $status === 404,
         'Unknown or unauthorized image source must return 404.',
@@ -583,7 +717,9 @@ namespace Gallery\Tests {
         'v' => 'bbbbbbbbbbbbbbbb',
         'capability' => 'valid-capability',
     ];
-    [$status] = runRequest(static fn() => cms_download_gallery_file());
+    [$status] = runRequest(static function (): void {
+        cms_download_gallery_file();
+    });
     expect(
         $status === 409,
         'Changed source version must return 409 after authorization.',
@@ -609,7 +745,9 @@ namespace Gallery\Tests {
             'capability' => 'valid-capability',
         ];
         [$status, $body] = runRequest(
-            static fn() => cms_download_gallery_file(),
+            static function (): void {
+                cms_download_gallery_file();
+            },
         );
         expect(
             $status === 200 && $body === 'TEST',

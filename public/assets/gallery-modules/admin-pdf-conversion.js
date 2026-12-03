@@ -23,7 +23,7 @@
  *   MIT License (see LICENSE file in repository)
  */
 
-import {i18n} from './admin-core.js?v=20260614-upload-original-diagnostics-v1';
+import {i18n} from './admin-core.js?v=20260614-upload-original-diagnostics-v1-20261203-r1';
 
 // Purpose: Restrict output resolution to supported print and screen settings.
 // Type: readonly number array.

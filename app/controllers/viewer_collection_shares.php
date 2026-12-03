@@ -60,7 +60,9 @@ use function Gallery\Services\viewer_csrf_token;
 use function Gallery\Services\viewer_source_images_resolve_authorized;
 
 /**
- * Emit strict headers for both secret-bearing exchange and clean shared collection responses.
+ * Emit strict headers for secret-bearing and clean shared collection responses.
+ *
+ * @return void Set private caching and no-index response headers when output is open.
  */
 function viewer_collection_share_public_headers(): void
 {
@@ -86,7 +88,10 @@ function viewer_collection_share_redirect_see_other(string $url): never
 }
 
 /**
- * Return the collection-scoped flash key that may hold one newly generated secret URL.
+ * Return the collection-scoped flash key for one newly generated secret URL.
+ *
+ * @param int $collectionId Collection identifier owning the one-time message.
+ * @return string Session flash key scoped to that collection identifier.
  */
 function viewer_collection_share_secret_flash_key(int $collectionId): string
 {
@@ -247,7 +252,9 @@ function cms_viewer_collection_share_revoke(): void
 }
 
 /**
- * Exchange one raw reusable bearer URL into a narrow session grant, then remove the secret by 303 redirect.
+ * Exchange a reusable bearer URL into a narrow grant and remove the secret by redirect.
+ *
+ * @return void Redirect a valid grant or emit the not-found response.
  */
 function cms_viewer_collection_share_exchange(): void
 {

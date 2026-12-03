@@ -91,13 +91,21 @@ namespace Gallery\Services {
         return ['columns' => 3, 'rows' => 4];
     }
 
-    /** Normalize a fixture GPS pin size using the production bounds. @param mixed $value Candidate size. @return int Safe size. */
+    /**
+     * Normalize a fixture GPS pin size using the production bounds.
+     * @param int|float|string|bool|null $value Candidate value cast to an integer.
+     * @return int Safe size clamped to the supported minimum and maximum.
+     */
     function theme_gps_pin_size_value(mixed $value): int
     {
         return max(14, min(48, (int) $value));
     }
 
-    /** Normalize a fixture GPS background size using the production bounds. @param mixed $value Candidate size. @return int Safe size. */
+    /**
+     * Normalize a fixture GPS background size using the production bounds.
+     * @param int|float|string|bool|null $value Candidate value cast to an integer.
+     * @return int Safe size clamped to the supported minimum and maximum.
+     */
     function theme_gps_pin_background_size_value(mixed $value): int
     {
         return max(0, min(48, (int) $value));

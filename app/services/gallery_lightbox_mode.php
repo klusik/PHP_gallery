@@ -444,8 +444,8 @@ function theme_lightbox_browsing_mode(): string
  * mirrors description-layout and count-badge persistence instead of storing a
  * separate boolean flag.
  *
- * @param mixed $value Value to process.
- * @return ?string Text result for the caller.
+ * @param scalar|array<array-key,mixed>|object{}|resource|null $value Stored or submitted override cast to lowercase text.
+ * @return ?string Supported browsing-mode override, or null for inherited, empty, or invalid values.
  */
 function gallery_lightbox_browsing_mode_storage_value(mixed $value): ?string
 {

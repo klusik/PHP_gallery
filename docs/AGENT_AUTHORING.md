@@ -10,8 +10,8 @@ Write a complete declaration and its documentation together. When changing a
 signature or behavior, update the same contract in the same edit. Review all
 changed declarations and policy sites before verification. Repair repeated
 omissions throughout the batch, then rerun the appropriate central profile once.
-Do not increase debt caps, add MVC baseline entries, disable checks, or replace
-truthful contracts with filler.
+Keep the whole-tree source and MVC gates at zero. Repair each reliable violation
+in the owning source and preserve truthful contracts and the checked scope.
 
 ## Declaration contracts
 

@@ -36,10 +36,12 @@
  *   2026-10-21
  */
 
-// Shared-hosting deployments can expose a short read-after-write lag between the
-// successful mutation request and the next independently rendered GET. Keep the
-// retry budget bounded, but long enough that the coordinator does not report a
-// false synchronization failure while a manual reload a moment later is already fresh.
+/**
+ * Bound retries while independently rendered public fragments catch up to a mutation.
+ * Type: Readonly<number[]>. Units: milliseconds. Scope: one mutation's read-after-write synchronization.
+ * Consumers: completeAdminMutation() retry loop.
+ * Rationale: preserve the existing bounded waits for shared-hosting read-after-write lag.
+ */
 export const ADMIN_MUTATION_RETRY_DELAYS_MS = Object.freeze([0, 150, 450, 1000, 2000]);
 
 /**
@@ -178,8 +180,8 @@ export function normalizeAdminMutationEnvelope(result) {
 /**
  * Normalize optional panel metadata from a mutation envelope.
  *
- * @param {*} panel Panel metadata candidate.
- * @return {Record<string, *>|null} Normalized panel metadata.
+ * @param {unknown} panel Panel metadata candidate from the server envelope.
+ * @return {MutationPanelMetadata|null} Normalized panel metadata.
  */
 function normalizeMutationPanel(panel) {
     if (!panel || typeof panel !== 'object') {
@@ -222,7 +224,7 @@ function normalizeMutationContext(context) {
 /**
  * Return a positive integer, or zero when the supplied value is not a stable id.
  *
- * @param {*} value Candidate identifier.
+ * @param {unknown} value Candidate identifier.
  * @return {number} Positive integer identifier or zero.
  */
 function positiveInteger(value) {
@@ -233,7 +235,7 @@ function positiveInteger(value) {
 /**
  * Normalize a list of stable identifiers.
  *
- * @param {*} values Candidate identifier list.
+ * @param {unknown} values Candidate identifier list.
  * @return {number[]} Unique positive integer identifiers.
  */
 function normalizedIdList(values) {
@@ -260,7 +262,7 @@ export function publicGalleryIdFromRoot(root) {
 /**
  * Return the stable public tag id rendered by a document/root.
  *
- * @param {*} root Document-like root exposing querySelector().
+ * @param {MutationQueryRoot|null} root Document-like root exposing querySelector().
  * @return {number} Stable tag id, or zero outside a tag landing page.
  */
 export function publicTagIdFromRoot(root) {
@@ -291,7 +293,7 @@ export function publicSmartGalleryIdFromRoot(root) {
 /**
  * Return whether a document/root is the public root gallery index.
  *
- * @param {*} root Document-like root exposing querySelector().
+ * @param {MutationQueryRoot|null} root Document-like root exposing querySelector().
  * @return {boolean} True only for the owned public gallery index context.
  */
 export function publicGalleryIndexFromRoot(root) {
@@ -458,8 +460,8 @@ export function buildAdminMutationRefreshUrl(renderUrl, currentUrl, nonce = Date
  * Fetch one authoritative server-rendered document for a mutation refresh.
  *
  * @param {string} renderUrl Render source returned by the server.
- * @param {object} options Fetch and parser dependencies.
- * @return {Promise<{ok:boolean,document:*|null,response:*|null,url:string}>} Fetch result.
+ * @param {CompleteAdminMutationOptions&{signal?:AbortSignal}} options Fetch, parser and request dependencies.
+ * @return {Promise<{ok:boolean,status:string,document:Document|null,response:Response|null,url:string}>} Fetch result with parsed document only on success.
  */
 export async function fetchAdminMutationRenderDocument(renderUrl, options = {}) {
     const currentUrl = String(options.currentUrl || globalThis.window?.location?.href || '');
@@ -779,7 +781,7 @@ export function evaluateAdminMutationPostcondition(postcondition, root) {
 /**
  * Return the aggregate physical-gallery revision owned by the current context.
  *
- * @param {*} root Document-like root.
+ * @param {MutationQueryRoot|null} root Document-like root.
  * @return {string} Maximum rendered child/root gallery updated_at value.
  */
 export function publicPhysicalGalleryRevisionFromRoot(root) {
@@ -800,7 +802,7 @@ export function publicPhysicalGalleryRevisionFromRoot(root) {
  * Parent gallery pages expose a full subgallery count even when the card grid is
  * paginated. The root index exposes the equivalent physical-gallery count.
  *
- * @param {*} root Document-like root.
+ * @param {MutationQueryRoot|null} root Document-like root.
  * @return {number|null} Full physical-gallery count or null outside an owned context.
  */
 export function publicPhysicalGalleryCountFromRoot(root) {
@@ -820,7 +822,7 @@ export function publicPhysicalGalleryCountFromRoot(root) {
 /**
  * Return the aggregate image-state revision rendered for the current gallery.
  *
- * @param {*} root Document-like root.
+ * @param {MutationQueryRoot|null} root Document-like root.
  * @return {string} Aggregate image revision, or an empty string when unavailable.
  */
 export function publicImageRevisionFromRoot(root) {
@@ -834,7 +836,7 @@ export function publicImageRevisionFromRoot(root) {
 /**
  * Return the full Smart Gallery count owned by the current gallery context.
  *
- * @param {*} root Document-like root.
+ * @param {MutationQueryRoot|null} root Document-like root.
  * @return {number|null} Full Smart Gallery count or null outside an owned context.
  */
 export function publicSmartGalleryCountFromRoot(root) {
@@ -857,7 +859,7 @@ export function publicSmartGalleryCountFromRoot(root) {
  * Pagination metadata is intentionally derived from the server-owned grid state,
  * not from URL text. A positive page number means an off-page target may be valid.
  *
- * @param {*} root Document-like root.
+ * @param {MutationQueryRoot|null} root Document-like root.
  * @return {boolean} True when a server-owned gallery region is paginated.
  */
 export function publicGalleryContextIsPaginated(root) {
@@ -875,7 +877,7 @@ export function publicGalleryContextIsPaginated(root) {
 /**
  * Return the visible image ids in their server-rendered order.
  *
- * @param {*} root Document-like root.
+ * @param {MutationQueryRoot|null} root Document-like root.
  * @return {number[]} Visible stable image ids.
  */
 export function publicGalleryImageOrder(root) {
@@ -897,9 +899,9 @@ export function publicGalleryImageOrder(root) {
  * public card containers prevents a newly loaded editor from falsely satisfying a
  * public synchronization postcondition.
  *
- * @param {*} root Document-like root.
+ * @param {MutationQueryRoot|null} root Document-like root.
  * @param {number} galleryId Stable gallery id.
- * @return {*} Matching public gallery card or null.
+ * @return {Element|null} Matching public gallery card or null.
  */
 export function publicGalleryCardById(root, galleryId) {
     const id = positiveInteger(galleryId);
@@ -927,9 +929,9 @@ export function publicGalleryCardById(root, galleryId) {
  * shared with Admin controls and may be absent when the lightbox is disabled.
  * Restricting lookup to the public list avoids both false positives.
  *
- * @param {*} root Document-like root.
+ * @param {MutationQueryRoot|null} root Document-like root.
  * @param {number} imageId Stable image id.
- * @return {*} Matching public image card or null.
+ * @return {Element|null} Matching public image card or null.
  */
 export function publicGalleryImageById(root, imageId) {
     const id = positiveInteger(imageId);
@@ -948,9 +950,9 @@ export function publicGalleryImageById(root, imageId) {
 /**
  * Find a Smart Gallery card only inside an owned public gallery region.
  *
- * @param {*} root Document-like root.
+ * @param {MutationQueryRoot|null} root Document-like root.
  * @param {number} smartGalleryId Stable Smart Gallery id.
- * @return {*} Matching public Smart Gallery card or null.
+ * @return {Element|null} Matching public Smart Gallery card or null.
  */
 export function publicSmartGalleryCardById(root, smartGalleryId) {
     const id = positiveInteger(smartGalleryId);
@@ -1245,8 +1247,9 @@ function replaceOwnedPublicGalleryFrameChildren(currentFrame, freshFrame) {
 /**
  * Copy attributes from fresh server markup to an element that remains mounted.
  *
- * @param {*} current Persistent live element.
- * @param {*} fresh Fresh server-rendered element.
+ * @param {Element} current Persistent live element.
+ * @param {Element} fresh Fresh server-rendered element.
+ * @returns {void} Copies fresh attributes onto the persistent element and removes stale ones.
  */
 function copyElementIdentity(current, fresh) {
     Array.from(current.attributes || []).forEach((attribute) => {
@@ -1568,6 +1571,7 @@ function safeAdminMutationDiagnosticPath(value) {
  *
  * @param {Record<string, *>} syncResult Completed synchronization result.
  * @param {Record<string, *>} options Coordinator options.
+ * @returns {void} Writes the opt-in diagnostic snapshot to the browser console.
  */
 function emitAdminMutationDiagnostics(syncResult, options) {
     let enabled = options.debug === true;

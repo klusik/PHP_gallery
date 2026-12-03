@@ -36,32 +36,130 @@ use function Gallery\Core\db;
 use function Gallery\Core\now_sql;
 use function Gallery\Core\slugify;
 
+/**
+ * Identify the serialized Smart Gallery rule document format.
+ * Type: integer. Units: rule schema version.
+ * Scope: persisted Smart Gallery rule definitions.
+ * Consumers: rule normalization, validation and serialization.
+ * Rationale: allow rule structure to evolve without interpreting old data silently.
+ */
 const SMART_GALLERY_RULE_VERSION = 1;
 
+/**
+ * Bound nested expression depth in one Smart Gallery rule.
+ * Type: integer. Units: nested rule levels.
+ * Scope: Smart Gallery rule normalization and evaluation.
+ * Consumers: recursive rule parser and evaluator.
+ * Rationale: prevent deeply nested rules from exhausting stack or CPU.
+ */
 const SMART_GALLERY_MAX_DEPTH = 5;
 
+/**
+ * Bound the number of conditions accepted in one Smart Gallery rule.
+ * Type: integer. Units: conditions per rule document.
+ * Scope: persisted Smart Gallery rule definitions.
+ * Consumers: rule normalization and evaluation.
+ * Rationale: cap administrator-authored rule size and evaluation work.
+ */
 const SMART_GALLERY_MAX_CONDITIONS = 50;
 
+/**
+ * Identify the serialized Smart Gallery presentation preference format.
+ * Type: integer. Units: presentation schema version.
+ * Scope: persisted Smart Gallery presentation settings.
+ * Consumers: presentation preference reader and writer.
+ * Rationale: reject or normalize preference payloads from unsupported formats.
+ */
 const SMART_GALLERY_PRESENTATION_VERSION = 1;
 
+/**
+ * Bound source-gallery query pages used by Smart Gallery views.
+ * Type: integer. Units: rows per page.
+ * Scope: Smart Gallery source and item queries.
+ * Consumers: query limit normalization.
+ * Rationale: cap database work and response size for a single page request.
+ */
 const SMART_GALLERY_QUERY_MAX_PAGE_SIZE = 200;
 
+/**
+ * Bound the lightbox item window loaded for Smart Gallery navigation.
+ * Type: integer. Units: items per lightbox window.
+ * Scope: Smart Gallery lightbox browsing.
+ * Consumers: lightbox result limit normalization.
+ * Rationale: keep media navigation payloads bounded while supporting adjacent items.
+ */
 const SMART_GALLERY_LIGHTBOX_MAX_WINDOW = 80;
 
+/**
+ * Bound points returned to one Smart Gallery map presentation.
+ * Type: integer. Units: map points per response.
+ * Scope: Smart Gallery map views.
+ * Consumers: map query limit, response truncation and presentation metadata.
+ * Rationale: limit response and browser rendering cost for large galleries.
+ */
 const SMART_GALLERY_MAP_MAX_POINTS = 10000;
 
+/**
+ * Bound attachment records assigned to one Smart Gallery parent.
+ * Type: integer. Units: attachments per parent gallery.
+ * Scope: Smart Gallery attachment editing and persistence.
+ * Consumers: attachment normalization before persistence.
+ * Rationale: keep each parent relationship set finite and manageable.
+ */
 const SMART_GALLERY_ATTACHMENT_MAX_PER_PARENT = 100;
 
+/**
+ * Bound traversal depth for expanded Smart Gallery dependency graphs.
+ * Type: integer. Units: graph edges from the root.
+ * Scope: Smart Gallery graph expansion.
+ * Consumers: recursive graph traversal guard.
+ * Rationale: stop pathological nesting while preserving the existing supported depth.
+ */
 const SMART_GALLERY_GRAPH_MAX_DEPTH = 64;
 
+/**
+ * Bound all nodes admitted while expanding a Smart Gallery graph.
+ * Type: integer. Units: expanded graph nodes.
+ * Scope: one Smart Gallery graph resolution.
+ * Consumers: graph expansion node-count guard.
+ * Rationale: constrain memory and traversal work for wide graphs.
+ */
 const SMART_GALLERY_GRAPH_MAX_EXPANDED_NODES = 4096;
 
+/**
+ * Bound Smart Gallery nodes admitted while expanding a graph.
+ * Type: integer. Units: expanded Smart Gallery nodes.
+ * Scope: one Smart Gallery graph resolution.
+ * Consumers: graph expansion Smart Gallery node-count guard.
+ * Rationale: constrain recursive Smart Gallery expansion separately from source nodes.
+ */
 const SMART_GALLERY_GRAPH_MAX_EXPANDED_SMART_NODES = 1024;
 
+/**
+ * Bound dependency edges visited while expanding a Smart Gallery graph.
+ * Type: integer. Units: graph edges per resolution.
+ * Scope: one Smart Gallery graph resolution.
+ * Consumers: graph expansion edge-count guard.
+ * Rationale: bound repeated relationships even when node count is modest.
+ */
 const SMART_GALLERY_GRAPH_MAX_EDGES = 20000;
 
+/**
+ * Bound source rows read to build a Smart Gallery dependency graph.
+ * Type: integer. Units: database rows per graph resolution.
+ * Scope: one Smart Gallery graph resolution.
+ * Consumers: gallery, definition and placement row queries and guards.
+ * Rationale: cap database memory before graph traversal begins.
+ */
 const SMART_GALLERY_GRAPH_MAX_SOURCE_ROWS = 50000;
 
+/**
+ * Bound card summaries loaded per Smart Gallery listing batch.
+ * Type: integer. Units: gallery summaries per query batch.
+ * Scope: Smart Gallery card listing.
+ * Consumers: card summary batch query.
+ * Rationale: reduce query round trips without unbounded result materialization.
+ */
 const SMART_GALLERY_CARD_SUMMARY_BATCH_SIZE = 20;
 
 /**
@@ -286,7 +384,7 @@ function smart_gallery_normalize_presentation(mixed $value): array
 /**
  * Resolve Smart Gallery presentation preferences without applying capability masters.
  *
- * @param array<string,mixed> $gallery Smart Gallery row or preview state with optional presentation overrides.
+ * @param array{presentation?:mixed,presentation_json?:mixed,...} $gallery Smart Gallery row or preview state with optional presentation overrides.
  * @return array<string,mixed> Current Theme/site defaults with valid explicit overrides applied.
  */
 function smart_gallery_presentation_preferences(array $gallery): array
@@ -319,7 +417,11 @@ function smart_gallery_presentation_preferences(array $gallery): array
     return $preferences;
 }
 
-/** Return effective Smart Gallery presentation values after explicit override precedence and runtime capability policy. */
+/** Return effective Smart Gallery presentation values after explicit overrides and runtime capability policy.
+ *
+ * @param array{presentation?:mixed,presentation_json?:mixed,...} $gallery Smart Gallery row or preview state with optional presentation overrides.
+ * @return array{grid_columns:int,grid_rows:int,pagination_enabled:bool,thumbnail_min_size:int|null,thumbnail_max_size:int|null,thumbnail_rendering_mode:string,card_layout:string,breadcrumb_style:string,metadata_visible:bool,source_gallery_visible:bool,map_enabled:bool,lightbox_enabled:bool,lightbox_browsing_mode:string,slideshow_enabled:bool,music_enabled:bool,download_enabled:bool,voting_enabled:bool,source:'theme'|'smart_gallery',grid_columns_enabled:true,items_per_page:int,grid_source:'theme'|'smart_gallery'} Resolved presentation preferences with capability masters applied to map, lightbox, slideshow, download and voting flags.
+ */
 function smart_gallery_effective_presentation(array $gallery): array
 {
     $effective = smart_gallery_presentation_preferences($gallery);
@@ -455,7 +557,10 @@ function smart_gallery_mutation_schema_status(): array
     ]);
 }
 
-/** Return true only when Smart Gallery storage is conclusively available for reads. */
+/** Return true only when Smart Gallery storage is conclusively available for reads.
+ *
+ * @return bool True only when the required Smart Gallery schema is available.
+ */
 function smart_gallery_schema_ready(): bool
 {
     return schema_inspection_is_available(smart_gallery_schema_status());
@@ -531,27 +636,42 @@ function smart_gallery_empty_rules(): array
     ];
 }
 
-/** Return request-local Smart Gallery graph/cache storage. */
+/**
+ * Return the request-local Smart Gallery cache for source rows and graph lookups.
+ *
+ * @return array{...} Mutable request-local caches keyed by operation name; source rows and accessible gallery IDs are stored under their dedicated keys.
+ */
 function &smart_gallery_graph_request_cache(): array
 {
     static $cache = [];
     return $cache;
 }
 
-/** Clear Smart Gallery graph/cache data after a relationship mutation. */
+/** Clear request-local source-row and graph caches after a relationship mutation.
+ *
+ * @return void
+ */
 function smart_gallery_graph_cache_clear(): void
 {
     $cache = &smart_gallery_graph_request_cache();
     $cache = [];
 }
 
-/** Normalize one attachment placement to the supported structured values. */
+/** Normalize one attachment placement to the supported structured values.
+ *
+ * @param scalar|array{...}|object|resource|null $value Submitted or stored PHP value; only the exact string `top` selects top placement.
+ * @return 'top'|'bottom' Top only for the exact top value; bottom otherwise.
+ */
 function smart_gallery_attachment_placement_value(mixed $value): string
 {
     return $value === 'top' ? 'top' : 'bottom';
 }
 
-/** Normalize one bounded attachment order value. */
+/** Normalize one bounded attachment order value.
+ *
+ * @param int|float|string|bool|array{...}|object|resource|null $value Submitted or stored value; integers, floats, and numeric strings are converted, while nonnumeric values normalize to zero.
+ * @return int Zero for non-numeric values; otherwise the integer clamped to -100000 through 100000.
+ */
 function smart_gallery_attachment_order_value(mixed $value): int
 {
     if (!is_numeric($value))
@@ -1350,7 +1470,11 @@ function smart_gallery_validate_gallery_parent_change(
     smart_gallery_validate_gallery_parent_map([$galleryId => $parentId ?? 0]);
 }
 
-/** Refuse flat result evaluation only when this Smart Gallery's persisted rule document is malformed. */
+/** Refuse flat result evaluation only when this Smart Gallery's persisted rule document is malformed.
+ *
+ * @param array{rules_json?:string|null,...} $gallery Smart Gallery row containing the persisted rules_json document.
+ * @return void Returns normally when storage is unavailable or the rule document validates.
+ */
 function smart_gallery_assert_runtime_safe(array $gallery): void
 {
     if (!smart_gallery_schema_ready())
@@ -1868,7 +1992,11 @@ function smart_gallery_attach_placement_ids(array $rows): array
     return $rows;
 }
 
-/** Find one definition by id. */
+/** Find one Smart Gallery definition and attach its placement metadata.
+ *
+ * @param int $id Smart Gallery definition identifier.
+ * @return array{...}|null Definition with placement IDs and assignments, or null when unavailable or absent.
+ */
 function smart_gallery_find(int $id): ?array
 {
     if (!smart_gallery_schema_ready())
@@ -2290,7 +2418,10 @@ function smart_gallery_remove_from_gallery(
     return $removed;
 }
 
-/** Load every physical source gallery once per request, keyed by id. */
+/** Load every physical source gallery once per request, keyed by its positive ID.
+ *
+ * @return array<int,array{...}> Physical gallery rows indexed by gallery ID.
+ */
 function smart_gallery_all_source_gallery_rows(): array
 {
     $cache = &smart_gallery_graph_request_cache();
@@ -2311,7 +2442,11 @@ function smart_gallery_all_source_gallery_rows(): array
     return $sourceGalleryRows;
 }
 
-/** Return source gallery ids accessible in the current Admin or public context. */
+/** Return source gallery IDs accessible in the current Admin or public context.
+ *
+ * @param bool $publicOnly Whether to retain only publicly listed galleries accessible to the visitor.
+ * @return list<int> Accessible physical source gallery IDs.
+ */
 function smart_gallery_accessible_gallery_ids(bool $publicOnly): array
 {
     $cache = &smart_gallery_graph_request_cache();
@@ -3457,7 +3592,11 @@ function smart_gallery_rules_from_search(string $query): array
     ];
 }
 
-/** Build a translated, human-readable nested summary from authoritative rules. */
+/** Build a translated, human-readable nested summary from authoritative rules.
+ *
+ * @param array{version?:mixed,root?:mixed,...} $rules Smart Gallery rule document accepted by the canonical rule validator.
+ * @return array{label:string,children:list<array{...}>} Localized root label and recursively summarized child rules.
+ */
 function smart_gallery_rule_summary(array $rules): array
 {
     $validated = smart_gallery_validate_rules($rules);

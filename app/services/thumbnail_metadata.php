@@ -360,8 +360,8 @@ function thumbnail_metadata_datetime_from_timestamp(int $timestamp): string
 /**
  * Return a normalized source modified-at value from an image row.
  *
- * @param array $image Image row or image data.
- * @return string Text result for the caller.
+ * @param array<string,mixed> $image Image row whose modified_at field is read when present.
+ * @return string Trimmed modified_at value, or an empty string when absent.
  */
 function thumbnail_metadata_image_modified_at(array $image): string
 {
@@ -525,8 +525,8 @@ function thumbnail_metadata_row_matches_image_source(
 /**
  * Return orientation-aware display dimensions stored on the master image row.
  *
- * @param array $image Image row or image data.
- * @return array{width:int,height:int}|null Structured result data for the caller.
+ * @param array<string,mixed> $image Master image row containing orientation-aware display dimensions or source dimensions.
+ * @return array{width:int,height:int}|null Positive display dimensions, or null when no usable dimensions are present.
  */
 function thumbnail_metadata_image_display_dimensions(array $image): ?array
 {
@@ -753,8 +753,8 @@ function thumbnail_metadata_select_renderable_variant(
 /**
  * Return whether any metadata row exists for one image.
  *
- * @param array $image Image row or image data.
- * @return bool True when the condition matches.
+ * @param array<string,mixed> $image Image row whose positive id identifies thumbnail metadata records.
+ * @return bool True when a metadata row exists for the row's positive image id and the schema is ready.
  */
 function thumbnail_metadata_image_has_rows(array $image): bool
 {

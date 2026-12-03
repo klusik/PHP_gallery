@@ -52,15 +52,47 @@ use function Gallery\Models\public_search_model_compound_gallery_rows;
 use function Gallery\Models\public_search_model_compound_image_rows;
 use function Gallery\Services\tag_media_type_schema_state;
 
+/**
+ * Identify the low-cost primary phase of progressive public search.
+ * Type: string. Units: search phase identifier. Scope: one browser search run.
+ * Consumers: phase admission and result dispatch.
+ * Rationale: Keep the protocol value shared with the public search client.
+ */
 const PUBLIC_SEARCH_PHASE_PRIMARY = 'primary';
 
+/**
+ * Identify the media-name and media-tag phase of progressive public search.
+ * Type: string. Units: search phase identifier. Scope: one browser search run.
+ * Consumers: phase admission and result dispatch.
+ * Rationale: Keep the protocol value shared with the public search client.
+ */
 const PUBLIC_SEARCH_PHASE_MEDIA = 'media';
 
+/**
+ * Identify the descriptive metadata phase of progressive public search.
+ * Type: string. Units: search phase identifier. Scope: one browser search run.
+ * Consumers: phase admission and result dispatch.
+ * Rationale: Keep the protocol value shared with the public search client.
+ */
 const PUBLIC_SEARCH_PHASE_DESCRIPTIVE = 'descriptive';
 
+/**
+ * Identify the final expanded phase of progressive public search.
+ * Type: string. Units: search phase identifier. Scope: one browser search run.
+ * Consumers: phase admission and result dispatch.
+ * Rationale: Keep the protocol value shared with the public search client.
+ */
 const PUBLIC_SEARCH_PHASE_DEEP = 'deep';
 
-/** @var array<string, int> */
+/**
+ * Rank search matches consistently across progressive public-search phases.
+ * Type: array<string,int>. Units: relative relevance points. Scope: one result
+ *     ranking operation.
+ * Consumers: public_search result scoring and sorting.
+ * Rationale: Higher points encode the established precedence of exact titles,
+ *     prefixes, names, tags, translated text, and descriptive matches.
+ * @var array<string, int>
+ */
 const PUBLIC_SEARCH_RELEVANCE_SCORES = [
     'gallery_title_exact' => 1200,
     'gallery_title_normalized_exact' => 1180,
@@ -82,6 +114,15 @@ const PUBLIC_SEARCH_RELEVANCE_SCORES = [
     'tag_description' => 360,
     'ai_searchable_metadata' => 300,
 ];
+
+/**
+ * Bound the default number of results returned by one progressive phase.
+ * Type: int. Units: result cards. Scope: one phase result response.
+ * Consumers: public_search_phase_results default argument.
+ * Rationale: Twelve cards bound each phase payload while allowing the client
+ *     to merge results across phases.
+ */
+const PUBLIC_SEARCH_PHASE_DEFAULT_RESULT_LIMIT = 12;
 
 /**
  * Return whether a progressive public-search phase is currently implemented.
@@ -160,14 +201,15 @@ function public_search_result_key(string $type, int $id): string
  *
  * @param string $phase Stable phase identifier.
  * @param string $query Query value.
- * @param int $limit Maximum number of result items.
+ * @param int $limit Maximum number of result items; defaults to the phase
+ *     result policy and is further capped by phase-specific limits.
  * @param ?array{id:int,folder_path:string} $contextGallery Optional branch-limiting gallery.
  * @return list<array{key:string,type:'gallery'|'photo',label:string,title:string,subtitle:string,url:string,rank:int,match_source:string}> Ranked public result cards for the requested phase, or an empty list when unsupported or unmatched.
  */
 function public_search_phase_results(
     string $phase,
     string $query,
-    int $limit = 12,
+    int $limit = PUBLIC_SEARCH_PHASE_DEFAULT_RESULT_LIMIT,
     ?array $contextGallery = null,
 ): array {
     if (!public_search_phase_supported($phase)) {

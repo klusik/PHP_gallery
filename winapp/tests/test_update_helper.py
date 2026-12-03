@@ -60,11 +60,28 @@ class FakeBackend:
         self.restarts: list[tuple[str, str]] = []
 
     def target_running(self, executable: str) -> bool:
-        """Return a controlled exact-target shutdown observation."""
+        """Report whether the fixture says the exact updater target is active.
+
+        Args:
+            executable (str): Verified executable path checked by the helper.
+        Returns:
+            bool: Configured target-running observation for this test.
+        """
         return self.running
 
     def install(self, ticket: helper.UpdateTicket, progress: helper.Progress) -> int:
-        """Report controlled UAC cancellation or installer completion."""
+        """Report controlled UAC cancellation or installer completion.
+
+        Args:
+            ticket (helper.UpdateTicket): Validated ticket for the staged installer.
+            progress (helper.Progress): Callback receiving optional phase/percent
+                pairs; this fixture reports phase 2 at 50 percent.
+        Returns:
+            int: Configured installer exit code when setup is not cancelled.
+
+        Raises:
+            InterruptedError: When the fixture models UAC cancellation.
+        """
         self.installs += 1
         progress((2, 50))
         if self.cancelled:
@@ -72,7 +89,13 @@ class FakeBackend:
         return self.code
 
     def version(self, executable: str) -> str:
-        """Return the simulated installed executable's resource version."""
+        """Return the simulated installed executable's resource version.
+
+        Args:
+            executable (str): Installed executable whose version is requested.
+        Returns:
+            str: Configured version string returned by the fake backend.
+        """
         return self.installed_version
 
     def restart(self, executable: str, *, update_session: str) -> None:
@@ -91,7 +114,11 @@ class FakeBackend:
 class UpdateHelperTests(unittest.TestCase):
     """Protect identity, handshake, progress, cancellation and failure behavior."""
     def setUp(self) -> None:
-        """Create entirely temporary session and installed application files."""
+        """Create temporary update-session and installed application files.
+
+        Returns:
+            None: Prepares isolated paths, a verified setup and an update ticket.
+        """
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
@@ -307,7 +334,11 @@ class UpdateHelperTests(unittest.TestCase):
         self.assertFalse((self.session / "helper.exe").exists())
 
     def test_ticket_rejects_external_paths_and_invalid_identity(self) -> None:
-        """Web-derived path injection and wrong field types never become setup."""
+        """Reject web-derived paths and invalid identity fields before setup.
+
+        Returns:
+            None: Confirms invalid tickets fail validation without starting an installer.
+        """
         helper.validate_ticket(self.ticket, self.session / "ticket.json")
         for ticket in (replace(self.ticket, installer_path=str(self.installed)),
                        replace(self.ticket, expected_size=True),
@@ -333,15 +364,34 @@ class UpdateHelperTests(unittest.TestCase):
         libraries = {"kernel32.dll": kernel, "shell32.dll": shell, "version.dll": version}
 
         def frozen_name(name: str) -> str:
-            """Mirror the installed hook with Windows filename comparison on every platform."""
+            """Resolve frozen data names with Windows filename comparison.
+
+            Args:
+                name (str): Requested native-library filename.
+            Returns:
+                str: Matching extraction path when present, otherwise the name.
+            """
             if not Path(name).is_file():
                 for candidate in extraction.iterdir():
                     if candidate.name.casefold() == Path(name).name.casefold() and candidate.is_file():
                         return str(candidate)
             return name
 
-        def load_library(name: str, *, use_last_error: bool, winmode: int) -> mock.MagicMock:
-            """Reject bundled data and unrestricted searches before returning a fake native DLL."""
+        def load_library(
+            name: str,
+            *,
+            use_last_error: bool,
+            winmode: int,
+        ) -> mock.MagicMock:
+            """Reject unsafe loader options and return the selected fake DLL.
+
+            Args:
+                name (str): System library filename requested by the backend.
+                use_last_error (bool): Whether ctypes captures the native error code.
+                winmode (int): Secure loader mode passed to the Windows API.
+            Returns:
+                mock.MagicMock: Fake kernel, shell or version library from the map.
+            """
             self.assertTrue(use_last_error)
             self.assertEqual(0x00000800, winmode)
             return libraries[frozen_name(name)]
@@ -373,7 +423,11 @@ class UpdateHelperTests(unittest.TestCase):
                          loader.call_args_list)
 
     def test_broken_symlink_is_rejected_before_existence_check(self) -> None:
-        """A dangling link remains a forbidden path even without a target."""
+        """Reject a dangling link before checking whether its target exists.
+
+        Returns:
+            None: Confirms the target existence check is never reached.
+        """
         with mock.patch.object(Path, "is_symlink", return_value=True), \
                 mock.patch.object(Path, "exists", return_value=False) as exists:
             with self.assertRaisesRegex(ValueError, "reparse points"):
@@ -565,7 +619,11 @@ class UpdateHelperTests(unittest.TestCase):
                 helper.installed_identity(copied)
 
     def test_running_target_refuses_setup_without_force_killing(self) -> None:
-        """The exact common executable must exit before installer execution starts."""
+        """Require the exact shared executable to exit before setup begins.
+
+        Returns:
+            None: Confirms a running target causes refusal without forced termination.
+        """
         backend = FakeBackend(running=True)
         with self.assertRaisesRegex(RuntimeError, "still running"):
             helper.perform_update(self.ticket, backend, mock.Mock(), timeout=0)
@@ -573,7 +631,11 @@ class UpdateHelperTests(unittest.TestCase):
         self.assertEqual([], backend.restarts)
 
     def test_installer_is_reverified_after_shutdown(self) -> None:
-        """A changed cached setup is refused before the elevated boundary."""
+        """Refuse a cached setup whose bytes changed before elevation.
+
+        Returns:
+            None: Confirms installer verification fails before backend execution.
+        """
         self.setup.write_bytes(b"modified setup")
         backend = FakeBackend()
         with self.assertRaises(ValueError):
@@ -817,7 +879,12 @@ class UpdateHelperTests(unittest.TestCase):
         self.assertFalse((self.session / "proceed").exists())
 
     def test_progress_is_bounded_numeric_and_installer_arguments_are_local(self) -> None:
-        """Status records carry phase/progress only and never a diagnostic path."""
+        """Bound numeric status records and keep installer paths local.
+
+        Returns:
+            None: Confirms invalid progress records are rejected and generated
+                arguments refer only to the verified local installation.
+        """
         self.assertEqual((2, 75), helper.parse_status(b"2 75"))
         for record in (b"2 101", b"9 50", b"2 -1", b"error secret", b"2 50\nextra"):
             self.assertIsNone(helper.parse_status(record))

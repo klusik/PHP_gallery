@@ -41,6 +41,7 @@ License: MIT License (see LICENSE file in repository)
 <div data-map-overlay hidden></div>
 <script type="module">
     import {setupGalleryLightbox, teardownGalleryLightbox} from '/public/assets/gallery-modules/lightbox.js';
+    /** @typedef {{id:number,signal:AbortSignal,resolve:function(Response|PromiseLike<Response>):void,reject:function(DOMException):void}} PendingMetadataRequest One deferred cross-page metadata fetch in the fixture. */
     const result = document.querySelector('#results');
     const errors = [];
     window.addEventListener('error', event => errors.push(event.message));
@@ -73,11 +74,23 @@ License: MIT License (see LICENSE file in repository)
         // Do not prefill target photos via neighbor preloads; each target lookup is observable.
         return new Response(JSON.stringify({items: []}), {headers: {'Content-Type': 'application/json'}});
     };
-    /** Advance task and promise callbacks, including production deferred popup handling. */
-    const tick = () => new Promise(resolve => setTimeout(resolve, 30));
-    /** Fail visibly in the dumped DOM on any broken contract. */
+    /** Type: number. Units: milliseconds. Scope: fixture task advancement. Consumers: tick(). Rationale: allow queued production popup callbacks to run between assertions. */
+    const FIXTURE_TICK_MS = 30;
+    /** Advance task and promise callbacks, including deferred popup handling. */
+    const tick = () => new Promise(resolve => setTimeout(resolve, FIXTURE_TICK_MS));
+    /**
+     * Fail visibly in the dumped DOM when a fixture contract is broken.
+     * @param {boolean} value Contract result.
+     * @param {string} message Failure description.
+     * @returns {void} No value when the contract holds.
+     */
     function check(value, message) { if (!value) throw new Error(message); }
     /** Create a popup-shaped link and dispatch through the production document capture handler. */
+    /**
+     * Create and dispatch a popup-shaped map link.
+     * @param {number} id Target photo identifier.
+     * @returns {void} Dispatches the click through the production document handler.
+     */
     function select(id) {
         const link = document.createElement('a');
         link.href = `/photo/${id}`;
@@ -87,6 +100,13 @@ License: MIT License (see LICENSE file in repository)
         link.click();
     }
     /** Deliver a controlled successful metadata window to the real browser code. */
+    /**
+     * Resolve a pending metadata request with the selected photo row.
+     * @param {PendingMetadataRequest} request Pending target-image metadata fetch.
+     * @param {number} id Target photo identifier.
+     * @param {number} index Target gallery order index.
+     * @returns {void} Resolves the request with its JSON response.
+     */
     function respond(request, id, index) {
         request.resolve(new Response(JSON.stringify({target_index: index, items: [{id, index, gallery_id: 7, title: `Photo ${id}`, page_url: `/photo/${id}`, full_src: media, preview_src: media, width: 800, height: 600}]}), {headers: {'Content-Type': 'application/json'}}));
     }

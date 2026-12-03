@@ -59,6 +59,8 @@ function stage3_controller_literal_contains_markup(string $literal): bool
 
 /**
  * Normalize a short source excerpt for deterministic failure output.
+ * @param string $value Controller source excerpt to normalize.
+ * @return string Single-line excerpt truncated to the fixture's display bound.
  */
 function stage3_controller_excerpt(string $value): string
 {

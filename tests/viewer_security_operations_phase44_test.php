@@ -71,7 +71,14 @@ namespace Gallery\Services {
      */
     const VIEWER_REGISTRATION_STATE_KEY = 'pending_requests';
 
-    /** Return deterministic Phase 4.4 Viewer configuration. */
+    /** Return deterministic Phase 4.4 Viewer configuration.
+     *
+     * @return array{anti_automation_enabled:bool,
+     *     anti_automation_min_form_age_seconds:int,
+     *     anti_automation_form_lifetime_seconds:int,
+     *     anti_automation_pow_min_bits:int,
+     *     anti_automation_pow_max_bits:int} Settings consumed by operation status.
+     */
     function viewer_accounts_config(): array
     {
         return [
@@ -83,13 +90,19 @@ namespace Gallery\Services {
         ];
     }
 
-    /** Return deterministic master-feature state for focused status tests. */
+    /** Return deterministic master-feature state for focused status tests.
+     *
+     * @return bool Whether Viewer Accounts are enabled in the current scenario.
+     */
     function viewer_accounts_master_feature_enabled(): bool
     {
         return !empty($GLOBALS['viewer_phase44_master_enabled']);
     }
 
-    /** Return deterministic registration mode for focused status tests. */
+    /** Return deterministic registration mode for focused status tests.
+     *
+     * @return string Current mode, defaulting to disabled.
+     */
     function viewer_registration_mode(): string
     {
         return (string) (
@@ -125,7 +138,10 @@ namespace Gallery\Services {
             );
     }
 
-    /** Return deterministic local anti-automation state. */
+    /** Return deterministic local anti-automation state.
+     *
+     * @return bool Anti-automation is enabled in the fixture.
+     */
     function viewer_anti_automation_enabled(): bool
     {
         return true;
@@ -146,43 +162,64 @@ namespace Gallery\Services {
         ];
     }
 
-    /** Return deterministic Viewer authentication capability. */
+    /** Return deterministic Viewer authentication capability.
+     *
+     * @return array{state:string} Authentication schema state configured by the fixture.
+     */
     function viewer_auth_schema_status(): array
     {
         return viewer_phase44_schema('auth');
     }
 
-    /** Return deterministic Viewer registration capability. */
+    /** Return deterministic Viewer registration capability.
+     *
+     * @return array{state:string} Registration schema state configured by the fixture.
+     */
     function viewer_registration_schema_status(): array
     {
         return viewer_phase44_schema('registration');
     }
 
-    /** Return deterministic Viewer security-event capability. */
+    /** Return deterministic Viewer security-event capability.
+     *
+     * @return array{state:string} Event schema state configured by the fixture.
+     */
     function viewer_security_event_schema_status(): array
     {
         return viewer_phase44_schema('events');
     }
 
-    /** Return deterministic Viewer rate-limit capability. */
+    /** Return deterministic Viewer rate-limit capability.
+     *
+     * @return array{state:string} Limiter schema state configured by the fixture.
+     */
     function viewer_rate_limit_schema_status(): array
     {
         return viewer_phase44_schema('rate_limits');
     }
 
-    /** Return deterministic Viewer Admin account capability. */
+    /** Return deterministic Viewer Admin account capability.
+     *
+     * @return array{state:string} Account schema state configured by the fixture.
+     */
     function viewer_admin_account_schema_status(): array
     {
         return viewer_phase44_schema('accounts');
     }
 
-    /** Return the deterministic Viewer account hard cap. */
+    /** Return the deterministic Viewer account hard cap.
+     *
+     * @return int Synthetic account ceiling used by capacity assertions.
+     */
     function viewer_account_cap(): int
     {
         return 250;
     }
 
-    /** Return the deterministic staged-registration hard cap. */
+    /** Return the deterministic staged-registration hard cap.
+     *
+     * @return int Synthetic pending-request ceiling used by capacity assertions.
+     */
     function viewer_registration_request_cap(): int
     {
         return 250;
@@ -279,7 +316,13 @@ namespace Gallery\Services {
         ];
     }
 
-    /** Return a minimal localized fallback for focused Admin rendering. */
+    /** Return a minimal localized fallback for focused Admin rendering.
+     *
+     * @param string $key Requested translation identifier.
+     * @param string $fallback Fallback text, empty to use the key itself.
+     * @param array<string,scalar|null> $replace Placeholder values inserted into the text.
+     * @return string Fallback string with supplied placeholders substituted.
+     */
     function t(string $key, string $fallback = '', array $replace = []): string
     {
         $text = $fallback !== '' ? $fallback : $key;
@@ -291,8 +334,11 @@ namespace Gallery\Services {
 }
 
 namespace Gallery\Core {
-    /** Return the deterministic aggregate database fixture. */
-    function db(): object
+    /** Return the deterministic aggregate database fixture.
+     *
+     * @return \ViewerPhase44Db Read-only SQL adapter for this fixture.
+     */
+    function db(): \ViewerPhase44Db
     {
         return $GLOBALS['viewer_phase44_db'];
     }
@@ -350,13 +396,19 @@ namespace {
             return true;
         }
 
-        /** Return the first aggregate result row. */
+        /** Return the first aggregate result row.
+         *
+         * @return array<string,scalar|null>|false First configured row, or false when empty.
+         */
         public function fetch(): array|false
         {
             return $this->rows[0] ?? false;
         }
 
-        /** Return the bounded aggregate result set. */
+        /** Return the bounded aggregate result set.
+         *
+         * @return list<array<string,scalar|null>> Configured result rows in fixture order.
+         */
         public function fetchAll(): array
         {
             return $this->rows;
@@ -590,14 +642,23 @@ namespace {
     require_once $root . '/app/views/viewer_accounts.php';
     require_once $root . '/app/controllers/viewer_accounts.php';
 
-    /** Fail the focused Phase 4.4 test with one explicit message. */
+    /** Fail the focused Phase 4.4 test with one explicit message.
+     *
+     * @param string $message Explanation printed before terminating the fixture.
+     * @return void This helper exits with a failure status instead of returning.
+     */
     function viewer_phase44_fail(string $message): void
     {
         fwrite(STDERR, "FAIL: {$message}\n");
         exit(1);
     }
 
-    /** Assert one Phase 4.4 invariant. */
+    /** Assert one Phase 4.4 invariant.
+     *
+     * @param bool $condition Whether the invariant holds.
+     * @param string $message Failure explanation passed to the terminating helper.
+     * @return void Return normally when true; otherwise terminate through viewer_phase44_fail().
+     */
     function viewer_phase44_assert(bool $condition, string $message): void
     {
         if (!$condition) {

@@ -114,7 +114,10 @@ Author: Rudolf Klusal
         await until(() => value('photo').includes('ID 1') && value('quality').includes(preview ? 'Zobrazeno' : 'Displayed'), 'live media identity appears');
         if (!preview) {
         const panel = overlay.querySelector('.gallery-dev-overlay');
-        check(performance.getEntriesByType('resource').some(entry => entry.name.includes('lightbox-dev-dashboard.js?v=dev-dashboard-browser-current')), 'dashboard follows the current application revision despite a warm obsolete cache');
+        const revision = document.querySelector('script[data-gallery-asset-revision]').dataset.galleryAssetRevision;
+        check(performance.getEntriesByType('resource').some(entry =>
+            entry.name.endsWith(`/lightbox-dev-dashboard.js?v=${revision}`)),
+        'dashboard follows the current application revision despite a warm obsolete cache');
         check(panel.querySelectorAll('[data-dev-action]').length === 3, 'Freeze, Collapse and Expand are separate adjacent controls');
         check(panel.querySelectorAll('[data-dev-section]').length === 5, 'grouped disclosures render');
         panel.querySelector('[data-dev-action="expand"]').click();

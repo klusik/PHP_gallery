@@ -30,10 +30,21 @@
  *   2026-06-11
  */
 
-import { escapeHtmlAttribute, escapeHtmlText, i18n } from './admin-core.js?v=20260512-modular-admin-v1';
+import { escapeHtmlAttribute, escapeHtmlText, i18n } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
+
+/**
+ * Upper bound used by the discovery progress element's percentage scale.
+ * Type: number.
+ * Units: percent.
+ * Scope: one Admin gallery discovery progress indicator.
+ * Consumers: setDiscoveryProgress().
+ * Rationale: match the native progress element's normalized range. Value: 100.
+ */
+const DISCOVERY_PROGRESS_MAX_PERCENT = 100;
 
 /**
  * Attach Ajax gallery discovery behavior to the dashboard card and discovery page.
+ * @return {void} Attaches launch handlers and starts discovery for an existing progress panel.
  */
 export function setupGalleryRefreshProgress() {
     document.querySelectorAll('[data-admin-discovery-launch]').forEach((form) => {
@@ -59,6 +70,7 @@ export function setupGalleryRefreshProgress() {
  *
  * @param {HTMLElement} container Form or panel that owns the progress UI.
  * @param {{redirectWhenDone: boolean}} options Runtime options.
+ * @return {Promise<void>} Resolves after discovery completes and its progress/results are rendered.
  */
 async function runAdminGalleryDiscovery(container, options) {
     if (container.dataset.discoveryRunning === '1') {
@@ -199,6 +211,7 @@ async function postDiscoveryAction(endpoint, csrfToken, action, jobToken) {
  *
  * @param {HTMLElement} container Form or panel that owns the progress UI.
  * @param {Object<string, *> | null} payload Parsed payload.
+ * @return {void} Maps server progress fields into the discovery progress controls.
  */
 function setDiscoveryProgressFromPayload(container, payload) {
     const percent = Number(payload?.percent || 0);
@@ -220,6 +233,7 @@ function setDiscoveryProgressFromPayload(container, payload) {
  * @param {number} candidates Number of discovered folders requiring review.
  * @param {number} metadataOnly Number of metadata-only folders ignored after completion.
  * @param {string} message Human-readable progress message.
+ * @return {void} Updates the discovery progress bar, message, and folder counts.
  */
 function setDiscoveryProgress(container, percent, processed, total, candidates, metadataOnly, message) {
     const progress = ensureDiscoveryProgress(container);
@@ -227,8 +241,8 @@ function setDiscoveryProgress(container, percent, processed, total, candidates, 
 
     const bar = progress.querySelector('[data-admin-discovery-progress-bar]');
     if (bar instanceof HTMLProgressElement) {
-        bar.max = 100;
-        bar.value = Math.max(0, Math.min(100, percent));
+        bar.max = DISCOVERY_PROGRESS_MAX_PERCENT;
+        bar.value = Math.max(0, Math.min(DISCOVERY_PROGRESS_MAX_PERCENT, percent));
     }
 
     const status = progress.querySelector('[data-admin-discovery-status]');
@@ -253,7 +267,7 @@ function setDiscoveryProgress(container, percent, processed, total, candidates, 
  * Ensure a discovery progress element exists for the supplied container.
  *
  * @param {HTMLElement} container Form or panel that owns the progress UI.
- * @return {HTMLElement} Progress element.
+ * @return {HTMLElement} Existing or newly created progress container.
  */
 function ensureDiscoveryProgress(container) {
     let progress = container.querySelector('[data-admin-discovery-progress]');
@@ -275,6 +289,7 @@ function ensureDiscoveryProgress(container) {
  *
  * @param {HTMLElement} container Discovery panel.
  * @param {Object<string, *>} payload Completed discovery payload.
+ * @return {void} Replaces the panel's results with escaped candidate data and action controls.
  */
 function renderDiscoveryResults(container, payload) {
     const target = container.querySelector('[data-admin-discovery-results]');
@@ -339,6 +354,7 @@ function discoveryMoveTargetOptions(container) {
  * Attach action-specific controls to the discovery action form.
  *
  * @param {HTMLFormElement} form Discovery action form.
+ * @return {void} Attaches action-specific controls and change handlers to the form.
  */
 function setupDiscoveryActionControls(form) {
     /** Synchronize discovery controls with the currently selected action. */
@@ -364,6 +380,7 @@ function setupDiscoveryActionControls(form) {
  * Update thumbnail and target-gallery controls for the selected action.
  *
  * @param {HTMLFormElement} form Discovery action form.
+ * @return {void} Updates thumbnail and destination control visibility for the selected action.
  */
 function updateDiscoveryActionControls(form) {
     const action = discoverySelectedAction(form);

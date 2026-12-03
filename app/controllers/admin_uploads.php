@@ -124,8 +124,8 @@ function admin_wants_json(): bool
  * validation server-side prevents a submitted form from turning the refresh
  * URL into an arbitrary external target.
  *
- * @param mixed $value Value to process.
- * @return string Text result for the caller.
+ * @param scalar|null $value Submitted refresh URL value.
+ * @return string Same-origin HTTP URL, or an empty string when rejected or absent.
  */
 function admin_upload_safe_refresh_url(mixed $value): string
 {
@@ -382,7 +382,7 @@ function admin_upload_settings_view_model(
 /**
  * Return upload support capabilities for reusable Admin upload views.
  *
- * @return array<string bool>.
+ * @return array{heic:bool,raw:bool} Whether supported HEIC and RAW conversions are available.
  */
 function admin_upload_support_model(): array
 {
@@ -1405,7 +1405,11 @@ function render_admin_upload_side_panel(
     ]);
 }
 
-/** Capture trusted HTML produced by an existing upload presentation renderer. */
+/** Capture HTML emitted by an existing upload presentation renderer.
+ *
+ * @param callable():void $renderer Zero-argument presentation callback that emits markup.
+ * @return string Captured renderer output, or an empty string when it emits nothing.
+ */
 function admin_upload_capture_html(callable $renderer): string
 {
     ob_start();
@@ -1427,8 +1431,9 @@ function admin_upload_accept_value(): string
     );
 }
 
-/**
- * Render the upload capability table used by the full admin upload page.
+/** Render the upload capability table used by the full Admin upload page.
+ *
+ * @return void Emit the prepared capability table through the view owner.
  */
 function render_admin_upload_support_panel(): void
 {
@@ -1543,7 +1548,8 @@ function render_admin_upload_existing_gallery_form(
 /**
  * Render the new-gallery upload form used by the direct admin upload page.
  *
- * @param int $prefillParentId Prefill parent id identifier.
+ * @param int $prefillParentId Selected parent gallery ID, or zero for a root gallery.
+ * @return void Emit the full-page new-gallery upload form.
  */
 function render_admin_upload_new_gallery_form(int $prefillParentId): void
 {
@@ -1553,7 +1559,8 @@ function render_admin_upload_new_gallery_form(int $prefillParentId): void
 /**
  * Render the new-gallery upload form used inside the public-page side panel.
  *
- * @param int $prefillParentId Prefill parent id identifier.
+ * @param int $prefillParentId Selected parent gallery ID, or zero for a root gallery.
+ * @return void Emit the side-panel new-gallery upload form.
  */
 function render_admin_upload_new_gallery_panel_form(int $prefillParentId): void
 {

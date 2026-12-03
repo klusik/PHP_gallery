@@ -312,7 +312,7 @@ function view_admin_ui_design_spec(): array
 /**
  * Convert an attribute map to safe HTML attributes.
  *
- * @param array $attributes Attributes value.
+ * @param array<string,bool|int|string|null> $attributes Attribute names and their boolean, scalar or omitted values.
  * @return string Text result for the caller.
  */
 function view_admin_ui_attributes(array $attributes): string

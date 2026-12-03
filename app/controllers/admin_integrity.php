@@ -72,10 +72,11 @@ function render_admin_integrity_summary(array $integrityStatus): void
 }
 
 /**
- * Handles render admin integrity path list logic for the gallery application.
+ * Render a titled list of integrity paths through the view owner.
  *
- * @param mixed $title Input used by this operation.
- * @param mixed $paths Input used by this operation.
+ * @param string $title Heading shown above the paths.
+ * @param list<string> $paths Relative integrity paths to display.
+ * @return void Emit the path list or its empty state through the view.
  */
 function render_admin_integrity_path_list(string $title, array $paths): void
 {

@@ -131,6 +131,17 @@ const ADMIN_STORAGE_STATISTICS_MAX_BATCH_SIZE = 80;
  */
 const ADMIN_STORAGE_STATISTICS_GALLERY_BATCH_SIZE = 2;
 
+/**
+ * Limit the default number of groups shown in a storage chart.
+ * Type: int
+ * Units: grouped chart rows
+ * Scope: default displayed group count for storage-statistics charts
+ * Consumers: admin_storage_statistics_finalize_group_rows
+ * Rationale: keep each dashboard grouping bounded while permitting explicit smaller or larger lists.
+ * Value: 8 rows
+ */
+const ADMIN_STORAGE_STATISTICS_DEFAULT_GROUP_ROW_LIMIT = 8;
+
 // Shared constants and row shapes stay here; only this entry loads its parts.
 require_once __DIR__ . '/admin_storage_statistics/jobs.php';
 
@@ -142,7 +153,7 @@ require_once __DIR__ . '/admin_storage_statistics/jobs.php';
  * derivative paths only, so random cache files are not counted as photos.
  *
  * @param bool $forceRefresh Force refresh value.
- * @return array<string mixed>.
+ * @return array<string,mixed> Detailed storage model, or an empty array when a non-forced refresh has no matching cached snapshot.
  */
 function admin_storage_statistics(bool $forceRefresh = false): array
 {
@@ -166,7 +177,7 @@ function admin_storage_statistics(bool $forceRefresh = false): array
  * Return the most recent cached storage statistics without rebuilding them.
  *
  * @param bool $allowStale Allow stale flag.
- * @return array<string mixed>|null.
+ * @return array<string,mixed>|null Cached statistics snapshot, including freshness metadata when stale snapshots are allowed.
  */
 function admin_storage_statistics_cached_snapshot(bool $allowStale = true): ?array
 {
@@ -226,7 +237,7 @@ function admin_storage_statistics_fingerprint(): string
  * Read cached storage statistics when they match the current fingerprint.
  *
  * @param string $fingerprint Fingerprint value.
- * @return array<string mixed>|null.
+ * @return array<string,mixed>|null Matching cached statistics, or null when the fingerprint/storage data is unavailable.
  */
 function admin_storage_statistics_cache_read(string $fingerprint): ?array
 {
@@ -359,8 +370,8 @@ function admin_storage_statistics_image_derivative_version_select(): string
 /**
  * Aggregate source-photo statistics from image rows.
  *
- * @param array $rows Rows to process.
- * @return array<string mixed>.
+ * @param list<array<string,mixed>> $rows Image rows containing source size/name/type and gallery metadata.
+ * @return array{image_count:int,known_source_size_count:int,unknown_source_size_count:int,original_bytes:int,largest_original_bytes:int,largest_original_name:string,type_groups:array<string,StorageChartRow>,size_bucket_groups:array<string,StorageChartRow>,gallery_groups:array<string,StorageChartRow>,average_original_bytes:int} Aggregate source-photo statistics and grouped summaries.
  */
 function admin_storage_statistics_source_summary(array $rows): array
 {
@@ -993,7 +1004,7 @@ function admin_storage_statistics_job_public_state(
 /**
  * Read a manual storage statistics job state from application settings.
  *
- * @return array<string mixed>|null.
+ * @return array<string,mixed>|null Decoded stored job-state fields when settings contain valid JSON with an array value, or null when settings are unavailable, empty, invalid, or non-array JSON.
  */
 function admin_storage_statistics_job_read(): ?array
 {
@@ -1237,7 +1248,7 @@ function admin_storage_statistics_add_group_value(
 function admin_storage_statistics_finalize_group_rows(
     array $groups,
     string $valueKey,
-    int $limit = 8,
+    int $limit = ADMIN_STORAGE_STATISTICS_DEFAULT_GROUP_ROW_LIMIT,
 ): array {
     $rows = array_values($groups);
     $total = 0;

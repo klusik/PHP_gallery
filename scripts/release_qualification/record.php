@@ -174,7 +174,45 @@ function validate_record(array $record, array $snapshot): void
     }
 }
 
-/** Read current evidence only; previous fingerprints cannot satisfy current checks. */
+/**
+ * Read current evidence only; previous fingerprints cannot satisfy current checks.
+ *
+ * @param string $root Repository or isolated fixture root.
+ * @param array{scope_version:int,version:string,files:array<string,string>,fingerprint:string} $snapshot Frozen content identity used to locate and validate the record.
+ * @return ?array{
+ *   schema_version:int,
+ *   snapshot:array{scope_version:int,version:string,files:array<string,string>,fingerprint:string},
+ *   created_at:string,
+ *   manual:array<string,array{status:'pending'|'pass'|'fail',reviewer:string,evidence:string,recorded_at:?string}>,
+ *   automated:?array{
+ *     report_sha256:string,captured_at:string,report_json:string,
+ *     report:array{
+ *       schema_version:1,profile:'release',status:'PASS'|'FAIL'|'BLOCKED',
+ *       started_at:string,duration_seconds:int|float,
+ *       source_fingerprint_before:string,source_fingerprint_after:string,
+ *       tasks:list<array{
+ *         id:string,label:string,summary:string,
+ *         status:'PASS'|'FAIL'|'SKIP'|'BLOCKED',
+ *         counts:array{skipped?:int,blocked?:int,failed?:int,errors?:int},
+ *         details:array{gaps?:list<string>,problems?:list<string>}
+ *       }>,
+ *       environment:list<array{component:string,value:string,status:'PASS'|'FAIL'|'SKIP'|'BLOCKED'}>
+ *     }
+ *   },
+ *   history:list<
+ *     array{kind:'manual',check:string,status:'pending'|'pass'|'fail',reviewer:string,evidence:string,recorded_at:?string}
+ *     | array{kind:'automated',report_sha256:string,captured_at:string,report_json:string,report:array{
+ *         schema_version:1,profile:'release',status:'PASS'|'FAIL'|'BLOCKED',
+ *         started_at:string,duration_seconds:int|float,
+ *         source_fingerprint_before:string,source_fingerprint_after:string,
+ *         tasks:list<array{id:string,label:string,summary:string,status:'PASS'|'FAIL'|'SKIP'|'BLOCKED',counts:array{skipped?:int,blocked?:int,failed?:int,errors?:int},details:array{gaps?:list<string>,problems?:list<string>} }>,
+ *         environment:list<array{component:string,value:string,status:'PASS'|'FAIL'|'SKIP'|'BLOCKED'}>
+ *     }}
+ *   >
+ * } Validated current record, or null when no record exists for this fingerprint.
+ * @throws RuntimeException When an existing record is malformed or mismatched.
+ * @throws JsonException When the persisted record is not valid JSON.
+ */
 function load_record(string $root, array $snapshot): ?array
 {
     $path = cache_path($root, record_relative($snapshot));

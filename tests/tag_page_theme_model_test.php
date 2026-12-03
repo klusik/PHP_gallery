@@ -30,6 +30,10 @@ namespace Gallery\Services {
 
     /**
      * Return a fixture setting without requiring a database.
+     *
+     * @param string $key Setting identifier to read.
+     * @param ?string $default Value used when the setting is absent.
+     * @return ?string Stored setting value, or the supplied fallback.
      */
     function app_setting(string $key, ?string $default = null): ?string
     {
@@ -40,6 +44,11 @@ namespace Gallery\Services {
 
     /**
      * Minimal translation fallback for layout labels loaded by the service.
+     *
+     * @param string $key Translation key ignored by this fixture.
+     * @param string $fallback Display text returned to the layout service.
+     * @param array<array-key,mixed> $replace Ignored replacement values.
+     * @return string The supplied fallback label unchanged.
      */
     function t(string $key, string $fallback = '', array $replace = []): string
     {

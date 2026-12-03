@@ -31,9 +31,41 @@
  *   2026-06-08
  */
 
+/**
+ * Limit each warmup request to a small item batch.
+ * Type: number. Units: image records. Scope: one browser warmup request.
+ * Consumers: candidate slicing and request iteration.
+ * Rationale: keep opportunistic background work small and bounded.
+ */
 const MAX_ITEMS_PER_BROWSER_REQUEST = 2;
+/**
+ * Bound background warmup requests initiated by one page load.
+ * Type: number. Units: requests. Scope: current document lifecycle.
+ * Consumers: setupThumbnailWarmup() request counter.
+ * Rationale: cap incidental thumbnail work independently of gallery size.
+ */
 const MAX_BROWSER_REQUESTS_PER_PAGE = 4;
+/**
+ * Space sequential thumbnail warmup requests.
+ * Type: number. Units: milliseconds. Scope: one document warmup queue.
+ * Consumers: runNextRequest() continuation timer.
+ * Rationale: preserve a slow cadence for non-critical fallback warming.
+ */
 const REQUEST_DELAY_MS = 1800;
+/**
+ * Bound idle callback waiting before admitting thumbnail warmup work.
+ * Type: number. Units: milliseconds. Scope: one idle scheduling request.
+ * Consumers: requestIdleCallback() timeout in runWhenIdle().
+ * Rationale: permit a later idle window while avoiding indefinite postponement.
+ */
+const WARMUP_IDLE_TIMEOUT_MILLISECONDS = 3500;
+/**
+ * Delay warmup when requestIdleCallback is unavailable.
+ * Type: number. Units: milliseconds. Scope: one fallback warmup scheduling request.
+ * Consumers: setTimeout() in runWhenIdle().
+ * Rationale: preserve a conservative delay before background requests begin.
+ */
+const WARMUP_TIMER_FALLBACK_DELAY_MILLISECONDS = 1200;
 
 /**
  * Parse a comma separated thumbnail size attribute into a compact integer array.
@@ -102,22 +134,23 @@ function collectWarmupCandidates() {
 /**
  * Wait until the browser is idle enough to start non-critical warmup work.
  *
- * @param {() => void} callback Callback to run after idle or timeout.
+ * @param {function():void} callback Work to schedule after idle time or the fallback delay.
+ * @returns {void} Schedules the callback using the available browser idle mechanism.
  */
 function runWhenIdle(callback) {
     if ('requestIdleCallback' in window) {
-        window.requestIdleCallback(callback, {timeout: 3500});
+    window.requestIdleCallback(callback, {timeout: WARMUP_IDLE_TIMEOUT_MILLISECONDS});
         return;
     }
-    window.setTimeout(callback, 1200);
+    window.setTimeout(callback, WARMUP_TIMER_FALLBACK_DELAY_MILLISECONDS);
 }
 
 /**
  * Send one small warmup request to the server.
  *
  * @param {string} endpoint Warmup endpoint URL.
- * @param {*} items Items value.
- * @return {Promise<object|null>} Parsed JSON response or null when the request failed.
+ * @param {Array<{id:number,token:string,sizes:number[]}>} items Signed thumbnail candidates to submit.
+ * @return {Promise<Record<string, unknown>|null>} Parsed server response or null when the request failed.
  */
 async function sendWarmupRequest(endpoint, items) {
     const form = new URLSearchParams();
@@ -142,6 +175,7 @@ async function sendWarmupRequest(endpoint, items) {
 
 /**
  * Start a slow, guarded warmup queue for thumbnail fallbacks rendered on the page.
+ * @returns {void} Starts bounded sequential warmup only when eligible page candidates exist.
  */
 export function setupThumbnailWarmup() {
     const payload = collectWarmupCandidates();

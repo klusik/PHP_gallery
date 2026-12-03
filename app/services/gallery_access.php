@@ -168,6 +168,8 @@ final class GalleryVisibilitySchemaUnavailableException extends
 {
     /**
      * Create an exception for unavailable gallery visibility schema.
+     *
+     * @return void Initializes the visibility-policy exception.
      */
     public function __construct()
     {
@@ -183,6 +185,8 @@ final class GalleryShareTokenSchemaUnavailableException extends
 {
     /**
      * Create an exception for unavailable gallery share-token schema.
+     *
+     * @return void Initializes the share-token-policy exception.
      */
     public function __construct()
     {
@@ -309,7 +313,7 @@ function gallery_publication_request(string $method, callable $load): void
 /**
  * Return canonical gallery visibility values used by the simplified public model.
  *
- * @return array Structured result data for the caller.
+ * @return list<string> Canonical gallery visibility values.
  */
 function gallery_visibility_values(): array
 {
@@ -433,6 +437,8 @@ function gallery_visibility_schema_supports_unpublished(): bool
  *
  * Confirmed missing support is intentionally compatible: legacy draft values are
  * normalized to unpublished by normalize_gallery_visibility().
+ *
+ * @return void Returns normally when visibility policy is safe to evaluate.
  */
 function gallery_visibility_assert_public_policy_available(): void
 {
@@ -492,9 +498,12 @@ function admin_feature_schema_ready(): bool
 }
 
 /**
- * Handles gallery access schema ready logic for the gallery application.
+ * Inspect every database column required by gallery access policy.
  *
- * @return mixed Result produced by this operation.
+ * @return array{state:string,feature:string,requirements:list<array{
+ *     state:string,object_type:string,table:string,object:string,
+ *     error_code:string,diagnostic:string
+ * }>} Aggregate access schema status with each required object result.
  */
 function gallery_access_schema_status(): array
 {
@@ -587,6 +596,8 @@ final class NsfwGuardSchemaUnavailableException extends
 {
     /**
      * Create an exception for unavailable NSFW Guard schema.
+     *
+     * @return void Initializes the NSFW policy exception.
      */
     public function __construct()
     {
@@ -632,6 +643,8 @@ function nsfw_guard_schema_ready(): bool
  * path because such schemas could not have stored NSFW flags. Unknown means
  * the application could not establish whether restrictions exist and must
  * therefore fail closed.
+ *
+ * @return void Returns normally only when NSFW policy is safe to evaluate.
  */
 function nsfw_guard_assert_public_policy_available(): void
 {
@@ -643,8 +656,10 @@ function nsfw_guard_assert_public_policy_available(): void
 /**
  * Return the nearest gallery that applies an inherited NSFW restriction.
  *
- * @param array $gallery Gallery row or gallery data.
- * @return ?array Structured result data for the caller.
+ * @param array{id?:int|string|null,parent_id?:int|string|null,nsfw_enabled?:int|string|null,...} $gallery Gallery ancestry row with identity, parent, and NSFW fields.
+ * @return array{id?:int|string|null,parent_id?:int|string|null,nsfw_enabled?:int|string|null,...}|null Nearest gallery row requiring inherited
+ *     NSFW protection, or null when none applies or confirmed legacy schema
+ *     cannot store it.
  */
 function gallery_nsfw_requirement(array $gallery): ?array
 {
@@ -929,10 +944,12 @@ function gallery_has_password_policy(array $gallery): bool
 }
 
 /**
- * Handles gallery access requirement logic for the gallery application.
+ * Return the nearest ancestor gallery with password access enabled.
  *
- * @param mixed $gallery Input used by this operation.
- * @return mixed Result produced by this operation.
+ * @param array{id?:int|string|null,parent_id?:int|string|null,access_mode?:string|null,access_token_hash?:string|null,access_token_expires_at?:string|null,...} $gallery Gallery ancestry row with password mode and authorization fields.
+ * @return array{id?:int|string|null,parent_id?:int|string|null,access_mode?:string|null,access_token_hash?:string|null,access_token_expires_at?:string|null,...}|null Nearest password-protected gallery row, or
+ *     null when no restriction applies or the fully confirmed legacy schema
+ *     lacks access fields.
  */
 function gallery_access_requirement(array $gallery): ?array
 {
@@ -1060,10 +1077,11 @@ function request_share_token_allows_gallery(array $gallery): bool
 }
 
 /**
- * Handles visitor can access gallery logic for the gallery application.
+ * Decide whether the visitor or current request can access a gallery.
  *
- * @param mixed $gallery Input used by this operation.
- * @return mixed Result produced by this operation.
+ * @param array{visibility?:string|null,access_listing?:string|null,access_mode?:string|null,access_token_hash?:string|null,access_token_expires_at?:string|null,nsfw_enabled?:int|string|null,parent_id?:int|string|null,id?:int|string|null,...} $gallery Gallery row used for effective visibility, access grants, identity, and inherited NSFW checks.
+ * @return bool True when the current visitor, password session or share token
+ *     grants access.
  */
 function visitor_can_access_gallery(array $gallery): bool
 {
@@ -1105,7 +1123,7 @@ function visitor_can_access_gallery(array $gallery): bool
  * but current_user() is deliberately ignored. This is the canonical gallery decision for
  * viewer-owned source-image references.
  *
- * @param array $gallery Gallery row or gallery data.
+ * @param array{visibility?:string|null,access_listing?:string|null,access_mode?:string|null,access_token_hash?:string|null,access_token_expires_at?:string|null,nsfw_enabled?:int|string|null,parent_id?:int|string|null,id?:int|string|null,...} $gallery Gallery row used for effective visibility, access grants, identity, and inherited NSFW checks.
  * @return bool True only when the ordinary public/request context authorizes the gallery.
  */
 function visitor_can_access_gallery_without_admin_bypass(array $gallery): bool
@@ -1198,10 +1216,10 @@ function gallery_anonymous_preview_access_resolution(array $gallery): array
 }
 
 /**
- * Handles gallery is public listed logic for the gallery application.
+ * Decide whether a gallery is publicly listed for navigation and discovery.
  *
- * @param mixed $gallery Input used by this operation.
- * @return mixed Result produced by this operation.
+ * @param array{visibility?:string|null,access_listing?:string|null,parent_id?:int|string|null,id?:int|string|null,...} $gallery Gallery row used for effective visibility and listing policy.
+ * @return bool True only when the effective visibility and listing mode permit public discovery.
  */
 function gallery_is_public_listed(array $gallery): bool
 {
@@ -1279,9 +1297,12 @@ function revoke_gallery_share_token(int $galleryId): void
 }
 
 /**
- * Handles gallery access share token schema ready logic for the gallery application.
+ * Inspect whether encrypted share-token storage is available.
  *
- * @return mixed Result produced by this operation.
+ * @return array{state:string,feature:string,requirements:list<array{
+ *     state:string,object_type:string,table:string,object:string,
+ *     error_code:string,diagnostic:string
+ * }>} Share-token schema status with its required column result.
  */
 function gallery_access_share_token_schema_status(): array
 {

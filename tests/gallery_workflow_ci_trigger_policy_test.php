@@ -238,9 +238,19 @@ namespace {
         'CI bootstrap retained a server-global or trigger privilege assumption.',
     );
     $body = substr($source, $start, $end - $start);
+    $startupPolicyCount = preg_match_all(
+        '/^const GALLERY_WORKFLOW_CI_DATABASE_(?:STARTUP_ATTEMPTS|RETRY_DELAY_MICROSECONDS) = [1-9][0-9]*;\r?$/m',
+        $source,
+        $startupPolicy,
+    );
+    check(
+        $startupPolicyCount === 2,
+        'The disposable database startup policy declarations are missing.',
+    );
     $bootstrap = eval('namespace GalleryWorkflowCiPolicyFixture;'
         . ' use \GalleryWorkflowCiPolicyConnection as PDO; use \Throwable;'
         . ' use function \GalleryWorkflow\check; use function \GalleryWorkflow\databaseOptions;'
+        . implode("\n", $startupPolicy[0])
         . ' return static function (): void {'
         . $body
         . '};');

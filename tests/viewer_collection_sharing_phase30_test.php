@@ -29,7 +29,12 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/support/php_source.php';
 
-/** Assert one Phase 3.0 regression condition. */
+/**
+ * Assert one Phase 3.0 viewer-sharing regression condition.
+ * @param bool $condition Whether the expected sharing behavior holds.
+ * @param string $label Failure description included in the exception.
+ * @return void Returns normally when the condition is true.
+ */
 function viewer_phase30_assert(bool $condition, string $label): void
 {
     if (!$condition) {

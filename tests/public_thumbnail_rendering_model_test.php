@@ -73,6 +73,7 @@ function app_setting(string $key, ?string $default = null): ?string
  *
  * @param string $key Setting key.
  * @param string $value Stored value.
+ * @return void Writes the setting into the in-memory fixture map.
  */
 function set_app_setting(string $key, string $value): void
 {

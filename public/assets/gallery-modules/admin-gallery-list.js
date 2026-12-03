@@ -30,9 +30,9 @@
  *   2026-05-19
  */
 
-import { i18n, setGalleryRowHiddenReason } from './admin-core.js?v=20260512-modular-admin-v1';
-import { createTableDragGhost, createTableDragPlaceholder, moveTableDragGhostY } from './admin-table-drag-ghost.js?v=20260519-drag-ghost-v1';
-import { dispatchPublicPhotoMove, highlightPublicPhotoDropTarget, publicPhotoDropTargetAtPoint, publicPhotoDropTargetGalleryId, publicPhotoImageIdsFromItems, setPublicPhotoDropTargetsActive } from './public-photo-drop-actions.js?v=20260519-public-photo-drop-v1';
+import { i18n, setGalleryRowHiddenReason } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
+import { createTableDragGhost, createTableDragPlaceholder, moveTableDragGhostY } from './admin-table-drag-ghost.js?v=20260519-drag-ghost-v1-20261203-r1';
+import { dispatchPublicPhotoMove, highlightPublicPhotoDropTarget, publicPhotoDropTargetAtPoint, publicPhotoDropTargetGalleryId, publicPhotoImageIdsFromItems, setPublicPhotoDropTargetsActive } from './public-photo-drop-actions.js?v=20260519-public-photo-drop-v1-20261203-r1';
 
 /** @type {{filter:HTMLSelectElement, summaryListener:()=>void}|null} Current replaceable Admin filter listener owner. */
 let adminGalleryFilterBinding = null;
@@ -265,11 +265,11 @@ export function setupAdminGalleryTree() {
 
     // Function `currentRows` executes this focused behavior.
     /**
-     * Handle current rows.
+     * Return the gallery rows in their current table order.
      *
      * Used by browser-side gallery behavior.
      *
-     * @return {*} Result value for the caller.
+     * @return {HTMLTableRowElement[]} Gallery rows in current DOM order.
      */
     function currentRows() {
         return Array.from(table.querySelectorAll('[data-gallery-row]'));
@@ -277,12 +277,12 @@ export function setupAdminGalleryTree() {
 
     // Function `rowById` executes this focused behavior.
     /**
-     * Handle row by id.
+     * Find the gallery row whose stored id matches the supplied id.
      *
      * Used by browser-side gallery behavior.
      *
      * @param {number} galleryId Gallery identifier.
-     * @return {*} Result value for the caller.
+     * @return {HTMLTableRowElement|null} Matching row, or null when the id is absent.
      */
     function rowById(galleryId) {
         return currentRows().find((candidate) => candidate.dataset.galleryId === String(galleryId)) || null;
@@ -290,11 +290,11 @@ export function setupAdminGalleryTree() {
 
     // Function `collapsedIds` executes this focused behavior.
     /**
-     * Handle collapsed ids.
+     * Return the ids of rows that are currently collapsed.
      *
      * Used by browser-side gallery behavior.
      *
-     * @return {*} Result value for the caller.
+     * @return {string[]} Gallery ids whose rows are currently collapsed.
      */
     function collapsedIds() {
         return currentRows().filter((row) => row.classList.contains('is-collapsed')).map((row) => row.dataset.galleryId);
@@ -302,7 +302,8 @@ export function setupAdminGalleryTree() {
 
     // Function `save` executes this focused behavior.
     /**
-     * Save save.
+     * Post the current collapsed gallery ids to the admin endpoint.
+     * @returns {void} Starts the collapse-state request without waiting for its response.
      */
     function save() {
         // Variable `body` stores this steps working value.
@@ -379,6 +380,7 @@ export function setupAdminGalleryTree() {
 
         /**
      * Rebuilds child-aware toggle controls from current parent_id metadata.
+     * @returns {void} Updates each row control from current child relationships.
      */
     function syncTreeControls() {
         const childCounts = new Map();
@@ -621,6 +623,7 @@ export function setupAdminGalleryReordering() {
      *
      * @param {string} message Human-readable state shown to the admin.
      * @param {string} state Visual state name used by CSS.
+     * @returns {void} Updates the status text and its CSS state when present.
      */
     function setStatus(message, state) {
         if (!status) {
@@ -738,6 +741,7 @@ export function setupAdminGalleryReordering() {
      * Moves the fixed ghost table to follow the current pointer position.
      *
      * @param {number} clientY Current viewport Y coordinate.
+     * @returns {void} Moves the fixed drag preview to the supplied pointer position.
      */
     function moveGhost(clientY) {
         moveTableDragGhostY(ghostTable, clientY, pointerOffsetY);
@@ -832,6 +836,7 @@ export function setupAdminGalleryReordering() {
      *
      * @param {number} clientY Current viewport Y coordinate.
      * @param {number} clientX Current viewport X coordinate.
+     * @returns {void} Places the drop placeholder at the candidate insertion position.
      */
     function movePlaceholder(clientY, clientX) {
         if (!placeholderRow) {
@@ -850,6 +855,7 @@ export function setupAdminGalleryReordering() {
      * Applies a new depth to the moved rows while preserving descendant offsets.
      *
      * @param {number} newRootDepth New depth for the dragged root gallery.
+     * @returns {void} Applies the proposed depth to the moved root and its descendants.
      */
     function applyMovedDepths(newRootDepth) {
         const shift = newRootDepth - originalDepth;
@@ -864,6 +870,7 @@ export function setupAdminGalleryReordering() {
      *
      * @param {HTMLTableRowElement} row Row to update.
      * @param {number} depth New visible tree depth.
+     * @returns {void} Writes row depth metadata and matching indentation.
      */
     function setGalleryRowDepth(row, depth) {
         const title = row.querySelector('.tree-title');
@@ -984,6 +991,7 @@ export function setupAdminGalleryReordering() {
      *
      * @param {HTMLTableRowElement} row Gallery row whose link should be refreshed.
      * @param {string} nextPath Newly computed gallery path.
+     * @returns {void} Refreshes the row link and displayed path metadata.
      */
     function refreshGalleryLink(row, nextPath) {
         const link = row.querySelector('.admin-gallery-title-link');
@@ -1122,6 +1130,7 @@ export function setupAdminGalleryReordering() {
 
         /**
      * Removes document-level movement listeners for any active input path.
+     * @returns {void} Removes document listeners used by active gallery dragging.
      */
     function removeDocumentListeners() {
         document.removeEventListener('pointermove', handleDocumentPointerMove, true);
@@ -1204,6 +1213,7 @@ export function setupAdminGalleryReordering() {
      * Handles pointer movement for the active drag session.
      *
      * @param {PointerEvent} event Pointer event emitted anywhere in the document.
+     * @returns {void} Updates the active pointer drag preview and insertion position.
      */
     function handleDocumentPointerMove(event) {
         if (activePointerId !== null && event.pointerId !== activePointerId) {
@@ -1236,6 +1246,7 @@ export function setupAdminGalleryReordering() {
      * Handles mouse movement for the fallback mouse path.
      *
      * @param {MouseEvent} event Mouse event emitted anywhere in the document.
+     * @returns {void} Updates the fallback mouse drag preview and insertion position.
      */
     function handleDocumentMouseMove(event) {
         if (!activeMouseFallback) {
@@ -1250,6 +1261,7 @@ export function setupAdminGalleryReordering() {
      * Handles mouse release for the fallback mouse path.
      *
      * @param {MouseEvent} event Mouse event emitted anywhere in the document.
+     * @returns {void} Commits the active fallback mouse drag.
      */
     function handleDocumentMouseEnd(event) {
         if (!activeMouseFallback) {
@@ -1263,6 +1275,7 @@ export function setupAdminGalleryReordering() {
      * Lets the admin cancel an active gallery reorder operation with Escape.
      *
      * @param {KeyboardEvent} event Key event emitted during dragging.
+     * @returns {void} Cancels the active gallery drag when Escape is pressed.
      */
     function handleDocumentKeydown(event) {
         if (event.key !== 'Escape') {
@@ -1287,6 +1300,7 @@ export function setupAdminGalleryReordering() {
 
         /**
      * Removes listeners for a drag candidate that never crossed the movement threshold.
+     * @returns {void} Removes listeners for a drag candidate that has not started.
      */
     function removePendingDragListeners() {
         document.removeEventListener('pointermove', handlePendingPointerMove, true);
@@ -1298,6 +1312,7 @@ export function setupAdminGalleryReordering() {
 
         /**
      * Clears a not-yet-started drag candidate and restores document listeners.
+     * @returns {void} Removes candidate listeners and clears pending drag state.
      */
     function clearPendingDrag() {
         removePendingDragListeners();
@@ -1309,6 +1324,7 @@ export function setupAdminGalleryReordering() {
      *
      * @param {number} clientX Current viewport X coordinate.
      * @param {number} clientY Current viewport Y coordinate.
+     * @returns {void} Starts row movement after the pointer crosses the drag threshold.
      */
     function maybeStartPendingDrag(clientX, clientY) {
         if (!pendingDrag || draggedRows.length > 0) {
@@ -1331,6 +1347,7 @@ export function setupAdminGalleryReordering() {
      * Watches pointer movement for the gallery-column drag threshold.
      *
      * @param {PointerEvent} event Pointer movement emitted before a drag officially starts.
+     * @returns {void} Starts a matching pointer candidate when it crosses the movement threshold.
      */
     function handlePendingPointerMove(event) {
         if (!pendingDrag || pendingDrag.pointerId !== event.pointerId) {
@@ -1360,6 +1377,7 @@ export function setupAdminGalleryReordering() {
      * Watches classic mouse movement for browsers that do not use Pointer Events for this input.
      *
      * @param {MouseEvent} event Mouse movement emitted before a drag officially starts.
+     * @returns {void} Starts a fallback mouse candidate when it crosses the movement threshold.
      */
     function handlePendingMouseMove(event) {
         if (!pendingDrag || !pendingDrag.mouseFallback) {
@@ -1569,6 +1587,7 @@ export function setupPublicGalleryPageReordering() {
          *
          * @param {string} message Text shown to the admin.
          * @param {string} state Visual state token used by CSS.
+         * @return {void} Updates the compact save label and state when the status element exists.
          */
         function setStatus(message, state) {
             if (!status) {
@@ -1766,7 +1785,8 @@ export function setupPublicGalleryPageReordering() {
          * Updates the highlighted subgallery target during photo dragging.
          *
          * @param {HTMLElement|null} target Subgallery card under the pointer.
-         */
+         * @returns {void} Updates the highlighted subgallery drop target.
+     */
         function setActivePictureManagerTarget(target) {
             if (activePictureManagerTarget === target) {
                 return;
@@ -1779,7 +1799,8 @@ export function setupPublicGalleryPageReordering() {
          * Enables or disables subgallery drop affordances during selected photo drag.
          *
          * @param {boolean} isActive Whether subgallery targets should look active.
-         */
+         * @returns {void} Enables or clears photo drop target affordances.
+     */
         function setPictureManagerTargetsActive(isActive) {
             if (kind !== 'photo') {
                 return;
@@ -1795,6 +1816,7 @@ export function setupPublicGalleryPageReordering() {
          *
          * @param {number} clientX Pointer X coordinate.
          * @param {number} clientY Pointer Y coordinate.
+         * @return {void} Places the insertion placeholder at the selected target or list end.
          */
         function movePlaceholder(clientX, clientY) {
             if (!placeholderItem) {
@@ -1819,6 +1841,7 @@ export function setupPublicGalleryPageReordering() {
          *
          * @param {number} clientX Pointer X coordinate.
          * @param {number} clientY Pointer Y coordinate.
+         * @return {void} Updates the fixed drag ghost position from the current pointer offset.
          */
         function moveGhost(clientX, clientY) {
             if (!ghostItem) {
@@ -1830,7 +1853,8 @@ export function setupPublicGalleryPageReordering() {
 
                 /**
          * Restores DOM order when the server rejects a save.
-         */
+         * @returns {void} Re-appends original visible items in their saved DOM order.
+     */
         function restoreOriginalOrder() {
             originalItems.forEach((item) => {
                 list.appendChild(item);
@@ -1841,7 +1865,8 @@ export function setupPublicGalleryPageReordering() {
          * Keeps hidden lightbox source metadata aligned with a visible photo reorder.
          *
          * @param {string[]} orderedIds Visible photo ids after the drop.
-         */
+         * @returns {void} Reorders hidden lightbox sources when possible and dispatches the order-change event.
+     */
         function syncLightboxSourceOrder(orderedIds) {
             if (kind !== 'photo') {
                 return;
@@ -1880,7 +1905,8 @@ export function setupPublicGalleryPageReordering() {
          * Persists the current visible order to the matching PHP endpoint.
          *
          * @param {string[]} orderedIds Current visible ids after the drop.
-         */
+         * @returns {Promise<void>} Saves the visible order and reports success or failure in the list status.
+     */
         async function saveOrder(orderedIds) {
             const body = new FormData();
             body.set('csrf_token', csrfToken);
@@ -1932,7 +1958,8 @@ export function setupPublicGalleryPageReordering() {
          * Removes temporary drag state.
          *
          * @param {boolean} commit Whether to insert the moved item at the placeholder.
-         */
+         * @returns {void} Removes active drag listeners, temporary nodes and drag state.
+     */
         function cleanupDrag(commit) {
             document.removeEventListener('pointermove', handlePointerMove, true);
             document.removeEventListener('pointerup', handlePointerEnd, true);
@@ -1967,7 +1994,8 @@ export function setupPublicGalleryPageReordering() {
          * Handles pointer or mouse movement during an active drag.
          *
          * @param {MouseEvent|PointerEvent} event Movement event.
-         */
+         * @returns {void} Prevents default movement and updates the drag preview and placeholder.
+     */
         function handleMove(event) {
             if (!draggedItem) {
                 return;
@@ -1981,7 +2009,8 @@ export function setupPublicGalleryPageReordering() {
          * Handles the end of a pointer or mouse drag.
          *
          * @param {MouseEvent|PointerEvent} event Release event.
-         */
+         * @returns {void} Drops items, moves them to a subgallery, or saves their changed order.
+     */
         function finishDrag(event) {
             if (!draggedItem) {
                 return;
@@ -2010,7 +2039,8 @@ export function setupPublicGalleryPageReordering() {
          * Cancels the active drag and leaves the DOM unchanged.
          *
          * @param {Event} event Cancellation event.
-         */
+         * @returns {void} Discards the active gesture and restores temporary drag state.
+     */
         function cancelDrag(event) {
             if (!draggedItem) {
                 return;
@@ -2024,7 +2054,8 @@ export function setupPublicGalleryPageReordering() {
          * Handles pointer movement for the active drag.
          *
          * @param {PointerEvent} event Pointer movement event.
-         */
+         * @returns {void} Forwards movement from the active pointer to the drag controller.
+     */
         function handlePointerMove(event) {
             if (activePointerId !== null && event.pointerId !== activePointerId) {
                 return;
@@ -2036,7 +2067,8 @@ export function setupPublicGalleryPageReordering() {
          * Handles pointer release for the active drag.
          *
          * @param {PointerEvent} event Pointer release event.
-         */
+         * @returns {void} Finishes the drag for the active pointer.
+     */
         function handlePointerEnd(event) {
             if (activePointerId !== null && event.pointerId !== activePointerId) {
                 return;
@@ -2048,7 +2080,8 @@ export function setupPublicGalleryPageReordering() {
          * Handles pointer cancellation for the active drag.
          *
          * @param {PointerEvent} event Pointer cancellation event.
-         */
+         * @returns {void} Cancels the drag for the active pointer.
+     */
         function handlePointerCancel(event) {
             if (activePointerId !== null && event.pointerId !== activePointerId) {
                 return;
@@ -2060,7 +2093,8 @@ export function setupPublicGalleryPageReordering() {
          * Handles mouse movement for browsers without PointerEvent support.
          *
          * @param {MouseEvent} event Mouse movement event.
-         */
+         * @returns {void} Forwards fallback mouse movement to the drag controller.
+     */
         function handleMouseMove(event) {
             if (!activeMouseFallback) {
                 return;
@@ -2072,7 +2106,8 @@ export function setupPublicGalleryPageReordering() {
          * Handles mouse release for browsers without PointerEvent support.
          *
          * @param {MouseEvent} event Mouse release event.
-         */
+         * @returns {void} Finishes the active fallback mouse drag.
+     */
         function handleMouseEnd(event) {
             if (!activeMouseFallback) {
                 return;
@@ -2084,7 +2119,8 @@ export function setupPublicGalleryPageReordering() {
          * Lets the admin cancel a drag with Escape.
          *
          * @param {KeyboardEvent} event Keyboard event.
-         */
+         * @returns {void} Cancels the drag when Escape is pressed.
+     */
         function handleKeydown(event) {
             if (event.key === 'Escape') {
                 cancelDrag(event);
@@ -2096,7 +2132,8 @@ export function setupPublicGalleryPageReordering() {
          *
          * @param {MouseEvent|PointerEvent} event Initial press event.
          * @param {boolean} mouseFallback Whether classic mouse events own this drag.
-         */
+         * @returns {void} Initializes drag state and installs matching input listeners when eligible.
+     */
         function startDrag(event, mouseFallback) {
             const handle = event.target instanceof Element ? event.target.closest('[data-public-reorder-handle]') : null;
             const item = handle instanceof HTMLElement ? handle.closest(itemSelector) : null;

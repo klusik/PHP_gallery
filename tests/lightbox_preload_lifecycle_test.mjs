@@ -27,7 +27,61 @@ import vm from 'node:vm';
 import {createLightboxPreloadLifecycle} from '../public/assets/gallery-modules/lightbox-preload-lifecycle.js';
 import {createLightboxResourceLifecycle} from '../public/assets/gallery-modules/lightbox-resource-lifecycle.js';
 
-/** Controlled idle/timeout scheduling, including callbacks dispatched before cancellation. */
+/**
+ * Type: number. Units: concurrent previews. Scope: preload lifecycle fixture.
+ * Consumers: fixture() default and runtime concurrency-change scenario.
+ * Rationale: exercise a deterministic two-slot starting capacity.
+ * Purpose: provide a stable baseline for queue and connection-policy scenarios.
+ */
+const FIXTURE_DEFAULT_PRELOAD_CONCURRENCY = 2;
+
+/** @typedef {function():void} ScheduledCallback */
+
+/**
+ * @typedef {Object} ScheduledItem
+ * @property {ScheduledCallback} callback Scheduled work retained by the fixture clock.
+ * @property {number|{timeout:number}} delay Timeout duration or idle timeout options.
+ */
+
+/**
+ * @typedef {Object} SchedulerFixture
+ * @property {Map<number,ScheduledItem>} pending Work not yet dispatched by the clock.
+ * @property {string[]} cancelled Scheduler kinds cancelled by the lifecycle.
+ * @property {function(ScheduledCallback,number|{timeout:number}):number} [requestIdleCallback] Idle scheduling boundary.
+ * @property {function(number):void} [cancelIdleCallback] Idle cancellation boundary.
+ * @property {function(ScheduledCallback,number):number} setTimeout Timeout scheduling boundary.
+ * @property {function(number):void} clearTimeout Timeout cancellation boundary.
+ * @property {function():void} run Dispatch and remove the oldest pending callback.
+ * @property {function():ScheduledCallback} nextCallback Read the oldest callback without consuming its ticket.
+ */
+
+/** @typedef {function(string,{signal:AbortSignal},string):Promise<unknown>} PreloadCallback */
+/** @typedef {function(unknown,string):void} PreloadErrorCallback */
+/** @typedef {function(unknown):void} PromiseSettler */
+
+/**
+ * @typedef {Object} PreloadFixtureOptions
+ * @property {boolean} [idle=true] Whether idle callback scheduling is available.
+ * @property {number} [limit=FIXTURE_DEFAULT_PRELOAD_CONCURRENCY] Concurrent preview limit.
+ * @property {boolean} [settleOnAbort=true] Whether abort settles pending mock loads.
+ * @property {PreloadCallback} [preload] Image loader supplied by an individual scenario.
+ * @property {PreloadErrorCallback} [onError] Diagnostic handler supplied by an individual scenario.
+ */
+
+/**
+ * @typedef {Object} PreloadFixture
+ * @property {AbortController} owner Abort authority for the lifecycle.
+ * @property {SchedulerFixture} scheduler Deterministic work scheduler.
+ * @property {Array<{src:string,signal:AbortSignal,reason:string,resolve:PromiseSettler,reject:PromiseSettler}>} calls Controllable image load records.
+ * @property {{limit:number}} policy Mutable concurrency read by the lifecycle.
+ * @property {ReturnType<typeof createLightboxPreloadLifecycle>} queue Production queue instance.
+ */
+
+/** Controlled idle/timeout scheduling, including callbacks dispatched before cancellation.
+ *
+ * @param {boolean} [idle=true] Whether to expose requestIdleCallback scheduling; defaults to true.
+ * @returns {SchedulerFixture} Scheduler functions and observable pending work.
+ */
 function schedulerFixture(idle = true) {
     let sequence = 0;
     const pending = new Map();
@@ -49,20 +103,36 @@ function schedulerFixture(idle = true) {
         } : {}),
         setTimeout: schedule,
         clearTimeout: handle => cancel('timeout', handle),
+        /** Run and remove the oldest pending scheduled callback.
+         * @returns {void} Dispatches the callback and removes its ticket.
+         */
         run() {
             const [handle, item] = pending.entries().next().value;
             pending.delete(handle);
             item.callback();
         },
+        /** Return the oldest pending callback without consuming its ticket.
+         * @returns {ScheduledCallback} Callback retained by the oldest ticket.
+         */
         nextCallback() { return pending.values().next().value.callback; },
     };
 }
 
+/**
+ * Drain the fixture's queued promise continuations without wall-clock delay.
+ * @returns {Promise<void>} Resolves after the microtask turns complete.
+ */
 async function settle() {
     for (let index = 0; index < 8; index += 1) await Promise.resolve();
 }
 
-function fixture({idle = true, limit = 2, settleOnAbort = true, preload, onError} = {}) {
+/**
+ * Create queue, scheduler, and controllable image work for one lifecycle scenario.
+ * @param {PreloadFixtureOptions} [options] Fixture settings; defaults to an empty options object.
+ * @returns {PreloadFixture} Controllable lifecycle state.
+ */
+function fixture(options = {}) {
+    const {idle = true, limit = FIXTURE_DEFAULT_PRELOAD_CONCURRENCY, settleOnAbort = true, preload, onError} = options;
     const owner = new AbortController();
     const scheduler = schedulerFixture(idle);
     const calls = [];
@@ -71,12 +141,19 @@ function fixture({idle = true, limit = 2, settleOnAbort = true, preload, onError
         signal: owner.signal, scheduler, concurrency: () => policy.limit, onError,
         preload: preload || ((src, {signal}, reason) => new Promise((resolve, reject) => {
             const call = {src, signal, reason, resolve: finish(resolve), reject: finish(reject)};
+            /** Wrap settlement to detach the abort listener before resolving or rejecting.
+             * @param {PromiseSettler} callback Promise settlement callback.
+             * @returns {PromiseSettler} Wrapped settlement callback.
+             */
             function finish(callback) {
                 return value => {
                     signal.removeEventListener('abort', onAbort);
                     callback(value);
                 };
             }
+            /** Settle this image load when its owner signal aborts.
+             * @returns {void} Resolve the pending load with the fixture's cancelled value.
+             */
             function onAbort() { call.resolve(null); }
             if (settleOnAbort) signal.addEventListener('abort', onAbort, {once: true});
             calls.push(call);
@@ -184,12 +261,21 @@ test('sync throws, throwing diagnostics, and rejected promises do not strand slo
     const started = [];
     const errors = [];
     const f = fixture({limit: 1,
+        /** Return a resolved mock load for resources that do not trigger a scenario branch.
+         * @param {string} src Resource URL being decoded.
+         * @returns {Promise<null>} Resolved mock value; selected cases throw or reject explicitly.
+         */
         preload(src) {
             started.push(src);
             if (src === 'throw') throw new Error('decode setup');
             if (src === 'reject') return Promise.reject(new Error('decode failed'));
             return Promise.resolve(null);
         },
+        /** Record the failed source and deliberately throw to test error isolation.
+         * @param {unknown} error Rejected value reported by the production queue.
+         * @param {string} src Resource URL whose preload failed.
+         * @returns {void} Records the source before raising the diagnostic failure.
+         */
         onError(error, src) { errors.push(src); throw new Error('diagnostics failed'); },
     });
     for (const src of ['throw', 'reject', 'success']) f.queue.enqueue(src);
@@ -211,7 +297,7 @@ test('connection concurrency is read at drain time', async () => {
     f.policy.limit = 1;
     f.scheduler.run();
     assert.equal(f.calls.length, 1);
-    f.policy.limit = 2;
+    f.policy.limit = FIXTURE_DEFAULT_PRELOAD_CONCURRENCY;
     f.calls[0].resolve({});
     await settle();
     f.scheduler.run();
@@ -283,6 +369,12 @@ test('repeated close/reopen and fragment replacement leave no scheduler or owner
 });
 
 const viewerSource = readFileSync(new URL('../public/assets/gallery-modules/lightbox.js', import.meta.url), 'utf8');
+/**
+ * Extract one named viewer declaration from the unmodified production source.
+ * @param {string} name Closure function name expected by the fixture.
+ * @returns {string} Complete extracted declaration.
+ * @throws {AssertionError} When the production source no longer contains the seam.
+ */
 function productionFunction(name) {
     const match = viewerSource.match(new RegExp(`^    function ${name}\\([^]*?^    }`, 'm'));
     assert.ok(match, `Missing production viewer seam: ${name}`);
@@ -332,7 +424,15 @@ for (const renderer of ['progressive', 'responsive']) {
             preloadedSources: new Set(),
             galleryDevModeEnabled: false,
             galleryDevModeState: {cacheHits: 0, cacheMisses: 0, preloadStarted: 0},
-            devMarkSource() {}, devLog() {}, shortenDevUrl: src => src,
+            /** Ignore source telemetry outside the lifecycle assertions.
+             * @returns {void} This viewer seam does not retain source telemetry.
+             */
+            devMarkSource() {},
+            /** Ignore diagnostic output in this isolated render seam.
+             * @returns {void} The isolated viewer does not render diagnostic output.
+             */
+            devLog() {},
+            shortenDevUrl: src => src,
             card,
         });
         const creation = viewerSource.match(/^    const lightboxPreloads = createLightboxPreloadLifecycle\(\{[^]*?^    \}\);/m);

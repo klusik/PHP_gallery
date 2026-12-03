@@ -61,25 +61,33 @@ namespace {
      */
     final class MigrationLegacyRunnerStatement extends PDOStatement
     {
-        /** @var mixed */
-        private $columnValue;
+        /** @var int|null Scalar fetchColumn result emitted by this fake query. */
+        private int|null $columnValue;
 
-        /** @var array<int,array<string,mixed>> */
+        /** @var list<array{id:int,folder_path:string,url_path:string}> */
         private array $rows;
 
         /**
-         * @param mixed $columnValue Scalar fetchColumn result.
-         * @param array<int,array<string,mixed>> $rows Row set for fetchAll.
+         * Initialize a scalar result and optional gallery-path query rows.
+         *
+         * @param int|null $columnValue Scalar count result, or null when fetchAll supplies rows.
+         * @param list<array{id:int,folder_path:string,url_path:string}> $rows
+         *     Gallery rows returned by the hierarchical-path query.
+         * @return void Store the values returned by fetchColumn() and fetchAll().
          */
-        public function __construct($columnValue = null, array $rows = [])
+        public function __construct(
+            int|null $columnValue = null,
+            array $rows = [],
+        )
         {
             $this->columnValue = $columnValue;
             $this->rows = $rows;
         }
 
         /**
-         * @param int $column Column index.
-         * @return mixed Scalar result.
+         * Return the value selected by the fixture statement's current row.
+         * @param int $column Zero-based result column requested by PDO callers.
+         * @return int|null Scalar result, or null when no scalar was configured.
          */
         public function fetchColumn(int $column = 0): mixed
         {
@@ -105,6 +113,7 @@ namespace {
          * Accept parameters for information_schema compatibility probes.
          *
          * @param array<int|string,mixed>|null $params Bound values.
+         * @return bool True because the fake statement accepts the query.
          */
         public function execute(?array $params = null): bool
         {
@@ -142,6 +151,7 @@ namespace {
          * Store bound values for a later information_schema probe.
          *
          * @param array<int|string,mixed>|null $params Bound values.
+         * @return bool True because the fake statement accepts the query.
          */
         public function execute(?array $params = null): bool
         {
@@ -176,6 +186,8 @@ namespace {
 
         /**
          * Initialize the legacy migration PDO double outside a real connection.
+         *
+         * @return void Start disconnected with no transaction or migration side effects.
          */
         public function __construct() {}
 
@@ -301,6 +313,8 @@ namespace {
 
         /**
          * Mark the fake transaction as active.
+         *
+         * @return bool True after opening the synthetic transaction.
          */
         public function beginTransaction(): bool
         {
@@ -310,6 +324,8 @@ namespace {
 
         /**
          * Report whether the fake transaction is active.
+         *
+         * @return bool Current synthetic transaction state.
          */
         public function inTransaction(): bool
         {
@@ -318,6 +334,8 @@ namespace {
 
         /**
          * Commit and count the fake transaction.
+         *
+         * @return bool True after closing and counting the transaction.
          */
         public function commit(): bool
         {
@@ -328,6 +346,8 @@ namespace {
 
         /**
          * Roll back and count the fake transaction.
+         *
+         * @return bool True after closing and counting the transaction.
          */
         public function rollBack(): bool
         {

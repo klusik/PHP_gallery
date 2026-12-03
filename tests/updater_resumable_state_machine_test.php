@@ -63,7 +63,10 @@ use function Gallery\Services\application_update_safe_zip_entry;
 use function Gallery\Services\application_update_time_budget;
 
 /**
- * Assert an updater state-machine condition.
+ * Assert an updater resumable state-machine condition.
+ * @param bool $condition Whether the expected state transition occurred.
+ * @param string $message Failure description included in the exception.
+ * @return void Returns normally when the condition is true.
  */
 function assert_updater_resumable(bool $condition, string $message): void
 {
@@ -881,8 +884,31 @@ assert_updater_resumable(
     'Background failure recovery bypasses safe retry cleanup or retry backoff.',
 );
 assert_updater_resumable(
-    php_source_contains($statusSource, 'float $requestedBudgetSeconds = 8.0')
-        && php_source_contains($statusSource, '$branchDeadline'),
+    php_source_contains(
+        $statusSource,
+        'const APPLICATION_UPDATE_GITHUB_CHECK_DEFAULT_BUDGET_SECONDS = 8.0',
+    )
+        && php_source_contains(
+            $statusSource,
+            'float $requestedBudgetSeconds = APPLICATION_UPDATE_GITHUB_CHECK_DEFAULT_BUDGET_SECONDS',
+        )
+        && php_source_contains(
+            $statusSource,
+            '$requestedBudgetSeconds = max(2.0, min(10.0, $requestedBudgetSeconds))',
+        )
+        && php_source_contains(
+            $statusSource,
+            '$deadline = microtime(true) + $requestedBudgetSeconds',
+        )
+        && php_source_contains(
+            $statusSource,
+            'application_update_remote_timeout_seconds($deadline, APPLICATION_UPDATE_STABLE_METADATA_TIMEOUT_SECONDS)',
+        )
+        && php_source_contains($statusSource, '$branchDeadline = min($deadline')
+        && php_source_contains(
+            $statusSource,
+            'application_update_remote_version_result($candidateBranch, $branchDeadline)',
+        ),
     'Remote update discovery no longer has a per-request wall-clock budget shared across branches.',
 );
 assert_updater_resumable(

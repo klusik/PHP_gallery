@@ -278,9 +278,7 @@ $GLOBALS['exchange_hook'] =
         S\cooperative_proposal_exchange_save($stored, $group);
     };
 exchange_refuses(
-    /** Discard the stale operation's reply.
-     * @return array<string,mixed> Refused verification.
-     */ static fn() => S\cooperative_maintenance_step($id, $state['revision']),
+    /** Discard the stale operation's reply. */ static fn(): array => S\cooperative_maintenance_step($id, $state['revision']),
     'revision_conflict',
 );
 $stored = S\cooperative_proposal_exchange_load($id);

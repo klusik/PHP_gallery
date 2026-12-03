@@ -57,7 +57,8 @@ function admin_gallery_report_h(mixed $value): string
 /**
  * Format a number.
  *
- * @param mixed $value Numeric value.
+ * @param int|float|string|null $value Prepared numeric report value; null and
+ *     blank fallbacks retain PHP's existing float-cast formatting behavior.
  * @param int $precision Decimal precision.
  * @return string Formatted number.
  */
@@ -91,7 +92,9 @@ function admin_gallery_report_bytes(mixed $bytes): string
 /**
  * Format bytes while preserving the distinction between an actual zero and unavailable host data.
  *
- * @param mixed $bytes Nullable byte value.
+ * @param int|float|numeric-string|null $bytes Nullable prepared byte count;
+ *     null renders the unavailable label while present values use the byte
+ *     formatter's existing nonnegative clamp.
  * @return string Human-readable bytes or an explicit unavailable label.
  */
 function admin_gallery_report_optional_bytes(mixed $bytes): string
@@ -134,7 +137,8 @@ function admin_gallery_report_server_memory_label(array $memory): string
 /**
  * Format server load average information.
  *
- * @param array $load Load average values.
+ * @param list<float> $load Values returned by sys_getloadavg(), or an empty
+ *     list when the host does not expose load averages.
  * @return string Human-readable load average.
  */
 function admin_gallery_report_load_average_label(array $load): string
@@ -152,7 +156,8 @@ function admin_gallery_report_load_average_label(array $load): string
 /**
  * Format GD library information.
  *
- * @param array $gdInfo GD information.
+ * @param array<string,string|bool> $gdInfo GD extension fields returned by
+ *     gd_info(), or an empty array when the extension is unavailable.
  * @return string Human-readable GD label.
  */
 function admin_gallery_report_gd_label(array $gdInfo): string
@@ -808,7 +813,7 @@ function view_render_admin_gallery_report_export_html(array $report): string
                     'admin.gallery_report.export.rows_exact',
                     'Rows exact',
                 ),
-                'format' => fn($v): string => $v === null
+                'format' => fn(mixed $v): string => $v === null
                     ? ''
                     : admin_gallery_report_n($v),
             ],
@@ -818,22 +823,22 @@ function view_render_admin_gallery_report_export_html(array $report): string
                     'admin.gallery_report.export.rows_estimate',
                     'Rows estimate',
                 ),
-                'format' => fn($v): string => admin_gallery_report_n($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_n($v),
             ],
             [
                 'key' => 'data_bytes',
                 'label' => t('admin.gallery_report.export.data', 'Data'),
-                'format' => fn($v): string => admin_gallery_report_bytes($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_bytes($v),
             ],
             [
                 'key' => 'index_bytes',
                 'label' => t('admin.gallery_report.export.index', 'Index'),
-                'format' => fn($v): string => admin_gallery_report_bytes($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_bytes($v),
             ],
             [
                 'key' => 'total_bytes',
                 'label' => t('admin.gallery_report.export.total', 'Total'),
-                'format' => fn($v): string => admin_gallery_report_bytes($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_bytes($v),
             ],
             [
                 'key' => 'engine',
@@ -865,7 +870,7 @@ function view_render_admin_gallery_report_export_html(array $report): string
             [
                 'key' => 'rows',
                 'label' => t('admin.gallery_report.export.rows', 'Rows'),
-                'format' => fn($v): string => $v === null
+                'format' => fn(mixed $v): string => $v === null
                     ? ''
                     : admin_gallery_report_n($v),
             ],
@@ -987,7 +992,7 @@ function view_render_admin_gallery_report_export_html(array $report): string
             [
                 'key' => 'image_count',
                 'label' => t('admin.gallery_report.export.images', 'Images'),
-                'format' => fn($v): string => admin_gallery_report_n($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_n($v),
             ],
             [
                 'key' => 'source_bytes',
@@ -995,7 +1000,7 @@ function view_render_admin_gallery_report_export_html(array $report): string
                     'admin.gallery_report.export.source_bytes',
                     'Source bytes',
                 ),
-                'format' => fn($v): string => admin_gallery_report_bytes($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_bytes($v),
             ],
         ])
         . '<h3>'
@@ -1039,12 +1044,12 @@ function view_render_admin_gallery_report_export_html(array $report): string
             [
                 'key' => 'image_count',
                 'label' => t('admin.gallery_report.export.images', 'Images'),
-                'format' => fn($v): string => admin_gallery_report_n($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_n($v),
             ],
             [
                 'key' => 'source_bytes',
                 'label' => t('admin.gallery_report.export.source', 'Source'),
-                'format' => fn($v): string => admin_gallery_report_bytes($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_bytes($v),
             ],
             [
                 'key' => 'gps_images',
@@ -1052,7 +1057,7 @@ function view_render_admin_gallery_report_export_html(array $report): string
                     'admin.gallery_report.export.gps_images',
                     'GPS images',
                 ),
-                'format' => fn($v): string => admin_gallery_report_n($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_n($v),
             ],
             [
                 'key' => 'date_start',
@@ -1330,14 +1335,14 @@ function view_render_admin_gallery_report_export_html(array $report): string
                     'admin.gallery_report.export.distance',
                     'Distance',
                 ),
-                'format' => fn($v): string => $v === null || $v === ''
+                'format' => fn(mixed $v): string => $v === null || $v === ''
                     ? ''
                     : admin_gallery_report_n($v, 1) . ' km',
             ],
             [
                 'key' => 'count',
                 'label' => t('admin.gallery_report.export.images', 'Images'),
-                'format' => fn($v): string => admin_gallery_report_n($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_n($v),
             ],
             [
                 'key' => 'lat',
@@ -1359,7 +1364,7 @@ function view_render_admin_gallery_report_export_html(array $report): string
                     'admin.gallery_report.export.galleries',
                     'Galleries',
                 ),
-                'format' => fn($v): string => admin_gallery_report_n($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_n($v),
             ],
             [
                 'key' => 'gallery_labels',
@@ -1367,7 +1372,7 @@ function view_render_admin_gallery_report_export_html(array $report): string
                     'admin.gallery_report.export.example_galleries',
                     'Example galleries',
                 ),
-                'format' => fn($v): string => is_array($v)
+                'format' => fn(mixed $v): string => is_array($v)
                     ? implode(', ', array_slice($v, 0, 6))
                     : (string) $v,
             ],
@@ -1397,7 +1402,7 @@ function view_render_admin_gallery_report_export_html(array $report): string
                     'admin.gallery_report.export.sample_images',
                     'Sample images',
                 ),
-                'format' => fn($v): string => is_array($v)
+                'format' => fn(mixed $v): string => is_array($v)
                     ? implode(', ', array_slice($v, 0, 4))
                     : (string) $v,
             ],
@@ -1463,7 +1468,7 @@ function view_render_admin_gallery_report_export_html(array $report): string
             [
                 'key' => 'file_size',
                 'label' => t('admin.gallery_report.export.size', 'Size'),
-                'format' => fn($v): string => admin_gallery_report_bytes($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_bytes($v),
             ],
             [
                 'key' => 'width',
@@ -1698,12 +1703,12 @@ function admin_gallery_report_render_telemetry_section(array $telemetry): string
                     'admin.gallery_report.export.db_queries',
                     'DB queries',
                 ),
-                'format' => fn($v): string => admin_gallery_report_n($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_n($v),
             ],
             [
                 'key' => 'db_slow',
                 'label' => t('admin.gallery_report.export.slow_db', 'Slow DB'),
-                'format' => fn($v): string => admin_gallery_report_n($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_n($v),
             ],
             [
                 'key' => 'db_failed',
@@ -1711,7 +1716,7 @@ function admin_gallery_report_render_telemetry_section(array $telemetry): string
                     'admin.gallery_report.export.failed_db',
                     'Failed DB',
                 ),
-                'format' => fn($v): string => admin_gallery_report_n($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_n($v),
             ],
         ])
         . '<div class="split"><div><h3>'
@@ -1735,7 +1740,7 @@ function admin_gallery_report_render_telemetry_section(array $telemetry): string
                     'admin.gallery_report.export.page_views',
                     'Page views',
                 ),
-                'format' => fn($v): string => admin_gallery_report_n($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_n($v),
             ],
             [
                 'key' => 'photo_views',
@@ -1743,7 +1748,7 @@ function admin_gallery_report_render_telemetry_section(array $telemetry): string
                     'admin.gallery_report.export.photo_views',
                     'Photo views',
                 ),
-                'format' => fn($v): string => admin_gallery_report_n($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_n($v),
             ],
             [
                 'key' => 'photo_seconds',
@@ -1761,7 +1766,7 @@ function admin_gallery_report_render_telemetry_section(array $telemetry): string
                     'admin.gallery_report.export.media_bytes',
                     'Media bytes',
                 ),
-                'format' => fn($v): string => admin_gallery_report_bytes($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_bytes($v),
             ],
         ])
         . '</div><div><h3>'
@@ -1781,7 +1786,7 @@ function admin_gallery_report_render_telemetry_section(array $telemetry): string
                     'admin.gallery_report.export.page_views',
                     'Page views',
                 ),
-                'format' => fn($v): string => admin_gallery_report_n($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_n($v),
             ],
             [
                 'key' => 'photo_views',
@@ -1789,12 +1794,12 @@ function admin_gallery_report_render_telemetry_section(array $telemetry): string
                     'admin.gallery_report.export.photo_views',
                     'Photo views',
                 ),
-                'format' => fn($v): string => admin_gallery_report_n($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_n($v),
             ],
             [
                 'key' => 'client_errors',
                 'label' => t('admin.gallery_report.export.errors', 'Errors'),
-                'format' => fn($v): string => admin_gallery_report_n($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_n($v),
             ],
             [
                 'key' => 'media_bytes',
@@ -1802,7 +1807,7 @@ function admin_gallery_report_render_telemetry_section(array $telemetry): string
                     'admin.gallery_report.export.media_bytes',
                     'Media bytes',
                 ),
-                'format' => fn($v): string => admin_gallery_report_bytes($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_bytes($v),
             ],
         ])
         . '</div></div><div class="split"><div><h3>'
@@ -1839,22 +1844,22 @@ function admin_gallery_report_render_telemetry_section(array $telemetry): string
             [
                 'key' => 'samples',
                 'label' => t('admin.gallery_report.export.samples', 'Samples'),
-                'format' => fn($v): string => admin_gallery_report_n($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_n($v),
             ],
             [
                 'key' => 'avg_value',
                 'label' => t('admin.gallery_report.export.average', 'Average'),
-                'format' => fn($v): string => admin_gallery_report_n($v, 2),
+                'format' => fn(mixed $v): string => admin_gallery_report_n($v, 2),
             ],
             [
                 'key' => 'min_value',
                 'label' => t('admin.gallery_report.export.min', 'Min'),
-                'format' => fn($v): string => admin_gallery_report_n($v, 2),
+                'format' => fn(mixed $v): string => admin_gallery_report_n($v, 2),
             ],
             [
                 'key' => 'max_value',
                 'label' => t('admin.gallery_report.export.max', 'Max'),
-                'format' => fn($v): string => admin_gallery_report_n($v, 2),
+                'format' => fn(mixed $v): string => admin_gallery_report_n($v, 2),
             ],
         ])
         . '<h3>'
@@ -1878,7 +1883,7 @@ function admin_gallery_report_render_telemetry_section(array $telemetry): string
             [
                 'key' => 'events',
                 'label' => t('admin.gallery_report.export.events', 'Events'),
-                'format' => fn($v): string => admin_gallery_report_n($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_n($v),
             ],
             [
                 'key' => 'last_seen',
@@ -1913,17 +1918,17 @@ function admin_gallery_report_render_telemetry_section(array $telemetry): string
             [
                 'key' => 'query_count',
                 'label' => t('admin.gallery_report.export.queries', 'Queries'),
-                'format' => fn($v): string => admin_gallery_report_n($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_n($v),
             ],
             [
                 'key' => 'failed_count',
                 'label' => t('admin.gallery_report.export.failed', 'Failed'),
-                'format' => fn($v): string => admin_gallery_report_n($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_n($v),
             ],
             [
                 'key' => 'slow_count',
                 'label' => t('admin.gallery_report.export.slow', 'Slow'),
-                'format' => fn($v): string => admin_gallery_report_n($v),
+                'format' => fn(mixed $v): string => admin_gallery_report_n($v),
             ],
             [
                 'key' => 'latency_ms_sum',
