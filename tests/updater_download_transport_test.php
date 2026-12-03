@@ -8,6 +8,7 @@
  * Responsibilities:
  *   - Check fresh sizes, Range continuation, restarts and partial writes.
  *   - Bind production ZIP fallback to the original commit and asset digest.
+ *   - Preserve committed stable prefixes across bad responses and worker crashes.
  *   - Keep all payloads and durable jobs in one disposable installation.
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
@@ -105,10 +106,16 @@ namespace Gallery\Services {
      * Supply the response status observed by the transport.
      * @param \CurlHandle $handle Confined native handle, unused by this fixture.
      * @param int $option Requested native response-code field.
-     * @return int Synthetic final HTTP status.
+     * @return int|string Synthetic final status or effective URL.
      */
-    function curl_getinfo(\CurlHandle $handle, int $option): int
+    function curl_getinfo(\CurlHandle $handle, int $option): int|string
     {
+        if ($option === CURLINFO_EFFECTIVE_URL) {
+            return (string) (
+                $GLOBALS['download_effective_url']
+                ?? $GLOBALS['download_url']
+            );
+        }
         \download_assert($option === CURLINFO_RESPONSE_CODE, 'Unexpected cURL field.');
         return $GLOBALS['download_status'];
     }
@@ -139,6 +146,12 @@ namespace Gallery\Services {
         if (str_starts_with($path, 'https://')) {
             $GLOBALS['download_url'] = $path;
             $GLOBALS['download_context'] = \stream_context_get_options($context);
+            $fixture = $GLOBALS['download_stream_responses'][$path] ?? null;
+            if (is_array($fixture)) {
+                $GLOBALS['download_stream_requests'][] = $path;
+                $GLOBALS['download_headers'] = $fixture['headers'];
+                $GLOBALS['download_body'] = $fixture['body'];
+            }
             $remote = \fopen('php://temp', 'w+b');
             \fwrite($remote, $GLOBALS['download_body']);
             \rewind($remote);
@@ -218,6 +231,7 @@ namespace {
     use function Gallery\Services\application_update_time_budget;
     use const Gallery\Services\APPLICATION_UPDATE_CHAIN_SLICE_SECONDS;
     use const Gallery\Services\APPLICATION_UPDATE_DOWNLOAD_RESTART_LIMIT;
+    use const Gallery\Services\APPLICATION_UPDATE_DOWNLOAD_RANGE_MISMATCH_LIMIT;
 
     /**
      * Require one observable downloader postcondition.
@@ -313,9 +327,24 @@ namespace {
             );
 
             // Repeated incomplete full responses must leave the normal chain.
+            $job = application_update_create_job(
+                'stable_update',
+                ['branch' => 'main'],
+                'background',
+            );
+            $job['checkpoints']['archive_commit'] = $commit;
+            $path = application_update_job_dir($job['id']) . '/package.zip';
             download_response(200, ['Content-Length: 6'], 'abc', false);
-            for ($restart = 0; $restart < APPLICATION_UPDATE_DOWNLOAD_RESTART_LIMIT; $restart++) {
+            // Admit one initial full request before the named restart cap.
+            for (
+                $restart = 0;
+                $restart < APPLICATION_UPDATE_DOWNLOAD_RESTART_LIMIT + 1;
+                $restart++
+            ) {
                 application_update_job_download_slice($job, $budget);
+                if (!empty($job['checkpoints']['archive_fallback_pending'])) {
+                    break;
+                }
             }
             download_assert(
                 !empty($job['checkpoints']['archive_fallback_pending']),
@@ -431,8 +460,348 @@ namespace {
             'Fallback changed the target commit.',
         );
         $payload = file_get_contents($assetPath);
+        $identity = [
+            'version' => '1.1.0',
+            'tag' => 'v_1.1.0',
+            'commit' => $commit,
+            'release_id' => 741,
+            'asset_id' => 742,
+            'url' => $asset['browser_download_url'],
+            'bytes' => strlen($payload),
+            'sha256' => hash('sha256', $payload),
+        ];
         // The midpoint is a structural split of this synthetic ZIP's bytes.
         $midpoint = intdiv(strlen($payload), 2);
+        foreach (['curl', 'stream'] as $transport) {
+            $GLOBALS['download_transport'] = $transport;
+            $stableJob = application_update_create_job(
+                'stable_update',
+                ['branch' => 'main', 'distribution' => 'published_release'],
+                'background',
+            );
+            $stableJob['checkpoints']['archive_commit'] = $commit;
+            $stableJob['checkpoints']['archive_release_asset'] = $identity;
+            $GLOBALS['download_api_calls'] = [];
+            download_response(
+                200,
+                ['Content-Length: ' . strlen($payload), 'ETag: "stable-asset"'],
+                substr($payload, 0, $midpoint),
+                false,
+            );
+            download_assert(
+                !application_update_job_download_slice($stableJob, $budget),
+                'A partial pinned published release completed too early.',
+            );
+            download_response(206, [
+                'Content-Length: ' . (strlen($payload) - $midpoint),
+                'Content-Range: bytes ' . $midpoint . '-' . (strlen($payload) - 1)
+                    . '/' . strlen($payload),
+                'ETag: "stable-asset"',
+            ], substr($payload, $midpoint));
+            download_assert(
+                application_update_job_download_slice($stableJob, $budget),
+                'A pinned published release did not resume on its immutable byte range.',
+            );
+            download_assert(
+                $GLOBALS['download_url'] === $identity['url']
+                    && $stableJob['checkpoints']['archive_expected_bytes'] === strlen($payload)
+                    && $GLOBALS['download_api_calls'] === [],
+                'The ordinary stable transfer did not use only its pinned production asset.',
+            );
+            $request = $transport === 'curl'
+                ? implode(' ', $GLOBALS['download_options'][CURLOPT_HTTPHEADER])
+                : $GLOBALS['download_context']['http']['header'];
+            download_assert(
+                str_contains($request, 'If-Range: "stable-asset"'),
+                'The published asset continuation omitted its immutable validator.',
+            );
+            download_assert(
+                application_update_job_validate_archive($stableJob),
+                'A valid resumed production asset failed archive validation.',
+            );
+
+            $rangeJob = application_update_create_job(
+                'stable_update',
+                ['branch' => 'main', 'distribution' => 'published_release'],
+                'background',
+            );
+            $rangeJob['checkpoints']['archive_commit'] = $commit;
+            $rangeJob['checkpoints']['archive_release_asset'] = $identity;
+            download_response(
+                200,
+                ['Content-Length: ' . strlen($payload), 'ETag: "stable-asset"'],
+                substr($payload, 0, $midpoint),
+                false,
+            );
+            download_assert(
+                !application_update_job_download_slice($rangeJob, $budget),
+                'Malformed-range fixture did not create an interrupted prefix.',
+            );
+            download_response(206, [
+                'Content-Length: ' . (strlen($payload) - $midpoint),
+                'Content-Range: bytes ' . ($midpoint + 1) . '-'
+                    . (strlen($payload) - 1) . '/' . strlen($payload),
+                'ETag: "stable-asset"',
+            ], substr($payload, $midpoint));
+            $rangePath = application_update_job_dir($rangeJob['id'])
+                . '/package.zip';
+            $trustedPrefix = file_get_contents($rangePath);
+            download_assert(
+                !application_update_job_download_slice($rangeJob, $budget),
+                'One invalid Content-Range should remain bounded and retryable.',
+            );
+            download_assert(
+                file_get_contents($rangePath) === $trustedPrefix
+                    && $rangeJob['checkpoints']['archive_range_mismatches'] === 1,
+                'An invalid Content-Range changed the trusted prefix or lost its counter.',
+            );
+            for ($attempt = 1;
+                $attempt < APPLICATION_UPDATE_DOWNLOAD_RANGE_MISMATCH_LIMIT;
+                $attempt++) {
+                download_response(206, [
+                    'Content-Length: ' . (strlen($payload) - $midpoint),
+                    'Content-Range: bytes ' . ($midpoint + 1) . '-'
+                        . (strlen($payload) - 1) . '/' . strlen($payload),
+                    'ETag: "stable-asset"',
+                ], substr($payload, $midpoint));
+                if ($attempt + 1 < APPLICATION_UPDATE_DOWNLOAD_RANGE_MISMATCH_LIMIT) {
+                    download_assert(
+                        !application_update_job_download_slice($rangeJob, $budget),
+                        'A bounded repeated range mismatch failed too early.',
+                    );
+                    continue;
+                }
+                try {
+                    application_update_job_download_slice($rangeJob, $budget);
+                    throw new RuntimeException(
+                        'Repeated invalid byte ranges were accepted.',
+                    );
+                } catch (RuntimeException $error) {
+                    download_assert(
+                        $error->getMessage()
+                            === 'Update archive repeatedly returned an invalid resume response.',
+                        'Repeated Content-Range mismatch failed at the wrong boundary.',
+                    );
+                }
+            }
+            clearstatcache(true, $rangePath);
+            download_assert(
+                file_get_contents($rangePath) === $trustedPrefix,
+                'Repeated range rejection discarded or modified the trusted prefix.',
+            );
+
+            $validatorJob = application_update_create_job(
+                'stable_update',
+                ['branch' => 'main', 'distribution' => 'published_release'],
+                'background',
+            );
+            $validatorJob['checkpoints']['archive_commit'] = $commit;
+            $validatorJob['checkpoints']['archive_release_asset'] = $identity;
+            download_response(
+                200,
+                ['Content-Length: ' . strlen($payload), 'ETag: "stable-asset"'],
+                substr($payload, 0, $midpoint),
+                false,
+            );
+            application_update_job_download_slice($validatorJob, $budget);
+            download_response(206, [
+                'Content-Length: ' . (strlen($payload) - $midpoint),
+                'Content-Range: bytes ' . $midpoint . '-' . (strlen($payload) - 1)
+                    . '/' . strlen($payload),
+                'ETag: "changed-asset"',
+            ], substr($payload, $midpoint));
+            $validatorPath = application_update_job_dir($validatorJob['id'])
+                . '/package.zip';
+            $trustedValidatorPrefix = file_get_contents($validatorPath);
+            download_assert(
+                !application_update_job_download_slice($validatorJob, $budget),
+                'One changed validator should remain bounded and retryable.',
+            );
+            download_assert(
+                file_get_contents($validatorPath) === $trustedValidatorPrefix,
+                'A changed validator altered the trusted prefix.',
+            );
+            for ($attempt = 1;
+                $attempt < APPLICATION_UPDATE_DOWNLOAD_RANGE_MISMATCH_LIMIT;
+                $attempt++) {
+                download_response(206, [
+                    'Content-Length: ' . (strlen($payload) - $midpoint),
+                    'Content-Range: bytes ' . $midpoint . '-' . (strlen($payload) - 1)
+                        . '/' . strlen($payload),
+                    'ETag: "changed-asset"',
+                ], substr($payload, $midpoint));
+                if ($attempt + 1 < APPLICATION_UPDATE_DOWNLOAD_RANGE_MISMATCH_LIMIT) {
+                    download_assert(
+                        !application_update_job_download_slice($validatorJob, $budget),
+                        'A bounded repeated validator mismatch failed too early.',
+                    );
+                    continue;
+                }
+                try {
+                    application_update_job_download_slice($validatorJob, $budget);
+                    throw new RuntimeException(
+                        'A repeatedly changed validator was accepted.',
+                    );
+                } catch (RuntimeException $error) {
+                    download_assert(
+                        $error->getMessage()
+                            === 'Update archive repeatedly returned an invalid resume response.',
+                        'Repeated validator mismatch failed at the wrong boundary.',
+                    );
+                }
+            }
+
+            $durableJob = application_update_create_job(
+                'stable_update',
+                ['branch' => 'main', 'distribution' => 'published_release'],
+                'background',
+            );
+            $durableJob['checkpoints']['archive_commit'] = $commit;
+            $durableJob['checkpoints']['archive_release_asset'] = $identity;
+            download_response(
+                200,
+                ['Content-Length: ' . strlen($payload), 'ETag: "stable-asset"'],
+                substr($payload, 0, $midpoint),
+                false,
+            );
+            application_update_job_download_slice($durableJob, $budget);
+            $durablePath = application_update_job_dir($durableJob['id'])
+                . '/package.zip';
+            $durablePrefix = file_get_contents($durablePath);
+            $durableValidator = $durableJob['checkpoints']['archive_etag'];
+            $durableExpected = $durableJob['checkpoints']['archive_expected_bytes'];
+            $durableProgress = $durableJob['progress'];
+            file_put_contents($durablePath . '.slice', 'speculative-body');
+            $durableJob['checkpoints']['archive_commit_pending'] = [
+                'base_bytes' => $midpoint,
+                'mode' => 'append',
+                'restart_increment' => 0,
+                'range_result' => 'validated_206',
+            ];
+            file_put_contents($durablePath, $durablePrefix . 'partial-append');
+            application_update_save_job($durableJob);
+            download_response(404, ['Content-Length: 15'], 'missing asset body');
+            try {
+                application_update_job_download_slice($durableJob, $budget);
+                throw new RuntimeException('An HTTP 404 response was accepted.');
+            } catch (RuntimeException $error) {
+                download_assert(
+                    $error->getMessage() === 'Update archive HTTP request failed.',
+                    'A 404 failed at the wrong transport boundary.',
+                );
+                download_assert(
+                    $error instanceof \Gallery\Services\ApplicationUpdateFailure
+                        && $error->classification === 'metadata_unavailable',
+                    'Pinned asset 404 lost its publication-aware failure class.',
+                );
+            }
+            download_assert(
+                file_get_contents($durablePath) === $durablePrefix
+                    && !is_file($durablePath . '.slice')
+                    && empty($durableJob['checkpoints']['archive_commit_pending'])
+                    && $durableJob['checkpoints']['archive_etag'] === $durableValidator
+                    && $durableJob['checkpoints']['archive_expected_bytes'] === $durableExpected
+                    && $durableJob['progress'] === $durableProgress,
+                'An interrupted append or HTTP error body changed committed bytes or accepted-response metadata.',
+            );
+
+            if ($transport === 'stream') {
+                $streamRedirect = application_update_create_job(
+                    'stable_update',
+                    ['branch' => 'main', 'distribution' => 'published_release'],
+                    'background',
+                    '',
+                    $identity,
+                );
+                $storedAsset = 'https://release-assets.githubusercontent.com/owned/asset?signature=fixture-secret';
+                $GLOBALS['download_stream_requests'] = [];
+                $GLOBALS['download_stream_responses'] = [
+                    $identity['url'] => ['headers' => [
+                        'HTTP/1.1 302 Found', 'Location: ' . $storedAsset,
+                    ], 'body' => 'redirect body'],
+                    $storedAsset => ['headers' => [
+                        'HTTP/1.1 200 OK', 'Content-Length: ' . strlen($payload),
+                        'ETag: "stable-asset"',
+                    ], 'body' => $payload],
+                ];
+                download_response(302, [], '');
+                download_assert(
+                    application_update_job_download_slice($streamRedirect, $budget)
+                        && $GLOBALS['download_stream_requests'] === [$identity['url'], $storedAsset]
+                        && $GLOBALS['download_context']['http']['follow_location'] === 0
+                        && !str_contains(json_encode($streamRedirect), 'fixture-secret'),
+                    'Stream transport must follow a checked storage hop without retaining its signed URL.',
+                );
+                $streamDenied = application_update_create_job(
+                    'stable_update',
+                    ['branch' => 'main', 'distribution' => 'published_release'],
+                    'background',
+                    '',
+                    $identity,
+                );
+                $GLOBALS['download_stream_requests'] = [];
+                $GLOBALS['download_stream_responses'][$identity['url']]['headers'] = [
+                    'HTTP/1.1 302 Found', 'Location: https://untrusted.invalid/asset?signature=fixture-secret',
+                ];
+                try {
+                    application_update_job_download_slice($streamDenied, $budget);
+                    throw new RuntimeException('An untrusted storage redirect was accepted.');
+                } catch (\Gallery\Services\ApplicationUpdateFailure $error) {
+                    download_assert(
+                        $error->classification === 'identity_invalid'
+                            && $GLOBALS['download_stream_requests'] === [$identity['url']]
+                            && !str_contains(json_encode($error->details), 'fixture-secret'),
+                        'An untrusted stream redirect must fail before another request.',
+                    );
+                } finally {
+                    unset($GLOBALS['download_stream_responses'], $GLOBALS['download_stream_requests']);
+                }
+                $shortStableJob = application_update_create_job(
+                    'stable_update',
+                    ['branch' => 'main', 'distribution' => 'published_release'],
+                    'background',
+                );
+                $shortStableJob['checkpoints']['archive_commit'] = $commit;
+                $shortStableJob['checkpoints']['archive_release_asset'] = $identity;
+                download_response(
+                    200,
+                    ['Content-Length: ' . strlen($payload), 'ETag: "stable-asset"'],
+                    substr($payload, 0, $midpoint),
+                    false,
+                );
+                application_update_job_download_slice($shortStableJob, $budget);
+                $shortStablePath = application_update_job_dir($shortStableJob['id'])
+                    . '/package.zip';
+                $shortStablePrefix = file_get_contents($shortStablePath);
+                $GLOBALS['download_short_write'] = true;
+                download_response(206, [
+                    'Content-Length: ' . (strlen($payload) - $midpoint),
+                    'Content-Range: bytes ' . $midpoint . '-' . (strlen($payload) - 1)
+                        . '/' . strlen($payload),
+                    'ETag: "stable-asset"',
+                ], substr($payload, $midpoint));
+                try {
+                    application_update_job_download_slice($shortStableJob, $budget);
+                    throw new RuntimeException(
+                        'A short stable sidecar write was accepted.',
+                    );
+                } catch (RuntimeException $error) {
+                    download_assert(
+                        $error instanceof \Gallery\Services\ApplicationUpdateFailure
+                            && $error->classification === 'local_storage',
+                        'Short stable sidecar write was not classified as local storage.',
+                    );
+                } finally {
+                    $GLOBALS['download_short_write'] = false;
+                }
+                download_assert(
+                    file_get_contents($shortStablePath) === $shortStablePrefix
+                        && !is_file($shortStablePath . '.slice'),
+                    'Short stable sidecar write changed or discarded the committed prefix.',
+                );
+            }
+        }
+        $GLOBALS['download_transport'] = 'curl';
         download_response(200, ['Content-Length: ' . $asset['size']], substr($payload, 0, $midpoint), false);
         download_assert(
             !application_update_job_download_slice($job, $budget),
@@ -499,13 +868,19 @@ namespace {
             $retried['checkpoints']['archive_commit'] === $commit,
             'Retry changed pinned commit.',
         );
-        foreach (['archive_fallback_pending', 'archive_fallback_version', 'archive_fallback_release',
-            'archive_release_asset', 'archive_release_digest_verified', 'archive_resume_restarts'] as $key) {
-            download_assert(
-                !array_key_exists($key, $retried['checkpoints']),
-                'Retry retained untrusted archive selection.',
-            );
-        }
+        download_assert(
+            $retried['checkpoints']['archive_release_asset']['version'] === '1.1.0'
+                && $retried['checkpoints']['archive_release_asset']['sha256']
+                    === hash_file('sha256', $assetPath)
+                && $retried['checkpoints']['archive_release_asset']['bytes']
+                    === filesize($assetPath)
+                && !empty($retried['checkpoints']['archive_url'])
+                && !array_key_exists(
+                    'archive_release_digest_verified',
+                    $retried['checkpoints'],
+                ),
+            'Retry discarded the immutable asset identity or trusted the corrupt local digest.',
+        );
 
         \Gallery\Services\application_update_ensure_dir($root . '/flat/app');
         file_put_contents($root . '/flat/app/bootstrap.php', '<?php');

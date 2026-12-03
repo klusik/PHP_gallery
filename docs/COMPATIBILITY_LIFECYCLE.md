@@ -2270,9 +2270,18 @@ Owners: update lifecycle/recovery services, early runtime isolation and the
 schema-inspection SQL model. Recovery covers failed background, Admin/API and
 Advanced commit-ID jobs while preserving their origin and saved preferences.
 Three transient retries use 60/120/240-second backoff; file restoration becomes
-eligible 600 seconds after the first failure. A killed slice is converted into
-bounded failure recovery rather than replayed indefinitely. Running paused
-manual work retains its owner.
+eligible for the historical retries while honoring provider waits. Once those
+retries stop, a 30-minute hard-reset window begins at the last failure. Cron or
+an eligible visit may automatically release a stopped pre-activation job after
+that window only when original-byte evidence proves no live-write intent began;
+the job, trusted package bytes, checkpoints and backups remain, with no Admin
+click required. A valid same transient candidate may resume immediately from
+those retained bytes/checkpoints after the window, while deterministic invalid
+artifacts stay excluded and newer stable releases may be discovered. After
+live-write intent, recovery remains forward-only with no automatic release.
+A killed manual slice still uses its separate ten-minute inspection deadline;
+running paused manual work retains its owner. Manual FTP/repair policies are
+unchanged.
 An admitted failed-job retry may autonomously finish later slices while keeping
 its original manual trigger; it does not enable takeover of ordinary paused
 work.
@@ -4378,6 +4387,50 @@ recipients, so the parser keeps the compatibility path permanently.
   The first hop from an older installed downloader remains operator acceptance
   work. Safe retirement requires a supported upgrade floor and equivalent
   bounded download/identity coverage, not a passing fast-network check.
+
+### UPD-7 — Published stable release identity and retry opportunity (#463)
+
+- **Reason / protected scenario:** A mutable `main`/`master` version marker is
+  not proof that a complete stable package was published. A delayed or
+  incomplete publication must not create an install job, and repeated
+  transient failures must not leave an untouched installation locked behind a
+  failed active pointer.
+- **Owner:** Update discovery obtains the published latest stable release and
+  exact tag-ref identity. Stable jobs pin release and asset ids, canonical
+  `production.zip` URL, bytes and provider SHA-256 before transfer; the download
+  and package stages verify these values before installation. Newly created
+  Advanced commit jobs retain only their selected commit source archive.
+- **Safety:** Only a published, non-draft, non-prerelease `v_<version>` release
+  with one uploaded canonical asset, positive size and SHA-256 is eligible.
+  Annotated refs are peeled to a commit and stable eligibility never follows a
+  moving branch marker. Advanced explicit commit installs retain their beta,
+  develop and feature source behavior. Three bounded retries preserve the same
+  artifact and completed checkpoints while honoring provider waits. After those
+  attempts stop, a 30-minute hard-reset window starts at the last failure. Cron
+  or an eligible visit may automatically release a stopped pre-activation job
+  after that window if it proves no live-write intent began; no Admin click is
+  needed and the job, trusted bytes, checkpoints and backups remain. A valid
+  same transient candidate may resume immediately from retained bytes and
+  checkpoints; deterministic invalid artifacts stay excluded, and enabled
+  discovery may find a newer release. Recovery
+  after activation or migration intent remains forward-only; migration rollback
+  behavior is unchanged. Already persisted jobs keep their saved package and
+  checkpoint identity, including the legacy same-commit source-to-release
+  fallback where present. No automatic release follows live-write intent; manual
+  FTP/repair policies and the separate ten-minute killed-manual-slice deadline
+  are unchanged. No new cleanup sweep or updater ownership is added.
+- **Evidence / tests:** Tests must cover absent/draft/incomplete metadata,
+  publication becoming available later, exact lightweight and annotated tag
+  identities, byte/digest and release-version binding, same/older stable
+  availability, retry checkpoint retention, provider waits and untouched-state
+  release. No test or hosted qualification result is claimed by this record.
+- **Usage / support rationale:** Installed-client frequency and host behavior
+  are unknown. The 1.8.10 first hop may require a complete published package
+  overlay by FTP followed by **Finish FTP update**, preserving configuration,
+  media, database contents and backups. This does not prove subsequent
+  unattended operation. Keep the stable-release identity and safe-recovery
+  contract while automatic updates are supported; retirement requires an
+  explicit updater support-floor change and equivalent immutable-source proof.
 
 
 ### FILES-1 — Windows layout-migration sidecar sharing locks

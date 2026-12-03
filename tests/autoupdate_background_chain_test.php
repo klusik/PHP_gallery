@@ -86,6 +86,16 @@ namespace {
     define('CACHE_LIFECYCLE_TEST_ROOT', $root);
     require_once __DIR__ . '/../app/services/updates.php';
     $jobId = '20261019000000-abcdef123456';
+    $releaseIdentity = [
+        'version' => '1.1.0',
+        'tag' => 'v_1.1.0',
+        'commit' => str_repeat('a', 40),
+        'release_id' => 463,
+        'asset_id' => 464,
+        'url' => 'https://github.com/fixture/gallery/releases/download/v_1.1.0/production.zip',
+        'bytes' => 4096,
+        'sha256' => str_repeat('b', 64),
+    ];
     $queue = [];
     $deliver = static function (string $ticket) use (&$queue, $jobId): bool {
         $chainLock = \Gallery\Services\application_update_acquire_lock(
@@ -115,8 +125,16 @@ namespace {
         'status' => 'running',
         'stage' => 'cleanup',
         'attempts' => 0,
-        'parameters' => [],
-        'checkpoints' => [],
+        'parameters' => [
+            'branch' => 'main',
+            'distribution' => 'published_release',
+            'current_version' => '1.0.0',
+            'target_version' => '1.1.0',
+        ],
+        'checkpoints' => [
+            'archive_commit' => $releaseIdentity['commit'],
+            'archive_release_asset' => $releaseIdentity,
+        ],
         'result' => [],
         'progress' => [],
     ];
@@ -189,6 +207,14 @@ namespace {
             update_chain_assert(
                 $result['ok'],
                 'A real cleanup slice failed: ' . json_encode($result),
+            );
+            $continued = \Gallery\Services\application_update_load_job($jobId);
+            update_chain_assert(
+                $continued['checkpoints']['archive_commit']
+                    === $releaseIdentity['commit']
+                    && $continued['checkpoints']['archive_release_asset']
+                        === $releaseIdentity,
+                'A worker handoff changed the immutable stable release identity.',
             );
             update_chain_assert(
                 !\Gallery\Services\application_update_background_chain_run(

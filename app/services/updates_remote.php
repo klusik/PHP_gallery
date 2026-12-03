@@ -49,6 +49,17 @@ use function Gallery\Core\cms_current_version;
 use function Gallery\Core\e;
 use function Gallery\Core\run_migrations;
 
+/** Maximum annotated-tag objects followed while resolving stable release refs.
+ * Type: int.
+ * Units: Git tag objects.
+ * Scope: one updater discovery request.
+ * Consumers: stable release identity validation.
+ * Rationale: match the release verifier's bounded recursive tag peeling while
+ * preventing cyclic or excessively nested Git objects from consuming requests.
+ * Value: 16.
+ */
+const APPLICATION_UPDATE_TAG_PEEL_LIMIT = 16;
+
 /**
  * Application update service model.
  *
@@ -70,6 +81,43 @@ use function Gallery\Core\run_migrations;
 function application_update_branch_candidates(): array
 {
     return CMS_UPDATE_BRANCHES;
+}
+
+/**
+ * Validate the immutable identity needed to select the canonical stable package.
+ *
+ * @param array{version?:string,tag?:string,commit?:string,release_id?:int,asset_id?:int,url?:string,bytes?:int,sha256?:string,...<string,mixed>} $identity Candidate release identity from provider metadata or durable job state.
+ * @return bool Whether all identity fields are safe and internally consistent.
+ */
+function application_update_stable_release_identity_valid(array $identity): bool
+{
+    $version = (string) ($identity['version'] ?? '');
+    $tag = (string) ($identity['tag'] ?? '');
+    $commit = (string) ($identity['commit'] ?? '');
+    $url = (string) ($identity['url'] ?? '');
+    return application_update_normalize_version($version) === $version
+        && $tag === 'v_' . $version
+        && preg_match('/^[a-f0-9]{40}$/D', $commit) === 1
+        && is_int($identity['release_id'] ?? null) && $identity['release_id'] > 0
+        && is_int($identity['asset_id'] ?? null) && $identity['asset_id'] > 0
+        && $url === 'https://github.com/' . CMS_GITHUB_REPOSITORY
+            . '/releases/download/' . $tag . '/production.zip'
+        && is_int($identity['bytes'] ?? null) && $identity['bytes'] > 0
+        && preg_match('/^[a-f0-9]{64}$/D', (string) ($identity['sha256'] ?? '')) === 1;
+}
+
+/**
+ * Determine whether a published offer can upgrade the running installation.
+ * @param array{error?:string|null,stable_release?:array{version:string,tag:string,commit:string,release_id:int,asset_id:int,url:string,bytes:int,sha256:string}|null,...<string,mixed>} $status Cached or fresh discovery result.
+ * @return bool True when the verified stable release is strictly newer.
+ */
+function application_update_status_is_pending(array $status): bool
+{
+    $release = $status['stable_release'] ?? null;
+    return empty($status['error'])
+        && is_array($release)
+        && application_update_stable_release_identity_valid($release)
+        && version_compare($release['version'], cms_current_version(), '>');
 }
 
 /**

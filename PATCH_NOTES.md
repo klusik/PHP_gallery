@@ -1,5 +1,71 @@
 # Patch notes
 
+## Version 1.9.0
+
+PHP Gallery 1.9.0 makes stable web updates use the published production
+package and improves unattended recovery when preparation is interrupted.
+
+### Highlights
+
+#### Stable web updates
+
+- Made automatic updates and the standard Admin Update action wait for
+  a published GitHub release and use its verified `production.zip`.
+  [Issue #463](https://github.com/klusik/PHP_gallery/issues/463)
+  [PR #464](https://github.com/klusik/PHP_gallery/pull/464)
+- Updated Restore Stable to use the same verified release package for an
+  explicit reinstall, including when the selected version is already present.
+- Resumed interrupted downloads from verified bytes. After three retry
+  opportunities end without success, the updater can release a stopped job
+  30 minutes after its last failed attempt if the installation is untouched.
+  The next eligible run can resume a valid package or discover a newer release.
+- Showed when the updater is waiting for publication or for the next
+  automatic retry. Admin retains the technical details for troubleshooting.
+
+### Technical Details
+
+#### Package selection and recovery
+
+- Pinned the release tag, exact commit, asset ID, byte length, and SHA-256
+  before transfer. Checked HTTPS redirects, Range responses, and validators
+  before accepting continuation bytes.
+- Verified the archive and `app/core-manifest.json` before activation. Normal
+  updates copy new and changed files from the managed inventory. Advanced
+  installs use a source archive for the selected commit.
+- Preserved trusted package bytes and completed checkpoints after a stopped
+  preparation. The updater excludes a deterministically invalid package
+  from automatic retry. After activation or migration intent, the job
+  continues through forward recovery.
+- Recorded the installed version, target version, and channel in
+  `update.autoupdate_started`. Added transport diagnostics with bounded safe
+  context and retry messages in English, Czech, German, and Swedish.
+
+#### Regression tests
+
+- Extended `tests/updater_metadata_budget_test.php` and
+  `tests/updater_download_transport_test.php` for publication, pinned
+  package identity, and transport recovery.
+- Extended `tests/updater_recovery_test.php` and
+  `tests/autoupdate_background_chain_test.php` for the stopped-job
+  deadline, worker handoff, and finalization.
+
+### User Impact
+
+#### For visitors
+
+- Kept the installed gallery available during release discovery, download,
+  and automatic retries before activation.
+
+#### For administrators
+
+- Let enabled automatic updates recover from routine interruptions without
+  opening Admin. On sites with hosting cron, its next eligible run can pick
+  up a newer release after a stopped preparation is released.
+- Kept the selected version and next attempt visible in Admin. Completion
+  emails follow a successfully finished upgrade.
+- Documented the first upgrade using the already installed updater. The
+  published-package path takes effect once 1.9.0 is installed.
+
 ## Version 1.8.10
 
 PHP Gallery 1.8.10 includes WinApp 2.0.10, which fixes Watcher startup

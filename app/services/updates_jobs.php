@@ -85,6 +85,32 @@ const APPLICATION_UPDATE_STATE_RENAME_DELAY_US = 50_000;
 const APPLICATION_UPDATE_DOWNLOAD_RESTART_LIMIT = 3;
 
 /**
+ * Stop a sequence of download slices that add no resumable bytes.
+ * Type: int. Units: consecutive slices.
+ * Scope: one persisted transfer. Consumers: updater download checkpoint.
+ * Rationale: three empty slices allow brief interruptions without an idle chain.
+ */
+const APPLICATION_UPDATE_DOWNLOAD_NO_PROGRESS_LIMIT = 3;
+
+/**
+ * Allow isolated malformed resume responses before stopping the same transfer.
+ * Type: int. Units: rejected resume responses.
+ * Scope: one persisted transfer. Consumers: published package range validation.
+ * Rationale: three rejections distinguish isolated proxy faults from an
+ * endpoint that consistently cannot continue the selected representation.
+ */
+const APPLICATION_UPDATE_DOWNLOAD_RANGE_MISMATCH_LIMIT = 3;
+
+/**
+ * Bound redirects while locating a published package response.
+ * Type: int. Units: HTTPS redirect hops. Scope: one transfer attempt.
+ * Consumers: the cURL and PHP stream download adapters.
+ * Rationale: the existing three-hop ceiling covers GitHub's release storage
+ * redirect while keeping the request inside the worker slice.
+ */
+const APPLICATION_UPDATE_DOWNLOAD_REDIRECT_LIMIT = 3;
+
+/**
  * Bound the independently persisted updater GC checkpoint before JSON decoding.
  * Type: int. Units: bytes. Scope: one updater GC evidence/checkpoint file.
  * Consumers: scheduled cache cleanup, read-only Maintenance Center evidence and
@@ -140,13 +166,22 @@ const APPLICATION_UPDATE_AUTO_RETRY_LIMIT = 3;
 const APPLICATION_UPDATE_AUTO_RETRY_DELAY_SECONDS = 60;
 
 /**
- * Wait before abandoning a failed attempt or restoring its previous files.
- * Type: int. Units: seconds. Scope: the first caught failure of one update job.
- * Consumers: automatic rollback admission for every original trigger.
- * Rationale: 600 seconds leaves time for 60/120/240-second transient retries;
- * recovery still needs a later worker opportunity and verified database safety.
+ * Allow a worker to diagnose an abandoned slice or a blocked repair.
+ * Type: int. Units: seconds. Scope: one abandoned slice or forward repair.
+ * Consumers: open-slice and stopped forward-repair diagnosis.
+ * Rationale: 600 seconds gives active requests and bounded retries time to
+ * resolve before classifying a stopped live-write job for forward repair.
  */
 const APPLICATION_UPDATE_RECOVERY_TIMEOUT_SECONDS = 600;
+
+/**
+ * Release an exhausted update which has remained untouched before activation.
+ * Type: int. Units: seconds. Scope: a stopped durable pre-activation job.
+ * Consumers: updater recovery admission.
+ * Rationale: thirty minutes after the last failed attempt gives existing jobs
+ * time to recover and lets a later release install without an Admin visit.
+ */
+const APPLICATION_UPDATE_STOPPED_RESET_SECONDS = 1800;
 
 /**
  * Bound the automatic installer exclusion index without removing job evidence.

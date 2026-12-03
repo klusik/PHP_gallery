@@ -66,8 +66,8 @@
 
 % Utgåvemetadata finns här så att en utgåveuppdatering kräver en enda
 % versionsändring.
-\newcommand{\version}{1.8.10}
-\newcommand{\manualdate}{2~december~2026}
+\newcommand{\version}{1.9.0}
+\newcommand{\manualdate}{3~december~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -8788,7 +8788,8 @@ arbetet. Den konfigurerade installationsadressen måste vara nåbar från server
 med giltig TLS. Förlorade överlämningar löper ut efter 120~sekunder och kan
 återupptas vid ett senare besök. GitHubs väntetider och workerfel kan fördröja
 förloppet. Fem minuter anger när kontrollen förfaller, inte hela
-installationstiden; en framtida utgåva kräver fortfarande ett lämpligt besök.
+installationstiden; en framtida utgåva eller ett nytt försök efter nedkylningen
+kräver ett lämpligt besök när webbhotellet saknar worker-fortsättning och cron.
 Se \filepath{docs/AUTOUPDATE.md}.
 
 Den kompakta versionsöversikten samlar installerad och tillgänglig version,
@@ -8823,6 +8824,27 @@ och versionsbundna patchanteckningar för tillgänglig kanal, så att ägaren ka
 granska en utgåva innan jobbet startas. Stabila kanaler och betakanaler förblir
 separata val; etiketten Beta hör till utgåvevalet i administrationsgränssnittet
 och ändrar inte uppdaterarens terminologi för beständiga jobb eller manifest.
+
+Automatisk stabil behörighet kommer enbart från en publicerad stabil GitHub-
+utgåva, aldrig från en föränderlig versionsmarkör på \codeword{main} eller
+\codeword{master}. Utgåvan måste vara publicerad, inte vara ett utkast eller en
+förhandsutgåva, använda den kanoniska taggen \codeword{v\_<version>} och ha en
+uppladdad \filepath{production.zip} med utgåve- och tillgångs-ID, kanonisk URL,
+positiv storlek och leverantörens SHA-256. Den exakta taggreferensen löses till
+en fullständig commit, även för annoterade taggar. Jobbet sparar identiteten före
+överföringen och hämtar det exakta produktionspaketet direkt; därefter verifierar
+det längd, rå hash, arkivstruktur och målversion. Saknad
+eller ofullständig publicering förblir okänd och skapar inget jobb. Advanced
+tools behåller uttrycklig installation från en fullständig beta-, develop- eller
+feature-commit. Nya uttryckliga commit-jobb stannar på sitt valda källarkiv.
+Byte till produktionspaket finns kvar endast för äldre sparade jobb och måste
+matcha deras ursprungliga commit. Automatisk stabil installation kräver en
+nyare version; samma eller äldre utgåva finns kvar för ett uttryckligt
+återställande till stabil
+version. Beständiga jobb behåller sin sparade paketidentitet och sina
+kontrollpunkter. Produktionspaketets medlemskap, uppdaterarens filägarskap och
+rengöring av redan installerade filer ändras inte. Produktions-ZIP kan vara
+större än ett källarkiv; bytebesparing kan inte garanteras.
 
 Versionsanteckningarna sparas som rå Markdown i~den~installerade filen
 \filepath{PATCH_NOTES.md} och~i~den~versionsindelade cachen. Administrationsvyn
@@ -8860,8 +8882,10 @@ cron, t.ex. var femte minut. Varje anrop gör begränsad upptäckt eller driver
 befintligt bakgrundsarbete framåt; korrektheten beror inte på
 \codeword{set_time_limit()} eller \codeword{ignore_user_abort()}.
 
-Om källservern ignorerar Range växlar tre ofullständiga omstarter av hela
-svaret samma jobb till publicerade \filepath{production.zip}.
+För ett äldre sparat jobb som redan använder källarkiv-till-utgåva-fallback kan
+tre ofullständiga omstarter av källarkivets svar, när servern ignorerar Range,
+växla samma jobb till publicerade
+\filepath{production.zip}.
 Separata begränsade metadataanrop måste bekräfta att utgåvans tagg pekar på
 ursprunglig fullständig commit och att bilagan har kanonisk URL, byteantal
 och SHA-256. Arkivets hash kontrolleras före uppackning även när valfri
@@ -8897,12 +8921,28 @@ för väntande migreringar eller ett uttryckligt slutförande. Bevisen bevaras
 och gamla markörer kan tas bort. \ui{Installera stabil} kan ersätta ett
 stoppat jobb eller installera om samma version.
 
+För en Gallery~1.8.10-installation där den gamla uppdateraren inte klarar den
+första övergången, överför hela den publicerade \filepath{production.zip} via
+FTP ovanpå befintliga filer och använd vid behov \ui{Slutför FTP-uppdatering}.
+Bevara \filepath{config.php}, media, databasinnehåll och uppdaterarens
+säkerhetskopior. Den första övergången bevisar inte att senare uppdateringar
+körs obevakat på webbhotellet.
+
 En paus gäller från nästa säkra kontrollpunkt. Fortsättning behåller samma
-paket. Tillfälliga fel kan provas igen efter 60, 120 och~240 sekunder. Ett jobb
-utan filändringar kan frigöras efter tio minuter. När en fil har ändrats,
-slutför uppdateringen med samma paket eller en verifierad kompatibel version.
-Originalfilerna finns kvar för samordnad reparation. Migreringar körs framåt
-och måste tåla en ny körning efter avbrott.
+paket. Tillfälliga fel kan följas av nya försök efter 60, 120 och~240 sekunder;
+leverantörens längre väntetid gäller alltid. När dessa historiska försök upphör
+startar en 30-minuters hård återställningsperiod från det senaste felet. Ett
+behörigt besök eller cron kan därefter automatiskt frigöra ett stoppat jobb före
+aktivering, om bevis visar att ingen skrivavsikt för den aktiva installationen
+har börjat. Inget Admin-klick krävs. Jobbet behåller verifierade byte,
+kontrollpunkter och säkerhetskopian. En giltig tillfälligt misslyckad kandidat
+kan genast fortsätta från dessa data efter perioden, med leverantörens väntetid
+respekterad. Deterministiskt ogiltiga artefakter förblir uteslutna, och aktiva
+automatiska kontroller kan hitta en nyare stabil utgåva. När live-skrivavsikten
+har börjat sker ingen automatisk frigivning; återställningen går framåt. Den
+separata tiominutersgränsen för en avbruten manuell worker och FTP-/reparations-
+reglerna är oförändrade. Originalfilerna finns kvar för samordnad reparation.
+Migreringar körs framåt och måste tåla en ny körning efter avbrott.
 
 \important{Behåll en konsekvent säkerhetskopia av databasen och filerna.
 Kontrollera gallerier, åtkomst, uppladdningar och Admin efter ett filbyte.

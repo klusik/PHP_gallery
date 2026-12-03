@@ -188,16 +188,12 @@ namespace Gallery\Services {
         ];
     }
 
-    /** Normalize a fixture version. @param string $version Requested version. @return ?string Version identifier. */
-    function application_update_normalize_version(string $version): ?string
-    {
-        return $version;
-    }
 }
 
 namespace {
     require_once __DIR__ . '/../app/views/admin_chrome.php';
     require_once __DIR__ . '/../app/views/admin_updates.php';
+    require_once __DIR__ . '/../app/services/updates_remote.php';
     require_once __DIR__ . '/../app/controllers/updates.php';
 
     /** Require an observable presentation behavior.
@@ -233,10 +229,22 @@ namespace {
         !str_contains(update_ui_summary($current), 'value="stable_update"'),
         'Completed release must not retain Update.',
     );
-    $pending = \Gallery\Controllers\cms_update_release_view_model([
+    $pendingStatus = [
         'latest_version' => '0.114.0',
         'update_available' => false,
-    ]);
+        'discovery_state' => 'published',
+        'stable_release' => [
+            'version' => '0.114.0',
+            'tag' => 'v_0.114.0',
+            'commit' => str_repeat('a', 40),
+            'release_id' => 1,
+            'asset_id' => 2,
+            'url' => 'https://github.com/fixture/gallery/releases/download/v_0.114.0/production.zip',
+            'bytes' => 64,
+            'sha256' => str_repeat('b', 64),
+        ],
+    ];
+    $pending = \Gallery\Controllers\cms_update_release_view_model($pendingStatus);
     update_ui_assert(
         $pending['status']['update_available'] === true,
         'A genuinely newer release must remain installable.',
@@ -246,14 +254,25 @@ namespace {
         'Pending release needs its existing install form.',
     );
     $GLOBALS['update_ui_installer_enabled'] = false;
-    $disabled = \Gallery\Controllers\cms_update_release_view_model([
-        'latest_version' => '0.114.0',
-    ]);
+    $disabled = \Gallery\Controllers\cms_update_release_view_model($pendingStatus);
     update_ui_assert(
         !str_contains(update_ui_summary($disabled), 'value="stable_update"'),
         'Disabled installer must stay read-only.',
     );
     $GLOBALS['update_ui_installer_enabled'] = true;
+    $waiting = \Gallery\Controllers\cms_update_release_view_model([
+        'latest_version' => '0.114.0',
+        'update_available' => true,
+        'discovery_state' => 'unknown',
+        'discovery_reason' => 'no_published_release',
+    ]);
+    $waitingMarkup = update_ui_summary($waiting);
+    update_ui_assert(
+        str_contains($waitingMarkup, 'Waiting for a published release')
+            && !str_contains($waitingMarkup, 'value="stable_update"')
+            && !str_contains($waitingMarkup, 'Check failed'),
+        'Unpublished branch versions must render as ordinary waiting without an install action.',
+    );
 
     $_GET = ['update_status_fragment' => '1'];
     ob_start();
@@ -403,6 +422,26 @@ namespace {
         $stopped['display_title'] === 'Update stopped'
             && $stopped['stage_label'] === 'Preparing package',
         'A failed checkpoint must be labelled stopped rather than running.',
+    );
+    $scheduled = \Gallery\Controllers\cms_update_job_view_model([
+        'id' => 'recovering-job',
+        'status' => 'failed',
+        'stage' => 'download',
+        'retry_at' => strtotime('2026-12-03T00:00:00Z'),
+        'error' => ['message' => 'Transport unavailable', 'reference' => 'FIXTURE'],
+        'can_resume' => false,
+        'can_reset' => false,
+    ]);
+    ob_start();
+    \Gallery\Views\view_render_update_job_card($scheduled, true, '');
+    $scheduledMarkup = (string) ob_get_clean();
+    update_ui_assert(
+        str_contains($scheduledMarkup, 'Update will continue automatically')
+            && str_contains($scheduledMarkup, 'Next automatic attempt after')
+            && str_contains($scheduledMarkup, 'FIXTURE')
+            && str_contains($scheduledMarkup, 'data-update-job-error hidden')
+            && !str_contains($scheduledMarkup, 'value="job_retry"'),
+        'An automatic retry needs a calm status and a retained diagnostic reference.',
     );
     $paused = \Gallery\Controllers\cms_update_job_view_model([
         'id' => 'old-auto-job',

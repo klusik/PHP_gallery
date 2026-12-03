@@ -209,27 +209,6 @@ function cache_application_update_check(array $status): void
 }
 
 /**
- * Return true when an update status really points past the installed version.
- *
- * @param array $status Status value.
- * @return bool True when the condition matches.
- */
-function application_update_status_is_pending(array $status): bool
-{
-    if (!empty($status['error'])) {
-        return false;
-    }
-
-    // $latestVersion stores the remote version reported by the status payload.
-    $latestVersion = trim((string) ($status['latest_version'] ?? ''));
-    if ($latestVersion === '') {
-        return false;
-    }
-
-    return version_compare($latestVersion, cms_current_version(), '>');
-}
-
-/**
  * Return true when the cached update check says a newer version is available.
  *
  * @return bool True when the condition matches.
@@ -420,6 +399,7 @@ function application_autoupdate_dry_run_locked(
 
     set_app_setting('application_autoupdate_last_checked_at', (string) $now);
     set_app_setting('application_autoupdate_lock_until', (string) ($now + 600));
+    delete_app_settings(['application_autoupdate_check_due_after_reset']);
 
     try {
         // $status stores the same update payload used by the manual update page.
@@ -569,13 +549,18 @@ function application_autoupdate_run_installing_check_locked(
 
     set_app_setting('application_autoupdate_last_checked_at', (string) $now);
     set_app_setting('application_autoupdate_lock_until', (string) ($now + 120));
+    delete_app_settings(['application_autoupdate_check_due_after_reset']);
     try {
         $status = check_application_update();
         cache_application_update_check($status);
         if (!application_update_status_is_pending($status)) {
             set_app_setting(
                 'application_autoupdate_last_result',
-                empty($status['error']) ? 'no_update' : 'check_failed',
+                match ($status['discovery_state'] ?? '') {
+                    'unknown' => 'awaiting_publication',
+                    'unavailable' => 'metadata_deferred',
+                    default => empty($status['error']) ? 'no_update' : 'metadata_deferred',
+                },
             );
             return application_autoupdate_status();
         }
@@ -595,13 +580,25 @@ function application_autoupdate_run_installing_check_locked(
             set_app_setting('application_autoupdate_last_result', 'failed_version_excluded:' . $excluded);
             return application_autoupdate_status();
         }
+        // Published jobs already know the commit. The historical branch lookup
+        // checked quarantine later, before any archive bytes were received.
+        $identity = $status['stable_release'];
+        $excludedCommits = json_decode(app_setting('application_update_failed_commits', '[]'), true);
+        if (is_array($excludedCommits) && in_array($identity['commit'], $excludedCommits, true)) {
+            set_app_setting(
+                'application_autoupdate_last_result',
+                'failed_commit_excluded:' . $identity['version'],
+            );
+            return application_autoupdate_status();
+        }
         $job = application_update_start_job('stable_update', [
             'branch' => (string) ($status['branch'] ?? ''),
-            'target_version' => (string) ($status['latest_version'] ?? ''),
-        ], 'background');
+        ], 'background', $identity);
         if (($job['status'] ?? '') !== 'running') {
             set_app_setting('application_autoupdate_last_result',
-                'recovery_blocked:' . (string) $job['id']);
+                !empty($job['result']['recovery_deferred_at'])
+                    ? 'release_deferred'
+                    : 'recovery_waiting:' . (string) $job['id']);
             return application_autoupdate_status();
         }
         // Do not combine remote discovery and package processing in one request.
@@ -611,24 +608,40 @@ function application_autoupdate_run_installing_check_locked(
             'application_autoupdate_last_result',
             'job:' . (string) $job['id'] . ':' . (string) $job['stage'],
         );
-        admin_log_event(
-            'info',
-            'update.autoupdate_started',
-            t(
-                'admin.updates.log_autoupdate_started',
-                'Automatic update to {version} started; installation is still in progress.',
-                ['version' => (string) ($job['parameters']['target_version'] ?? '')],
-            ),
-            [
-                'job_id' => (string) $job['id'],
-                'stage' => (string) $job['stage'],
-                'status' => (string) $job['status'],
-                'installed_version' => (string) ($job['installed_version_at_start'] ?? ''),
-                'target_version' => (string) ($job['parameters']['target_version'] ?? ''),
-                'branch' => (string) ($job['parameters']['branch'] ?? ''),
-            ],
-            ['category' => 'update', 'severity' => 'notice'],
-        );
+        if (!empty($job['started_new_job'])) {
+            $selected = application_update_load_job($job['id']);
+            $installed = (string) ($selected['installed_version_at_start'] ?? '');
+            $target = (string) $selected['parameters']['target_version'];
+            $branch = (string) $selected['parameters']['branch'];
+            try {
+                admin_log_event(
+                    'info',
+                    'update.autoupdate_started',
+                    t(
+                        'admin.updates.log_autoupdate_started',
+                        'Automatic update from {installed} to {version} on {branch} started.',
+                        [
+                            'installed' => $installed !== '' ? $installed : t('admin.common.unknown', 'Unknown'),
+                            'version' => $target,
+                            'branch' => $branch,
+                        ],
+                    ),
+                    [
+                        'job_id' => $selected['id'],
+                        'stage' => $selected['stage'],
+                        'status' => $selected['status'],
+                        'installed_version' => $installed !== '' ? $installed : null,
+                        'target_version' => $target,
+                        'target_commit' => $selected['checkpoints']['archive_commit'],
+                        'branch' => $branch,
+                        'channel' => 'stable',
+                    ],
+                    ['category' => 'update', 'severity' => 'notice'],
+                );
+            } catch (Throwable) {
+                // Logging cannot change the result of durable job admission.
+            }
+        }
         return application_autoupdate_status();
     } catch (Throwable $exception) {
         $safe = application_update_safe_error($exception);
@@ -683,7 +696,7 @@ function install_application_beta(string $commitId): array
 }
 
 /**
- * Restore the stable release from the GitHub branch head.
+ * Restore the published stable release using the shared updater.
  *
  * @return array Structured result data for the caller.
  */
@@ -703,7 +716,7 @@ function restore_application_stable_backup(): array
 }
 
 /**
- * Reinstall the stable branch head over the current site and remove unmanaged application files.
+ * Reinstall a compatible published stable release and remove unmanaged application files.
  *
  * @return array Structured result data for the caller.
  */
@@ -726,7 +739,7 @@ function application_update_nav_label(bool $pending): string
 }
 
 /**
- * Install the newest GitHub branch archive over application-managed files.
+ * Install a newer published stable release over application-managed files.
  *
  * @return array Structured result data for the caller.
  */

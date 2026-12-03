@@ -65,8 +65,8 @@
 \definecolor{GalleryRed}{HTML}{8A2F2F}
 
 % Edition metadata lives here so a release update requires one version edit.
-\newcommand{\version}{1.8.10}
-\newcommand{\manualdate}{2 December 2026}
+\newcommand{\version}{1.9.0}
+\newcommand{\manualdate}{3 December 2026}
 
 \hypersetup{
   colorlinks=true,
@@ -8511,8 +8511,9 @@ and~hosting cron are~unnecessary. Blocked SEO requests do~not~start this work.
 The~configured installation URL must be~reachable from~the~server with valid
 TLS. Lost handoffs expire after 120 seconds; later visits recover them.
 GitHub backoff and~worker failures may~delay progress. Five minutes controls
-discovery eligibility, not~total installation time; a~future release still
-needs an~eligible visit. See~\filepath{docs/AUTOUPDATE.md}.
+discovery eligibility, not~total installation time; a~future release or~a~retry
+after cooldown still needs an~eligible visit when the~host has no worker
+successor or~configured cron. See~\filepath{docs/AUTOUPDATE.md}.
 
 The~compact release summary keeps installed and~available versions, channel,
 status, and~the~main actions together; repository and~GitHub API details remain
@@ -8543,6 +8544,27 @@ notes for~the~available channel, so~an~owner can~review a~release before
 starting its~job. Stable and~beta channels remain separate choices; the~Beta
 label belongs to~the~release choice in~the~Admin interface and~does~not~change
 the~updater's durable job or~manifest terminology.
+
+Automatic stable eligibility uses a~published GitHub stable release, never
+a~moving \codeword{main} or~\codeword{master} version marker. The~release must
+be~published, non-draft and~non-prerelease, use the~canonical
+\codeword{v\_<version>} tag, and~contain one uploaded
+\filepath{production.zip} with release and~asset IDs, canonical URL, positive
+byte count and~provider SHA-256. The~exact tag ref is~resolved to~a~full commit,
+including annotated tags. The~job persists this identity before transfer and
+downloads that exact production package directly, then verifies archive length,
+raw digest, structure and~target version. Missing or
+incomplete publication remains unknown and~creates no~job. Advanced tools
+retain explicit full-commit installation from~beta, develop or~feature sources.
+New explicit commit jobs stay on~their selected source archive. The~published
+asset fallback remains only for~older persisted jobs and~must match their
+original commit.
+Automatic stable installation requires a~strictly newer version; the~same or~an
+older published release remains available for~an~explicit stable return.
+Existing durable jobs keep their saved package identity and~checkpoints.
+This changes neither production-file membership nor updater ownership or
+cleanup of~already deployed files. A~production ZIP can~be~larger than a~source
+archive; byte savings are~not~guaranteed.
 
 Patch notes are~stored as~raw Markdown in~the~installed
 \filepath{PATCH_NOTES.md} and~the~versioned cache. The~Admin viewer renders
@@ -8579,8 +8601,9 @@ minutes. Each invocation performs bounded discovery or~advances existing
 background work; correctness does~not~depend on~\codeword{set_time_limit()}
 or~\codeword{ignore_user_abort()}.
 
-If~the~source server ignores Range, three incomplete full-response
-restarts switch the~same job to~the~published \filepath{production.zip}.
+For~a~legacy persisted job that already uses source-to-release fallback, if~the
+source archive server ignores Range, three incomplete full-response restarts
+can~switch it~to~the~published \filepath{production.zip}.
 Separate bounded metadata requests require the~release tag to~resolve
 to~the~original
 full commit and~require the~asset's canonical URL, byte count and~SHA-256.
@@ -8618,12 +8641,27 @@ update}. It~retains historical evidence and~can retire the~old markers.
 \ui{Install stable} downloads a~compatible stable package and~can replace
 a~stopped job or~reinstall the~same version.
 
+For~a~Gallery~1.8.10 installation whose old updater cannot complete its~first
+hop, upload the~complete published \filepath{production.zip} as~an~overwrite-only
+FTP deployment, then use \ui{Finish FTP update} when reconciliation is~needed.
+Preserve \filepath{config.php}, media, database contents and~updater backups.
+This first-hop recovery is~separate from~proof that later updates run
+unattended on~that host.
+
 \ui{Pause} takes effect at~the~next safe checkpoint. \ui{Continue update}
-resumes the~same pinned package. Transient errors can~retry after 60, 120
-and~240 seconds. An~attempt that left the~files untouched can~release its
-slot after ten minutes. After a~write, complete forward with the~same package
-or~a~verified compatible replacement. The~original files remain in~the~backup
-for~coordinated repair. Database migrations run forward and~must support replay.
+resumes the~same pinned package. Transient errors can~retry the~same artifact
+after 60, 120 and~240 seconds, subject to~provider wait periods. After three
+historical retries stop, a~30-minute hard-reset window starts at~the~last
+failure. An~eligible visit or~cron can~release a~stopped pre-activation job
+automatically after that window when proof shows no~live-write intent began;
+no~Admin click is~needed. The~job retains its~trusted bytes, checkpoints and~backup.
+A~valid same-candidate retry can~resume from~those checkpoints immediately after
+the~window, subject to~provider waits; deterministic invalid artifacts stay
+excluded. Stable discovery can~also find a~newer published release. Once live-write intent begins, release is~forbidden and~recovery
+continues forward. The~separate ten-minute inspection of~a~killed manual slice
+and~manual FTP/repair policies remain unchanged. After a~write, complete forward
+with the~same package or~a~verified compatible replacement. Database migrations
+run forward and~must support replay.
 
 \important{Keep a~consistent backup of~the~database and~files. Verify public
 galleries, access, uploads and~Admin after an~update. A~release must keep old

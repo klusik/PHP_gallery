@@ -593,12 +593,14 @@ function application_update_start_manual_deployment(bool $restart = false): arra
  *
  * @param string $operation manual_deploy for installed files or stable_restore for GitHub stable.
  * @param bool $restart Whether to supersede an existing manual completion too.
- * @return array<string,mixed> Safe new job or old state with replacement_waiting and replacement_action.
+ * @param array{version:string,tag:string,commit:string,release_id:int,asset_id:int,url:string,bytes:int,sha256:string}|null $stableRelease Previously selected stable artifact, or null to discover it.
+ * @return array{id:string,status:string,replacement_waiting?:bool,replacement_action?:string,...<string,mixed>} Safe new job or old state with the replacement admission flags.
  * @throws RuntimeException When ownership or durable storage cannot be acquired safely.
  */
 function application_update_start_recovery_replacement(
     string $operation,
     bool $restart = true,
+    ?array $stableRelease = null,
 ): array
 {
     if (!in_array($operation, ['manual_deploy', 'stable_restore'], true)) {
@@ -606,6 +608,20 @@ function application_update_start_recovery_replacement(
     }
     if (!feature_capability_effective_enabled('built_in_update_installer')) {
         throw new RuntimeException('Built-in Update Installer is disabled.');
+    }
+    $selectionFailure = null;
+    if ($operation === 'stable_restore') {
+        try {
+            $stableRelease ??= application_update_requested_stable_release();
+            if (!application_update_stable_release_identity_valid($stableRelease)) {
+                throw new RuntimeException('No published stable update package is ready.');
+            }
+        } catch (Throwable $exception) {
+            // A previously journaled child can still resume its own artifact.
+            $selectionFailure = $exception;
+        }
+    } else {
+        $stableRelease = null;
     }
     $start = application_update_acquire_lock(application_update_jobs_root() . '/start.lock');
     if ($start === null) {
@@ -644,6 +660,10 @@ function application_update_start_recovery_replacement(
             && ($source['status'] ?? '') === 'running') {
             return application_update_job_public_state($source);
         }
+        if ($selectionFailure !== null
+            && empty($source['replacement_reservations'][$operation])) {
+            throw $selectionFailure;
+        }
         $action = $operation === 'manual_deploy' ? 'reset_updater' : 'beta_revert';
         foreach (array_unique($owners) as $owner) {
             $worker = application_update_acquire_lock(application_update_job_dir($owner) . '/worker.lock');
@@ -672,6 +692,9 @@ function application_update_start_recovery_replacement(
             }
         }
         if ($reservation === '') {
+            if ($selectionFailure !== null) {
+                throw $selectionFailure;
+            }
             $reservation = gmdate('YmdHis') . '-' . bin2hex(random_bytes(6));
             if ($source !== null) {
                 $source['replacement_reservations'][$operation] = $reservation;
@@ -696,9 +719,18 @@ function application_update_start_recovery_replacement(
                 throw new RuntimeException('Updater replacement reservation is inconsistent.');
             }
         } else {
+            if ($selectionFailure !== null) {
+                throw $selectionFailure;
+            }
             $parameters = $operation === 'manual_deploy' ? []
                 : application_update_job_parameters('stable_restore', []);
-            $job = application_update_create_job($operation, $parameters, 'admin', $reservation);
+            if ($stableRelease !== null) {
+                $parameters['target_version'] = $stableRelease['version'];
+                $parameters['distribution'] = 'published_release';
+            }
+            $job = application_update_create_job(
+                $operation, $parameters, 'admin', $reservation, $stableRelease,
+            );
         }
         $job['recovery_override'] = true;
         $job['replaces_job_id'] = (string) ($source['id'] ?? '');
@@ -845,7 +877,7 @@ function application_update_recovery_database_evidence(string $root, bool $inclu
 /**
  * Classify a failed source as safe to release or requiring forward repair.
  *
- * @param array<string,mixed> $job Failed source and durable activation checkpoints.
+ * @param array{stage?:string,checkpoints?:array{activation_started?:bool,activation_complete?:bool,migrations_started?:bool},...<string,mixed>} $job Failed source and durable live-write checkpoints.
  * @return string Pre-activation, original-byte proof required, or a stable repair reason.
  */
 function application_update_recovery_boundary(array $job): string
@@ -858,7 +890,8 @@ function application_update_recovery_boundary(array $job): string
         return 'unknown_checkpoint';
     }
     if (empty($job['checkpoints']['activation_started'])
-        && empty($job['checkpoints']['activation_complete'])) {
+        && empty($job['checkpoints']['activation_complete'])
+        && empty($job['checkpoints']['migrations_started'])) {
         if ($index < $activation) {
             return 'pre_activation';
         }

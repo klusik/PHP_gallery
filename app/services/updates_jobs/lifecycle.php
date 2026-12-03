@@ -50,7 +50,7 @@ use function Gallery\Core\run_migrations_bounded;
  *
  * @param string $operation Update operation.
  * @param array<string,scalar|null> $parameters Caller parameters accepted for the selected update operation.
- * @return array{source_job_id?:string,commit?:string,branch?:string,clean_unexpected_files?:bool,target_version?:string} Safe normalized operation parameters.
+ * @return array{commit?:string,branch?:string,clean_unexpected_files?:bool,target_version?:string,distribution?:string} Safe normalized operation parameters.
  */
 function application_update_job_parameters(
     string $operation,
@@ -74,7 +74,7 @@ function application_update_job_parameters(
         if (!preg_match('/^[0-9a-f]{7,40}$/', $commit)) {
             throw new RuntimeException('Enter a valid beta code.');
         }
-        return ['commit' => $commit];
+        return ['commit' => $commit, 'distribution' => 'commit_snapshot'];
     }
 
     $branch = trim((string) ($parameters['branch'] ?? ''));
@@ -96,17 +96,42 @@ function application_update_job_parameters(
 }
 
 /**
+ * Select the published artifact for an explicit stable action.
+ * @return array{version:string,tag:string,commit:string,release_id:int,asset_id:int,url:string,bytes:int,sha256:string} Complete identity confirmed by stable discovery.
+ * @throws RuntimeException When no published artifact is ready.
+ */
+function application_update_requested_stable_release(): array
+{
+    // The Admin page can display old information passively. An explicit
+    // installation may reuse only a release seen in the normal check interval.
+    $cachedAt = (int) app_setting('application_update_check_cached_at', '0');
+    $status = $cachedAt > 0 && $cachedAt + application_autoupdate_interval_seconds() >= time()
+        ? application_update_status_for_admin(false) : [];
+    $identity = $status['stable_release'] ?? null;
+    if (!is_array($identity) || !application_update_stable_release_identity_valid($identity)) {
+        $status = application_update_status_for_admin(true);
+        $identity = $status['stable_release'] ?? null;
+    }
+    if (!is_array($identity) || !application_update_stable_release_identity_valid($identity)) {
+        throw new RuntimeException('No published stable update package is ready.');
+    }
+    return $identity;
+}
+
+/**
  * Start a durable update job or return the already-active job.
  *
  * @param string $operation Update operation.
  * @param array<string,scalar|null> $parameters Operation parameters accepted for the selected update operation.
  * @param string $trigger api, admin, or background.
- * @return array{id:string,operation:string,trigger:string,status:string,stage:string,stage_percent:int,progress:array<string,int|string|float|bool|null>,created_at:int,updated_at:int,started_at:int,finished_at:int,attempts:int,error:?array{message?:string,reference?:string,retryable?:bool},result:array<string,int|string|float|bool|null|list<string>|array<string,int|string|float|bool|null|list<string>>>,can_resume:bool,can_cancel:bool,can_rollback:bool,background:bool,runtime_limits:array<string,int|string|bool>} Public-safe projection of the already-active or newly-started durable update job.
+ * @param array{version:string,tag:string,commit:string,release_id:int,asset_id:int,url:string,bytes:int,sha256:string}|null $stableRelease Previously discovered release, required from automatic stable discovery.
+ * @return array{id:string,operation:string,trigger:string,status:string,stage:string,attempts:int,created_at:int,started_new_job?:bool,...<string,mixed>} Public-safe new, active, or deferred job.
  */
 function application_update_start_job(
     string $operation,
     array $parameters = [],
     string $trigger = 'api',
+    ?array $stableRelease = null,
 ): array {
     if (
         function_exists(__NAMESPACE__ . '\feature_capability_effective_enabled')
@@ -118,6 +143,23 @@ function application_update_start_job(
         throw new RuntimeException(
             'The PHP ZipArchive extension is required for application updates.',
         );
+    }
+
+    $parameters = application_update_job_parameters($operation, $parameters);
+    if ($operation !== 'beta_install') {
+        if ($trigger !== 'background') {
+            $stableRelease ??= application_update_requested_stable_release();
+        }
+        if ($stableRelease === null
+            || !application_update_stable_release_identity_valid($stableRelease)
+            || (isset($parameters['target_version'])
+                && $parameters['target_version'] !== $stableRelease['version'])) {
+            throw new RuntimeException('No published stable update package is ready.');
+        }
+        $parameters['target_version'] = $stableRelease['version'];
+        $parameters['distribution'] = 'published_release';
+    } else {
+        $stableRelease = null;
     }
 
     $startLock = application_update_acquire_lock(
@@ -138,15 +180,87 @@ function application_update_start_job(
             return application_update_job_public_state($active);
         }
 
-        $parameters = application_update_job_parameters(
-            $operation,
-            $parameters,
+        if ($stableRelease !== null && $operation !== 'stable_restore') {
+            // Read the active files while holding the start lock. A request
+            // loaded before another update completed can have an older constant.
+            $installed = application_update_version_from_local_bootstrap(
+                application_update_project_root() . '/app/bootstrap.php',
+            ) ?? \Gallery\Core\cms_current_version();
+            $minimumComparison = $operation === 'stable_update' ? '<=' : '<';
+            if (version_compare($stableRelease['version'], $installed, $minimumComparison)) {
+                throw new RuntimeException('The published stable release would not upgrade this installation.');
+            }
+        }
+        if ($operation === 'stable_update' && $stableRelease !== null) {
+            $deferred = application_update_admit_deferred_stable_job($stableRelease);
+            if ($deferred !== null) {
+                return $deferred;
+            }
+        }
+        $job = application_update_create_job(
+            $operation, $parameters, $trigger, '', $stableRelease,
         );
-        $job = application_update_create_job($operation, $parameters, $trigger);
         application_update_set_active_job((string) $job['id']);
-        return application_update_job_public_state($job);
+        return application_update_job_public_state($job) + ['started_new_job' => true];
     } finally {
         application_update_release_lock($startLock);
+    }
+}
+
+/**
+ * Re-admit the same released preparation after its cooldown, under start.lock.
+ *
+ * A later discovery opportunity grants one further try and keeps the original
+ * retry budget, bytes, stage and history. The held worker lock excludes manual
+ * retry or any remaining request associated with the previous admission.
+ *
+ * @param array{version:string,tag:string,commit:string,release_id:int,asset_id:int,url:string,bytes:int,sha256:string} $stableRelease The currently published and verified identity.
+ * @return array{id:string,status:string,...<string,mixed>}|null Deferred or readmitted job, or null when no previous attempt matches.
+ */
+function application_update_admit_deferred_stable_job(array $stableRelease): ?array
+{
+    $deferred = application_update_read_json(
+        application_update_jobs_root() . '/deferred-stable-job.json',
+    );
+    $jobId = (string) ($deferred['job_id'] ?? '');
+    if (preg_match('/^[0-9]{14}-[a-f0-9]{12}$/D', $jobId) !== 1
+        || !is_file(application_update_job_state_path($jobId))) {
+        return null;
+    }
+    $job = application_update_load_job($jobId);
+    if (empty($job['result']['recovery_deferred_at'])
+        || empty($job['result']['recovery_released'])
+        || ($job['checkpoints']['archive_release_asset'] ?? null) != $stableRelease) {
+        return null;
+    }
+    if ((int) $job['result']['recovery_deferred_at'] > time()) {
+        return application_update_job_public_state($job);
+    }
+    $worker = application_update_acquire_lock(
+        application_update_job_dir($jobId) . '/worker.lock',
+    );
+    if ($worker === null) {
+        return application_update_job_public_state($job);
+    }
+    try {
+        $job = application_update_load_job($jobId);
+        // A terminal pointer cannot be acted on while we own the start and
+        // worker locks. Publishing it first makes a crash before save retryable.
+        application_update_set_active_job($jobId);
+        $job['status'] = 'running';
+        $job['error'] = null;
+        $job['finished_at'] = 0;
+        $job['automatic_repair_continuation'] = true;
+        unset(
+            $job['recovery_not_before'],
+            $job['result']['recovery_released'],
+            $job['result']['recovery_deferred_at'],
+            $job['result']['recovery_outcome'],
+        );
+        application_update_save_job($job);
+        return application_update_job_public_state($job);
+    } finally {
+        application_update_release_lock($worker);
     }
 }
 
@@ -228,8 +342,7 @@ function application_update_process_job(
         }
         unset($job['checkpoints']['runtime_lease_busy']);
         if ((string) ($job['status'] ?? '') === 'failed') {
-            // Caught failures require application_update_retry_job() so package-stage
-            // retries can discard untrusted partial artifacts before execution resumes.
+            // Caught failures resume only through the durable backoff owner.
             return application_update_job_public_state($job);
         }
         if (($job['status'] ?? '') === 'paused') {
@@ -239,7 +352,10 @@ function application_update_process_job(
             // Holding worker.lock proves the prior process no longer owns it.
             // A killed slice must enter the same bounded failure policy, rather
             // than silently replaying one checkpoint forever.
-            throw new RuntimeException('Previous update worker was interrupted before its slice closed.');
+            throw new ApplicationUpdateFailure(
+                'Previous update worker was interrupted before its slice closed.',
+                'worker_interrupted',
+            );
         }
         $job['slice_open'] = true;
         $job['slice_started_at'] = time();
@@ -419,27 +535,45 @@ function application_update_process_job(
         $job = isset($job) && is_array($job)
             ? $job
             : application_update_load_job($jobId);
-        $safe = application_update_safe_error($exception);
-        application_update_record_failure_diagnostic($job, $exception, $safe['reference']);
+        $legacyCategory = null;
+        $safe = application_update_safe_error($exception, $legacyCategory);
+        $classification = application_update_failure_classification(
+            $exception, $safe['retryable'], $legacyCategory,
+        );
         $job['status'] = 'failed';
         $job['slice_open'] = false;
         $job['error'] = [
             'message' => $safe['message'],
             'reference' => $safe['reference'],
-            'retryable' => $safe['retryable'],
+            'retryable' => match ($classification) {
+                'metadata_unavailable', 'rate_limited', 'transport', 'local_storage',
+                'worker_interrupted' => true,
+                'range_incompatible', 'invalid_package', 'identity_invalid' => false,
+                default => $safe['retryable'],
+            },
             'stage' => (string) ($job['stage'] ?? ''),
             'at' => time(),
+            'classification' => $classification,
         ];
+        if ($exception instanceof ApplicationUpdateFailure) {
+            $details = application_update_transport_evidence($exception->details);
+            $job['error'] += array_intersect_key($details, ['retry_after_at' => true]);
+            $job['error']['transport'] = $details;
+        }
         // Persist bounded evidence independently of successful slice counts.
         // Retry cannot erase or reset a recurring failure's automatic budget.
         $job['failures'][] = $job['error'];
         $job['result']['first_failure'] ??= $job['error'];
         $job['failure_first_at'] ??= $job['error']['at'];
         $retries = max(0, (int) ($job['auto_retries'] ?? 0));
-        $job['recovery_not_before'] = $safe['retryable']
+        $job['recovery_not_before'] = $job['error']['retryable']
             && $retries < APPLICATION_UPDATE_AUTO_RETRY_LIMIT
-                ? $job['error']['at'] + APPLICATION_UPDATE_AUTO_RETRY_DELAY_SECONDS * (2 ** $retries)
-                : (int) $job['failure_first_at'] + APPLICATION_UPDATE_RECOVERY_TIMEOUT_SECONDS;
+                ? max(
+                    (int) ($job['error']['retry_after_at'] ?? 0),
+                    $job['error']['at'] + APPLICATION_UPDATE_AUTO_RETRY_DELAY_SECONDS * (2 ** $retries),
+                )
+                : application_update_stopped_recovery_at($job, $job['error']['at']);
+        $job['preparation_retry_scheduled'] = application_update_preparation_waiting($job);
         if (($job['operation'] ?? '') === 'rollback'
             && (!$safe['retryable'] || $retries >= APPLICATION_UPDATE_AUTO_RETRY_LIMIT)) {
             $job['recovery_blocked'] = 'rollback_failed';
@@ -448,6 +582,7 @@ function application_update_process_job(
             $job['failures'],
             -(APPLICATION_UPDATE_AUTO_RETRY_LIMIT + 1),
         );
+        application_update_record_failure_diagnostic($job, $exception, $safe['reference']);
         application_update_save_job($job);
         return application_update_job_public_state($job);
     } finally {
@@ -621,6 +756,9 @@ function application_update_retry_job(string $jobId, bool $automatic = false): a
         if ($automatic && !application_update_auto_retry_due($job, time())) {
             return application_update_job_public_state($job);
         }
+        if ((int) ($job['error']['retry_after_at'] ?? 0) > time()) {
+            return application_update_job_public_state($job);
+        }
         if ($automatic) {
             $job['auto_retries'] = max(0, (int) ($job['auto_retries'] ?? 0)) + 1;
             // Retain the original trigger while letting safety repair finish
@@ -632,17 +770,9 @@ function application_update_retry_job(string $jobId, bool $automatic = false): a
         $job['result']['last_failure'] = (array) (
             application_update_job_public_state($job)['error'] ?? []
         );
-        if (in_array(
-            $stage,
-            ['download', 'archive_validate', 'extract', 'package_validate'],
-            true,
-        )) {
-            if (empty($job['checkpoints']['archive_commit'])
-                && !empty($job['checkpoints']['archive_url'])) {
-                // Legacy moving-branch downloads cannot establish the original
-                // package identity. Keep their artifacts for a new linked job.
-                return application_update_job_public_state($job);
-            }
+        if ($stage === 'package_validate' && ($job['operation'] ?? '') === 'manual_deploy') {
+            // FTP can replace the source in place between retries, so its
+            // previous verification cannot attest to the newly uploaded tree.
             foreach ([
                 $jobDir . '/package.zip',
                 $jobDir . '/extract',
@@ -685,22 +815,18 @@ function application_update_retry_job(string $jobId, bool $automatic = false): a
             ] as $key) {
                 unset($job['checkpoints'][$key]);
             }
-            $job['stage'] = ($job['operation'] ?? '') === 'manual_deploy'
-                ? 'package_validate' : 'download';
             unset($job['checkpoints']['manual_deployment_verified'],
                 $job['checkpoints']['manual_deployment_accepted'],
                 $job['checkpoints']['core_manifest_not_required'],
                 $job['integrity_warnings']);
+            $job['progress'] = ['current' => 0, 'total' => 0];
         }
         $job['status'] = 'running';
         $job['error'] = null;
-        $job['progress'] = [
-            'current' => 0,
-            'total' => 0,
-            'message' => function_exists(__NAMESPACE__ . '\\t')
-                ? t('admin.updates.job_retry_scheduled')
-                : 'Continuing from the last saved step.',
-        ];
+        unset($job['recovery_not_before']);
+        $job['progress']['message'] = function_exists(__NAMESPACE__ . '\\t')
+            ? t('admin.updates.job_retry_scheduled')
+            : 'Continuing from the last saved step.';
         application_update_save_job($job);
         application_update_set_active_job($jobId);
         return application_update_job_public_state($job);
@@ -895,12 +1021,37 @@ function application_update_recover_failed_job(
             }
         }
         if ($boundary === 'pre_activation') {
-            application_update_quarantine_failed_source($source);
+            if (($source['operation'] ?? '') === 'stable_update'
+                && application_update_transient_failure($source)) {
+                $source['result']['recovery_outcome'] = 'unchanged_before_activation';
+                if (($source['parameters']['distribution'] ?? '') === 'published_release') {
+                    $source['result']['recovery_deferred_at'] = max(
+                        time(),
+                        (int) ($source['error']['retry_after_at'] ?? 0),
+                    );
+                    $source['result']['recovery_outcome'] = 'deferred_before_activation';
+                    application_update_write_json_atomic(
+                        application_update_jobs_root() . '/deferred-stable-job.json',
+                        ['job_id' => $jobId],
+                    );
+                }
+                application_update_write_json_atomic(
+                    application_update_jobs_root() . '/last-failed-job.json',
+                    ['job_id' => $jobId, 'updated_at' => time()],
+                );
+            } else {
+                application_update_quarantine_failed_source($source);
+                $source['result']['recovery_outcome'] = 'unchanged_before_activation';
+            }
             $source['result']['recovery_released'] = true;
-            $source['result']['recovery_outcome'] = 'unchanged_before_activation';
             $source['finished_at'] = time();
             application_update_save_job($source);
             application_update_set_active_job(null);
+            if (($source['operation'] ?? '') === 'stable_update') {
+                // Give discovery one opportunity after this safely released
+                // job even if a check just ran while the old job was active.
+                set_app_setting('application_autoupdate_check_due_after_reset', '1');
+            }
             return application_update_job_public_state($source);
         }
         $source['recovery_blocked'] = $boundary;

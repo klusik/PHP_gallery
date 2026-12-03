@@ -47,7 +47,7 @@ function request_scheduler_read_scalars(string $relative): array
         'started_at', 'finished_at', 'next_run_at', 'last_attempt_at',
         'last_success_at', 'last_progress_at', 'running', 'next_due', 'blocked',
         'trigger', 'recovery_not_before', 'recovery_blocked', 'slice_open', 'slice_recovery_at',
-        'automatic_repair_continuation',
+        'automatic_repair_continuation', 'preparation_retry_scheduled',
     ]);
     $scalars = array_intersect_key(array_filter($data,
         static fn(mixed $value): bool => is_scalar($value) || $value === null), $allowed);
@@ -142,6 +142,9 @@ function request_scheduler_observe_task(string $id, int $now): array
                     $row['next_at'] = max($now,
                         (int) ($chain['queued_until'] ?? 0));
                     if (($job['status'] ?? '') === 'failed') {
+                        if (!empty($job['preparation_retry_scheduled']) && empty($job['recovery_blocked'])) {
+                            $row['state'] = 'idle';
+                        }
                         $discoveryAt = application_autoupdate_enabled()
                             ? ($last > 0 ? $last + application_autoupdate_interval_seconds() : $now)
                             : null;

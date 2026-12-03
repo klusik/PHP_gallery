@@ -68,8 +68,8 @@
 
 % Ausgabenmetadaten stehen hier, damit eine Versionsaktualisierung nur eine
 % Versionsänderung benötigt.
-\newcommand{\version}{1.8.10}
-\newcommand{\manualdate}{2.~Dezember~2026}
+\newcommand{\version}{1.9.0}
+\newcommand{\manualdate}{3.~Dezember~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -9442,8 +9442,9 @@ nach 120~Sekunden ab und können durch einen späteren Besuch erneuert werden.
 GitHub-Wartezeiten und Workerfehler können den Fortschritt verzögern. Fünf
 Minuten bestimmen die Fälligkeit der Prüfung, nicht die gesamte
 Installationszeit;
-eine künftige Veröffentlichung benötigt weiterhin einen geeigneten Besuch.
-Siehe \filepath{docs/AUTOUPDATE.md}.
+eine künftige Veröffentlichung oder ein erneuter Versuch nach der Abkühlzeit
+benötigt einen geeigneten Besuch, wenn der Host weder einen Worker-Nachfolger
+noch Cron hat. Siehe \filepath{docs/AUTOUPDATE.md}.
 
 Die kompakte Versionsübersicht fasst installierte und verfügbare Version, Kanal,
 Status und Hauptaktionen zusammen; Repository- und GitHub-API-Details bleiben in
@@ -9481,6 +9482,30 @@ prüfen kann. Stable- und Beta-Kanäle bleiben getrennte Entscheidungen; die
 Beta-Bezeichnung gehört zur Veröffentlichungsauswahl der
 Administrationsoberfläche und verändert nicht die Terminologie dauerhafter
 Aktualisierungsaufträge oder Manifeste.
+
+Automatische Stable-Berechtigung basiert ausschließlich auf einer
+veröffentlichten GitHub-Stable-Version, nicht auf einem veränderlichen
+Versionsmarker von \codeword{main} oder \codeword{master}. Die Veröffentlichung
+muss veröffentlicht sein, darf kein Entwurf oder Vorab-Release sein, muss den
+kanonischen Tag \codeword{v\_<version>} verwenden und genau eine hochgeladene
+\filepath{production.zip} mit Release- und Asset-ID, kanonischer URL, positiver
+Größe und Provider-SHA-256 enthalten. Der exakte Tag-Ref wird bis zum
+vollständigen Commit aufgelöst, auch bei annotierten Tags. Der Auftrag speichert diese
+Identität vor dem Transfer und lädt genau dieses Produktionspaket direkt;
+anschließend prüft er Länge, Roh-Hash, Archivstruktur und Zielversion. Fehlende
+oder unvollständige Veröffentlichungen bleiben unbekannt
+und erzeugen keinen Auftrag. Advanced Tools behalten die ausdrückliche
+Installation eines vollständigen Commits aus Beta-, develop- oder
+Feature-Quellen. Neue explizite Commit-Aufträge bleiben bei ihrem ausgewählten
+Quellarchiv. Der Wechsel zum Produktionspaket bleibt älteren gespeicherten
+Aufträgen vorbehalten und muss zu deren ursprünglichem Commit passen.
+Automatische Stable-Installation erfordert eine neuere Version; dieselbe oder
+eine ältere Veröffentlichung bleibt für eine
+ausdrückliche Stable-Wiederherstellung verfügbar. Bereits gespeicherte Aufträge
+behalten Paketidentität und Kontrollpunkte. Produktionsmitgliedschaft,
+Updater-Dateibesitz und Bereinigung bereits bereitgestellter Dateien ändern
+sich dadurch nicht. Das Produktions-ZIP kann größer als ein Quellarchiv sein;
+Byte-Einsparungen sind nicht garantiert.
 
 Versionshinweise werden als rohes Markdown in~der~installierten Datei
 \filepath{PATCH_NOTES.md} und~im~versionsbezogenen Cache gespeichert.
@@ -9522,8 +9547,9 @@ alle fünf Minuten. Jeder Aufruf führt begrenzte Erkennung aus oder setzt
 vorhandene Hintergrundarbeit fort; die Korrektheit hängt nicht von
 \codeword{set_time_limit()} oder \codeword{ignore_user_abort()} ab.
 
-Ignoriert der Quellserver Range, wechseln drei unvollständige Neustarts
-der gesamten Antwort im selben Auftrag zum veröffentlichten
+Bei einem älteren gespeicherten Auftrag mit bestehendem Wechsel vom Quellarchiv
+zum Release können drei unvollständige Neustarts der Quellarchiv-Antwort bei
+ignoriertem Range zum veröffentlichten
 \filepath{production.zip}. Getrennte begrenzte Metadatenabfragen müssen
 bestätigen, dass das Versions-Tag auf den ursprünglichen vollständigen Commit
 zeigt und der Anhang seine kanonische URL, Bytezahl und SHA-256 besitzt.
@@ -9564,11 +9590,29 @@ erhalten, und frühere Marker können entfernt werden. \ui{Stable installieren}
 kann einen stehen gebliebenen Auftrag ersetzen oder dieselbe Version erneut
 installieren.
 
+Bei einer Gallery-Installation~1.8.10, deren alter Updater den ersten Schritt
+nicht abschließen kann, übertragen Sie das vollständige veröffentlichte
+\filepath{production.zip} per FTP über die vorhandenen Dateien und verwenden
+bei Bedarf \ui{FTP-Aktualisierung abschließen}. Bewahren Sie
+\filepath{config.php}, Medien, Datenbankinhalt und Updater-Sicherungen auf.
+Dieser erste Schritt beweist nicht, dass spätere Updates auf diesem Host
+unbeaufsichtigt laufen.
+
 Eine Pause gilt ab dem nächsten sicheren Kontrollpunkt. Bei der Fortsetzung
-bleibt das ausgewählte Paket gleich. Vorübergehende Fehler erlauben
-Wiederholungen nach 60, 120 und~240 Sekunden. Ein Auftrag ohne Dateiveränderung
-kann nach zehn Minuten freigegeben werden. Nach einem Schreibvorgang wird das
-Update mit demselben Paket oder einer geprüften kompatiblen Version fortgesetzt.
+bleibt das ausgewählte Paket gleich. Vorübergehende Fehler erlauben denselben
+Download nach 60, 120 und~240 Sekunden; längere Anbieterwartezeiten haben
+Vorrang. Wenn diese historischen Versuche enden, beginnt ab dem letzten Fehler
+ein 30-minütiges Hard-Reset-Fenster. Ein geeigneter Besuch oder Cron kann danach
+einen gestoppten Auftrag vor der Aktivierung automatisch freigeben, sofern die
+Belege bestätigen, dass noch keine Schreibabsicht für die aktive Installation
+begann. Ein Admin-Klick ist nicht nötig. Auftrag, geprüfte Bytes, Kontrollpunkte
+und Sicherung bleiben erhalten. Ein gültiger vorübergehend fehlgeschlagener
+Kandidat kann danach sofort mit diesen Daten fortfahren; Anbieterwartezeiten
+gelten weiter. Deterministisch ungültige Artefakte bleiben ausgeschlossen, und
+aktivierte automatische Prüfungen können eine neuere stabile Version finden.
+Nach Beginn der Live-Schreibabsicht erfolgt keine automatische Freigabe; die
+Wiederherstellung läuft vorwärts. Die separate zehnminütige Prüfung eines
+abgebrochenen manuellen Workers und die FTP-/Reparaturregeln bleiben unverändert.
 Originaldateien bleiben zur abgestimmten Reparatur in der Sicherung.
 Migrationen laufen vorwärts und müssen eine Wiederholung vertragen.
 

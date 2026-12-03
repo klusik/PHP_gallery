@@ -73,26 +73,93 @@ function cms_github_project_url(): string
 }
 
 /**
- * Check GitHub release metadata for the newest published application version.
+ * Cap individual metadata calls inside the overall discovery deadline.
+ * Type: int. Units: seconds. Scope: one stable GitHub metadata call.
+ * Consumers: public release and tag discovery. Rationale: five seconds keeps
+ * any single provider call from using the entire ordinary discovery request.
+ */
+const APPLICATION_UPDATE_STABLE_METADATA_TIMEOUT_SECONDS = 5;
+
+/**
+ * Resolve the exact release tag, following only its bounded Git tag objects.
  *
- * @param bool $force Force value.
- * @param float $requestedBudgetSeconds Preferred wall-clock budget for remote metadata I/O.
- * @return array<string,mixed> Structured result data for the caller.
+ * The plural matching-ref endpoint and ambiguous commit ref shorthand are
+ * unsuitable because a similarly named branch can refer to a different commit.
+ *
+ * @param string $tag Canonical stable version tag already validated by discovery.
+ * @param float $deadline Absolute discovery deadline shared with release metadata.
+ * @param array{endpoint:string,http_status:int} $evidence Safe last-request evidence, updated by reference.
+ * @return string|null Full commit identity, or null when the exact ref is unavailable or invalid.
+ */
+function application_update_resolve_stable_tag(
+    string $tag,
+    float $deadline,
+    array &$evidence,
+): ?string {
+    $api = 'https://api.github.com/repos/' . CMS_GITHUB_REPOSITORY;
+    $ref = 'refs/tags/' . $tag;
+    $url = $api . '/git/ref/tags/' . rawurlencode($tag);
+    $endpoint = 'stable_tag_ref';
+    $seen = [];
+    // The ref itself is read before peeling any annotated tag objects.
+    for ($depth = 0; $depth <= APPLICATION_UPDATE_TAG_PEEL_LIMIT; $depth++) {
+        $evidence = ['endpoint' => $endpoint, 'http_status' => 0];
+        $timeout = application_update_remote_timeout_seconds(
+            $deadline, APPLICATION_UPDATE_STABLE_METADATA_TIMEOUT_SECONDS,
+        );
+        if ($timeout === 0) {
+            return null;
+        }
+        $reply = cms_github_api_get(
+            $url, $timeout, ['Accept: application/vnd.github+json'], true, true,
+        );
+        $evidence['http_status'] = (int) $reply['status'];
+        if (!in_array($evidence['http_status'], [200, 304], true)) {
+            return null;
+        }
+        $payload = json_decode((string) $reply['body'], true);
+        $object = $payload['object'] ?? null;
+        if (!is_array($object)
+            || ($depth === 0 && ($payload['ref'] ?? '') !== $ref)
+            || ($depth > 0 && ($payload['sha'] ?? '') !== $sha)) {
+            return null;
+        }
+        $sha = $object['sha'] ?? '';
+        if (!is_string($sha) || preg_match('/^[a-f0-9]{40}$/D', $sha) !== 1) {
+            return null;
+        }
+        if (($object['type'] ?? '') === 'commit') {
+            return $sha;
+        }
+        if (($object['type'] ?? '') !== 'tag' || isset($seen[$sha])) {
+            return null;
+        }
+        $seen[$sha] = true;
+        $url = $api . '/git/tags/' . $sha;
+        $endpoint = 'stable_tag_object';
+    }
+    return null;
+}
+
+/**
+ * Check the public release offer and optionally diagnose the configured branches.
+ *
+ * Branch marker checks remain available during an explicit Force check. Their
+ * availability never determines whether an installable release is offered.
+ *
+ * @param bool $force Whether to include the legacy branch marker diagnostics.
+ * @param float $requestedBudgetSeconds Preferred wall-clock budget for the complete check.
+ * @return array{current_version:string,latest_version:?string,branch:string,repository:string,update_available:bool,version_sources:array<string,string>,version_source:string,error:?string,diagnostic:string,stable_release:?array{version:string,tag:string,commit:string,release_id:int,asset_id:int,url:string,bytes:int,sha256:string},discovery_state:string,discovery_reason:string,discovery_evidence?:array{endpoint:string,http_status:int},...<string,mixed>} Published offer or a non-installing discovery result.
  */
 function check_application_update(
     bool $force = false,
     float $requestedBudgetSeconds = 8.0,
 ): array {
-    // $force bypasses only PHP Gallery's local metadata cache. It never bypasses
-    // GitHub Retry-After or x-ratelimit-reset wait windows.
-    // $waitState stores GitHub policy backoff data from previous responses.
     $waitState = application_update_github_wait_state();
     if (!empty($waitState['active'])) {
         return application_update_rate_limited_status($waitState);
     }
 
-    // Keep remote metadata discovery bounded too. This is separate from package
-    // processing, but it still runs inside browser/background PHP requests.
     $requestedBudgetSeconds = max(2.0, min(10.0, $requestedBudgetSeconds));
     $phpMax = (int) ini_get('max_execution_time');
     if ($phpMax > 0) {
@@ -102,161 +169,144 @@ function check_application_update(
         ));
     }
     $deadline = microtime(true) + $requestedBudgetSeconds;
-    // $lastError stores the newest transport or parsing error from the remote checks.
-    $lastError = null;
-    // $latestStatus stores the newest valid remote version payload found across allowed branches.
-    $latestStatus = null;
-    // $reachableBranch stores the first branch where GitHub answered, even if no version marker was present.
-    $reachableBranch = null;
-    // $markerDiagnostics stores human-readable marker failures for admin diagnostics and dry-run logs.
-    $markerDiagnostics = [];
+    $branches = application_update_branch_candidates();
+    $branch = $branches[0];
+    $current = cms_current_version();
+    $stableRelease = null;
+    $error = null;
+    $diagnostics = [];
+    $reason = 'metadata_unavailable';
+    $evidence = ['endpoint' => 'stable_latest_release', 'http_status' => 0];
 
-    $branches = array_values(application_update_branch_candidates());
-    foreach ($branches as $branchIndex => $branch) {
-        $remaining = $deadline - microtime(true);
-        if ($remaining < 0.75) {
-            $markerDiagnostics['budget'] = 'Remote update check stopped at its per-request wall-clock budget.';
-            break;
-        }
-
-        // Share the remaining budget across unprobed branches so a dead preferred
-        // branch cannot consume the complete request and starve the fallback branch.
-        $branchesRemaining = max(1, count($branches) - $branchIndex);
-        $branchDeadline = min(
-            $deadline,
-            microtime(true) + max(0.75, $remaining / $branchesRemaining),
+    try {
+        $timeout = application_update_remote_timeout_seconds(
+            $deadline, APPLICATION_UPDATE_STABLE_METADATA_TIMEOUT_SECONDS,
         );
-        try {
-            // $versionResult stores valid version candidates plus fetch diagnostics for the current branch.
-            $versionResult = application_update_remote_version_result(
-                $branch,
-                $branchDeadline,
+        if ($timeout > 0) {
+            $response = cms_github_api_get(
+                'https://api.github.com/repos/' . CMS_GITHUB_REPOSITORY . '/releases/latest',
+                $timeout, ['Accept: application/vnd.github+json'], true, true,
             );
-            if (
-                !empty($versionResult['reachable'])
-                && $reachableBranch === null
-            ) {
-                $reachableBranch = $branch;
+            $evidence['http_status'] = (int) $response['status'];
+            if ($evidence['http_status'] === 404) {
+                $reason = 'no_published_release';
+            } elseif (in_array($evidence['http_status'], [200, 304], true)) {
+                $release = json_decode((string) $response['body'], true);
+                if (!is_array($release)) {
+                    throw new RuntimeException('Invalid GitHub release metadata.');
+                }
+                $tag = (string) ($release['tag_name'] ?? '');
+                $version = str_starts_with($tag, 'v_') ? substr($tag, 2) : '';
+                $assets = is_array($release['assets'] ?? null)
+                    ? array_values(array_filter(
+                        $release['assets'],
+                        static fn(mixed $asset): bool => is_array($asset)
+                            && ($asset['name'] ?? '') === 'production.zip',
+                    ))
+                    : [];
+                $asset = $assets[0] ?? [];
+                $digest = (string) ($asset['digest'] ?? '');
+                $expectedUrl = 'https://github.com/' . CMS_GITHUB_REPOSITORY
+                    . '/releases/download/' . $tag . '/production.zip';
+                if (($release['draft'] ?? null) !== false
+                    || ($release['prerelease'] ?? null) !== false
+                    || empty($release['published_at'])) {
+                    $reason = 'no_published_release';
+                } elseif ($version === '' || application_update_normalize_version($version) !== $version
+                    || count($assets) !== 1
+                    || !is_int($release['id'] ?? null) || $release['id'] <= 0
+                    || !is_int($asset['id'] ?? null) || $asset['id'] <= 0
+                    || ($asset['state'] ?? '') !== 'uploaded'
+                    || !is_int($asset['size'] ?? null) || $asset['size'] <= 0
+                    || ($asset['browser_download_url'] ?? '') !== $expectedUrl
+                    || preg_match('/^sha256:([a-f0-9]{64})$/D', $digest, $match) !== 1) {
+                    $reason = 'incomplete_release';
+                } else {
+                    $commit = application_update_resolve_stable_tag($tag, $deadline, $evidence);
+                    $target = (string) ($release['target_commitish'] ?? '');
+                    if ($commit === null) {
+                        $reason = match ($evidence['http_status']) {
+                            404 => 'tag_not_found',
+                            200, 304 => 'tag_identity_mismatch',
+                            default => 'metadata_unavailable',
+                        };
+                    } elseif (preg_match('/^[a-f0-9]{40}$/Di', $target) === 1
+                        && !hash_equals($commit, strtolower($target))) {
+                        // Canonical release automation publishes the exact SHA.
+                        // GitHub also supports branch names for older release records.
+                        $reason = 'tag_identity_mismatch';
+                    } else {
+                        $stableRelease = [
+                            'version' => $version, 'tag' => $tag, 'commit' => $commit,
+                            'release_id' => $release['id'], 'asset_id' => $asset['id'],
+                            'url' => $expectedUrl, 'bytes' => $asset['size'], 'sha256' => $match[1],
+                        ];
+                        $reason = '';
+                    }
+                }
             }
-            // $versionCandidates stores the valid remote version candidates found for this branch.
-            $versionCandidates = (array) ($versionResult['candidates'] ?? []);
-            if ($versionCandidates === []) {
-                $markerDiagnostics[$branch] = (string) (
-                    $versionResult['diagnostic']
-                    ?? 'No version marker was found on branch '
-                    . $branch
-                    . '.'
-                );
+        }
+    } catch (Throwable $exception) {
+        $code = $exception->getCode();
+        if (is_int($code) && $code >= 400 && $code <= 599) {
+            $evidence['http_status'] = $code;
+        }
+        $safe = application_update_safe_error($exception);
+        $error = 'Stable release discovery failed. Reference: ' . $safe['reference'];
+    }
+
+    $versions = [];
+    if ($force) {
+        foreach ($branches as $index => $candidateBranch) {
+            $remaining = $deadline - microtime(true);
+            if ($remaining < 0.75) {
+                break;
+            }
+            // Give each remaining historical branch a share of the overall budget.
+            $branchDeadline = min($deadline, microtime(true) + max(
+                0.75, $remaining / max(1, count($branches) - $index),
+            ));
+            try {
+                $markers = application_update_remote_version_result($candidateBranch, $branchDeadline);
+            } catch (Throwable $exception) {
+                $safe = application_update_safe_error($exception);
+                $diagnostics[] = 'Branch diagnostics failed. Reference: ' . $safe['reference'];
                 continue;
             }
-
-            // $latestVersion stores the highest valid version advertised by this branch.
-            $latestVersion =
-                application_update_highest_version($versionCandidates);
-            // $currentVersion stores the installed release so stale remote branches never look like a downgrade target.
-            $currentVersion = cms_current_version();
-            // $displayVersion stores the version shown in admin cards and cached diagnostics.
-            $displayVersion = version_compare(
-                $latestVersion,
-                $currentVersion,
-                '<',
-            )
-                ? $currentVersion
-                : $latestVersion;
-            // $statusDiagnostic stores a non-fatal note when GitHub reports an older marker than this install.
-            $statusDiagnostic = version_compare(
-                $latestVersion,
-                $currentVersion,
-                '<',
-            )
-                ? 'GitHub branch '
-                . $branch
-                . ' reports version '
-                . $latestVersion
-                . ', which is older than installed version '
-                . $currentVersion
-                . '.'
-                : '';
-            // $status stores the normalized update state used by the admin UI and automatic updater.
-            $status = [
-                'current_version' => $currentVersion,
-                'latest_version' => $displayVersion,
-                'branch' => $branch,
-                'repository' => CMS_GITHUB_REPOSITORY,
-                'update_available' => version_compare(
-                    $latestVersion,
-                    $currentVersion,
-                    '>',
-                ),
-                'version_sources' => $versionCandidates,
-                'version_source' => $statusDiagnostic !== ''
-                    ? 'installed fallback'
-                    : application_update_version_source_label(
-                        $versionCandidates,
-                        $latestVersion,
-                    ),
-                'error' => null,
-                'diagnostic' => $statusDiagnostic,
-                'remote_older_than_installed' => $statusDiagnostic !== '',
-            ];
-            if (
-                $latestStatus === null
-                || version_compare(
-                    $latestVersion,
-                    (string) $latestStatus['latest_version'],
-                    '>',
-                )
-            ) {
-                $latestStatus = $status;
+            $versions = $markers['candidates'];
+            if ($versions !== []) {
+                $branch = $candidateBranch;
+                break;
             }
-            // main/master are ordered compatibility fallbacks. A valid preferred
-            // marker owns discovery; probing a second branch adds quota and may
-            // select an unrelated historical branch.
-            application_patch_notes_refresh_pending(
-                $branch,
-                $latestVersion,
-                $deadline,
-            );
-            break;
-        } catch (Throwable $exception) {
-            $safe = application_update_safe_error($exception);
-            $lastError = $safe['message'] . ' Reference: ' . $safe['reference'];
-            $markerDiagnostics[$branch] =
-                'Remote update check failed. Reference: ' . $safe['reference'];
+            $diagnostics[] = (string) ($markers['diagnostic'] ?? '');
         }
     }
 
-    if ($latestStatus !== null) {
-        return $latestStatus;
+    $latest = $stableRelease['version'] ?? null;
+    $available = $latest !== null && version_compare($latest, $current, '>');
+    if ($available) {
+        application_patch_notes_refresh_pending($branch, $latest, $deadline);
     }
-
-    if ($reachableBranch !== null) {
-        return [
-            'current_version' => cms_current_version(),
-            'latest_version' => cms_current_version(),
-            'branch' => $reachableBranch,
-            'repository' => CMS_GITHUB_REPOSITORY,
-            'update_available' => false,
-            'version_sources' => [
-                'installed fallback' => cms_current_version(),
-            ],
-            'version_source' => 'installed fallback',
-            'error' => null,
-            'diagnostic' => implode(' ', array_filter($markerDiagnostics)),
-            'remote_marker_missing' => true,
-        ];
-    }
-
+    $discoveryState = match ($reason) {
+        '' => 'published',
+        'metadata_unavailable', 'tag_not_found' => 'unavailable',
+        default => 'unknown',
+    };
     return [
-        'current_version' => cms_current_version(),
-        'latest_version' => null,
-        'branch' => implode(' or ', application_update_branch_candidates()),
+        'current_version' => $current,
+        'latest_version' => $latest === null ? null : ($available ? $latest : $current),
+        'branch' => $branch,
         'repository' => CMS_GITHUB_REPOSITORY,
-        'update_available' => false,
-        'version_sources' => [],
-        'version_source' => '',
-        'error' => $lastError ?? 'Could not contact GitHub.',
-        'diagnostic' => implode(' ', array_filter($markerDiagnostics)),
+        'update_available' => $available,
+        'version_sources' => $latest === null ? $versions : ['published stable release' => $latest] + $versions,
+        'version_source' => $latest === null ? '' : 'published stable release',
+        'error' => $discoveryState === 'unavailable' ? ($error ?? 'Stable release metadata is unavailable.') : null,
+        'diagnostic' => implode(' ', array_filter($diagnostics)),
+        'remote_older_than_installed' => $latest !== null && version_compare($latest, $current, '<'),
+        'stable_release' => $stableRelease,
+        'discovery_state' => $discoveryState,
+        'discovery_reason' => $reason,
+        'discovery_evidence' => $evidence,
     ];
 }
 
@@ -377,7 +427,7 @@ function application_update_check_if_due(): array
  *
  * @param string $installedVersion Version read from the activated bootstrap.
  * @param string $branch Installed branch when known.
- * @return array<string,mixed> Locally reconciled release metadata.
+ * @return array{current_version:string,latest_version:string,update_available:bool,repository:string,branch:string,error:null,diagnostic:string,...<string,mixed>} Locally reconciled release metadata.
  */
 function application_update_installed_status(
     string $installedVersion,
@@ -389,9 +439,9 @@ function application_update_installed_status(
         'Installed package version is unavailable.',
     );
     $status = cached_application_update_check(3600, false);
-    $latest = application_update_normalize_version(
-        (string) ($status['latest_version'] ?? ''),
-    );
+    $release = $status['stable_release'] ?? null;
+    $latest = is_array($release) && application_update_stable_release_identity_valid($release)
+        ? $release['version'] : null;
     $status['current_version'] = $installedVersion;
     $status['latest_version'] = $latest !== null
     && version_compare($latest, $installedVersion, '>')
@@ -434,8 +484,8 @@ function application_update_github_wait_state(): array
 /**
  * Build a non-network update status when GitHub asked this installation to wait.
  *
- * @param array $waitState Wait state value.
- * @return array Structured result data for the caller.
+ * @param array{active?:bool,next_allowed_at?:int,next_allowed_label?:string,...<string,int|string|bool>} $waitState Latest provider backoff receipt.
+ * @return array{current_version:string,latest_version:null,branch:string,repository:string,update_available:bool,version_sources:array<string,string>,version_source:string,error:string,diagnostic:string,github_policy_wait:array<string,int|string|bool>,stable_release:null,discovery_state:string,discovery_reason:string} Deferred discovery without an offer.
  */
 function application_update_rate_limited_status(array $waitState): array
 {
@@ -453,6 +503,9 @@ function application_update_rate_limited_status(array $waitState): array
                 . ' because the previous response asked this installation to wait.',
         'diagnostic' => 'The updater is respecting GitHub rate-limit headers and did not make a new request.',
         'github_policy_wait' => $waitState,
+        'stable_release' => null,
+        'discovery_state' => 'unavailable',
+        'discovery_reason' => 'github_policy_wait',
     ];
 }
 

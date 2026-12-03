@@ -375,13 +375,15 @@ function cms_github_api_status(): array
  * @param int $timeoutSeconds Timeout seconds value.
  * @param array<int,string> $headers Optional request header lines.
  * @param bool $allowConditionalRequest Allow conditional request flag.
- * @return array{body:string,status:int,headers:array<string,string>,from_cache:bool,not_modified:bool} API response body, HTTP status, and normalized response metadata.
+ * @param bool $allowNotFound Whether a caller can classify an empty 404 response.
+ * @return array{body:string,status:int,headers:array<string,string>,from_cache:bool,not_modified:bool} Successful API response or admitted empty 404, with normalized metadata.
  */
 function cms_github_api_get(
     string $url,
     int $timeoutSeconds,
     array $headers = [],
     bool $allowConditionalRequest = true,
+    bool $allowNotFound = false,
 ): array {
     if (strpos($url, 'https://api.github.com/') !== 0) {
         throw new RuntimeException(
@@ -404,7 +406,7 @@ function cms_github_api_get(
     // $requestHeaders stores caller-provided headers plus conditional validators when available.
     $requestHeaders = array_values(array_filter(
         $headers,
-        static fn($header): bool => is_string($header) && trim($header) !== '',
+        static fn(mixed $header): bool => is_string($header) && trim($header) !== '',
     ));
     if ($allowConditionalRequest && !empty($cache['etag'])) {
         $requestHeaders[] = 'If-None-Match: ' . (string) $cache['etag'];
@@ -439,14 +441,15 @@ function cms_github_api_get(
         cms_github_api_record_response($url, $status, $responseHeaders, false);
     }
 
-    if ($status >= 400 || $status === 0) {
+    if (($status >= 400 && !($allowNotFound && $status === 404)) || $status === 0) {
         throw new RuntimeException(
             'GitHub API request failed with status ' . $status . '.',
+            $status,
         );
     }
 
     // $body stores the response payload returned by GitHub.
-    $body = (string) ($response['body'] ?? '');
+    $body = $status === 404 ? '' : (string) ($response['body'] ?? '');
     if ($status === 200) {
         cms_github_api_write_cache($url, $status, $responseHeaders, $body);
     }

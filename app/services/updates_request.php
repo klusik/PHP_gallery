@@ -152,12 +152,15 @@ function set_application_autoupdate_interval_seconds(string $seconds): void
 }
 
 /**
- * Return the newest persisted discovery timestamp across manual and automatic checks.
+ * Return the interval gate for the next eligible discovery.
  *
- * @return int Last attempted discovery time, or zero when never checked.
+ * @return int Last attempted discovery time, or zero for an immediately due check.
  */
 function application_update_discovery_last_attempt_at(): int
 {
+    if (app_setting('application_autoupdate_check_due_after_reset', '0') === '1') {
+        return 0;
+    }
     return max(
         0,
         (int) app_setting('application_autoupdate_last_checked_at', '0'),
