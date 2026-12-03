@@ -956,7 +956,7 @@ every time.
 The runtime version is defined in `app/bootstrap.php`:
 
 ```php
-const CMS_VERSION = '1.9.0';
+const CMS_VERSION = '1.9.1';
 ```
 
 Update-related code uses:
@@ -5702,6 +5702,12 @@ table per HTTP request. Before an indivisible `ANALYZE TABLE` or
 persisted. If the browser response is lost after the statement commits, the same
 table is not blindly replayed on retry. Large or currently ineligible tables are
 skipped after an immediate server-side inventory/policy recheck.
+
+The execution step records activity for an unfinished slice. For a terminal
+slice, task advancement records its activity with the completion checkpoint.
+An executor activity keeps its task context and warning severity. A completion
+without an executor message uses the task completion fallback. The job-level
+completion entry represents a separate transition.
 
 Download/cache cleanup is also split into one owner per browser checkpoint:
 manifest metadata, legacy download artifacts, then generated ZIP cache. These
