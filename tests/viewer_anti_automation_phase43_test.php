@@ -31,8 +31,15 @@
 
 declare(strict_types=1);
 
+namespace {
+    require_once __DIR__ . '/support/viewer_token_fixture_policy.php';
+}
+
 namespace Gallery\Services {
-    /** Return deterministic normalized Phase 4.3 configuration for the focused fixture. */
+    /** Return deterministic normalized Phase 4.3 configuration for the focused fixture.
+     *
+     * @return array<string,int|bool> Anti-automation settings used by policy tests.
+     */
     function viewer_accounts_config(): array
     {
         return $GLOBALS['viewer_phase43_config'];
@@ -57,18 +64,24 @@ namespace Gallery\Services {
     /**
      * Generate one URL-safe high-entropy token using the same native randomness contract.
      *
-     * @param int $entropyBytes Number of random bytes to encode.
+     * @param int $entropyBytes Number of random bytes to encode. Defaults to
+     *   the shared production-compatible fixture value.
      * @return string Unpadded URL-safe base64 token.
      */
-    function security_opaque_token_generate(int $entropyBytes = 32): string
-    {
+    function security_opaque_token_generate(
+        int $entropyBytes = \VIEWER_TOKEN_FIXTURE_DEFAULT_ENTROPY_BYTES,
+    ): string {
         return rtrim(
             strtr(base64_encode(random_bytes($entropyBytes)), '+/', '-_'),
             '=',
         );
     }
 
-    /** Normalize a focused IPv4/IPv6 subject or return an empty string. */
+    /** Normalize a focused IPv4/IPv6 subject or return an empty string.
+     *
+     * @param string $ip Candidate address supplied by the request adapter.
+     * @return string Valid trimmed IP address, or empty when invalid.
+     */
     function request_client_ip_normalize(string $ip): string
     {
         $ip = trim($ip);
@@ -115,19 +128,31 @@ namespace Gallery\Services {
         ];
     }
 
-    /** Return no authenticated Viewer principal for anonymous controller fixtures. */
+    /** Return no authenticated Viewer principal for anonymous controller fixtures.
+     *
+     * @return null These requests execute as anonymous visitors.
+     */
     function current_viewer(): ?array
     {
         return null;
     }
 
-    /** Return a deterministic valid client IP for anonymous controller fixtures. */
+    /** Return a deterministic valid client IP for anonymous controller fixtures.
+     *
+     * @return string Documentation-range client address.
+     */
     function request_client_ip(): string
     {
         return '192.0.2.55';
     }
 
-    /** Return a minimal localized fallback string for controller rendering. */
+    /** Return a minimal localized fallback string for controller rendering.
+     *
+     * @param string $key Requested translation identifier.
+     * @param string $fallback Fallback text, empty to use the key itself.
+     * @param array<string,scalar|null> $replace Placeholder values inserted into the text.
+     * @return string Fallback string with supplied placeholders substituted.
+     */
     function t(string $key, string $fallback = '', array $replace = []): string
     {
         $text = $fallback !== '' ? $fallback : $key;
@@ -137,19 +162,30 @@ namespace Gallery\Services {
         return $text;
     }
 
-    /** Verify the deterministic Viewer/pre-auth CSRF token used by controller fixtures. */
+    /** Verify the deterministic Viewer/pre-auth CSRF token used by controller fixtures.
+     *
+     * @param string $token Token submitted by the focused request.
+     * @return bool Whether the submitted token matches the fixture token.
+     */
     function viewer_csrf_verify(string $token): bool
     {
         return hash_equals('phase43-csrf', $token);
     }
 
-    /** Return the deterministic Viewer/pre-auth CSRF token used by controller fixtures. */
+    /** Return the deterministic Viewer/pre-auth CSRF token used by controller fixtures.
+     *
+     * @return string Stable token expected by the fixture verifier.
+     */
     function viewer_csrf_token(): string
     {
         return 'phase43-csrf';
     }
 
-    /** Normalize a syntactically valid focused email lookup candidate. */
+    /** Normalize a syntactically valid focused email lookup candidate.
+     *
+     * @param string $email Address candidate submitted by the request.
+     * @return string|null Lowercase trimmed address, or null when invalid.
+     */
     function viewer_email_normalize(string $email): ?string
     {
         $email = strtolower(trim($email));
@@ -158,13 +194,19 @@ namespace Gallery\Services {
             : $email;
     }
 
-    /** Keep the open-registration controller route available in focused fixtures. */
+    /** Keep the open-registration controller route available in focused fixtures.
+     *
+     * @return bool Route availability for the synthetic controller environment.
+     */
     function viewer_http_open_registration_available(): bool
     {
         return true;
     }
 
-    /** Keep the resend controller route/link available in focused fixtures. */
+    /** Keep the resend controller route/link available in focused fixtures.
+     *
+     * @return bool Route availability for the synthetic controller environment.
+     */
     function viewer_http_verification_resend_available(): bool
     {
         return true;
@@ -187,7 +229,11 @@ namespace Gallery\Services {
         return ['accepted' => false];
     }
 
-    /** Count any accidental resend-service call made during suppression fixtures. */
+    /** Count any accidental resend-service call made during suppression fixtures.
+     *
+     * @param string $email Address candidate passed to the owner.
+     * @return array{mail_eligible:bool} Fixed suppressed resend outcome after incrementing the call counter.
+     */
     function viewer_registration_verification_resend_prepare(string $email): array
     {
         $GLOBALS['viewer_phase43_resend_prepare_calls']++;
@@ -219,7 +265,10 @@ namespace Gallery\Services {
 }
 
 namespace Gallery\Core {
-    /** Return the deterministic request method used by controller fixtures. */
+    /** Return the deterministic request method used by controller fixtures.
+     *
+     * @return string Request method, defaulting to GET when unset.
+     */
     function request_method(): string
     {
         return (string) ($_SERVER['REQUEST_METHOD'] ?? 'GET');
@@ -240,22 +289,41 @@ namespace Gallery\Core {
         );
     }
 
-    /** Render no surrounding layout in the focused controller fixture. */
+    /** Render no surrounding layout in the focused controller fixture.
+     *
+     * @param string $title Page title supplied by the controller.
+     * @return void Layout rendering is outside this focused fixture.
+     */
     function render_header(string $title = ''): void {}
 
-    /** Render no surrounding layout footer in the focused controller fixture. */
+    /** Render no surrounding layout footer in the focused controller fixture.
+     *
+     * @return void Layout rendering is outside this focused fixture.
+     */
     function render_footer(): void {}
 
-    /** Build a deterministic local route for focused controller output. */
+    /** Build a deterministic local route for focused controller output.
+     *
+     * @param string $page Requested route page.
+     * @param array<string,scalar|null> $params Route query values (ignored by this stub).
+     * @return string Relative page URL.
+     */
     function url_for(string $page, array $params = []): string
     {
         return '/index.php?page=' . rawurlencode($page);
     }
 
-    /** Clear no headers in CLI-focused controller fixtures. */
+    /** Clear no headers in CLI-focused controller fixtures.
+     *
+     * @return void CLI route rendering owns no cache response headers.
+     */
     function clear_response_cache_headers(): void {}
 
-    /** Return a deterministic local asset path for any unexpected challenge render. */
+    /** Return a deterministic local asset path for any unexpected challenge render.
+     *
+     * @param string $path Asset path supplied by the controller.
+     * @return string Root-relative fixture asset URL.
+     */
     function asset_url(string $path): string
     {
         return '/' . ltrim($path, '/');
@@ -263,7 +331,10 @@ namespace Gallery\Core {
 }
 
 namespace Gallery\Controllers {
-    /** Clear no response-cache headers in the focused CLI controller fixture. */
+    /** Clear no response-cache headers in the focused CLI controller fixture.
+     *
+     * @return void CLI response handling owns no cache headers.
+     */
     function clear_response_cache_headers(): void {}
 }
 
@@ -309,14 +380,23 @@ namespace {
 
     require_once $root . '/app/services/viewer_anti_automation.php';
 
-    /** Fail the focused test with one explicit message. */
+    /** Fail the focused test with one explicit message.
+     *
+     * @param string $message Explanation printed before terminating the fixture.
+     * @return void This helper exits with a failure status instead of returning.
+     */
     function viewer_phase43_fail(string $message): void
     {
         fwrite(STDERR, "FAIL: {$message}\n");
         exit(1);
     }
 
-    /** Assert one Phase 4.3 invariant. */
+    /** Assert one Phase 4.3 invariant.
+     *
+     * @param bool $condition Whether the invariant holds.
+     * @param string $message Failure explanation passed to the terminating helper.
+     * @return void Return normally when true; otherwise terminate through viewer_phase43_fail().
+     */
     function viewer_phase43_assert(bool $condition, string $message): void
     {
         if (!$condition) {
@@ -422,7 +502,10 @@ namespace {
         );
     }
 
-    /** Reset focused limiter state between independent policy scenarios. */
+    /** Reset focused limiter state between independent policy scenarios.
+     *
+     * @return void Clear recorded calls, attempt counts, and forced-denial state.
+     */
     function viewer_phase43_reset_limits(): void
     {
         $GLOBALS['viewer_phase43_limiter_calls'] = [];

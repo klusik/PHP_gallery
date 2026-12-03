@@ -71,31 +71,48 @@ namespace Gallery\Services {
             : $default;
     }
 
-    /** Persist one in-memory application setting. */
+    /** Persist one in-memory application setting.
+     *
+     * @param string $key Setting identifier to update.
+     * @param string $value New serialized setting value.
+     * @return void Replace the value at the key in fixture state.
+     */
     function set_app_setting(string $key, string $value): void
     {
         $GLOBALS['feature_policy_adapter_settings'][$key] = $value;
     }
 
-    /** Return the isolated Gallery Trash master state. */
+    /** Return the isolated Gallery Trash master state.
+     *
+     * @return bool Whether Gallery Trash is enabled by its saved setting.
+     */
     function gallery_trash_enabled(): bool
     {
         return app_setting('gallery_trash_enabled', '1') !== '0';
     }
 
-    /** Return the isolated Gallery Trash automatic-purge preference. */
+    /** Return the isolated Gallery Trash automatic-purge preference.
+     *
+     * @return bool Whether the saved setting enables automatic purge.
+     */
     function gallery_trash_auto_purge_enabled(): bool
     {
         return app_setting('gallery_trash_auto_purge_enabled', '0') !== '0';
     }
 
-    /** Return the isolated Gallery Trash retention period. */
+    /** Return the isolated Gallery Trash retention period.
+     *
+     * @return int Configured number of retention days.
+     */
     function gallery_trash_retention_days(): int
     {
         return (int) app_setting('gallery_trash_retention_days', '30');
     }
 
-    /** Return the isolated Gallery Trash purge batch size. */
+    /** Return the isolated Gallery Trash purge batch size.
+     *
+     * @return int Configured maximum entries per purge batch.
+     */
     function gallery_trash_purge_batch_size(): int
     {
         return (int) app_setting('gallery_trash_purge_batch', '77');
@@ -125,7 +142,10 @@ namespace Gallery\Services {
         set_app_setting('gallery_trash_enabled', $enabled ? '1' : '0');
     }
 
-    /** Return the isolated thumbnail warmup master state. */
+    /** Return the isolated thumbnail warmup master state.
+     *
+     * @return bool Whether background thumbnail warmup is enabled.
+     */
     function thumbnail_warmup_enabled(): bool
     {
         return app_setting('thumbnail_background_warmup_enabled', '1') !== '0';
@@ -145,25 +165,39 @@ namespace Gallery\Services {
         );
     }
 
-    /** Return the isolated development diagnostics state. */
+    /** Return the isolated development diagnostics state.
+     *
+     * @return bool Whether development diagnostics are enabled.
+     */
     function dev_mode_enabled(): bool
     {
         return app_setting('dev_mode_enabled', '0') !== '0';
     }
 
-    /** Persist the isolated development diagnostics state. */
+    /** Persist the isolated development diagnostics state.
+     *
+     * @param bool $enabled Whether diagnostics should be enabled.
+     * @return void Store the matching '1' or '0' setting value.
+     */
     function set_dev_mode_enabled(bool $enabled): void
     {
         set_app_setting('dev_mode_enabled', $enabled ? '1' : '0');
     }
 
-    /** Return the isolated automatic-update state. */
+    /** Return the isolated automatic-update state.
+     *
+     * @return bool Whether application automatic updates are enabled.
+     */
     function application_autoupdate_enabled(): bool
     {
         return app_setting('application_autoupdate_enabled', '1') !== '0';
     }
 
-    /** Persist the isolated automatic-update state. */
+    /** Persist the isolated automatic-update state.
+     *
+     * @param bool $enabled Whether automatic updates should be enabled.
+     * @return void Store the matching '1' or '0' setting value.
+     */
     function set_application_autoupdate_enabled(bool $enabled): void
     {
         set_app_setting('application_autoupdate_enabled', $enabled ? '1' : '0');
@@ -181,7 +215,12 @@ namespace {
     use function Gallery\Services\feature_capability_source_write;
     use function Gallery\Services\save_feature_flags_from_post;
 
-    /** Throw when one persistence-adapter expectation fails. */
+    /** Throw when one persistence-adapter expectation fails.
+     *
+     * @param bool $condition Whether the asserted adapter contract holds.
+     * @param string $label Failure explanation.
+     * @return void Throw RuntimeException when the condition is false.
+     */
     function feature_policy_adapter_assert(bool $condition, string $label): void
     {
         if (!$condition) {

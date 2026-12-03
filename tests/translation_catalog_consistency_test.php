@@ -54,8 +54,10 @@ $dormantLanguages = [
     'es' => 'Español',
 ];
 
-/**
- * Fail this regression test with one useful message.
+/** Fail this regression test with one useful message.
+ *
+ * @param string $message Diagnostic written to STDERR before failure exit.
+ * @return never This helper terminates the test process with status 1.
  */
 function translation_catalog_test_fail(string $message): never
 {
@@ -100,9 +102,10 @@ function translation_catalog_test_load(string $path): array
 }
 
 /**
- * Return placeholder names used in one translation value.
+ * Return the sorted placeholder names used in one translation value.
  *
- * @return list<string>
+ * @param string $value Translation text whose named braces are scanned.
+ * @return list<string> Placeholder names in lexicographic order.
  */
 function translation_catalog_test_placeholders(string $value): array
 {

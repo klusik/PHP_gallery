@@ -59,9 +59,9 @@ related class. Justify changed expectations against production behavior and
 retain
 negative/security assertions. This review does not replace hosted qualification.
 
-BASIC remains syntax plus changed named-declaration docs. It does not cover
-native
-headers, FULL inventory budgets or runtime regressions. Header checking in an
+BASIC remains syntax plus changed named-declaration docs. The required shared
+source owner enforces complete inventory coverage and zero reliable findings on
+the exact candidate. Keep the historical evidence read-only. Header checking in an
 early gate is an unimplemented proposal, not installed coverage. Review complete
 new/moved headers before committing; existing scanners are the sole rule owner.
 

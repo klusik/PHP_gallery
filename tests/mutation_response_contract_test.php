@@ -36,6 +36,7 @@ use function Gallery\Core\admin_wants_json;
  *
  * @param bool $condition Assertion condition.
  * @param string $message Failure message.
+ * @return void Returns normally when the response contract holds.
  */
 function mutation_contract_assert(bool $condition, string $message): void
 {

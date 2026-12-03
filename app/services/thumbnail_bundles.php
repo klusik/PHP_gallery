@@ -324,9 +324,9 @@ function thumbnail_bundle(array $image): array
 /**
  * Return the effective requested thumbnail size for a bundle URL lookup.
  *
- * @param array $bundle Bundle value.
+ * @param array{image?:array<string,mixed>,gallery?:array<string,mixed>|null,...} $bundle Precomputed image/gallery bundle; gallery bounds are consulted when available.
  * @param int $preferredSize Preferred size value.
- * @return int Integer result for the caller.
+ * @return int Effective width selected by gallery bounds, or the unchanged preferred width when no gallery fallback applies.
  */
 function thumbnail_bundle_effective_size(array $bundle, int $preferredSize): int
 {

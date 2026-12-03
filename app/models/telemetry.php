@@ -64,6 +64,15 @@ const TELEMETRY_MODEL_DEFAULT_DELETE_BATCH = 2000;
 const TELEMETRY_MODEL_QUERY_METRIC_BATCH_ROWS = 64;
 
 /**
+ * Bound the default hourly table cardinality report to its busiest metrics.
+ * Type: integer. Units: metric rows per report.
+ * Scope: hourly metric cardinality queries with no caller-supplied limit.
+ * Consumers: telemetry_model_report_hourly_metric_cardinality().
+ * Rationale: Return a compact top-30 summary when the caller uses the model default.
+ */
+const TELEMETRY_MODEL_HOURLY_CARDINALITY_DEFAULT_LIMIT = 30;
+
+/**
  * Return a constrained SQL predicate for telemetry traffic segmentation.
  *
  * Controllers/services pass only semantic segment names. SQL stays owned here
@@ -179,7 +188,11 @@ function telemetry_model_profiled_report_execute(
     }
 }
 
-/** Reset request-local telemetry report SQL timing evidence. */
+/**
+ * Reset request-local telemetry report SQL timing evidence.
+ *
+ * @return void Clears the current request's operation counters and durations.
+ */
 function telemetry_model_reset_report_query_profile(): void
 {
     $GLOBALS['cms_telemetry_report_query_profile'] = [];
@@ -250,6 +263,7 @@ function telemetry_model_insert_event(array $params): void
 /**
  * Create or update one normalized anonymous telemetry session row.
  * @param array<int,mixed> $params Ordered telemetry_sessions upsert parameters.
+ * @return void Creates the session or advances its counters and last-seen fields.
  */
 function telemetry_model_upsert_session(array $params): void
 {
@@ -276,6 +290,7 @@ function telemetry_model_upsert_session(array $params): void
 /**
  * Add one normalized sample to an hourly telemetry aggregate row.
  * @param array<int,mixed> $params Ordered telemetry_hourly_metrics upsert parameters.
+ * @return void Accumulates the sample and updates the observed extrema.
  */
 function telemetry_model_upsert_hourly_metric(array $params): void
 {
@@ -829,12 +844,12 @@ function telemetry_model_report_storage_diagnostics(
  * administrator can measure whether Stage 6 dimension normalization is reducing
  * new aggregate growth without scanning historical retention unnecessarily.
  * @param int $days Report window in days.
- * @param int $limit Maximum metric rows returned.
+ * @param int $limit Maximum metric rows returned, clamped to 1–50 and defaulting to 30.
  * @return array<int,array<string,mixed>> Metric cardinality diagnostics.
  */
 function telemetry_model_report_hourly_metric_cardinality(
     int $days,
-    int $limit = 30,
+    int $limit = TELEMETRY_MODEL_HOURLY_CARDINALITY_DEFAULT_LIMIT,
 ): array {
     $days = max(1, min(3650, $days));
     $limit = max(1, min(50, $limit));
@@ -1449,7 +1464,15 @@ function telemetry_model_report_recent_events(
 /**
  * Return database telemetry summary rows.
  *
- * @return array<int,array<string,mixed>>
+ * @param int $days Rolling query lookback in days.
+ * @param int $limit Maximum grouped rows, clamped to 1–100.
+ * @return list<array{
+ *     route_name:string,operation:string,table_name:string,
+ *     query_count:int|float|string,failed_count:int|float|string,
+ *     slow_count:int|float|string,latency_ms_sum:int|float|string,
+ *     latency_ms_max:int|string,rows_returned_sum:int|float|string,
+ *     rows_affected_sum:int|float|string
+ * }> Route, operation and table groups ranked by total latency then query count.
  */
 function telemetry_model_report_database_summary(int $days, int $limit): array
 {
@@ -1554,7 +1577,14 @@ function telemetry_model_report_database_fingerprints(
 /**
  * Return recent telemetry job runs.
  *
- * @return array<int,array<string,mixed>>
+ * @param int $days Rolling lookback from each job's start timestamp.
+ * @param int $limit Maximum job rows, clamped to 1–100.
+ * @return list<array{
+ *     job_name:string,status:string,started_at:string,finished_at:string|null,
+ *     duration_ms:int|string|null,gallery_id:int|string|null,
+ *     image_id:int|string|null,item_count:int|string|null,retry_count:int|string,
+ *     error_kind:string|null
+ * }> Most recently started jobs, with nulls for unavailable outcomes and associations.
  */
 function telemetry_model_report_job_runs(int $days, int $limit): array
 {

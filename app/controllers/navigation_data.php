@@ -190,6 +190,8 @@ function cms_admin_route_navdata_refresh(): void
  *
  * The lookup endpoint is local-only. SimBrief-generated maps already store
  * coordinates from the imported OFP and do not need live provider access.
+ *
+ * @return void Emits the lookup JSON response.
  */
 function cms_navdata_lookup(): void
 {

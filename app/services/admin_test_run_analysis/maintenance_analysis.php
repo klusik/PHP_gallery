@@ -42,6 +42,17 @@ namespace Gallery\Services;
 use Throwable;
 
 /**
+ * Allow recent test-run activity before reporting a possible stall.
+ * Type: int
+ * Units: seconds
+ * Scope: minimum stale age for active-looking Admin test-run states
+ * Consumers: admin_test_run_state_looks_stuck
+ * Rationale: refuse to label a recently updated job stale even when its work budget is short.
+ * Value: 300 seconds
+ */
+const ADMIN_TEST_RUN_MINIMUM_STALE_AGE_SECONDS = 300;
+
+/**
  * Return a stale-lock assessment from one non-blocking lock snapshot.
  *
  * @param array<string,mixed> $lock Lock snapshot.
@@ -158,13 +169,19 @@ function admin_test_run_site_maintenance_due_analysis(
  *
  * @param array<string,mixed> $state Persisted job state, including status and update/step timestamps.
  * @param int $budgetSeconds Configured expected work budget in seconds.
+ * Type: int
+ * Units: seconds
+ * Scope: default minimum age before an active-looking Admin test-run state may be considered stale
+ * Consumers: callers omitting minimumSeconds
+ * Rationale: prevent short configured work budgets from making recently updated jobs appear stuck.
+ * Value: 300 seconds
  * @param int $minimumSeconds Minimum stale age threshold in seconds.
  * @return bool True when an active-looking state exceeds the derived age threshold.
  */
 function admin_test_run_state_looks_stuck(
     array $state,
     int $budgetSeconds,
-    int $minimumSeconds = 300,
+    int $minimumSeconds = ADMIN_TEST_RUN_MINIMUM_STALE_AGE_SECONDS,
 ): bool {
     $status = strtolower((string) ($state['status'] ?? ''));
     if (!in_array($status, ['running', 'active', 'processing'], true)) {

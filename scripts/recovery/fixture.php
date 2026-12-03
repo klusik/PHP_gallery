@@ -79,7 +79,12 @@ function fixture_catalog(): array
     ];
 }
 
-/** Check relationships in the synthetic catalog; this is not database validation. */
+/**
+ * Check relationships in the synthetic catalog; this is not database validation.
+ *
+ * @param array{galleries:list<array{id:int,parent_id:?int}>,images:list<array{id:int,gallery_id:int}>,trash_entries:int} $catalog Synthetic fixture catalog to inspect.
+ * @return bool True when every non-root parent and image gallery exists.
+ */
 function fixture_relationships_valid(array $catalog): bool
 {
     $ids = array_column($catalog['galleries'], 'id');

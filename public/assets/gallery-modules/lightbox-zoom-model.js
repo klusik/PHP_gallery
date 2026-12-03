@@ -25,11 +25,59 @@
  *   2026-10-29
  */
 
+/**
+ * Unzoomed baseline scale for lightbox images.
+ * Type: number.
+ * Units: scale factor.
+ * Scope: all public lightbox image transforms.
+ * Consumers: zoom-state constructors, normalization, panning, and lightbox controls.
+ * Rationale: scale 1 preserves the image's measured base dimensions. Value: 1.
+ */
 export const LIGHTBOX_ZOOM_MIN_SCALE = 1;
+/**
+ * Maximum supported lightbox image scale.
+ * Type: number.
+ * Units: scale factor.
+ * Scope: all public lightbox image transforms.
+ * Consumers: clampLightboxZoomScale() and lightbox controls.
+ * Rationale: bound zoom and the associated pan range to the established viewer limit. Value: 4.
+ */
 export const LIGHTBOX_ZOOM_MAX_SCALE = 4;
+/**
+ * Scale change applied by one lightbox zoom-button or keyboard step.
+ * Type: number.
+ * Units: scale-factor increment.
+ * Scope: one discrete public lightbox zoom action.
+ * Consumers: zoom controls and keyboard handlers in lightbox.js.
+ * Rationale: retain quarter-scale increments across supported controls. Value: 0.25.
+ */
 export const LIGHTBOX_ZOOM_STEP = 0.25;
+/**
+ * Upper bound for display pixel density used when selecting a zoom source.
+ * Type: number.
+ * Units: device-pixel ratio.
+ * Scope: source-width demand for one open lightbox image.
+ * Consumers: lightboxZoomRequiredSourceWidth().
+ * Rationale: cap source requests at twice CSS width on very dense displays. Value: 2.
+ */
 export const LIGHTBOX_ZOOM_QUALITY_MAX_DPR = 2;
+/**
+ * Extra source-detail factor applied above rendered zoom demand.
+ * Type: number.
+ * Units: dimensionless multiplier.
+ * Scope: source-width demand for one open lightbox image.
+ * Consumers: lightboxZoomRequiredSourceWidth().
+ * Rationale: request modest detail headroom beyond the calculated display-pixel need. Value: 1.5.
+ */
 export const LIGHTBOX_ZOOM_QUALITY_DETAIL_FACTOR = 1.5;
+/**
+ * Minimum current-source width relative to demand before considering an upgrade.
+ * Type: number.
+ * Units: dimensionless width-to-demand ratio.
+ * Scope: source-quality selection for one open lightbox image.
+ * Consumers: selectLightboxZoomQualityCandidate().
+ * Rationale: retain the current candidate only when it meets the calculated demand. Value: 1.
+ */
 export const LIGHTBOX_ZOOM_QUALITY_UPGRADE_THRESHOLD = 1;
 
 /**

@@ -8,8 +8,8 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
-import { completeAdminMutation } from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1';
-import { setupAdminCacheLifecycle } from './admin-cache-lifecycle.js?v=20261021-smart-photo-tags-v2';
+import { completeAdminMutation } from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1-20261203-r1';
+import { setupAdminCacheLifecycle } from './admin-cache-lifecycle.js?v=20261021-smart-photo-tags-v2-20261203-r1';
 
 /**
  * Bound a stalled manual request while preserving a visible, safe retry.

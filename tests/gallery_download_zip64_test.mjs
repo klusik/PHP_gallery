@@ -24,8 +24,19 @@ import {ZipStreamWriter} from '../public/assets/gallery-modules/zip-stream-write
 const output = process.argv[2];
 if (!output) throw new Error('Output ZIP path required.');
 
+/**
+ * Create an empty byte stream for the ZIP64 empty-input case.
+ * @returns {ReadableStream<Uint8Array>} Stream that closes without enqueuing bytes.
+ */
 function emptyReadable() {
-    return new ReadableStream({start(controller) { controller.close(); }});
+    return new ReadableStream({
+        /**
+         * Close the stream immediately without enqueuing any chunks.
+         * @param {ReadableStreamDefaultController<Uint8Array>} controller Stream controller supplied by the platform.
+         * @returns {void} Marks the empty fixture stream closed.
+         */
+        start(controller) { controller.close(); },
+    });
 }
 
 const handle = await fs.open(output, 'w');

@@ -23,7 +23,7 @@ use function Gallery\Core\cms_config;
 /**
  * Return password reset settings with safe defaults.
  *
- * @return array<string,mixed> Configured settings or bounded delivery metadata for the caller.
+ * @return array{code:int,lines:list<string>} SMTP response code and returned response lines.
  */
 function cms_password_reset_settings(): array
 {
@@ -135,7 +135,7 @@ function cms_mail_header_value(string $value): string
  * @param resource $socket Connected SMTP stream.
  * @return array<string,mixed> Configured settings or bounded delivery metadata for the caller.
  */
-function cms_smtp_read_response($socket): array
+function cms_smtp_read_response(mixed $socket): array
 {
     // $lines stores the raw SMTP response lines without exposing message bodies or credentials.
     $lines = [];

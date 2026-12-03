@@ -43,6 +43,8 @@ use Throwable;
  * Return a bounded percentile from an already-collected numeric sample.
  *
  * @param array<int,float|int> $values Numeric values.
+ * @param float $percentile Requested percentile fraction, clamped to the inclusive range 0.0–1.0.
+ * @return float|null Interpolated percentile, or null when the sample is empty.
  */
 function admin_test_run_percentile(array $values, float $percentile): ?float
 {

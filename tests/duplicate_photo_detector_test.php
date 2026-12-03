@@ -64,7 +64,7 @@ require_once __DIR__ . '/../app/services/duplicate_photo_detector.php';
  * @param TExpected $expected Value expected to strictly equal the actual value, including its collection shape when applicable.
  * @param TActual $actual Value compared with the expected value by strict equality, including its collection shape when applicable.
  * @param string $label Assertion label.
- * @return void Returns normally only when expected and actual match strictly.
+ * @return void Returns normally when expected and actual match strictly.
  */
 function assert_duplicate_detector_same(
     mixed $expected,
@@ -84,6 +84,7 @@ function assert_duplicate_detector_same(
  *
  * @param bool $condition Condition to verify.
  * @param string $label Assertion label.
+ * @return void Returns normally when the duplicate-detector condition is true.
  */
 function assert_duplicate_detector_true(bool $condition, string $label): void
 {
@@ -907,7 +908,7 @@ if (!is_string($galleryEntrypointSource)) {
 assert_duplicate_detector_true(
     php_source_contains(
         $galleryEntrypointSource,
-        'admin-duplicate-photo-detector.js?v=20260902-mutation-stage3-v2',
+        'admin-duplicate-photo-detector.js?v=20260902-mutation-stage3-v2-20261203-r1',
     ),
     'gallery entrypoint cache-busts the detector module after the canonical in-panel review-ledger enhancement',
 );

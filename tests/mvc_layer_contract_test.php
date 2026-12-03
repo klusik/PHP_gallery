@@ -41,6 +41,7 @@ use function PhpGallery\MvcBoundary\scan_source;
  *
  * @param bool $condition Assertion result.
  * @param string $label Failure label.
+ * @return void Returns normally when the MVC layer contract holds.
  */
 function mvc_layer_contract_assert(bool $condition, string $label): void
 {

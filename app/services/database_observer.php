@@ -144,6 +144,10 @@ function &telemetry_database_observer_state(): array
  * Capability/schema/settings checks are cached after the first evaluation. The
  * evaluating guard prevents the settings/schema queries needed by this decision
  * from recursively observing themselves.
+ *
+ * @return bool True when telemetry capability, schema, and settings enable
+ *     database observation for this request; false when suppressed, unavailable,
+ *     or disabled.
  */
 function telemetry_database_observer_enabled(): bool
 {
@@ -194,7 +198,13 @@ function telemetry_database_observer_enabled(): bool
     return !empty($state['enabled']);
 }
 
-/** Return whether one table belongs to telemetry's own persistence/reporting layer. */
+/**
+ * Return whether one table belongs to telemetry's own persistence/reporting layer.
+ *
+ * @param string $tableName Database table identifier.
+ * @return bool True for a non-empty name with the `telemetry_` prefix,
+ *     case-insensitively.
+ */
 function telemetry_database_observer_internal_table(string $tableName): bool
 {
     return $tableName !== ''

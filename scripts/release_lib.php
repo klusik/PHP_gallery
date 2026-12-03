@@ -56,6 +56,8 @@ const MARKDOWN_MARKER_WORD_GAP = '(?:[ \t]+|\r?\n[ \t]*)';
 
 /**
  * Return the repository root.
+ *
+ * @return string Absolute path to the checkout containing the scripts directory.
  */
 function project_root(): string
 {
@@ -151,6 +153,9 @@ function resolve_release_moment(
 
 /**
  * Read a required text file.
+ *
+ * @param string $path File path to read as bytes interpreted by PHP strings.
+ * @return string Complete file contents.
  */
 function read_text(string $path): string
 {
@@ -163,6 +168,10 @@ function read_text(string $path): string
 
 /**
  * Atomically write a text file when its content changed.
+ *
+ * @param string $path Destination file path.
+ * @param string $contents Complete replacement contents.
+ * @return bool True when replaced, or false when existing bytes already match.
  */
 function write_text(string $path, string $contents): bool
 {
@@ -478,6 +487,10 @@ function ensure_patch_notes_scaffold(string $root, string $version): bool
 
 /**
  * Extract one version marker using a capture group.
+ *
+ * @param string $path File whose contents are searched.
+ * @param string $pattern PCRE pattern with the desired value in capture group 1.
+ * @return ?string Captured marker, or null when the pattern does not match.
  */
 function extract_marker(string $path, string $pattern): ?string
 {
@@ -489,6 +502,10 @@ function extract_marker(string $path, string $pattern): ?string
 
 /**
  * Return the target version's patch-note section, excluding older releases.
+ *
+ * @param string $root Repository or isolated fixture root.
+ * @param string $version Exact version heading to select.
+ * @return ?string Contents below that version heading, or null when absent.
  */
 function patch_notes_section(string $root, string $version): ?string
 {

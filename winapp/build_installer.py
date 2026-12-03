@@ -44,12 +44,13 @@ SIMCONNECT_EXPORTS = {
     "SimConnect_MapClientEventToSimEvent", "SimConnect_TransmitClientEvent",
 }
 
+# Purpose: Bound the frozen runtime startup and attestation smoke command.
 # Type: int; Units: seconds; Scope: build; Consumers: frozen runtime smoke.
 # Rationale: 60 seconds bounds cold runtime startup and attestation.
 FROZEN_RUNTIME_TIMEOUT_SECONDS = 60
 
 
-def validate_simconnect_runtime(path):
+def validate_simconnect_runtime(path: str | Path) -> str:
     """Require the bundled x64 DLL to retain transport and camera exports.
 
     ``path`` identifies the repository-owned DLL that will be embedded unchanged.
@@ -61,6 +62,15 @@ def validate_simconnect_runtime(path):
     Read only the supplied file. Raise OSError for inaccessible input and
     RuntimeError for an invalid image or missing required export before any
     dependency installation, staging, or application build starts.
+
+    Args:
+        path (str | Path): Repository-owned SimConnect DLL to inspect.
+    Returns:
+        str: Lowercase SHA-256 digest of the complete validated file.
+    Raises:
+        OSError: The source DLL cannot be read.
+        RuntimeError: PE structure, architecture, DLL flags, or required
+            SimConnect exports fail validation.
     """
     data = Path(path).read_bytes()
     try:
@@ -82,11 +92,20 @@ def validate_simconnect_runtime(path):
         export_rva, export_size = struct.unpack_from("<II", data, optional + 112)
         sections = optional + optional_size
 
-        def offset(rva, size=1):
+        def offset(rva: int, size: int = 1) -> int:
             """Map an export RVA range to bounded file-backed section bytes.
 
             Return its raw offset; reject unmapped or truncated ranges rather
             than treating virtual-only section memory as bytes in the DLL.
+
+            Args:
+                rva (int): Relative virtual address of the requested bytes.
+                size (int): Number of bytes that must fit in a file-backed
+                    section.
+            Returns:
+                int: File offset corresponding to the requested RVA range.
+            Raises:
+                ValueError: The range is outside file-backed section bytes.
             """
             for index in range(count):
                 section = sections + index * 40
@@ -250,8 +269,18 @@ def installed_dependencies_code() -> str:
     )
 
 
-def find_iscc(explicit=None):
-    """Find the installed Inno compiler, allowing a path override."""
+def find_iscc(explicit: str | Path | None = None) -> Path:
+    """Find the installed Inno compiler, allowing a path override.
+
+    Args:
+        explicit (str | Path | None): Optional compiler path supplied by the
+            caller; otherwise the environment and installed locations are
+            searched.
+    Returns:
+        Path: Resolved existing Inno Setup compiler executable.
+    Raises:
+        RuntimeError: An explicit path is missing or no compiler is found.
+    """
     override = explicit or os.environ.get("ISCC_EXE")
     if override:
         path = Path(override).expanduser().resolve()
@@ -275,7 +304,17 @@ def find_iscc(explicit=None):
 
 
 def write_version_resource(path: Path, version: str) -> None:
-    """Give the application EXE the same independent version as the installer."""
+    """Give the application EXE the same independent version as the installer.
+
+    Args:
+        path (Path): Resource script destination consumed by PyInstaller.
+        version (str): Numeric major.minor.patch application version.
+    Returns:
+        None: The version resource source is written as UTF-8 text.
+    Raises:
+        ValueError: A version component cannot be parsed as an integer.
+        OSError: The resource script cannot be written.
+    """
     numbers = tuple(int(part) for part in version.split(".")) + (0,)
     path.write_text(
         "VSVersionInfo(\n"

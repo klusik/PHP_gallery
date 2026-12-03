@@ -31,9 +31,25 @@
  *   2026-05-12
  */
 
-import { adminI18nScopeReady, i18nForElement } from './admin-core.js?v=20261003-scoped-i18n-v1';
+import { adminI18nScopeReady, i18nForElement } from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';
 
+/**
+ * Attribute marking a native date input already wrapped by this enhancement.
+ * Type: string.
+ * Units: HTML data attribute name.
+ * Scope: one Admin date input.
+ * Consumers: date-input enhancement and delegated picker interactions.
+ * Rationale: prevent duplicate wrappers and listeners. Value: `data-admin-date-picker-enhanced`.
+ */
 const ENHANCED_ATTRIBUTE = 'data-admin-date-picker-enhanced';
+/**
+ * Class applied to the wrapper owning a native date input and its controls.
+ * Type: string.
+ * Units: CSS class name.
+ * Scope: one enhanced Admin date input.
+ * Consumers: wrapper construction and delegated control lookup.
+ * Rationale: keep picker controls grouped for existing Admin styles. Value: `admin-date-picker-control`.
+ */
 const WRAPPER_CLASS = 'admin-date-picker-control';
 
 /**
@@ -144,6 +160,7 @@ function todayInputValue() {
  * Opens the native date picker when the browser exposes the picker API.
  *
  * @param {HTMLInputElement} input Date input owned by the enhanced control.
+ * @return {void} Focuses the native input and opens its picker API or click fallback.
  */
 function openNativeDatePicker(input) {
     input.focus({preventScroll: true});

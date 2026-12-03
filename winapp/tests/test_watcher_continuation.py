@@ -82,32 +82,32 @@ from uploader.watcher.update_policy import (
     UPDATE_CONTINUATION_TARGET_RETRY_MS,
 )
 
-# Bound local event waits so a broken continuation cannot hang the hosted suite.
+# Purpose: Bound local event waits so a broken continuation cannot hang the hosted suite.
 # Type: float; Units: seconds; Scope: one synthetic continuation test event.
 # Consumers: wait_for_event_kind. Rationale: 3 seconds exposes a lost worker
 # event without consuming the central suite's per-test timeout.
 TEST_EVENT_WAIT_SECONDS = 3.0
-# Bound joins for synthetic watcher threads after release, cancel or timeout.
+# Purpose: Bound joins for synthetic watcher threads after release, cancel or timeout.
 # Type: float; Units: seconds; Scope: one Watcher continuation worker fixture.
 # Consumers: WatcherContinuationTests. Rationale: worker actions are local and
 # should settle promptly; a stuck worker must fail visibly instead of hanging.
 TEST_WORKER_JOIN_SECONDS = 3.0
-# Exercise timeout refusal without waiting for the production 15-second window.
+# Purpose: Exercise gate-timeout refusal without waiting for the production 15-second window.
 # Type: float; Units: seconds; Scope: continuation gate timeout regression.
 # Consumers: test_gate_timeout_retains_every_pending_source. Rationale: this
 # patch changes only the test opportunity, not the production timeout policy.
 TEST_GATE_TIMEOUT_SECONDS = 0.05
-# Keep synthetic resume hosts inside the same short verification window.
+# Purpose: Keep synthetic resume hosts inside the short verification window.
 # Type: float; Units: seconds; Scope: linked resume host fixtures.
 # Consumers: linked target verification tests. Rationale: the host only
 # schedules work inside this window; no fixture waits for its deadline.
 TEST_RESUME_DEADLINE_SECONDS = 30.0
-# Keep the synthetic queue retry visible as a future deadline for diagnostics.
+# Purpose: Keep the synthetic queue retry visible as a future diagnostics deadline.
 # Type: float; Units: seconds; Scope: one live queue snapshot regression.
 # Consumers: test_live_queue_diagnostics_keep_retry_and_prior_failure.
 # Rationale: a named future offset proves retry_at survives without waiting.
 TEST_QUEUE_RETRY_DELAY_SECONDS = 30.0
-# Keep late Finish observation deterministic without wall-clock waits.
+# Purpose: Keep late Finish observation deterministic without wall-clock waits.
 # Type: float. Units: seconds. Scope: one passive Finish inspection test.
 # Consumers: test_pending_finish_continues_observation_for_pinned_capture.
 # Rationale: A short original window lets the fixture cross its deadline by

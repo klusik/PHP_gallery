@@ -127,6 +127,12 @@ for (const failure of [
     }, 'document.readyState', ownedTarget.targetId, ownedOrigin), error => error === failure);
 }
 
+/**
+ * Extract one named function declaration while ignoring comments, literals and brace-like text.
+ * @param {string} source JavaScript source containing the declaration.
+ * @param {string} name Function name to locate.
+ * @returns {string} Complete declaration text, including its body.
+ */
 function extractFunction(source, name) {
     const asyncMarker = `async function ${name}(`;
     const marker = `function ${name}(`;
@@ -203,6 +209,13 @@ function extractFunction(source, name) {
     throw new Error(`Unterminated function ${name}`);
 }
 
+/**
+ * Evaluate named declarations with explicit fixture globals in a VM.
+ * @param {string} source Source file containing the functions to extract.
+ * @param {string[]} names Function names exported into the sandbox.
+ * @param {FunctionFixtureContext} context Fixture globals copied into the VM context; defaults to an empty record.
+ * @returns {FunctionFixtureSandbox} VM sandbox with requested functions attached.
+ */
 function loadFunctions(source, names, context = {}) {
     const sandbox = {...context};
     vm.createContext(sandbox);

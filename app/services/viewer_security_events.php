@@ -46,7 +46,7 @@ use function Gallery\Models\viewer_security_event_model_insert;
 /**
  * Return the three-state schema capability for viewer security-event storage.
  *
- * @return array Aggregate schema inspection result.
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Aggregate schema status and required object inspection results.
  */
 function viewer_security_event_schema_status(): array
 {
@@ -96,7 +96,7 @@ function viewer_security_event_context_keys(): array
 /**
  * Normalize viewer security event context to a small credential-free structure.
  *
- * @param array $context Caller-provided context.
+ * @param array<string,mixed> $context Caller-provided context; only allowlisted keys with scalar or null values are retained.
  * @return array<string,int|string|bool|null> Sanitized context.
  */
 function viewer_security_event_sanitize_context(array $context): array

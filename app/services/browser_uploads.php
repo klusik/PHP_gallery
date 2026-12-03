@@ -45,6 +45,14 @@ namespace Gallery\Services;
 require_once __DIR__ . '/gallery_edit_concurrency.php';
 require_once __DIR__ . '/gallery_pdf_settings.php';
 
+/**
+ * Type: string
+ * Units: application-setting key
+ * Scope: policy ratio applied to the configured per-request upload byte limit
+ * Consumers: browser upload batch admission and settings normalization
+ * Rationale: keep operator-configured batch policy under the existing upload limit owner.
+ * Value: `upload_limit_ratio`
+ */
 const BROWSER_UPLOAD_BATCH_POLICY_LIMIT_RATIO = 'upload_limit_ratio';
 
 // This module is split into focused part files under app/services/browser_uploads/.

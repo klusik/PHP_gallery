@@ -94,7 +94,7 @@ namespace Gallery\Services {
     /**
      * Return the isolated thumbnail directory.
      *
-     * @param array $gallery Gallery row.
+     * @param array<string,string|int|bool|null> $gallery Gallery row accepted by the replacement helper.
      * @param bool $create Whether to create the directory.
      * @return string Absolute thumbnail directory.
      */
@@ -127,7 +127,7 @@ namespace Gallery\Services {
     /**
      * Disable DNG-specific paths for this JPG-focused isolated test.
      *
-     * @param array $image Image row.
+     * @param array<string,string|int|bool|null> $image Image row accepted by the replacement helper.
      * @return bool Always false.
      */
     function image_uses_dng_display_derivatives(array $image): bool
@@ -150,6 +150,7 @@ namespace {
      *
      * @param bool $condition Assertion condition.
      * @param string $message Failure message.
+     * @return void Returns normally when the condition is true.
      */
     function assert_deletion_cache_true(bool $condition, string $message): void
     {

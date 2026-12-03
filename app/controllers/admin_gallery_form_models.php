@@ -62,6 +62,8 @@ use function Gallery\Services\translation_public_language;
 
 /**
  * Resolve the current administrator id without exposing authentication logic to Views.
+ *
+ * @return int Current administrator id, or 0 when no administrator is authenticated.
  */
 function admin_gallery_form_current_user_id(): int
 {

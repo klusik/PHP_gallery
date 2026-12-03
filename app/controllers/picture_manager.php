@@ -83,6 +83,7 @@ use function Gallery\Services\admin_log_event;
  *
  * @param array<string,mixed> $payload JSON-serializable response payload.
  * @param int $status HTTP status code.
+ * @return void Sets the status and emits the existing JSON response headers and payload.
  */
 function picture_manager_json_response(array $payload, int $status = 200): void
 {
@@ -136,7 +137,9 @@ function picture_manager_source_gallery_from_post(): array
 /**
  * Read selected image IDs from the current POST request.
  *
- * @return array<int> Normalized image IDs.
+ * @param bool $required Whether an empty selection raises a validation error.
+ * @return list<int> Normalized positive image identifiers.
+ * @throws RuntimeException When a required selection contains no accepted IDs.
  */
 function picture_manager_image_ids_from_post(bool $required = true): array
 {

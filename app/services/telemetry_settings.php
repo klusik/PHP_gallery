@@ -56,10 +56,29 @@ const TELEMETRY_DATABASE_RETENTION_DEFAULT_DAYS = 7;
  */
 const TELEMETRY_DATABASE_RETENTION_MAX_DAYS = 90;
 
+/**
+ * Identify the current anonymous telemetry event semantics contract.
+ * Type: string. Units: telemetry semantics version. Scope: one installation.
+ * Consumers: semantics marker read and write helpers.
+ * Rationale: Version 2 marks events produced under the corrected consent and
+ *     sampling semantics while retaining legacy rows for diagnosis.
+ */
 const TELEMETRY_SEMANTICS_VERSION = '2';
 
+/**
+ * Name the setting storing the telemetry semantics version marker.
+ * Type: string. Units: telemetry setting key. Scope: one installation.
+ * Consumers: semantics version read and write helpers.
+ * Rationale: Keep the persisted marker key stable across application requests.
+ */
 const TELEMETRY_SEMANTICS_VERSION_KEY = 'telemetry_semantics_version';
 
+/**
+ * Name the setting storing the first timestamp recorded under current semantics.
+ * Type: string. Units: telemetry setting key. Scope: one installation.
+ * Consumers: effective-time read and write helpers.
+ * Rationale: Preserve a diagnostic boundary without affecting event admission.
+ */
 const TELEMETRY_SEMANTICS_EFFECTIVE_AT_KEY = 'telemetry_semantics_v2_effective_at';
 
 use InvalidArgumentException;
@@ -134,7 +153,8 @@ function telemetry_set_setting(string $key, string $value): void
 /**
  * Return all known telemetry settings as a key-value map.
  *
- * @return array Structured result data for the caller.
+ * @return array<string,string> Stored telemetry settings keyed by setting ID;
+ *     empty when the settings schema is unavailable.
  */
 function telemetry_all_settings(): array
 {
@@ -326,7 +346,9 @@ function telemetry_admin_setting_normalize(string $id, mixed $value): string
  * Persist one safe telemetry preference through the telemetry settings owner.
  *
  * @param string $id Stable telemetry setting id.
- * @param mixed $value Candidate setting value.
+ * @param scalar|array<array-key,mixed>|object{}|resource|null $value Candidate
+ *     checkbox or numeric preference; normalization rejects unsupported types,
+ *     malformed values, and values outside the registered bounds.
  * @return string Persisted canonical scalar.
  */
 function telemetry_admin_setting_save(string $id, mixed $value): string

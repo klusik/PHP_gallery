@@ -29,8 +29,11 @@
 
 declare(strict_types=1);
 
-/**
- * Throw when one Admin test-run contract fails.
+/** Throw when one Admin test-run contract fails.
+ *
+ * @param bool $condition Whether the feature-gating contract holds.
+ * @param string $label Failure context shown when the condition is false.
+ * @return void Returns normally when the contract holds.
  */
 function assert_admin_test_run_feature(bool $condition, string $label): void
 {

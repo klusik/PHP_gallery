@@ -101,7 +101,13 @@ function auth_model_find_user_by_email(string $email): ?array
     return is_array($row) ? $row : null;
 }
 
-/** @return array<string,mixed>|null */
+/**
+ * Find the account row used to authenticate a submitted username.
+ *
+ * @param string $username Candidate username compared by the database.
+ * @return array{id:int|string,username:string,password_hash:string,email?:string|null,...}|null
+ *     Account row including its stored password hash, or null when no row matches.
+ */
 function auth_model_find_user_by_username(string $username): ?array
 {
     $stmt = db()->prepare('SELECT * FROM users WHERE username = ? LIMIT 1');
@@ -229,7 +235,14 @@ function auth_model_user_password_hash(int $userId): ?string
     return is_string($value) && $value !== '' ? $value : null;
 }
 
-/** @return array<string,mixed>|null */
+/**
+ * Read the account fields needed for an administrator's profile update.
+ *
+ * @param int $userId Authenticated administrator identifier.
+ * @param bool $emailSchemaAvailable Whether the deployed schema has a readable email column.
+ * @return array{username:string,password_hash:string,email?:string|null}|null
+ *     Profile and password verification fields, or null when the account no longer exists.
+ */
 function auth_model_account_row(int $userId, bool $emailSchemaAvailable): ?array
 {
     $sql = $emailSchemaAvailable

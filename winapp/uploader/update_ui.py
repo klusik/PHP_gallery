@@ -50,15 +50,34 @@ class UpdateApplication(Protocol):
     ai_worker_stop_requested: bool
 
     def write_log(self, message: str, level: str = "info") -> None:
-        """Append a user-visible status message."""
+        """Append a user-visible status message.
+
+        Args:
+            message (str): Status text or source-language diagnostic.
+            level (str): Severity label used by the application log.
+
+        Returns:
+            None: Appends the message to the application log.
+        """
         ...
 
     def stop_tray_icon(self) -> None:
-        """Remove the tray icon before complete process shutdown."""
+        """Remove the tray icon before complete process shutdown.
+
+        Returns:
+            None: Stops the tray icon when one is active.
+        """
         ...
 
     def open_local_path(self, path: Path) -> None:
-        """Open an explicitly selected installer using the Windows shell."""
+        """Open an explicitly selected installer using the Windows shell.
+
+        Args:
+            path (Path): Installer path selected by the user.
+
+        Returns:
+            None: Requests that the operating system open the selected path.
+        """
         ...
 
     def close(self, *, for_update: bool = False) -> None:
@@ -121,6 +140,10 @@ class UpdateApplication(Protocol):
         ...
 
 
+# Purpose: Throttle automatic updater checks between completed attempts.
+# Type: int. Units: seconds. Scope: persisted automatic update-check schedule.
+# Consumers: check_due and UpdateController. Rationale: retain hourly checks
+# while allowing manual checks to run without the automatic cadence gate.
 UPDATE_CHECK_INTERVAL_SECONDS = 3600
 # Purpose: Retain enough recent updater phase boundaries to locate a failure.
 # Type: int. Units: diagnostic events. Scope: one UpdateController lifetime.
@@ -163,7 +186,15 @@ def read_update_state(state_path: Path) -> dict[str, object]:
 
 
 def check_due(state_path: Path, now: float) -> bool:
-    """Only automatic checks are throttled; malformed or nonfinite state recovers."""
+    """Only automatic checks are throttled; malformed or nonfinite state recovers.
+
+    Args:
+        state_path (Path): Persisted updater state file to inspect.
+        now (float): Current Unix timestamp in seconds.
+
+    Returns:
+        bool: True when a check is due or stored state cannot be trusted.
+    """
     try:
         previous = float(read_update_state(state_path)["last_check"])
         return not math.isfinite(previous) or now < previous or now - previous >= UPDATE_CHECK_INTERVAL_SECONDS
@@ -432,7 +463,11 @@ class UpdateController:
         self.check(automatic=False)
 
     def later(self) -> None:
-        """Hide the notice; a running download remains cancellable when reopened."""
+        """Hide the notice; a running download remains cancellable when reopened.
+
+        Returns:
+            None: Withdraws the updater notice when its window exists.
+        """
         if self.window is not None:
             self.window.withdraw()
 

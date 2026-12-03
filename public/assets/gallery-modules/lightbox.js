@@ -71,9 +71,9 @@ function i18n(key, fallback, parameters = {}) {
     });
     return text;
 }
-export { setupTagSuggestions } from './tag-suggestions.js?v=20261021-shared-photo-tag-normalization-v1';
-import { currentLightboxVoteForm, syncLightboxVote, updateLightboxVoteButtons } from './lightbox-votes.js?v=20260512-modular-lightbox-v1';
-import { createLightboxPreloadLifecycle } from './lightbox-preload-lifecycle.js?v=20260920-lightbox-preload-lifecycle-v1';
+export { setupTagSuggestions } from './tag-suggestions.js?v=20261021-shared-photo-tag-normalization-v1-20261203-r1';
+import { currentLightboxVoteForm, syncLightboxVote, updateLightboxVoteButtons } from './lightbox-votes.js?v=20260512-modular-lightbox-v1-20261203-r1';
+import { createLightboxPreloadLifecycle } from './lightbox-preload-lifecycle.js?v=20260920-lightbox-preload-lifecycle-v1-20261203-r1';
 import { createLightboxNavigationLifecycle } from './lightbox-navigation-lifecycle.js?v=20261006-lightbox-navigation-v1';
 import { createLightboxResourceLifecycle } from './lightbox-resource-lifecycle.js?v=20261011-resource-decode-v2';
 import {openPublicModal, closePublicModal} from './public-modal-lifecycle.js?v=20261030-smart-paint-v5';
@@ -93,11 +93,67 @@ import {
     zoomLightboxStateAtAnchor,
     zoomLightboxStateAtPhotoAnchor,
     zoomLightboxStateAtRenderedAnchor,
-} from './lightbox-zoom-model.js?v=20261029-content-fit-v4';
+} from './lightbox-zoom-model.js?v=20261029-content-fit-v4-20261203-r1';
 
 import {
     galleryPresentationOptions, GALLERY_PRESENTATION_SPEEDS,
 } from './gallery-presentation.js?v=20261024-short-presentation-v1';
+
+/**
+ * Refresh optional deep diagnostics every 350 milliseconds while the viewer is active.
+ * Type: number. Units: milliseconds. Scope: explicit admin benchmark diagnostics.
+ * Consumers: startGalleryDevModeMonitoring() interval.
+ * Rationale: sample live viewer state without coupling diagnostics to animation frames.
+ */
+const LIGHTBOX_DEV_DIAGNOSTICS_INTERVAL_MILLISECONDS = 350;
+
+/**
+ * Keep discrete zoom animation styling for 140 milliseconds.
+ * Type: number. Units: milliseconds. Scope: button and keyboard zoom changes.
+ * Consumers: animateLightboxZoomChange() transition cleanup.
+ * Rationale: match the existing short visual transition window.
+ */
+const LIGHTBOX_ZOOM_ANIMATION_DURATION_MILLISECONDS = 140;
+
+/**
+ * Hide the fullscreen HUD 1200 milliseconds after pointer activity stops.
+ * Type: number. Units: milliseconds. Scope: fullscreen lightbox HUD visibility.
+ * Consumers: scheduleHideLightboxHud() timer.
+ * Rationale: leave controls available briefly after interaction.
+ */
+const LIGHTBOX_HUD_AUTO_HIDE_DELAY_MILLISECONDS = 1200;
+
+/**
+ * Finish the mobile swipe settle transition after 190 milliseconds.
+ * Type: number. Units: milliseconds. Scope: canceled or sub-threshold photo swipe.
+ * Consumers: resetMobileSwipeVisuals() transition cleanup.
+ * Rationale: preserve the existing return-to-center animation duration.
+ */
+const MOBILE_SWIPE_SETTLE_DURATION_MILLISECONDS = 190;
+
+/**
+ * Commit adjacent-photo navigation 150 milliseconds after swipe release.
+ * Type: number. Units: milliseconds. Scope: committed mobile lightbox swipe.
+ * Consumers: commitMobileSwipe() offscreen transition timer.
+ * Rationale: let the current image leave the stage before changing its identity.
+ */
+const MOBILE_SWIPE_COMMIT_DELAY_MILLISECONDS = 150;
+
+/**
+ * Defer viewport-save suppression reset to the next task.
+ * Type: number. Units: milliseconds. Scope: Leaflet programmatic viewport changes.
+ * Consumers: setMapViewportSilently() timer.
+ * Rationale: keep synchronous map move events from persisting a programmatic fit.
+ */
+const MAP_VIEWPORT_SAVE_SUPPRESSION_TASK_DELAY_MILLISECONDS = 0;
+
+/**
+ * Defer popup photo navigation until the current Leaflet event dispatch completes.
+ * Type: number. Units: milliseconds. Scope: map popup photo-link activation.
+ * Consumers: scheduleMapPhotoLinkNavigation() timer.
+ * Rationale: allow Leaflet to finish the click before replacing its popup surface.
+ */
+const MAP_POPUP_NAVIGATION_DISPATCH_DELAY_MILLISECONDS = 0;
 
 /**
  * Decoded presentation measured without committing visible viewer state.
@@ -140,6 +196,17 @@ const galleryLightboxState = {
  * @property {string} [source_type] Source route classification.
  * @property {string} [map_source_type] Compatible source classification.
  * @property {boolean} [active_photo] Active photograph marker.
+ * @property {number|string} [galleryId] Compatible source gallery identity.
+ * @property {number|string} [smart_gallery_id] Aggregate Smart Gallery identity.
+ * @property {number|string} [smartGalleryId] Compatible Smart Gallery identity.
+ * @property {string} [source_gallery_title] Source gallery display title.
+ * @property {string} [sourceGalleryTitle] Compatible source gallery title.
+ * @property {string} [source_gallery_breadcrumb] Source gallery breadcrumb label.
+ * @property {string} [sourceGalleryBreadcrumb] Compatible breadcrumb label.
+ * @property {string} [source_gallery_url] Canonical source gallery URL.
+ * @property {string} [sourceGalleryUrl] Compatible source gallery URL.
+ * @property {number} [latitude] Compatible latitude value before normalization.
+ * @property {number} [longitude] Compatible longitude value before normalization.
  */
 
 /**
@@ -151,6 +218,51 @@ const galleryLightboxState = {
  * @property {string} [source_type] Compatible source classification.
  * @property {string} [map_source_type] Compatible map classification.
  * @property {boolean} [renderPath] Explicit connected-route flag.
+ * @property {boolean} [render_path] Compatible connected-route flag.
+ * @property {boolean} [isPath] Compatible connected-route flag.
+ * @property {boolean} [is_path] Compatible connected-route flag.
+ * @property {GalleryMapPoint} [activePoint] Active photo point supplied by the payload.
+ * @property {string} [endpointUrl] Resolved gallery route endpoint used by navigation.
+ */
+
+/**
+ * Normalized map payload passed to Leaflet rendering and route composition.
+ * @typedef {Object} NormalizedGalleryMapPayload
+ * @property {string} title Display title, empty when none was supplied.
+ * @property {GalleryMapPoint[]} points Valid points with numeric latitude and longitude.
+ * @property {{type:string,points:GalleryMapPoint[]}|null} geometry Optional normalized route geometry.
+ * @property {string} sourceType Canonical source classification.
+ * @property {boolean} [renderPath] Whether normalized points should be connected.
+ * @property {GalleryMapPoint} [activePoint] Active photo marker included in a route.
+ * @property {string} [endpointUrl] Resolved gallery map endpoint.
+ */
+
+/**
+ * Viewport options forwarded to Leaflet's fitBounds operation.
+ * @typedef {Object} LightboxMapFitOptions
+ * @property {boolean} [animate] Whether Leaflet animates the fit; callers here force false.
+ * @property {[number,number]} [padding] Pixel padding applied on each map edge.
+ */
+
+/**
+ * Optional controls for queued lightbox source preloading.
+ * @typedef {Object} LightboxPreloadOptions
+ * @property {boolean} [queued] Whether work goes through the bounded preload queue.
+ * @property {string} [reason] Diagnostic reason for preview preloading.
+ * @property {string} [reasonFull] Diagnostic reason for full-source preloading.
+ * @property {number} [generation] Queue generation that owns the preload.
+ * @property {boolean} [abortActive] Whether resetting the queue also aborts active work.
+ */
+
+/**
+ * Stable target metadata copied from a Leaflet popup before its DOM is removed.
+ * @typedef {Object} MapPhotoNavigationTarget
+ * @property {number} imageId Target photo identity.
+ * @property {number} galleryId Target source gallery identity.
+ * @property {string} pageUrl Canonical photo page fallback URL.
+ * @property {boolean} smartGalleryContext Whether aggregate ordering owns lookup.
+ * @property {boolean} viewerOpen Whether a lightbox was open at selection time.
+ * @property {boolean} preserveMapSplit Whether fullscreen split-map presentation remains mounted.
  */
 
 /**
@@ -195,7 +307,6 @@ export function teardownGalleryLightbox() {
  * Handle setup gallery lightbox.
  *
  * Used by browser-side gallery behavior.
- *
  * @return {void} Installs the single viewer lifecycle without returning a second viewer.
  */
 export function setupGalleryLightbox() {
@@ -328,6 +439,7 @@ export function setupGalleryLightbox() {
      *
      * @param {string} type Stable event name.
      * @param {Record<string, string|number|boolean|null>} details Small diagnostic values.
+     * @returns {void} Appends a compact event only during explicit benchmark diagnostics.
      */
     function recordLightboxBenchmarkEvent(type, details = {}) {
         if (!lightboxBenchmarkDiagnosticsEnabled) {
@@ -345,7 +457,6 @@ export function setupGalleryLightbox() {
 
     /**
      * Refresh the viewer order and active index after public result replacement.
-     *
      * @return {void} Rebuilds current query order while retaining the active photo when possible.
      */
     function refreshLightboxOrderFromDom() {
@@ -443,7 +554,7 @@ export function setupGalleryLightbox() {
         /**
      * Build a detached source element from one lazy lightbox JSON item.
      *
-     * @param {Object<string, *>} item JSON item returned by the lightbox endpoint.
+     * @param {Record<string,unknown>} item JSON endpoint object; fields are validated before they are copied into source-card data attributes.
      * @return {HTMLElement|null} Detached source element, or null when the payload is invalid.
      */
     function createLightboxCardFromItem(item) {
@@ -502,6 +613,7 @@ export function setupGalleryLightbox() {
      * Store async lightbox items in the sparse client cache.
      *
      * @param {Array<Object<string, *>>} items JSON items returned by the endpoint.
+         * @returns {void} Adds valid endpoint items to empty positions in the sparse card cache.
      */
     function mergeLightboxItems(items) {
         if (!Array.isArray(items)) {
@@ -560,7 +672,6 @@ export function setupGalleryLightbox() {
 
         /**
      * Return the AbortSignal that owns lazy metadata work for the current open viewer lifecycle.
-     *
      * @return {AbortSignal|null} Active metadata signal, or null after full component teardown.
      */
     function currentLightboxMetadataSignal() {
@@ -578,6 +689,7 @@ export function setupGalleryLightbox() {
      *
      * Closing a lightbox must cancel the underlying HTTP requests rather than
      * merely dropping their Promise references while PHP continues working.
+     * @returns {void} Aborts viewer-owned metadata work and clears pending range ownership.
      */
     function cancelLightboxMetadataRequests() {
         cancelMapPhotoNavigation();
@@ -1210,7 +1322,6 @@ export function setupGalleryLightbox() {
 
     /**
      * Return benchmark-only lightbox internals that are otherwise invisible to Resource Timing.
-     *
      * @return {Record<string, unknown>} Serializable viewer lifecycle snapshot.
      */
     function lightboxBenchmarkSnapshot() {
@@ -1372,6 +1483,7 @@ export function setupGalleryLightbox() {
 
         /**
      * Move the mobile overlay to the body root so fixed positioning is not affected by page layout wrappers.
+         * @returns {void} Moves the mobile overlay under the body so fixed positioning uses the viewport.
      */
     function prepareMobileLightboxOverlay() {
         if (!isMobileTouchDevice || overlay.parentElement === document.body) {
@@ -1382,6 +1494,7 @@ export function setupGalleryLightbox() {
 
         /**
      * Keep the CSS fullscreen shell aligned with the currently visible mobile viewport.
+         * @returns {void} Writes current visual viewport offsets and dimensions to CSS variables.
      */
     function updateMobileLightboxViewport() {
         if (!isMobileTouchDevice) {
@@ -1398,6 +1511,7 @@ export function setupGalleryLightbox() {
 
         /**
      * Handles clear lightbox stage focus behavior for the gallery UI.
+         * @returns {void} Blurs the stage link only when it currently owns focus.
      */
     function clearLightboxStageFocus() {
         if (stageLink && document.activeElement === stageLink) {
@@ -1407,6 +1521,7 @@ export function setupGalleryLightbox() {
 
     /**
      * Cancel pending quality evaluation and invalidate any background decode.
+     * @returns {void} Cancels quality work and clears the active quality request state.
      */
     function clearPendingLightboxQualityUpgrade() {
         if (pendingLightboxQualityTimer) {
@@ -1465,6 +1580,7 @@ export function setupGalleryLightbox() {
      * @param {string} source Expected pending quality source.
      * @param {number} loadedBytes Number of response bytes received so far.
      * @param {number} totalBytes Total response size when known.
+     * @returns {void} Forwards byte progress only while the matching image and quality requests own state.
      */
     function setOwnedLightboxQualityProgress(index, imageToken, qualityToken, qualityAbortController, source, loadedBytes, totalBytes) {
         if (
@@ -1510,6 +1626,7 @@ export function setupGalleryLightbox() {
      *
      * @param {number} loadedBytes Number of response bytes received so far.
      * @param {number} totalBytes Total response size from Content-Length, when known.
+     * @returns {void} Renders byte and percentage progress for the active quality request.
      */
     function setLightboxQualityProgress(loadedBytes, totalBytes) {
         const loaded = Math.max(0, Number(loadedBytes) || 0);
@@ -1536,6 +1653,7 @@ export function setupGalleryLightbox() {
      * whenever an active-photo quality request is being tracked.
      *
      * @param {boolean} loading Whether an active-photo quality decode is in progress.
+     * @returns {void} Updates quality-loading classes, progress visibility, and accessible status.
      */
     function setLightboxQualityLoading(loading) {
         const isLoading = Boolean(loading && !overlay.hidden);
@@ -1575,6 +1693,7 @@ export function setupGalleryLightbox() {
      * the decoded preview is ready, instead of falling back to the legacy spinner.
      *
      * @param {boolean} loading Whether navigation is waiting for the target preview.
+     * @returns {void} Updates the navigation loading indicator and accessible status.
      */
     function setLightboxNavigationLoading(loading) {
         const isLoading = Boolean(loading && !overlay.hidden);
@@ -1840,7 +1959,6 @@ export function setupGalleryLightbox() {
      *
      * Manual navigation keeps the existing snappy transition. Slideshow mode
      * uses the slower configurable blend requested for automatic playback.
-     *
      * @return {number} Transition duration in milliseconds.
      */
     function currentLightboxTransitionDuration() {
@@ -1850,8 +1968,8 @@ export function setupGalleryLightbox() {
         /**
      * Handles decode loaded image behavior for the gallery UI.
      *
-     * @param {*} loadedImage Value supplied by the caller or event context.
-     * @return {*} Result of the UI operation, when a value is produced.
+     * @param {HTMLImageElement} loadedImage Image whose decode promise should be observed.
+     * @returns {Promise<void>} Resolves after decode, and also resolves when decode is unsupported or rejects.
      */
     function decodeLoadedImage(loadedImage) {
         if (typeof loadedImage.decode !== 'function') {
@@ -1896,7 +2014,10 @@ export function setupGalleryLightbox() {
             galleryDevModeState.frameId = requestAnimationFrame(devFrameTick);
         }
         if (!galleryDevModeState.intervalId) {
-            galleryDevModeState.intervalId = window.setInterval(renderGalleryDevModeOverlay, 350);
+            galleryDevModeState.intervalId = window.setInterval(
+                renderGalleryDevModeOverlay,
+                LIGHTBOX_DEV_DIAGNOSTICS_INTERVAL_MILLISECONDS,
+            );
         }
         renderGalleryDevModeOverlay();
     }
@@ -1985,8 +2106,8 @@ export function setupGalleryLightbox() {
         /**
      * Handles dev find source kind behavior for the gallery UI.
      *
-     * @param {*} src Value supplied by the caller or event context.
-     * @return {*} Result of the UI operation, when a value is produced.
+     * @param {string} src Authorized source URL to locate or classify in the card cache.
+     * @returns {string} `preview+full`, `preview`, `full`, or `unknown` source class.
      */
     function devFindSourceKind(src) {
         if (!src) {
@@ -2012,8 +2133,8 @@ export function setupGalleryLightbox() {
         /**
      * Handles dev find source index behavior for the gallery UI.
      *
-     * @param {*} src Value supplied by the caller or event context.
-     * @return {*} Result of the UI operation, when a value is produced.
+     * @param {string} src Authorized source URL to locate or classify in the card cache.
+     * @returns {number} Zero-based source index, or -1 when no card matches.
      */
     function devFindSourceIndex(src) {
         if (!src) {
@@ -2082,7 +2203,6 @@ export function setupGalleryLightbox() {
 
         /**
      * Handles dev decoded memory bytes behavior for the gallery UI.
-     *
      * @return {number} Estimated bytes of retained decoded pixels, excluding other browser allocations.
      */
     function devDecodedMemoryBytes() {
@@ -2203,8 +2323,8 @@ export function setupGalleryLightbox() {
 /**
      * Handles format dev time behavior for the gallery UI.
      *
-     * @param {*} ms Value supplied by the caller or event context.
-     * @return {*} Result of the UI operation, when a value is produced.
+     * @param {number} ms Elapsed duration in milliseconds.
+     * @returns {string} Duration rounded to one decimal second.
      */
     function formatDevTime(ms) {
         return `${(ms / 1000).toFixed(1)}s`;
@@ -2373,6 +2493,8 @@ export function setupGalleryLightbox() {
 
         /**
      * Cancel queued nearby-image preload work that has not started yet.
+         * @param {{abortActive?: boolean}} options Queue reset behavior; active requests are not aborted by default.
+         * @returns {void} Clears queued preload sources and applies the supplied queue reset policy.
      */
     function resetLightboxPreloadQueue(options = {}) {
         preloadedSources.clear();
@@ -2381,7 +2503,6 @@ export function setupGalleryLightbox() {
 
     /**
      * Apply hidden-page retention policy while leaving queue cancellation with its owner.
-     *
      * @return {void} Informs the resource owner and cancels queued nearby previews when hidden.
      */
     function handleLightboxVisibilityChange() {
@@ -3174,7 +3295,6 @@ export function setupGalleryLightbox() {
      *
      * Data-saving mode avoids multiplying the initial demand by high-DPI density,
      * while deeper zoom can still request the full source when it is necessary.
-     *
      * @return {number} Browser density supplied to the pure quality model.
      */
     function lightboxQualityDevicePixelRatio() {
@@ -3313,7 +3433,6 @@ export function setupGalleryLightbox() {
      * aborts the tracked transfer without waiting for detached decode settlement.
      * Navigation and close abort the transfer and invalidate its token so late
      * completion cannot alter the next photograph.
-     *
      * @return {boolean} True when a current original-quality request was started.
      */
     function requestLightboxQualityUpgradeNow() {
@@ -3469,7 +3588,6 @@ export function setupGalleryLightbox() {
      * The 3D carousel uses up to three neighbors per side on desktop, then
      * reduces the radius on cramped or touch-first screens so navigation remains
      * usable and the central image stays dominant.
-     *
      * @return {number} Number of neighbors to attempt on each side.
      */
     function pictureStripRadius() {
@@ -3600,6 +3718,7 @@ export function setupGalleryLightbox() {
      * Preload strip thumbnails and close neighbors without promoting every item to full-size preloading.
      *
      * @param {number} centerIndex Active lightbox index.
+         * @returns {void} Queues nearby strip previews when connection policy permits.
      */
     function preloadPictureStripNeighbors(centerIndex) {
         if (!lightboxNeighborBrowserEnabled || shouldLimitLightboxPreloading()) {
@@ -3675,6 +3794,7 @@ export function setupGalleryLightbox() {
      *
      * @param {number} centerIndex Active zero-based lightbox index.
      * @param {boolean} animate Whether to run the short slide/fade animation.
+         * @returns {void} Rebuilds thumbnail buttons and accessible strip state for the active index.
      */
     function renderPictureStrip(centerIndex, animate = true) {
         if (!lightboxNeighborBrowserEnabled || cards.length <= 1) {
@@ -3752,6 +3872,7 @@ export function setupGalleryLightbox() {
      * Synchronize the picture strip after the active lightbox image changes.
      *
      * @param {number} centerIndex Active zero-based lightbox index.
+         * @returns {void} Updates strip selection and scroll position for the active index.
      */
     function syncPictureStrip(centerIndex) {
         if (!lightboxNeighborBrowserEnabled) {
@@ -3831,6 +3952,7 @@ export function setupGalleryLightbox() {
      * @param {HTMLImageElement} loadedImage Decoded detached image.
      * @param {number} elapsedMs Decode duration in milliseconds.
      * @param {string} cacheResult Bounded decoded-lightbox cache result.
+     * @returns {void} Emits decode telemetry only for the still-current image request.
      */
     function telemetryVisibleImageDecoded(index, token, src, loadedImage, elapsedMs, cacheResult = 'unknown') {
         if (!isCurrentLightboxImageRequest(index, token) || !window.PHPGalleryTelemetryImageDecoded) {
@@ -3877,7 +3999,9 @@ export function setupGalleryLightbox() {
     /**
      * Notify the optional anonymous telemetry module about a lightbox photo view.
      *
-     * @param {*} card Value supplied by the caller or event context.
+     * @param {HTMLElement} card Current server-rendered or cached lightbox source card.
+     * @param {string} trigger Navigation trigger reported with the photo-open event.
+     * @returns {void} Notifies optional telemetry with the active card and navigation trigger.
      */
     function telemetryPhotoOpened(card, trigger = 'unknown') {
         if (!window.PHPGalleryTelemetryPhotoOpened || !card) {
@@ -3894,6 +4018,7 @@ export function setupGalleryLightbox() {
 
         /**
      * Notify the optional anonymous telemetry module that the active photo view ended.
+         * @returns {void} Notifies the optional telemetry owner that the active photo view closed.
      */
     function telemetryPhotoClosed() {
         if (window.PHPGalleryTelemetryPhotoClosed) {
@@ -4009,6 +4134,7 @@ export function setupGalleryLightbox() {
 
         /**
      * Hide the initial lazy-loading progress indicator.
+         * @returns {void} Removes the initial loading state from the active lightbox.
      */
     function hideInitialLightboxLoader() {
         initialLightboxLoadActive = false;
@@ -4099,6 +4225,7 @@ export function setupGalleryLightbox() {
 
     /**
      * Cancel a pending post-layout zoom measurement.
+     * @returns {void} Cancels the pending zoom reclamp callback.
      */
     function cancelLightboxZoomReclamp() {
         if (lightboxZoomReclampFrame) {
@@ -4109,7 +4236,6 @@ export function setupGalleryLightbox() {
 
     /**
      * Recalculate stage size and clamp zoom after fullscreen or split-layout changes settle.
-     *
      * @return {void} Schedules stage remeasurement for the canonical current target.
      */
     function scheduleLightboxZoomReclamp() {
@@ -4130,6 +4256,7 @@ export function setupGalleryLightbox() {
      * Synchronize visible scale values, button availability, and the polite announcement.
      *
      * @param {boolean} announce Whether to notify assistive technology about this deliberate change.
+     * @returns {void} Synchronizes zoom buttons, percentage text, and optional announcement.
      */
     function syncLightboxZoomControls(announce = false) {
         const percentage = lightboxZoomPercentage(lightboxZoomState.scale);
@@ -4218,6 +4345,7 @@ export function setupGalleryLightbox() {
 
     /**
      * Briefly animate a discrete button or keyboard scale change.
+     * @returns {void} Applies the short zoom-transition class and schedules its removal.
      */
     function animateLightboxZoomChange() {
         if (lightboxZoomAnimationTimer) {
@@ -4227,7 +4355,7 @@ export function setupGalleryLightbox() {
         lightboxZoomAnimationTimer = window.setTimeout(() => {
             lightboxZoomAnimationTimer = 0;
             overlay.classList.remove('is-zoom-animating');
-        }, 140);
+        }, LIGHTBOX_ZOOM_ANIMATION_DURATION_MILLISECONDS);
     }
 
     /**
@@ -4316,6 +4444,7 @@ export function setupGalleryLightbox() {
      * @param {{x?: number, y?: number}|null} anchor Optional viewport-relative anchor; center is the default.
      * @param {boolean} announce Whether to announce the resulting percentage.
      * @param {boolean} animate Whether to use the short discrete-control transition.
+     * @returns {void} Applies an anchored zoom state and refreshes controls and image quality.
      */
     function setLightboxZoomScale(scale, anchor = null, announce = true, animate = true) {
         const metrics = measureLightboxZoomMetrics();
@@ -4390,6 +4519,7 @@ export function setupGalleryLightbox() {
      * rectangle that exists at the exact moment a later zoom action runs.
      *
      * @param {PointerEvent|MouseEvent|WheelEvent} event Pointer-bearing stage event.
+     * @returns {void} Stores client coordinates for a later stage-relative zoom anchor.
      */
     function rememberLightboxZoomPointerPosition(event) {
         if (!(stageLink instanceof HTMLElement)) {
@@ -4518,6 +4648,7 @@ export function setupGalleryLightbox() {
 
     /**
      * Release the active zoom-pan pointer and clear its transient cursor state.
+     * @returns {void} Releases captured pan state and removes the panning presentation class.
      */
     function clearLightboxZoomPan() {
         if (lightboxZoomPan?.captureElement && lightboxZoomPan.pointerId !== null) {
@@ -4535,6 +4666,7 @@ export function setupGalleryLightbox() {
      * Start a captured one-pointer pan only when the active photograph is enlarged.
      *
      * @param {PointerEvent} event Stage pointer-down event.
+     * @returns {void} Captures an eligible primary pointer for enlarged-photo panning.
      */
     function startLightboxZoomPan(event) {
         if (overlay.hidden || initialLightboxLoadActive || lightboxZoomState.scale <= LIGHTBOX_ZOOM_MIN_SCALE) {
@@ -4568,6 +4700,7 @@ export function setupGalleryLightbox() {
      * Pan the enlarged photograph by the captured pointer delta.
      *
      * @param {PointerEvent} event Captured pointer-move event.
+     * @returns {void} Applies captured pointer deltas to the bounded enlarged-photo pan state.
      */
     function trackLightboxZoomPan(event) {
         if (!lightboxZoomPan || event.pointerId !== lightboxZoomPan.pointerId) {
@@ -4632,6 +4765,7 @@ export function setupGalleryLightbox() {
 
     /**
      * Release tracked pinch pointers and remove all transient pinch state.
+     * @returns {void} Releases pinch pointer captures and clears pinch state.
      */
     function clearLightboxZoomPointers() {
         lightboxZoomPointers.forEach((pointer) => {
@@ -4709,6 +4843,7 @@ export function setupGalleryLightbox() {
      * Scale and translate the image around the moving midpoint of an active pinch.
      *
      * @param {PointerEvent} event Tracked touch pointer-move event.
+     * @returns {void} Updates pinch scale and translation from the captured touch pointers.
      */
     function trackLightboxZoomPinch(event) {
         const pointer = lightboxZoomPointers.get(event.pointerId);
@@ -5005,8 +5140,7 @@ export function setupGalleryLightbox() {
          * Handle show lightweight preview image before the full media source.
          *
          * Used by browser-side gallery behavior.
-         *
-         * @return {*} Result value for the caller.
+         * @returns {Promise<void>} Resolves after the preview source request has settled.
          */
         const showPreviewFirst = () => showLightboxImageSource(normalizedIndex, imageToken, previewSrc, altText, shouldSwapImmediately);
         /**
@@ -5014,8 +5148,8 @@ export function setupGalleryLightbox() {
          *
          * Used by browser-side gallery behavior.
          *
-         * @param {*} loadedImage Loaded image value.
-         * @return {*} Result value for the caller.
+         * @param {HTMLImageElement|null} loadedImage Optional image already decoded for a slideshow transition.
+         * @returns {Promise<void>} Resolves after the selected source presentation has settled.
          */
         const showMainImage = (loadedImage = null) => showLightboxImageSource(
             normalizedIndex,
@@ -5133,6 +5267,7 @@ export function setupGalleryLightbox() {
      *
      * Incrementing the schedule token also invalidates a cycle whose display
      * timer already elapsed but whose full-size preload is still in flight.
+         * @returns {void} Cancels and clears the next-slide timer.
      */
     function clearLightboxSlideshowTimer() {
         lightboxSlideshowScheduleToken += 1;
@@ -5186,7 +5321,6 @@ export function setupGalleryLightbox() {
 
         /**
      * Synchronize visible slideshow controls and overlay state.
-     *
      * @return {void} Updates existing play buttons and hides speed ranges outside playback.
      */
     function syncLightboxSlideshowControls() {
@@ -5257,7 +5391,6 @@ export function setupGalleryLightbox() {
 
     /**
      * Resume normal HUD inactivity hiding after a slider drag ends, including outside its panel.
-     *
      * @return {void} Clears the pointer hold and restarts the existing HUD timer for active playback.
      */
     function finishLightboxSlideshowSpeedPointer() {
@@ -5276,7 +5409,6 @@ export function setupGalleryLightbox() {
      * The stable display timer and the next full-size image preload begin together.
      * If the image decodes first, it waits for the timer. If the timer expires first,
      * the current photo stays visible until the full image has finished decoding.
-     *
      * @return {void} Schedules one slideshow step against the current target index.
      */
     function scheduleLightboxSlideshowNext() {
@@ -5499,6 +5631,7 @@ export function setupGalleryLightbox() {
 
     /**
      * Hide the shortcut help panel and synchronize the toggle buttons.
+     * @returns {void} Closes the lightbox help panel and restores its trigger state.
      */
     function hideLightboxHelpPanel() {
         if (lightboxHelpPanel instanceof HTMLElement) {
@@ -5511,6 +5644,7 @@ export function setupGalleryLightbox() {
 
     /**
      * Toggle the shortcut help panel from the lightbox toolbar.
+     * @returns {void} Toggles the help panel and its accessible open state.
      */
     function toggleLightboxHelpPanel() {
         if (!(lightboxHelpPanel instanceof HTMLElement)) {
@@ -5528,7 +5662,6 @@ export function setupGalleryLightbox() {
 
     /**
      * Close the active viewer and invalidate callbacks for its current target.
-     *
      * @return {void} Clears active presentation and reusable resources while retaining the selected index.
      */
     function close() {
@@ -5612,8 +5745,10 @@ export function setupGalleryLightbox() {
         /**
      * Handles preload card lightbox images behavior for the gallery UI.
      *
-     * @param {*} card Value supplied by the caller or event context.
-     * @param {*} includeFullImage Value supplied by the caller or event context.
+     * @param {HTMLElement} card Current server-rendered or cached lightbox source card.
+     * @param {boolean} includeFullImage Whether the original source may also be warmed.
+     * @param {{queued?: boolean, reason?: string, reasonFull?: string, generation?: number}} options Queue path and reason metadata for preview/full source work.
+         * @returns {void} Warms the card preview and optional full source through the selected queue path.
      */
     function preloadCardLightboxImages(card, includeFullImage, options = {}) {
         if (!card) {
@@ -5647,7 +5782,6 @@ export function setupGalleryLightbox() {
 
         /**
      * Return the active nearby-preview preload radius for the current connection.
-     *
      * @return {number} Number of next/previous preview images to queue.
      */
     function lightboxActivePreviewPreloadRadius() {
@@ -5666,7 +5800,6 @@ export function setupGalleryLightbox() {
 
         /**
      * Return the active nearby full-media preload radius for the current connection.
-     *
      * @return {number} Number of next/previous full media items to queue.
      */
     function lightboxActiveFullPreloadRadius() {
@@ -5683,7 +5816,8 @@ export function setupGalleryLightbox() {
         /**
      * Handles preload adjacent images behavior for the gallery UI.
      *
-     * @param {*} index Value supplied by the caller or event context.
+     * @param {number} index Zero-based active card index.
+         * @returns {void} Queues authorized nearby previews and requests missing metadata windows.
      */
     function preloadAdjacentImages(index) {
         if (cards.length === 0) {
@@ -5721,7 +5855,6 @@ export function setupGalleryLightbox() {
 
         /**
      * Return the browser connection object when the Network Information API is available.
-     *
      * @return {NetworkInformation|null} Browser connection details, or null.
      */
     function currentLightboxConnection() {
@@ -5730,8 +5863,7 @@ export function setupGalleryLightbox() {
 
         /**
      * Handles should limit lightbox preloading behavior for the gallery UI.
-     *
-     * @return {*} Result of the UI operation, when a value is produced.
+     * @returns {boolean} Whether device or network settings require the reduced preload policy.
      */
     function shouldLimitLightboxPreloading() {
         // connection stores state or configuration for the gallery front-end flow.
@@ -6175,7 +6307,8 @@ export function setupGalleryLightbox() {
      *
      * Used by browser-side gallery behavior.
      *
-     * @param {*} value Value to process.
+     * @param {number|string} value Requested vote value submitted by the active form.
+     * @returns {void} Submits the selected vote through the active form and refreshes vote controls.
      */
     function submitLightboxVote(value) {
         const form = currentLightboxVoteForm(lightboxVotePanel);
@@ -6198,6 +6331,7 @@ export function setupGalleryLightbox() {
      * Update every rendered counter copy used by desktop and mobile layouts.
      *
      * @param {string} text Position text to render.
+         * @returns {void} Writes the current image count into visible counter elements.
      */
     function updateLightboxCounters(text) {
         counters.forEach((counterElement) => {
@@ -6209,8 +6343,7 @@ export function setupGalleryLightbox() {
 
         /**
      * Handles is lightbox fullscreen behavior for the gallery UI.
-     *
-     * @return {*} Result of the UI operation, when a value is produced.
+     * @returns {boolean} Whether native fullscreen or the mobile CSS fullscreen mode is active.
      */
     function isLightboxFullscreen() {
         return overlay.classList.contains('is-fullscreen') || overlay.classList.contains('is-mobile-fullscreen');
@@ -6244,6 +6377,7 @@ export function setupGalleryLightbox() {
 
         /**
      * Enter the CSS-only mobile fullscreen viewer without requesting browser fullscreen.
+         * @returns {void} Enters the mobile CSS fullscreen presentation and requests native fullscreen when available.
      */
     function enterMobileLightboxFullscreen() {
         prepareMobileLightboxOverlay();
@@ -6382,6 +6516,7 @@ export function setupGalleryLightbox() {
 
         /**
      * Handles clear lightbox hud timer behavior for the gallery UI.
+         * @returns {void} Cancels and clears the pending fullscreen HUD hide timer.
      */
     function clearLightboxHudTimer() {
         if (fullscreenHideTimer) {
@@ -6392,7 +6527,6 @@ export function setupGalleryLightbox() {
 
     /**
      * Keep fullscreen controls visible during active viewer interactions.
-     *
      * @return {boolean} True while controls serve an active tag editor, slider drag or split-map navigation outside slideshow.
      */
     function shouldKeepLightboxHudVisible() {
@@ -6437,6 +6571,7 @@ export function setupGalleryLightbox() {
 
         /**
      * Hide the fullscreen controls immediately without stopping slideshow playback.
+         * @returns {void} Hides the fullscreen controls and clears their auto-hide timer.
      */
     function hideLightboxHud() {
         clearLightboxHudTimer();
@@ -6449,6 +6584,7 @@ export function setupGalleryLightbox() {
 
         /**
      * Handles show lightbox hud behavior for the gallery UI.
+         * @returns {void} Reveals fullscreen controls and schedules their later dismissal.
      */
     function showLightboxHud() {
         clearLightboxHudTimer();
@@ -6471,6 +6607,7 @@ export function setupGalleryLightbox() {
      * Keeps desktop pointer movement behavior without reopening the mobile HUD during a swipe.
      *
      * @param {PointerEvent|MouseEvent} event Browser pointer movement event.
+         * @returns {void} Reveals controls for meaningful pointer movement over the fullscreen viewer.
      */
     function showLightboxHudFromPointerMove(event) {
         if (isActiveMobileLightbox() && isMobileLightboxStageEvent(event)) {
@@ -6481,6 +6618,7 @@ export function setupGalleryLightbox() {
 
         /**
      * Toggle mobile fullscreen controls from a deliberate stage tap.
+         * @returns {void} Toggles fullscreen HUD visibility from a deliberate stage interaction.
      */
     function toggleLightboxHud() {
         clearLightboxHudTimer();
@@ -6493,6 +6631,7 @@ export function setupGalleryLightbox() {
 
         /**
      * Handles schedule hide lightbox hud behavior for the gallery UI.
+         * @returns {void} Schedules HUD hiding unless the viewer state requires controls to remain visible.
      */
     function scheduleHideLightboxHud() {
         if (!isLightboxFullscreen() || shouldKeepLightboxHudVisible()) {
@@ -6503,11 +6642,12 @@ export function setupGalleryLightbox() {
             if (isLightboxFullscreen() && !shouldKeepLightboxHudVisible()) {
                 overlay.classList.remove('is-ui-visible');
             }
-        }, 1200);
+        }, LIGHTBOX_HUD_AUTO_HIDE_DELAY_MILLISECONDS);
     }
 
         /**
      * Handles update lightbox viewport mode behavior for the gallery UI.
+         * @returns {void} Synchronizes mobile viewer classes and viewport CSS dimensions.
      */
     function updateLightboxViewportMode() {
         const mobileLightboxActive = overlay.classList.contains('is-mobile-fullscreen');
@@ -6520,7 +6660,6 @@ export function setupGalleryLightbox() {
 
         /**
      * Reports whether the CSS-only mobile viewer is currently active.
-     *
      * @return {boolean} True when mobile Chrome style gestures should be trapped by the lightbox.
      */
     function isActiveMobileLightbox() {
@@ -6558,6 +6697,7 @@ export function setupGalleryLightbox() {
 
         /**
      * Handles clear touch gesture behavior for the gallery UI.
+         * @returns {void} Releases the captured touch pointer and clears gesture state.
      */
     function clearTouchGesture() {
         if (touchGesture && touchGesture.pointerId !== null && touchGesture.captureElement) {
@@ -6574,6 +6714,7 @@ export function setupGalleryLightbox() {
      * Reset the CSS variables/classes used to render mobile swipe drag feedback.
      *
      * @param {boolean} animate Whether the stage should glide back to center.
+         * @returns {void} Clears swipe drag state and optionally animates the stage back to center.
      */
     function resetMobileSwipeVisuals(animate = true) {
         if (mobileSwipeVisualTimer) {
@@ -6591,7 +6732,7 @@ export function setupGalleryLightbox() {
         mobileSwipeVisualTimer = window.setTimeout(() => {
             mobileSwipeVisualTimer = 0;
             overlay.classList.remove('is-swipe-settling');
-        }, 190);
+        }, MOBILE_SWIPE_SETTLE_DURATION_MILLISECONDS);
     }
 
         /**
@@ -6599,6 +6740,7 @@ export function setupGalleryLightbox() {
      *
      * @param {number} offsetX Horizontal drag distance in pixels.
      * @param {boolean} clamp Whether to cap the visual drag distance.
+         * @returns {void} Updates the CSS swipe translation and progress variables.
      */
     function setMobileSwipeOffset(offsetX, clamp = true) {
         const stageWidth = Math.max(1, stageLink?.clientWidth || overlay.clientWidth || window.innerWidth || 1);
@@ -6613,6 +6755,7 @@ export function setupGalleryLightbox() {
      * Animate the current mobile image offscreen, then navigate to the adjacent photo.
      *
      * @param {number} dx Final horizontal movement in pixels.
+         * @returns {void} Animates the image away and schedules adjacent-photo navigation.
      */
     function commitMobileSwipe(dx) {
         const direction = dx < 0 ? 1 : -1;
@@ -6626,7 +6769,7 @@ export function setupGalleryLightbox() {
                 step(direction, {revealHud: false, telemetryTrigger: 'swipe'});
             }
             resetMobileSwipeVisuals(false);
-        }, 150);
+        }, MOBILE_SWIPE_COMMIT_DELAY_MILLISECONDS);
     }
 
         /**
@@ -6683,7 +6826,8 @@ export function setupGalleryLightbox() {
         /**
      * Handles track touch gesture behavior for the gallery UI.
      *
-     * @param {*} event Value supplied by the caller or event context.
+     * @param {TouchEvent|PointerEvent} event Mobile pointer or touch event to read.
+         * @returns {void} Updates the active mobile swipe candidate from the current input event.
      */
     function trackTouchGesture(event) {
         if (!touchGesture || !touchGesture.active) {
@@ -6779,8 +6923,8 @@ export function setupGalleryLightbox() {
         /**
      * Handles lightbox gesture point behavior for the gallery UI.
      *
-     * @param {*} event Value supplied by the caller or event context.
-     * @return {*} Result of the UI operation, when a value is produced.
+     * @param {TouchEvent|PointerEvent} event Mobile pointer or touch event to read.
+     * @returns {Touch|MouseEvent|null} First available touch point, mouse-like event, or null when coordinates are absent.
      */
     function lightboxGesturePoint(event) {
         if (event.changedTouches && event.changedTouches.length > 0) {
@@ -6797,8 +6941,7 @@ export function setupGalleryLightbox() {
 
         /**
      * Handles detect mobile touch device behavior for the gallery UI.
-     *
-     * @return {*} Result of the UI operation, when a value is produced.
+     * @returns {boolean} Whether coarse pointer input or touch points are available.
      */
     function detectMobileTouchDevice() {
         // hasTouch stores state or configuration for the gallery front-end flow.
@@ -6815,8 +6958,9 @@ export function setupGalleryLightbox() {
         /**
      * Handles debug lightbox behavior for the gallery UI.
      *
-     * @param {*} message Value supplied by the caller or event context.
-     * @param {*} details Value supplied by the caller or event context.
+     * @param {string} message Bounded diagnostic message.
+     * @param {Record<string,string|number|boolean|null>} [details={}] Small non-secret diagnostic fields.
+         * @returns {void} Writes a bounded debug message only when lightbox debugging is enabled.
      */
     function debugLightbox(message, details = {}) {
         if (!isLightboxDebugEnabled) {
@@ -6827,8 +6971,7 @@ export function setupGalleryLightbox() {
 
         /**
      * Handles detect lightbox debug flag behavior for the gallery UI.
-     *
-     * @return {*} Result of the UI operation, when a value is produced.
+     * @returns {boolean} Whether the URL query or guarded local setting enables diagnostics.
      */
     function detectLightboxDebugFlag() {
         if (new URLSearchParams(window.location.search).has('lightbox_debug')) {
@@ -6848,7 +6991,8 @@ export function setupGalleryLightbox() {
      *
      * Used by browser-side gallery behavior.
      *
-     * @param {*} signal Signal value.
+     * @param {AbortSignal} signal Lifecycle signal that removes the map-action listener.
+     * @returns {void} Installs the lifecycle-scoped click handler for photo and gallery map actions.
      */
     function setupGpsMaps(signal) {
         document.addEventListener('click', async (event) => {
@@ -6897,7 +7041,8 @@ export function setupGalleryLightbox() {
      *
      * Used by browser-side gallery behavior.
      *
-     * @param {*} json Json JSON data.
+     * @param {string} json Serialized photo map-point or route payload from the card.
+     * @returns {Promise<void>} Parses a card map payload and displays it when valid.
      */
     async function openPhotoMapFromJson(json) {
         if (!json) {
@@ -6919,7 +7064,6 @@ export function setupGalleryLightbox() {
      * Public gallery content can be replaced by admin-side AJAX tools. Reading the
      * current DOM avoids stale setup-time values when a gallery route was added or
      * changed without a full browser restart.
-     *
      * @return {string} Gallery map JSON endpoint, or an empty string.
      */
     function currentLightboxGalleryMapUrl() {
@@ -6954,7 +7098,6 @@ export function setupGalleryLightbox() {
 
         /**
      * Return whether a gallery-level route or marker map can be opened.
-     *
      * @return {boolean} True when a gallery map endpoint is present.
      */
     function hasLightboxGalleryMapPayload() {
@@ -6963,7 +7106,6 @@ export function setupGalleryLightbox() {
 
         /**
      * Return whether the shared map UI can be opened from the current lightbox.
-     *
      * @return {boolean} True when EXIF maps are enabled or gallery route data exist.
      */
     function sharedLightboxMapUiAvailable() {
@@ -6977,8 +7119,8 @@ export function setupGalleryLightbox() {
      * Used by browser-side gallery behavior.
      *
      * @param {string} url URL used by this workflow.
-     * @param {*} title Title value.
-     * @return {*} Result value for the caller.
+      * @param {string} title Fallback title for a payload without its own title.
+     * @returns {Promise<NormalizedGalleryMapPayload|null>} Normalized route payload, or null for a missing endpoint or failed response.
      */
     async function fetchGalleryMapPayload(url = '', title = '') {
         const endpointUrl = String(url || currentLightboxGalleryMapUrl()).trim();
@@ -7011,7 +7153,8 @@ export function setupGalleryLightbox() {
      * Used by browser-side gallery behavior.
      *
      * @param {string} url URL used by this workflow.
-     * @param {*} title Title value.
+     * @param {string} title Fallback title for the map payload.
+     * @returns {Promise<void>} Loads and displays the gallery map when it has renderable points.
      */
     async function openGalleryMap(url = '', title = '') {
         const payload = await fetchGalleryMapPayload(url, title || currentLightboxGalleryMapTitle(i18n('lightbox.gallery_map', 'Gallery map')));
@@ -7027,7 +7170,7 @@ export function setupGalleryLightbox() {
      *
      * Used by browser-side gallery behavior.
      *
-     * @return {*} Result value for the caller.
+     * @returns {Promise<void>} Resolves when Leaflet is already available or its assets have loaded.
      */
     function ensureLeaflet() {
         if (window.L && document.querySelector('link[data-gallery-leaflet-css]')) {
@@ -7058,7 +7201,7 @@ export function setupGalleryLightbox() {
      *
      * Used by browser-side gallery behavior.
      *
-     * @return {*} Result value for the caller.
+     * @returns {Promise<void>} Resolves after stylesheet load or failure; stylesheet failure is tolerated.
      */
     function ensureLeafletStylesheet() {
         // existingStylesheet stores state or configuration for the gallery front-end flow.
@@ -7086,6 +7229,7 @@ export function setupGalleryLightbox() {
      * Handle configure leaflet marker icon.
      *
      * Used by browser-side gallery behavior.
+     * @returns {void} Sets explicit Leaflet default marker asset URLs when Leaflet is available.
      */
     function configureLeafletMarkerIcon() {
         if (!window.L || !L.Icon || !L.Icon.Default) {
@@ -7109,8 +7253,8 @@ export function setupGalleryLightbox() {
      *
      * Used by browser-side gallery behavior.
      *
-     * @param {*} point Point value.
-     * @return {*} Result value for the caller.
+      * @param {Partial<GalleryMapPoint>} point Normalized photo or route marker role fields.
+     * @returns {L.DivIcon|undefined} Cached marker icon, or undefined when Leaflet is not loaded.
      */
     function getGalleryMapMarkerIcon(point = {}) {
         if (!window.L || !L.divIcon) {
@@ -7141,8 +7285,8 @@ export function setupGalleryLightbox() {
      * Build a stable runtime key for one map view.
      *
      * @param {string} scope Caller scope, such as overlay or fullscreen-split.
-     * @param {*} mapPayload Normalized map payload.
-     * @param {Array} points Normalized fallback point list.
+      * @param {GalleryMapPayload} mapPayload Normalized map payload; defaults to an empty payload.
+     * @param {GalleryMapPoint[]} points Normalized fallback point list.
      * @return {string} Runtime-only viewport key.
      */
     function mapViewportKey(scope, mapPayload = {}, points = []) {
@@ -7197,8 +7341,9 @@ export function setupGalleryLightbox() {
         /**
      * Run a map viewport change without recording it as a user preference.
      *
-     * @param {*} map Leaflet map instance.
-     * @param {Function} callback Leaflet viewport operation.
+     * @param {L.Map} map Leaflet map instance.
+      * @param {function():void} callback Leaflet viewport operation to invoke synchronously.
+         * @returns {void} Runs a map change while suppressing persistence of its synchronous move events.
      */
     function setMapViewportSilently(map, callback) {
         map.galleryViewportSuppressSave = true;
@@ -7209,16 +7354,17 @@ export function setupGalleryLightbox() {
                 if (map) {
                     map.galleryViewportSuppressSave = false;
                 }
-            }, 0);
+            }, MAP_VIEWPORT_SAVE_SUPPRESSION_TASK_DELAY_MILLISECONDS);
         }
     }
 
         /**
      * Fit one map to its available coordinates.
      *
-     * @param {*} map Leaflet map instance.
-     * @param {Array} bounds Leaflet bounds input.
-     * @param {*} options fitBounds options.
+     * @param {L.Map} map Leaflet map instance.
+     * @param {Array<[number,number]>} bounds Map points in latitude/longitude order.
+     * @param {LightboxMapFitOptions} options Options forwarded to Leaflet fitBounds.
+         * @returns {void} Fits the map to one point or the supplied multi-point bounds.
      */
     function fitMapToBounds(map, bounds, options = {}) {
         if (bounds.length === 1) {
@@ -7231,9 +7377,9 @@ export function setupGalleryLightbox() {
         /**
      * Return the active photo GPS point that can be kept centered on the map.
      *
-     * @param {*} mapPayload Normalized map metadata.
-     * @param {Array} points Normalized fallback point list.
-     * @return {*|null} Normalized active point, or null.
+      * @param {GalleryMapPayload} mapPayload Normalized map metadata; defaults to an empty payload.
+     * @param {GalleryMapPoint[]} points Normalized fallback point list.
+     * @returns {GalleryMapPoint|null} Active photo point, or the sole point when exactly one exists.
      */
     function mapCurrentLocationPoint(mapPayload = {}, points = []) {
         const payloadActivePoints = normalizeMapPoints(mapPayload.activePoint ? [mapPayload.activePoint] : []);
@@ -7253,8 +7399,9 @@ export function setupGalleryLightbox() {
         /**
      * Center the map on one point while preserving the current zoom level.
      *
-     * @param {*} map Leaflet map instance.
-     * @param {*} point Normalized point with lat/lng values.
+     * @param {L.Map} map Leaflet map instance.
+     * @param {GalleryMapPoint|null} point Normalized point with latitude and longitude.
+         * @returns {void} Centers the map at the point while preserving its current zoom.
      */
     function centerMapOnCurrentLocation(map, point) {
         if (!point || !Number.isFinite(point.lat) || !Number.isFinite(point.lng)) {
@@ -7267,9 +7414,10 @@ export function setupGalleryLightbox() {
         /**
      * Save the current viewport with a forced center point and the map's current zoom.
      *
-     * @param {*} map Leaflet map instance.
+     * @param {L.Map} map Leaflet map instance.
      * @param {string} viewKey Runtime viewport key.
-     * @param {*} point Normalized point with lat/lng values.
+     * @param {GalleryMapPoint|null} point Normalized point with latitude and longitude.
+         * @returns {void} Stores the current map zoom with the supplied photo point as its center.
      */
     function saveMapViewportWithCurrentLocation(map, viewKey, point) {
         if (!viewKey || !point || !Number.isFinite(point.lat) || !Number.isFinite(point.lng) || !Number.isFinite(map.getZoom())) {
@@ -7282,11 +7430,12 @@ export function setupGalleryLightbox() {
         /**
      * Apply the stored viewport, or the automatic map fit, with optional current-location centering.
      *
-     * @param {*} map Leaflet map instance.
-     * @param {Array} bounds Leaflet bounds input.
-     * @param {*} options fitBounds options.
+     * @param {L.Map} map Leaflet map instance.
+     * @param {Array<[number,number]>} bounds Map points in latitude/longitude order.
+     * @param {LightboxMapFitOptions} options Options forwarded to Leaflet fitBounds.
      * @param {string} viewKey Runtime viewport key.
-     * @param {*|null} currentLocationPoint Active photo GPS point.
+     * @param {GalleryMapPoint|null} currentLocationPoint Active photo GPS point.
+         * @returns {void} Applies the saved viewport or the automatic fit and optional current-point center.
      */
     function applyMapViewport(map, bounds, options, viewKey = '', currentLocationPoint = null) {
         const saved = viewKey ? savedMapViewport(viewKey) : null;
@@ -7310,18 +7459,21 @@ export function setupGalleryLightbox() {
         /**
      * Add explicit reset, zoom in, zoom out, and current-location controls to one Leaflet map.
      *
-     * @param {*} map Leaflet map instance.
-     * @param {Array} bounds Leaflet bounds input.
-     * @param {*} options fitBounds options.
-     * @param {Function} isCurrent Guard checking whether this map is still current.
+     * @param {L.Map} map Leaflet map instance.
+     * @param {Array<[number,number]>} bounds Map points in latitude/longitude order.
+     * @param {LightboxMapFitOptions} options Options forwarded to Leaflet fitBounds.
+      * @param {function():boolean} isCurrent Guard checking whether this map is still current.
      * @param {string} viewKey Runtime viewport key.
-     * @param {*|null} currentLocationPoint Active photo GPS point.
-     * @return {void} Result value for the caller.
+      * @param {GalleryMapPoint|null} currentLocationPoint Active photo GPS point.
+     * @returns {void} Adds controls and records current-location preference in the map runtime.
      */
     function addMapViewportControls(map, bounds, options, isCurrent, viewKey, currentLocationPoint = null) {
         const ViewportControl = L.Control.extend({
             options: {position: 'topleft'},
-            /** Build and return the Leaflet viewport-control container. */
+            /**
+             * Build and return the Leaflet viewport-control container.
+             * @returns {HTMLElement} Leaflet control container with viewport buttons.
+             */
             onAdd() {
                 const container = L.DomUtil.create('div', 'leaflet-bar gallery-map-viewport-control');
                 const resetButton = createMapControlButton(i18n('lightbox.reset', 'Reset'), i18n('lightbox.reset_map_zoom', 'Reset map zoom'), () => {
@@ -7361,7 +7513,7 @@ export function setupGalleryLightbox() {
      *
      * @param {string} label Visible button label.
      * @param {string} title Accessible button title.
-     * @param {Function} onClick Click handler.
+      * @param {function():void} onClick Click handler invoked after suppressing the event.
      * @return {HTMLButtonElement} Prepared control button.
      */
     function createMapControlButton(label, title, onClick) {
@@ -7411,7 +7563,7 @@ export function setupGalleryLightbox() {
      *
      * Used by browser-side gallery behavior.
      *
-     * @return {*} Result value for the caller.
+     * @returns {Promise<void>} Resolves when the script is available; rejects if its load fails.
      */
     function ensureLeafletScript() {
         if (window.L) {
@@ -7445,7 +7597,7 @@ export function setupGalleryLightbox() {
      *
      * Used by browser-side gallery behavior.
      *
-     * @return {*} Result value for the caller.
+     * @returns {Promise<void>} Resolves after two animation frames.
      */
     function afterNextPaint() {
         return new Promise((resolve) => {
@@ -7526,8 +7678,8 @@ export function setupGalleryLightbox() {
         /**
      * Normalize marker arrays and route payloads into one renderer contract.
      *
-     * @param {*} payload Raw JSON payload from PHP or a data attribute.
-     * @return {{title: string, points: Array, geometry: *, sourceType: string} }.
+      * @param {unknown} payload Raw JSON value from PHP or a data attribute.
+     * @returns {NormalizedGalleryMapPayload} Normalized marker/route data with an empty shape when JSON is invalid.
      */
     function normalizeMapPayload(payload) {
         if (Array.isArray(payload)) {
@@ -7563,8 +7715,8 @@ export function setupGalleryLightbox() {
         /**
      * Normalize point coordinates before passing them to Leaflet.
      *
-     * @param {*} points Candidate point list.
-     * @return {Array} Point list with numeric lat/lng values.
+      * @param {unknown} points Candidate point list.
+     * @returns {GalleryMapPoint[]} Points with finite numeric latitude and longitude.
      */
     function normalizeMapPoints(points) {
         if (!Array.isArray(points)) {
@@ -7589,7 +7741,7 @@ export function setupGalleryLightbox() {
      * @param {L.Map} map Leaflet map instance.
      * @param {GalleryMapPoint[]} points Already normalized marker points.
      * @param {GalleryMapPayload} mapPayload Normalized map metadata.
-     * @return {Array<[number,number]>} Bounds collected from valid route points.
+     * @returns {Array<[number,number]>} Bounds collected from valid route points in latitude/longitude order.
      */
     function renderLeafletMapPayload(map, points, mapPayload = {}) {
         const normalizedPoints = normalizeMapPoints(points);
@@ -7640,9 +7792,9 @@ export function setupGalleryLightbox() {
         /**
      * Return true when a normalized payload should be rendered as a connected path.
      *
-     * @param {*} mapPayload Normalized map metadata.
-     * @param {Array} normalizedPoints Already normalized marker points.
-     * @return {boolean} True when the point list represents route geometry.
+      * @param {GalleryMapPayload} mapPayload Normalized map metadata.
+     * @param {GalleryMapPoint[]} normalizedPoints Already normalized marker points.
+     * @returns {boolean} True when the point list represents route geometry.
      */
     function shouldRenderPathForPayload(mapPayload, normalizedPoints) {
         if (!Array.isArray(normalizedPoints) || normalizedPoints.length <= 1) {
@@ -7656,8 +7808,8 @@ export function setupGalleryLightbox() {
         /**
      * Return the visual marker role for one map point.
      *
-     * @param {*} point Normalized marker payload.
-     * @return {string} Marker role used by CSS and icon caching.
+     * @param {Partial<GalleryMapPoint>} point Normalized marker role fields.
+     * @returns {'active-photo'|'route-start'|'route-end'|'route-via'|'route'|'photo'} Marker role used by CSS and icon caching.
      */
     function mapPointMarkerRole(point) {
         const pointType = String(point?.point_type || point?.type || '').trim();
@@ -7683,8 +7835,8 @@ export function setupGalleryLightbox() {
         /**
      * Return whether two marker payloads represent the same photo.
      *
-     * @param {*} point Candidate gallery marker.
-     * @param {*} activePoint Active lightbox photo marker.
+      * @param {Partial<GalleryMapPoint>} point Candidate gallery marker.
+      * @param {Partial<GalleryMapPoint>} activePoint Active lightbox photo marker.
      * @return {boolean} True when the marker IDs match.
      */
     function mapPointsReferToSamePhoto(point, activePoint) {
@@ -7696,9 +7848,9 @@ export function setupGalleryLightbox() {
         /**
      * Layer the active photo marker onto a gallery route payload.
      *
-     * @param {*} galleryPayload Normalized gallery route payload.
-     * @param {*} photoPayload Normalized active photo payload.
-     * @return {*} Combined payload used by the Leaflet renderer.
+     * @param {NormalizedGalleryMapPayload} galleryPayload Normalized gallery route payload.
+     * @param {NormalizedGalleryMapPayload} photoPayload Normalized active photo payload.
+     * @returns {NormalizedGalleryMapPayload} Gallery route payload with the active photo marker, or the unchanged photo payload when no route applies.
      */
     function mergeActivePhotoIntoGalleryRoute(galleryPayload, photoPayload) {
         if (!galleryPayload || !photoPayload?.points?.length || !shouldRenderPathForPayload(galleryPayload, galleryPayload.points || [])) {
@@ -7738,8 +7890,8 @@ export function setupGalleryLightbox() {
         /**
      * Combine the active photo GPS marker with a gallery route when one exists.
      *
-     * @param {*} photoPayload Normalized active photo payload.
-     * @return {Promise<*>} Photo-only payload or combined route/photo payload.
+     * @param {NormalizedGalleryMapPayload} photoPayload Normalized active photo payload.
+     * @returns {Promise<NormalizedGalleryMapPayload>} Photo-only payload or combined route/photo payload.
      */
     async function photoMapPayloadWithGalleryRoute(photoPayload) {
         if (!photoPayload?.points?.length || !hasLightboxGalleryMapPayload()) {
@@ -7774,6 +7926,7 @@ export function setupGalleryLightbox() {
      * Ensures the persistent map overlay has exactly one close listener for the active viewer lifecycle.
      *
      * @param {HTMLElement} mapOverlay Persistent map overlay element.
+         * @returns {void} Binds the overlay close handler to the current viewer lifecycle.
      */
     function bindMapOverlayClose(mapOverlay) {
         if (mapOverlay.galleryMapOverlayCloseController) {
@@ -7807,6 +7960,7 @@ export function setupGalleryLightbox() {
 
         /**
      * Remove any live Leaflet instance and leave the split-map panel ready for new content.
+         * @returns {void} Disconnects the split resize observer and removes its Leaflet map.
      */
     function clearLightboxSplitMapRuntime() {
         if (overlay.galleryLeafletSplitResizeObserver) {
@@ -7827,6 +7981,7 @@ export function setupGalleryLightbox() {
      * panel changes the available width.
      *
      * @param {HTMLElement|null} card Active lightbox source element.
+         * @returns {void} Sets split-pane fit dimensions or clears them when the active layout is ineligible.
      */
     function updateFullscreenMapImageFit(card) {
         if (!stageLink || !(card instanceof HTMLElement) || !isLightboxFullscreen() || overlay.classList.contains('is-mobile-fullscreen') || !lightboxMapSplit || lightboxMapSplit.hidden) {
@@ -7857,6 +8012,7 @@ export function setupGalleryLightbox() {
 
         /**
      * Clear split-map image fit values when the viewer leaves split-map layout.
+         * @returns {void} Removes split-map fit variables from the photo stage.
      */
     function clearFullscreenMapImageFit() {
         if (!stageLink) {
@@ -7935,8 +8091,9 @@ export function setupGalleryLightbox() {
         /**
      * Handles toggle lightbox map split behavior for the gallery UI.
      *
-     * @param {*} json Value supplied by the caller or event context.
-     * @param {*} title Value supplied by the caller or event context.
+     * @param {string} json Serialized marker or route payload from the DOM.
+     * @param {string} title Current viewer title fallback.
+         * @returns {void} Toggles the photo map in the fullscreen split pane.
      */
     function toggleLightboxMapSplit(json, title) {
         if (!sharedLightboxMapUiAvailable() || !isLightboxFullscreen()) {
@@ -7958,6 +8115,7 @@ export function setupGalleryLightbox() {
      *
      * @param {string} json Serialized active photo map point.
      * @param {string} title Current photo title.
+         * @returns {Promise<void>} Opens or closes the current photo map in the fullscreen split pane.
      */
     async function toggleLightboxPhotoMapSplit(json, title) {
         if (!sharedLightboxMapUiAvailable() || !isLightboxFullscreen()) {
@@ -7992,6 +8150,7 @@ export function setupGalleryLightbox() {
      * Toggle the gallery-level route or map payload inside fullscreen split mode.
      *
      * @param {string} title Current viewer title fallback.
+         * @returns {Promise<void>} Opens or closes the gallery map in the fullscreen split pane.
      */
     async function toggleLightboxGalleryMapSplit(title) {
         if (!sharedLightboxMapUiAvailable() || !isLightboxFullscreen() || !hasLightboxGalleryMapPayload()) {
@@ -8096,9 +8255,9 @@ export function setupGalleryLightbox() {
         /**
      * Handles is usable leaflet map behavior for the gallery UI.
      *
-     * @param {*} map Value supplied by the caller or event context.
-     * @param {*} isCurrent Value supplied by the caller or event context.
-     * @return {*} Result of the UI operation, when a value is produced.
+      * @param {L.Map|null} map Leaflet map candidate whose panes are checked.
+      * @param {function():boolean} isCurrent Guard confirming the map still owns its surface.
+     * @returns {boolean} Whether a map container remains connected and its owner is current.
      */
     function isUsableLeafletMap(map, isCurrent = () => true) {
         return Boolean(
@@ -8116,12 +8275,13 @@ export function setupGalleryLightbox() {
      *
      * Used by browser-side gallery behavior.
      *
-     * @param {*} map Map value.
-     * @param {*} bounds Bounds value.
-     * @param {object} options Optional behavior flags.
-     * @param {boolean} isCurrent Is current flag.
+      * @param {L.Map} map Leaflet map instance.
+      * @param {Array<[number,number]>} bounds Map points in latitude/longitude order.
+      * @param {LightboxMapFitOptions} options Leaflet viewport fit options.
+      * @param {function():boolean} isCurrent Guard confirming this map is still current.
      * @param {string} viewKey View key value.
-     * @param {*} currentLocationPoint Current location point value.
+     * @param {GalleryMapPoint|null} currentLocationPoint Current location point to center when enabled.
+     * @returns {void} Schedules the saved or automatic viewport after the map becomes usable.
      */
     function setInitialMapViewport(map, bounds, options, isCurrent = () => true, viewKey = '', currentLocationPoint = null) {
         requestAnimationFrame(() => {
@@ -8144,12 +8304,13 @@ export function setupGalleryLightbox() {
      *
      * Used by browser-side gallery behavior.
      *
-     * @param {*} map Map value.
-     * @param {*} bounds Bounds value.
-     * @param {object} options Optional behavior flags.
-     * @param {boolean} isCurrent Is current flag.
+      * @param {L.Map} map Leaflet map instance.
+      * @param {Array<[number,number]>} bounds Map points in latitude/longitude order.
+      * @param {LightboxMapFitOptions} options Leaflet viewport fit options.
+      * @param {function():boolean} isCurrent Guard confirming this map is still current.
      * @param {string} viewKey View key value.
-     * @param {*} currentLocationPoint Current location point value.
+     * @param {GalleryMapPoint|null} currentLocationPoint Current location point to center when enabled.
+     * @returns {void} Schedules bounded viewport reapplication while this map remains current.
      */
     function stabilizeMapAfterLayout(map, bounds, options, isCurrent = () => true, viewKey = '', currentLocationPoint = null) {
         // refreshDelays stores state or configuration for the gallery front-end flow.
@@ -8171,7 +8332,8 @@ export function setupGalleryLightbox() {
         /**
      * Handles wait for element size behavior for the gallery UI.
      *
-     * @param {*} element Value supplied by the caller or event context.
+      * @param {HTMLElement} element Map canvas whose visible dimensions are awaited.
+         * @returns {Promise<void>} Resolves after a visible nonzero layout is observed or the bounded paint attempts finish.
      */
     async function waitForElementSize(element) {
         for (let attempt = 0; attempt < 12; attempt += 1) {
@@ -8225,8 +8387,8 @@ export function setupGalleryLightbox() {
         /**
      * Parse a serialized map marker or route payload.
      *
-     * @param {*} json Value supplied by the caller or event context.
-     * @return {{title: string, points: Array, geometry: *, sourceType: string} }.
+      * @param {string} json Serialized marker or route payload from the DOM.
+     * @returns {NormalizedGalleryMapPayload} Normalized marker/route data with an empty shape when JSON is invalid.
      */
     function parseMapPayload(json) {
         try {
@@ -8247,6 +8409,7 @@ export function setupGalleryLightbox() {
      * underneath the pointer and can turn a rapid second click into a fullscreen toggle.
      *
      * @param {boolean} preserveMapSplit Keep the fullscreen split map mounted.
+     * @returns {void} Closes transient map surfaces while retaining an owned fullscreen split map.
      */
     function closeMapSurfaceForPhotoNavigation(preserveMapSplit = false) {
         if (overlay instanceof HTMLElement && cards.length > 0 && !preserveMapSplit && lightboxMapSplit instanceof HTMLElement && !lightboxMapSplit.hidden) {
@@ -8255,7 +8418,12 @@ export function setupGalleryLightbox() {
         closeMapOverlay(false);
     }
 
-    /** Abort the latest popup intent without cancelling shared metadata range requests. */
+    /**
+     * Abort the latest popup intent so a deferred callback discards it.
+     * Shared metadata range requests keep running for other views.
+     *
+     * @returns {void} Clears the navigation owner and aborts its controller when present.
+     */
     function cancelMapPhotoNavigation() {
         const navigation = mapPhotoNavigationController;
         mapPhotoNavigationController = null;
@@ -8264,7 +8432,7 @@ export function setupGalleryLightbox() {
 
     /**
      * Check ownership before deferred work, photo commits, and page fallbacks.
-     * @param {object} target Snapshot of the viewer/map that originated the selection.
+     * @param {MapPhotoNavigationTarget} target Snapshot of the viewer/map that originated the selection.
      * @param {AbortController} navigation Latest selection's cancellation scope.
      * @return {boolean} Whether the originating interaction is still active.
      */
@@ -8367,6 +8535,7 @@ export function setupGalleryLightbox() {
      * action changes only the photo pane and keeps the map interaction surface stable.
      *
      * @param {Element} mapPhotoLink Popup link carrying image and gallery metadata.
+     * @returns {void} Defers the owned popup selection until Leaflet finishes event dispatch.
      */
     function scheduleMapPhotoLinkNavigation(mapPhotoLink) {
         cancelMapPhotoNavigation();
@@ -8387,7 +8556,7 @@ export function setupGalleryLightbox() {
                     mapPhotoNavigationController = null;
                 }
             });
-        }, 0);
+        }, MAP_POPUP_NAVIGATION_DISPATCH_DELAY_MILLISECONDS);
     }
 
 
@@ -8397,7 +8566,7 @@ export function setupGalleryLightbox() {
      *
      * Used by browser-side gallery behavior.
      *
-     * @param {*} point Point value.
+      * @param {GalleryMapPoint} point Authorized normalized marker data used by the popup.
      * @return {string} Text result for the caller.
      */
     function mapPopupHtml(point) {
@@ -8433,8 +8602,8 @@ export function setupGalleryLightbox() {
      *
      * Used by browser-side gallery behavior.
      *
-     * @param {*} value Value to process.
-     * @return {*} Result value for the caller.
+      * @param {unknown} value Value converted to text before escaping.
+     * @returns {string} Escaped text safe for insertion into HTML text content.
      */
     function escapeHtml(value) {
         return String(value).replace(/[&<>"]/g, (character) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[character]));
@@ -8446,8 +8615,8 @@ export function setupGalleryLightbox() {
      *
      * Used by browser-side gallery behavior.
      *
-     * @param {*} value Value to process.
-     * @return {object} Object result for the caller.
+      * @param {unknown} value Value converted to text before escaping.
+     * @returns {string} Text safe for insertion into a quoted HTML attribute.
      */
     function escapeAttribute(value) {
         return escapeHtml(value).replace(/'/g, '&#039;');

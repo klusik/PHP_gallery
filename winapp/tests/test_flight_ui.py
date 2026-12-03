@@ -41,6 +41,7 @@ from uploader.models import ActivityEvent, ImportItem, ImportJob
 from uploader.state_store import ActivityWriter, JobStateStore
 
 
+# Purpose: Bound event barriers and worker joins in these synchronization tests.
 # Type: float; Units: seconds; Scope: flight UI worker race tests.
 # Consumers: event synchronization and thread joins below.
 # Rationale: a broken background barrier must fail without a long suite hang.

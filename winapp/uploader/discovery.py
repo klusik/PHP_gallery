@@ -419,18 +419,36 @@ class DiscoveryResult:
 
     @property
     def bytes_total(self) -> int:
-        """Return accepted source bytes."""
+        """Return the nonnegative byte total for accepted import items.
+
+        Returns:
+            int: Sum of accepted item sizes, with negative sizes treated as zero.
+        """
         return sum(max(0, item.size) for item in self.items)
 
 
 def _unsupported_key(path: Path) -> str:
-    """Return a stable extension/reason bucket for unsupported input."""
+    """Return a stable extension bucket for unsupported input.
+
+    Args:
+        path (Path): Unsupported source path.
+    Returns:
+        str: Lowercase filename suffix, or ``no extension`` when absent.
+    """
     suffix = path.suffix.lower()
     return suffix if suffix else "no extension"
 
 
 def discover_selected_files(paths: Iterable[Path], supported_suffixes: Set[str]) -> DiscoveryResult:
-    """Validate an explicit multi-file selection without silently dropping entries."""
+    """Validate an explicit file selection without silently dropping entries.
+
+    Args:
+        paths (Iterable[Path]): User-selected source paths.
+        supported_suffixes (Set[str]): Accepted lowercase file suffixes.
+    Returns:
+        DiscoveryResult: Supported unique files and counts for missing,
+            unreadable or unsupported selections.
+    """
     result = DiscoveryResult()
     seen: Set[str] = set()
     for raw in paths:
@@ -451,7 +469,16 @@ def discover_selected_files(paths: Iterable[Path], supported_suffixes: Set[str])
 
 
 def discover_folder(folder: Path, supported_suffixes: Set[str], recursive: bool = False) -> DiscoveryResult:
-    """Discover supported regular files in one folder, optionally recursively."""
+    """Discover supported files in one folder, optionally recursively.
+
+    Args:
+        folder (Path): Folder selected as an import source.
+        supported_suffixes (Set[str]): Accepted lowercase file suffixes.
+        recursive (bool): Whether descendant directories are traversed.
+    Returns:
+        DiscoveryResult: Supported file items, unsupported-extension counts,
+            and a warning when the selected folder is unavailable.
+    """
     result = DiscoveryResult()
     folder = Path(folder)
     if not folder.is_dir():
@@ -513,7 +540,14 @@ def inspect_folder_counts(
 
 
 def _zip_entry_reason(info: zipfile.ZipInfo) -> Optional[str]:
-    """Return a path/link rejection reason for one ZIP entry, if unsafe."""
+    """Return a path/link rejection reason for one ZIP entry, if unsafe.
+
+    Args:
+        info (zipfile.ZipInfo): Archive entry metadata to inspect.
+    Returns:
+        Optional[str]: Stable refusal reason for absolute, traversing, linked,
+            reparse-like or NUL-containing paths; otherwise ``None``.
+    """
     name = info.filename
     if "\x00" in name:
         return "NUL byte in archive path"
@@ -535,7 +569,18 @@ def _zip_entry_reason(info: zipfile.ZipInfo) -> Optional[str]:
 
 
 def _safe_destination(staging_dir: Path, archive_name: str, used_names: Set[str]) -> Path:
-    """Return a collision-safe flat destination using the archive basename."""
+    """Return a collision-safe flat destination using the archive basename.
+
+    Args:
+        staging_dir (Path): Job-owned directory receiving the extracted file.
+        archive_name (str): Original archive member path.
+        used_names (Set[str]): Mutable case-insensitive names already allocated
+            in this staging set.
+    Returns:
+        Path: Destination beneath ``staging_dir`` with a sanitized basename and
+            deterministic numeric suffix when a name collides. ``used_names``
+            is updated with the allocated lowercase name.
+    """
     base = Path(archive_name.replace("\\", "/")).name.strip()
     if not base:
         base = "image"

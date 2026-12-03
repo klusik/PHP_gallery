@@ -184,8 +184,8 @@ function gallery_upload_entry_order_compare(string $left, string $right): int
 /**
  * Return upload entries when files were provided, or an empty list when the file picker was left empty.
  *
- * @param ?array $files Files value.
- * @return array Structured result data for the caller.
+ * @param ?array{name?:list<string>,error?:list<int>,tmp_name?:list<string>,size?:list<int>} $files PHP multi-file upload descriptor.
+ * @return list<array{tmp_name:string,name:string,size:int}> Validated image uploads in request order, or an empty list when no files were selected.
  */
 function gallery_upload_entries_or_empty(?array $files): array
 {
@@ -202,9 +202,9 @@ function gallery_upload_entries_or_empty(?array $files): array
 }
 
 /**
- * Handles heic conversion supported logic for the gallery application.
+ * Return whether this server can decode HEIC or HEIF uploads with Imagick.
  *
- * @return mixed Result produced by this operation.
+ * @return bool True when an Imagick HEIC or HEIF decoder is available.
  */
 function heic_conversion_supported(): bool
 {
@@ -226,9 +226,9 @@ function heic_conversion_supported(): bool
 }
 
 /**
- * Handles raw conversion supported logic for the gallery application.
+ * Return whether this server can decode DNG uploads and write their display masters.
  *
- * @return mixed Result produced by this operation.
+ * @return bool True when the required DNG, WebP, and JPEG delegates are available.
  */
 function raw_conversion_supported(): bool
 {
@@ -279,8 +279,8 @@ function dng_conversion_supported(): bool
 /**
  * Normalize the browser-side upload format preference.
  *
- * @param mixed $value Value to process.
- * @return string Text result for the caller.
+ * @param scalar|array<array-key,mixed>|Stringable|resource|null $value Browser or stored value cast to text before normalization; unsupported cast text uses the historic default.
+ * @return 'server_supported'|'phone_jpeg' Canonical picker preference.
  */
 function admin_upload_client_format_mode_normalize(mixed $value): string
 {
@@ -320,8 +320,8 @@ function admin_upload_client_format_mode_validate(mixed $value): string
 /**
  * Persist one strictly validated Admin upload source-format preference.
  *
- * @param mixed $value Candidate source-format mode.
- * @return string Persisted canonical mode.
+ * @param scalar $value Candidate source-format mode; validation accepts only scalar values whose trimmed lowercase text is supported.
+ * @return 'server_supported'|'phone_jpeg' Persisted canonical mode.
  */
 function save_admin_upload_client_format_mode(mixed $value): string
 {
@@ -359,8 +359,8 @@ function admin_upload_auto_rename_setting_normalize(mixed $value): string
 /**
  * Persist one strictly normalized upload-time automatic rename preference.
  *
- * @param mixed $value Candidate checkbox value.
- * @return string Persisted canonical 1 or 0 value.
+ * @param bool|int|string $value Checkbox value; only booleans and exact 0/1 integer or string forms are accepted.
+ * @return '0'|'1' Persisted canonical checkbox value.
  */
 function save_admin_upload_auto_rename_setting(mixed $value): string
 {
@@ -402,6 +402,7 @@ function admin_upload_auto_rename_enabled(): bool
  * Persist the upload-time auto-rename preference.
  *
  * @param bool $enabled Enabled flag.
+ * @return void
  */
 function set_admin_upload_auto_rename_enabled(bool $enabled): void
 {
@@ -1024,10 +1025,10 @@ function upload_error_message(int $error): string
 }
 
 /**
- * Handles safe uploaded image filename logic for the gallery application.
+ * Convert an uploaded filename to a safe slug while retaining its extension.
  *
- * @param mixed $name Input used by this operation.
- * @return mixed Result produced by this operation.
+ * @param string $name Original uploaded filename.
+ * @return string Slugified basename with the original extension, lowercased.
  */
 function safe_uploaded_image_filename(string $name): string
 {
@@ -1039,11 +1040,11 @@ function safe_uploaded_image_filename(string $name): string
 }
 
 /**
- * Handles unique gallery upload target logic for the gallery application.
+ * Choose an unused safe filename and absolute target path inside a gallery.
  *
- * @param mixed $gallery Input used by this operation.
- * @param mixed $filename Input used by this operation.
- * @return mixed Result produced by this operation.
+ * @param array<string,mixed> $gallery Gallery row containing its folder_path and id.
+ * @param string $filename Original or prepared upload filename.
+ * @return array{0:string,1:string} Unique stored filename and its absolute gallery target path.
  */
 function unique_gallery_upload_target(array $gallery, string $filename): array
 {

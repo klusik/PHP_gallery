@@ -67,7 +67,7 @@ function admin_render_profile_enabled(): bool
 /**
  * Return the mutable admin profiler state for this request.
  *
- * @return array Structured result data for the caller.
+ * @return array{started_at:float,route:string,counters:array<string,int>,timers:array<string,array{count:int,total_ms:float,max_ms:float}>,events:list<array<string,mixed>>,...} Mutable request-local profiling state.
  */
 function &admin_render_profile_state(): array
 {
@@ -105,6 +105,7 @@ function &admin_render_profile_state(): array
  * Start one named admin dashboard profile request.
  *
  * @param string $route Route value.
+ * @return void Resets the active profile start time and route when profiling is enabled.
  */
 function admin_render_profile_start(string $route): void
 {
@@ -121,6 +122,7 @@ function admin_render_profile_start(string $route): void
  *
  * @param string $counter Counter value.
  * @param int $amount Amount value.
+ * @return void Adds the amount to the named request-local counter when enabled.
  */
 function admin_render_profile_count(string $counter, int $amount = 1): void
 {
@@ -139,6 +141,7 @@ function admin_render_profile_count(string $counter, int $amount = 1): void
  *
  * @param string $counter Counter value.
  * @param int $value Value to process.
+ * @return void Replaces the named request-local counter when enabled.
  */
 function admin_render_profile_set_counter(string $counter, int $value): void
 {
@@ -209,7 +212,7 @@ function admin_render_profile_span(string $timer, callable $callback): mixed
  * @return T Result value for the caller.
  * @template T
  */
-function admin_render_profile_db(string $timer, callable $callback)
+function admin_render_profile_db(string $timer, callable $callback): mixed
 {
     if (!admin_render_profile_enabled()) {
         return $callback();
@@ -233,7 +236,7 @@ function admin_render_profile_db(string $timer, callable $callback)
  * @return T Result value for the caller.
  * @template T
  */
-function admin_render_profile_schema(string $timer, callable $callback)
+function admin_render_profile_schema(string $timer, callable $callback): mixed
 {
     admin_render_profile_count('schema_checks');
     return admin_render_profile_span($timer, $callback);
@@ -247,7 +250,7 @@ function admin_render_profile_schema(string $timer, callable $callback)
  * @return T Result value for the caller.
  * @template T
  */
-function admin_render_profile_setting_read(string $timer, callable $callback)
+function admin_render_profile_setting_read(string $timer, callable $callback): mixed
 {
     admin_render_profile_count('app_setting_reads');
     return admin_render_profile_span($timer, $callback);
@@ -261,7 +264,7 @@ function admin_render_profile_setting_read(string $timer, callable $callback)
  * @return T Result value for the caller.
  * @template T
  */
-function admin_render_profile_setting_write(string $timer, callable $callback)
+function admin_render_profile_setting_write(string $timer, callable $callback): mixed
 {
     admin_render_profile_count('app_setting_writes');
     return admin_render_profile_span($timer, $callback);

@@ -31,9 +31,34 @@
  *   2026-06-18
  */
 
-// BENCHMARK_DIAGNOSTICS_VERSION must match the PHP service response before any run is accepted.
+/**
+ * Match the browser serializer and server diagnostics protocol before accepting runs.
+ * Type: string. Units: version identifier. Scope: one benchmark protocol cohort.
+ * Consumers: runGalleryBenchmark() version check and status text.
+ * Rationale: prevent incompatible browser and PHP measurements from being mixed.
+ */
 const BENCHMARK_DIAGNOSTICS_VERSION = '20260820-benchmark-diagnostics-v4.2';
+/**
+ * Name the temporary cookie that correlates iframe media requests with benchmark runs.
+ * Type: string. Units: cookie name. Scope: same-origin benchmark iframe requests.
+ * Consumers: setBenchmarkMediaContextCookie() and clearBenchmarkMediaContextCookie().
+ * Rationale: keep media correlation scoped to the current measured lightbox exercise.
+ */
 const BENCHMARK_MEDIA_COOKIE_NAME = 'gallery_benchmark_media_context';
+/**
+ * Bound hidden iframe loading while permitting the measured gallery request to finish.
+ * Type: number. Units: milliseconds. Scope: one browser benchmark iframe navigation.
+ * Consumers: loadBenchmarkFrame() timeout.
+ * Rationale: preserve the existing upper bound for a complete gallery load.
+ */
+const BENCHMARK_FRAME_LOAD_TIMEOUT_MILLISECONDS = 120000;
+/**
+ * Defer iframe-load promise settlement until the current load event dispatch ends.
+ * Type: number. Units: milliseconds. Scope: completed benchmark iframe loads.
+ * Consumers: loadBenchmarkFrame() settled callback.
+ * Rationale: preserve zero-delay task ordering after the native load event.
+ */
+const BENCHMARK_FRAME_LOAD_SETTLE_DELAY_MILLISECONDS = 0;
 
 /**
  * Return the first matching element inside a benchmark panel.
@@ -70,6 +95,7 @@ function boundedDatasetInteger(element, name, fallback, min, max) {
  * @param {HTMLElement} panel Benchmark root element.
  * @param {string} message Status message.
  * @param {number} percent Progress percent.
+ * @returns {void} Updates progress visibility, value and status text.
  */
 function updateBenchmarkStatus(panel, message, percent) {
     const progress = benchmarkPanelElement(panel, '[data-gallery-benchmark-progress]');
@@ -91,6 +117,7 @@ function updateBenchmarkStatus(panel, message, percent) {
  *
  * @param {HTMLElement} panel Benchmark root element.
  * @param {Record<string, unknown>} summary Benchmark summary.
+ * @returns {void} Replaces the panel summary text when its target exists.
  */
 function updateBenchmarkSummary(panel, summary) {
     const target = benchmarkPanelElement(panel, '[data-gallery-benchmark-summary]');
@@ -169,6 +196,8 @@ async function postBenchmarkJson(url, fields) {
  * The lightbox module sets this cookie only while benchmark media activity is being
  * observed. Clearing it before navigation prevents cached state from a previous run
  * from tagging unrelated gallery resources.
+ *
+ * @returns {void} Expires the benchmark media correlation cookie for this document.
  */
 function clearBenchmarkMediaContextCookie() {
     const secure = window.location.protocol === 'https:' ? '; Secure' : '';
@@ -183,6 +212,7 @@ function clearBenchmarkMediaContextCookie() {
  * @param {Window} targetWindow Same-origin iframe window.
  * @param {string} token Benchmark token.
  * @param {number} runIndex One-based benchmark run.
+ * @returns {void} Sets a run-scoped correlation cookie in the same-origin iframe.
  */
 function setBenchmarkMediaContextCookie(targetDocument, targetWindow, token, runIndex) {
     const secure = targetWindow.location.protocol === 'https:' ? '; Secure' : '';
@@ -262,7 +292,13 @@ async function runBenchmarkLayerProbe(targetWindow, rawUrl, kind, token, runInde
 /**
  * Run paired static and PHP probes for one benchmark phase.
  *
- * @return {Promise<Record<string, unknown>>} Layer probe pair.
+ * @param {Window} targetWindow Same-origin window used for both probes.
+ * @param {string} staticProbeUrl URL for the static probe.
+ * @param {string} phpProbeUrl URL for the PHP probe.
+ * @param {string} token Benchmark token used by both probes.
+ * @param {number} runIndex One-based benchmark run.
+ * @param {string} phase Probe phase label.
+ * @returns {Promise<{phase:string, static:Record<string, unknown>, php:Record<string, unknown>}>} Paired probe results.
  */
 async function runBenchmarkLayerProbePair(targetWindow, staticProbeUrl, phpProbeUrl, token, runIndex, phase) {
     const staticProbe = await runBenchmarkLayerProbe(targetWindow, staticProbeUrl, 'static', token, runIndex, phase);
@@ -340,7 +376,7 @@ function loadBenchmarkFrame(frame, url, timeoutMs) {
             settled = true;
             window.clearTimeout(timer);
             const elapsedMs = performance.now() - startedAt;
-            window.setTimeout(() => resolve({elapsedMs}), 0);
+            window.setTimeout(() => resolve({elapsedMs}), BENCHMARK_FRAME_LOAD_SETTLE_DELAY_MILLISECONDS);
         };
         frame.src = url;
     });
@@ -367,6 +403,7 @@ function serializeServerTiming(metrics) {
  * Return a serializable copy of a PerformanceNavigationTiming entry.
  *
  * @param {PerformanceNavigationTiming|PerformanceEntry|undefined} entry Navigation timing entry.
+ * @param {number} timeOriginMs Browser time origin in epoch milliseconds, or zero to omit absolute timestamps.
  * @return {Record<string, number|string|Array<Record<string, number|string>>>} Serializable timing object.
  */
 function serializeNavigationTiming(entry, timeOriginMs = 0) {
@@ -447,9 +484,9 @@ function navigationTimingBreakdown(entry) {
     /**
      * Return one non-negative duration between two navigation timing fields.
      *
-     * @param {string} end Ending field name.
-     * @param {string} start Starting field name.
-     * @return {number|null} Duration in milliseconds or null.
+    * @param {string} end Ending field name.
+    * @param {string} start Starting field name.
+    * @return {number|null} Duration in milliseconds or null.
      */
     const diff = (end, start) => (
         typeof entry[end] === 'number' && typeof entry[start] === 'number'
@@ -491,6 +528,7 @@ function resourceCacheKind(entry) {
  * Return a detailed serializable Resource Timing row.
  *
  * @param {PerformanceResourceTiming} entry Resource timing entry.
+ * @param {number} timeOriginMs Browser time origin in epoch milliseconds, or zero to omit absolute timestamps.
  * @return {Record<string, unknown>} Serializable resource timing row.
  */
 function serializeResourceTiming(entry, timeOriginMs = 0) {
@@ -531,7 +569,8 @@ function serializeResourceTiming(entry, timeOriginMs = 0) {
  *
  * @param {PerformanceResourceTiming[]} resources Resource timing entries.
  * @return {Record<string, unknown>} Resource timing summary.
- */
+ * @param {number} timeOriginMs Browser time origin in epoch milliseconds, or zero to omit absolute timestamps.
+*/
 function summarizeResourceTiming(resources, timeOriginMs = 0) {
     const summary = {
         count: resources.length,
@@ -791,7 +830,7 @@ function benchmarkDelay(milliseconds) {
 /**
  * Wait until a same-origin iframe condition is true or a timeout expires.
  *
- * @param {() => boolean} predicate Condition callback.
+ * @param {function():boolean} predicate Same-origin condition to evaluate until it succeeds or times out.
  * @param {number} timeoutMs Maximum wait duration.
  * @param {number} pollMs Poll interval.
  * @return {Promise<boolean>} True when the condition became true.
@@ -892,6 +931,8 @@ async function runPostLightboxProbe(frame, publicUrl, token, runIndex) {
  * @param {string} token Benchmark token.
  * @param {number} runIndex One-based run number.
  * @return {Promise<Record<string, unknown>>} Scenario diagnostics.
+ * @param {string} staticProbeUrl Static probe URL for before and after timing.
+ * @param {string} phpProbeUrl PHP probe URL for before and after timing.
  */
 async function runBenchmarkLightboxScenario(frame, publicUrl, token, runIndex, staticProbeUrl, phpProbeUrl) {
     const result = {
@@ -1045,7 +1086,8 @@ async function runBenchmarkLightboxScenario(frame, publicUrl, token, runIndex, s
  *
  * @param {HTMLElement} panel Benchmark root element.
  * @param {string} downloadUrl Download URL.
- */
+ * @returns {void} Enables the download anchor and assigns its URL when it exists.
+*/
 function enableBenchmarkDownload(panel, downloadUrl) {
     const download = benchmarkPanelElement(panel, '[data-gallery-benchmark-download]');
     if (!(download instanceof HTMLAnchorElement)) {
@@ -1060,7 +1102,8 @@ function enableBenchmarkDownload(panel, downloadUrl) {
  * Run all benchmark passes for one panel.
  *
  * @param {HTMLElement} panel Benchmark root element.
- */
+ * @returns {Promise<void>} Runs measured passes and reports status or failure in the panel.
+*/
 async function runGalleryBenchmark(panel) {
     const startButton = benchmarkPanelElement(panel, '[data-gallery-benchmark-start]');
     const galleryId = boundedDatasetInteger(panel, 'galleryId', 0, 0, Number.MAX_SAFE_INTEGER);
@@ -1100,7 +1143,7 @@ async function runGalleryBenchmark(panel) {
             updateBenchmarkStatus(panel, `Run ${runIndex}/${effectiveRunsTotal}: loading gallery in hidden iframe...`, percentBefore);
             clearBenchmarkMediaContextCookie();
             const frameUrl = buildBenchmarkFrameUrl(publicUrl, token, runIndex);
-            const frameResult = await loadBenchmarkFrame(frame, frameUrl, 120000);
+            const frameResult = await loadBenchmarkFrame(frame, frameUrl, BENCHMARK_FRAME_LOAD_TIMEOUT_MILLISECONDS);
             updateBenchmarkStatus(panel, `Run ${runIndex}/${effectiveRunsTotal}: collecting baseline browser timing...`, percentBefore + (20 / effectiveRunsTotal));
             const browserPayload = await collectBenchmarkBrowserTiming(frame, frameResult.elapsedMs);
             updateBenchmarkStatus(panel, `Run ${runIndex}/${effectiveRunsTotal}: exercising lightbox lifecycle...`, percentBefore + (35 / effectiveRunsTotal));
@@ -1131,7 +1174,8 @@ async function runGalleryBenchmark(panel) {
 
 /**
  * Attach gallery benchmark behavior to admin-only public gallery panels.
- */
+ * @returns {void} Binds each eligible benchmark start button once.
+*/
 export function setupAdminGalleryBenchmark() {
     document.querySelectorAll('[data-gallery-benchmark]').forEach((panel) => {
         const startButton = benchmarkPanelElement(panel, '[data-gallery-benchmark-start]');

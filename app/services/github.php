@@ -83,7 +83,7 @@ function cms_github_api_cache_path(string $url): string
  * Read cached GitHub API metadata and response body for one URL.
  *
  * @param string $url URL used by this workflow.
- * @return array Structured result data for the caller.
+ * @return array<string,mixed> Cached response payload fields (`url`, `cached_at`, `status`, `etag`, `last_modified`, `headers`, and `body`), or an empty array when absent or invalid.
  */
 function cms_github_api_read_cache(string $url): array
 {
@@ -503,7 +503,7 @@ function cms_github_api_raw_get(
     // $requestHeaders stores all headers after removing empty values.
     $requestHeaders = array_values(array_filter(
         array_merge($baseHeaders, $headers),
-        static fn($header): bool => is_string($header) && trim($header) !== '',
+        static fn(mixed $header): bool => is_string($header) && trim($header) !== '',
     ));
 
     if (function_exists('curl_init')) {

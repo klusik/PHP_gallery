@@ -140,7 +140,17 @@ function smart_gallery_model_has_any(): bool
     );
 }
 
-/** Return all Smart Gallery definitions for the Admin list. */
+/**
+ * Read the stored Smart Gallery definitions for the Admin list.
+ *
+ * @return list<array{
+ *     id:int|string,title:string,slug:string,description:string|null,
+ *     rules_json:string,rule_version:int|string,enabled:int|string,
+ *     visibility:string,sort_mode:string,sort_direction:string,created_at:string,
+ *     updated_at:string,placement_mode?:string,parent_gallery_id?:int|string|null,
+ *     presentation_json?:string|null
+ * }> Definition rows ordered by title and then ID.
+ */
 function smart_gallery_model_all(): array
 {
     return db()
@@ -252,7 +262,18 @@ function smart_gallery_model_all_placements(bool $metadataReady): array
         ->fetchAll();
 }
 
-/** Find one Smart Gallery definition by id. */
+/**
+ * Find one stored Smart Gallery definition regardless of publication state.
+ *
+ * @param int $id Persistent Smart Gallery identifier.
+ * @return array{
+ *     id:int|string,title:string,slug:string,description:string|null,
+ *     rules_json:string,rule_version:int|string,enabled:int|string,
+ *     visibility:string,sort_mode:string,sort_direction:string,created_at:string,
+ *     updated_at:string,placement_mode?:string,parent_gallery_id?:int|string|null,
+ *     presentation_json?:string|null
+ * }|null Stored definition including supported optional columns, or null when absent.
+ */
 function smart_gallery_model_find(int $id): ?array
 {
     $stmt = db()->prepare('SELECT * FROM smart_galleries WHERE id = ? LIMIT 1');
@@ -379,7 +400,12 @@ function smart_gallery_model_slug_exists(string $slug, int $excludeId): bool
     return (bool) $stmt->fetchColumn();
 }
 
-/** Delete one Smart Gallery definition. */
+/**
+ * Delete one stored Smart Gallery definition.
+ *
+ * @param int $id Persistent identifier of the definition to remove.
+ * @return void Executes the deletion. An absent identifier has no effect.
+ */
 function smart_gallery_model_delete(int $id): void
 {
     $stmt = db()->prepare('DELETE FROM smart_galleries WHERE id = ?');
@@ -612,7 +638,15 @@ function smart_gallery_model_remove_placement(
     return $stmt->rowCount() > 0;
 }
 
-/** Return every physical gallery row for service-layer access filtering. */
+/**
+ * Return the physical gallery rows used by the source-access filter.
+ *
+ * @return list<array{
+ *     id:int|string,parent_id?:int|string|null,title:string,slug:string,
+ *     folder_path:string,url_path?:string|null,visibility?:string|null,
+ *     access_mode?:string|null,nsfw_enabled?:int|string|null,...
+ * }> Complete stored rows in ID order, including optional access columns.
+ */
 function smart_gallery_model_all_source_galleries(): array
 {
     return db()->query('SELECT * FROM galleries ORDER BY id')->fetchAll();
@@ -1377,7 +1411,12 @@ function smart_gallery_model_tag_name(
     return $value === false ? null : (string) $value;
 }
 
-/** Return one physical gallery display title or null when the reference is missing. */
+/**
+ * Read the display title for a physical gallery reference.
+ *
+ * @param int $galleryId Identifier stored in the Smart Gallery rule.
+ * @return string|null Current title, or null when the physical gallery is missing.
+ */
 function smart_gallery_model_gallery_title(int $galleryId): ?string
 {
     $stmt = db()->prepare('SELECT title FROM galleries WHERE id = ?');
@@ -1739,7 +1778,12 @@ function smart_gallery_model_compile_scalar(
     );
 }
 
-/** Return a reusable SQL non-empty test for a trusted column expression. */
+/**
+ * Build the internal SQL test used to match populated rule fields.
+ *
+ * @param string $column Model-owned SQL column expression.
+ * @return string Predicate requiring a non-null and non-blank trimmed value.
+ */
 function smart_gallery_model_nonempty_sql(string $column): string
 {
     return '(' . $column . ' IS NOT NULL AND TRIM(' . $column . ") <> '')";
@@ -1802,7 +1846,12 @@ function smart_gallery_model_result_query(
     return ['where' => $where, 'params' => $params, 'order' => $order];
 }
 
-/** Return the hardcoded safe primary sort expression for one supported mode. */
+/**
+ * Select the fixed model expression for the requested image sort mode.
+ *
+ * @param string $mode Sort mode normalized by the Smart Gallery service.
+ * @return string Qualified column or title fallback expression, using capture time for unknown modes.
+ */
 function smart_gallery_model_order_column_sql(string $mode): string
 {
     return match ($mode) {
@@ -1815,7 +1864,13 @@ function smart_gallery_model_order_column_sql(string $mode): string
     };
 }
 
-/** Return a hardcoded safe ORDER BY expression for one supported mode. */
+/**
+ * Construct the stable image ordering for a Smart Gallery query.
+ *
+ * @param string $mode Image sort mode used to choose the primary expression.
+ * @param string $direction Ascending only for `asc`; all other values select descending.
+ * @return string ORDER BY expression using image ID as a same-direction tie breaker.
+ */
 function smart_gallery_model_order_sql(string $mode, string $direction): string
 {
     $directionSql = $direction === 'asc' ? 'ASC' : 'DESC';

@@ -40,6 +40,16 @@ use function Gallery\Core\asset_url;
 use function Gallery\Core\e;
 
 /**
+ * Default maximum characters shown in a gallery-description excerpt.
+ * Type: integer.
+ * Units: Unicode characters when mbstring is available, otherwise bytes.
+ * Scope: public gallery description excerpt default only.
+ * Consumers: view_gallery_description_markdown_excerpt callers omitting the limit.
+ * Rationale: preserve a compact excerpt that fits the existing public gallery layout.
+ */
+const GALLERY_DESCRIPTION_EXCERPT_CHARACTER_LIMIT = 360;
+
+/**
  * Handle view gallery description utf8 excerpt.
  *
  * Used by server-rendered view helpers.
@@ -76,7 +86,7 @@ function view_gallery_description_utf8_excerpt(string $text, int $limit): string
  */
 function view_gallery_description_markdown_excerpt(
     string $markdown,
-    int $limit = 360,
+    int $limit = GALLERY_DESCRIPTION_EXCERPT_CHARACTER_LIMIT,
 ): string {
     $normalized = trim(str_replace(["\r\n", "\r"], "\n", $markdown));
     if ($normalized === '') {

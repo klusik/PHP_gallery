@@ -177,7 +177,7 @@ function viewer_remember_cookie_parse(string $value): ?array
  * header emission and the request cookie mirror.
  *
  * @param array{selector:string,verifier:string,expires_at:string} $credential Viewer persistent credential.
- * @return ?array{name:string,value:string,expires_at:int,path:string,secure:bool,httponly:bool,samesite:string}
+ * @return ?array{name:string,value:string,expires_at:int,path:string,secure:bool,httponly:bool,samesite:string} Cookie instruction for the valid credential, or null when viewer storage/transport is unavailable or the credential is invalid or expired.
  */
 function viewer_remember_cookie_set(array $credential): ?array
 {
@@ -204,7 +204,7 @@ function viewer_remember_cookie_set(array $credential): ?array
 /**
  * Build the dedicated viewer remember-cookie clearing instruction.
  *
- * @return array{name:string,value:string,expires_at:int,path:string,secure:bool,httponly:bool,samesite:string}
+ * @return array{name:string,value:string,expires_at:int,path:string,secure:bool,httponly:bool,samesite:string} Expired secure viewer-cookie instruction with an empty value.
  */
 function viewer_remember_cookie_clear(): array
 {

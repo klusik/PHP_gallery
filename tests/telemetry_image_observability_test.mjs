@@ -30,6 +30,9 @@ import vm from 'node:vm';
 import {fileURLToPath} from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+/** Minimal DOM Element constructor used by the telemetry module's instance checks. */
+class Element {}
 const source = fs.readFileSync(path.join(root, 'public/assets/usage.js'), 'utf8');
 const payloads = [];
 const listeners = new Map();
@@ -37,9 +40,11 @@ const storage = new Map();
 let nowMs = 1000;
 
 const sessionStorage = {
+    /** Read a stored session value. @param {string} key Storage key. @returns {string|null} Stored value or absence. */
     getItem(key) {
         return storage.has(key) ? storage.get(key) : null;
     },
+    /** Persist a stringified session value. @param {string} key Storage key. @param {string} value Value to persist. @returns {void} */
     setItem(key, value) {
         storage.set(key, String(value));
     },
@@ -48,9 +53,16 @@ const sessionStorage = {
 const document = {
     fullscreenElement: null,
     visibilityState: 'visible',
+    /**
+     * Register a fixture event callback.
+     * @param {string} name Event name stored with the callback.
+     * @param {function(Event):void} handler Callback retained by the fixture.
+     * @returns {void} Stores the event callback without dispatching it.
+     */
     addEventListener(name, handler) {
         listeners.set(`document:${name}`, handler);
     },
+    /** Return no matching document node in this isolated telemetry context. @returns {null} The fixture has no DOM nodes. */
     querySelector() {
         return null;
     },
@@ -61,6 +73,7 @@ const navigator = {
     userAgent: 'Mozilla/5.0 Chrome/153.0.0.0',
     platform: 'Linux x86_64',
     language: 'en-US',
+    /** Keep transport on the deterministic fetch path. @returns {false} Beacon transport is declined. */
     sendBeacon() {
         return false;
     },
@@ -80,15 +93,24 @@ const window = {
     },
     PHPGalleryTelemetryLightboxOwner: 'native',
     crypto: {
+        /** Supply the stable session identifier used by the telemetry module. @returns {string} Fixture session identifier. */
         randomUUID() {
             return 'telemetry-image-observability-session';
         },
     },
     innerWidth: 1920,
+    /** Record a scheduled timer without firing it. @returns {number} Stable fixture timer handle. */
     setTimeout() {
         return 1;
     },
+    /** Accept timer cancellation in the inert timer fixture. @returns {void} */
     clearTimeout() {},
+    /**
+     * Register a fixture event callback.
+     * @param {string} name Event name stored with the callback.
+     * @param {function(Event):void} handler Callback retained by the fixture.
+     * @returns {void} Stores the event callback without dispatching it.
+     */
     addEventListener(name, handler) {
         listeners.set(`window:${name}`, handler);
     },
@@ -97,21 +119,24 @@ const window = {
 const context = vm.createContext({
     Blob,
     Date,
-    Element: class Element {},
+    Element,
     Math,
     Number,
     String,
     console,
     document,
+    /** Capture the telemetry JSON body. @param {string} _endpoint Endpoint under test. @param {{body?: string}} [options] Request options. @returns {Promise<{ok: boolean}>} Successful fixture response. */
     fetch(_endpoint, options) {
         payloads.push(JSON.parse(String(options?.body || '{}')));
         return Promise.resolve({ok: true});
     },
     navigator,
     performance: {
+        /** Return the controlled performance clock. @returns {number} Current fixture time in milliseconds. */
         now() {
             return nowMs;
         },
+        /** Return no browser performance entries. @returns {PerformanceEntryList} Empty entry list. */
         getEntriesByType() {
             return [];
         },

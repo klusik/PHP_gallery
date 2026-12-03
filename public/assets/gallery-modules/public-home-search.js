@@ -34,9 +34,37 @@
  */
 
 /**
+ * Maximum number of merged items shown by one public home search widget.
+ * Type: number.
+ * Units: visible result items.
+ * Scope: one public search result list.
+ * Consumers: limitPublicSearchResults().
+ * Rationale: keep the combined progressive result list compact. Value: 14.
+ */
+const PUBLIC_HOME_SEARCH_TOTAL_RESULT_LIMIT = 14;
+/**
+ * Maximum number of gallery results shown by one public home search widget.
+ * Type: number.
+ * Units: visible gallery results.
+ * Scope: one public search result list.
+ * Consumers: limitPublicSearchResults().
+ * Rationale: reserve a balanced share of the compact combined list for galleries. Value: 8.
+ */
+const PUBLIC_HOME_SEARCH_GALLERY_RESULT_LIMIT = 8;
+/**
+ * Maximum number of photo results shown by one public home search widget.
+ * Type: number.
+ * Units: visible photo results.
+ * Scope: one public search result list.
+ * Consumers: limitPublicSearchResults().
+ * Rationale: reserve a balanced share of the compact combined list for photos. Value: 8.
+ */
+const PUBLIC_HOME_SEARCH_PHOTO_RESULT_LIMIT = 8;
+
+/**
  * Return one stable identity for client-side result merging.
  *
- * @param {object} item Search result item.
+ * @param {{key?: string, type?: string, url?: string, title?: string}} item Search result identity fields.
  * @return {string} Stable merge key.
  */
 export function publicSearchResultIdentity(item) {
@@ -52,8 +80,8 @@ export function publicSearchResultIdentity(item) {
 /**
  * Compare public search result models using stable relevance ordering.
  *
- * @param {object} left Left result model.
- * @param {object} right Right result model.
+ * @param {{rank?: number|string, type?: string, title?: string, key?: string, url?: string}} left Left result model fields used for ordering and identity.
+ * @param {{rank?: number|string, type?: string, title?: string, key?: string, url?: string}} right Right result model fields used for ordering and identity.
  * @return {number} Sort comparator result.
  */
 export function comparePublicSearchResults(left, right) {
@@ -85,7 +113,7 @@ export function comparePublicSearchResults(left, right) {
  * @param {number} photoLimit Maximum visible photo items.
  * @return {Array<object>} Bounded result models.
  */
-export function limitPublicSearchResults(items, totalLimit = 14, galleryLimit = 8, photoLimit = 8) {
+export function limitPublicSearchResults(items, totalLimit = PUBLIC_HOME_SEARCH_TOTAL_RESULT_LIMIT, galleryLimit = PUBLIC_HOME_SEARCH_GALLERY_RESULT_LIMIT, photoLimit = PUBLIC_HOME_SEARCH_PHOTO_RESULT_LIMIT) {
     const bounded = [];
     let galleries = 0;
     let photos = 0;
@@ -158,6 +186,7 @@ export function publicSearchResponseIsCurrent(responseGeneration, activeGenerati
 
 /**
  * Attach behavior to every public search widget present on the current page.
+ * @return {void} Attaches interaction handlers to each public search widget in the document.
  */
 export function setupPublicHomeSearch() {
     const roots = document.querySelectorAll('[data-public-home-search]');
@@ -172,7 +201,7 @@ export function setupPublicHomeSearch() {
  * Attach behavior to one public search widget.
  *
  * @param {HTMLElement} root Search widget root element.
- * @return {void} Result value for the caller.
+ * @return {void} Attaches staged search, selection, and accessibility behavior when the widget is configured.
  */
 function setupOnePublicSearch(root) {
     const input = root.querySelector('[data-public-home-search-input]');

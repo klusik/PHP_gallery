@@ -49,6 +49,11 @@ use function Gallery\Core\url_for;
 
 /**
  * Return a bounded UTF-8-aware text prefix without requiring mbstring.
+ *
+ * @param string $value Source text to truncate.
+ * @param int $length Maximum output length; negative values are treated as zero.
+ * @return string Prefix containing at most the requested Unicode characters
+ *     when mbstring is available, or bytes in the fallback path.
  */
 function admin_test_run_text_prefix(string $value, int $length): string
 {

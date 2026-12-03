@@ -70,19 +70,31 @@ namespace Gallery\Services {
             : $default;
     }
 
-    /** Persist one in-memory application setting for the focused policy test. */
+    /** Persist one in-memory application setting for the focused policy test.
+     *
+     * @param string $key Setting identifier to update.
+     * @param string $value New serialized setting value.
+     * @return void Replace the value at the key in fixture state.
+     */
     function set_app_setting(string $key, string $value): void
     {
         $GLOBALS['feature_policy_core_settings'][$key] = $value;
     }
 
-    /** Return the in-memory Development Diagnostics state through the production adapter contract. */
+    /** Return the in-memory Development Diagnostics state through the production adapter contract.
+     *
+     * @return bool Whether the saved setting enables Development Diagnostics.
+     */
     function dev_mode_enabled(): bool
     {
         return app_setting('dev_mode_enabled', '0') !== '0';
     }
 
-    /** Persist the in-memory Development Diagnostics state through the production adapter contract. */
+    /** Persist the in-memory Development Diagnostics state through the production adapter contract.
+     *
+     * @param bool $enabled Whether Development Diagnostics should be enabled.
+     * @return void Save the corresponding '1' or '0' setting value.
+     */
     function set_dev_mode_enabled(bool $enabled): void
     {
         set_app_setting('dev_mode_enabled', $enabled ? '1' : '0');
@@ -102,7 +114,12 @@ namespace {
     use function Gallery\Services\set_feature_capability_enabled;
     use function Gallery\Services\set_feature_flag_enabled;
 
-    /** Throw when one canonical feature-policy expectation fails. */
+    /** Throw when one canonical feature-policy expectation fails.
+     *
+     * @param bool $condition Whether the asserted registry contract holds.
+     * @param string $label Failure explanation.
+     * @return void Throw RuntimeException when the condition is false.
+     */
     function feature_policy_core_assert(bool $condition, string $label): void
     {
         if (!$condition) {
@@ -110,7 +127,12 @@ namespace {
         }
     }
 
-    /** Return true when a validator result starts with the expected error code. */
+    /** Return true when a validator result starts with the expected error code.
+     *
+     * @param list<string> $errors Ordered validation error identifiers/messages.
+     * @param string $prefix Expected error-code prefix.
+     * @return bool Whether any error starts with the supplied prefix.
+     */
     function feature_policy_core_has_error(array $errors, string $prefix): bool
     {
         foreach ($errors as $error) {

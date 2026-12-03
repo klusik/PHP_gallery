@@ -65,6 +65,7 @@ function view_render_admin_select_options(array $rows): string
  * Render the shared tag-suggestion datalist.
  *
  * @param array<int,string> $names Controller-prepared tag names.
+ * @return void Renders the shared tag-suggestion datalist.
  */
 function view_render_tag_datalist(array $names): void
 {

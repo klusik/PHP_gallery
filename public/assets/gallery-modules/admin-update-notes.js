@@ -11,6 +11,7 @@
 
 /**
  * Purpose: Own the latest selection request for each viewer.
+ * Type: WeakMap<HTMLElement, AbortController>.
  * Units: one abort controller per viewer.
  * Scope: browser document, weakly held DOM fragments.
  * Consumers: loadVersion(), refreshUpdateNotes().

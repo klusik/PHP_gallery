@@ -12,8 +12,8 @@
  * License: MIT License (see LICENSE file in repository)
  */
 
-import {isBrowserUploadAudioFile} from './gallery-music-upload.js?v=20261017-music-v3';
-import {adminOperationOwnsInput, allowAdminOperationTransition} from './admin-operation-keys.js?v=20261012-pdf-files-v1';
+import {isBrowserUploadAudioFile} from './gallery-music-upload.js?v=20261017-music-v3-20261203-r1';
+import {adminOperationOwnsInput, allowAdminOperationTransition} from './admin-operation-keys.js?v=20261012-pdf-files-v1-20261203-r1';
 import {createGalleryUploadQueue} from './admin-upload-queue.js?v=20261008-issue118-v1';
 import {requestGalleryUploadThumbnail, galleryUploadPreviewPolicy} from './admin-upload-thumbnail.js?v=20261008-issue118-v1';
 

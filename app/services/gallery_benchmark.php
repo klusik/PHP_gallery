@@ -534,6 +534,7 @@ function gallery_benchmark_request_trace_enabled(): bool
  *
  * @param string $name Stable milestone name.
  * @param array<string, scalar|null> $context Small diagnostic context values.
+ * @return void Appends a bounded scalar-only request trace mark when benchmark tracing is active.
  */
 function gallery_benchmark_trace_mark(string $name, array $context = []): void
 {

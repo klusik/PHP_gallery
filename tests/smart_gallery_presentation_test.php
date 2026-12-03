@@ -95,7 +95,11 @@ namespace Gallery\Services {
         return $number === false ? $default : (int) $number;
     }
 
-    /** Return the isolated configured feature state for deterministic presentation tests. */
+    /** Return the isolated configured feature state for deterministic presentation tests.
+     *
+     * @param string $feature Feature capability identifier to resolve.
+     * @return bool Configured fixture state, defaulting to enabled.
+     */
     function feature_flag_enabled(string $feature): bool
     {
         return (bool) (
@@ -103,25 +107,40 @@ namespace Gallery\Services {
         );
     }
 
-    /** Return the isolated effective feature state for deterministic presentation tests. */
+    /** Return the isolated effective feature state for deterministic presentation tests.
+     *
+     * @param string $feature Effective feature capability identifier.
+     * @return bool Result from the configured feature-state adapter.
+     */
     function feature_capability_effective_enabled(string $feature): bool
     {
         return feature_flag_enabled($feature);
     }
 
-    /** Return the configured site renderer default. */
+    /** Return the configured site renderer default.
+     *
+     * @return 'progressive' Configured renderer used by this fixture.
+     */
     function public_thumbnail_rendering_mode(): string
     {
         return 'progressive';
     }
 
-    /** Return the supported public thumbnail renderers. */
+    /** Return the supported public thumbnail renderers.
+     *
+     * @return list<'responsive'|'progressive'> Supported renderer identifiers.
+     */
     function public_thumbnail_rendering_modes(): array
     {
         return ['responsive', 'progressive'];
     }
 
-    /** Normalize renderer values like the production helper. */
+    /** Normalize renderer values like the production helper.
+     *
+     * @param scalar|array<array-key,scalar|null>|\Stringable|resource|null $value
+     *     Candidate stored value; only supported strings are retained.
+     * @return 'responsive'|'progressive' Normalized renderer or progressive fallback.
+     */
     function public_thumbnail_rendering_mode_normalize(mixed $value): string
     {
         return is_string($value)
@@ -130,13 +149,19 @@ namespace Gallery\Services {
             : 'progressive';
     }
 
-    /** Return the configured site lightbox browsing default. */
+    /** Return the configured site lightbox browsing default.
+     *
+     * @return 'carousel' Configured default browsing mode.
+     */
     function theme_lightbox_browsing_mode(): string
     {
         return 'carousel';
     }
 
-    /** Return the configured Theme gallery-card layout default. */
+    /** Return the configured Theme gallery-card layout default.
+     *
+     * @return 'horizontal' Configured default card layout.
+     */
     function theme_gallery_description_layout(): string
     {
         return 'horizontal';
@@ -204,7 +229,12 @@ namespace Gallery\Services {
             : $theme;
     }
 
-    /** Normalize a persisted gallery-card layout override. */
+    /** Normalize a persisted gallery-card layout override.
+     *
+     * @param scalar|array<array-key,scalar|null>|\Stringable|resource|null $value
+     *     Stored candidate converted to text before allowlist validation.
+     * @return 'vertical'|'horizontal'|null Supported override, or null to inherit.
+     */
     function gallery_description_layout_storage_value(mixed $value): ?string
     {
         $layout = strtolower(trim((string) $value));
@@ -213,7 +243,12 @@ namespace Gallery\Services {
             : null;
     }
 
-    /** Normalize an explicit lightbox browsing mode. */
+    /** Normalize an explicit lightbox browsing mode.
+     *
+     * @param scalar|array<array-key,scalar|null>|\Stringable|resource|null $value
+     *     Stored candidate converted to text before allowlist validation.
+     * @return 'single'|'picture_strip'|'carousel'|null Supported mode, or null to inherit.
+     */
     function gallery_lightbox_browsing_mode_storage_value(mixed $value): ?string
     {
         $mode = strtolower(trim((string) $value));
@@ -224,13 +259,21 @@ namespace Gallery\Services {
             : null;
     }
 
-    /** Return generated thumbnail candidates used by this test. */
+    /** Return generated thumbnail candidates used by this test.
+     *
+     * @return list<int> Available generated widths in pixels.
+     */
     function thumbnail_sizes(): array
     {
         return [300, 600, 800, 1200, 1600];
     }
 
-    /** Normalize a thumbnail bound against generated sizes. */
+    /** Normalize a thumbnail bound against generated sizes.
+     *
+     * @param scalar|array<array-key,scalar|null>|\Stringable|resource|null $value
+     *     Submitted candidate cast to an integer before membership validation.
+     * @return int|null Supported generated width, or null when no width matches.
+     */
     function thumbnail_bound_post_value(mixed $value): ?int
     {
         $size = (int) ($value ?? 0);

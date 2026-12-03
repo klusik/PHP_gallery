@@ -56,10 +56,34 @@ use function Gallery\Models\viewer_collection_share_model_state;
 use function Gallery\Models\viewer_collection_share_model_touch_last_used;
 use function Gallery\Core\now_sql;
 
+/**
+ * Type: string
+ * Units: PHP session key
+ * Scope: collection-container share grants only
+ * Consumers: viewer_collection_share_session_namespace_key
+ * Rationale: isolate collection sharing from viewer-account and legacy gallery grants.
+ * Value: `viewer_collection_share_grants`
+ */
 const VIEWER_COLLECTION_SHARE_SESSION_NAMESPACE = 'viewer_collection_share_grants';
 
+/**
+ * Type: int
+ * Units: days
+ * Scope: Phase 3.0 viewer collection-share capability lifetime
+ * Consumers: viewer_collection_share_lifetime_seconds and share-token creation
+ * Rationale: keep each issued collection capability time-bounded.
+ * Value: 30 days
+ */
 const VIEWER_COLLECTION_SHARE_LIFETIME_DAYS = 30;
 
+/**
+ * Type: int
+ * Units: grants
+ * Scope: collection-container share grants retained in one viewer session
+ * Consumers: collection-share session grant handling
+ * Rationale: bound session state while preserving a useful set of active grants.
+ * Value: 16 grants
+ */
 const VIEWER_COLLECTION_SHARE_SESSION_MAX_GRANTS = 16;
 
 /**
@@ -67,7 +91,7 @@ const VIEWER_COLLECTION_SHARE_SESSION_MAX_GRANTS = 16;
  *
  * Private collections deliberately do not depend on this capability.
  *
- * @return array Aggregate schema inspection result.
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Three-state collection-sharing schema capability.
  */
 function viewer_collection_shares_schema_status(): array
 {
@@ -96,6 +120,7 @@ function viewer_collection_shares_storage_available(): bool
 
 /**
  * Return the fixed Phase 3.0 collection-share lifetime in seconds.
+ * @return int Capability lifetime converted from the configured 30 days to seconds.
  */
 function viewer_collection_share_lifetime_seconds(): int
 {
@@ -120,6 +145,7 @@ function viewer_collection_share_token_syntax_valid(string $token): bool
 
 /**
  * Return the isolated PHP-session namespace used only for collection-container grants.
+ * @return string Stable dedicated PHP-session key.
  */
 function viewer_collection_share_session_namespace_key(): string
 {
@@ -128,6 +154,8 @@ function viewer_collection_share_session_namespace_key(): string
 
 /**
  * Return true when a database DATETIME is a strictly future Phase 3 expiry.
+ * @param ?string $expiresAt Stored SQL datetime expiry; absent or empty values are inactive.
+ * @return bool True only when the parsed expiry is later than the current time.
  */
 function viewer_collection_share_expiry_active(?string $expiresAt): bool
 {

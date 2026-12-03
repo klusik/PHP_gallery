@@ -57,7 +57,14 @@ function usage(): string
     TEXT;
 }
 
-/** Accept only documented options, with no silently ignored or repeated arguments. */
+/**
+ * Accept only documented options, with no silently ignored or repeated arguments.
+ *
+ * @param list<string> $arguments CLI option tokens in their original order.
+ * @param list<string> $allowed Option names accepted by the selected command.
+ * @return array<string,string|true> Parsed values, with the valueless json flag
+ *   represented by true.
+ */
 function parse_options(array $arguments, array $allowed): array
 {
     $options = [];
@@ -87,7 +94,14 @@ function parse_options(array $arguments, array $allowed): array
     return $options;
 }
 
-/** Require an option rather than interpreting missing reviewer context as approval. */
+/**
+ * Require an option rather than interpreting missing reviewer context as approval.
+ *
+ * @param array<string,string|true> $options Parsed command options.
+ * @param string $name Required option name.
+ * @return string The provided nonempty option value.
+ * @throws RuntimeException When the option is missing or is a valueless flag.
+ */
 function required_option(array $options, string $name): string
 {
     if (!isset($options[$name]) || !is_string($options[$name])) {
@@ -96,7 +110,29 @@ function required_option(array $options, string $name): string
     return $options[$name];
 }
 
-/** Render summaries from captured task results; never read passing child-process logs. */
+/**
+ * Render summaries from captured task results; never read passing child-process logs.
+ *
+ * @param array{
+ *   status:string,phase:string,initialized:bool,version:string,
+ *   fingerprint:string,
+ *   automated:?array{
+ *     report:array{
+ *       status:string,
+ *       tasks:list<array{
+ *         status:string,label:string,summary:string,
+ *         counts:array{skipped?:int,blocked?:int},
+ *         details:array{problems?:list<string>,gaps?:list<string>}
+ *       }>,
+ *       environment:list<array{status:string,component:string,value:string}>
+ *     },
+ *     report_sha256:string,captured_at:string,report_json:string
+ *   },
+ *   manual:array<string,array{status:string,reviewer:string,evidence:string}>,
+ *   unresolved:list<string>,later:list<string>,coverage_gaps:list<string>
+ * } $status Current qualification result produced by qualification_status().
+ * @return string Human-readable status, review and coverage summary.
+ */
 function render_summary(array $status): string
 {
     $lines = [

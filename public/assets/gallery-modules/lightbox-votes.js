@@ -38,7 +38,7 @@
  * Used by browser-side gallery behavior.
  *
  * @param {HTMLElement} lightboxVotePanel Lightbox vote panel value.
- * @return {*} Result value for the caller.
+ * @return {Element|null} Matching vote-form element in the lightbox panel, or null when absent.
  */
 export function currentLightboxVoteForm(lightboxVotePanel) {
     return lightboxVotePanel?.querySelector('[data-vote-form]') || null;
@@ -51,7 +51,7 @@ export function currentLightboxVoteForm(lightboxVotePanel) {
  * Used by browser-side gallery behavior.
  *
  * @param {number} imageId Image identifier.
- * @return {*} Result value for the caller.
+ * @return {HTMLFormElement|null} Visible card vote form for the requested image, or null when unavailable.
  */
 function visibleVoteFormForImage(imageId) {
     if (!imageId) {
@@ -76,8 +76,8 @@ function visibleVoteFormForImage(imageId) {
  *
  * Used by browser-side gallery behavior.
  *
- * @param {*} card Card value.
- * @return {*} Result value for the caller.
+ * @param {HTMLElement} card Gallery card containing a vote template or fallback markup.
+ * @return {HTMLFormElement|null} Inert server-rendered vote form, or null when the card has none.
  */
 function templateVoteFormForCard(card) {
     const template = card.querySelector('[data-lightbox-vote-template]');
@@ -106,8 +106,8 @@ function templateVoteFormForCard(card) {
  *
  * Used by browser-side gallery behavior.
  *
- * @param {*} card Card value.
- * @return {*} Result value for the caller.
+ * @param {HTMLElement} card Gallery card supplying the current vote form.
+ * @return {HTMLFormElement|null} Deep clone of the card's vote form, or null when unavailable.
  */
 function clonedVoteFormForCard(card) {
     const imageId = card.dataset.imageId || '';
@@ -121,8 +121,9 @@ function clonedVoteFormForCard(card) {
  *
  * Used by browser-side gallery behavior.
  *
- * @param {*} card Card value.
+ * @param {HTMLElement} card Gallery card whose vote form is mirrored into the lightbox.
  * @param {HTMLElement} lightboxVotePanel Lightbox vote panel value.
+ * @return {void} Replaces the panel contents with a cloned vote form and synchronizes its image and score fields.
  */
 export function syncLightboxVote(card, lightboxVotePanel) {
     if (!lightboxVotePanel) {
@@ -160,7 +161,8 @@ export function syncLightboxVote(card, lightboxVotePanel) {
  * Used by browser-side gallery behavior.
  *
  * @param {HTMLElement} lightboxVotePanel Lightbox vote panel value.
- * @param {*} vote Vote value.
+ * @param {string} vote Submitted vote value to mark active.
+ * @return {void} Updates active and aria-pressed state for vote buttons in the panel's form.
  */
 export function updateLightboxVoteButtons(lightboxVotePanel, vote) {
     const form = currentLightboxVoteForm(lightboxVotePanel);

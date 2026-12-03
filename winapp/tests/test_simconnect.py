@@ -36,7 +36,7 @@ import unittest
 from watcher_test_support import initialize_watcher_fixture
 from pathlib import Path
 from unittest import mock
-from typing import Any, List, Optional, Tuple
+from typing import Callable, List, Optional, Tuple, TypeAlias
 
 WINAPP_DIR = Path(__file__).resolve().parents[1]
 if str(WINAPP_DIR) not in sys.path:
@@ -46,6 +46,22 @@ from uploader import simconnect_location as SIM
 from uploader import game_presence as PRESENCE
 from uploader.diagnostics import redact_text
 from uploader.watcher.workers import watcher as watcher_worker
+
+# ``ctypes.byref`` returns a raw C argument wrapper rather than a POINTER.
+NativeByRef: TypeAlias = type(ctypes.byref(ctypes.c_void_p()))
+SimConnectDispatchCallback: TypeAlias = Callable[
+    [ctypes.POINTER(SIM._SimConnectRecv), int, ctypes.c_void_p],
+    None,
+]
+NativeArgument: TypeAlias = (
+    NativeByRef
+    | ctypes.c_void_p
+    | SimConnectDispatchCallback
+    | bytes
+    | int
+    | float
+    | None
+)
 
 
 # Purpose: Keep synthetic dispatch expiry independent of host scheduling.
@@ -68,6 +84,10 @@ TEST_SIMCONNECT_CLOCK_START_SECONDS = 100.0
 # Rationale: 1 microsecond guarantees polling advances on a rounding tie and
 # 10 microseconds absorbs that rounding while staying within one polling step.
 TEST_SIMCONNECT_MINIMUM_ADVANCE_SECONDS = 0.000001
+# Purpose: Allow only floating-point comparison slack in the deadline assertion.
+# Type: float. Units: seconds. Scope: deterministic no-packet timeout test.
+# Consumers: SimConnectTransportTests.test_camera_and_aircraft_timeouts_share_one_total_deadline.
+# Rationale: ten microseconds covers arithmetic rounding without masking a late dispatch.
 TEST_SIMCONNECT_ROUNDING_SECONDS = 0.00001
 
 
@@ -104,19 +124,43 @@ class DispatchClock:
 class NativeFunction:
     """Native callable double that accepts ctypes signature configuration."""
 
-    def __init__(self, function):
-        """Wrap a callable while exposing writable native signature attributes."""
+    def __init__(self, function: Callable[..., int]) -> None:
+        """Wrap a native-call double with writable ctypes signature attributes.
+
+        Args:
+            function (Callable[..., int]): DLL export fake; exports have different
+                SDK signatures but return an HRESULT integer.
+        Returns:
+            None: Stores the callable and initializes empty ctypes signature slots.
+        """
         self.function = function
         self.argtypes = None
         self.restype = None
 
-    def __call__(self, *args):
-        """Forward native-style arguments and preserve the callable's result or error."""
+    def __call__(self, *args: NativeArgument) -> int:
+        """Forward the configured native call and preserve its result or exception.
+
+        Args:
+            *args (NativeArgument): SDK arguments: raw ``ctypes.byref`` wrappers,
+                connection handles, callback, byte strings, numeric values or None.
+        Returns:
+            int: The wrapped DLL export's HRESULT, unchanged.
+        """
         return self.function(*args)
 
 
-def packet_header(packet, receive_id):
-    """Populate the common wire header with its real packed byte length."""
+def packet_header(
+    packet: ctypes.Structure,
+    receive_id: int,
+) -> ctypes.Structure:
+    """Populate a receive structure's common wire header fields.
+
+    Args:
+        packet (ctypes.Structure): Concrete SimConnect receive structure to tag.
+        receive_id (int): SDK receive identifier written to ``dwID``.
+    Returns:
+        ctypes.Structure: The same populated packet, ready for ctypes dispatch.
+    """
     packet.dwSize = ctypes.sizeof(packet)
     packet.dwVersion = 0
     packet.dwID = receive_id
@@ -257,12 +301,31 @@ class FakeSimConnectDLL:
     camera wire contract and the requested aircraft SimVar units.
     """
 
-    def __init__(self, generation=2024, camera="success", aircraft="success", camera_exports=True, open_result=0):
+    def __init__(
+        self,
+        generation: int | None = 2024,
+        camera: str = "success",
+        aircraft: str = "success",
+        camera_exports: bool = True,
+        open_result: int = 0,
+    ) -> None:
         """Choose OPEN identity, provider responses and the presence of camera exports.
 
         Response modes can queue success, malformed data or explicit exceptions,
         return a failed HRESULT, raise a native-call error, or leave dispatch
         empty to model a timeout. No real Windows DLL is instantiated.
+
+        Args:
+            generation (int | None): Simulator generation for the OPEN identity;
+                ``None`` models an unknown product generation.
+            camera (str): Camera response mode, including success, timeout and
+                the named malformed or failure cases exercised by the tests.
+            aircraft (str): Aircraft response mode, including success, timeout
+                and malformed or failure cases.
+            camera_exports (bool): Whether the four optional camera exports exist.
+            open_result (int): HRESULT returned by OPEN; zero queues an OPEN reply.
+        Returns:
+            None: Initializes packet queues, captured calls and export doubles.
         """
         self.generation = generation
         self.camera = camera
@@ -296,13 +359,28 @@ class FakeSimConnectDLL:
             }.items():
                 setattr(self, name, NativeFunction(function))
 
-    def send(self, name, arguments):
-        """Record the native send sequence used to correlate exceptions."""
+    def send(self, name: str, arguments: tuple[NativeArgument, ...]) -> None:
+        """Record one named export call and advance its send identifier.
+
+        Args:
+            name (str): Short export operation name retained in call order.
+            arguments (tuple[NativeArgument, ...]): SDK arguments in their native order.
+        Returns:
+            None: Appends the call and increments the native send counter.
+        """
         self.calls.append((name, arguments))
         self.last_send += 1
 
-    def open(self, handle, *args):
-        """Set the output handle and queue a realistic OPEN packet, or fail opening."""
+    def open(self, handle: NativeByRef, *args: NativeArgument) -> int:
+        """Set the caller's handle and queue an OPEN reply unless configured to fail.
+
+        Args:
+            handle (NativeByRef): Raw ``ctypes.byref`` wrapper around the output handle.
+            *args (NativeArgument): Application name, null window handle, flags,
+                event handle and configuration index from the SDK OPEN call.
+        Returns:
+            int: Configured failing HRESULT or zero after queuing the OPEN packet.
+        """
         self.send("open", args)
         if self.open_result:
             return self.open_result
@@ -321,39 +399,80 @@ class FakeSimConnectDLL:
         self.packets.append((packet, ctypes.sizeof(packet)))
         return 0
 
-    def close(self, *args):
-        """Record transport cleanup separately from camera ownership release."""
+    def close(self, *args: NativeArgument) -> int:
+        """Record transport cleanup separately from camera ownership release.
+
+        Args:
+            *args (NativeArgument): Connection handle passed to the SDK close export.
+        Returns:
+            int: Successful close HRESULT, zero.
+        """
         self.send("close", args)
         self.close_count += 1
         return 0
 
-    def acquire(self, *args):
-        """Model successful acquisition of camera ownership and its send ID."""
+    def acquire(self, *args: NativeArgument) -> int:
+        """Model successful acquisition of camera ownership and its send ID.
+
+        Args:
+            *args (NativeArgument): Connection handle and camera client ID.
+        Returns:
+            int: Successful camera-acquire HRESULT, zero.
+        """
         self.send("camera_acquire", args)
         return 0
 
-    def release(self, *args):
-        """Release camera ownership or inject a cleanup error without closing the handle."""
+    def release(self, *args: NativeArgument) -> int:
+        """Release camera ownership or inject a cleanup error without closing the handle.
+
+        Args:
+            *args (NativeArgument): Connection handle and camera client ID.
+        Returns:
+            int: Successful camera-release HRESULT, zero.
+        """
         self.send("camera_release", args)
         if self.release_fails:
             raise OSError("camera release failed")
         return 0
 
-    def camera_status(self, *args):
-        """Accept the optional camera-status query without supplying a status packet."""
+    def camera_status(self, *args: NativeArgument) -> int:
+        """Accept the optional camera-status query without a status packet.
+
+        Args:
+            *args (NativeArgument): Connection handle supplied to the status query.
+        Returns:
+            int: Successful camera-status HRESULT, zero.
+        """
         self.send("camera_status", args)
         return 0
 
-    def exception_packet(self, send_id, exception=1):
-        """Build an exception correlated to a native send rather than an aircraft request."""
+    def exception_packet(
+        self,
+        send_id: int,
+        exception: int = 1,
+    ) -> SIM._SimConnectRecvException:
+        """Build a receive exception correlated to a native send.
+
+        Args:
+            send_id (int): Native send identifier stored in ``dwSendID``.
+            exception (int): SDK exception code stored in ``dwException``.
+        Returns:
+            SIM._SimConnectRecvException: Packed exception receive structure.
+        """
         packet = packet_header(SIM._SimConnectRecvException(), SIM.SIMCONNECT_RECV_ID_EXCEPTION)
         packet.dwException = exception
         packet.dwSendID = send_id
         packet.dwIndex = 0
         return packet
 
-    def request_camera(self, *args):
-        """Supply packed WORLD camera data or the configured camera failure mode."""
+    def request_camera(self, *args: NativeArgument) -> int:
+        """Supply packed WORLD camera data or the configured camera failure mode.
+
+        Args:
+            *args (NativeArgument): Connection handle and WORLD referential identifier.
+        Returns:
+            int: Successful HRESULT, or the configured failure HRESULT.
+        """
         self.send("camera_get", args)
         self.camera_send = self.last_send
         if self.camera == "raise":
@@ -375,18 +494,43 @@ class FakeSimConnectDLL:
             self.packets.append((packet, size))
         return 0
 
-    def last_sent_packet(self, _handle, send_id):
-        """Write the last native send ID through the caller's uint32 output pointer."""
+    def last_sent_packet(self, _handle: ctypes.c_void_p, send_id: NativeByRef) -> int:
+        """Write the last native send ID through the caller's uint32 output pointer.
+
+        Args:
+            _handle (ctypes.c_void_p): Native connection handle, unused by this fake.
+            send_id (NativeByRef): Raw by-reference uint32 output argument.
+        Returns:
+            int: Successful HRESULT, zero.
+        """
         ctypes.cast(send_id, ctypes.POINTER(ctypes.c_uint32))[0] = self.last_send
         return 0
 
-    def add_definition(self, *args):
-        """Record requested SimVars and units so tests can verify the aircraft definition."""
+    def add_definition(self, *args: NativeArgument) -> int:
+        """Record SimVars and units used to define aircraft coordinates.
+
+        Args:
+            *args (NativeArgument): Handle, definition ID, SimVar name, units,
+                datatype, epsilon and datum identifier in SDK order.
+        Returns:
+            int: Successful data-definition HRESULT, zero.
+        """
         self.send("add_definition", args)
         return 0
 
-    def aircraft_packet(self, request, definition):
-        """Build an untagged user-aircraft reply containing three FLOAT64 coordinates."""
+    def aircraft_packet(
+        self,
+        request: int,
+        definition: int,
+    ) -> SIM._SimConnectRecvSimobjectData:
+        """Build a user-aircraft reply containing three FLOAT64 coordinates.
+
+        Args:
+            request (int): Request ID written to the receive packet.
+            definition (int): Data-definition ID written to the receive packet.
+        Returns:
+            SIM._SimConnectRecvSimobjectData: Packet with the configured coordinates.
+        """
         packet = packet_header(SIM._SimConnectRecvSimobjectData(), SIM.SIMCONNECT_RECV_ID_SIMOBJECT_DATA)
         packet.dwRequestID = request
         packet.dwObjectID = 0
@@ -397,8 +541,15 @@ class FakeSimConnectDLL:
         packet.latitude, packet.longitude, packet.altitude = self.aircraft_coordinates
         return packet
 
-    def request_aircraft(self, *args):
-        """Queue aircraft replies and optionally interleave foreign data or camera errors."""
+    def request_aircraft(self, *args: NativeArgument) -> int:
+        """Queue aircraft replies and optional foreign data or camera errors.
+
+        Args:
+            *args (NativeArgument): SDK request arguments: handle, request ID,
+                definition ID, object ID, period, flags and three interval values.
+        Returns:
+            int: Successful request HRESULT, or the configured failure HRESULT.
+        """
         self.send("aircraft_get", args)
         request, definition = int(args[1]), int(args[2])
         if self.camera == "late_exception":
@@ -425,8 +576,26 @@ class FakeSimConnectDLL:
             self.packets.append((packet, size))
         return 0
 
-    def call_dispatch(self, _handle, callback, context):
-        """Deliver one queued packet as a base receive pointer with its callback byte count."""
+    def call_dispatch(
+        self,
+        _handle: ctypes.c_void_p,
+        callback: Callable[
+            [ctypes.POINTER(SIM._SimConnectRecv), int, ctypes.c_void_p],
+            None,
+        ],
+        context: ctypes.c_void_p | None,
+    ) -> int:
+        """Deliver one queued packet through the native receive callback.
+
+        Args:
+            _handle (ctypes.c_void_p): Native connection handle, unused by this fake.
+            callback (Callable[[ctypes.POINTER(SIM._SimConnectRecv), int, ctypes.c_void_p], None]):
+                Callback receiving the base packet pointer, byte count and context.
+            context (ctypes.c_void_p | None): Opaque context forwarded unchanged;
+                the production client passes None.
+        Returns:
+            int: Successful dispatch HRESULT, zero.
+        """
         if self.packets:
             packet, size = self.packets.pop(0)
             callback(ctypes.cast(ctypes.pointer(packet), ctypes.POINTER(SIM._SimConnectRecv)), size, context)
@@ -436,13 +605,36 @@ class FakeSimConnectDLL:
 class WireSimConnectDLL(FakeSimConnectDLL):
     """Supply independently encoded SDK packets instead of production ctypes layouts."""
 
-    def __init__(self, generation: int = 2020, camera: str = "success", replies: Optional[List[Tuple[bytes, int]]] = None) -> None:
-        """Choose provider behavior and optional exact wire replies for aircraft requests."""
+    def __init__(
+        self,
+        generation: int = 2020,
+        camera: str = "success",
+        replies: Optional[List[Tuple[bytes, int]]] = None,
+    ) -> None:
+        """Choose provider behavior and optional exact wire aircraft replies.
+
+        Args:
+            generation (int): Simulator generation encoded into the OPEN reply.
+            camera (str): Camera provider mode passed to the shared fake DLL.
+            replies (Optional[List[Tuple[bytes, int]]]): Ordered pairs of raw SDK
+                packet bytes and callback byte counts, or ``None`` to build a
+                matching aircraft reply from the request IDs.
+        Returns:
+            None: Initializes the shared fake DLL and stores the wire replies.
+        """
         super().__init__(generation=generation, camera=camera)
         self.replies = replies
 
-    def open(self, handle: Any, *args: Any) -> int:
-        """Encode literal OPEN receive ID 2 and SDK fixed-width identity fields."""
+    def open(self, handle: NativeByRef, *args: NativeArgument) -> int:
+        """Encode OPEN receive ID 2 and SDK fixed-width identity fields.
+
+        Args:
+            handle (NativeByRef): Raw ``ctypes.byref`` wrapper around the output handle.
+            *args (NativeArgument): Application name, null window handle, flags,
+                event handle and configuration index from the SDK OPEN call.
+        Returns:
+            int: Successful OPEN HRESULT, zero, after queueing the wire packet.
+        """
         self.send("open", args)
         ctypes.cast(handle, ctypes.POINTER(ctypes.c_void_p))[0] = ctypes.c_void_p(123)
         name = b"KittyHawk" if self.generation == 2020 else b"SunRise"
@@ -451,12 +643,36 @@ class WireSimConnectDLL(FakeSimConnectDLL):
         return 0
 
     @staticmethod
-    def aircraft_wire(request: int = 1, definition: int = 1, object_id: int = 73, coordinates: Tuple[float, float, float] = (48.25, 12.75, 2000.0), declared_size: int = 64) -> bytes:
-        """Encode SDK SIMOBJECT_DATA ID 8, ten DWORDs and three little-endian doubles."""
+    def aircraft_wire(
+        request: int = 1,
+        definition: int = 1,
+        object_id: int = 73,
+        coordinates: Tuple[float, float, float] = (48.25, 12.75, 2000.0),
+        declared_size: int = 64,
+    ) -> bytes:
+        """Encode an SDK SIMOBJECT_DATA reply with its fixed-width fields.
+
+        Args:
+            request (int): Request ID stored in the fourth DWORD.
+            definition (int): Definition ID stored in the sixth DWORD.
+            object_id (int): Simulator object ID stored in the fifth DWORD.
+            coordinates (Tuple[float, float, float]): Latitude, longitude and
+                altitude values encoded as three little-endian doubles.
+            declared_size (int): Packet byte size written in the first DWORD.
+        Returns:
+            bytes: Packed SDK receive ID 8 header and coordinate payload.
+        """
         return struct.pack("<10I3d", declared_size, 0, 8, request, object_id, definition, 0, 1, 1, 3, *coordinates)
 
-    def request_aircraft(self, *args: Any) -> int:
-        """Queue caller-selected byte buffers while preserving their callback byte counts."""
+    def request_aircraft(self, *args: NativeArgument) -> int:
+        """Queue selected wire buffers with their original callback byte counts.
+
+        Args:
+            *args (NativeArgument): SDK request arguments; the request and
+                definition IDs select the default correlated wire reply.
+        Returns:
+            int: Successful request HRESULT, zero.
+        """
         self.send("aircraft_get", args)
         replies = self.replies if self.replies is not None else [(self.aircraft_wire(int(args[1]), int(args[2])), 64)]
         for wire, callback_size in replies:
@@ -493,8 +709,12 @@ class SimConnectTransportTests(unittest.TestCase):
             location, message = client.current_location()
         return location, message, client
 
-    def test_msfs_2024_uses_world_camera_without_aircraft_request(self):
-        """Keep the existing 2024 WORLD camera path as the preferred successful source."""
+    def test_msfs_2024_uses_world_camera_without_aircraft_request(self) -> None:
+        """Keep the existing 2024 WORLD camera path as the preferred source.
+
+        Returns:
+            None: Confirms the camera result is used without an aircraft request.
+        """
         dll = FakeSimConnectDLL()
         location, message, client = self.acquire(dll)
         self.assertEqual("camera_world_position", location.source)
@@ -504,7 +724,11 @@ class SimConnectTransportTests(unittest.TestCase):
         self.assertEqual(1, dll.close_count)
 
     def test_independent_fs2020_wire_accepts_actual_user_aircraft_object_id(self) -> None:
-        """Accept literal receive ID 8 with a nonzero simulator-assigned user object ID."""
+        """Accept receive ID 8 with a simulator-assigned user object ID.
+
+        Returns:
+            None: Verifies packet identity, offsets, coordinates and dispatch history.
+        """
         dll = WireSimConnectDLL()
         location, message, client = self.acquire(dll)
         self.assertIsNotNone(location, message)
@@ -527,7 +751,11 @@ class SimConnectTransportTests(unittest.TestCase):
         self.assertEqual(1, dll.close_count)
 
     def test_independent_wire_isolated_identifier_mismatches_are_observable(self) -> None:
-        """Reject foreign requests or definitions with concrete reasons instead of timeout."""
+        """Reject foreign requests or definitions with concrete reasons.
+
+        Returns:
+            None: Confirms each mismatch is recorded without becoming a timeout.
+        """
         for field, request, definition in (("request", 99, 1), ("definition", 1, 99)):
             with self.subTest(field=field):
                 wire = WireSimConnectDLL.aircraft_wire(request=request, definition=definition)
@@ -540,7 +768,11 @@ class SimConnectTransportTests(unittest.TestCase):
                 self.assertNotIn("timeout", message.lower())
 
     def test_independent_wire_foreign_packets_do_not_block_later_matching_reply(self) -> None:
-        """Continue dispatch after both identifier mismatches and accept the matching reply."""
+        """Continue dispatch after mismatches and accept a matching reply.
+
+        Returns:
+            None: Verifies both foreign packets are rejected before the match.
+        """
         replies = [(WireSimConnectDLL.aircraft_wire(request=99), 64), (WireSimConnectDLL.aircraft_wire(definition=99), 64), (WireSimConnectDLL.aircraft_wire(), 64)]
         location, message, client = self.acquire(WireSimConnectDLL(replies=replies))
         self.assertIsNotNone(location, message)
@@ -552,7 +784,11 @@ class SimConnectTransportTests(unittest.TestCase):
         self.assertFalse(packets[2]["rejection"])
 
     def test_independent_wire_truncation_never_reads_beyond_native_bounds(self) -> None:
-        """Reject short buffers and inconsistent declared/callback lengths with useful reasons."""
+        """Reject short buffers and inconsistent packet lengths with useful reasons.
+
+        Returns:
+            None: Checks malformed header, payload and callback length variants.
+        """
         wire = WireSimConnectDLL.aircraft_wire()
         cases = (("common header", wire[:8], 8), ("metadata", WireSimConnectDLL.aircraft_wire(declared_size=36)[:36], 36), ("payload", WireSimConnectDLL.aircraft_wire(declared_size=63)[:63], 63), ("callback length", wire, 63), ("declared short", WireSimConnectDLL.aircraft_wire(declared_size=40), 64), ("declared oversized", WireSimConnectDLL.aircraft_wire(declared_size=65), 64))
         for label, packet, callback_size in cases:
@@ -564,7 +800,11 @@ class SimConnectTransportTests(unittest.TestCase):
                 self.assertNotIn("timeout", message.lower())
 
     def test_independent_wire_accepts_finite_zero_coordinates_and_altitude(self) -> None:
-        """Keep numeric zero valid independently for every field and at the geographic origin."""
+        """Keep numeric zero valid for each coordinate and at the origin.
+
+        Returns:
+            None: Verifies finite zero latitude, longitude and altitude are retained.
+        """
         for coordinates in ((0.0, 12.75, 2000.0), (48.25, 0.0, 2000.0), (48.25, 12.75, 0.0), (0.0, 0.0, 0.0)):
             with self.subTest(coordinates=coordinates):
                 wire = WireSimConnectDLL.aircraft_wire(coordinates=coordinates)
@@ -573,7 +813,11 @@ class SimConnectTransportTests(unittest.TestCase):
                 self.assertEqual(coordinates, (location.latitude, location.longitude, location.altitude))
 
     def test_fs2024_camera_failure_decodes_independent_aircraft_wire(self) -> None:
-        """Preserve camera-first strategy and decode real-layout aircraft fallback on camera failure."""
+        """Preserve camera-first strategy and decode wire-format aircraft fallback.
+
+        Returns:
+            None: Confirms camera failure proceeds to an independently encoded reply.
+        """
         dll = WireSimConnectDLL(generation=2024, camera="exception")
         location, message, _ = self.acquire(dll)
         self.assertIsNotNone(location, message)
@@ -582,7 +826,11 @@ class SimConnectTransportTests(unittest.TestCase):
         self.assertTrue(any(name == "aircraft_get" for name, _ in dll.calls))
 
     def test_wire_mismatch_reason_survives_windows_path_redaction(self) -> None:
-        """Keep failure details visible when native DLL paths are sanitized for support logs."""
+        """Keep packet mismatch details visible when DLL paths are redacted.
+
+        Returns:
+            None: Confirms useful IDs remain while the user path is removed.
+        """
         wire = WireSimConnectDLL.aircraft_wire(request=99)
         _, _, client = self.acquire(WireSimConnectDLL(replies=[(wire, 64)]))
         client.dll_message = "Using SimConnect.dll: C:\\Users\\pilot\\SimConnect.dll"
@@ -633,8 +881,12 @@ class SimConnectTransportTests(unittest.TestCase):
         self.assertEqual([2, 8], report["dispatch_sequence"])
         self.assertEqual("", report["aircraft_reason"])
 
-    def test_msfs_2024_camera_failures_fall_back_to_aircraft(self):
-        """Recover aircraft coordinates after each supported camera failure category."""
+    def test_msfs_2024_camera_failures_fall_back_to_aircraft(self) -> None:
+        """Recover aircraft coordinates after each supported camera failure.
+
+        Returns:
+            None: Checks timeout, exception, HRESULT and malformed-camera fallback.
+        """
         for failure in ("timeout", "exception", "hresult", "raise", "invalid", "truncated", "nonworld"):
             with self.subTest(failure=failure):
                 dll = FakeSimConnectDLL(camera=failure)
@@ -644,8 +896,12 @@ class SimConnectTransportTests(unittest.TestCase):
                 self.assertEqual(dll.aircraft_coordinates, (location.latitude, location.longitude, location.altitude))
                 self.assertEqual(1, dll.close_count)
 
-    def test_msfs_2020_never_calls_camera(self):
-        """Select classic aircraft SimVars and correct units for the 2020 handshake."""
+    def test_msfs_2020_never_calls_camera(self) -> None:
+        """Select classic aircraft SimVars and units for the 2020 handshake.
+
+        Returns:
+            None: Verifies the requested latitude, longitude and altitude units.
+        """
         dll = FakeSimConnectDLL(generation=2020)
         location, message, client = self.acquire(dll)
         self.assertIsNotNone(location, message)
@@ -656,16 +912,24 @@ class SimConnectTransportTests(unittest.TestCase):
         self.assertEqual([b"PLANE LATITUDE", b"PLANE LONGITUDE", b"PLANE ALTITUDE"], [arguments[2] for arguments in definitions])
         self.assertEqual([b"degrees", b"degrees", b"feet"], [arguments[3] for arguments in definitions])
 
-    def test_unknown_generation_always_attempts_aircraft(self):
-        """Ensure uncertain simulator metadata still permits aircraft acquisition."""
+    def test_unknown_generation_always_attempts_aircraft(self) -> None:
+        """Ensure uncertain simulator metadata still permits aircraft acquisition.
+
+        Returns:
+            None: Confirms an unknown OPEN identity reaches the aircraft provider.
+        """
         dll = FakeSimConnectDLL(generation=None, camera="timeout")
         location, message, client = self.acquire(dll)
         self.assertIsNotNone(location, message)
         self.assertIsNone(client.simulator_info.generation)
         self.assertTrue(any(name == "aircraft_get" for name, _ in dll.calls))
 
-    def test_missing_camera_exports_still_uses_aircraft_transport(self):
-        """Treat camera export availability separately from basic transport availability."""
+    def test_missing_camera_exports_still_uses_aircraft_transport(self) -> None:
+        """Separate camera export availability from basic transport availability.
+
+        Returns:
+            None: Confirms aircraft data remains available without camera exports.
+        """
         dll = FakeSimConnectDLL(camera_exports=False)
         location, message, client = self.acquire(dll)
         self.assertIsNotNone(location, message)
@@ -684,31 +948,47 @@ class SimConnectTransportTests(unittest.TestCase):
         self.assertNotIn("before the timeout", message.lower())
         self.assertEqual(1, dll.close_count)
 
-    def test_no_running_simulator_returns_connection_failure(self):
-        """Stop provider requests gracefully when the server connection cannot open."""
+    def test_no_running_simulator_returns_connection_failure(self) -> None:
+        """Stop provider requests when the server connection cannot open.
+
+        Returns:
+            None: Confirms the failed OPEN prevents both provider requests.
+        """
         dll = FakeSimConnectDLL(open_result=-2147467259)
         location, message, client = self.acquire(dll)
         self.assertIsNone(location)
         self.assertIn("connection", message.lower())
         self.assertFalse(any(name.startswith("camera_") or name == "aircraft_get" for name, _ in dll.calls))
 
-    def test_late_camera_exception_cannot_cancel_aircraft_fallback(self):
-        """Correlate delayed camera exceptions to their original send during fallback."""
+    def test_late_camera_exception_cannot_cancel_aircraft_fallback(self) -> None:
+        """Correlate delayed camera exceptions to their original send.
+
+        Returns:
+            None: Confirms a late camera exception leaves aircraft fallback usable.
+        """
         dll = FakeSimConnectDLL(camera="late_exception")
         location, message, client = self.acquire(dll)
         self.assertIsNotNone(location, message)
         self.assertEqual("aircraft_position_fallback", location.source)
 
-    def test_foreign_request_and_definition_cannot_supply_aircraft_location(self):
-        """Ignore aircraft packets belonging to a different request or data definition."""
+    def test_foreign_request_and_definition_cannot_supply_aircraft_location(self) -> None:
+        """Ignore packets belonging to a different request or data definition.
+
+        Returns:
+            None: Confirms later matching aircraft coordinates are accepted.
+        """
         dll = FakeSimConnectDLL(generation=2020)
         dll.foreign_aircraft = True
         location, message, client = self.acquire(dll)
         self.assertIsNotNone(location, message)
         self.assertEqual(dll.aircraft_coordinates[0], location.latitude)
 
-    def test_unmapped_late_camera_api_exception_does_not_cancel_aircraft_fallback(self):
-        """Recognize explicit camera API exceptions even when no send correlation is available."""
+    def test_unmapped_late_camera_api_exception_does_not_cancel_aircraft_fallback(self) -> None:
+        """Recognize camera API exceptions without a mapped send identifier.
+
+        Returns:
+            None: Verifies the camera error is retained while aircraft succeeds.
+        """
         for send_id in (0, 9999):
             with self.subTest(send_id=send_id):
                 dll = FakeSimConnectDLL(camera="late_camera_api_unknown")
@@ -720,8 +1000,12 @@ class SimConnectTransportTests(unittest.TestCase):
                 self.assertIn("46", report["camera_reason"])
                 self.assertEqual("", report["aircraft_reason"])
 
-    def test_rapid_successive_calls_reset_previous_location_and_failure(self):
-        """Prevent earlier coordinates or failure state from leaking into the next screenshot."""
+    def test_rapid_successive_calls_reset_previous_location_and_failure(self) -> None:
+        """Prevent prior coordinates or failures leaking into the next request.
+
+        Returns:
+            None: Confirms successive success, failure and success results are fresh.
+        """
         client = SIM.SimConnectLocationClient(timeout_seconds=0.08)
         for latitude in (10.0, 20.0, 30.0):
             dll = FakeSimConnectDLL(generation=2020)
@@ -746,16 +1030,24 @@ class SimConnectTransportTests(unittest.TestCase):
         self.assertIsNotNone(location, message)
         self.assertEqual(1, dll.close_count)
 
-    def test_invalid_and_truncated_aircraft_data_are_not_uploaded(self):
-        """Reject nonfinite coordinates and incomplete aircraft packets before metadata creation."""
+    def test_invalid_and_truncated_aircraft_data_are_not_uploaded(self) -> None:
+        """Reject nonfinite coordinates and incomplete aircraft packets.
+
+        Returns:
+            None: Confirms invalid or truncated data produces no location result.
+        """
         for response in ("invalid", "truncated"):
             with self.subTest(response=response):
                 location, message, _ = self.acquire(FakeSimConnectDLL(generation=2020, aircraft=response))
                 self.assertIsNone(location)
                 self.assertTrue("invalid" in message.lower() or "small" in message.lower() or "truncated" in message.lower(), message)
 
-    def test_dll_not_found_returns_a_soft_failure_without_loading_native_code(self):
-        """Keep missing runtime discovery nonfatal and avoid calling the native loader."""
+    def test_dll_not_found_returns_a_soft_failure_without_loading_native_code(self) -> None:
+        """Keep missing runtime discovery nonfatal without calling the native loader.
+
+        Returns:
+            None: Checks the safe failure message and confirms no DLL load attempt.
+        """
         client = SIM.SimConnectLocationClient()
         with mock.patch.object(SIM.os, "name", "nt"), mock.patch.object(client, "resolve_dll_path", return_value=(None, [])), mock.patch.object(SIM.ctypes, "WinDLL", create=True) as loader:
             location, message = client.current_location()
@@ -764,8 +1056,12 @@ class SimConnectTransportTests(unittest.TestCase):
         loader.assert_not_called()
         self.assertEqual("not connected", client.diagnostics_snapshot()["connection"])
 
-    def test_diagnostics_and_events_identify_provider_and_fallback_reason(self):
-        """Expose the detected generation, actual source and camera failure in diagnostics."""
+    def test_diagnostics_and_events_identify_provider_and_fallback_reason(self) -> None:
+        """Expose generation, selected source and camera failure in diagnostics.
+
+        Returns:
+            None: Checks the snapshot fields and emitted fallback events.
+        """
         events = []
         client = SIM.SimConnectLocationClient(timeout_seconds=0.08, event_sink=lambda level, message: events.append((level, message)))
         location, message, _ = self.acquire(FakeSimConnectDLL(camera="exception"), client)
@@ -778,8 +1074,12 @@ class SimConnectTransportTests(unittest.TestCase):
         self.assertTrue(any(level == "warning" and "Falling back to aircraft" in text for level, text in events))
         self.assertTrue(any("source=aircraft_position_fallback" in text for _, text in events))
 
-    def test_one_client_serializes_concurrent_native_connections(self):
-        """Ensure concurrent callers cannot share mutable connection or dispatch state."""
+    def test_one_client_serializes_concurrent_native_connections(self) -> None:
+        """Prevent concurrent callers sharing connection or dispatch state.
+
+        Returns:
+            None: Confirms both serialized callers finish with independent opens.
+        """
         client = SIM.SimConnectLocationClient(timeout_seconds=0.2)
         dll = FakeSimConnectDLL(generation=2020)
         opened = threading.Event()
@@ -787,8 +1087,15 @@ class SimConnectTransportTests(unittest.TestCase):
         second_started = threading.Event()
         original_open = dll.open
 
-        def held_open(*args):
-            """Hold the first connection open until both callers have begun their work."""
+        def held_open(*args: NativeArgument) -> int:
+            """Hold the first connection open while the second caller starts.
+
+            Args:
+                *args (NativeArgument): By-reference output handle followed by
+                    the SDK OPEN name, window/event handles, flags and index.
+            Returns:
+                int: The original fake export's OPEN HRESULT after releasing the barrier.
+            """
             result = original_open(*args)
             opened.set()
             release_open.wait(1.0)
@@ -797,8 +1104,14 @@ class SimConnectTransportTests(unittest.TestCase):
         dll.SimConnect_Open = NativeFunction(held_open)
         results = []
 
-        def query(second=False):
-            """Collect one location acquisition from a worker thread."""
+        def query(second: bool = False) -> None:
+            """Collect one location acquisition from a worker thread.
+
+            Args:
+                second (bool): Whether this is the second caller observed by the test.
+            Returns:
+                None: Appends the client's location result to the shared result list.
+            """
             if second:
                 second_started.set()
             results.append(client.current_location())
@@ -823,14 +1136,30 @@ class SimConnectTransportTests(unittest.TestCase):
         self.assertTrue(all(location is not None for location, _ in results), results)
         self.assertEqual(["open", "close", "open", "close"], [name for name, _ in dll.calls if name in {"open", "close"}])
 
-    def test_callback_exception_is_caught_and_aircraft_fallback_succeeds(self):
-        """Turn a Python callback error into a camera failure that permits aircraft fallback."""
+    def test_callback_exception_is_caught_and_aircraft_fallback_succeeds(self) -> None:
+        """Convert a callback error into a camera failure and allow fallback.
+
+        Returns:
+            None: Confirms the exception is recorded and aircraft data is returned.
+        """
         client = SIM.SimConnectLocationClient(timeout_seconds=0.2)
         dispatch = client.dispatch
         raised = []
 
-        def fail_camera_once(data, size, context):
-            """Inject one camera dispatch error and delegate all remaining packets."""
+        def fail_camera_once(
+            data: ctypes.POINTER(SIM._SimConnectRecv),
+            size: int,
+            context: ctypes.c_void_p,
+        ) -> None:
+            """Inject one camera callback error and delegate remaining packets.
+
+            Args:
+                data (ctypes.POINTER(SIM._SimConnectRecv)): Native receive packet pointer.
+                size (int): Receive packet byte count from the fake DLL.
+                context (ctypes.c_void_p): Callback context forwarded to dispatch.
+            Returns:
+                None: Delegates ordinary packets and raises only for the first camera phase.
+            """
             if client.phase == "camera" and not raised:
                 raised.append(True)
                 raise OSError("malformed native camera callback")
@@ -866,8 +1195,12 @@ class SimConnectTransportTests(unittest.TestCase):
 class SimulatorHandshakeTests(unittest.TestCase):
     """Match actual server identities and conservatively reject conflicting metadata."""
 
-    def test_server_names_versions_and_conflicts(self):
-        """Recognize known product identities and avoid guesses for conflicting or future servers."""
+    def test_server_names_versions_and_conflicts(self) -> None:
+        """Recognize known identities and avoid guesses for conflicting servers.
+
+        Returns:
+            None: Checks family, generation and version strings across handshake cases.
+        """
         cases = (
             (b"KittyHawk", 11, "MSFS", 2020),
             (b"SunRise", 12, "MSFS", 2024),
@@ -906,8 +1239,12 @@ class SimulatorHandshakeTests(unittest.TestCase):
 class SimConnectLoaderTests(unittest.TestCase):
     """Prefer the distributed runtime, while preserving explicit advanced overrides."""
 
-    def test_frozen_embedded_runtime_precedes_legacy_adjacent_copy(self):
-        """Prefer the extracted bundled DLL and retain adjacent discovery only as a fallback."""
+    def test_frozen_embedded_runtime_precedes_legacy_adjacent_copy(self) -> None:
+        """Prefer the extracted bundled DLL, with adjacent discovery as fallback.
+
+        Returns:
+            None: Verifies the embedded path first and the adjacent path after removal.
+        """
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             executable = root / "installed" / "Uploader.exe"
@@ -928,8 +1265,12 @@ class SimConnectLoaderTests(unittest.TestCase):
             self.assertEqual(adjacent.resolve(), selected)
             self.assertIn(embedded.resolve(), tried)
 
-    def test_source_runtime_and_explicit_override_environment_precedence(self):
-        """Respect valid advanced overrides and recover bundled source paths from invalid ones."""
+    def test_source_runtime_and_explicit_override_environment_precedence(self) -> None:
+        """Respect valid overrides and recover bundled paths after invalid ones.
+
+        Returns:
+            None: Checks configured, environment and bundled DLL path precedence.
+        """
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "source"
@@ -955,8 +1296,12 @@ class SimConnectLoaderTests(unittest.TestCase):
                     self.assertEqual(len(set(tried)), len(tried))
 
 
-def load_main_module():
-    """Load the uploader entry point without opening its Tkinter application."""
+def load_main_module() -> types.ModuleType:
+    """Load the uploader entry point without opening its Tkinter application.
+
+    Returns:
+        types.ModuleType: Executed launcher module used by watched-upload fixtures.
+    """
     loader = importlib.machinery.SourceFileLoader("gallery_simconnect_integration_test", str(WINAPP_DIR / "gallery_watch_upload.pyw"))
     spec = importlib.util.spec_from_loader(loader.name, loader)
     module = importlib.util.module_from_spec(spec)
@@ -991,8 +1336,12 @@ class WatchedUploadLocationTests(unittest.TestCase):
         self.assertTrue(watcher.events.empty())
 
     @classmethod
-    def setUpClass(cls):
-        """Load the entry point once without starting the GUI or persistent workers."""
+    def setUpClass(cls) -> None:
+        """Load the entry point once without GUI or persistent workers.
+
+        Returns:
+            None: Stores the imported launcher module on the test class.
+        """
         cls.main = load_main_module()
 
     def watcher(self) -> threading.Thread:
@@ -1062,8 +1411,12 @@ class WatchedUploadLocationTests(unittest.TestCase):
                               watcher.remote_skipped_paths)
                 watcher.state.mark_failure.assert_not_called()
 
-    def test_aircraft_source_is_internal_and_preserves_existing_form_contract(self):
-        """Keep aircraft provenance internal while preserving server-compatible multipart fields."""
+    def test_aircraft_source_is_internal_and_preserves_existing_form_contract(self) -> None:
+        """Keep aircraft provenance internal and preserve multipart fields.
+
+        Returns:
+            None: Confirms the upload form contains the established GPS field values.
+        """
         watcher = self.watcher()
         watcher.simconnect_client.current_location.return_value = (SIM.SimCameraLocation(49.123, 13.456, 2284.0, source="aircraft_position"), "aircraft position received")
         fields = watcher.sim_camera_metadata_fields(Path("flight.png"))
@@ -1072,8 +1425,12 @@ class WatchedUploadLocationTests(unittest.TestCase):
         self.assertEqual("13.4560000", fields["sim_camera_longitude"])
         self.assertEqual("2284.00", fields["sim_camera_altitude"])
 
-    def test_disabled_location_does_not_call_native_transport(self):
-        """Honor the existing metadata preference without probing SimConnect."""
+    def test_disabled_location_does_not_call_native_transport(self) -> None:
+        """Honor the metadata preference without probing SimConnect.
+
+        Returns:
+            None: Confirms disabled location metadata yields no fields or native call.
+        """
         watcher = self.watcher()
         watcher.config.attach_sim_camera_metadata = False
         self.assertEqual({}, watcher.sim_camera_metadata_fields(Path("flight.png")))

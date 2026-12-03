@@ -99,7 +99,11 @@ class ImportPreflightThread(threading.Thread):
         self.stop_event = threading.Event()
 
     def stop(self) -> None:
-        """Request cancellation of discovery before it publishes a plan."""
+        """Request cancellation of discovery before it publishes a plan.
+
+        Returns:
+            None: Signals the worker to stop before plan publication.
+        """
         self.stop_event.set()
 
     def emit(self, kind: str, payload: Dict[str, Any]) -> None:

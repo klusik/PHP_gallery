@@ -87,8 +87,8 @@ function theme_background_source(): ?string
 /**
  * Return the gallery override background source, if configured.
  *
- * @param array $gallery Gallery row or gallery data.
- * @return ?string Text result for the caller.
+ * @param array<string,mixed> $gallery Gallery row; the background_source field selects a supported override.
+ * @return ?string The supported source ('upload', 'existing', or 'collage'), or null when unset or invalid.
  */
 function gallery_background_source(array $gallery): ?string
 {
@@ -326,8 +326,8 @@ function theme_background_served_version(string $relativePath): string
 /**
  * Normalize the maximum side used for optimized theme backgrounds.
  *
- * @param mixed $value Value to process.
- * @return int Integer result for the caller.
+ * @param scalar|array<array-key,mixed>|Stringable|resource|null $value Requested maximum side cast to int before policy clamping.
+ * @return int Effective longest side in pixels, clamped to 1024–3840; nonpositive values use 1920.
  */
 function theme_background_optimized_max_side_value(mixed $value): int
 {

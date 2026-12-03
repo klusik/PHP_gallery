@@ -51,6 +51,14 @@ use function Gallery\Services\public_search_diagnostics_run;
 use function Gallery\Services\t;
 use function Gallery\Views\view_render_admin_search_diagnostics_page;
 
+/**
+ * Session key holding the most recent Admin search-diagnostics report.
+ * Type: string.
+ * Units: not applicable.
+ * Scope: current authenticated PHP session.
+ * Consumers: search-diagnostics request and download handlers.
+ * Rationale: retain the latest report between the run and page/download response.
+ */
 const ADMIN_SEARCH_DIAGNOSTICS_SESSION_KEY = 'admin_search_diagnostics_last_report';
 
 /**

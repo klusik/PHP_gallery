@@ -424,7 +424,14 @@ function maintenance_center_registry_order(?array $registry = null): array
     return $ordered;
 }
 
-/** Return true when one server-side state-machine transition is valid. */
+/**
+ * Return true when one server-side state-machine transition is valid.
+ *
+ * @param string $from Current Maintenance Center job state.
+ * @param string $to Proposed next job state.
+ * @return bool True only for a transition in the server-owned state graph;
+ *     terminal states have no outgoing transitions.
+ */
 function maintenance_center_transition_allowed(string $from, string $to): bool
 {
     $allowed = [

@@ -187,7 +187,7 @@ $fail = true;
 exchange_refuses(
     /** Record finite failed admission cooldown.
      * @return array<string,mixed> Refused remote content.
-     */ static fn() => S\cooperative_content_read($id, $b),
+     */ static fn(): array => S\cooperative_content_read($id, $b),
     'peer_unavailable',
 );
 $stored = S\cooperative_proposal_exchange_load($id);
@@ -263,7 +263,7 @@ $hook = /** Commit newer ownership before the delayed old response arrives.
 exchange_refuses(
     /** A stale reply cannot release a newer operation or return content.
      * @return array<string,mixed> Refused delayed content.
-     */ static fn() => S\cooperative_content_read($id, $b),
+     */ static fn(): array => S\cooperative_content_read($id, $b),
     'content_unauthorized',
 );
 exchange_check(
@@ -291,7 +291,7 @@ $hook = /** Failure cleanup must also respect a newer owner.
 exchange_refuses(
     /** Transport failure cannot release another request's ownership.
      * @return array<string,mixed> Refused failed content.
-     */ static fn() => S\cooperative_content_read($id, $b),
+     */ static fn(): array => S\cooperative_content_read($id, $b),
     'peer_unavailable',
 );
 exchange_check(
@@ -321,7 +321,7 @@ $hook = /** Withdraw consent while the outbound catalog request is active.
 exchange_refuses(
     /** Refuse delayed content after concurrent local decline.
      * @return array<string,mixed> Refused unauthorized content.
-     */ static fn() => S\cooperative_content_read($id, $b),
+     */ static fn(): array => S\cooperative_content_read($id, $b),
     'content_unauthorized',
 );
 exchange_check(

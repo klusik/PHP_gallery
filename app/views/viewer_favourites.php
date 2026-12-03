@@ -114,7 +114,11 @@ function view_render_viewer_favourite_lightbox_form_html(array $viewModel): stri
     );
 }
 
-/** @param array<string,mixed> $viewModel Controller-prepared mutation error state. */
+/** Render an error page for a favourites workflow.
+ *
+ * @param array<string,mixed> $viewModel Controller-prepared title, message, and optional back-link state.
+ * @return void Emit the error panel and footer.
+ */
 function view_render_viewer_favourites_error(array $viewModel): void
 {
     $title = (string) ($viewModel['title'] ?? '');
@@ -138,7 +142,11 @@ function view_render_viewer_favourites_error(array $viewModel): void
     render_footer();
 }
 
-/** @param array<string,mixed> $viewModel Controller-prepared favourites-page state. */
+/** Render the authenticated viewer favourites page.
+ *
+ * @param array<string,mixed> $viewModel Controller-prepared page labels, URLs, state, and favourite rows.
+ * @return void Emit the favourites page and footer.
+ */
 function view_render_viewer_favourites_page(array $viewModel): void
 {
     $title = (string) ($viewModel['title'] ?? '');

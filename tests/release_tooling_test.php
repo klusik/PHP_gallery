@@ -46,6 +46,9 @@ use function PhpGallery\Release\valid_version;
 
 /**
  * Throw when a release-tooling contract is not satisfied.
+ * @param bool $condition Whether the release metadata expectation holds.
+ * @param string $message Failure description included in the exception.
+ * @return void Returns normally when the condition is true.
  */
 function release_test_assert(bool $condition, string $message): void
 {

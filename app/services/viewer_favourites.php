@@ -40,7 +40,7 @@ use function Gallery\Core\now_sql;
 /**
  * Return the three-state schema capability required by viewer favourites.
  *
- * @return array Aggregate schema inspection result.
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Aggregate schema status and required object inspection results.
  */
 function viewer_favourites_schema_status(): array
 {
@@ -54,6 +54,8 @@ function viewer_favourites_schema_status(): array
 
 /**
  * Return true only when the existing Phase 0 favourite schema is verifiably available.
+ *
+ * @return bool True only when the viewer account setting and all required storage objects are available.
  */
 function viewer_favourites_storage_available(): bool
 {

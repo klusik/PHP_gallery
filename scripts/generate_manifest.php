@@ -139,7 +139,7 @@ function manifest_detect_version(string $rootPath): string
 /**
  * Return paths that are part of the immutable release surface.
  *
- * @return array Structured result data for the caller.
+ * @return list<string> Immutable production roots relative to the repository.
  */
 function manifest_allowed_roots(): array
 {
@@ -174,7 +174,7 @@ function manifest_allowed_root_files(): array
 /**
  * Return file extensions that are part of the immutable release surface.
  *
- * @return array Structured result data for the caller.
+ * @return array<string,bool> Allowed extensions mapped to true membership flags.
  */
 function manifest_allowed_extensions(): array
 {
@@ -195,7 +195,7 @@ function manifest_allowed_extensions(): array
 /**
  * Return paths that should never be written into the manifest.
  *
- * @return array Structured result data for the caller.
+ * @return list<string> PCRE patterns that exclude mutable, generated, local, or VCS files.
  */
 function manifest_ignored_patterns(): array
 {

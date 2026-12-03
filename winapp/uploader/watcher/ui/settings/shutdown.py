@@ -21,7 +21,7 @@ import multiprocessing
 import threading
 import webbrowser
 
-# Bound the initial shutdown window for the retained-force path and Activity.
+# Purpose: Bound the initial shutdown window before the retained-force path.
 # Type: float. Units: seconds. Scope: one Tk Exit or Restart.
 # Consumers: close and _poll_orderly_close. Rationale: Keep the established
 # five seconds for optional flushing or explicit force. An ordinary close

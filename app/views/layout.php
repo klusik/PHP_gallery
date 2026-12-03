@@ -53,6 +53,9 @@ use function Gallery\Services\t;
  *
  * The compact links work without JavaScript. Each language keeps the current
  * public route and query state; the following request stores the choice.
+ *
+ * @param array{enabled?:bool,classes?:string,style?:string,items?:list<array{code?:string,name?:string,flag_asset?:string,active?:bool,url?:string}>,show_codes?:bool,show_names?:bool,show_flags?:bool} $model Controller-prepared selector settings, links, and language labels.
+ * @return void Emit the language selector only when its prepared model enables it.
  */
 function view_render_public_language_selector(array $model = []): void
 {
@@ -119,15 +122,10 @@ function view_render_public_language_selector(array $model = []): void
 }
 
 /**
- * Handle view public header branding model.
+ * Normalize the prepared public header image URLs before rendering.
  *
- * Used by server-rendered view helpers.
- *
- * @param string $siteName Site name value.
- * @param ?array $currentGallery Current gallery value.
- * @param bool $publicOnly Public only value.
- * @param string $bodyClass Body class value.
- * @return array Structured result data for the caller.
+ * @param array{banner_url?:string,logo_url?:string,separator_url?:string} $model Branding assets prepared by the controller.
+ * @return array{banner_url:string,logo_url:string,separator_url:string} Trimmed branding URLs for the shared header.
  */
 function view_public_header_branding_model(array $model = []): array
 {
@@ -141,7 +139,7 @@ function view_public_header_branding_model(array $model = []): array
 /**
  * Render configured favorite gallery shortcut links for the top navigation.
  *
- * @param array $items Items value.
+ * @param list<array{url?:string,title?:string}> $items Prepared favorite-gallery links.
  * @return string Favorite gallery anchor markup, or an empty string when none are configured.
  */
 function view_favorite_gallery_nav_html(array $items): string
@@ -1147,6 +1145,9 @@ function view_cms_browser_i18n_strings(array $strings = []): array
  * Handle view render browser i18n script.
  *
  * Used by server-rendered view helpers.
+ *
+ * @param string $assetUrl Public-root URL for the localized browser string asset.
+ * @return void Emit the script tag when the URL is non-empty.
  */
 function view_render_browser_i18n_script(string $assetUrl): void
 {

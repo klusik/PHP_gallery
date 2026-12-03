@@ -46,6 +46,17 @@ use ZipArchive;
 use function Gallery\Core\run_migrations_bounded;
 
 /**
+ * Supply the default diagnostic lease for a new update worker lock.
+ * Type: int
+ * Units: seconds
+ * Scope: default diagnostic lease metadata for a new non-blocking update worker lock
+ * Consumers: application_update_acquire_lock
+ * Rationale: expose a useful expected lease while kernel flock remains the correctness primitive.
+ * Value: 30 seconds; diagnostic metadata clamps shorter caller values to 5 seconds.
+ */
+const APPLICATION_UPDATE_DEFAULT_LOCK_LEASE_SECONDS = 30;
+
+/**
  * Return the ordered state-machine stages for release installation jobs.
  *
  * @return array<int,string> Ordered stage identifiers.
@@ -159,6 +170,7 @@ function application_update_save_job(array $job): void
  * Persist the last completed update-job pointer.
  *
  * @param string $jobId Completed job identifier.
+ * @return void Atomically writes the completed-job pointer and update timestamp.
  */
 function application_update_set_last_job(string $jobId): void
 {
@@ -211,10 +223,13 @@ function application_update_clear_active_job_if(string $jobId): void
  * remains in the file, so stale lock recovery requires no unsafe lock deletion.
  *
  * @param string $path Lock path.
- * @param int $leaseSeconds Diagnostic lease duration.
- * @return resource|null Open locked handle or null when another worker owns it.
+ * @param int $leaseSeconds Diagnostic lease duration in seconds; values below five are clamped for metadata.
+ * @return resource|null Open locked handle, or null when another worker owns the lock.
  */
-function application_update_acquire_lock(string $path, int $leaseSeconds = 30)
+function application_update_acquire_lock(
+    string $path,
+    int $leaseSeconds = APPLICATION_UPDATE_DEFAULT_LOCK_LEASE_SECONDS,
+): mixed
 {
     application_update_ensure_dir(dirname($path));
     $handle = fopen($path, 'c+');
@@ -241,9 +256,10 @@ function application_update_acquire_lock(string $path, int $leaseSeconds = 30)
 /**
  * Release an update worker lock handle.
  *
- * @param resource|null $handle Locked handle.
+ * @param resource|null|bool|int|float|string|array<array-key,mixed>|object{} $handle Resource handle returned by acquire_lock(), null on lock contention, or another non-resource value ignored by the function.
+ * @return void Unlocks and closes a resource handle; non-resource values are ignored.
  */
-function application_update_release_lock($handle): void
+function application_update_release_lock(mixed $handle): void
 {
     if (is_resource($handle)) {
         flock($handle, LOCK_UN);

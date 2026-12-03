@@ -61,7 +61,7 @@ function view_admin_dashboard_feature_enabled(
 /**
  * Return a safe boolean value from the dashboard model.
  *
- * @param array $model Model value.
+ * @param array<string,mixed> $model Dashboard view data keyed by field name.
  * @param string $key Lookup key.
  * @return bool True when the condition matches.
  */
@@ -91,7 +91,7 @@ function view_admin_dashboard_int(
 /**
  * Return a safe array value from the dashboard model.
  *
- * @param array $model Model value.
+ * @param array<string,mixed> $model Dashboard view data keyed by field name.
  * @param string $key Lookup key.
  * @return array<string,mixed> Model value or an empty array.
  */

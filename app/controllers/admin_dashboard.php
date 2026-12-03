@@ -1151,6 +1151,8 @@ function cms_admin_update_navdata(): void
 
 /**
  * Backward-compatible wrapper for older controller/view code.
+ *
+ * @return void Renders the development-mode panel.
  */
 function render_admin_devmode_panel(): void
 {
@@ -1190,6 +1192,7 @@ function cms_admin_devmode(): void
  * Backward-compatible wrapper for older controller/view code.
  *
  * @param string $message Message value.
+ * @return void Renders the migration notice with the supplied message.
  */
 function render_admin_migration_notice(string $message): void
 {

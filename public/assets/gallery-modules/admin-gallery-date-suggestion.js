@@ -32,9 +32,25 @@
  *   2026-09-02
  */
 
-import { i18nForElement } from './admin-core.js?v=20261003-scoped-i18n-v1';
+import { i18nForElement } from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';
 
+/**
+ * Selector for the explicit button that applies an EXIF date suggestion.
+ * Type: string.
+ * Units: CSS selector.
+ * Scope: delegated Admin gallery date-suggestion actions.
+ * Consumers: setupAdminGalleryDateSuggestion().
+ * Rationale: limit interception to the server-rendered apply control. Value: `[data-admin-gallery-date-apply]`.
+ */
 const APPLY_SELECTOR = '[data-admin-gallery-date-apply]';
+/**
+ * Selector for a server-rendered EXIF date suggestion panel.
+ * Type: string.
+ * Units: CSS selector.
+ * Scope: one gallery date-suggestion component.
+ * Consumers: replaceSuggestionPanel() and setupAdminGalleryDateSuggestion().
+ * Rationale: target only the panel refreshed after a successful suggestion action. Value: `[data-admin-gallery-date-suggestion]`.
+ */
 const SUGGESTION_SELECTOR = '[data-admin-gallery-date-suggestion]';
 
 /**
@@ -173,6 +189,7 @@ function endpointForRequest(form, button, panel) {
  * @param {HTMLFormElement} form Gallery editor form.
  * @param {string} name Input name to update.
  * @param {string} value New input value.
+ * @return {void} Updates the matching input and emits bubbling input and change events when found.
  */
 function updateDateInput(form, name, value) {
     const input = form.querySelector(`input[name="${name}"]`);
@@ -189,6 +206,7 @@ function updateDateInput(form, name, value) {
  *
  * @param {HTMLButtonElement} button Button that started the action.
  * @param {string} html New suggestion panel HTML.
+ * @return {void} Replaces the owning suggestion panel when valid markup and a matching panel exist.
  */
 function replaceSuggestionPanel(button, html) {
     if (!html) {
@@ -210,6 +228,7 @@ function replaceSuggestionPanel(button, html) {
  *
  * @param {HTMLButtonElement} button Button that started the action.
  * @param {Record<string, *>} result Canonical server mutation response.
+ * @return {void} Emits the shared mutation event for a valid durable side-panel response.
  */
 function dispatchDateSuggestionMutationResult(button, result) {
     if (!(button.closest('[data-admin-side-panel]') instanceof HTMLElement)) {

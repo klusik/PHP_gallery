@@ -86,6 +86,7 @@ SAMPLE_COUNT = 2
 # Consumers: _dense_multilanding_analysis. Rationale: provide enough profile
 # observations for multiple report pages; value: 360.
 DENSE_SAMPLE_COUNT = 360
+# Purpose: Create a compact but readable continuous track for visual QA.
 # Type: float; Units: seconds between samples; Scope: visual-QA fixture.
 # Consumers: _dense_multilanding_analysis. Rationale: create a compact but
 # readable continuous track; value: 0.5.
@@ -94,9 +95,10 @@ DENSE_SAMPLE_INTERVAL_SECONDS = 0.5
 # Consumers: _dense_multilanding_analysis. Rationale: force contact tables to
 # span pages and repeat their headers; value: 50.
 DENSE_CONTACT_SAMPLE_COUNT = 50
+# Purpose: Represent dense retained contact evidence in the visual-QA report.
 # Type: float; Units: seconds between contact observations; Scope: visual-QA fixture.
-# Consumers: _dense_multilanding_analysis. Rationale: represent dense retained
-# contact evidence without expanding the full chart track; value: 0.1.
+# Consumers: _dense_multilanding_analysis. Rationale: keep contact detail dense
+# without expanding the full chart track; value: 0.1.
 DENSE_CONTACT_INTERVAL_SECONDS = 0.1
 # Type: tuple[float, float]; Units: seconds after recorded start.
 # Scope: visual-QA fixture; Consumers: _dense_multilanding_analysis.

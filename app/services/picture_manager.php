@@ -512,6 +512,7 @@ function copy_gallery_images_owned(
  * Remove copied files after a later copy or database step fails.
  *
  * @param array<int,array{from:string,to:string,kind:string}> $copiedFiles File copies completed before failure.
+ * @return void Removes completed destination copies in reverse order when files still exist.
  */
 function picture_manager_remove_copied_files(array $copiedFiles): void
 {

@@ -30,6 +30,7 @@ declare(strict_types=1);
  *
  * @param bool $condition Assertion result.
  * @param string $label Failure label.
+ * @return void Returns normally when the boundary assertion holds.
  */
 function admin_auth_mvc_assert(bool $condition, string $label): void
 {

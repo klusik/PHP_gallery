@@ -63,7 +63,10 @@ use function Gallery\Services\viewer_csrf_token;
 use function Gallery\Services\viewer_source_images_resolve_authorized;
 
 /**
- * Parse one untrusted numeric route/form identifier without accepting mixed strings or zero.
+ * Parse a route/form identifier without accepting mixed strings or zero.
+ *
+ * @param int|string|null $value Raw route or form value. Positive integers and decimal digit strings are parsed; other values are rejected as zero.
+ * @return int Positive identifier, or zero when the value is invalid.
  */
 function viewer_collection_positive_id(mixed $value): int
 {
@@ -83,7 +86,9 @@ function viewer_collection_positive_id(mixed $value): int
 }
 
 /**
- * Issue one bounded single-use form nonce so a browser retry cannot create the same collection twice.
+ * Issue one bounded single-use form nonce for collection creation.
+ *
+ * @return string 32-character random nonce stored in the viewer session.
  */
 function viewer_collection_create_nonce_issue(): string
 {
@@ -99,6 +104,9 @@ function viewer_collection_create_nonce_issue(): string
 
 /**
  * Consume a collection-creation nonce exactly once.
+ *
+ * @param string $candidate Submitted nonce to compare against session entries.
+ * @return bool True when a stored nonce matched and was removed.
  */
 function viewer_collection_create_nonce_consume(string $candidate): bool
 {
@@ -143,7 +151,9 @@ function viewer_collection_require_viewer(): ?array
 }
 
 /**
- * Render one generic owned-object miss without disclosing collection metadata or ownership.
+ * Render a generic owned-object miss without disclosing collection metadata.
+ *
+ * @return void Apply private/no-store headers and emit the not-found response.
  */
 function viewer_collection_render_not_found(): void
 {
@@ -310,6 +320,7 @@ function viewer_collection_reorder_view_model(
  * Capture one optional collection presentation helper as trusted HTML.
  *
  * @param callable():void $renderer Presentation callback.
+ * @return string HTML emitted by the callback.
  */
 function viewer_collection_capture_html(callable $renderer): string
 {

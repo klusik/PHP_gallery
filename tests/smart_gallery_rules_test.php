@@ -29,7 +29,12 @@ namespace Gallery\Services {
     require_once dirname(__DIR__) . '/app/models/smart_galleries.php';
     require_once dirname(__DIR__) . '/app/services/smart_galleries.php';
 
-    /** Fail the standalone test with a useful message. */
+    /**
+     * Fail the standalone test when a smart-gallery rule is violated.
+     * @param bool $condition Whether the expected rule behavior holds.
+     * @param string $message Failure description written to STDERR.
+     * @return void Returns normally when true; otherwise exits the script.
+     */
     function smart_gallery_test_assert(bool $condition, string $message): void
     {
         if (!$condition) {

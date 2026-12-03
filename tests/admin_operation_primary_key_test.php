@@ -180,7 +180,10 @@ foreach ($cases as $name => $definition) {
         'Malformed PRIMARY was treated as verified: ' . $name,
     );
     operation_primary_refused(
-        /** Reinspect required ledger storage before any claim or lock. @return void Return only if the complete uniqueness guarantee is observed. */ static fn() => admin_operation_assert_storage(),
+        /**
+         * Reinspect required ledger storage before any claim or lock.
+         * @return void Succeeds only when the complete uniqueness guarantee is observed.
+         */ static function (): void { admin_operation_assert_storage(); },
         $database,
     );
     operation_primary_refused(
@@ -207,7 +210,10 @@ foreach (['query_failure', 'incomplete_metadata'] as $failure) {
         'Uncertain definition was not reported as unknown.',
     );
     operation_primary_refused(
-        /** Reinspect required ledger storage before any claim or lock. @return void Return only if the complete uniqueness guarantee is observed. */ static fn() => admin_operation_assert_storage(),
+        /**
+         * Reinspect required ledger storage before any claim or lock.
+         * @return void Succeeds only when the complete uniqueness guarantee is observed.
+         */ static function (): void { admin_operation_assert_storage(); },
         $database,
     );
     operation_primary_refused(

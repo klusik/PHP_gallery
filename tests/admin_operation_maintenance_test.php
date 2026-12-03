@@ -280,7 +280,7 @@ namespace {
         'maintenance_schema',
     );
     maintenance_refused(
-        /** Inspect retained operations with the captured cursor and schema state. @return array<string,mixed> Bounded report only if inspection is admitted. */ static fn() => \Gallery\Services\admin_operation_pending_report(),
+        /** Inspect retained operations with the captured cursor and schema state. */ static fn(): array => \Gallery\Services\admin_operation_pending_report(),
         'operation_storage_unavailable',
     );
     maintenance_expect(

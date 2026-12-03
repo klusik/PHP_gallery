@@ -10,11 +10,11 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
-import {stageIcloudZip} from './admin-icloud-download.js?v=20261013-icloud-auto-v2';
-import {createBrowserArchiveStream} from './browser-upload-archive-stream.js?v=20261029-manual-zip-v1';
-import {uploadBrowserFileStream, browserArchiveUploadConfig, formatFileSize} from './admin-browser-upload.js?v=20261115-pdf-title-v2';
-import {adminOperationOwnsInput} from './admin-operation-keys.js?v=20261012-pdf-files-v1';
-import {i18n, i18nForElement, updateBasicProgress} from './admin-core.js?v=20261003-scoped-i18n-v1';
+import {stageIcloudZip} from './admin-icloud-download.js?v=20261013-icloud-auto-v2-20261203-r1';
+import {createBrowserArchiveStream} from './browser-upload-archive-stream.js?v=20261029-manual-zip-v1-20261203-r1';
+import {uploadBrowserFileStream, browserArchiveUploadConfig, formatFileSize} from './admin-browser-upload.js?v=20261115-pdf-title-v2-20261203-r1';
+import {adminOperationOwnsInput} from './admin-operation-keys.js?v=20261012-pdf-files-v1-20261203-r1';
+import {i18n, i18nForElement, updateBasicProgress} from './admin-core.js?v=20261003-scoped-i18n-v1-20261203-r1';
 
 /** @type {WeakMap<HTMLFormElement, {source:IcloudSource|null,abort:AbortController|null,manual:boolean,filesRequired:boolean,footerText:string,archive:import('./admin-icloud-download.js').IcloudArchive|null,stream:import('./browser-upload-archive-stream.js').BrowserArchiveStream|null}>} Mounted forms own bearer URLs, native picker requirements, ordinary footer labels, immutable disk sources and exact retries. */
 const sources = new WeakMap();

@@ -45,14 +45,40 @@ use function Gallery\Models\public_search_diagnostics_explain_queries;
 use function Gallery\Models\public_search_diagnostics_profile_start;
 use function Gallery\Models\public_search_diagnostics_profile_stop;
 
+/**
+ * Type: int
+ * Units: report schema version
+ * Scope: exported public-search diagnostic reports
+ * Consumers: report serialization and offline diagnostic readers
+ * Rationale: let readers distinguish this report field layout.
+ * Value: 1
+ */
 const PUBLIC_SEARCH_DIAGNOSTICS_REPORT_VERSION = 1;
 
+/**
+ * Type: int
+ * Units: repeated runs
+ * Scope: default repeat count for one explicit diagnostics request
+ * Consumers: public_search_diagnostics_run
+ * Rationale: gather repeatable timing samples without requiring an override.
+ * Value: 3 runs
+ */
 const PUBLIC_SEARCH_DIAGNOSTICS_DEFAULT_RUNS = 3;
 
+/**
+ * Type: int
+ * Units: repeated runs
+ * Scope: upper bound for one diagnostics request
+ * Consumers: public_search_diagnostics_normalize_runs
+ * Rationale: bound administrator-triggered query repetition.
+ * Value: 5 runs
+ */
 const PUBLIC_SEARCH_DIAGNOSTICS_MAX_RUNS = 5;
 
 /**
  * Normalize the requested benchmark repeat count.
+ * @param int $runs Requested number of repeated phase passes.
+ * @return int Count clamped to the inclusive range 1 through the configured maximum.
  */
 function public_search_diagnostics_normalize_runs(int $runs): int
 {
@@ -65,7 +91,7 @@ function public_search_diagnostics_normalize_runs(int $runs): int
  * @param string $query Search text entered by the administrator.
  * @param int $runs Number of repeated phase passes.
  * @param bool $includeExplain Whether captured statements should be explained.
- * @return array<string, mixed> Portable diagnostics report.
+ * @return array<string, mixed> Portable diagnostics report with phase samples, query observations, and database snapshot.
  */
 function public_search_diagnostics_run(
     string $query,
@@ -313,6 +339,7 @@ function public_search_diagnostics_numeric_stats(array $values): array
  * Return the arithmetic mean for a numeric list.
  *
  * @param array<int, float> $values Numeric values.
+ * @return float Arithmetic mean, or zero for an empty list.
  */
 function public_search_diagnostics_average(array $values): float
 {

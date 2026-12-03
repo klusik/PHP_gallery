@@ -356,7 +356,7 @@ namespace Gallery\Services {
     for ($id = 1; $id <= (SMART_GALLERY_ATTACHMENT_MAX_PER_PARENT + 1); $id++)
         $tooMany[] = $id;
     smart_gallery_cycle_test_rejected(
-        static fn() => smart_gallery_normalize_attachment_inputs($tooMany),
+        static fn(): array => smart_gallery_normalize_attachment_inputs($tooMany),
         'Per-parent Smart Gallery attachment expansion is bounded.',
     );
     smart_gallery_cycle_test_assert(

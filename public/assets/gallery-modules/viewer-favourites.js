@@ -45,6 +45,7 @@ function favouriteI18n(key, fallback) {
  * @param {HTMLFormElement} form Managed favourite form.
  * @param {number} imageId Canonical image id.
  * @param {boolean} favourite Current server state.
+ * @return {void} Updates the submitted favourite form's hidden fields, button labels, and state.
  */
 function updateFavouriteForm(form, imageId, favourite) {
     const imageInput = form.querySelector('[data-viewer-favourite-image-id]');
@@ -99,6 +100,7 @@ function favouriteStateForImage(imageId) {
  *
  * @param {number} imageId Canonical image id.
  * @param {boolean} favourite Authoritative server state.
+ * @return {void} Synchronizes card metadata, card forms, and the active lightbox form for this image.
  */
 function syncFavouriteState(imageId, favourite) {
     document.querySelectorAll(`[data-image-id="${imageId}"]`).forEach((node) => {
@@ -124,6 +126,7 @@ function syncFavouriteState(imageId, favourite) {
 
 /**
  * Refresh the dedicated lightbox favourite form from the selected lightbox source node.
+ * @return {void} Mirrors the active image's authoritative favourite state or hides the form when unavailable.
  */
 function refreshLightboxFavouriteForm() {
     const overlay = document.querySelector('[data-lightbox]');
@@ -150,6 +153,7 @@ function refreshLightboxFavouriteForm() {
  * Submit one favourite form and synchronize all representations from the JSON result.
  *
  * @param {HTMLFormElement} form Submitted form.
+ * @return {Promise<void>} Resolves after the request updates favourite state or displays a failure notice.
  */
 async function submitFavouriteForm(form) {
     if (form.dataset.submitting === '1') {
@@ -207,6 +211,7 @@ async function submitFavouriteForm(form) {
 
 /**
  * Bind Phase 1.1 viewer-favourite browser behavior once per document.
+ * @return {void} Installs one delegated submission handler when favourite forms are present.
  */
 export function setupViewerFavourites() {
     if (document.documentElement.dataset.viewerFavouritesBound === '1') {

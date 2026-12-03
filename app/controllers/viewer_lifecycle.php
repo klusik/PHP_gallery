@@ -155,6 +155,8 @@ function viewer_require_recent_reauthentication(string $destination): void
  * Clear viewer-only browser/session authority after a terminal lifecycle transition.
  *
  * Administrator state intentionally remains untouched.
+ *
+ * @return void Clears viewer cookies and session lifecycle markers.
  */
 function viewer_clear_local_lifecycle_state(): void
 {
@@ -169,6 +171,7 @@ function viewer_clear_local_lifecycle_state(): void
  * Capture one existing lifecycle presentation helper as a trusted HTML fragment.
  *
  * @param callable():void $renderer Presentation callback.
+ * @return string Buffered HTML emitted by the callback.
  */
 function viewer_lifecycle_capture_html(callable $renderer): string
 {
@@ -438,6 +441,8 @@ function cms_viewer_account_email(): void
 
 /**
  * Inspect one email-change token on GET and exchange it into bounded server-side confirmation authority.
+ *
+ * @return void Verifies the request token and renders or redirects using the existing viewer response flow.
  */
 function cms_viewer_email_change_verify(): void
 {

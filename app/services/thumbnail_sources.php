@@ -70,7 +70,7 @@ const THUMBNAIL_IDENTITY_SINGLE_LIMIT = 129;
  *
  * This module owns thumbnail naming, thumbnail URLs, srcset generation, maintenance status, and image resize/write operations. It does not change gallery theme, favicon, or custom CSS settings.
  *
- * @return array Structured result data for the caller.
+ * @return list<int> Supported thumbnail widths in pixels, ordered from smallest to largest.
  */
 function thumbnail_sizes(): array
 {
@@ -253,11 +253,11 @@ function thumbnail_srcset_for_format(
 }
 
 /**
- * Handles gallery thumbs dir logic for the gallery application.
+ * Return the safely contained thumbnail-cache directory for one gallery.
  *
- * @param mixed $gallery Input used by this operation.
- * @param mixed $create Input used by this operation.
- * @return mixed Result produced by this operation.
+ * @param array{folder_path:string,...} $gallery Gallery row whose folder path anchors the cache directory.
+ * @param bool $create Whether to create the cache directory when it does not exist.
+ * @return string Absolute gallery-local thumbnail directory; throws when its path is outside the gallery boundary.
  */
 function gallery_thumbs_dir(array $gallery, bool $create = false): string
 {
@@ -854,11 +854,14 @@ function thumbnail_abs_path(
 }
 
 /**
- * Handles thumbnail can use static public url logic for the gallery application.
+ * Report whether static public thumbnail serving is available for one image.
  *
- * @param mixed $image Input used by this operation.
- * @param mixed $gallery Input used by this operation.
- * @return mixed Result produced by this operation.
+ * Static serving remains intentionally disabled so public thumbnail URLs continue
+ * through the access-controlled thumbnail route.
+ *
+ * @param array{...} $image Image row supplied to the public thumbnail resolver.
+ * @param array{...} $gallery Gallery row supplying the resolver's access context.
+ * @return bool False while static public serving is disabled.
  */
 function thumbnail_can_use_static_public_url(array $image, array $gallery): bool
 {

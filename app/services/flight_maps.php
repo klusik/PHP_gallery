@@ -46,15 +46,54 @@ use function Gallery\Models\flight_maps_model_navdata_status;
 use function Gallery\Models\flight_maps_model_replace_navdata;
 use function Gallery\Models\flight_maps_model_upsert;
 
+/**
+ * Identify map points derived from image EXIF coordinates.
+ * Type: string. Units: persisted map-source identifier. Scope: one gallery map.
+ * Consumers: map source validation, rendering, and migration.
+ * Rationale: Keep the stored source discriminator stable for existing maps.
+ */
 const GALLERY_MAP_SOURCE_EXIF_POINT = 'exif_point';
 
+/**
+ * Identify maps assembled from a recorded flight path.
+ * Type: string. Units: persisted map-source identifier. Scope: one gallery map.
+ * Consumers: map source validation, import, rendering, and gallery migration.
+ * Rationale: Keep the stored source discriminator stable for existing maps.
+ */
 const GALLERY_MAP_SOURCE_FLIGHT_PATH = 'flight_path';
 
+/**
+ * Identify the upstream source used for imported flight-map navigation data.
+ * Type: string. Units: source identifier. Scope: one navdata snapshot.
+ * Consumers: navdata import status and persisted snapshot metadata.
+ * Rationale: Retain a stable provider identifier for the existing importer.
+ */
 const FLIGHT_MAP_NAVDATA_SOURCE_OURAIRPORTS = 'ourairports';
 
+/**
+ * Locate the upstream airport CSV used by the scheduled/manual importer.
+ * Type: string. Units: HTTPS URL. Scope: one navdata import operation.
+ * Consumers: flight-map airport data fetch.
+ * Rationale: Use the maintained OurAirports public CSV endpoint.
+ */
 const FLIGHT_MAP_NAVDATA_URL_AIRPORTS = 'https://davidmegginson.github.io/ourairports-data/airports.csv';
 
+/**
+ * Locate the upstream navaid CSV used by the scheduled/manual importer.
+ * Type: string. Units: HTTPS URL. Scope: one navdata import operation.
+ * Consumers: flight-map navaid data fetch.
+ * Rationale: Use the maintained OurAirports public CSV endpoint.
+ */
 const FLIGHT_MAP_NAVDATA_URL_NAVAIDS = 'https://davidmegginson.github.io/ourairports-data/navaids.csv';
+
+/**
+ * Bound PHP execution time for one flight-map navigation-data import.
+ * Type: int. Units: seconds. Scope: one airport and navaid snapshot refresh.
+ * Consumers: set_time_limit in flight_map_update_navdata_from_ourairports.
+ * Rationale: 180 seconds permits the two upstream CSV downloads and import
+ *     while keeping this maintenance operation bounded.
+ */
+const FLIGHT_MAP_NAVDATA_IMPORT_TIME_LIMIT_SECONDS = 180;
 
 require_once __DIR__ . '/flight_maps/navdata_update.php';
 
@@ -114,8 +153,9 @@ function gallery_flight_map_row(int $galleryId): ?array
 /**
  * Return true when one gallery has a usable stored flight path.
  *
- * @param array $gallery Gallery row or gallery data.
- * @return bool True when the condition matches.
+ * @param array{id?:int|string|null} $gallery Gallery data containing its persisted
+ *     identifier when available.
+ * @return bool True when a stored map row contains at least one usable point.
  */
 function gallery_has_flight_path_map(array $gallery): bool
 {
@@ -138,6 +178,8 @@ function gallery_has_flight_path_map(array $gallery): bool
  * Delete the route map assigned to one gallery.
  *
  * @param int $galleryId Gallery identifier.
+ * @return void Deletes the row and clears runtime map metadata when storage is
+ *     available; invalid IDs are ignored.
  */
 function delete_gallery_flight_path_map(int $galleryId): void
 {
@@ -386,6 +428,8 @@ function save_gallery_flight_path_resolved_points(
 
 /**
  * Clear generated map metadata after a flight route changes.
+ *
+ * @return void Clears the map cache when its owner is loaded.
  */
 function flight_map_clear_runtime_cache(): void
 {
@@ -915,7 +959,7 @@ function flight_map_update_navdata_from_ourairports(): array
     }
 
     if (function_exists('set_time_limit')) {
-        @set_time_limit(180);
+        @set_time_limit(FLIGHT_MAP_NAVDATA_IMPORT_TIME_LIMIT_SECONDS);
     }
 
     $airportCsv = flight_map_fetch_navdata_csv(FLIGHT_MAP_NAVDATA_URL_AIRPORTS);
@@ -1238,8 +1282,8 @@ function flight_map_import_ourairports_navaids(
 /**
  * Return a stable navaid kind from one OurAirports navaids.csv row.
  *
- * @param array $row Row data.
- * @return string Text result for the caller.
+ * @param array<string,string> $row One normalized OurAirports CSV row.
+ * @return 'ndb'|'vor'|'navaid' Stable internal kind selected from the row type.
  */
 function flight_map_navaid_kind_from_row(array $row): string
 {
@@ -1277,7 +1321,9 @@ function flight_map_each_csv_row(string $csvBody, callable $callback): void
             throw new RuntimeException('Navdata CSV is missing a header row.');
         }
         $normalizedHeaders = array_map(
-            static fn($header): string => strtolower(trim((string) $header)),
+            static fn(string|null $header): string => strtolower(
+                trim((string) $header),
+            ),
             $headers,
         );
 
@@ -1319,9 +1365,10 @@ function flight_map_airport_ident_candidates(array $row): array
 /**
  * Return normalized text from the first present CSV field.
  *
- * @param array $row Row data.
- * @param array $names Names value.
- * @return string Text result for the caller.
+ * @param array<string,string> $row One normalized CSV row.
+ * @param list<string> $names Candidate normalized column names in precedence
+ *     order.
+ * @return string First non-empty trimmed field value, or an empty string.
  */
 function flight_map_csv_text(array $row, array $names): string
 {
@@ -1337,9 +1384,10 @@ function flight_map_csv_text(array $row, array $names): string
 /**
  * Return a valid float from the first present CSV field.
  *
- * @param array $row Row data.
- * @param array $names Names value.
- * @return ?float Numeric result for the caller.
+ * @param array<string,string> $row One normalized CSV row.
+ * @param list<string> $names Candidate normalized column names in precedence
+ *     order.
+ * @return ?float First finite numeric field value, or null when none is usable.
  */
 function flight_map_csv_float(array $row, array $names): ?float
 {

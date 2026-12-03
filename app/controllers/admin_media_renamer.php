@@ -79,6 +79,16 @@ use function Gallery\Services\admin_log_current_route_name;
 use function Gallery\Services\telemetry_request_id;
 
 /**
+ * Maximum detail rows retained in one bounded media-renamer batch result.
+ * Type: integer.
+ * Units: detail rows.
+ * Scope: media-renamer AJAX batch detail response.
+ * Consumers: admin_media_renamer_bounded_result default limit.
+ * Rationale: keep a useful per-batch preview while bounding response size.
+ */
+const ADMIN_MEDIA_RENAMER_DETAIL_RESULT_LIMIT = 300;
+
+/**
  * Handle the site-wide media renamer page and explicit list, preview, and apply requests.
  * @return void Emits the page or the requested AJAX response.
  */
@@ -861,7 +871,7 @@ function admin_media_renamer_execute_posted_candidate_batch(
  */
 function admin_media_renamer_bounded_result(
     array $result,
-    int $detailLimit = 300,
+    int $detailLimit = ADMIN_MEDIA_RENAMER_DETAIL_RESULT_LIMIT,
 ): array {
     if (isset($result['details']) && is_array($result['details'])) {
         $result['details'] = array_slice($result['details'], 0, $detailLimit);

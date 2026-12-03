@@ -51,22 +51,45 @@ use function Gallery\Core\normalize_relative_path;
 use function Gallery\Core\now_sql;
 use function Gallery\Core\path_inside;
 
+/**
+ * Type: string. Units: HTTPS endpoint URL. Scope: authenticated-free SimBrief OFP requests.
+ * Consumers: dispatch fetch and request-URL validation.
+ * Rationale: keep remote dispatch retrieval bound to the established provider endpoint.
+ * Value: https://www.simbrief.com/api/xml.fetcher.php.
+ */
 const SIMBRIEF_DESCRIPTION_ENDPOINT = 'https://www.simbrief.com/api/xml.fetcher.php';
 
+/**
+ * Type: string. Units: HTTPS origin. Scope: normalization of SimBrief PDF references.
+ * Consumers: PDF URL resolution for dispatch documents.
+ * Rationale: resolve provider-relative PDF paths against the known SimBrief origin.
+ * Value: https://www.simbrief.com.
+ */
 const SIMBRIEF_DESCRIPTION_BASE_URL = 'https://www.simbrief.com';
 
+/**
+ * Type: integer. Units: seconds. Scope: one SimBrief OFP API request.
+ * Consumers: HTTP fetch timeout for dispatch JSON.
+ * Rationale: bound waiting for remote dispatch data on shared hosting.
+ * Value: 18.
+ */
 const SIMBRIEF_DESCRIPTION_TIMEOUT_SECONDS = 18;
 
+/**
+ * Type: integer. Units: seconds. Scope: one SimBrief PDF download.
+ * Consumers: HTTP fetch timeout for the selected dispatch PDF.
+ * Rationale: allow the larger document a bounded window beyond the JSON lookup.
+ * Value: 30.
+ */
 const SIMBRIEF_DESCRIPTION_PDF_TIMEOUT_SECONDS = 30;
 
 /**
  * Upper bound for a locally retained SimBrief PDF response.
  *
- * @var int
- * Units: bytes.
- * Scope: one SimBrief PDF download and its stored gallery attachment.
- * Consumers: simbrief_description_basic_pdf_fetch, simbrief_description_save_pdf_for_gallery.
- * Rationale: constrain memory, shared-host storage and untrusted remote responses.
+ * Type: integer. Units: bytes. Scope: one download and its stored gallery attachment.
+ * Consumers: SimBrief PDF fetch and attachment-size checks.
+ * Rationale: bound memory, storage, and untrusted response size.
+ * Value: 26214400.
  */
 const SIMBRIEF_DESCRIPTION_PDF_MAX_BYTES = 26214400;
 
@@ -1056,7 +1079,7 @@ function simbrief_description_save_ofp_for_gallery(
  * JSON version and OFP layout. This helper first checks likely file nodes, then
  * performs a conservative recursive scan for PDF-looking values.
  *
- * @param array $payload Payload value.
+ * @param array<array-key,SimbriefJsonValue> $payload Decoded SimBrief JSON object or array.
  * @return string Absolute HTTPS PDF URL, or an empty string when none is exposed.
  */
 function simbrief_description_pdf_url(array $payload): string
@@ -1110,8 +1133,8 @@ function simbrief_description_pdf_url(array $payload): string
 /**
  * Collect possible PDF strings from nested SimBrief payload data.
  *
- * @param mixed $node Current JSON node.
- * @return array<int string> PDF-looking strings.
+ * @param SimbriefJsonValue $node Current decoded JSON node.
+ * @return list<string> Scalar text values that look like PDF references.
  */
 function simbrief_description_collect_pdf_strings(mixed $node): array
 {
@@ -1729,8 +1752,8 @@ function simbrief_description_navlog_route_point(array $row): ?array
 /**
  * Return likely navlog rows from known SimBrief JSON shapes.
  *
- * @param array $payload Payload value.
- * @return array<int array<string, mixed>> Row list.
+ * @param array<array-key,SimbriefJsonValue> $payload Decoded SimBrief JSON object or array.
+ * @return list<array{...}> Navlog records with coordinate-shaped fields, in payload order.
  */
 function simbrief_description_navlog_rows(array $payload): array
 {
@@ -1759,8 +1782,8 @@ function simbrief_description_navlog_rows(array $payload): array
 /**
  * Normalize a possible SimBrief row collection.
  *
- * @param mixed $node Candidate row collection.
- * @return array<int array<string, mixed>> Row list.
+ * @param SimbriefJsonValue $node Candidate decoded JSON row collection.
+ * @return list<array{...}> Coordinate-shaped row arrays found in the candidate collection.
  */
 function simbrief_description_rows_from_node(mixed $node): array
 {
@@ -1832,9 +1855,9 @@ function simbrief_description_array_has_coordinate_shape(array $row): bool
 /**
  * Return true when a SimBrief row contains at least one named key.
  *
- * @param array $row Row data.
- * @param array $keys Keys value.
- * @return bool True when the condition matches.
+ * @param array<array-key,SimbriefJsonValue> $row Candidate SimBrief record.
+ * @param list<string> $keys Field names to search for.
+ * @return bool True when at least one requested key exists, regardless of its value.
  */
 function simbrief_description_row_has_any_key(array $row, array $keys): bool
 {
@@ -1849,9 +1872,9 @@ function simbrief_description_row_has_any_key(array $row, array $keys): bool
 /**
  * Read the first text value from a SimBrief navlog row.
  *
- * @param array $row Row data.
- * @param array $keys Keys value.
- * @return string Text result for the caller.
+ * @param array<array-key,SimbriefJsonValue> $row Candidate SimBrief record.
+ * @param list<string> $keys Field names considered in priority order.
+ * @return string First scalar field value after text cleanup, or an empty string when none is usable.
  */
 function simbrief_description_row_first_text(array $row, array $keys): string
 {
@@ -2416,7 +2439,7 @@ function simbrief_description_weight_unit(array $payload): string
 /**
  * Return a clean passenger count.
  *
- * @param array $payload Payload value.
+ * @param array<array-key,SimbriefJsonValue> $payload Decoded SimBrief JSON object or array.
  * @return string Passenger count or an empty string.
  */
 function simbrief_description_passenger_count(array $payload): string
@@ -2439,9 +2462,9 @@ function simbrief_description_passenger_count(array $payload): string
 /**
  * Return a nested value by dot path.
  *
- * @param array $payload Payload value.
+ * @param array<array-key,SimbriefJsonValue> $payload Decoded SimBrief JSON object or array.
  * @param string $path Dot path.
- * @return mixed Matching node or null.
+ * @return SimbriefJsonValue Matching nested node, or null when a path segment is absent.
  */
 function simbrief_description_node(array $payload, string $path): mixed
 {
@@ -2458,8 +2481,8 @@ function simbrief_description_node(array $payload, string $path): mixed
 /**
  * Return the first scalar text value from a list of dot paths.
  *
- * @param array $payload Payload value.
- * @param array $paths Paths filesystem path.
+ * @param array<array-key,SimbriefJsonValue> $payload Decoded SimBrief JSON object or array.
+ * @param list<string> $paths Dot paths checked in priority order.
  * @return string Clean text value.
  */
 function simbrief_description_first_text(array $payload, array $paths): string

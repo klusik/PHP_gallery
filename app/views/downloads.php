@@ -43,6 +43,7 @@ use function Gallery\Core\render_header;
  * Render the compatibility confirmation page for a legacy download URL.
  *
  * @param array<string, mixed> $viewModel Controller-prepared confirmation state.
+ * @return void Renders the compatibility confirmation page.
  */
 function view_render_download_legacy_confirmation(array $viewModel): void
 {

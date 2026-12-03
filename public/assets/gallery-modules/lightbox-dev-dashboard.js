@@ -9,7 +9,7 @@
  * License: MIT License (see LICENSE file in repository)
  */
 
-import {i18n} from './admin-core.js?v=20260512-modular-admin-v1';
+import {i18n} from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
 
 // Purpose: bound diagnostic history; Type: integer; Units: samples; Scope: optional dashboard;
 // Consumers: render/drawGraph; Rationale: retain about 31 seconds without unbounded telemetry growth.

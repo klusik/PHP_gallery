@@ -170,6 +170,14 @@ use function Gallery\Services\admin_log_event;
  *
  * This module renders the public home page, gallery pages, gallery access gate, share redirects, gallery cards, lightbox markup, and public inline admin edit forms.
  */
+/**
+ * Query parameter selecting chronological sorting for public subgalleries.
+ * Type: string.
+ * Units: not applicable.
+ * Scope: public gallery listing URLs.
+ * Consumers: public sort request parsing and generated links.
+ * Rationale: centralize the stable query key shared by request and link handling.
+ */
 const PUBLIC_SUBGALLERY_DATE_SORT_PARAM = 'subgallery_date_sort';
 
 /**

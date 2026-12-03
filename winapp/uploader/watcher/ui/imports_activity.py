@@ -13,6 +13,7 @@ from uploader.watcher import state as watcher_state
 from uploader.localization import gettext, gettext_noop
 from .support import (
     ActivityEvent,
+    ImportDetailPane,
     LATEST_ACTIVITY_PREVIEW_LENGTH,
     WATCHER_JOB_HISTORY_TREE_ROW_LIMIT,
     _ImportViewProjection,
@@ -24,18 +25,21 @@ from .support import (
     operational_activity_caption,
     selected_image_filetypes,
 )
-from typing import cast
+from typing import Iterable, List, Literal, Tuple, cast
 import threading
 from uploader.diagnostics import redact_text
 from uploader.gallery_information import format_gallery_bytes
 from uploader.import_commands import ImportEvents, admit_reviewed_import
 from uploader.import_commands import read_verified_import_retry
 from uploader.import_commands import select_retry_sources
-from uploader.import_history_reader import ImportHistoryReader
+from uploader.import_history_reader import (
+    ImportHistoryReader,
+    ImportHistoryReadResult,
+)
 from uploader.linked_upload import LinkedUploadTarget
 from uploader.mode_coordinator import GuiModeOwner
 from uploader.import_summary import format_preflight_plan_summary
-from uploader.import_ui_snapshot import new_worker_generation
+from uploader.import_ui_snapshot import ImportProgressSnapshot, new_worker_generation
 from uploader.imports.manual_upload import (
     ManualUploadThread,
     create_import_worker,
@@ -47,6 +51,7 @@ from uploader.models import ImportPlan
 from uploader.models import ImportJob
 from uploader.models import RECOVERABLE_ITEM_STATES
 from uploader.state_store import JobStateStore
+from uploader.watcher.state import WatcherConfig
 from uploader.ui_theme import Button
 from uploader.ui_theme import GalleryIdentityLabel
 from uploader.ui_theme import GlassCard

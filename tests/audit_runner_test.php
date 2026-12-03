@@ -44,6 +44,26 @@ require_once dirname(__DIR__) . '/scripts/audit_lib.php';
 require_once dirname(__DIR__) . '/scripts/audit_winapp.php';
 $registry = require dirname(__DIR__) . '/scripts/audit_registry.php';
 
+/**
+ * Bound polling intervals while waiting for process-tree fixture readiness.
+ * Type: integer.
+ * Units: microseconds per readiness poll.
+ * Scope: parent process-tree cleanup regression fixture.
+ * Consumers: parent loop checking every grandchild readiness marker.
+ * Rationale: retain responsive readiness detection without a busy spin.
+ */
+const AUDIT_TREE_FIXTURE_READY_POLL_MICROSECONDS = 10000;
+
+/**
+ * Allow the delayed grandchild side effect to become observable after termination.
+ * Type: integer.
+ * Units: microseconds after parent cleanup.
+ * Scope: process-tree cleanup regression fixture.
+ * Consumers: post-termination sentinel assertion.
+ * Rationale: exceed the grandchild's 1.5-second delay to prove it was killed before writing.
+ */
+const AUDIT_TREE_FIXTURE_SENTINEL_OBSERVATION_DELAY_MICROSECONDS = 1700000;
+
 use function PhpGallery\Audit\output_is_skip;
 use function PhpGallery\Audit\parse_python_unittest_summary;
 use function PhpGallery\Audit\audit_validate_winapp_report;
@@ -2711,6 +2731,15 @@ mkdir($fixtureDirectory);
 $statePath = $fixtureDirectory . '/state.txt';
 $eventPath = $fixtureDirectory . '/events.txt';
 $lockPath = $fixtureDirectory . '/state.lock';
+/**
+ * Pace concurrent scheduler children long enough to observe overlap.
+ * Type: integer.
+ * Units: milliseconds per fixture child.
+ * Scope: audit runner concurrency regression fixture.
+ * Consumers: default delay for $makeFixtureJob scheduler children.
+ * Rationale: preserve the 120 ms window used to make serialization observable.
+ */
+const AUDIT_RUNNER_FIXTURE_CHILD_DELAY_MS = 120;
 try {
     $validSource = $fixtureDirectory . '/valid source.php';
     $invalidSource = $fixtureDirectory . '/invalid source.php';
@@ -2744,7 +2773,7 @@ try {
     $makeFixtureJob = static function (
         string $name,
         string $kind = 'parallel',
-        int $delayMs = 120,
+        int $delayMs = AUDIT_RUNNER_FIXTURE_CHILD_DELAY_MS,
     ) use ($statePath, $eventPath, $lockPath): array {
         $script =
             '$state='
@@ -2955,7 +2984,7 @@ try {
                 $allReady = $allReady && is_file($treeFixture['ready']);
             }
             if (!$allReady) {
-                usleep(10000);
+                usleep(AUDIT_TREE_FIXTURE_READY_POLL_MICROSECONDS);
             }
         } while (!$allReady && (hrtime(true) / 1e9) < $readyDeadline);
         audit_test_assert(
@@ -2983,7 +3012,7 @@ try {
                 )) === count($treeFixtures),
             'Process-tree cleanup must return the same timeout result as an expired child deadline.',
         );
-        usleep(1700000);
+        usleep(AUDIT_TREE_FIXTURE_SENTINEL_OBSERVATION_DELAY_MICROSECONDS);
         foreach ($treeFixtures as $treeFixture) {
             audit_test_assert(
                 !is_file($treeFixture['sentinel']),

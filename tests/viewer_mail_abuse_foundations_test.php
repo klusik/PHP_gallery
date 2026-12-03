@@ -115,6 +115,7 @@ namespace {
      *
      * @param bool $condition Condition value.
      * @param string $label Assertion label.
+     * @return void Returns normally when the mail-abuse invariant holds.
      */
     function viewer_mail_assert(bool $condition, string $label): void
     {

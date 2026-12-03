@@ -90,6 +90,132 @@ use function Gallery\Models\telemetry_model_upsert_session;
  */
 
 /**
+ * Set the default number of top-viewed photos shown by telemetry reports.
+ * Type: integer. Units: photo rows per report.
+ * Scope: top-viewed photo report calls that omit the limit.
+ * Consumers: telemetry_top_photos() default.
+ * Rationale: retain the current concise ranked-photo result while the model caps larger requests.
+ */
+const TELEMETRY_TOP_PHOTO_DEFAULT_LIMIT = 15;
+
+/**
+ * Set the default number of longest-viewed photos shown by telemetry reports.
+ * Type: integer. Units: photo rows per report.
+ * Scope: longest-viewed photo report calls that omit the limit.
+ * Consumers: telemetry_longest_viewed_photos() default.
+ * Rationale: keep duration rankings the same size as the top-viewed photo list.
+ */
+const TELEMETRY_LONGEST_VIEWED_PHOTO_DEFAULT_LIMIT = 15;
+
+/**
+ * Set the default strict photo-open count used for session anomaly diagnostics.
+ * Type: integer. Units: photo opens per anonymous session.
+ * Scope: photo-open anomaly summary calls that omit the threshold.
+ * Consumers: telemetry_report_photo_open_anomaly_summary() default.
+ * Rationale: preserve the existing diagnostic cutoff without treating it as visitor identity or enforcement policy.
+ */
+const TELEMETRY_PHOTO_OPEN_ANOMALY_DEFAULT_THRESHOLD = 50;
+
+/**
+ * Set the minimum session count for gallery photo-open comparison rows.
+ * Type: integer. Units: sessions per gallery.
+ * Scope: raw-event gallery photo-open report calls that omit the minimum.
+ * Consumers: telemetry_report_gallery_photo_opens_per_session() default.
+ * Rationale: retain the existing small-sample exclusion before ranking galleries.
+ */
+const TELEMETRY_GALLERY_PHOTO_OPEN_DEFAULT_MIN_SESSIONS = 3;
+
+/**
+ * Set the default number of galleries returned by photo-open comparison reports.
+ * Type: integer. Units: gallery rows per report.
+ * Scope: raw-event gallery photo-open report calls that omit the limit.
+ * Consumers: telemetry_report_gallery_photo_opens_per_session() default.
+ * Rationale: preserve the current bounded comparison list size.
+ */
+const TELEMETRY_GALLERY_PHOTO_OPEN_DEFAULT_LIMIT = 20;
+
+/**
+ * Set the default number of galleries returned by engagement reports.
+ * Type: integer. Units: gallery rows per report.
+ * Scope: top-gallery report calls that omit the limit.
+ * Consumers: telemetry_report_top_galleries() default.
+ * Rationale: preserve the existing ranked gallery result size.
+ */
+const TELEMETRY_TOP_GALLERY_DEFAULT_LIMIT = 25;
+
+/**
+ * Set the default number of routes returned by activity reports.
+ * Type: integer. Units: route rows per report.
+ * Scope: top-route report calls that omit the limit.
+ * Consumers: telemetry_report_top_routes() default.
+ * Rationale: preserve the existing ranked route result size.
+ */
+const TELEMETRY_TOP_ROUTE_DEFAULT_LIMIT = 25;
+
+/**
+ * Set the default number of dimension values returned by metric reports.
+ * Type: integer. Units: dimension rows per report.
+ * Scope: hourly metric distribution calls that omit the limit.
+ * Consumers: telemetry_report_metric_distribution() default.
+ * Rationale: retain the existing bounded distribution size.
+ */
+const TELEMETRY_METRIC_DISTRIBUTION_DEFAULT_LIMIT = 20;
+
+/**
+ * Set the default number of dimension values returned by session reports.
+ * Type: integer. Units: dimension rows per report.
+ * Scope: session distribution calls that omit the limit.
+ * Consumers: telemetry_report_session_distribution() default.
+ * Rationale: retain the existing bounded distribution size.
+ */
+const TELEMETRY_SESSION_DISTRIBUTION_DEFAULT_LIMIT = 20;
+
+/**
+ * Set the default number of client-error groups returned by reports.
+ * Type: integer. Units: error-group rows per report.
+ * Scope: client-error report calls that omit the limit.
+ * Consumers: telemetry_report_client_errors() default.
+ * Rationale: preserve the existing bounded error list size.
+ */
+const TELEMETRY_CLIENT_ERROR_DEFAULT_LIMIT = 25;
+
+/**
+ * Set the default number of recent anonymized events returned by reports.
+ * Type: integer. Units: event rows per report.
+ * Scope: recent-event report calls that omit the limit.
+ * Consumers: telemetry_report_recent_events() default.
+ * Rationale: retain useful recent context while bounding report payload size.
+ */
+const TELEMETRY_RECENT_EVENT_DEFAULT_LIMIT = 80;
+
+/**
+ * Set the default number of database summary groups returned by reports.
+ * Type: integer. Units: summary rows per report.
+ * Scope: database summary report calls that omit the limit.
+ * Consumers: telemetry_report_database_summary() default.
+ * Rationale: preserve the existing bounded database summary size.
+ */
+const TELEMETRY_DATABASE_SUMMARY_DEFAULT_LIMIT = 40;
+
+/**
+ * Set the default number of database query fingerprints returned by reports.
+ * Type: integer. Units: fingerprint rows per report.
+ * Scope: database fingerprint report calls that omit the limit.
+ * Consumers: telemetry_report_database_fingerprints() default.
+ * Rationale: retain the existing bounded hot-spot list size.
+ */
+const TELEMETRY_DATABASE_FINGERPRINT_DEFAULT_LIMIT = 30;
+
+/**
+ * Set the default number of telemetry job runs returned by reports.
+ * Type: integer. Units: job-run rows per report.
+ * Scope: telemetry job-run report calls that omit the limit.
+ * Consumers: telemetry_report_job_runs() default.
+ * Rationale: preserve the existing bounded recent-run list size.
+ */
+const TELEMETRY_JOB_RUN_DEFAULT_LIMIT = 40;
+
+/**
  * Return whether the core telemetry event table exists.
  *
  * @return bool True when the condition matches.
@@ -149,8 +275,8 @@ function telemetry_request_excluded(): bool
 /**
  * Return a normalized event name or null when the event is not supported.
  *
- * @param mixed $eventName Event name value.
- * @return ?string Text result for the caller.
+ * @param scalar $eventName Candidate event key; nonscalar inputs are rejected before casting, then scalar text is checked against the supported event allowlist.
+ * @return ?string Canonical supported event name, or null when the input is nonscalar or unknown.
  */
 function telemetry_event_name(mixed $eventName): ?string
 {
@@ -1025,9 +1151,9 @@ function telemetry_ranking_paths_available(): bool
 /**
  * Return top viewed photos using hourly aggregates.
  *
- * @param int $days Days value.
- * @param int $limit Maximum number of items.
- * @param string $trafficSegment Normalized technical traffic segment; allowed values are all, non_bot, bot, or unknown.
+ * @param int $days Lookback window in days; defaults to 30.
+ * @param int $limit Maximum photo rows returned; defaults to 15.
+ * @param string $trafficSegment Normalized technical traffic segment; defaults to all and accepts all, non_bot, bot, or unknown.
  *
  * @return list<array{id:int|string,filename:string,gallery_id:int|string,
  *     gallery_slug:string,gallery_title:string,image_url_slug:?string,
@@ -1037,7 +1163,7 @@ function telemetry_ranking_paths_available(): bool
  */
 function telemetry_top_photos(
     int $days = 30,
-    int $limit = 15,
+    int $limit = TELEMETRY_TOP_PHOTO_DEFAULT_LIMIT,
     string $trafficSegment = 'all',
 ): array {
     if (!telemetry_schema_ready()) {
@@ -1054,9 +1180,9 @@ function telemetry_top_photos(
 /**
  * Return longest viewed photos using capped view-time aggregates.
  *
- * @param int $days Days value.
- * @param int $limit Maximum number of items.
- * @param string $trafficSegment Normalized technical traffic segment; allowed values are all, non_bot, bot, or unknown.
+ * @param int $days Lookback window in days; defaults to 30.
+ * @param int $limit Maximum photo rows returned; defaults to 15.
+ * @param string $trafficSegment Normalized technical traffic segment; defaults to all and accepts all, non_bot, bot, or unknown.
  *
  * @return list<array{id:int|string,filename:string,gallery_id:int|string,
  *     gallery_slug:string,gallery_title:string,image_url_slug:?string,
@@ -1067,7 +1193,7 @@ function telemetry_top_photos(
  */
 function telemetry_longest_viewed_photos(
     int $days = 30,
-    int $limit = 15,
+    int $limit = TELEMETRY_LONGEST_VIEWED_PHOTO_DEFAULT_LIMIT,
     string $trafficSegment = 'all',
 ): array {
     if (!telemetry_schema_ready()) {
@@ -1106,14 +1232,14 @@ function telemetry_report_photo_open_session_buckets(
 /**
  * Return aggregate diagnostics for unusually high photo-open session counts.
  *
- * @param int $days Days value.
- * @param int $threshold Strict threshold above which a session is diagnostic.
- * @return array<string,mixed> Structured result data for the caller.
- * @param string $trafficSegment Normalized technical traffic segment, not proof of a human visitor.
+ * @param int $days Lookback window in days.
+ * @param int $threshold Strict per-session photo-open cutoff; defaults to 50.
+ * @param string $trafficSegment Normalized technical traffic segment; defaults to all and is not proof of a human visitor.
+ * @return array{sessions:int|string,photo_opens:int|string,avg_opens_per_session:float|string,max_opens_per_session:int|string,sessions_above_threshold:int|string,largest_session_share_percent:float}|array{} Aggregate diagnostics, or an empty array when the query fails.
  */
 function telemetry_report_photo_open_anomaly_summary(
     int $days,
-    int $threshold = 50,
+    int $threshold = TELEMETRY_PHOTO_OPEN_ANOMALY_DEFAULT_THRESHOLD,
     string $trafficSegment = 'all',
 ): array {
     try {
@@ -1137,16 +1263,16 @@ function telemetry_report_photo_open_anomaly_summary(
  * Return aggregate galleries ranked by retained raw-event opens per session.
  *
  * @param int $days Days value bounded by the raw-event retention window.
- * @param int $minSessions Minimum sessions required before a gallery is shown.
- * @param int $limit Maximum number of galleries.
- * @param string $trafficSegment Normalized technical traffic segment; allowed values are all, non_bot, bot, or unknown.
+ * @param int $minSessions Minimum sessions required before a gallery is shown; defaults to 3.
+ * @param int $limit Maximum number of galleries; defaults to 20.
+ * @param string $trafficSegment Normalized technical traffic segment; defaults to all and accepts all, non_bot, bot, or unknown.
  *
  * @return list<array{gallery_id:int,title:string,sessions:int,photo_opens:int,avg_opens_per_session:float,max_opens_per_session:int}> Gallery aggregate counts ranked by average photo opens per session, or empty when the query fails.
  */
 function telemetry_report_gallery_photo_opens_per_session(
     int $days,
-    int $minSessions = 3,
-    int $limit = 20,
+    int $minSessions = TELEMETRY_GALLERY_PHOTO_OPEN_DEFAULT_MIN_SESSIONS,
+    int $limit = TELEMETRY_GALLERY_PHOTO_OPEN_DEFAULT_LIMIT,
     string $trafficSegment = 'all',
 ): array {
     try {
@@ -1506,7 +1632,10 @@ function telemetry_report_daily_rollup_consistency(
     ];
 }
 
-/** Reset request-local SQL runtime evidence before building one telemetry export. */
+/** Reset request-local SQL runtime evidence before building one telemetry export.
+ *
+ * @return void Clears the report-query profile through its model owner.
+ */
 function telemetry_reset_report_query_profile(): void
 {
     telemetry_model_reset_report_query_profile();
@@ -1700,15 +1829,15 @@ function telemetry_report_consistency(
 /**
  * Return top gallery engagement rows for the report window.
  *
- * @param int $days Days value.
- * @param int $limit Maximum number of items.
- * @param string $trafficSegment Normalized technical traffic segment; allowed values are all, non_bot, bot, or unknown.
+ * @param int $days Lookback window in days.
+ * @param int $limit Maximum gallery rows returned; defaults to 25.
+ * @param string $trafficSegment Normalized technical traffic segment; defaults to all and accepts all, non_bot, bot, or unknown.
  *
  * @return list<array{id:int,title:string,slug:string,page_views:int,photo_views:int,photo_seconds:int|float,media_bytes:int|float}> Gallery page, photo and media totals ranked by engagement, or empty when the query fails.
  */
 function telemetry_report_top_galleries(
     int $days,
-    int $limit = 25,
+    int $limit = TELEMETRY_TOP_GALLERY_DEFAULT_LIMIT,
     string $trafficSegment = 'all',
 ): array {
     $limit = telemetry_report_bound_int($limit, 1, 100);
@@ -1726,15 +1855,15 @@ function telemetry_report_top_galleries(
 /**
  * Return top route rows for the report window.
  *
- * @param int $days Days value.
- * @param int $limit Maximum number of items.
- * @param string $trafficSegment Normalized technical traffic segment; allowed values are all, non_bot, bot, or unknown.
+ * @param int $days Lookback window in days.
+ * @param int $limit Maximum route rows returned; defaults to 25.
+ * @param string $trafficSegment Normalized technical traffic segment; defaults to all and accepts all, non_bot, bot, or unknown.
  *
  * @return list<array{route_name:string,page_views:int,photo_views:int,client_errors:int,media_bytes:int|float}> Route page, photo, error and media totals ranked by activity, or empty when the query fails.
  */
 function telemetry_report_top_routes(
     int $days,
-    int $limit = 25,
+    int $limit = TELEMETRY_TOP_ROUTE_DEFAULT_LIMIT,
     string $trafficSegment = 'all',
 ): array {
     $limit = telemetry_report_bound_int($limit, 1, 100);
@@ -1753,10 +1882,10 @@ function telemetry_report_top_routes(
  * Return a distribution from hourly aggregate dimensions.
  *
  * @param string $dimension Dimension value.
- * @param int $days Days value.
+ * @param int $days Lookback window in days.
  * @param string $metricName Metric name value.
- * @param int $limit Maximum number of items.
- * @param string $trafficSegment Normalized technical traffic segment; allowed values are all, non_bot, bot, or unknown.
+ * @param int $limit Maximum dimension rows returned; defaults to 20.
+ * @param string $trafficSegment Normalized technical traffic segment; defaults to all and accepts all, non_bot, bot, or unknown.
  *
  * @return list<array{label:string,events:int,value_sum:int|float}> Dimension labels with event and value totals, or empty when unsupported or unavailable.
  */
@@ -1764,7 +1893,7 @@ function telemetry_report_metric_distribution(
     string $dimension,
     int $days,
     string $metricName,
-    int $limit = 20,
+    int $limit = TELEMETRY_METRIC_DISTRIBUTION_DEFAULT_LIMIT,
     string $trafficSegment = 'all',
 ): array {
     $allowed = [
@@ -1798,16 +1927,16 @@ function telemetry_report_metric_distribution(
  * Return session distribution rows from the session table.
  *
  * @param string $dimension Dimension value.
- * @param int $days Days value.
- * @param int $limit Maximum number of items.
- * @param string $trafficSegment Normalized technical traffic segment; allowed values are all, non_bot, bot, or unknown.
+ * @param int $days Lookback window in days.
+ * @param int $limit Maximum dimension rows returned; defaults to 20.
+ * @param string $trafficSegment Normalized technical traffic segment; defaults to all and accepts all, non_bot, bot, or unknown.
  *
  * @return list<array{label:string,sessions:int,page_views:int,photo_views:int,avg_duration_seconds:int|float}> Session dimension labels with session, view and average-duration totals, or empty when unsupported or unavailable.
  */
 function telemetry_report_session_distribution(
     string $dimension,
     int $days,
-    int $limit = 20,
+    int $limit = TELEMETRY_SESSION_DISTRIBUTION_DEFAULT_LIMIT,
     string $trafficSegment = 'all',
 ): array {
     $allowed = [
@@ -1861,15 +1990,15 @@ function telemetry_report_performance_metrics(
 /**
  * Return client error distribution rows.
  *
- * @param int $days Days value.
- * @param int $limit Maximum number of items.
- * @param string $trafficSegment Normalized technical traffic segment; allowed values are all, non_bot, bot, or unknown.
+ * @param int $days Lookback window in days.
+ * @param int $limit Maximum error-group rows returned; defaults to 25.
+ * @param string $trafficSegment Normalized technical traffic segment; defaults to all and accepts all, non_bot, bot, or unknown.
  *
  * @return list<array{error_kind:string,route_name:string,events:int,last_seen:string}> Client error kinds and routes ranked by event count, or empty when the query fails.
  */
 function telemetry_report_client_errors(
     int $days,
-    int $limit = 25,
+    int $limit = TELEMETRY_CLIENT_ERROR_DEFAULT_LIMIT,
     string $trafficSegment = 'all',
 ): array {
     $limit = telemetry_report_bound_int($limit, 1, 100);
@@ -1887,15 +2016,15 @@ function telemetry_report_client_errors(
 /**
  * Return recent anonymized telemetry events for the access log section.
  *
- * @param int $days Days value.
- * @param int $limit Maximum number of items.
- * @param string $trafficSegment Normalized technical traffic segment; allowed values are all, non_bot, bot, or unknown.
+ * @param int $days Lookback window in days.
+ * @param int $limit Maximum event rows returned; defaults to 80.
+ * @param string $trafficSegment Normalized technical traffic segment; defaults to all and accepts all, non_bot, bot, or unknown.
  *
  * @return list<array{occurred_at:string,event_name:string,source:string,route_name:?string,page_kind:?string,gallery_id:?int,image_id:?int,referrer_category:?string,browser_family:?string,os_family:?string,device_type:?string,viewport_class:?string,media_variant:?string,cache_result:?string,http_status:?int,error_kind:?string,value_bytes:?int,value_ms:?int,duration_ms_capped:?int}> Recent anonymized events ordered newest first, or empty when the query fails.
  */
 function telemetry_report_recent_events(
     int $days,
-    int $limit = 80,
+    int $limit = TELEMETRY_RECENT_EVENT_DEFAULT_LIMIT,
     string $trafficSegment = 'all',
 ): array {
     $limit = telemetry_report_bound_int($limit, 1, 200);
@@ -1913,11 +2042,14 @@ function telemetry_report_recent_events(
 /**
  * Return database telemetry summary rows.
  *
- * @param int $days Days value.
- * @param int $limit Maximum number of items.
- * @return array Structured result data for the caller.
+ * @param int $days Lookback window in days.
+ * @param int $limit Maximum summary rows returned; defaults to 40.
+ * @return list<array<string,mixed>> Database summary rows, or an empty list when the query fails.
  */
-function telemetry_report_database_summary(int $days, int $limit = 40): array
+function telemetry_report_database_summary(
+    int $days,
+    int $limit = TELEMETRY_DATABASE_SUMMARY_DEFAULT_LIMIT,
+): array
 {
     $limit = telemetry_report_bound_int($limit, 1, 100);
     try {
@@ -1949,14 +2081,14 @@ function telemetry_report_database_totals(int $days): array
 /**
  * Return database fingerprint hot spots.
  *
- * @param int $days Days value.
- * @param int $limit Maximum number of items.
- * @return array<string,mixed> Structured result data for the caller.
- * @param string $ranking One of slow, volume or failed; invalid values use the slow ordering.
+ * @param int $days Lookback window in days.
+ * @param int $limit Maximum fingerprint rows returned; defaults to 30.
+ * @param string $ranking One of slow, volume or failed; defaults to slow ordering.
+ * @return list<array{query_fingerprint:string,route_name:string,operation:string,table_name:string,query_count:int,failed_count:int,slow_count:int,total_latency_ms:float,avg_latency_ms:float,max_latency_ms:float}> Ranked fingerprint rows, or an empty list when the query fails.
  */
 function telemetry_report_database_fingerprints(
     int $days,
-    int $limit = 30,
+    int $limit = TELEMETRY_DATABASE_FINGERPRINT_DEFAULT_LIMIT,
     string $ranking = 'slow',
 ): array {
     $limit = telemetry_report_bound_int($limit, 1, 100);
@@ -1974,11 +2106,14 @@ function telemetry_report_database_fingerprints(
 /**
  * Return recent telemetry job runs.
  *
- * @param int $days Days value.
- * @param int $limit Maximum number of items.
- * @return array Structured result data for the caller.
+ * @param int $days Lookback window in days.
+ * @param int $limit Maximum job-run rows returned; defaults to 40.
+ * @return list<array<string,mixed>> Recent job-run rows, or an empty list when the query fails.
  */
-function telemetry_report_job_runs(int $days, int $limit = 40): array
+function telemetry_report_job_runs(
+    int $days,
+    int $limit = TELEMETRY_JOB_RUN_DEFAULT_LIMIT,
+): array
 {
     $limit = telemetry_report_bound_int($limit, 1, 100);
     try {

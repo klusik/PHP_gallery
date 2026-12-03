@@ -41,12 +41,26 @@ namespace Gallery\Diagnostics;
 
 use Throwable;
 
+/**
+ * Purpose: identify the authenticated Admin Test Run starter cookie.
+ * Type: string. Units: cookie name. Scope: early request trace selection.
+ * Consumers: admin_test_run_early_init().
+ * Rationale: preserve the existing cookie contract shared with the full service.
+ */
 const ADMIN_TEST_RUN_EARLY_COOKIE = 'gallery_admin_test_run';
 
+/**
+ * Purpose: bound how long an early trace can be adopted from its starter cookie.
+ * Type: int. Units: seconds. Scope: one early Test Run trace.
+ * Consumers: admin_test_run_early_init() trace age check.
+ * Rationale: preserve the existing ten-minute adoption window.
+ */
 const ADMIN_TEST_RUN_EARLY_TTL_SECONDS = 600;
 
 /**
  * Return the earliest server-provided request timestamp available to PHP.
+ *
+ * @return float Server request time, or current microtime when no timestamp is supplied.
  */
 function admin_test_run_early_request_time(): float
 {
@@ -68,7 +82,7 @@ function admin_test_run_early_request_time(): float
 /**
  * Return a privacy-safe fingerprint for the current last PHP error.
  *
- * @return array<string,mixed>|null
+ * @return array{type:int,message:string,file:string,line:int}|null Error summary with message truncated and path reduced to its basename, or null when there is no last error.
  */
 function admin_test_run_early_last_error(): ?array
 {
@@ -267,6 +281,9 @@ function admin_test_run_early_phase_record(
 
 /**
  * Start one bootstrap phase with constant-time process observations only.
+ *
+ * @param string $name Stable bootstrap phase identifier stored in the early trace.
+ * @return void Record initial time, memory, included-file count, and last error.
  */
 function admin_test_run_early_phase_start(string $name): void
 {
@@ -367,7 +384,10 @@ function admin_test_run_early_mark(string $name, array $context = []): void
 }
 
 /**
- * Bind a newly authenticated starter trace to its newly-created Test Run token.
+ * Bind an authenticated starter trace to its newly-created Test Run token.
+ *
+ * @param string $token Newly issued lowercase hexadecimal Test Run token.
+ * @return void Store the token only when an active trace and valid token exist.
  */
 function admin_test_run_early_bind_token(string $token): void
 {
@@ -387,7 +407,7 @@ function admin_test_run_early_bind_token(string $token): void
 /**
  * Return a copy of the current early trace for adoption by the full diagnostics service.
  *
- * @return array<string,mixed>|null
+ * @return array<string,mixed>|null Current early trace without internal path or open-phase state, or null when no trace exists.
  */
 function admin_test_run_early_snapshot(): ?array
 {
@@ -401,7 +421,9 @@ function admin_test_run_early_snapshot(): ?array
 }
 
 /**
- * Mark the trace as adopted so the fallback shutdown writer does not duplicate the full request sidecar.
+ * Mark the trace as adopted so shutdown does not duplicate the full sidecar.
+ *
+ * @return void Suppress the early fallback writer when the full trace is saved.
  */
 function admin_test_run_early_mark_adopted(): void
 {

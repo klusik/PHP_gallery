@@ -29,8 +29,24 @@ use InvalidArgumentException;
 use RuntimeException;
 use function Gallery\Core\now_sql;
 
+/**
+ * Type: string
+ * Units: entity-type identifier
+ * Scope: content localization storage and translation lookups
+ * Consumers: content_localization_storage and its schema/row helpers
+ * Rationale: select the gallery translation table and owner column.
+ * Value: `gallery`
+ */
 const CONTENT_LOCALIZATION_ENTITY_GALLERY = 'gallery';
 
+/**
+ * Type: string
+ * Units: entity-type identifier
+ * Scope: content localization storage and translation lookups
+ * Consumers: content_localization_storage and its schema/row helpers
+ * Rationale: select the image translation table and owner column.
+ * Value: `image`
+ */
 const CONTENT_LOCALIZATION_ENTITY_IMAGE = 'image';
 
 /** @var null|callable(string,array<int>,?string):array<int,array<string,array<string,mixed>>> */
@@ -82,8 +98,8 @@ function content_language_og_locale(string $language): string
 /**
  * Normalize an optional content language.
  *
- * @param mixed $language Submitted language code.
- * @return ?string Supported code or null for unspecified/invalid values.
+ * @param scalar|array<array-key,mixed>|object{}|resource|null $language Optional value cast to a language-code string before support checking.
+ * @return ?string Supported normalized code, or null for unspecified/invalid values.
  */
 function content_language_normalize(mixed $language): ?string
 {
@@ -155,7 +171,8 @@ function content_localization_schema_ready(string $entityType): bool
 /**
  * Install an isolated translation-row loader for standalone tests.
  *
- * @param null|callable(string,array<int>,?string):array<int,array<string,array<string,mixed>>> $loader Test loader.
+ * @param null|callable(string,list<int>,?string):array<int,array<string,array<string,mixed>>> $loader Test loader returning entity/language keyed translation rows.
+ * @return void Replaces the test loader and clears request-local translation caches.
  */
 function content_localization_set_loader_for_tests(?callable $loader): void
 {
@@ -164,7 +181,9 @@ function content_localization_set_loader_for_tests(?callable $loader): void
     content_localization_reset_request_cache();
 }
 
-/** Clear request-local translated-row caches. */
+/** Clear request-local translated-row caches.
+ * @return void Resets the cache used by subsequent translation lookups.
+ */
 function content_localization_reset_request_cache(): void
 {
     $GLOBALS['content_localization_request_cache'] = [];

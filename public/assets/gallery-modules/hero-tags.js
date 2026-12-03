@@ -79,6 +79,7 @@ function heroTagVisualRows(content) {
  *
  * @param {HTMLElement} root Hero tag root.
  * @param {HTMLElement} content Hero tag content container.
+ * @return {void} Measures natural tag rows and applies or removes the configured scrollbar limit.
  */
 function syncHeroTagScrollbar(root, content) {
     const enabled = root.dataset.heroTagScrollbarEnabled !== '0';

@@ -348,7 +348,13 @@ async () => {
         expect(doc.querySelector('[data-admin-panel-edit-form]') === latestEditor);
         expect(latestEditor.querySelector('[name="title"]').value === 'Browser edited 2');
         expect(!panel.hidden && win.location.href === initialUrl && frame.contentDocument === initialDocument);
-        /** Open a real server fragment through the installed delegated side-panel link handler. */
+        /**
+         * Open a real server fragment through the delegated side-panel link handler.
+         * @param {string} route Same-origin fragment URL to request.
+         * @param {string} workflow Workflow key stored on the synthetic link.
+         * @param {string} selector Selector identifying the newly mounted fragment.
+         * @returns {Promise<Element>} Newly mounted panel content.
+         */
         async function openPanel(route, workflow, selector) {
             const old = doc.querySelector(selector);
             const entry = doc.createElement('a');
@@ -363,7 +369,10 @@ async () => {
                 return loaded && loaded !== old ? loaded : null;
             });
         }
-        /** Require every completed panel action to retain both document identity and URL. */
+        /**
+         * Require a completed panel action to retain document identity and URL.
+         * @returns {void} Throws if navigation or panel ownership changed.
+         */
         function inPlace() {
             expect(win.location.href === initialUrl && frame.contentDocument === initialDocument);
             expect(!panel.hidden && panel.isConnected);

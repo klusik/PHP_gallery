@@ -236,7 +236,7 @@ function browser_upload_manifest_items_in_source_order(array $items): array
 /**
  * Return one manifest item source index with a safe fallback.
  *
- * @param array $item Manifest item value.
+ * @param array<string,mixed> $item Manifest item fields; source_index is used only when present and numeric.
  * @param int $fallback Fallback order value.
  * @return int Source order value.
  */
@@ -254,7 +254,7 @@ function browser_upload_manifest_source_index(array $item, int $fallback): int
 /**
  * Return the durable partial-batch state key for one manifest item.
  *
- * @param array $item Manifest item value.
+ * @param array<string,mixed> $item Manifest item fields; source_index is used only when present and numeric.
  * @param int $fallback Fallback order value.
  * @return string State key used by retry idempotency.
  */

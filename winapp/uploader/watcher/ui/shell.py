@@ -43,6 +43,7 @@ from uploader.ui_theme import icon_button
 from uploader.ui_theme import paint_backdrop
 from uploader.windows_startup import ACTIVATION_POLL_MS
 import logging
+from typing import Callable, Dict, List, Optional
 
 class WatcherShellMixin:
     """Own this cohesive WatcherApp UI behavior domain."""

@@ -49,16 +49,18 @@ namespace Gallery\Core {
         ];
     }
 
-    /**
-     * Simulate an unauthenticated public visitor.
+    /** Simulate an unauthenticated public visitor.
+     *
+     * @return null No authenticated viewer is present in this fixture.
      */
     function current_user(): ?array
     {
         return null;
     }
 
-    /**
-     * Keep cookie assertions on the test's plain-HTTP path.
+    /** Keep cookie assertions on the test's plain-HTTP path.
+     *
+     * @return false This fixture models a non-HTTPS request.
      */
     function request_is_https(): bool
     {
@@ -69,8 +71,11 @@ namespace Gallery\Core {
 namespace Gallery\Services {
     $GLOBALS['public_language_test_settings'] = [];
 
-    /**
-     * Read a language preference from the test-local settings store.
+    /** Read a language preference from the test-local settings store.
+     *
+     * @param string $key Preference identifier to read.
+     * @param ?string $default Value returned for an absent preference.
+     * @return ?string Stored string preference, public-language default, or fallback.
      */
     function app_setting(string $key, mixed $default = null): mixed
     {
@@ -80,8 +85,11 @@ namespace Gallery\Services {
         return $GLOBALS['public_language_test_settings'][$key] ?? $default;
     }
 
-    /**
-     * Write a language preference to the test-local settings store.
+    /** Write a language preference to the test-local settings store.
+     *
+     * @param string $key Preference identifier to write.
+     * @param string $value Language code or other setting value retained by the fixture.
+     * @return void The preference is available to subsequent service reads.
      */
     function set_app_setting(string $key, string $value): void
     {

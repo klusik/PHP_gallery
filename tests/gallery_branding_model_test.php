@@ -82,7 +82,7 @@ function assert_gallery_branding_same(
 /**
  * Return the public title mode implied by configured branding paths.
  *
- * @param array $paths Paths filesystem path.
+ * @param array{banner:?string,logo:?string,separator:?string} $paths Configured public branding asset paths.
  * @return string Text result for the caller.
  */
 function test_gallery_branding_title_mode(array $paths): string
@@ -93,7 +93,7 @@ function test_gallery_branding_title_mode(array $paths): string
 /**
  * Return true when the public header should reserve space for a logo.
  *
- * @param array $paths Paths filesystem path.
+ * @param array{banner:?string,logo:?string,separator:?string} $paths Configured public branding asset paths.
  * @return bool True when the condition matches.
  */
 function test_gallery_branding_uses_logo(array $paths): bool
@@ -104,7 +104,7 @@ function test_gallery_branding_uses_logo(array $paths): bool
 /**
  * Return true when a separator should be rendered before gallery content.
  *
- * @param array $paths Paths filesystem path.
+ * @param array{banner:?string,logo:?string,separator:?string} $paths Configured public branding asset paths.
  * @return bool True when the condition matches.
  */
 function test_gallery_branding_uses_separator(array $paths): bool

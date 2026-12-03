@@ -24,6 +24,11 @@ use function GalleryWorkflow\validateDatabaseName;
 use function GalleryWorkflow\validateFixture;
 
 /** Require a guard to reject the supplied operation before a resource can be used. */
+/**
+ * Assert that a supplied unsafe operation is refused by the workflow boundary.
+ * @param callable(): mixed $operation Operation expected to throw the refusal exception.
+ * @return void Returns normally only when the expected refusal was observed.
+ */
 function gallery_workflow_expect_refusal(callable $operation): void
 {
     try {

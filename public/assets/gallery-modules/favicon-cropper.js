@@ -39,6 +39,7 @@
  *
  * import { setupExample } from './gallery-modules/example.js';
  * setupExample();
+ * @return {void} Attaches crop controls and renders the selected image when the required markup exists.
  */
 export function setupFaviconCropper() {
     // input stores state or configuration for the gallery front-end flow.
@@ -76,7 +77,8 @@ export function setupFaviconCropper() {
     let offsetY = 0;
 
         /**
-     * Handles draw favicon crop behavior for the gallery UI.
+     * Draw the current crop into the editor and hidden PNG output.
+     * @return {void} Updates both canvas previews and the submitted data URL when an image is loaded.
      */
     function drawFaviconCrop() {
         if (!imageLoaded) {

@@ -47,7 +47,7 @@ assert.doesNotMatch(policySource.replace(/\/\*[^]*?\*\//g, ''), /\bimport\s|\bfe
 assert.match(source, /from '\.\/admin-interaction-policy\.js\?v=20260920-admin-interaction-policy-report-v2'/);
 assert.doesNotMatch(source, /body\.set\(['"]batch_size['"]/);
 const entry = await readFile(path.join(root, 'public/assets/gallery.js'), 'utf8');
-assert.ok(entry.includes('admin-gallery-report.js?v=20260920-admin-gallery-report-policy-v3'));
+assert.ok(entry.includes('admin-gallery-report.js?v=20260920-admin-gallery-report-policy-v3-20261203-r1'));
 
 /**
  * Synthetic select marker used only by the report window reader's instanceof check.

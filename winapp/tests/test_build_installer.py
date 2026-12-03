@@ -358,8 +358,12 @@ class InstallerBuildTests(unittest.TestCase):
         self.assertEqual("--self-update-smoke", calls[-1][1])
         self.assertFalse(any(call[0] == "ISCC.exe" for call in calls))
 
-    def test_existing_dependencies_build_never_installs_packages(self):
-        """Reuse a checked interpreter without creating a venv or installing."""
+    def test_existing_dependencies_build_never_installs_packages(self) -> None:
+        """Reuse a checked interpreter without creating a venv or installing.
+
+        Returns:
+            None: Confirms the build uses only already-installed dependencies.
+        """
         with mock.patch.dict(BUILD.os.environ, {"PYTHONNOUSERSITE": "1"}):
             self.exercise_build(use_installed_dependencies=True)
 
@@ -455,14 +459,22 @@ class InstallerBuildTests(unittest.TestCase):
                 with self.assertRaises(PackageNotFoundError):
                     exec(BUILD.installed_dependencies_code(), {})
 
-    def test_missing_explicit_compiler_does_not_silently_use_another(self):
-        """Honor an explicit compiler selection by refusing an unavailable path."""
+    def test_missing_explicit_compiler_does_not_silently_use_another(self) -> None:
+        """Honor explicit compiler selection by refusing an unavailable path.
+
+        Returns:
+            None: Confirms the selected compiler path is not silently replaced.
+        """
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(RuntimeError, "does not exist"):
                 BUILD.find_iscc(str(Path(directory) / "missing.exe"))
 
-    def test_invalid_version_stops_before_running_tools(self):
-        """Reject malformed versions before tools or staging can change output."""
+    def test_invalid_version_stops_before_running_tools(self) -> None:
+        """Reject malformed versions before tools or staging can change output.
+
+        Returns:
+            None: Confirms no build subprocess or temporary stage is created.
+        """
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory)
             (source / "VERSION").write_text("0.1.0/invalid", encoding="utf-8")
@@ -472,8 +484,12 @@ class InstallerBuildTests(unittest.TestCase):
                 run.assert_not_called()
             self.assertEqual([], list(source.glob(".build-*")))
 
-    def test_bundled_runtime_is_x64_and_has_transport_and_camera_exports(self):
-        """The tracked binary must support both aircraft and 2024 camera paths."""
+    def test_bundled_runtime_is_x64_and_has_transport_and_camera_exports(self) -> None:
+        """Check the bundled binary supports transport and 2024 camera paths.
+
+        Returns:
+            None: Confirms the runtime's validated hash matches its actual bytes.
+        """
         self.assertEqual(
             hashlib.sha256((BUILD.WINAPP_DIR / "SimConnect.dll").read_bytes()).hexdigest(),
             BUILD.validate_simconnect_runtime(BUILD.WINAPP_DIR / "SimConnect.dll"),
@@ -542,8 +558,12 @@ class InstallerBuildTests(unittest.TestCase):
         self.assertIn("procedure CurInstallProgressChanged", script)
         self.assertNotIn("SaveStringToFile", script)
 
-    def test_invalid_runtime_stops_before_build_tools(self):
-        """Reject damaged, wrong-architecture, or incomplete DLLs before staging."""
+    def test_invalid_runtime_stops_before_build_tools(self) -> None:
+        """Reject damaged, wrong-architecture or incomplete DLLs before staging.
+
+        Returns:
+            None: Confirms every invalid runtime stops before build commands run.
+        """
         original = (BUILD.WINAPP_DIR / "SimConnect.dll").read_bytes()
         wrong_architecture = bytearray(original)
         pe = struct.unpack_from("<I", original, 60)[0]

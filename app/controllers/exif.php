@@ -54,6 +54,8 @@ use function Gallery\Services\visitor_can_access_gallery;
  *
  * The endpoint uses the same public/private access rules as the gallery page and
  * only returns points when GPS maps are enabled on this gallery or an ancestor.
+ *
+ * @return void Emits map point JSON for an accessible gallery or a not-found response.
  */
 function cms_gallery_map_data(): void
 {

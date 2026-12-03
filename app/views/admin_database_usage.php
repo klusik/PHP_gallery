@@ -410,9 +410,9 @@ function view_admin_database_usage_int(
 /**
  * Return a safe row array from a database usage array.
  *
- * @param array $usage Usage value.
+ * @param array<string,mixed> $usage Database usage summary containing its finalized table-row lists.
  * @param string $key Lookup key.
- * @return array<int array<string, mixed>>.
+ * @return list<array{key:string,label:string,table_name:string,count:int,bytes:int,data_bytes:int,index_bytes:int,engine:string,is_gallery_table:bool,percent?:float}> Selected table usage rows, or an empty list when the key is absent or not a list.
  */
 function view_admin_database_usage_array(array $usage, string $key): array
 {

@@ -39,8 +39,22 @@ declare(strict_types=1);
 
 namespace Gallery\Services;
 
+/**
+ * Prefix persisted setting keys for feature-flag overrides.
+ * @var string
+ * Type: string. Units: setting-key prefix. Scope: feature-flag setting adapter.
+ * Consumers: feature flag persistence mapping.
+ * Rationale: retain the established app_settings key namespace.
+ */
 const FEATURE_FLAG_SETTING_PREFIX = 'feature_flag.';
 
+/**
+ * Suffix persisted setting keys for feature-flag overrides.
+ * @var string
+ * Type: string. Units: setting-key suffix. Scope: feature-flag setting adapter.
+ * Consumers: feature flag persistence mapping.
+ * Rationale: retain the established app_settings key format.
+ */
 const FEATURE_FLAG_SETTING_SUFFIX = '.enabled';
 
 // This module is split into focused part files under app/services/feature_flags/.

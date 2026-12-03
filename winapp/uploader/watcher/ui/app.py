@@ -11,7 +11,7 @@
 """Compose the executable Watcher application from explicit UI owners."""
 
 from collections import deque
-from typing import Callable, Optional, Tuple
+from typing import Callable, Optional, Tuple, TYPE_CHECKING
 from uploader.config import (
     ai_backend_labels,
     load_thumbnail_batch_size,
@@ -77,10 +77,24 @@ from .photos_connection import PhotosConnectionMixin
 from .settings_lifecycle import SettingsLifecycleMixin
 from .event_pump import TkEventPump
 from .shell import WatcherShellMixin
-from .support import (
-    _layout_display_bounds, activity_filter_labels, format_worker_choice,
-)
+from .support import _layout_display_bounds, activity_filter_labels, format_worker_choice
 from .watcher import WatcherPageMixin
+
+if TYPE_CHECKING:
+    from pathlib import Path
+    from typing import Any, Dict, List, Literal
+
+    from uploader.ai.worker import AIAnalysisWorkerThread
+    from uploader.flight_jobs import WatcherContinuation
+    from uploader.flight_workflow import FinalizationWorker
+    from uploader.import_history_reader import ImportHistoryReader, ImportHistorySummary
+    from uploader.imports.manual_upload import ManualUploadThread
+    from uploader.linked_upload import LinkedUploadTarget
+    from uploader.models import ActivityEvent, ImportJob, ImportPlan, JsonValue
+    from uploader.watcher.workers.watcher import WatcherThread
+    from uploader.windows_startup import WindowsInstance
+
+    from .support import ImportDetailPane, _ImportViewProjection
 
 
 class WatcherApp(WatcherShellMixin, WatcherPageMixin, PhotosConnectionMixin, SettingsLifecycleMixin, ImportActivityMixin, EventDeliveryMixin):

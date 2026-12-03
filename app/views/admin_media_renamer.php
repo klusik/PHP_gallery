@@ -938,6 +938,7 @@ function view_render_admin_media_renamer_execution_details(array $viewModel): vo
  * Render one trusted Media Renamer fragment prepared by its controller wrapper.
  *
  * @param string $html Prepared Media Renamer HTML fragment.
+ * @return void Emits the prepared fragment.
  */
 function view_render_admin_media_renamer_fragment(string $html): void
 {

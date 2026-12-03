@@ -87,35 +87,111 @@ from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from http.cookies import SimpleCookie
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, IO, Iterable
 from urllib.parse import parse_qsl, quote, urljoin, urlsplit, urlunsplit
 
 
 VERSION = "1.2.1"
+# Purpose: Set the initial delay between cold requests when the operator omits a value.
+# Type: float. Units: seconds. Scope: one monitor run's cold-request schedule.
+# Consumers: argparse default and request scheduling. Rationale: preserve the existing two-minute default idle interval.
 DEFAULT_HOURS = 0.0
 DEFAULT_IDLE_SECONDS = 120.0
+# Purpose: Establish the default idle interval for medium-duration monitor runs.
+# Type: float. Units: seconds. Scope: one medium-duration monitor run.
+# Consumers: run configuration. Rationale: maintain a five-minute interval for this duration tier.
 DEFAULT_MEDIUM_IDLE_SECONDS = 300.0
+# Purpose: Establish the minimum idle interval for long-duration monitor runs.
+# Type: float. Units: seconds. Scope: one long-duration monitor run.
+# Consumers: run configuration. Rationale: maintain a ten-minute interval for this duration tier.
 DEFAULT_LONG_IDLE_SECONDS = 600.0
+# Purpose: Persist a periodic snapshot during otherwise ordinary monitor cycles.
+# Type: int. Units: cycles. Scope: one monitor run.
+# Consumers: snapshot scheduler. Rationale: preserve the existing cadence of five cycles between snapshots.
 DEFAULT_SNAPSHOT_EVERY_CYCLES = 5
+# Purpose: Cap retained timing samples so long runs have bounded statistics memory.
+# Type: int. Units: samples. Scope: one monitor metric.
+# Consumers: statistics collector. Rationale: retain up to twenty thousand observations for stable summaries without unbounded growth.
 MAX_STATS_SAMPLES = 20_000
+# Purpose: Bound retained page observations for long monitor runs.
+# Type: int. Units: page records. Scope: one run report.
+# Consumers: page result collector. Rationale: cap report memory while allowing broad browsing coverage.
 MAX_PAGE_POOL = 10_000
+# Purpose: Bound retained asset observations for long monitor runs.
+# Type: int. Units: asset records. Scope: one run report.
+# Consumers: asset result collector. Rationale: allow more asset rows than page rows while keeping report growth finite.
 MAX_ASSET_POOL = 20_000
+# Purpose: Flush durable run state periodically during normal requests.
+# Type: int. Units: requests. Scope: one monitor log stream.
+# Consumers: request result writer. Rationale: limit routine fsync overhead while bounding progress between durable writes.
 FSYNC_EVERY_REQUESTS = 10
+# Purpose: Set the initial number of ordinary pages browsed each cycle.
+# Type: int. Units: pages. Scope: one browse cycle.
+# Consumers: CLI defaults and cycle planner. Rationale: preserve the established three-page browse sample.
 DEFAULT_BROWSE_PAGES = 3
+# Purpose: Set the initial number of additional light-burst requests per cycle.
+# Type: int. Units: requests. Scope: one burst cycle.
+# Consumers: CLI defaults and burst planner. Rationale: preserve the existing twelve-request burst sample.
 DEFAULT_BURST_REQUESTS = 12
+# Purpose: Set bounded parallelism for light-burst requests.
+# Type: int. Units: concurrent requests. Scope: one burst cycle.
+# Consumers: CLI defaults and burst worker pool. Rationale: keep the default at four concurrent requests within the operator's 1–8 range.
 DEFAULT_BURST_CONCURRENCY = 4
+# Purpose: Bound first-party assets inspected per page by default.
+# Type: int. Units: assets per page. Scope: one page observation.
+# Consumers: CLI defaults and asset collector. Rationale: preserve the existing sixteen-asset sample bound.
 DEFAULT_ASSET_LIMIT = 16
+# Purpose: Set bounded parallelism for first-party asset requests.
+# Type: int. Units: concurrent requests. Scope: one page's asset loading.
+# Consumers: CLI defaults and asset worker pool. Rationale: preserve the existing four-request default.
 DEFAULT_ASSET_CONCURRENCY = 4
+# Purpose: Bound each HTTP connection setup by default.
+# Type: float. Units: seconds. Scope: one monitor HTTP request.
+# Consumers: request client and CLI defaults. Rationale: fail promptly on unavailable endpoints while allowing ordinary local setup.
 DEFAULT_CONNECT_TIMEOUT = 5.0
+# Purpose: Bound completion time for each HTTP response by default.
+# Type: float. Units: seconds. Scope: one monitor HTTP request.
+# Consumers: request client and CLI defaults. Rationale: preserve time for ordinary gallery responses while preventing stalled requests.
 DEFAULT_REQUEST_TIMEOUT = 20.0
+# Purpose: Bound queries of the installed curl binary used for report metadata.
+# Type: float. Units: seconds. Scope: one curl version probe.
+# Consumers: curl_capabilities and anomaly snapshot collection. Rationale: the local version command should return quickly without delaying monitor work.
+CURL_VERSION_QUERY_TIMEOUT_SECONDS = 5.0
+# Purpose: Classify slow response-header arrival in monitor reports.
+# Type: float. Units: seconds. Scope: one HTTP response.
+# Consumers: slow-response classifier and CLI defaults. Rationale: retain the existing three-second TTFB threshold.
 DEFAULT_SLOW_TTFB_SECONDS = 3.0
+# Purpose: Classify slow total HTTP response time in monitor reports.
+# Type: float. Units: seconds. Scope: one HTTP response.
+# Consumers: slow-response classifier and CLI defaults. Rationale: retain the existing eight-second total-time threshold.
 DEFAULT_SLOW_TOTAL_SECONDS = 8.0
+# Purpose: Pause before the default warm reload sequence.
+# Type: float. Units: seconds. Scope: one monitored page's warm reload.
+# Consumers: warm-reload scheduler. Rationale: preserve the existing one-second separation from the cold request.
 DEFAULT_WARM_RELOAD_DELAY = 1.0
+# Purpose: Set the minimum randomized interval between ordinary browse requests.
+# Type: float. Units: seconds. Scope: one browse run.
+# Consumers: browse scheduler. Rationale: retain a one-second floor to pace generated traffic.
 DEFAULT_BROWSE_DELAY_MIN = 1.0
+# Purpose: Set the maximum randomized interval between ordinary browse requests.
+# Type: float. Units: seconds. Scope: one browse run.
+# Consumers: browse scheduler. Rationale: retain a three-second ceiling for predictable bounded pacing.
 DEFAULT_BROWSE_DELAY_MAX = 3.0
+# Purpose: Limit followed redirects for one monitor request.
+# Type: int. Units: redirects. Scope: one HTTP request chain.
+# Consumers: redirect handler. Rationale: prevent loops while permitting ordinary canonicalization chains.
 MAX_REDIRECTS = 5
+# Purpose: Bound HTML bytes retained for saved page observations.
+# Type: int. Units: bytes. Scope: one run's stored HTML data.
+# Consumers: HTML persistence. Rationale: cap retained page payload at eight MiB.
 MAX_HTML_STORE_BYTES = 8 * 1024 * 1024
+# Purpose: Bound body bytes retained for anomaly diagnostics.
+# Type: int. Units: bytes. Scope: one anomalous response.
+# Consumers: anomaly body and preview writers. Rationale: preserve useful diagnostic context while limiting per-anomaly storage to two MiB.
 MAX_ANOMALY_BODY_BYTES = 2 * 1024 * 1024
+# Purpose: Bound decoded response text examined for compact previews.
+# Type: int. Units: bytes. Scope: one response preview.
+# Consumers: preview and page summary builders. Rationale: cap preview decoding at sixteen KiB.
 MAX_BODY_PREVIEW_BYTES = 16 * 1024
 
 # Matches the user's ordinary macOS Chrome family closely enough to exercise the
@@ -198,33 +274,62 @@ PRINT_LOCK = threading.Lock()
 
 
 def console(message: str = "") -> None:
-    """Print one monitor line without interleaving concurrent worker output."""
+    """Print one monitor line without interleaving concurrent worker output.
+
+    Args:
+        message (str): Text to print, or an empty line when omitted.
+    Returns:
+        None: The line is written to standard output.
+    """
 
     with PRINT_LOCK:
         print(message, flush=True)
 
 
 def now_local_iso() -> str:
-    """Return the current local timestamp with timezone offset."""
+    """Return the current local timestamp with timezone offset.
+
+    Returns:
+        str: Local ISO timestamp with millisecond precision and UTC offset.
+    """
 
     return datetime.now().astimezone().isoformat(timespec="milliseconds")
 
 
 def now_utc_iso() -> str:
-    """Return the current UTC timestamp."""
+    """Return the current UTC timestamp.
+
+    Returns:
+        str: UTC ISO timestamp with millisecond precision.
+    """
 
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
 def safe_filename(value: str, limit: int = 120) -> str:
-    """Convert arbitrary text to a bounded filesystem-safe filename."""
+    """Convert arbitrary text to a bounded filesystem-safe filename.
+
+    Args:
+        value (str): Text to sanitize for use as a filename component.
+        limit (int): Slice endpoint for the sanitized component. Callers use
+            positive limits to bound the filename length.
+    Returns:
+        str: Sanitized text, or the fallback ``item``, sliced at ``limit``.
+    """
 
     cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", value).strip("._")
     return (cleaned or "item")[:limit]
 
 
 def percentile(values: list[float], fraction: float) -> float | None:
-    """Return a linearly interpolated percentile for a list of floats."""
+    """Return a linearly interpolated percentile for a list of floats.
+
+    Args:
+        values (list[float]): Samples to summarize.
+        fraction (float): Fractional position between the first and last sample.
+    Returns:
+        float | None: Interpolated value, or ``None`` when no samples exist.
+    """
 
     if not values:
         return None
@@ -241,7 +346,13 @@ def percentile(values: list[float], fraction: float) -> float | None:
 
 
 def format_seconds(value: float | None) -> str:
-    """Format seconds compactly for console output."""
+    """Format seconds compactly for console output.
+
+    Args:
+        value (float | None): Duration in seconds, or ``None`` when unavailable.
+    Returns:
+        str: Millisecond or second display, or ``-`` for missing duration.
+    """
 
     if value is None:
         return "-"
@@ -251,7 +362,16 @@ def format_seconds(value: float | None) -> str:
 
 
 def normalize_start_url(raw: str) -> str:
-    """Normalize an interactively supplied website URL."""
+    """Normalize an interactively supplied website URL.
+
+    Args:
+        raw (str): User-entered URL, optionally without an HTTP scheme.
+    Returns:
+        str: Normalized HTTP(S) URL with a path and no fragment.
+    Raises:
+        ValueError: If the input is empty, unsupported, lacks a host, or embeds
+            credentials.
+    """
 
     value = raw.strip()
     if not value:
@@ -270,7 +390,13 @@ def normalize_start_url(raw: str) -> str:
 
 
 def canonicalize_url(url: str) -> str:
-    """Remove fragments and normalize an empty path for deduplication."""
+    """Remove fragments and normalize an empty path for deduplication.
+
+    Args:
+        url (str): URL to canonicalize.
+    Returns:
+        str: URL with lowercase scheme/host, a non-empty path and no fragment.
+    """
 
     parts = urlsplit(url)
     path = parts.path or "/"
@@ -278,7 +404,14 @@ def canonicalize_url(url: str) -> str:
 
 
 def same_origin(url: str, origin: tuple[str, str, int]) -> bool:
-    """Return whether a URL belongs to the configured scheme/host/port origin."""
+    """Return whether a URL belongs to the configured origin.
+
+    Args:
+        url (str): Candidate absolute URL.
+        origin (tuple[str, str, int]): Configured scheme, host and effective port.
+    Returns:
+        bool: Whether candidate scheme, host and effective port all match.
+    """
 
     parts = urlsplit(url)
     scheme = parts.scheme.lower()
@@ -288,7 +421,15 @@ def same_origin(url: str, origin: tuple[str, str, int]) -> bool:
 
 
 def url_looks_safe_for_get(url: str, origin: tuple[str, str, int]) -> bool:
-    """Conservatively decide whether an automatically discovered URL is safe."""
+    """Conservatively decide whether a discovered URL is safe for GET.
+
+    Args:
+        url (str): Candidate URL discovered on a page.
+        origin (tuple[str, str, int]): Allowed scheme, host and effective port.
+    Returns:
+        bool: Whether the URL is same-origin and avoids blocked paths, query
+            keys and unsupported file extensions.
+    """
 
     try:
         if not same_origin(url, origin):
@@ -316,7 +457,14 @@ def url_looks_safe_for_get(url: str, origin: tuple[str, str, int]) -> bool:
 
 
 def redact_headers(headers: list[tuple[str, str]]) -> list[tuple[str, str]]:
-    """Redact credential-bearing header values while preserving header presence."""
+    """Redact credential-bearing header values while preserving header presence.
+
+    Args:
+        headers (list[tuple[str, str]]): Header name/value pairs.
+    Returns:
+        list[tuple[str, str]]: Header pairs with sensitive values replaced by
+            ``[REDACTED]``.
+    """
 
     redacted: list[tuple[str, str]] = []
     for name, value in headers:
@@ -328,21 +476,43 @@ def redact_headers(headers: list[tuple[str, str]]) -> list[tuple[str, str]]:
 
 
 def header_values(headers: Iterable[tuple[str, str]], wanted: str) -> list[str]:
-    """Return all values for a case-insensitive header name."""
+    """Return all values for a case-insensitive header name.
+
+    Args:
+        headers (Iterable[tuple[str, str]]): Header name/value pairs to inspect.
+        wanted (str): Header name to match without regard to case.
+    Returns:
+        list[str]: Matching values in input order.
+    """
 
     wanted_lower = wanted.lower()
     return [value for name, value in headers if name.lower() == wanted_lower]
 
 
 def first_header(headers: Iterable[tuple[str, str]], wanted: str) -> str:
-    """Return the first value for a header or an empty string."""
+    """Return the first value for a header or an empty string.
+
+    Args:
+        headers (Iterable[tuple[str, str]]): Header name/value pairs to inspect.
+        wanted (str): Header name to match without regard to case.
+    Returns:
+        str: First matching value, or an empty string when absent.
+    """
 
     values = header_values(headers, wanted)
     return values[0] if values else ""
 
 
 def decode_content(body: bytes, encoding: str) -> bytes:
-    """Decode gzip/deflate content when possible, otherwise return raw bytes."""
+    """Decode gzip/deflate content when possible, otherwise return raw bytes.
+
+    Args:
+        body (bytes): Encoded response body.
+        encoding (str): Content-Encoding value from the response.
+    Returns:
+        bytes: Decompressed body for supported valid encodings, otherwise the
+            original bytes.
+    """
 
     encoding_lower = encoding.lower().strip()
     try:
@@ -359,7 +529,14 @@ def decode_content(body: bytes, encoding: str) -> bytes:
 
 
 def decode_text(body: bytes, content_type: str) -> str:
-    """Decode textual response bytes using a declared charset or UTF-8 fallback."""
+    """Decode response bytes using a declared charset or UTF-8 fallback.
+
+    Args:
+        body (bytes): Response bytes to decode.
+        content_type (str): Content-Type value that may declare a charset.
+    Returns:
+        str: Decoded text with replacement characters for malformed bytes.
+    """
 
     charset = "utf-8"
     match = re.search(r"charset\s*=\s*([^;\s]+)", content_type, re.IGNORECASE)
@@ -372,7 +549,15 @@ def decode_text(body: bytes, content_type: str) -> str:
 
 
 def is_plain_not_found(status: int | None, content_type: str, body: bytes) -> bool:
-    """Detect the bare/minimal Not Found symptom being investigated."""
+    """Detect the bare/minimal Not Found symptom being investigated.
+
+    Args:
+        status (int | None): HTTP status code when available.
+        content_type (str): Response Content-Type used to decode the preview.
+        body (bytes): Response body to inspect within the preview bound.
+    Returns:
+        bool: Whether the normalized body resembles a plain Not Found response.
+    """
 
     if not body:
         return False
@@ -394,7 +579,16 @@ def classify_not_found_response(
     headers: list[tuple[str, str]],
     body: bytes,
 ) -> str:
-    """Classify minimal Not Found responses without assuming every 404 has one origin."""
+    """Classify minimal Not Found responses without assuming a single origin.
+
+    Args:
+        status (int | None): HTTP status code when available.
+        content_type (str): Response Content-Type used to decode the preview.
+        headers (list[tuple[str, str]]): Response header pairs.
+        body (bytes): Response body to classify.
+    Returns:
+        str: Stable classification key, or an empty string for other responses.
+    """
 
     if not is_plain_not_found(status, content_type, body):
         return ""
@@ -419,7 +613,11 @@ def classify_not_found_response(
 
 
 def find_curl_binary() -> str | None:
-    """Return an existing system curl executable without installing anything."""
+    """Return an existing system curl executable without installing anything.
+
+    Returns:
+        str | None: Path to an existing curl binary, or ``None`` if unavailable.
+    """
 
     candidates = [shutil.which("curl"), shutil.which("curl.exe")]
     system_root = os.environ.get("SystemRoot", "")
@@ -437,14 +635,22 @@ def find_curl_binary() -> str | None:
 
 
 def curl_capabilities(curl: str) -> set[str]:
-    """Return normalized capabilities reported by an existing curl binary."""
+    """Return normalized capabilities reported by an existing curl binary.
+
+    Args:
+        curl (str): Executable path to query with ``--version``.
+    Returns:
+        set[str]: Labels include ``DEFAULT`` and ``HTTP1`` after a completed
+            command, plus ``HTTP2``/``HTTP3`` when those strings appear in its
+            output; an invocation exception returns an empty set.
+    """
 
     try:
         completed = subprocess.run(
             [curl, "--version"],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
-            timeout=5.0,
+            timeout=CURL_VERSION_QUERY_TIMEOUT_SECONDS,
             check=False,
             text=True,
         )
@@ -463,12 +669,25 @@ class LinkCollector(HTMLParser):
     """Collect navigable links and first-party asset candidates from HTML."""
 
     def __init__(self) -> None:
+        """Initialize empty page and asset candidate sets.
+
+        Returns:
+            None: Parser state is initialized for one document.
+        """
         super().__init__(convert_charrefs=True)
         self.pages: set[str] = set()
         self.assets: set[str] = set()
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        """Collect URL-bearing attributes from common browser resource tags."""
+        """Collect URL-bearing attributes from common browser resource tags.
+
+        Args:
+            tag (str): Lowercase or mixed-case HTML tag name.
+            attrs (list[tuple[str, str | None]]): Parsed attribute name/value
+                pairs supplied by ``HTMLParser``.
+        Returns:
+            None: Matching page and asset URLs are added to the parser sets.
+        """
 
         values = {key.lower(): value for key, value in attrs if value is not None}
         tag_lower = tag.lower()
@@ -577,7 +796,12 @@ class RequestResult:
 
     @property
     def ok(self) -> bool:
-        """Return whether the transaction completed with a non-error HTTP status."""
+        """Return whether the transaction completed with a non-error HTTP status.
+
+        Returns:
+            bool: Whether an HTTP status exists, no transport error was recorded,
+                and the status is below 400.
+        """
 
         return not self.error_type and self.status is not None and self.status < 400
 
@@ -586,11 +810,23 @@ class SimpleCookieStore:
     """Very small same-origin cookie store used only for public browser realism."""
 
     def __init__(self) -> None:
+        """Initialize an empty in-memory cookie jar and its synchronization lock.
+
+        Returns:
+            None: The store is ready to accept response headers.
+        """
         self._cookies: dict[str, str] = {}
         self._lock = threading.Lock()
 
     def update_from_headers(self, headers: list[tuple[str, str]]) -> None:
-        """Store simple Set-Cookie name/value pairs without persisting secrets."""
+        """Store simple Set-Cookie name/value pairs without persisting secrets.
+
+        Args:
+            headers (list[tuple[str, str]]): Response headers to inspect for
+                Set-Cookie values.
+        Returns:
+            None: Cookie values update the thread-safe in-memory jar.
+        """
 
         with self._lock:
             for raw in header_values(headers, "Set-Cookie"):
@@ -606,7 +842,11 @@ class SimpleCookieStore:
                         self._cookies.pop(key, None)
 
     def header_value(self) -> str:
-        """Return a Cookie header value for the current in-memory session."""
+        """Return a Cookie header value for the current in-memory session.
+
+        Returns:
+            str: Sorted semicolon-separated cookie pairs, or an empty string.
+        """
 
         with self._lock:
             return "; ".join(f"{key}={value}" for key, value in sorted(self._cookies.items()))
@@ -644,6 +884,18 @@ class RunLogger:
     ]
 
     def __init__(self, root: Path, config: MonitorConfig) -> None:
+        """Create a fresh run directory and initialize durable log artifacts.
+
+        Args:
+            root (Path): Parent directory for this run's timestamped folder.
+            config (MonitorConfig): Configuration recorded for the new run.
+        Returns:
+            None: Run paths, aggregate counters and initial CSV/config files are
+                initialized.
+        Raises:
+            FileExistsError: If the timestamped run directory already exists.
+            OSError: If a required directory or initial log file cannot be made.
+        """
         run_stamp = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S")
         host = safe_filename(urlsplit(config.start_url).hostname or "site")
         self.run_dir = root / f"{run_stamp}_{host}"
@@ -677,8 +929,16 @@ class RunLogger:
             self._flush_handle(handle, durable=True)
 
     @staticmethod
-    def _flush_handle(handle: Any, durable: bool) -> None:
-        """Flush one open log handle and optionally force it through the OS filesystem cache."""
+    def _flush_handle(handle: IO[str] | IO[bytes], durable: bool) -> None:
+        """Flush an open log handle and optionally request durable storage.
+
+        Args:
+            handle (IO[str] | IO[bytes]): Open text or binary file object
+                supporting ``flush`` and ``fileno``.
+            durable (bool): Whether to attempt ``os.fsync`` after flushing.
+        Returns:
+            None: A best-effort filesystem sync is performed when requested.
+        """
 
         handle.flush()
         if durable:
@@ -689,7 +949,16 @@ class RunLogger:
 
     @staticmethod
     def _write_text_durable(path: Path, text: str) -> None:
-        """Write a small text artifact and fsync it before returning."""
+        """Write a text artifact and fsync it before returning.
+
+        Args:
+            path (Path): Destination file to create or replace.
+            text (str): UTF-8 contents to persist.
+        Returns:
+            None: The destination is flushed and synced before close.
+        Raises:
+            OSError: If opening, writing or flushing the destination fails.
+        """
 
         with path.open("w", encoding="utf-8") as handle:
             handle.write(text)
@@ -697,13 +966,29 @@ class RunLogger:
 
     @staticmethod
     def _write_bytes_durable(path: Path, payload: bytes) -> None:
-        """Write a small binary artifact and fsync it before returning."""
+        """Write a binary artifact and fsync it before returning.
+
+        Args:
+            path (Path): Destination file to create or replace.
+            payload (bytes): Binary contents to persist.
+        Returns:
+            None: The destination is flushed and synced before close.
+        Raises:
+            OSError: If opening, writing or flushing the destination fails.
+        """
 
         with path.open("wb") as handle:
             handle.write(payload)
             RunLogger._flush_handle(handle, durable=True)
 
     def _write_config(self, config: MonitorConfig) -> None:
+        """Persist the effective configuration and run-start metadata.
+
+        Args:
+            config (MonitorConfig): Configuration snapshot for this run.
+        Returns:
+            None: JSON configuration is durably written to the run directory.
+        """
         payload = asdict(config)
         payload["log_root"] = str(payload["log_root"])
         payload["version"] = VERSION
@@ -714,7 +999,13 @@ class RunLogger:
         )
 
     def event(self, message: str) -> None:
-        """Append a timestamped scenario event."""
+        """Append and print a timestamped scenario event.
+
+        Args:
+            message (str): Scenario event text to record.
+        Returns:
+            None: The event is appended to the log and printed to the console.
+        """
 
         line = f"{now_local_iso()} {message}"
         with self._lock:
@@ -725,7 +1016,15 @@ class RunLogger:
 
     @staticmethod
     def _reservoir_add(samples: list[float], seen: int, value: float) -> int:
-        """Update one bounded reservoir sample and return its new total-seen count."""
+        """Update one bounded reservoir sample and return total observations.
+
+        Args:
+            samples (list[float]): Mutable reservoir sample list.
+            seen (int): Number of values observed before this sample.
+            value (float): New measurement to consider for retention.
+        Returns:
+            int: Updated total-seen count after incorporating ``value``.
+        """
 
         seen += 1
         if len(samples) < MAX_STATS_SAMPLES:
@@ -737,7 +1036,13 @@ class RunLogger:
         return seen
 
     def _update_stats(self, result: RequestResult) -> None:
-        """Update bounded aggregate counters for one request."""
+        """Update bounded aggregate counters for one request.
+
+        Args:
+            result (RequestResult): Completed physical request diagnostics.
+        Returns:
+            None: Counters and bounded timing reservoirs are updated in place.
+        """
 
         self._request_count += 1
         status_key = str(result.status) if result.status is not None else "NO_HTTP_STATUS"
@@ -757,7 +1062,13 @@ class RunLogger:
             self._total_seen = self._reservoir_add(self._total_samples, self._total_seen, result.total_seconds)
 
     def record(self, result: RequestResult) -> None:
-        """Persist one transaction immediately in JSONL and compact CSV."""
+        """Persist one transaction immediately in JSONL and compact CSV.
+
+        Args:
+            result (RequestResult): Physical request to serialize and aggregate.
+        Returns:
+            None: Redacted diagnostic records are appended and flushed.
+        """
 
         payload = asdict(result)
         payload.pop("body_for_processing", None)
@@ -800,7 +1111,15 @@ class RunLogger:
                 self._flush_handle(handle, durable=durable)
 
     def capture_anomaly(self, result: RequestResult) -> Path:
-        """Save headers/body/metadata durably for an anomalous response."""
+        """Save headers, bounded body and metadata for an anomalous response.
+
+        Args:
+            result (RequestResult): Anomalous physical request to preserve.
+        Returns:
+            Path: Directory containing the durable anomaly artifacts.
+        Raises:
+            OSError: If an artifact cannot be created or written.
+        """
 
         base = f"{result.request_id:06d}_{safe_filename(result.phase)}"
         directory = self.anomaly_dir / base
@@ -826,7 +1145,14 @@ class RunLogger:
 
     @staticmethod
     def _report_status_text(result: dict[str, Any]) -> str:
-        """Return a compact human-readable outcome for an anomaly report cell."""
+        """Return a compact human-readable outcome for an anomaly report cell.
+
+        Args:
+            result (dict[str, Any]): Serialized request fields used to classify
+                transport, HTTP and timing outcomes.
+        Returns:
+            str: Short status text suitable for one report table cell.
+        """
 
         error_type = str(result.get("error_type") or "")
         error_message = str(result.get("error_message") or "").strip()
@@ -879,7 +1205,13 @@ class RunLogger:
 
     @staticmethod
     def _report_probe_outcome(result: dict[str, Any]) -> str:
-        """Return a terse outcome for one forced-IP or immediate-recheck probe."""
+        """Return a terse outcome for one forced-IP or recheck probe.
+
+        Args:
+            result (dict[str, Any]): Serialized diagnostic request fields.
+        Returns:
+            str: Remote-address and outcome label for the report.
+        """
 
         ip = str(result.get("forced_ip") or result.get("remote_ip") or "-")
         if ip.startswith("185.8.237."):
@@ -903,7 +1235,14 @@ class RunLogger:
 
     @staticmethod
     def _report_timestamp(value: str) -> datetime | None:
-        """Parse one monitor ISO timestamp for relative-delay formatting."""
+        """Parse one monitor ISO timestamp for relative-delay formatting.
+
+        Args:
+            value (str): ISO-formatted local timestamp recorded by the monitor.
+        Returns:
+            datetime | None: Parsed timestamp, or ``None`` for blank or invalid
+                input.
+        """
 
         if not value:
             return None
@@ -914,7 +1253,15 @@ class RunLogger:
 
     @classmethod
     def _report_immediate_check(cls, primary: dict[str, Any], probes: list[dict[str, Any]]) -> str:
-        """Summarize forced-address probes and the immediate recheck for one primary anomaly."""
+        """Summarize probes and immediate recheck for one primary anomaly.
+
+        Args:
+            primary (dict[str, Any]): Serialized primary anomalous request.
+            probes (list[dict[str, Any]]): Serialized forced-IP and recheck
+                requests associated with that primary request.
+        Returns:
+            str: Compact semicolon-separated probe summary, or a no-probe note.
+        """
 
         if not probes:
             return "No immediate diagnostic probe recorded."
@@ -950,6 +1297,10 @@ class RunLogger:
         shown as independent rows.  Forced-address probes and the immediate
         recheck are folded into the final column of their originating anomaly.
         Known Gallery SEO-guard 404s are intentionally omitted.
+
+        Returns:
+            Path | None: HTML report path when primary anomalies remain, or
+                ``None`` when no JSONL data or reportable anomalies exist.
         """
 
         with self._lock:
@@ -1074,7 +1425,15 @@ a:hover {{ text-decoration: underline; }}
             return self.anomaly_report_path
 
     def _create_zip_locked(self, destination: Path) -> Path:
-        """Create an atomic ZIP snapshot while normal request writers are paused by the logger lock."""
+        """Create an atomic ZIP snapshot while request writers are paused.
+
+        Args:
+            destination (Path): Final ZIP path to atomically replace.
+        Returns:
+            Path: The destination path after the temporary ZIP is replaced.
+        Raises:
+            OSError: If creating, writing or replacing the archive fails.
+        """
 
         temporary = destination.with_suffix(destination.suffix + ".tmp")
         temporary.unlink(missing_ok=True)
@@ -1086,7 +1445,13 @@ a:hover {{ text-decoration: underline; }}
         return destination
 
     def create_archive(self) -> Path:
-        """Create one upload-friendly ZIP containing the complete monitor run."""
+        """Create one upload-friendly ZIP containing the complete monitor run.
+
+        Returns:
+            Path: ZIP archive path adjacent to the run directory.
+        Raises:
+            OSError: If report generation or archive creation cannot complete.
+        """
 
         self.write_anomaly_report()
         destination = Path(str(self.run_dir) + ".zip")
@@ -1094,7 +1459,15 @@ a:hover {{ text-decoration: underline; }}
             return self._create_zip_locked(destination)
 
     def maybe_create_live_snapshot(self, cycle: int) -> Path | None:
-        """Periodically create a consistent live ZIP without requiring the monitor to stop."""
+        """Periodically create a consistent live ZIP while monitoring continues.
+
+        Args:
+            cycle (int): Completed scenario cycle number.
+        Returns:
+            Path | None: Snapshot path on configured cycles, otherwise ``None``.
+        Raises:
+            OSError: If a scheduled snapshot cannot be created.
+        """
 
         if cycle <= 0 or cycle % self.snapshot_every_cycles != 0:
             return None
@@ -1102,7 +1475,13 @@ a:hover {{ text-decoration: underline; }}
             return self._create_zip_locked(self.live_snapshot_path)
 
     def snapshot_stats(self) -> dict[str, Any]:
-        """Return a bounded stable copy of aggregate statistics."""
+        """Return a bounded stable copy of aggregate statistics.
+
+        Returns:
+            dict[str, Any]: Snapshot containing request/anomaly/error counts,
+                status/IP/phase/class count maps, timing sample lists and their
+                total-seen counts.
+        """
 
         with self._lock:
             return {
@@ -1120,13 +1499,32 @@ a:hover {{ text-decoration: underline; }}
             }
 
     def write_summary(self, interrupted: bool = False) -> None:
-        """Write aggregate diagnostic statistics atomically from bounded in-memory state."""
+        """Write aggregate diagnostic statistics from bounded in-memory state.
+
+        Args:
+            interrupted (bool): Whether the monitor stopped before its planned
+                duration completed.
+        Returns:
+            None: Summary text is written through a temporary file and replaced
+                atomically.
+        Raises:
+            OSError: If the summary cannot be written or replaced.
+        """
 
         stats = self.snapshot_stats()
         ttfb_values = stats["ttfb_samples"]
         total_values = stats["total_samples"]
 
         def metric_lines(label: str, values: list[float], total_seen: int) -> list[str]:
+            """Format sample count and distribution statistics for one metric.
+
+            Args:
+                label (str): Human-readable metric label.
+                values (list[float]): Retained bounded reservoir samples.
+                total_seen (int): Total observations before reservoir sampling.
+            Returns:
+                list[str]: Lines describing absence or the metric distribution.
+            """
             if not values:
                 return [f"{label}: no samples"]
             suffix = "" if total_seen <= len(values) else f" (reservoir {len(values)} of {total_seen})"
@@ -1186,8 +1584,18 @@ a:hover {{ text-decoration: underline; }}
             os.replace(temporary, self.summary_path)
 
 
-def format_certificate_name(value: Any) -> str:
-    """Flatten ssl.getpeercert() subject/issuer tuples into readable text."""
+def format_certificate_name(value: tuple[tuple[tuple[str, str], ...], ...] | None) -> str:
+    """Flatten certificate subject/issuer tuples into readable text.
+
+    Args:
+        value (tuple[tuple[tuple[str, str], ...], ...] | None): TLS subject or
+            issuer from ``getpeercert()``, grouped into relative distinguished
+            names, or ``None`` for a missing field.
+    Returns:
+        str: Comma-separated name/value pairs for the documented nested TLS
+            RDN shape, an empty string for a false value, or ``str(value)`` when
+            a malformed external value cannot be traversed.
+    """
 
     if not value:
         return ""
@@ -1205,6 +1613,15 @@ class HttpMonitor:
     """Execute raw HTTP/1.1 diagnostics and the repeated browsing scenario."""
 
     def __init__(self, config: MonitorConfig, logger: RunLogger) -> None:
+        """Initialize request, navigation, cache and stop state for one run.
+
+        Args:
+            config (MonitorConfig): Validated settings for this monitor run.
+            logger (RunLogger): Logger that owns persistent diagnostics.
+        Returns:
+            None: Runtime pools, locks, cookie state and curl capabilities are
+                initialized.
+        """
         self.config = config
         self.logger = logger
         parts = urlsplit(config.start_url)
@@ -1225,24 +1642,43 @@ class HttpMonitor:
         self._curl_capabilities = curl_capabilities(self._curl_binary) if self._curl_binary else set()
 
     def next_request_id(self) -> int:
-        """Allocate a monotonically increasing request id."""
+        """Allocate a monotonically increasing request id.
+
+        Returns:
+            int: Unique positive request identifier for this monitor instance.
+        """
 
         with self._counter_lock:
             self._request_counter += 1
             return self._request_counter
 
     def stop(self) -> None:
-        """Request graceful scenario termination."""
+        """Request graceful scenario termination.
+
+        Returns:
+            None: The monitor's stop event is set for waiting work to observe.
+        """
 
         self._stop_event.set()
 
     def stopped(self) -> bool:
-        """Return whether the run has been asked to stop."""
+        """Return whether the run has been asked to stop.
+
+        Returns:
+            bool: Current stop-event state.
+        """
 
         return self._stop_event.is_set()
 
     def interruptible_sleep(self, seconds: float, label: str = "sleep") -> bool:
-        """Sleep until timeout or stop, printing occasional idle progress."""
+        """Sleep until timeout or stop, printing occasional idle progress.
+
+        Args:
+            seconds (float): Maximum time to wait.
+            label (str): Progress label printed for waits of at least 30 seconds.
+        Returns:
+            bool: ``True`` when the wait elapsed, otherwise ``False`` if stopped.
+        """
 
         if seconds <= 0:
             return not self.stopped()
@@ -1260,7 +1696,15 @@ class HttpMonitor:
         return False
 
     def build_request_headers(self, url: str, referer: str | None = None, is_document: bool = True) -> list[tuple[str, str]]:
-        """Build conservative browser-like request headers without credentials."""
+        """Build conservative browser-like request headers without credentials.
+
+        Args:
+            url (str): Request URL used to decide same-origin cookie inclusion.
+            referer (str | None): Optional referring page URL.
+            is_document (bool): Whether the request accepts an HTML document.
+        Returns:
+            list[tuple[str, str]]: Ordered request header name/value pairs.
+        """
 
         headers = [
             ("User-Agent", self.config.user_agent),
@@ -1293,7 +1737,22 @@ class HttpMonitor:
         timeout: float,
         forced_ip: str | None = None,
     ) -> tuple[socket.socket, list[str], float, float, str, int]:
-        """Resolve the host and connect normally or to one forced address while preserving SNI later."""
+        """Resolve and connect to a host, optionally forcing one address.
+
+        Args:
+            host (str): DNS hostname from the request URL.
+            port (int): Destination TCP port.
+            timeout (float): Socket connection timeout in seconds.
+            forced_ip (str | None): Optional numeric address to connect to while
+                retaining the hostname for later TLS SNI and the Host header.
+        Returns:
+            tuple[socket.socket, list[str], float, float, str, int]: Open socket,
+                observed address list, DNS duration, TCP duration, connected peer
+                IP and peer port.
+        Raises:
+            ValueError: If ``forced_ip`` is not a valid numeric address.
+            OSError: If resolution or every connection attempt fails.
+        """
 
         dns_start = time.monotonic()
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
@@ -1353,7 +1812,21 @@ class HttpMonitor:
         is_document: bool = True,
         forced_ip: str | None = None,
     ) -> RequestResult:
-        """Perform and record one physical GET transaction without redirect following."""
+        """Perform and record one physical GET transaction without redirects.
+
+        Args:
+            url (str): Absolute HTTP(S) URL to request.
+            cycle (int): Scenario cycle associated with the transaction.
+            phase (str): Scenario phase label for diagnostics.
+            parent_request_id (int | None): Request that caused this diagnostic
+                request, when applicable.
+            referer (str | None): Optional same-origin referring page URL.
+            is_document (bool): Whether document-oriented request headers apply.
+            forced_ip (str | None): Optional address override for anomaly probes.
+        Returns:
+            RequestResult: Captured request, response, timing and error fields;
+                transport exceptions are recorded in the result.
+        """
 
         request_id = self.next_request_id()
         timestamp_local = now_local_iso()
@@ -1498,7 +1971,14 @@ class HttpMonitor:
         return result
 
     def detect_anomalies(self, result: RequestResult) -> list[str]:
-        """Classify conditions worth preserving and immediately rechecking."""
+        """Classify conditions worth preserving and immediately rechecking.
+
+        Args:
+            result (RequestResult): Completed request diagnostics.
+        Returns:
+            list[str]: Stable anomaly labels for transport, HTTP, Not Found and
+                configured slow-response conditions.
+        """
 
         reasons: list[str] = []
         if result.error_type:
@@ -1516,7 +1996,13 @@ class HttpMonitor:
         return reasons
 
     def print_result(self, result: RequestResult) -> None:
-        """Print one compact request result suitable for an unattended terminal."""
+        """Print one compact request result suitable for an unattended terminal.
+
+        Args:
+            result (RequestResult): Request to display, including any anomaly.
+        Returns:
+            None: Summary and anomaly context are printed when present.
+        """
 
         status = str(result.status) if result.status is not None else "ERR"
         marker = " !!!" if result.anomaly_reasons else ""
@@ -1548,7 +2034,20 @@ class HttpMonitor:
         is_document: bool = True,
         allow_anomaly_recheck: bool = True,
     ) -> tuple[RequestResult, list[RequestResult]]:
-        """Fetch a URL, following redirects while logging every physical request."""
+        """Fetch a URL and follow safe same-origin redirects.
+
+        Args:
+            url (str): Initial absolute HTTP(S) URL.
+            cycle (int): Scenario cycle associated with the fetch.
+            phase (str): Scenario phase label.
+            referer (str | None): Optional referring page URL.
+            is_document (bool): Whether document-oriented request headers apply.
+            allow_anomaly_recheck (bool): Whether anomalies trigger diagnostics
+                and a single immediate recheck.
+        Returns:
+            tuple[RequestResult, list[RequestResult]]: Final or stopping request
+                and the ordered physical request chain, including redirect hops.
+        """
 
         current = canonicalize_url(url)
         chain: list[RequestResult] = []
@@ -1611,7 +2110,14 @@ class HttpMonitor:
         return final, chain
 
     def anomaly_recheck(self, result: RequestResult, cycle: int) -> None:
-        """Immediately request the exact anomalous URL once more for comparison."""
+        """Immediately request the anomalous URL once more for comparison.
+
+        Args:
+            result (RequestResult): Anomalous request to repeat.
+            cycle (int): Scenario cycle associated with the repeat.
+        Returns:
+            None: The recheck is recorded as a separately labeled fetch.
+        """
 
         if getattr(self._anomaly_guard, "active", False):
             return
@@ -1632,7 +2138,15 @@ class HttpMonitor:
             self._anomaly_guard.active = False
 
     def capture_forced_ip_probes(self, result: RequestResult, cycle: int, directory: Path) -> None:
-        """Immediately compare the anomalous URL through each resolved address while preserving Host and TLS SNI."""
+        """Compare the anomalous URL through resolved addresses preserving SNI.
+
+        Args:
+            result (RequestResult): Anomalous request with observed DNS answers.
+            cycle (int): Scenario cycle associated with probe requests.
+            directory (Path): Anomaly directory for the probe note.
+        Returns:
+            None: Up to four address probes are recorded unless the run stops.
+        """
 
         if result.forced_ip:
             return
@@ -1666,7 +2180,16 @@ class HttpMonitor:
         )
 
     def _run_curl_probe(self, result: RequestResult, directory: Path, label: str, extra_args: list[str]) -> None:
-        """Run one bounded curl protocol comparison and save its output."""
+        """Run one bounded curl protocol comparison and save its output.
+
+        Args:
+            result (RequestResult): Anomalous request whose URL is repeated.
+            directory (Path): Destination anomaly directory for output files.
+            label (str): Filename-safe protocol label for this probe.
+            extra_args (list[str]): Protocol-specific curl arguments.
+        Returns:
+            None: Probe output and exit status are saved when curl is available.
+        """
 
         curl = self._curl_binary
         if not curl:
@@ -1715,7 +2238,16 @@ class HttpMonitor:
             )
 
     def capture_curl_snapshots(self, result: RequestResult, directory: Path) -> None:
-        """Capture default, HTTP/1.1 and supported HTTP/2/HTTP/3 curl comparisons after an anomaly."""
+        """Capture available curl protocol comparisons after an anomaly.
+
+        Args:
+            result (RequestResult): Anomalous request to compare.
+            directory (Path): Destination anomaly directory for version and
+                protocol outputs.
+        Returns:
+            None: Default and HTTP/1.1 probes, plus detected HTTP/2 or HTTP/3
+                probes, are captured when curl exists.
+        """
 
         if not self._curl_binary:
             self.logger.event("curl not available; anomaly curl snapshots skipped")
@@ -1726,7 +2258,7 @@ class HttpMonitor:
                 [self._curl_binary, "--version"],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
-                timeout=5.0,
+                timeout=CURL_VERSION_QUERY_TIMEOUT_SECONDS,
                 check=False,
                 text=True,
             ).stdout,
@@ -1740,7 +2272,17 @@ class HttpMonitor:
 
 
     def discover_from_html(self, page_url: str, body: bytes, content_type: str) -> tuple[list[str], list[str]]:
-        """Parse same-origin public pages and assets from one HTML response."""
+        """Parse same-origin public pages and assets from an HTML response.
+
+        Args:
+            page_url (str): URL of the document containing the links.
+            body (bytes): Response body to decode and parse.
+            content_type (str): Response Content-Type used to gate HTML parsing.
+        Returns:
+            tuple[list[str], list[str]]: Sorted page URLs and asset URLs accepted
+                by the same-origin and safe-GET policy. Both are added to their
+                bounded navigation pools.
+        """
 
         if "html" not in content_type.lower() or not body:
             return [], []
@@ -1783,7 +2325,14 @@ class HttpMonitor:
         return sorted(pages), sorted(assets)
 
     def cache_lifetime_seconds(self, result: RequestResult) -> float:
-        """Extract a simple positive max-age lifetime for local asset-cache emulation."""
+        """Extract a simple cache lifetime for local asset-cache emulation.
+
+        Args:
+            result (RequestResult): Asset response with cache headers.
+        Returns:
+            float: Positive max-age or Expires-derived lifetime in seconds, or
+                zero when caching is disallowed or no usable lifetime exists.
+        """
 
         for value in result.cache_control:
             lower = value.lower()
@@ -1804,14 +2353,27 @@ class HttpMonitor:
         return 0.0
 
     def asset_is_fresh(self, url: str) -> bool:
-        """Return whether the monitor's browser-like local asset cache is fresh."""
+        """Return whether the local asset-cache entry is still fresh.
+
+        Args:
+            url (str): Asset URL to check.
+        Returns:
+            bool: Whether its monotonic expiry is later than the current time.
+        """
 
         with self._asset_cache_lock:
             expiry = self._seen_asset_cache.get(url, 0.0)
             return expiry > time.monotonic()
 
     def remember_asset_cache(self, url: str, result: RequestResult) -> None:
-        """Remember a first-party asset max-age without ever caching HTML documents."""
+        """Remember a first-party asset lifetime without caching HTML documents.
+
+        Args:
+            url (str): Asset URL whose response may be cached locally.
+            result (RequestResult): Response providing cache lifetime headers.
+        Returns:
+            None: A positive bounded cache expiry is stored in memory.
+        """
 
         lifetime = self.cache_lifetime_seconds(result)
         if lifetime <= 0:
@@ -1820,7 +2382,17 @@ class HttpMonitor:
             self._seen_asset_cache[url] = time.monotonic() + min(lifetime, 7 * 24 * 3600)
 
     def load_assets(self, page_url: str, assets: list[str], cycle: int, phase: str) -> None:
-        """Load a bounded number of first-party assets with browser-like concurrency."""
+        """Load a bounded number of first-party assets concurrently.
+
+        Args:
+            page_url (str): Document URL used as asset request referer.
+            assets (list[str]): Candidate asset URLs.
+            cycle (int): Scenario cycle associated with the requests.
+            phase (str): Scenario phase label.
+        Returns:
+            None: Selected fresh assets are skipped and others are fetched and
+                eligible successful responses update the local cache.
+        """
 
         if self.config.asset_limit <= 0 or not assets or self.stopped():
             return
@@ -1871,7 +2443,17 @@ class HttpMonitor:
         load_assets: bool = True,
         referer: str | None = None,
     ) -> RequestResult:
-        """Open one document, discover links, and optionally load first-party assets."""
+        """Open a document, discover links and optionally load first-party assets.
+
+        Args:
+            url (str): Document URL to fetch.
+            cycle (int): Scenario cycle associated with the request.
+            phase (str): Scenario phase label.
+            load_assets (bool): Whether to fetch discovered first-party assets.
+            referer (str | None): Optional referring page URL.
+        Returns:
+            RequestResult: Final request result after safe redirects.
+        """
 
         result, _ = self.fetch(url, cycle=cycle, phase=phase, referer=referer, is_document=True)
         if result.ok and result.body_for_processing:
@@ -1895,7 +2477,13 @@ class HttpMonitor:
         return result
 
     def choose_page(self, exclude_sentinel: bool = False) -> str:
-        """Choose a bounded discovered public page, optionally excluding the fixed sentinel URL."""
+        """Choose a discovered public page, optionally excluding the sentinel.
+
+        Args:
+            exclude_sentinel (bool): Prefer a non-sentinel page when available.
+        Returns:
+            str: Selected safe page URL or the configured sentinel fallback.
+        """
 
         safe_pages = [url for url in self.page_pool if url_looks_safe_for_get(url, self.origin)]
         if exclude_sentinel:
@@ -1909,7 +2497,13 @@ class HttpMonitor:
         return random.choice(safe_pages)
 
     def idle_seconds_for_cycle(self, cycle: int) -> float:
-        """Return the 120/300/600-style idle schedule while respecting a larger user base value."""
+        """Return the idle schedule while respecting a larger user base value.
+
+        Args:
+            cycle (int): One-based scenario cycle number.
+        Returns:
+            float: Base, medium or long idle duration in seconds.
+        """
 
         base = max(1.0, self.config.idle_seconds)
         if cycle % 10 == 0:
@@ -1919,14 +2513,27 @@ class HttpMonitor:
         return base
 
     def cold_target_for_cycle(self, cycle: int) -> tuple[str, str]:
-        """Alternate a fixed sentinel URL with a random discovered page for comparable cold-path data."""
+        """Alternate the fixed sentinel and a discovered page for cold-path data.
+
+        Args:
+            cycle (int): Scenario cycle number used for alternation.
+        Returns:
+            tuple[str, str]: Selected URL and its ``sentinel`` or ``random``
+                label.
+        """
 
         if cycle % 2 == 1:
             return self.sentinel_url, "sentinel"
         return self.choose_page(exclude_sentinel=True), "random"
 
     def light_burst(self, cycle: int) -> None:
-        """Perform a small bounded concurrent GET burst against discovered public pages."""
+        """Perform a bounded concurrent GET burst against discovered pages.
+
+        Args:
+            cycle (int): Scenario cycle associated with the burst.
+        Returns:
+            None: Requests are fetched concurrently and logged individually.
+        """
 
         count = max(0, self.config.burst_requests)
         if count == 0 or self.stopped():
@@ -1962,7 +2569,11 @@ class HttpMonitor:
         self.logger.event(f"cycle={cycle} light burst end")
 
     def run(self) -> bool:
-        """Run the baseline plus repeated scheduled-idle/cold/warm/browse/burst scenario."""
+        """Run the baseline and repeated idle/cold/warm/browse/burst scenario.
+
+        Returns:
+            bool: Whether a graceful stop request interrupted the run.
+        """
 
         started = time.monotonic()
         deadline = None if self.config.hours <= 0 else started + self.config.hours * 3600.0
@@ -2051,7 +2662,15 @@ class HttpMonitor:
 
 
 def prompt_float(label: str, default: float, minimum: float | None = None) -> float:
-    """Prompt for a float with validation and a displayed default."""
+    """Prompt for a float with validation and a displayed default.
+
+    Args:
+        label (str): Prompt label displayed to the user.
+        default (float): Value returned when the user enters no text.
+        minimum (float | None): Optional inclusive lower bound.
+    Returns:
+        float: Parsed input or the supplied default.
+    """
 
     while True:
         raw = input(f"{label} [{default}]: ").strip()
@@ -2067,7 +2686,16 @@ def prompt_float(label: str, default: float, minimum: float | None = None) -> fl
 
 
 def prompt_int(label: str, default: int, minimum: int = 0, maximum: int | None = None) -> int:
-    """Prompt for an integer with bounds and a displayed default."""
+    """Prompt for an integer with bounds and a displayed default.
+
+    Args:
+        label (str): Prompt label displayed to the user.
+        default (int): Value returned when the user enters no text.
+        minimum (int): Inclusive lower bound for parsed values.
+        maximum (int | None): Optional inclusive upper bound.
+    Returns:
+        int: Parsed input or the supplied default.
+    """
 
     while True:
         raw = input(f"{label} [{default}]: ").strip()
@@ -2084,7 +2712,16 @@ def prompt_int(label: str, default: int, minimum: int = 0, maximum: int | None =
 
 
 def interactive_config(args: argparse.Namespace) -> MonitorConfig:
-    """Build configuration from CLI overrides plus interactive defaults."""
+    """Build configuration from CLI overrides and interactive defaults.
+
+    Args:
+        args (argparse.Namespace): Parsed command-line options.
+    Returns:
+        MonitorConfig: Effective monitor settings, including resolved log path.
+    Raises:
+        ValueError: If a supplied URL cannot be normalized.
+        EOFError: If an interactive prompt reaches end of input.
+    """
 
     console("PHP Gallery HTTP Monitor")
     console("========================")
@@ -2143,7 +2780,11 @@ def interactive_config(args: argparse.Namespace) -> MonitorConfig:
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
-    """Create optional CLI arguments while keeping simple interactive usage."""
+    """Create optional CLI arguments while keeping simple interactive usage.
+
+    Returns:
+        argparse.ArgumentParser: Parser for monitor options and version output.
+    """
 
     parser = argparse.ArgumentParser(
         description=(
@@ -2176,7 +2817,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
 
 
 def validate_config(config: MonitorConfig) -> None:
-    """Reject unsafe or unreasonable CLI values before network traffic starts."""
+    """Reject unreasonable CLI values before network traffic starts.
+
+    Args:
+        config (MonitorConfig): Effective settings to validate.
+    Returns:
+        None: Valid configurations pass without modification.
+    Raises:
+        ValueError: If runtime, workload or timeout values exceed supported
+            bounds.
+    """
 
     if config.hours < 0:
         raise ValueError("hours must be >= 0")
@@ -2197,7 +2847,15 @@ def validate_config(config: MonitorConfig) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Interactive/CLI entry point."""
+    """Run the interactive or command-line monitor entry point.
+
+    Args:
+        argv (list[str] | None): Optional argument vector; ``None`` uses process
+            command-line arguments.
+    Returns:
+        int: Process exit status, including 2 for invalid configuration and 130
+            for cancellation.
+    """
 
     parser = build_arg_parser()
     args = parser.parse_args(argv)

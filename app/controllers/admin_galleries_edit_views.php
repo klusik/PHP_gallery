@@ -304,6 +304,8 @@ function render_admin_gallery_branding_fields(
  * receiving the first mouse movement. The script uses a custom mouse/pointer
  * fallback instead of HTML5 drag-and-drop, so it does not depend on browser
  * drag images, table-row draggable support, or dragover/drop acceptance rules.
+ *
+ * @return void Renders the inline image reorder script.
  */
 function render_admin_image_reorder_script(): void
 {

@@ -168,7 +168,7 @@ function gallery_date_sidecar_range_values(
 /**
  * Return a valid input[type=date] value for admin forms.
  *
- * @param mixed $value Value to process.
+ * @param scalar|array<array-key,mixed>|object{}|resource|null $value Date value cast to text before strict YYYY-MM-DD validation.
  * @return string Validated YYYY-MM-DD input value, or an empty string when blank or invalid.
  */
 function gallery_date_input_value(mixed $value): string
@@ -183,8 +183,8 @@ function gallery_date_input_value(mixed $value): string
 /**
  * Format one stored gallery date for public display.
  *
- * @param mixed $value Value to process.
- * @return string Localized single date, or an empty string when blank or invalid.
+ * @param scalar|array<array-key,mixed>|object{}|resource|null $value Stored date value cast to text before validation and display.
+ * @return string Localized single date in day.month.year order, or empty when blank or invalid.
  */
 function gallery_date_single_display_value(mixed $value): string
 {
@@ -206,7 +206,7 @@ function gallery_date_single_display_value(mixed $value): string
 /**
  * Format a stored gallery date or date range for public display.
  *
- * @return string Text result for the caller.
+ * @return string En dash surrounded by spaces, used between displayed range endpoints.
  */
 function gallery_date_range_separator(): string
 {
@@ -248,8 +248,8 @@ function gallery_date_range_display_value(
 /**
  * Format a stored gallery date for public display.
  *
- * @param mixed $value Value to process.
- * @return string Localized display range, a single date, or an empty string when neither date is valid.
+ * @param scalar|array<array-key,mixed>|object{}|resource|null $value Stored date value passed to single-date display formatting.
+ * @return string Localized single date, localized range, or empty when neither endpoint is valid.
  */
 function gallery_date_display_value(mixed $value): string
 {
@@ -393,8 +393,8 @@ function gallery_date_save_range_owned(
 /**
  * Return the best stored end date for a gallery row on partially migrated installs.
  *
- * @param array $gallery Gallery row or gallery data.
- * @return ?string Text result for the caller.
+ * @param array{gallery_date_end?:mixed,...} $gallery Gallery row with an optional stored end-date field.
+ * @return ?string Normalized stored end date, or null when unavailable or invalid.
  */
 function gallery_date_end_value(array $gallery): ?string
 {
@@ -407,8 +407,8 @@ function gallery_date_end_value(array $gallery): ?string
 /**
  * Build optional public gallery date presentation data when one was assigned.
  *
- * @param array $gallery Gallery row or gallery data.
- * @return ?array{start:?string,end:?string,display:string} Prepared date model.
+ * @param array{gallery_date?:mixed,gallery_date_end?:mixed,...} $gallery Gallery row with optional stored date range fields.
+ * @return array{start:?string,end:?string,display:string}|null Prepared display range, or null when unsupported or empty.
  */
 function gallery_date_view_model(array $gallery): ?array
 {
@@ -439,7 +439,7 @@ function gallery_date_suggestion_gallery_rows(): array
 /**
  * Return direct gallery EXIF date aggregates from scanned image rows.
  *
- * @return array<int array<string, mixed>>.
+ * @return list<array{gallery_id:int|string,suggested_start:string|null,suggested_end:string|null,image_count:int|string}> Per-gallery EXIF date aggregates returned by the image model.
  */
 function gallery_date_direct_exif_ranges(): array
 {
@@ -630,7 +630,7 @@ function gallery_date_exif_suggestion_rows(?int $scopeGalleryId = null): array
  * Return the EXIF-derived date suggestion for exactly one gallery branch.
  *
  * @param int $galleryId Gallery identifier.
- * @return array<string mixed>|null.
+ * @return array{id:int,title:string,folder_path:string,current_start:?string,current_end:?string,suggested_start:string,suggested_end:?string,exif_image_count:int,source_gallery_count:int,matches_current:bool,has_current_range:bool}|null Matching branch suggestion, or null when no EXIF suggestion exists for this gallery.
  */
 function gallery_date_exif_suggestion_for_gallery(int $galleryId): ?array
 {

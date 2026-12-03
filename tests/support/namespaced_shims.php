@@ -125,7 +125,7 @@ namespace Gallery\Core {
          * Build a deterministic route URL for standalone navigation tests.
          *
          * @param string $route Route name.
-         * @param array $params Query parameters.
+         * @param array<string,string|int|float|bool|null> $params Query parameter names and scalar URL values.
          * @return string URL result for the caller.
          */
         function url_for(string $route, array $params = []): string

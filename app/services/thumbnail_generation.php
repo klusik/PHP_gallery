@@ -305,10 +305,10 @@ function thumbnail_delete_invalid_geometry_file(string $thumbnailPath): bool
 }
 
 /**
- * Handles create gallery thumbnails logic for the gallery application.
+ * Generate current thumbnails for images in a gallery and its subgalleries.
  *
- * @param mixed $galleryId Input used by this operation.
- * @return mixed Result produced by this operation.
+ * @param int $galleryId Root gallery identifier to process.
+ * @return int Number of image thumbnail sets created across the gallery subtree.
  */
 function create_gallery_thumbnails(int $galleryId): int
 {
@@ -334,9 +334,9 @@ function create_gallery_thumbnails(int $galleryId): int
 }
 
 /**
- * Handles create all thumbnails logic for the gallery application.
+ * Generate current thumbnails for every gallery in stable folder order.
  *
- * @return mixed Result produced by this operation.
+ * @return int Number of image thumbnail sets created across all galleries.
  */
 function create_all_thumbnails(): int
 {
@@ -349,11 +349,17 @@ function create_all_thumbnails(): int
 }
 
 /**
- * Handles create image thumbnails logic for the gallery application.
+ * Generate the missing or stale thumbnail variants for one image.
  *
- * @param mixed $image Input used by this operation.
- * @param mixed $gallery Input used by this operation.
- * @return mixed Result produced by this operation.
+ * @param array{id:int|string,gallery_id:int|string,filename:string,
+ *     relative_path:string,width?:int|string,height?:int|string,
+ *     display_width?:int|string,display_height?:int|string,
+ *     exif_orientation?:int|string,thumbnail_derivative_version?:int|string,
+ *     thumbnail_source_identity_version?:int|string,...} $image Persisted source
+ *     identity and optional decoder/geometry metadata.
+ * @param array{id?:int|string,folder_path:string,...} $gallery Authorized owner
+ *     and physical storage context.
+ * @return int Number of derivatives created for the image.
  */
 function create_image_thumbnails(array $image, array $gallery): int
 {
@@ -1165,9 +1171,9 @@ function thumbnail_image_ids_for_gallery_scope(
 }
 
 /**
- * Handles all image ids logic for the gallery application.
+ * Return all direct image IDs in their stable model order.
  *
- * @return mixed Result produced by this operation.
+ * @return list<int> Image IDs ordered by gallery folder, sort order and filename.
  */
 function all_image_ids(): array
 {
@@ -1372,11 +1378,11 @@ function write_resized_jpeg(
 }
 
 /**
- * Handles image source has exif logic for the gallery application.
+ * Check whether a JPEG source contains readable EXIF metadata.
  *
- * @param mixed $sourcePath Input used by this operation.
- * @param mixed $mime Input used by this operation.
- * @return mixed Result produced by this operation.
+ * @param string $sourcePath Authorized source image path to inspect.
+ * @param string $mime Observed source MIME type; non-JPEG sources are not scanned.
+ * @return bool True when EXIF data is available as a non-empty array.
  */
 function image_source_has_exif(string $sourcePath, string $mime): bool
 {
@@ -1449,6 +1455,7 @@ function write_resized_webp_preserving_exif_when_needed(
  * Remove a partially written target file after a failed writer attempt.
  *
  * @param string $targetPath Target filesystem path.
+ * @return void Deletes the target only when it currently exists as a file.
  */
 function thumbnail_remove_partial_file(string $targetPath): void
 {

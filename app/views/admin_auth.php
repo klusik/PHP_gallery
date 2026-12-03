@@ -180,6 +180,7 @@ function view_render_admin_login(array $viewModel): void
  * Render the administrator password-reset request form.
  *
  * @param array<string,mixed> $viewModel Controller-prepared reset-request state.
+ * @return void Renders the password-reset request form.
  */
 function view_render_admin_forgot_password(array $viewModel): void
 {
@@ -962,6 +963,7 @@ function view_render_admin_account(array $viewModel): void
  * Render the stable-release restore confirmation page.
  *
  * @param array<string,mixed> $viewModel Controller-prepared reset presentation state.
+ * @return void Renders the stable-release restore confirmation.
  */
 function view_render_admin_stable_reset(array $viewModel): void
 {

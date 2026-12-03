@@ -28,6 +28,10 @@
 
 declare(strict_types=1);
 
+namespace {
+    require_once __DIR__ . '/support/viewer_token_fixture_policy.php';
+}
+
 namespace Gallery\Tests\Phase41 {
     /** Minimal deterministic PDO-like fixture for staged-registration request tests. */
     final class RegistrationHttpPdo
@@ -44,40 +48,59 @@ namespace Gallery\Tests\Phase41 {
         /** Last synthetic insert id. */
         public int $lastInsertIdValue = 41;
 
-        /** Begin one fixture transaction. */
+        /** Begin one fixture transaction.
+         *
+         * @return bool True after marking the transaction active.
+         */
         public function beginTransaction(): bool
         {
             $this->transaction = true;
             return true;
         }
 
-        /** Return whether one fixture transaction is active. */
+        /** Return whether one fixture transaction is active.
+         *
+         * @return bool Current synthetic transaction state.
+         */
         public function inTransaction(): bool
         {
             return $this->transaction;
         }
 
-        /** Commit one fixture transaction. */
+        /** Commit one fixture transaction.
+         *
+         * @return bool True after clearing the active transaction state.
+         */
         public function commit(): bool
         {
             $this->transaction = false;
             return true;
         }
 
-        /** Roll back one fixture transaction. */
+        /** Roll back one fixture transaction.
+         *
+         * @return bool True after clearing the active transaction state.
+         */
         public function rollBack(): bool
         {
             $this->transaction = false;
             return true;
         }
 
-        /** Prepare one SQL statement used by the focused request-begin fixture. */
+        /** Prepare one SQL statement used by the focused request-begin fixture.
+         *
+         * @param string $sql SQL statement matched by this fixture.
+         * @return RegistrationHttpStatement Statement retaining its parent and query.
+         */
         public function prepare(string $sql): RegistrationHttpStatement
         {
             return new RegistrationHttpStatement($this, $sql);
         }
 
-        /** Return the synthetic last insert id. */
+        /** Return the synthetic last insert id.
+         *
+         * @return string Decimal representation of the fixture insert identifier.
+         */
         public function lastInsertId(): string
         {
             return (string) $this->lastInsertIdValue;
@@ -219,19 +242,28 @@ namespace Gallery\Tests\Phase41 {
                 . $this->sql);
         }
 
-        /** Return one row fixture. */
+        /**
+         * Return the current registration fixture row.
+         * @return array<string,string|int|null>|false Row fields selected by the SQL fake, or false when absent.
+         */
         public function fetch(): mixed
         {
             return $this->row === null ? false : $this->row;
         }
 
-        /** Return one scalar fixture. */
+        /** Return one scalar fixture.
+         *
+         * @return int|false Integer registration count or false when the query returns no scalar.
+         */
         public function fetchColumn(): mixed
         {
             return $this->scalar;
         }
 
-        /** Return the affected-row count. */
+        /** Return the affected-row count.
+         *
+         * @return int Number of rows changed by the latest fixture execution.
+         */
         public function rowCount(): int
         {
             return $this->rowCount;
@@ -240,13 +272,19 @@ namespace Gallery\Tests\Phase41 {
 }
 
 namespace Gallery\Core {
-    /** Return the mutable Phase 4.1 PDO fixture. */
-    function db(): object
+    /** Return the mutable Phase 4.1 PDO fixture.
+     *
+     * @return \Gallery\Tests\Phase41\RegistrationHttpPdo Shared fixture connection.
+     */
+    function db(): \Gallery\Tests\Phase41\RegistrationHttpPdo
     {
         return $GLOBALS['viewer_phase41_pdo'];
     }
 
-    /** Return a valid SQL timestamp for request refreshes. */
+    /** Return a valid SQL timestamp for request refreshes.
+     *
+     * @return string Current MySQL DATETIME value.
+     */
     function now_sql(): string
     {
         return date('Y-m-d H:i:s');
@@ -254,25 +292,37 @@ namespace Gallery\Core {
 }
 
 namespace Gallery\Services {
-    /** Return the mutable effective Viewer Accounts state. */
+    /** Return the mutable effective Viewer Accounts state.
+     *
+     * @return bool Whether Viewer Accounts are enabled in this scenario.
+     */
     function viewer_accounts_enabled(): bool
     {
         return !empty($GLOBALS['viewer_phase41_accounts_enabled']);
     }
 
-    /** Return the mutable registration mode. */
+    /** Return the mutable registration mode.
+     *
+     * @return string Current registration mode, defaulting to disabled.
+     */
     function viewer_registration_mode(): string
     {
         return (string) ($GLOBALS['viewer_phase41_mode'] ?? 'disabled');
     }
 
-    /** Return the mutable secure-transport state. */
+    /** Return the mutable secure-transport state.
+     *
+     * @return bool Whether the fixture request is using an allowed transport.
+     */
     function viewer_security_transport_allowed(): bool
     {
         return !empty($GLOBALS['viewer_phase41_transport_allowed']);
     }
 
-    /** Return the mutable viewer authentication storage state. */
+    /** Return the mutable viewer authentication storage state.
+     *
+     * @return bool Whether authentication storage is available in this scenario.
+     */
     function viewer_auth_storage_available(): bool
     {
         return !empty($GLOBALS['viewer_phase41_auth_storage']);
@@ -297,25 +347,46 @@ namespace Gallery\Services {
         ];
     }
 
-    /** Return one table requirement fixture. */
+    /** Return one table requirement fixture.
+     *
+     * @param string $table Table name to inspect.
+     * @return array{state:string} Available state for the requested table.
+     */
     function schema_inspection_table(string $table): array
     {
         return ['state' => 'available'];
     }
 
-    /** Return one column requirement fixture. */
+    /** Return one column requirement fixture.
+     *
+     * @param string $table Table name containing the column.
+     * @param string $column Column name to inspect.
+     * @return array{state:string} Available state for the requested column.
+     */
     function schema_inspection_column(string $table, string $column): array
     {
         return ['state' => 'available'];
     }
 
-    /** Interpret the focused aggregate schema fixture. */
+    /** Interpret the focused aggregate schema fixture.
+     *
+     * @param array{state?:string} $status Aggregate inspection result.
+     * @return bool Whether the schema state is available.
+     */
     function schema_inspection_is_available(array $status): bool
     {
         return ($status['state'] ?? '') === 'available';
     }
 
-    /** Return minimal registration configuration needed by request_begin(). */
+    /** Return minimal registration configuration needed by request_begin().
+     *
+     * @return array{max_pending_registration_requests:int,
+     *     registration_request_lifetime_minutes:int,
+     *     verification_token_lifetime_minutes:int,
+     *     verified_registration_lifetime_minutes:int,
+     *     registration_activation_lifetime_minutes:int,
+     *     invitation_lifetime_days:int} Fixture registration policy values.
+     */
     function viewer_accounts_config(): array
     {
         return [
@@ -328,7 +399,11 @@ namespace Gallery\Services {
         ];
     }
 
-    /** Normalize one focused email address. */
+    /** Normalize one focused email address.
+     *
+     * @param string $email Candidate address from the request.
+     * @return string|null Lowercase trimmed address, or null when invalid.
+     */
     function viewer_email_normalize(string $email): ?string
     {
         $email = strtolower(trim($email));
@@ -337,19 +412,32 @@ namespace Gallery\Services {
             : null;
     }
 
-    /** Return one deterministic email fingerprint. */
+    /** Return one deterministic email fingerprint.
+     *
+     * @param string $email Normalized or raw address supplied by the caller.
+     * @return string Lowercase hexadecimal SHA-256 digest.
+     */
     function viewer_email_fingerprint(string $email): string
     {
         return hash('sha256', strtolower(trim($email)));
     }
 
-    /** Return one deterministic scoped fingerprint. */
+    /** Return one deterministic scoped fingerprint.
+     *
+     * @param string $scope Namespace separating fingerprint uses.
+     * @param string $value Value included in the deterministic digest.
+     * @return string Lowercase hexadecimal SHA-256 digest.
+     */
     function viewer_security_fingerprint(string $scope, string $value): string
     {
         return hash('sha256', $scope . "\0" . $value);
     }
 
-    /** Normalize one focused client IP. */
+    /** Normalize one focused client IP.
+     *
+     * @param string $ip Candidate client address.
+     * @return string Valid trimmed address, or an empty string when invalid.
+     */
     function request_client_ip_normalize(string $ip): string
     {
         return filter_var(trim($ip), FILTER_VALIDATE_IP) !== false
@@ -357,7 +445,10 @@ namespace Gallery\Services {
             : '';
     }
 
-    /** Return one deterministic client IP. */
+    /** Return one deterministic client IP.
+     *
+     * @return string Documentation-range client address for request scenarios.
+     */
     function request_client_ip(): string
     {
         return '192.0.2.41';
@@ -385,15 +476,26 @@ namespace Gallery\Services {
         ];
     }
 
-    /** Return a deterministic unique plaintext authority for focused lifecycle tests. */
-    function security_opaque_token_generate(int $entropyBytes = 32): string
-    {
+    /**
+     * Return a deterministic unique plaintext authority for focused lifecycle tests.
+     *
+     * @param int $entropyBytes Production-compatible entropy argument. The
+     *   deterministic fixture generates tokens from its counter.
+     * @return string Next deterministic token identified by the fixture counter.
+     */
+    function security_opaque_token_generate(
+        int $entropyBytes = \VIEWER_TOKEN_FIXTURE_DEFAULT_ENTROPY_BYTES,
+    ): string {
         $GLOBALS['viewer_phase41_generated_tokens'] =
             (int) ($GLOBALS['viewer_phase41_generated_tokens'] ?? 0) + 1;
         return 'phase41-token-' . $GLOBALS['viewer_phase41_generated_tokens'];
     }
 
-    /** Hash one focused authority using the production contract shape. */
+    /** Hash one focused authority using the production contract shape.
+     *
+     * @param string $token Plaintext authority created by the fixture.
+     * @return string Lowercase hexadecimal SHA-256 hash.
+     */
     function security_authority_token_hash(string $token): string
     {
         return hash('sha256', $token);
@@ -411,7 +513,12 @@ namespace {
     ;
     use function Gallery\Services\viewer_registration_request_begin;
 
-    /** Throw when one Phase 4.1 expectation fails. */
+    /** Throw when one Phase 4.1 expectation fails.
+     *
+     * @param bool $condition Whether the asserted invariant holds.
+     * @param string $label Failure explanation.
+     * @return void Throw RuntimeException when the condition is false.
+     */
     function viewer_phase41_assert(bool $condition, string $label): void
     {
         if (!$condition) {

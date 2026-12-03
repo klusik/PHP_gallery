@@ -51,7 +51,7 @@ use function Gallery\Models\viewer_account_model_admin_delete;
 /**
  * Return the schema capability required for direct administrator viewer provisioning/listing.
  *
- * @return array Aggregate schema inspection result.
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Aggregate schema status and required object inspection results.
  */
 function viewer_admin_account_schema_status(): array
 {
@@ -109,6 +109,15 @@ function viewer_admin_account_generate_temporary_password(): string
 }
 
 /**
+ * Bound the default number of viewer accounts requested by the Admin list.
+ * @var int
+ * Units: viewer accounts. Scope: one Admin viewer-account listing.
+ * Consumers: viewer_admin_account_list() default argument.
+ * Rationale: preserve the existing 250-row listing bound.
+ */
+const VIEWER_ADMIN_ACCOUNT_LIST_DEFAULT_LIMIT = 250;
+
+/**
  * List bounded viewer-account metadata for the administrator management screen.
  *
  * Password hashes, sessions, remember credentials, collection contents, and other authority-bearing
@@ -117,7 +126,7 @@ function viewer_admin_account_generate_temporary_password(): string
  * @param int $limit Maximum number of recent accounts to return.
  * @return array<int,array<string,mixed>> Viewer-account rows ordered newest first.
  */
-function viewer_admin_account_list(int $limit = 250): array
+function viewer_admin_account_list(int $limit = VIEWER_ADMIN_ACCOUNT_LIST_DEFAULT_LIMIT): array
 {
     if (!viewer_admin_account_storage_available()) {
         throw new RuntimeException(

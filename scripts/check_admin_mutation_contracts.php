@@ -211,6 +211,12 @@ function contract_require_before(
 
 /**
  * Return a bounded source section between two stable markers.
+ *
+ * @param string $contents Source text to inspect.
+ * @param string $start Marker whose first occurrence begins the section.
+ * @param string $end Marker whose next occurrence terminates the section.
+ * @return string Source bytes between markers, the remaining tail when no end
+ *   marker follows, or an empty string when the start marker is absent.
  */
 function contract_section(string $contents, string $start, string $end): string
 {

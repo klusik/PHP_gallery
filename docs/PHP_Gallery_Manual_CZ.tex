@@ -65,7 +65,7 @@
 
 % Metadata vydání jsou zde, takže aktualizace vydání vyžaduje jedinou úpravu
 % verze.
-\newcommand{\version}{1.9.1}
+\newcommand{\version}{1.9.2}
 \newcommand{\manualdate}{3.~prosince~2026}
 
 \hypersetup{
@@ -199,8 +199,8 @@ rozsáhlou osobní knihovnu.
 
 Příručka je uspořádána podle činností, které vlastník skutečně provádí. Úvodní
 oddíly se věnují instalaci a~první galerii; střed příručky pojednává
-o~zveřejňování, médiích, soukromí, prezentaci a~údržbě. Informace o~architektuře
-a~vývoji jsou zařazeny ke konci, aby nepřerušovaly běžnou správu.
+o~zveřejňování, médiích, soukromí, prezentaci a~údržbě. Technické reference
+jsou uvedeny tam, kde pomáhají s~provozem, obnovou nebo bezpečným používáním.
 
 Při nové instalaci začněte oddílem~\ref{sec:first-hour}. Plánování sbírky
 popisuje oddíl~\ref{sec:planning}; běžné úpravy galerií a~fotografií najdete
@@ -218,16 +218,6 @@ příkazy. Postupy, u~nichž záleží na pořadí, jsou číslované; kontroln�
 a~referenční informace používají odrážky nebo tabulky. Technické poznámky
 k~implementaci jsou uvedeny pouze tam, kde vysvětlují viditelné chování,
 rozhodnutí při obnově nebo požadavek na údržbu.
-
-\subsection{Další projektové zdroje}
-
-Zdroje pro vývojáře a~provozovatele hostingu zůstávají oddělené od této příručky
-pro vlastníka. Oddíl se zdroji uvádí dokumenty repozitáře použité pro
-architekturu, databázi, vlastnictví zdrojového kódu, testování a~pravidla
-přispívání
-\cite{readme,architecture,database,codemap,testing,agents}.\footnote{Tyto
-soubory jsou vhodnějším zdrojem při změnách kódu, zkoumání podrobností schématu
-nebo přípravě vydání.}
 
 \href{https://phpgallery.site/}{Projektový web} nabízí
 publikované vydání a~dokumentaci v~angličtině, češtině, němčině a~švédštině.
@@ -349,14 +339,12 @@ přepisování.\\
 \bottomrule
 \end{longtable}
 
-Udržovaná matice podpory kvalifikuje MySQL 8.4 LTS, MariaDB 10.11 LTS a MariaDB
-11.4 LTS jako zástupce přímo testované v povinném CI. Kanonický dokument uvádí
-MySQL 8.0 a MariaDB 10.4--10.10 jako starší řady s podporou podle nejlepšího
-úsilí, bez povinného databázového CI a bez projektové regresní či bezpečnostní
-záruky; tyto řady jsou mimo udržovanou kvalifikaci. MySQL 5.7 a starší a MariaDB
-10.3 a starší nejsou podporovány. Jiné řady zůstávají nekvalifikované, dokud je
-přímo nepokryje povinné CI; vyšší číslo verze samo o sobě kompatibilitu
-nezaručuje. Podrobnosti uvádí \filepath{docs/DATABASE_SUPPORT.md}.
+Doporučené databázové řady jsou MySQL 8.4 LTS a MariaDB 10.11 nebo 11.4 LTS.
+MySQL 8.0 a MariaDB 10.4--10.10 mohou fungovat podle možností instalace, ale
+nejsou součástí aktuálně doporučené podpory. MySQL 5.7 a starší a MariaDB 10.3
+a starší nejsou podporovány. Jiné řady nejsou ověřeny; vyšší číslo verze samo
+o sobě kompatibilitu nezaručuje. Podrobnosti uvádí
+\filepath{docs/DATABASE_SUPPORT.md}.
 
 Odchozí přístup HTTPS podporuje aktualizace aplikace a~vzdálená metadata vydání.
 Místní provoz a~ručně nasazená vydání mohou fungovat i~s~přísnějším omezením
@@ -2009,9 +1997,7 @@ ustoupí. Místní přípravu lze opakovat; nejistý odeslaný upload vyžaduje
 kontrolu bez resend ani předběhnutí. Hash inventory a~request-local ID nejsou
 operation receipts. Idle aktualizace neobnovuje capture; aktivní zachovává
 přísné nonce a~verzi. Diagnostika uchovává hlavu, počty, producer/consumer,
-pokrok, další pokus a~historickou chybu. BASIC kontroluje jen zdroje;
-instalovaný Windows provoz, rozvržení a~nasazení vyžadují samostatné ověření.
-Trvalý kontrakt obsahuje \texttt{docs/UPLOADER\_QUEUE.md}.
+pokrok, další pokus a~historickou chybu.
 
 \subsection{Rozvržení}
 
@@ -2075,10 +2061,6 @@ Krátké dávky rozhraní aktualizují změněné řádky. Číselné pořadí g
 stejným rodičem zůstává zachované i~při pozdějším doručení řádků. Galerie
 čekající na rodiče se po jeho načtení zařadí pod něj. Tooltip je viditelný pouze
 s~kurzorem nad aktivačním prvkem; samotný fokus klávesnice jej neotevře.
-Správce může v~hosted WinApp workflow zvolit \texttt{native\_only}.
-Centrální sada \texttt{winapp-native} zaznamená užší rozsah nativního
-prohlížeče a~nenahrazuje úplné ověření WinApp. Výchozí úplný výběr testů
-i~jeho časový limit zůstávají zachovány.
 Windows chrání uložené názvy uživatelským DPAPI; nebezpečné úložiště či
 poškozený soubor znamená chybějící cache. Média stále vyžadují aktuální
 ověření serverem a~nové nahrávání či tvorba galerie čerstvé potvrzení cíle.
@@ -2242,9 +2224,6 @@ oprávnění neinzerují. Operátorský příkaz
 Jedině aktuální \texttt{--reconcile=FINGERPRINT} může opravit způsobilý
 sidecar verze dva a~po synchronizovaném ověření odstranit jeho marker; řádek
 databáze ani revizi nemění. Markery verze jedna lze pouze prohlížet.
-Kandidát \texttt{8de8e50a} prošel kontrolou BASIC \texttt{42107055888}
-a~kontrolou WinApp \texttt{42107055797}. Nainstalované GUI, MariaDB
-a~nasazené chování zatím ověřeny nejsou.
 Aktivní propojení s~oprávněním pro výpis galerií umožňuje prohlížet veřejné
 fotky bez citlivého obsahu. Podporovaný server při běžném propojení nabídne
 výslovný souhlas \texttt{presentation:read} pro nastavení prezentace
@@ -2336,7 +2315,7 @@ editovatelný bez tlačítka pro načtení. Potvrzený název zavře editor,
 aktualizuje strom i~záhlaví a~přejmenuje skutečnou serverovou
 složku s~jejím podstromem podle stávajícího sanitizéru. ID zůstávají, cesty
 potomků i~dostupné veřejné cesty se aktualizují. Obsazený cíl uložení odmítne.
-Nejasný commit nebo výsledek zápisu sidecaru aplikace sama ověří čtením.
+Nejasný výsledek zápisu aplikace ověří opětovným načtením sidecaru.
 
 Renamer při zkracování dlouhého kontextu zachová pořadové číslo v~názvu.
 Původní pořadí zůstává stejné napříč dávkami; analýza a~sbalené reporty
@@ -4282,22 +4261,6 @@ Okno aktualizace se při změně stavové zprávy na pozadí přizpůsobí zalom
 textu a~celé řadě tlačítek. Pozadí textu i~řady tlačítek splývá s~oknem;
 hlavní akce \ui{Update} zůstává zvýrazněná.
 
-Zdroj samostatného uploaderu nyní cílí na verzi 0.8.0. Samostatně vyžádané
-sestavení instalátoru uloží instalátor a odpovídající generovaná metadata
-\filepath{winapp-update.json} do \filepath{winapp/dist/0.8.0/}. Instalátor
-a metadata patří do stejného hostovaného vydání. Kontrola sestavení nenahrazuje
-ověření nainstalovaného programu ve Windows ani simulátoru. Existující složky
-verzí včetně 0.4.0 zůstávají zachovány.
-
-Integrace do develop porovnává úplné vstupy instalátoru s~aktuálním
-\texttt{main}. Změna běhového kódu WinApp, prostředků, závislostí nebo sestavení
-vyžaduje vyšší verzi než na main; testy, README a~pokyny jsou vynechány.
-Více integrací může zachovat stejnou připravovanou verzi, dokud main obsahuje
-starší verzi. Po vydání a~posunu main vyžaduje další běhová změna nové zvýšení.
-Kontrola probíhá před FULL a~znovu před chráněným zápisem; vydání nadále
-důvěřuje
-ověřenému develop.
-
 \subsection{Pracovní prostředí administrace}
 
 Po přihlášení správce vidí neveřejné ovládací prvky pro přehled, galerie,
@@ -6002,9 +5965,7 @@ Automatický výpočet nezapočítává předchozí okraje pro ruční posun, ta
 i~přizpůsobení šířce či celé stránce zachovají čitelné a~proporcionální PDF také
 po změně velikosti přiblíženého dokumentu. Při selhání prohlížeče zůstává
 dostupný odkaz na~původní chráněné PDF. Zobrazení i~stažení nadále podléhají
-pravidlům viditelnosti galerie, hesla a~ochrany NSFW. Povinná sada Chromium v~CI
-ukládá podrobný soubor \codeword{browser-map.log} do~artefaktů pro~diagnostiku
-selhání prohlížeče dokumentů.
+pravidlům viditelnosti galerie, hesla a~ochrany NSFW.
 
 Šipky doleva a~doprava mění právě jednu stránku PDF; podržení pokračuje řízenou
 rychlostí po~dokončení vykreslení předchozí stránky. Na~první a~poslední stránce
@@ -7416,19 +7377,6 @@ přístupná až do zavření.
 
 \subsection{Migrace}
 
-Migrační callbacky používají výslovně předané databázové spojení a~samostatné
-migrační modely. Výměna souborů znovu nenačte runtime model, který už
-aktualizátor
-použil; \codeword{require\_once} ponechá jeho staré definice. Úvodní index
-novinek
-proto používá nezávislý model s~pevnými migračními limity. FULL spouští skutečný
-callback po načtení starého modelu a~výměně souboru, s~naplněnými fyzickými
-galeriemi, chytrými galeriemi, PDF a~hudbou. Ověřuje i~starou seedovací funkci,
-opakování migrace, odklad nepřipravených volitelných podkladů a~rollback chyby
-SQL.
-Databázové shardy používají izolované MySQL/MariaDB; zdrojové shardy samostatný
-adaptér SQLite. Test čisté instalace zůstává samostatnou vrstvou.
-
 Změny schématu jsou v~souborech PHP s~časovým razítkem pod
 \filepath{database/migrations/}. Migrační nástroj předem ověřuje čekající
 definice, používá je v~pořadí názvů souborů a~zaznamenává úspěšné verze. Nové
@@ -7676,8 +7624,7 @@ Pro rozbor výkonu exportujte nejnovější událost Admin logu
 souhrn obsahuje celkový čas i~časy fází, počty požadavků a~médií, sledovaná
 souborová volání a~načtené bajty, počty zdrojů inspekce a~omezený seznam časů
 ANALYZE po tabulkách. Volání aplikace nejsou měřením fyzického I/O disku.
-Soukromé cesty ani oprávnění workflow se nelogují; chyba logu nezastaví
-aktualizaci.
+Chyba logu nezastaví aktualizaci.
 Závěrečná inspekce měří zvlášť schéma a~migrace, hledání a~čtení zdrojů,
 extrakci SQL řetězců, indexování a~porovnávání identifikátorů, počty kandidátů
 úklidu, staré objekty, sestavení zprávy, rozložení náhledů a~uložení výsledku.
@@ -7964,8 +7911,7 @@ Na~stejné stránce Média a~cache přibývá \emph{Prohlédnout cache} a~výslo
 \emph{Vyčistit způsobilou cache} pro~konkrétní náhled. Inventář nic nemaže;
 pokračování zůstává na~stránce. Kompaktní tabulka ukazuje velikosti podle
 vlastníků,
-příklady kandidátů, neúplné části a~skutečně uvolněné bajty. Dokončené testovací
-audity a~ověřené stažené CI diagnostiky mají životnost 24~hodin, spravované ZIPy
+příklady kandidátů, neúplné části a~skutečně uvolněné bajty. Dokončené diagnostické záznamy mají životnost 24~hodin, spravované ZIPy
 ke~stažení sedm dní. Nové značky vlastníka umožní uklidit i~přerušený audit,
 jakmile jeho zámek přestane být aktivní. Aktualizace nemají časovou expiraci:
 aktuální instalace a~rollback poslední úspěšné aktualizace zachovají aktuální
@@ -8462,8 +8408,7 @@ po~cooldownu vyžaduje způsobilou návštěvu, pokud hosting nemá další work
 nastavený cron. Viz~\filepath{docs/AUTOUPDATE.md}.
 
 Kompaktní přehled vydání sdružuje nainstalovanou a~dostupnou verzi, kanál, stav
-a~hlavní akce; podrobnosti repozitáře a~GitHub API zůstávají ve sbalené
-diagnostické sekci. Po dokončení úlohy prohlížeč obnoví přehled z~místních
+a~hlavní akce; další informace jsou dostupné v~diagnostické sekci. Po dokončení úlohy prohlížeč obnoví přehled z~místních
 metadat přímo na místě, ponechá panel otevřený a~URL beze změny a~skryje již
 neaktuální akci stabilní aktualizace. Obnova neprovádí další kontrolu GitHubu.
 Pokud selže, tlačítkem obnovení stavu zopakujte místní načtení bez opakování
@@ -8492,21 +8437,17 @@ prohlédnout před zahájením úlohy. Stabilní a~beta kanály zůstávají sam
 volbami; označení Beta náleží volbě vydání v~rozhraní administrace a~nemění
 terminologii trvalých úloh ani manifestu aktualizátoru.
 
-Automatická stabilní aktualizace vychází pouze ze zveřejněného stabilního
-vydání GitHubu, nikoli z~měnícího se ukazatele verze na~\codeword{main} či
-\codeword{master}. Vydání musí být zveřejněné, nesmí jít o~návrh ani
-předběžné vydání, musí používat kanonický tag \codeword{v\_<version>} a~mít
-jeden nahraný \filepath{production.zip} s~ID vydání a~přílohy, kanonickou URL,
-kladnou velikostí a~SHA-256 od~poskytovatele. Přesný tag se~ověří až na~úplný
-commit, včetně anotovaných tagů. Úloha uloží identitu před přenosem a~stáhne
+Automatická stabilní aktualizace vyžaduje zveřejněné stabilní vydání na~GitHubu
+s~kanonickým tagem \codeword{v\_<version>} a~jedním nahraným
+\filepath{production.zip} s~ID vydání a~přílohy, kanonickou URL,
+kladnou velikostí a~SHA-256 od~poskytovatele. Tag vydání se~ověří proti údajům
+poskytovatele. Úloha uloží identitu před přenosem a~stáhne
 přímo odpovídající produkční balíček; ověří jeho velikost, surový hash,
 strukturu archivu a~cílovou verzi. Chybějící či neúplné
-vydání zůstává neznámé a~nevytváří úlohu. Pokročilé nástroje nadále umožňují
-výslovnou instalaci úplného commitu z~beta, develop či feature zdroje. Nové
-výslovné úlohy zůstávají u~vybraného zdrojového archivu. Přechod na~produkční
-balíček zůstává pouze u~starších trvalých úloh a~musí odpovídat jejich původnímu
-commitu. Tato změna neovlivňuje členství produkčního balíčku, vlastnictví
-souborů updaterem ani úklid již nasazených souborů. Automatická stabilní
+vydání zůstává neznámé a~nevytváří úlohu. Výslovné úlohy zůstávají u~vybraného
+zdrojového archivu. Přechod na~produkční balíček je možný pouze u~starších
+trvalých úloh a~musí odpovídat původnímu zdroji. Vlastnictví souborů updaterem
+a~úklid již nasazených souborů zůstávají zachovány. Automatická stabilní
 instalace vyžaduje novější verzi;
 stejné či starší vydání zůstává dostupné pro výslovný návrat ke stabilní verzi.
 Trvalé úlohy zachovávají uloženou identitu balíčku a~kontrolní body. Produkční
@@ -8552,9 +8493,8 @@ U~starší trvalé úlohy, která již používá přechod ze zdrojového archiv
 ignoruje-li zdrojový server Range, tři nedokončené restarty celé odpovědi mohou
 přepnout úlohu na publikovaný
 \filepath{production.zip}.
-Samostatné omezené požadavky na metadata musí potvrdit, že tag vydání ukazuje
-na původní úplný commit a~že příloha má kanonickou adresu, počet bajtů
-a~SHA-256.
+Samostatné omezené požadavky na metadata musí potvrdit, že tag vydání odpovídá
+původní úloze a~že příloha má kanonickou adresu, počet bajtů a~SHA-256.
 Otisk archivu se ověřuje před rozbalením i~při vypnuté volitelné kontrole
 jednotlivých souborů. Plochý produkční archiv i~zdrojový archiv s~obalovou
 složkou používají stejné další instalační kroky. Chybějící či neodpovídající
@@ -8643,8 +8583,7 @@ Následující stránky popisují cestu požadavku používanou aplikací. Jsou 
 především pro údržbu a~vývoj; běžná správa galerií je nevyžaduje.
 
 Generovaný plán modulů deklaruje sdílené závislosti a~jedno kanonické pořadí
-souborů, které zachovává úplné závislosti routy i~pořadí načítání. Při změně
-rout udržujte vstupy závislostí a~generovaný plán společně. Adaptéry požadavků
+souborů, které zachovává úplné závislosti routy i~pořadí načítání. Adaptéry požadavků
 a~session vlastní přístup k~transportním datům; jazyk, navigační tokeny, přístup
 ke galeriím, potvrzení NSFW a~jednorázové zprávy zůstávají u~svých dosavadních
 vlastníků. Lightbox má samostatné vlastníky generací navigace a~dekódovaných
@@ -8679,8 +8618,6 @@ Sdílenou nápovědu Adminu a~zobrazení továrních hodnot vlastní existujíc�
 \filepath{app/views/admin\_ui.php}; sekce Maintenance se načítají odloženě.
 Theme využívá úplnou politiku přístupu ke galeriím, kterou již potřebuje jeho
 výběr a~náhled; dílčí ukládání zachovává kanonické odpovědi mutací.
-Tito vlastníci nepřidávají logický modul ani runtime soubor. Hostovaná příprava
-a~FULL ověřují nezměněné limity duplicitního vlastnictví.
 
 Loader ověřuje celý plán modulů v~každém požadavku. Kanonické pořadí vrstev
 a~cest kontroluje jedním průchodem, každou vybranou fyzickou cestu jednou
@@ -8893,10 +8830,9 @@ k~jejichž použití máte oprávnění.
 \label{api352:scope}
 
 Tato reference popisuje stávající HTTP API s~klíčem \codeword{pgu_} omezeným na galerii. Je
-určena i~samostatně vyvíjeným klientům, nejen Windows uploaderu. Ověřeným základem je PHP
-Gallery \codeword{1.0.4}, commit \codeword{150160d3771f97f5b96dab86e98ac6fe5365ccb4}. Údaj
-identifikuje zdroje zkontrolované pro toto vydání; nejde o~vyjednávání verze za běhu ani
-příslib, že starší instalace podporují všechny volitelné akce.
+určena i~samostatně vyvíjeným klientům, nejen Windows uploaderu. Ověřeným základem je vydání PHP Gallery \codeword{1.0.4}. Toto označení
+identifikuje referenční vydání; nejde o~vyjednávání verze za běhu ani příslib,
+že starší instalace podporují všechny volitelné akce.
 
 Patří sem pouze explicitní operace autorizované galerijním klíčem. Automatické procházení,
 objevování/vypisování/prohledávání všech galerií serveru, průchod souborovým systémem,
@@ -10339,442 +10275,6 @@ curl --silent --show-error --proto '=https' --max-time 120 \
   "$TARGET_BASE/index.php?page=gallery_migration_receive_complete"
 \end{lstlisting}
 
-\subsection{\texorpdfstring{Mapa implementace a~údržba}{Mapa implementace a údržba}}
-
-\label{api352:source-map}
-
-Veřejný kontrakt výše je záměrně oddělen od dokumentace interních funkcí. Následující
-vlastníci implementace slouží k~ověřování typů, podmínek dostupnosti a~chyb. Při změně
-přenosových kontraktů zachovejte komentáře/docstringy a~aktualizujte Markdown i~všechny
-čtyři jazykové mutace manuálu. Implementace pouze na větvi není automaticky podporovaným
-vydaným API. Automatické procházení, serverové seznamy či API s~přihlášením přes prohlížeč
-nepřidávejte jen proto, že existují jejich trasy. docs/API.MD je anglická reference;
-odpovídající kapitoly manuálů obsahují stejný technický obsah v~jazyce vydání.
-
-\begin{lstlisting}[language={}]
-app/bootstrap.php
-app/bootstrap/routing.php
-app/bootstrap/dispatch.php
-app/controllers/upload_automation.php
-app/services/upload_automation.php
-app/models/upload_automation.php
-app/views/upload_automation.php
-app/services/ai_image_analysis.php
-app/services/upload_flight_reports.php
-app/services/gallery_pdf_documents.php
-app/controllers/gallery_migration.php
-app/services/gallery_migration/versions.php
-app/services/gallery_migration/manifest.php
-app/services/gallery_migration/metadata.php
-app/services/gallery_migration/assets.php
-app/services/gallery_migration/target_setup.php
-app/services/gallery_migration/install.php
-app/services/gallery_migration/packages.php
-app/services/gallery_migration/jobs.php
-app/services/gallery_migration/recovery.php
-winapp/uploader/simconnect_location.py
-winapp/uploader/flight_delivery.py
-docs/HTTP_ENTRYPOINTS.md
-docs/COMPATIBILITY_LIFECYCLE.md
-docs/AGENTS.md
-docs/LATEX_BUILD.md
-\end{lstlisting}
-
-% END gallery-key-api reference (#352)
-
-\section{Volitelná reference pro vývojáře}
-\label{sec:development}
-\index{v00267@vývoj}
-\index{s00229@styl kódu}
-
-Tato reference je pro osoby měnící samotné PHP Gallery. Vlastníci potřebující
-pouze kontroly zveřejnění a~údržby mohou pokračovat oddílem~\ref{sec:testing}.
-
-\subsection{Uspořádání repozitáře}
-
-\begin{longtable}{%
-    >{\ttfamily}>{\hspace{0pt}}p{0.27\linewidth}%
-    >{\hspace{0pt}}p{0.65\linewidth}%
-}
-\toprule
-\textrm{Umístění} & \textrm{Odpovědnost}\\
-\midrule
-\endhead
-app/controllers/ & Řadiče HTTP a~koordinace odpovědí.\\
-app/services/ & Opakovaně použitelné doménové a~infrastrukturní služby.\\
-app/views/ & Rozvržení a~opakovaně použitelné pomocné funkce pohledů
-vykreslených serverem.\\
-app/lang/ & Překladové katalogy serveru a~prohlížeče.\\
-database/migrations/ & Vývoj schématu s~časovými razítky.\\
-public/assets/ & JavaScript bez frameworku, CSS a~veřejné podklady.\\
-scripts/ & Nástroje migrací, integrity, nasazení a~údržby.\\
-tests/ & Samostatné testy PHP a~cílené testy JavaScriptu.\\
-winapp/ & Nástroje a~integrace specifické pro Windows.\\
-winapp/gallery\_watch\_upload.pyw & Stabilní zaváděcí bod zpracovávající rané příznaky.\\
-winapp/uploader/launcher.py & Zpracování CLI a~sestavení desktopového backendu.\\
-winapp/uploader/watcher/ & Runtime Watcheru, stav, fronta, obnova, workery a~rozhraní Tk.\\
-winapp/uploader/watcher/configuration.py & Zásady konfigurace Watcheru.\\
-winapp/uploader/watcher/ui/settings/ & Moduly předvoleb, aktualizací a~ukončení Watcheru.\\
-winapp/uploader/imports/ & Pravidla ručního importu, předběžná kontrola a~upload workery.\\
-winapp/uploader/ai/ & Volitelná analýza AI, workery, heartbeat a~závislosti runtime.\\
-winapp/uploader/linking/ & Vlastnictví propojeného přenosu, relací a~rozhraní Tk.\\
-winapp/uploader/flight/reports/ & Kanonická implementace letových reportů; \texttt{flight\_report.py} zůstává starším navigačním/importním fasádním modulem.\\
-winapp/uploader/flight/ui/ & Chování letových funkcí za kompozičním vstupem \texttt{FlightUI} v~\texttt{flight\_ui.py}.\\
-WinApp: aktualizace a~ověření instalace & \texttt{self\_update.py}, \texttt{update\_ui.py}, \texttt{update\_helper.py}, \texttt{installer.iss}, nastavení Watcheru v~\texttt{watcher/ui/settings/} a~\texttt{qualify\_installer\_updates.py}. Hostované ověření aktualizací používá zveřejněné setupy WinApp 1.7.1 a~2.0.0 a~jedno přesné sestavení kandidáta; viz \texttt{TESTING.md} v~kořeni repozitáře.\\
-winapp/uploader/translation\_catalog/ & Katalogy letových reportů členěné podle jazyka a~části rozhraní.\\
-\bottomrule
-\end{longtable}
-
-Nové a~výrazně upravené stránky administrace se řídí trvalými vizuálními
-pravidly v~\filepath{docs/ADMIN_DESIGN.md}. Ta popisují kompaktní styl
-přehrávače médií a~WinApp i~kontrolu CSS omezenou na~danou funkci.
-
-\subsection{Pravidla kódování}
-
-Nové soubory PHP používají přísné typy a~odsazení čtyřmi mezerami. Řadiče
-koordinují chování požadavků, služby vlastní opakovaně použitelnou logiku. Nový
-JavaScript a~CSS zůstávají bez frameworku a~patří pod veřejné podklady. Migrace
-používají názvy souborů s~časovým razítkem na začátku. Existující vysvětlující
-komentáře, dokumentační řetězce a~PHPDoc se při vývoji chování zachovávají
-a~opravují.
-
-Dokumentační řetězce deklarací jsou povinné pro pojmenované funkce, metody
-a~deklarace tříd či obdobných struktur, včetně rozhraní, traitů a~výčtových
-typů. PHPDoc/JSDoc umístěte bezprostředně nad deklaraci, dokumentační řetězec
-Pythonu na~začátek jejího těla. Pojmenované funkce a~metody potřebují věcný
-popis účelu, typovaný a~popsaný záznam každého explicitního parametru a~typovaný
-záznam návratové hodnoty, včetně void. Třídy potřebují věcný popis účelu.
-Anonymní funkce, uzávěry, šipkové funkce, callbacky, proměnné, konstanty
-a~vlastnosti tříd dokumentační řetězce deklarací nevyžadují; pojmenované
-deklarace vnořené do callbacků se nadále kontrolují. Hlavičky s~autorstvím
-souborů, nativní typování signatur, komentáře provozních pravidel a~pokrytí
-parseru zůstávají samostatnými požadavky.
-
-Samostatné moduly by měly vlastnit jednu soudržnou odpovědnost. Společné
-kontrakty si zaslouží normalizované vstupy, výslovné výstupy a~cílené testy.
-Dynamické fragmenty administrace a~veřejnosti vyžadují bezpečnou inicializaci
-a~úklid podle životního cyklu.
-
-\subsection{Psaní kódu před kontrolou zdrojů}
-
-Doporučení čitelnosti platí pro kód i~zdroje TeX a~Markdown. Upřednostňuje
-ručně psané řádky kolem 80 zobrazovaných sloupců, při 81--100 přirozené
-zalomení a~nad 100 aktivní hledání čitelného rozdělení. Jde o~radu, nikoli
-maximum nebo podmínku CI. Dlouhé argumenty a~prvky kolekcí pište po~řádcích
-s~odsazením, seskupujte podmínky a~oddělujte logické kroky/deklarace vhodnými
-prázdnými řádky. Prózu dokumentace zalamujte na~existujících mezerách
-se~zachováním odstavců, příkazů TeXu, nezlomitelných vazeb a~struktury
-Markdownu.
-Zachovejte sémantiku, typy, komentáře a~dokumentační řetězce; nezbytné dlouhé
-literály a~URL jsou přípustné.
-
-Pro~volitelný report celého stromu otevřete v~GitHub Actions
-\ui{Code readability report}, zvolte \ui{Run workflow} a~vyberte pouze větev.
-Workflow, skener, pravidla i~zdroje používají přesné SHA události této větve;
-souhrn uvádí větev/SHA. Artefakt obsahuje úplné HTML, Markdown, JSON
-a~diagnostiku jednotlivých souborů PHP, JS, MJS, Pythonu, CSS, TeXu
-a~Markdownu. Doporučení nikdy nezpůsobí selhání CI ani nepřepisují zdroje;
-selhání nástrojů zůstává viditelné. Workflow se~v~postranním seznamu objeví
-po~schváleném začlenění do~výchozí větve. Pravidla, výjimky, měření
-Unicode/tabulátorů a~cílené příklady popisuje
-\filepath{docs/CODE_READABILITY.md}; volitelný centrální profil auditu
-je~\codeword{readability}. Povinná kvalifikace zůstává stejná.
-
-\filepath{AGENTS.md} stanoví User Experience First jako závazné pravidlo pro
-návrh, implementaci a~kontrolu změn. Měřitelné výsledky pro uživatele,
-interakci a~obnovu ověřujte podle \filepath{docs/PRODUCT_DESIGN_PRINCIPLES.md}.
-
-Kanonický \filepath{AGENTS.md} vyžaduje pojmenovanou deklaraci a~její úplnou
-dokumentaci ve~stejné úpravě. Před značkami uveďte věcný účel, popište každý
-explicitní parametr včetně výchozích a~přidaných parametrů, skutečné návratové
-varianty a~konkrétní prvky kolekcí či~pole objektů. Nativní typy PHP/Python jsou
-samostatný požadavek. Anonymní callbacky dokumentační řetězec nepotřebují;
-pojmenované deklarace uvnitř ano. Běhové zásady samostatně vyžadují účel, typ,
-jednotky, rozsah, konzumenty a~zdůvodnění přímo před daným místem. Příklady
-v~\filepath{docs/AGENT_AUTHORING.md} ověřuje registrovaný test existujícími
-analyzátory; negativní fixtury zachovávají selhání neúplných kontraktů.
-
-Python zdroje jednotně používají typované sekce Google stylu \texttt{Args:}
-a~\texttt{Returns:}. Každá položka uvádí název parametru, jeho typ a~skutečný
-význam; procedury dokumentují \texttt{None}. Nativní anotace jsou samostatným
-požadavkem. Parser zachovává podporu starých tagových vstupů kvůli
-kompatibilitě,
-ale autorské Python docstringy používají jednotný formát.
-
-Zdrojovou předběžnou kontrolu provádí GitHub Actions před hostovanou přípravou.
-Agenti dodržují CI-first: ověří aktuální povolenou pracovní větev, HEAD
-a~oprávnění k~větvi/pushi dané úkolem, dokončí zdroje/testy/dokumentaci, commitnou
-a~pushnou přesně tuto větev. Nikdy přímo nemění \codeword{develop} ani
-\codeword{main}. Chybějící oprávnění nebo přístup k~CI znamená BLOCKED. Lokální
-audity, generátory a~smyčky testů jsou výjimečná diagnostika. CI zachovává
-neměnnou merge-base s~\codeword{origin/main}, vydání předchozí stabilní tag.
-Červené ani pomalé CI není důvod pro pouze lokální kvalifikaci.
-
-Požadavek na implementaci či opravu automaticky povoluje založení/přepnutí
-vhodné codeword{feature/*} větve z~ověřeného codeword{origin/develop}, commity,
-push přesné větve a~hosted BASIC. Běžné oprávnění k~feature větvi se znovu
-nepotvrzuje. Integrace, squash, release, tagy a~publikace stále vyžadují
-samostatné výslovné schválení podle ilepath{AGENTS.md}.
-
-Pro diagnostiku s~dočasnou MySQL nabízí
-\filepath{scripts/gallery_workflow_mysql.php} režim
-\codeword{--audit-php-regression} přes centrální PHP regresní sadu. K~izolaci
-mezipaměti checkoutu je nutná také jeho samostatná izolovaná kopie.
-
-Cílená sada \codeword{gallery-request} vybírá existující PHP
-regresí z~centrálního registru: náhledy, veřejné URL, Smart galerie,
-telemetrii, Admin reporty, sessions, access/NSFW policy, runtime moduly,
-centrální auditní evidence a~feature-policy core/adapters.
-Dočasný CI režim \codeword{--gallery-request} předá řízení
-\codeword{--audit-gallery-request}; každý vybraný child musí mít PASS bez
-skrytých SKIP. Read-only workflow
-\filepath{.github/workflows/gallery-request-performance.yml} zachová historii
-feature větve, připne PHP~8.1/MariaDB~10.11 a~PHP~8.5/MySQL~8.4 na~event SHA
-a~zmrazenou main merge-base a~připraví/ověří všechny tři generované metadata
-soubory. Uchovejte úplné artefakty, identitu zdrojů, stručné reporty a~child logs.
-Výstupy uložte pouze do~povolené feature větve; nové SHA vyžaduje čerstvý BASIC,
-hostovanou přípravu a~shodu bytů s~uloženými výstupy. BASIC, cílené regrese
-a~FULL zůstávají oddělené; chráněná integrace, squash i~publikace vyžadují
-samostatné schválení. Volitelný \filepath{scripts/gallery_http_compare.py}
-porovnává přesné čisté commity baseline/kandidáta přes připnutý localhost:
-pět střídavých bloků, třicet vln na~variantu, C1/C2/C4/C8, časy odpovědí a~hashe
-markupu bez uživatelských cookies. Spouštějte jej mimo sandbox; zachová feature
-ref a~obnoví checkout bez reset/force. Pozorování neprokazují reload serveru/
-OPcache ani nenahrazují hosted kvalifikaci. Viz \filepath{TESTING.md}
-a~\filepath{docs/performance/gallery-http-comparison.md}.
-Pro každý session scénář \texttt{same} zadejte
-\filepath{--session-cookie-name} s~výslovně nakonfigurovaným názvem PHP session
-cookie dané instalace, nikdy s~její hodnotou. Syntetickou session vytvořte
-zahřívacím požadavkem bez cookies; před měřeným opakovaným použitím vyžadujte
-odpovídající odpověď \texttt{Set-Cookie}. Nepřebírejte cookies z~prohlížeče
-a~neukládejte jejich hodnoty do~důkazů. Chybějící nebo neodpovídající potvrzení
-session zneplatní celou skupinu měření se~stejnou session.
-
-Povinná hostovaná kvalifikace zahrnuje PHP/Node/WinApp testy, zdrojové
-kontrakty, Chromium, skutečné MySQL/MariaDB scénáře, kompatibilitu PHP a~povinné
-balení na~Linuxu a~Windows; macOS běží samostatně jako informativní kontrola.
-Všechny povinné joby a~kontrola přesného SHA musejí uspět. Release workflow
-sestaví všechny čtyři PDF příručky jednou po~posledních úpravách zdrojů, nikoli
-při běžném vývoji.
-
-Volitelná auditní sada \codeword{watcher-tk-performance} měří existující
-rozhraní Tkinter/ttk se~syntetickými offline daty na~hostovaném Windows runneru.
-Verzovaný protokol odděluje studenou a~zahřátou aplikační mezipaměť, zaznamenává
-přesné zdroje i~prostředí runneru a~vyžaduje opakovanou baseline před
-optimalizací. Závěrečné srovnání páruje neměnnou baseline s~kandidátem
-v~samostatných procesech na~stejné VM. Dokončení callbacku ani předání Tk
-neprokazují fyzické zobrazení na~monitoru či~odstranění blikání. Surová měření
-a~nejistota zůstávají oddělené od~funkční kvalifikace; experiment neuděluje
-oprávnění ke~sloučení ani vydání.
-
-Požadavek na~měření musí začínat značkou \codeword{[tk-measure]}
-v~commit message. Značky uvnitř zachované historie squashe nové měření
-nespouštějí. Úklid ruší starší funkční a~benchmarkové běhy pouze ve~vlastní
-feature větvi; měření stejného SHA vynechává.
-
-Protokol scrollování používá optimalizovaný kontrolní bod z~PR~398.
-Hlavní matice přijímá 100, 500 a~2~000 fotografií po~64 položkách. Vyžaduje
-12 pilotních, 60 opakovaných baseline a~120 párových srovnávacích procesů.
-Rozsah 5~000 fotografií je~samostatný stress test; jeho vykázaný timeout
-neblokuje P1. Validní opakovaná hlavní baseline dovoluje zahájit Canvas prototyp;
-hned po~první funkční verzi následují cílené hosted testy a~orientační A/B měření.
-Původní pokusy se~čtyřmi rozsahy níže zůstávají historickými selháními. Počáteční geometrie je~900×680 v~počátku
-souřadnic; změna velikosti používá šířku klienta 640 a~960 pixelů po~kontrole
-limitů obrazovky/okna a~před nezměněným čekáním na~přesnou šířku. Plný pilot
-se~16 procesy (běh~44011416072, SHA workflow/harness
-\codeword{01379b6b78ca178d1b87d892c2a3ef27fb830d3f}) i~cílený pilot (běh
-44012529759, SHA \codeword{9d4ea91b0766032aef3153939da06892cce8d23b}) jsou
-neplatné pokusy. Cílený běh žádal 1~100 pixelů, ale~systém Windows omezil klienta na
-1028×680; čekání na~přesnou šířku uvázlo, ačkoli bylo načteno všech 24
-viditelných položek, fronta byla prázdná a~neběžel žádný worker.
-Driver zveřejňuje úplný \codeword{summary.md} i~stručné JSON v~Actions job
-summary. Aplikační baseline A je~\codeword{ab245719ddf65ccba51a83ac10564a795a03dee9};
-SHA workflow/harness jsou samostatné. Baseline není přijata a~změny Canvasu
-zůstávají blokované. Tk feedback neprokazuje fyzické zobrazení.
-
-Recorder odděluje přípravu od~měřených interakcí. Počítá skutečné Tk operace
-v~obou fázích, agreguje časování callbacků přípravy do~pevného počtu, součtu
-a~maxima a~zachovává samostatná časování mountu, první stránky, prvního
-viewportu a~celého katalogu. Měřené studené/teplé scrollování začíná až po
-přijetí katalogu; zahřívací průchod se~vylučuje. Limit 20~000 událostí i~limity
-90/2~400 sekund zůstávají beze změny; zkrácení měřených událostí stále selže.
-
-Příprava fixture používá deterministický archiv s~pevným časovým razítkem,
-vytvořený jednou pro~benchmark driver. Každý nezávislý proces ověří archiv,
-hashe těl a~digest svého katalogu; profily a~cache aplikace zůstávají oddělené.
-Společná příprava i~načtení archivu se~vykazují samostatně. Čas scénáře začíná
-po~ověřeném načtení a~končí před lifecycle; úplný interval procesu zahrnuje
-načtení i~teardown. Časování startu GUI a~CPU interval scrollování se~nemění.
-Dva opakované běhy pilotu P0 a formální porovnání 120 procesů jsou přijaty.
-Porovnání prošlo centrálním auditem, ale G4 zůstává historickým NO-GO pro
-obecnou výkonnostní kvalifikaci; rozhodnutí vlastníka z 2026-11-17 jej
-nepřeznačuje. Po pozitivní zkušenosti uživatele se scrollováním na desktopu
-se Canvas stal uloženým výchozím rendererem pro nové profily a starší profily
-bez klíče nastavení. Výslovné uložené False zachovává nativní widgety. Měření
-Tk proxy neprokazuje fyzické vykreslování ani paritu čteček obrazovky.
-
-Protokol druhé fáze měření odezvy WinApp používá centrální sadu
-\codeword{watcher-tk-performance} na~hostovaném Windows runneru GitHubu.
-Uchovává neměnnou baseline a~párová měření Watcheru, Importu, Photos
-a~Lightboxu se~syntetickými izolovanými profily. Workflow ukládá raw data,
-softwarovou odezvu, využití prostředků a~výsledky neúspěšných měření.
-
-Watcher zachovává stávající indikátor a~mění popisky či~ovládací
-prvky při~změně zobrazované hodnoty. Záznamy Activity si~drží pořadí.
-Dávka zobrazí v~zápatí poslední událost a~tabulka Activity doplní
-uchované záznamy při~zobrazení panelu.
-Diagnostický panel zobrazuje poslední řádky. Volba Open log file zpřístupní
-rotační protokol.
-
-Import zobrazuje uložený průběh po~dávkách a~v~rámci limitu mění pouze
-dotčené řádky. Activity připravuje historii a~detaily vybrané úlohy na~pozadí.
-Při~otevření panelu se~zobrazí aktuální průběh.
-
-Lightbox ve~WinApp připravuje náhledy na~pozadí a~po~ustálení vykreslí
-fotografii v~plné kvalitě převzorkování. Ovládací prvky a~stav se~mohou
-měnit při~zobrazené fotografii.
-
-Přijetí metadat, Tk idle proxy a~ustálení
-viewportu jsou samostatná měření. Povolený soubor
-\codeword{issue_399_tk_protocol.json} vybírá
-\codeword{PHP_GALLERY_TK_PERF_PROTOCOL}. Plánovaný profil \codeword{issue_399_tk_cache_protocol.json} zatím není
-implementován ani vybrán ke spuštění; výsledky kapacity cache nejsou. Zamýšlí
-porovnat 16~MiB/256 položek s~256~MiB/4~096 položkami pro každý pevně zvolený
-renderer, katalogy 100, 500 a~2~000 fotografií ve studeném/zahřátém stavu a~deset
-nezávislých párových procesů na~buňku. Jediná session-shared dekódovaná PIL LRU
-používá konzervativní účtování 4~bajty na~pixel; nejde o~limit RSS a~nezahrnuje
-alokátor, Tk ani widgety. PhotoImages se~mohou znovu vytvořit při návratu
-omezeného Tk slotu do viewportu; oprávněný zásah PIL cache ušetří pouze
-dekódování. Položky přežijí přepnutí galerie, ale při ukončení workspace/session
-se~vymažou; vlastní cache samostatného vieweru se~maže při zavření. Disková a~detail
-kvóta, ověřování a~TTL se~nemění. Plánované úplné průchody dolů a~zpět i~opakovaný
-průchod musí požádat o~všechna N miniatur; návrat musí znovu otevřít a~projít
-původní katalog N fotografií. Stávající 100fotografický lifecycle není náhradou
-za~kapacitní průchod 2~000 fotek. Plánovaný report shrne počty zásahů/chyb cache,
-evictions, dekódování, P95/P99 publikace PhotoImage, CPU a~peak RSS po procesech;
-vstupní události nejsou nezávislé vzorky. Timeout, chybějící čítače či truncation
-blokují kvalifikaci; limity 90~sekund na proces, 2~400~sekund driveru a~20~000
-událostí se~nemění. Případ 5~000 fotek zůstává samostatným neblokujícím stresem.
-Výsledek kapacitní studie zatím není; tento plán nemění NO-GO G4 ani výchozí
-nativní renderer. Uložená volba
-\codeword{experimental_canvas_gallery_renderer} je striktní boolean s~výchozí hodnotou false načtenou při startu. Přesný název je
-“Experimental Canvas gallery renderer”, nápověda zní “Use experimental
-virtualized Canvas rendering for photo galleries. Requires application
-restart.” Změna vyžaduje restart. \codeword{PHP_GALLERY_CANVAS_GRID} má přednost:
-bez proměnné platí uložená hodnota, přesné \codeword{1} zapne Canvas, přesné
-\codeword{0} zvolí nativní widgety a~jakákoli jiná přítomná hodnota zvolí widgety.
-Nativní kontroly této feature vyžadují
-\codeword{[winapp-full]} nebo ruční spuštění.
-
-Koordinátor částí WinApp jednou zjistí úplný seznam testů. Každý dílčí proces
-načte pouze přidělené místní moduly a~musí vykázat každou vybranou identitu.
-Zůstávají zachovány fixtures modulů a~tříd, úplný důkaz nepřekrývajícího se
-pokrytí i~dosavadní časové limity procesů a~koordinátoru.
-Čtrnáct sériových procesů dělí testy prohlížeče do~dvou skupin. Čtyři měřené
-třídy, párová nativní vizuální sada a~třída ověřující fokus v~Tk mají vlastní
-proces. Restart Watcheru má dvě skupiny. První pokrývá pozdní obnovu a~ukončení
-z~oznamovací oblasti, druhá běžné opakování a~obnovu nepotvrzeného uploadu.
-Zbývající třídy se~rozdělí do~čtyř
-deterministických shardů. Každý proces má výslovně připravené
-importy zdrojů a~testů.
-
-Při výběru nativních vizuálních testů nejprve macOS uloží běžný audit přesného
-SHA zdrojů a~poté spustí delegovanou vizuální sadu na~odděleném čerstvém runneru.
-Centrální audit před použitím artefaktu ověří čistý zdroj, běhové prostředí
-Pythonu a~úplnou množinu delegovaných identit. Před snímáním na~vizuálním hostu
-neběží běžné testy používající sockety; úloha nikdy nemění oprávnění macOS
-ani nezavírá systémové výzvy. Bez výběru vizuálních testů zůstává stávající
-informativní běžný běh macOS beze změny.
-
-Hostovaný přenosný job WinApp instaluje uzamčené závislosti podle
-\filepath{winapp/requirements-core.txt} do~interpretu pro~audit. Test pixelů
-odznaku na~liště v~tomto jobu vyžaduje Pillow. Samostatné Qt joby používají
-úplný seznam závislostí pro~spuštění ze~zdrojů.
-
-Regresní pokrytí titulní fotografie rozšiřuje již registrované sady delegování
-postranního panelu Admin a~životního cyklu prohlížeče spolu se~stávající
-HTTP/databázovou sadou souběžných změn galerie. Testy zůstávají součástí
-\filepath{scripts/audit.php}; nepřidávají vlastníka YAML ani alternativní běh
-a~chráněný registr evaluátorů zůstává nezměněn.
-
-Report uvádí HEAD, vyřešené SHA základu a~stav pracovní kopie. Změněný checkout
-poskytuje zpětnou vazbu, ne~kvalifikaci čistého commitu. Odkazovaný
-\filepath{source-failures.md} obsahuje všechna zjištění selhaných kontrol změn,
-blokátory a~zjištění nadlimitních kategorií; úplné JSON reporty bez hodnot
-zachovávají důkazy a~odlišují historický dluh. Workflow kandidáta je nahrávají
-společně. Opravte celou dávku před opakováním; nezměněný vstup není oprava.
-Dokončete všechny čtyři zdroje příručky a~pushněte pouze povolenou pracovní
-větev. Hostovaná příprava kandidáta po~poslední úpravě obnoví generované
-artefakty a~spustí povinnou plnou matici CI přesného připraveného SHA. Uveďte
-SHA, základ, profil/výsledek a~významné mezery pokrytí. Úspěch prvního pokusu
-a~opravné cykly měřte ze~skutečných reportů; očekávané úspory zůstávají neznámé,
-dokud nejsou pozorovány.
-
-\subsection{Přidání funkce}
-
-Typická změna funkce postupuje takto:
-
-\begin{enumerate}
-  \item Prozkoumejte současnou implementaci a~určete vlastnící řadič, služby,
-  pohledy, moduly prohlížeče, trvalé uložení a~testy.
-  \item Definujte kontrakty přístupu, CSRF, rozsahu, náhradního chování, migrace
-  a~provozu bez JavaScriptu.
-  \item Přidejte cílené služby a~integraci tras.
-  \item Pokud jsou nutné změny trvalého schématu, přidejte nové migrace bez změn
-  historie.
-  \item Přidejte přeložené řetězce rozhraní.
-  \item Přidejte cílené automatické testy a~dokumentované ruční ověření.
-  \item Při změně aktuálních uživatelských, administračních, architektonických
-  nebo vývojářských postupů aktualizujte trvalé dokumenty Markdown a~všechny
-  čtyři zdroje příručky TeX.
-  \item Hostovaný postup Candidate preparation spouští
-  \filepath{scripts/prepare_candidate.php} a~kontrolu bez zápisu: postupně
-  generuje běhové moduly, produkční inventář podle indexu a~hash úplných
-  souborů. Commitne pouze změněné artefakty do téže povolené větve, odmítne
-  souběžné změny a~ověří přesné výsledné SHA. Agenti pushují cílené zdrojové
-  commity a~čtou CI; generování běžně neopakují lokálně.
-  \item Předání uvádí URL GitHub Actions, ověřenou pracovní větev, přesné
-  připravené SHA, neměnný základ porovnání, povinné joby a~ruční či chybějící
-  pokrytí. Zastaralý, chybějící, přeskočený, zrušený, neúspěšný nebo blokovaný
-  povinný job není zelená kvalifikace. Opravte zdroj a~pushněte stejnou větev
-  pro nové CI.
-\end{enumerate}
-
-\subsection{Příprava zdrojového kandidáta pro~CI}
-
-Při vývoji lze vytvářet malé samostatné commity, ale ověření se~musí vztahovat
-ke~konkrétní revizi zdrojů, se~kterou souhlasí všechny generované soubory.
-Trvalá technická dokumentace patří do~stejné dávky změn. Změny správy,
-architektury, běhových závislostí, zabezpečení, balení nebo CI vyžadují kontrolu
-všech čtyř jazykových zdrojů TeX, nejen uživatelsky viditelných obrazovek. Při
-běžném vývoji se~nemění \filepath{PATCH_NOTES.md} ani sledované soubory PDF
-příruček.
-
-Příprava dočasného CI checkoutu sama neaktualizuje lokální checkout. Všechny tři
-kanonické výstupy uložte do feature větve a~před předáním funkčního checkoutu
-ověřte, že~je hostovaná příprava pro konečné SHA znovu vytvoří beze změny.
-Startup kontroluje každou registrovanou routu včetně volitelných rout s~vypnutou
-capability. Je-li výslovně požadován localhost smoke, po uložení výstupů znovu
-načtěte přesný mount a~stránku s~obsahem; případnou chybovou referenci dohledávejte
-v~PHP emergency logu a~po opravě kontrolu v~prohlížeči zopakujte.
-
-\begin{enumerate}
-  \item Hostovaný postup Candidate preparation spouští
-  \filepath{scripts/prepare_candidate.php} a~kontrolu bez zápisu: postupně
-  generuje běhové moduly, produkční inventář podle indexu a~hash úplných
-  souborů. Commitne pouze změněné artefakty do téže povolené větve, odmítne
-  souběžné změny a~ověří přesné výsledné SHA. Agenti pushují cílené zdrojové
-  commity a~čtou CI; generování běžně neopakují lokálně.
-  \item Předání uvádí URL GitHub Actions, ověřenou pracovní větev, přesné
-  připravené SHA, neměnný základ porovnání, povinné joby a~ruční či chybějící
-  pokrytí. Zastaralý, chybějící, přeskočený, zrušený, neúspěšný nebo blokovaný
-  povinný job není zelená kvalifikace. Opravte zdroj a~pushněte stejnou větev
-  pro nové CI.
-\end{enumerate}
-
-Postup kvalifikace a~sestavení vydání popisuje kapitola o~ověřování správce
-a~soubor \filepath{RELEASE.md}.
-
 \section{Kontrola galerie před zveřejněním}
 \label{sec:testing}
 \index{t00234@testování}
@@ -10809,44 +10309,6 @@ Požádejte další osobu o~vyzkoušení galerie bez pokynů. Její první klikn
 a~první otázka často odhalí navigaci či formulaci, která byla zřejmá pouze
 vlastníkovi.
 
-\subsection{Automatické kontroly pro správce softwaru}
-
-Centrální audit pokrývá typy MIME a~názvy ze schránky, syntetické události
-vložení v~prohlížeči, běžné multipart nahrávání a~zachování panelu. Tyto testy
-nečtou systémovou schránku. Zaznamenejte skutečné výsledky pro Windows
-Chrome/Edge/Firefox, Linux Chromium/Firefox a~macOS Safari/Chrome/Firefox podle
-ruční matice v~\filepath{TESTING.md}, pro přípravu v~prohlížeči i~na serveru na
-přímé stránce a~v~panelu. Neprovedené kontroly zůstávají čekající.
-
-Registrované testy miniatur ověřují omezené hlavičky rastrů, rušení a~uvolnění
-prostředků. Testy Chromia kontrolují také shodu fronty 100 položek s~FileList,
-panel široký 320 pixelů, úklid při resetu a~navigaci, zaměření a~opakování
-klasického i~připraveného nahrávání bez duplicit. Počty URL a~dekodérů nejsou
-měřením paměti celého procesu; skutečná systémová schránka a~kontroly
-Firefoxu/Safari zůstávají ruční.
-
-Podle důkazů o~vypršení limitu v~hostovaném běhu používá Windows feature job
-příkaz \codeword{php scripts/audit.php --suite=winapp-partitioned}. Testy
-prohlížeče rozdělí do~dvou procesů a~měřené třídy běží samostatně. Dvě skupiny
-restartů a~čtyři další procesy pokrývají zbývající testy.
-Všech čtrnáct sériových procesů má stávající limit 90~sekund.
-centrální koordinátor má limit 480~sekund
-pro~tyto procesy a~zpracování inventáře a~reportů. Audit ověřuje všechny
-reporty schématu 1 a~úplné disjunktní sjednocení ID testů
-před sloučením skutečných výsledků.
-Chybějící, neúplný, chybný, duplicitní, neúspěšný či překročený proces znamená
-neúspěch. Běžný vlastník úplné sady zachovává dosavadní samostatný proces
-i~limit; dřívější úplné, dvou-, tří- a~čtyřprocesové vypršení limitu zůstávají
-neúspěšnými běhy.
-Volitelná sada \codeword{winapp-simbrief-preview} spustí na~Windows scénář
-galerie a~uloží snímky před načtením a~po~načtení testovacího plánu.
-Log vybraného procesu ihned za~koncovým záznamem FAIL/ERROR vypíše celý
-traceback, takže při pozdějším vypršení limitu zůstane zachován důvod před
-dokončením závěrečného JSON reportu.
-Volitelná sada \codeword{winapp-watcher-capacity} měří syntetické žurnály od
-1~000 do~19~900 položek včetně trvalého zápisu, reconciliation, čekání
-consumeru na~zámek, Tk event loop a~paměti. Nepoužívá síť; měření Tk není
-vykreslení celé aplikace.
 Po~odmítnutí kvůli kapacitě brání v~Tk trvalý záznam v~profilu nové relaci
 se~stejnou nebo překrývající se složkou, i~při změně cíle. Zachovejte původní
 session a~její přijaté či nejisté originály. Chcete-li pokračovat s~fotografiemi
@@ -10855,108 +10317,6 @@ počkejte na~připravenou úvodní hranici a~teprve potom do~ní fotografie pře
 předvyplněná složka se~při spuštění vyloučí. Autorizovaný běžný Import může
 vybrat jen prokazatelně nepřijaté fotografie, až to dovolí ochrana původního
 zapisujícího vlastníka.
-
-Ruční workflow \ui{WinApp diagnostics} běží na~vybraném feature SHA. Profil
-\codeword{gallery} ověří galerii na~Windows a~volitelně pořídí snímky Qt před
-změnou a~po~ní nebo otestuje upgrade instalované aplikace. Na~Linuxu
-i~Windows profil \codeword{ui-regression} ověří nativní UI a~profil
-\codeword{watcher-recovery} otestuje obnovu Watcheru včetně samostatné kontroly
-zdrojů. Na~Windows lze volbou \codeword{watcher_liveness} spustit místo
-úplných recovery partition pouze přesně vybrané nativní regresní testy Tk/Qt;
-chybějící toolkit nebo přeskočený test kvalifikaci zablokuje.
-Scénáře restartu Qt a~Tk běží v~samostatných úlohách se stejnými limity auditu.
-Profil \codeword{browser-diagnostics} spustí pouze centrální
-\codeword{php scripts/audit.php --suite=browser-map} a~uchová reporty
-i~screenshoty. Každý profil má na~větvi vlastní concurrency group.
-Kvalifikace integrace vyžaduje úplnou matici FULL.
-Interaktivní browser fixtures před trusted input aktivují vlastní tab;
-samotná emulace DOM focus nedokazuje vstup do nativního fullscreenu.
-
-Pro agenty je GitHub Actions výchozí a~autoritativní ověřovací prostředí
-(CI-first). Níže uvedené příkazy popisují hostovaný centrální audit; agent je
-běžně lokálně nespouští. Cílená lokální reprodukce je výjimka pro zjištěný
-problém závislý na prostředí, skutečně nedostupné CI nebo výslovný požadavek.
-Lokální výsledky nenahrazují povinné hostované pokrytí.
-
-\begin{lstlisting}[language=bash]
-# Hosted source feedback (exceptional local diagnosis only):
-php scripts/audit.php --profile=release-preflight
-php scripts/audit.php --profile=quick
-# Hosted full source qualification:
-php scripts/audit.php --profile=full
-# Hosted authoritative release job:
-php scripts/audit.php --profile=release
-\end{lstlisting}
-
-Postup kvalifikace a~sestavení vydání popisuje kapitola o~ověřování správce
-a~soubor \filepath{RELEASE.md}.
-
-Registrovaný test nastavení drobečkové navigace porovnává seznamy stylů Vzhledu
-a~fyzických galerií v~\filepath{docs/ADMIN_SETTINGS_INVENTORY.md}
-s~\codeword{breadcrumb_style_registry()}. Hlídá také náhradní styl
-\codeword{chevron} a~hodnotu \codeword{inherit} určenou pouze pro dědičnost
-galerie. Při přidání stylu aktualizujte oba dokumentované seznamy;
-\codeword{inherit} není vizuální styl Vzhledu.
-
-\subsection{Ruční ověření v~prohlížeči}
-
-\subsubsection{Kontroly sítě a~interakcí}
-
-Kontroly softwaru závislé na prohlížeči používají reprezentativní data, anonymní
-a~ověřené relace, prázdnou mezipaměť, mobilní a~počítačové velikosti zobrazení,
-provoz bez JavaScriptu tam, kde je relevantní, preference omezeného pohybu
-a~zpomalování sítě.
-
-U~veřejného vykreslování náhledů prozkoumejte panely Prvky a~Síť. Responzivní
-režim má zpřístupnit úplnou aktivní sadu kandidátů. Progresivní režim má před
-aktivací zpřístupnit malého aktivního kandidáta a~neaktivní větší kandidáty
-a~poté provádět nejvýše dokumentovaný počet souběžných vylepšení příslušných
-karet. Zkontrolujte stabilitu rozvržení, opětovné použití mezipaměti, náhradu
-při chybě, interakce lightboxu, mapy, hlasování, chráněná média a~přímé odkazy.
-
-\subsection{Čistota vydání}
-
-Úplný postup vydání určuje \filepath{RELEASE.md}. Porovnejte přesný předchozí
-stabilní tag, dokončete poznámky k~vydání a~trvalou dokumentaci a~slaďte všechny
-čtyři udržované příručky. Každé PDF sestavte víceprůchodovým postupem
-s~rejstříkem podle \filepath{docs/LATEX_BUILD.md}; ověřte úspěch kompilace,
-odkazy, položky rejstříku a~varování sazby. Vizuální kontrola PDF je vyhrazena
-výslovné žádosti nebo diagnostice konkrétního problému sazby; běžné úspěšné
-sestavení nevyžaduje další vizuální schvalování.
-
-Příkazy v této části popisují hostovanou přípravu vydání a zachovaný lokální
-postup obnovy pro správce. Běžná příprava a kvalifikace běží na GitHubu; agenti
-tyto příkazy běžně lokálně nespouštějí. Lokální obnova vyžaduje výslovný
-požadavek nebo skutečně nedostupné CI a zůstává BLOCKED bez hostovaných důkazů.
-Níže popsaný postup po schválení PR provede chráněný merge a tagování; GitHub
-Release se zveřejňuje ručně.
-
-Postup kvalifikace a~sestavení vydání popisuje kapitola o~ověřování správce
-a~soubor \filepath{RELEASE.md}.
-
-Produkční adresář nebo ZIP vytvářejte pouze na výslovné vyžádání; podklady
-hostovaného vydání používají stejný nástroj PHP automaticky. Parametr
-\codeword{--timestamp} přebírá čas kandidáta pro deterministická metadata.
-Nástroj odmítá zastaralé manifesty a~existující výstupy;
-\filepath{scripts/release_files.php} kontroluje pouze členství. Povinní
-vlastníci balení na~Linuxu a~Windows ověřují skutečný nástroj nezávisle
-na~databázové matici; macOS opakuje stejnou sadu v~samostatném informativním
-běhu. Příprava uzamčené mezipaměti TinyTeX výhradně na hlavní větvi vyžaduje
-schválenou instalaci, než ji mohou sdílet větve vydání. Samotná změna CMS
-nevyžaduje nový instalátor WinApp. Commit, označení, publikace, nahrání
-a~nasazení vyžadují výslovné oprávnění. CI testuje PHP 8.1 jako minimum
-kompatibility a~PHP 8.5 jako nejnovějšího zástupce. Všechny tři databázové
-varianty používají PHP 8.5; historické důkazy si zachovávají skutečné verze.
-
-Při běžném vývoji současně upravujte a~kontrolujte obsah všech čtyř zdrojů
-\codeword{.tex}; po každé změně nesestavujte evidované soubory PDF. PDF mohou za
-zdroji zaostávat až do závěrečné přípravy vydání. Automatická změna verze a~data
-není generováním věcné dokumentace: správci softwaru musí nové funkce,
-zabezpečení, kompatibilitu a~provozní postupy sami doplnit do anglické, české,
-německé a~švédské příručky.
-
-Postup kvalifikace a~sestavení vydání popisuje kapitola o~ověřování správce
-a~soubor \filepath{RELEASE.md}.
 
 \section{Jak zajistit svižný dojem galerie}
 \label{sec:performance}
@@ -10997,29 +10357,6 @@ viditelných karet a~pozdějších vylepšení obrázků. Zopakujte s~nastavení
 vykreslovače nebo velikosti stránky, které chcete porovnat; jinak soubory
 v~mezipaměti zneplatní spolehlivost porovnání.
 
-\subsection{Technická měření pro správce softwaru}
-
-Profilování veřejného vykreslování a~diagnostika prohlížeče jsou užitečné, když
-subjektivní zpráva potřebuje čísla. Zaznamenejte alespoň:
-
-\begin{itemize}
-  \item čas do prvního bajtu a~dobu vykreslení na serveru;
-  \item velikost přenosu HTML;
-  \item počet požadavků a~přenesené bajty počátečních náhledů;
-  \item čas do ustálení největšího viditelného obsahu;
-  \item posuny rozvržení při načítání karet a~médií;
-  \item práci hlavního vlákna přičitatelnou modulům prohlížeče;
-  \item počet a~velikost vylepšení progresivních kandidátů;
-  \item celkové počty databázových dotazů vývojového profileru, pokud jsou
-  dostupné;
-  \item tlak dekódování obrázků na paměť při testování velmi velkých originálů
-  nebo výrazného přiblížení lightboxu.
-\end{itemize}
-
-Vývojový profiler a~zachycené záznamy měření jsou určeny k~porovnání před a~po
-napříč režimy vykreslovačů a~rozvrženími galerií. Používejte reprezentativní
-obrazovky s~vysokou hustotou a~omezená připojení místo spoléhání pouze na rychlý
-počítač s~naplněnou mezipamětí.
 \section{Řešení problémů}
 \label{sec:troubleshooting}
 \index{r00202@řešení problémů}
@@ -11066,13 +10403,6 @@ změnu databáze. Pokud omezená chyba přetrvává, prozkoumejte Diagnostiku b�
 prostředí a~předejte odkaz na požadavek správci softwaru nebo poskytovateli
 hostingu; do zprávy podpory nevkládejte přihlašovací údaje databáze ani
 nezpracovaná produkční data.
-
-\subsection{Kompilace příručky PDF selhává}
-
-Spusťte příkazy v~\filepath{docs/LATEX_BUILD.md}. Ověřte instalaci
-\codeword{pdflatex} a~\codeword{makeindex}. První spuštění MiKTeX může požadovat
-běžné balíčky. Po neúspěšném přechodu balíčků odstraňte ignorované mezivýsledky
-sestavení a~zopakujte dokumentovanou posloupnost.
 
 \section{Kontrolní seznam zálohování a~obnovy}
 \label{sec:backup}
@@ -11121,177 +10451,6 @@ uplynulý čas obnovy a~pozorování obsluhy bez kopírování tajných údajů 
 Úplný postup najdete v~\filepath{docs/RECOVERY_OFF_HOST.md}. Vrácení souborů
 aktualizátorem stále nevrací databázové migrace.
 
-\section{Ověření správcem softwaru a~podklady vydání}
-\label{sec:release-evidence}
-
-\subsection{Kvalifikace zdrojů z~vybrané feature větve}
-
-Push feature větve a~závěrečný squash procházejí BASIC kontrolou syntaxe
-a~dokumentace deklarací. V~GitHub Actions otevřete \ui{Integrate into develop},
-v~\ui{Use workflow from} vyberte main nebo příslušnou feature větev a~zvolte
-zdrojovou větev. Výslovné spuštění vlastníkem použije skutečné workflow,
-audit a~testy vybrané revize. Změny testů či registrů nevyžadují předchozí
-instalaci do~main.
-
-Zdroj tvoří jeden commit nad pozorovaným develop. Hostovaná příprava sestaví
-runtime moduly, inventář a~manifest, změněná generovaná data zahrne
-do~finálního kandidáta a~získá čerstvý BASIC. Samostatný checkout autority
-zkontroluje čistého kandidáta. FULL zachová všech 27 povinných vlastníků:
-zdrojové kontrakty, Node/WinApp, balení na~Linuxu a~Windows, čtyři shardy
-pro~každou ze~tří databází, čtyři shardy pro~obě prostředí PHP 8.1/8.5,
-povinný Chromium a~souhrnnou bránu. Chybějící, neúspěšný, zrušený nebo
-přeskočený povinný vlastník integraci zastaví.
-
-Vybrané feature workflow po~přípravě spustí balení na~macOS jako samostatnou
-informativní kontrolu stejného přesného kandidáta a~základu. Použije centrální
-sadu balení a~uloží skutečný výsledek i~diagnostiku. Fronta runnerů, timeout,
-zrušení, chyba ani odmítnutí spuštění integraci neblokují. Oddělené řízení
-souběhu a~názvy kontrol chrání povinný FULL. Historické kontrakty vlastníků
-1--3 zachovávají původní povinný důkaz z~macOS; příslušný kontrakt určí
-ověřené neměnné zdroje workflow.
-
-Úspěšný běh se~uloží před chráněným nevnuceným fast-forwardem.
-\codeword{qualify_only} uloží kvalifikaci bez zápisu do~develop.
-Jeho ID běhu lze zadat jako \codeword{qualified_run} pro~integraci
-totožného kandidáta, úplného stromu vstupů a~základu bez dalšího FULL.
-Změněné vstupy vyžadují nový běh; identity vlastníků a~běhů, očekávané
-hlavy větví a~ochrany GitHubu zůstávají ověřované.
-
-Po~úspěšné integraci a~uložení záznamu workflow smaže vybranou vzdálenou
-feature větev s~podmínkou přesného SHA kandidáta. Novější commity smazání
-zablokují. \codeword{qualify_only} a~\codeword{recover_existing} větev
-zachovají.
-Selhání úklidu nevrací dokončenou integraci ani nemaže uložené důkazy.
-
-Pro~výslovně požadovanou instalaci samotného CI před vydáním založte feature
-z~main a~spusťte \ui{Basic source checks} s~\codeword{install_ci}.
-Úplný FULL a~autoritativní audit vytvoří bot PR; jedno skutečné lidské
-schválení umožní běžné chráněné automatické sloučení.
-
-Publisher váže stejný ověřený FULL na~Checks i~standardní commit status
-Actions, protože Checks ručně spuštěné sady mohou chybět v~souhrnu ochrany
-větve GitHubu. Před každým chráněným fast-forwardem znovu ověří identitu,
-stav a~běh tohoto statusu.
-
-Po kvalifikaci a~chráněné instalaci dovoluje samotné odmítnutí HTTP~422 kvůli
-novému povinnému checku matice nejvýše šest pokusů o~zápis s~dvousekundovými
-odstupy. Každé opakování znovu ověří aktivní běh, důkazy BASIC/FULL, původní
-ID checků a~stav větví. Jiné chyby běh zastaví; FULL se neopakuje.
-
-\subsection{Sestavení vydání z~kvalifikovaného develop}
-
-V~GitHub Actions spusťte \ui{Begin Release} z~větve obsahující požadovanou
-verzi workflow, obvykle \codeword{develop}, a~zadejte číslo verze včetně
-\codeword{v_}, například \codeword{v_0.136.2}. Workflow samostatně načte
-aktuální chráněný develop, zafixuje jeho SHA, vytvoří
-\codeword{release/v_0.136.2} a~výslovně na~této větvi spustí sestavení.
-Nové workflow a~skripty se~použijí ještě před přijetím do~main.
-BASIC/FULL se~neopakuje. Inicializace ověří původního správce, zahajovací
-běh, pokus a~verzi; samotná identita bota nestačí. Opakování může použít
-neposunutou větev a~nespouští druhé aktivní sestavení. Pokud release větev
-již pokročila, pokračujte přímo v~jejím sestavení. Schválení PR
-a~publikování zůstávají samostatnými úkony správce.
-
-Před schválením PR sestavení zachová historii zafixovaného main i~připravený
-strom. Po~schválení a~vytvoření tagu posune nezměněný develop přímo na~skutečný
-označený commit main pomocí fast-forward. Obě větve pak ukazují na~stejný
-commit;
-nevzniká další commit kopírující obsah. Status představuje ověřené sestavení
-a~kvalifikovanou historii zdroje; funkční FULL se~neopakuje. Souběžná práce
-v~develop zůstává zachována. Trvalý záznam obsahuje skutečný main, strom
-a~základ.
-Ochrana develop musí připouštět schválené merge commity main a~zachovat zákaz
-vynucených zápisů, povinné Actions kontroly a~zákaz bypassu. Starý požadavek
-lineární historie výslovně blokuje kontrolu připravenosti i~vytvoření PR;
-nastavení mění samostatně správce. Další vydání může spojit již rozdělené
-historie bez jejich přepisu. Staré záznamy o~kopii obsahu zůstávají čitelné;
-okamžité narovnání větví vyžaduje samostatné svolení.
-Další vydání důvěřuje chráněnému
-develop bez starých rekonciliačních archivů. Schválení včetně předčasného
-zachytí
-pozorovatel spuštěný po~sestavení; úspěšný Git push originu nepotřebuje okamžitý
-REST readback.
-
-Commit přijatý do~chráněného develop je~kvalifikovaný.
-Registrované značky verze v~Markdownu přijímají zalomení uvnitř stejného
-odstavce. Příprava a~kontroly konzistence zachovávají rozložení i~historické
-údaje a~aktualizují pouze registrovanou hodnotu.
-Samotné změny WinApp README, pokynů pro~agenty a~testů nevyvolávají nové
-sestavení instalátoru; změny běhových a~sestavovacích vstupů je~stále vyžadují.
-Stejné výjimky používá čtení příloh draftu při~převzetí ověřeného publikovaného
-instalátoru. Obnova po~tagování zachovává Q, M i~tag.
-Z~tohoto zdroje založte samostatně schválenou \codeword{release/v_X.Y[.Z]}.
-Release neopakuje BASIC/FULL ani nestahuje starší kvalifikační archivy.
-Zafixuje zdroj A, upraví metadata a~patch notes, sjednotí všechny čtyři
-jazykové příručky, sestaví jejich PDF uzamčeným TinyTeX toolchainem
-s~reprodukovatelným časem a~nakonec obnoví inventář a~úplný manifest.
-Změněné vstupy WinApp vyžadují instalátor; jinak se~zachová jeho
-samostatná verze a~ověřené existující soubory.
-
-Nové patch notes odkazují na~každé doložené issue či~PR přímo řešené popsanou
-změnou daného vydání. Úplná metadata obsahují změněné cesty každého commitu
-pro~porovnání se~zdrojovým diffem a~souhrny podkladů. Starší poznámky slouží
-jen jako vzor stylu; historické příklady ani rutinní release metadata
-nedokládají aktuální práci na~issue. Zprávy inicializace releasu ani obal PR
-nepřidávají pevné reference. Skutečná nová práce na~starším issue může odkaz
-mít.
-Pokud extrakci, sloučení podkladů či~podložené generování nelze spolehlivě
-dokončit, například kvůli nevyřešené zásadní vazbě issue na~změnu, může Copilot
-vrátit \codeword{NOTES_REVIEW_REQUIRED}. Validace pak použije stejné předání
-externí AI přes JSON popsané níže. Kontrola formátu neprokazuje věcnou
-relevanci.
-
-Hotový redakční text zůstává zachován; jinak se~použije ohraničené
-generování Copilotem z~úplných Git podkladů. Automatická cesta připustí nejvýše
-100000 bajtů diffu, 20 zdrojových souborů a~180000 bajtů promptu ještě před
-přípravou poskytovatele. Větší změny, chybějící přihlašovací údaje, výslovná
-externí cesta či chyba Copilotu, kvóty nebo výstupu vytvoří
-\codeword{NOTES_PENDING}. Z~běhu Actions stáhněte
-\codeword{release-notes-handoff} a~předejte \filepath{prompt.txt} zvolené AI.
-Artefakt uchovávaný 30 dní obsahuje úplnou šablonu, podklady commitů, zdrojový
-diff a~manifest hashů. Zkontrolujte jednořádkovou JSON odpověď, ve~\ui{Release
-qualification > Run workflow} vyberte stejnou release větev, vložte odpověď
-do~\codeword{external_notes} a~spusťte pokračování. README balíčku uvádí
-příkaz CLI, pokud tlačítko ještě není registrováno na~main. JSON zachová nové
-řádky Markdownu. Repozitář, verze, větev, SHA zdroje a~hash promptu musí
-odpovídat znovu sestaveným podkladům; změněné podklady vyžadují nový balíček.
-Hotové poznámky zůstávají rozhodující. Čekání nedrží runner ani nevytváří
-připravený commit, kvalifikační check, příručky či release PR. Pokračování
-nepřidává BASIC/FULL. Neplatný výstup se~neaplikuje.
-Chyba sestavení, chybějící příloha či zastaralý generovaný hash zastaví
-sestavení, nikoli novou kvalifikaci zdrojů. Schéma životního cyklu 4 ukládá
-kvalifikovaný zdroj develop a~výsledek sestavení.
-
-Stabilní tag se~po~údržbě CI na~main nemění. Inicializace sleduje skutečnou
-historii prvních rodičů main místo požadavku na~nový tag či výjimku pro~verzi.
-Očekávané hlavy chrání souběžné zápisy; staré identity a~publikované soubory
-zůstávají neměnné.
-
-\subsection{Schválení, verze a~úplné přílohy}
-
-Workflow otevře přesný bot PR do~main. Jednou schvalte Q.
-Automatizace provede chráněné standardní sloučení, ověří rodiče a~strom,
-vytvoří neměnný tag verze, zkusí bezpečně synchronizovat develop a~doplní
-nepublikovaný draft původním ZIP, metadaty, kontrolními součty, čtyřmi PDF,
-poznámkami a~trvalými doklady sestavení a~dokončení.
-Chybějící ověřené přílohy doplní, totožné existující zachová.
-
-Počkejte na~\codeword{DRAFT_READY}, potom ručně zvolte \ui{Publish release}.
-\codeword{TAGGED / DRAFT_PENDING} lze obnovit pro~stejné Q; nepřestavujte
-kandidáta ani neposouvejte správný tag. Souběžný develop brání nebezpečné
-synchronizaci, nikoli správnému tagu nebo draftu.
-Po~\codeword{DRAFT_READY} a~uložení dokladů dokončení závěrečný job
-automaticky smaže přesnou release větev s~podmínkou nezměněného SHA Q.
-Znovu ověří hashe příloh, schválený merge/tag, historii main/develop
-a~závislá otevřená PR či~běžící workflow. Neúplná synchronizace větev zachová;
-chybný doklad zastaví úklid a~ponechá draft. Opakujte pouze neúspěšný úklidový
-job; neměnné Q a~uložené doklady podporují i~již smazanou větev.
-Chování začne prvním releasem obsahujícím změnu v~kvalifikovaném develop.
-Publikace a~ruční kontrola hostingu či~prohlížeče zůstávají samostatné.
-Historické větve ponechávají zvlášť schvalované workflow odstranění.
-Viz~\filepath{RELEASE.md}, \filepath{docs/RELEASE_LIFECYCLE.md},
-\filepath{docs/CI_COVERAGE_REUSE_CONTRACT.md} a~\filepath{docs/LATEX_BUILD.md}.
-
 \section{Slovník}
 \label{sec:glossary}
 \index{s00209@slovník}
@@ -11336,30 +10495,9 @@ Viz~\filepath{RELEASE.md}, \filepath{docs/RELEASE_LIFECYCLE.md},
 Projekt PHP Gallery, \emph{README.md}, místní přehled produktu, průvodce
 funkcemi, požadavky a~dokumentace instalace, verze \version.
 
-\bibitem{architecture}
-Projekt PHP Gallery, \emph{ARCHITECTURE.md}, místní reference architektury
-aplikace a~životního cyklu subsystémů, verze \version.
-
 \bibitem{database}
 Projekt PHP Gallery, \emph{DATABASE.md}, místní reference migrací a~trvalého
 schématu, verze \version.
-
-\bibitem{codemap}
-Projekt PHP Gallery, \emph{CODEMAP.md}, místní mapa vlastnictví zdrojového kódu
-a~údržby, verze \version.
-
-\bibitem{settingsinventory}
-Projekt PHP Gallery, \emph{docs/ADMIN\_SETTINGS\_INVENTORY.md}, kanonický soupis
-vlastnictví globálního Nastavení, náhradního chování, citlivosti a~migrací,
-verze \version.
-
-\bibitem{testing}
-Projekt PHP Gallery, \emph{TESTING.md}, místní průvodce automatickým a~ručním
-ověřováním, verze \version.
-
-\bibitem{agents}
-Projekt PHP Gallery, \emph{AGENTS.md}, místní pravidla přispívání do repozitáře
-a~zabezpečení.
 
 \bibitem{phpmanual}
 The PHP Documentation Group, \emph{Příručka PHP},

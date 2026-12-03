@@ -28,6 +28,7 @@ from uploader.flight_delivery import FLIGHT_DELIVERY_CHUNK_BYTES
 from uploader.flight_render import ReportMaps, ReportRenderer
 
 
+# Purpose: Bound event barriers and worker joins in these synchronization tests.
 # Type: float; Units: seconds; Scope: worker synchronization regression tests.
 # Consumers: event waits and bounded joins below.
 # Rationale: tests should fail promptly if a worker does not reach a barrier.

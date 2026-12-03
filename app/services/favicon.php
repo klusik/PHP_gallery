@@ -331,6 +331,7 @@ function write_resized_png(
 
 /**
  * Remove every stored favicon variant.
+ * @return void Deletes stored variant files and clears their path/version settings.
  */
 function remove_stored_favicon(): void
 {

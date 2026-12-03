@@ -49,6 +49,7 @@ require_once __DIR__ . '/../app/migration_definitions.php';
  *
  * @param bool $condition Condition value.
  * @param string $label Assertion label.
+ * @return void Returns normally when the migration expectation holds.
  */
 function assert_migration_consistency(bool $condition, string $label): void
 {

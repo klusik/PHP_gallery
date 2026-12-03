@@ -11,6 +11,10 @@
  */
 declare(strict_types=1);
 
+namespace {
+    require_once __DIR__ . '/viewer_token_fixture_policy.php';
+}
+
 namespace Gallery\Tests\ViewerTicketContext {
     /** Represent only the fixture's intercepted controller redirect; no response or session is created. */
     final class Redirect extends \RuntimeException {}
@@ -109,11 +113,13 @@ namespace Gallery\Services {
 
     /**
      * Generate genuine random URL-safe nonces without persistent storage.
-     * @param int $entropyBytes Requested native random byte count.
+     * @param int $entropyBytes Requested native random byte count. Defaults to
+     *   the shared production-compatible fixture value.
      * @return string Unpadded base64url nonce, never printed by the fixture.
      */
-    function security_opaque_token_generate(int $entropyBytes = 32): string
-    {
+    function security_opaque_token_generate(
+        int $entropyBytes = \VIEWER_TOKEN_FIXTURE_DEFAULT_ENTROPY_BYTES,
+    ): string {
         return rtrim(
             strtr(base64_encode(random_bytes($entropyBytes)), '+/', '-_'),
             '=',

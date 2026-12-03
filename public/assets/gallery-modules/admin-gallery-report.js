@@ -30,7 +30,7 @@
  *   2026-06-15
  */
 
-import { i18n } from './admin-core.js?v=20260512-modular-admin-v2';
+import { i18n } from './admin-core.js?v=20260512-modular-admin-v2-20261203-r1';
 import {
     ADMIN_GALLERY_REPORT_DEFAULT_TELEMETRY_DAYS,
     ADMIN_GALLERY_REPORT_MIN_TELEMETRY_DAYS,
@@ -61,6 +61,7 @@ const reportObjectUrls = new WeakMap();
 
 /**
  * Attach complete gallery overview report behavior.
+ * @return {void} Attaches the report click handler to each valid report panel.
  */
 export function setupAdminGalleryReport() {
     document.querySelectorAll('[data-admin-gallery-report]').forEach((panel) => {
@@ -82,6 +83,7 @@ export function setupAdminGalleryReport() {
  *
  * @param {HTMLElement} panel Report control panel.
  * @param {HTMLButtonElement} button Button that started the job.
+ * @return {Promise<void>} Resolves after the report job and its visible completion state are handled.
  */
 async function runAdminGalleryReport(panel, button) {
     const endpoint = panel.dataset.generateUrl || '';
@@ -234,6 +236,7 @@ async function fetchGalleryReportWithRetry(endpoint, body) {
  * @param {HTMLElement} panel Report control panel.
  * @param {AdminGalleryReportPayload|null} payload Expected server progress or completed-report fields.
  * @param {string} fallbackLabel Fallback label.
+ * @return {void} Projects the payload into the report progress controls.
  */
 function setGalleryReportProgressFromPayload(panel, payload, fallbackLabel) {
     const processed = Number(payload?.processed || 0);
@@ -251,6 +254,7 @@ function setGalleryReportProgressFromPayload(panel, payload, fallbackLabel) {
  * @param {number} processed Number of processed image rows.
  * @param {number} total Total image count.
  * @param {string} label Human-readable state.
+ * @return {void} Updates progress, count, label, and status controls in the report panel.
  */
 function setGalleryReportProgress(panel, percent, processed, total, label) {
     const progress = panel.querySelector('[data-admin-gallery-report-progress]');
@@ -280,6 +284,7 @@ function setGalleryReportProgress(panel, percent, processed, total, label) {
  *
  * @param {HTMLElement} panel Report control panel.
  * @param {string} label Human-readable state.
+ * @return {void} Updates the report status element when present.
  */
 function updateGalleryReportStatus(panel, label) {
     const status = panel.querySelector('[data-admin-gallery-report-status]');
@@ -292,6 +297,7 @@ function updateGalleryReportStatus(panel, label) {
  * Remove the previous generated download link.
  *
  * @param {HTMLElement} panel Report control panel.
+ * @return {void} Clears and hides any generated report result markup in the panel.
  */
 function clearGalleryReportResult(panel) {
     const result = panel.querySelector('[data-admin-gallery-report-result]');
@@ -309,6 +315,7 @@ function clearGalleryReportResult(panel) {
  * @param {string} html Complete report HTML.
  * @param {string} filename Download filename.
  * @param {number} serverByteCount Server-side byte count.
+ * @return {void} Creates a transient report object URL, renders the download link when the result region exists, and records the URL for cleanup.
  */
 function createGalleryReportDownload(panel, html, filename, serverByteCount) {
     const blob = new Blob([html], {type: 'text/html;charset=utf-8'});
@@ -349,6 +356,7 @@ function createGalleryReportDownload(panel, html, filename, serverByteCount) {
  * Revoke the previous object URL for this panel.
  *
  * @param {HTMLElement} panel Report control panel.
+ * @return {void} Revokes and forgets the panel's previous report object URL when one exists.
  */
 function revokePreviousReportUrl(panel) {
     const previousUrl = reportObjectUrls.get(panel);

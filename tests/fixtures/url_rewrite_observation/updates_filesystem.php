@@ -17,7 +17,13 @@ declare(strict_types=1);
 
 namespace Gallery\Services;
 
-/** Advertise that this fixture invalidates observations before any mutation. */
+/**
+ * Declare this fixture writer's pre-mutation observation invalidation contract.
+ * Type: bool. Units: enabled state. Scope: this loaded fixture writer only.
+ * Consumers: rewrite-owner detection in app_settings and its regression test.
+ * Rationale: `true` lets observation reuse until the writer is invoked; its
+ * mutation helper then latches bypass before changing marker bytes.
+ */
 const UPDATES_FILESYSTEM_INVALIDATES_REWRITE_OBSERVATIONS = true;
 
 /**

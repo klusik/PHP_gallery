@@ -40,6 +40,14 @@ import {
 } from './admin-interaction-policy.js?v=20260920-admin-interaction-policy-v1';
 
 /**
+ * Defer focus-loss handling until the browser has settled the active element.
+ * Type: number. Units: milliseconds. Scope: one title-completion input focusout.
+ * Consumers: focusout listener's next-task check.
+ * Rationale: preserve zero-delay task ordering after the focus event.
+ */
+const GALLERY_TITLE_COMPLETION_FOCUS_SETTLE_TASK_DELAY_MILLISECONDS = 0;
+
+/**
  * Locate the server-rendered title completion owner and its accessible children.
  * @var {string}
  * Units: CSS selector string. Scope: this module's title-control markup contract.
@@ -180,7 +188,10 @@ export function findGalleryTitleCompletion(candidates, inputValue, parentId = 0)
     return String(best?.title || '');
 }
 
-/** Return the single request owner for a title control, assigning accessible IDs on demand. */
+/** Return the single request owner for a title control, assigning accessible IDs on demand.
+ * @param {HTMLInputElement} input Title input whose request state is needed.
+ * @returns {{generation:number,timer:number,controller:AbortController|null,composing:boolean,dismissed:boolean}} Per-input debounce, request and interaction state.
+ */
 function completionRequestState(input) {
     if (!completionRequests.has(input)) {
         completionRequests.set(input, {generation: 0, timer: 0, controller: null, composing: false, dismissed: false});
@@ -194,7 +205,10 @@ function completionRequestState(input) {
     return completionRequests.get(input);
 }
 
-/** Cancel queued and active work before a newer intent, blur, or disposal takes ownership. */
+/** Cancel queued and active work before a newer intent, blur, or disposal takes ownership.
+ * @param {HTMLInputElement} input Title input whose request state is being retired.
+ * @returns {void} Clears its debounce timer and aborts its active request when present.
+ */
 function cancelCompletionRequest(input) {
     const state = completionRequestState(input);
     state.generation += 1;
@@ -296,6 +310,7 @@ function selectedParentGalleryId(input) {
  *
  * @param {HTMLInputElement} input Title input.
  * @param {HTMLElement} overlay Ghost-text overlay.
+ * @returns {void} Copies computed typography and sizing into the overlay and aligns its text position.
  */
 function syncCompletionOverlayMetrics(input, overlay) {
     const style = window.getComputedStyle(input);
@@ -320,6 +335,7 @@ function syncCompletionOverlayMetrics(input, overlay) {
  * Hide the active completion for one control.
  *
  * @param {HTMLElement} control Completion control root.
+ * @returns {void} Hides completion text and clears its accessible suggestion state.
  */
 function hideGalleryTitleCompletion(control) {
     const overlay = control.querySelector(OVERLAY_SELECTOR);
@@ -343,6 +359,7 @@ function hideGalleryTitleCompletion(control) {
  * Recalculate and render one title completion.
  *
  * @param {HTMLInputElement} input Title input.
+ * @returns {void} Updates or hides the inline suggestion for the current input value.
  */
 function updateGalleryTitleCompletion(input) {
     const control = input.closest(COMPLETION_SELECTOR);
@@ -465,7 +482,7 @@ export function setupAdminGalleryTitleCompletion() {
             if (control instanceof HTMLElement) {
                 hideGalleryTitleCompletion(control);
             }
-        }, 0);
+        }, GALLERY_TITLE_COMPLETION_FOCUS_SETTLE_TASK_DELAY_MILLISECONDS);
     });
 
     document.addEventListener('change',

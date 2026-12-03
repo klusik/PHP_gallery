@@ -43,6 +43,7 @@ use function Gallery\Core\e;
  * Render one editable EXIF date suggestion row.
  *
  * @param array<string, mixed> $viewModel Prepared row presentation model.
+ * @return void Renders the editable date suggestion row.
  */
 function view_render_admin_gallery_dates_row(array $viewModel): void
 {
@@ -107,6 +108,7 @@ function view_render_admin_gallery_dates_row(array $viewModel): void
  * Render the Admin gallery date maintenance page body.
  *
  * @param array<string, mixed> $viewModel Prepared page presentation model.
+ * @return void Renders the gallery date maintenance page body.
  */
 function view_render_admin_gallery_dates_page(array $viewModel): void
 {

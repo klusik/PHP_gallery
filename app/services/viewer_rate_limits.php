@@ -368,7 +368,7 @@ function viewer_rate_limit_subject_cap(): int
 /**
  * Return the three-state schema capability for viewer rate-limit storage.
  *
- * @return array Aggregate schema inspection result.
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Three-state viewer rate-limit storage capability.
  */
 function viewer_rate_limit_schema_status(): array
 {

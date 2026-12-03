@@ -14,6 +14,16 @@
  */
 declare(strict_types=1);
 
+/**
+ * Keep an announced image-move checkpoint alive for at most 20 seconds.
+ * Type: int.
+ * Units: seconds.
+ * Scope: disposable image-move worker checkpoint callback.
+ * Consumers: worker fallback hold after recording the requested checkpoint.
+ * Rationale: preserve the test's termination opportunity while bounding a missed parent kill.
+ */
+const IMAGE_MOVE_WORKER_CHECKPOINT_HOLD_SECONDS = 20;
+
 require_once __DIR__ . '/gallery_workflow_safety.php';
 
 use function GalleryWorkflow\validateFixture;
@@ -83,7 +93,7 @@ try {
                         LOCK_EX,
                     );
                     // The parent kills only its own proc_open resource, bypassing service finally blocks.
-                    sleep(20);
+                    sleep(IMAGE_MOVE_WORKER_CHECKPOINT_HOLD_SECONDS);
                     throw new RuntimeException(
                         'Owned fixture worker was not terminated at its checkpoint.',
                     );

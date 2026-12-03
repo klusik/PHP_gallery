@@ -103,6 +103,7 @@ use function Gallery\Views\view_telemetry_export_table;
 use function Gallery\Views\view_telemetry_export_trend_chart;
 use function Gallery\Views\view_telemetry_report_duration;
 use function Gallery\Views\view_telemetry_report_number;
+use const Gallery\Services\TELEMETRY_PHOTO_OPEN_ANOMALY_DEFAULT_THRESHOLD;
 
 /**
  * Admin telemetry controller.
@@ -483,8 +484,8 @@ function telemetry_export_metric_card(
 /**
  * Format one telemetry number for the standalone report.
  *
- * @param mixed $value Value to process.
- * @param int $decimals Decimals value.
+ * @param int|float|string|null $value Prepared metric from the aggregate query; numeric strings retain PHP's float-cast formatting behavior.
+ * @param int $decimals Number of decimal places shown in the report.
  * @return string Text result for the caller.
  */
 function telemetry_report_number(mixed $value, int $decimals = 0): string
@@ -495,7 +496,7 @@ function telemetry_report_number(mixed $value, int $decimals = 0): string
 /**
  * Format one duration for the standalone report.
  *
- * @param mixed $seconds Seconds value.
+ * @param int|float|string|null $seconds Prepared duration in seconds; null is formatted as zero.
  * @return string Text result for the caller.
  */
 function telemetry_report_duration(mixed $seconds): string
@@ -634,7 +635,7 @@ function cms_admin_telemetry_export(): void
     );
     telemetry_reset_report_query_profile();
     $photoDiagnosticDays = min($days, $rawRetentionDays);
-    $photoOpenThreshold = 50;
+    $photoOpenThreshold = TELEMETRY_PHOTO_OPEN_ANOMALY_DEFAULT_THRESHOLD;
     $generatedAt = date('Y-m-d H:i:s');
     $fileName = 'php-gallery-telemetry-' . date('Ymd-His') . '.html';
     $sessionSummary = telemetry_report_session_summary($days, $trafficSegment);

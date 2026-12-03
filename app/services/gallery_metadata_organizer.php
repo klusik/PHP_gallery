@@ -493,8 +493,8 @@ function gallery_metadata_organizer_create_child_gallery(
 /**
  * Return image ids from an organizer group.
  *
- * @param array $group Organizer group value.
- * @return array<int> Image identifiers.
+ * @param array{images?:array<array-key,array{id?:int|string|null,...}>,...} $group Organizer group containing optional image rows.
+ * @return list<int> Positive unique image IDs in their original order.
  */
 function gallery_metadata_organizer_group_image_ids(array $group): array
 {

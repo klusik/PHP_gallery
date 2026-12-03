@@ -25,6 +25,7 @@ from uploader.app_linking import LINKING_GALLERY_ID_MAX
 from uploader.app_linking import LinkingError
 from uploader.diagnostics import format_watch_recovery_diagnostic
 from uploader.flight_jobs import connection_binding
+from uploader.flight_workflow import FinalizationWorker
 from uploader.gallery_catalogue_cache import GalleryCatalogueCache
 from uploader.gallery_view_preferences import load_gallery_card_format
 from uploader.gallery_view_preferences import load_gallery_folder_split
@@ -37,6 +38,7 @@ from uploader.gallery_view_preferences import save_gallery_photo_order
 from uploader.gallery_view_preferences import save_photos_tree_preferences
 from uploader.linked_upload import linked_target_binding
 from uploader.linked_upload import verify_linked_upload_target
+from uploader.linking import LinkingSession
 from uploader.macos_mode import assert_local_macos_profile
 from uploader.mode_admission import LEGACY_UPLOAD_STATES
 from uploader.mode_admission import ModeView
@@ -50,7 +52,8 @@ from uploader.ui_theme import Button
 from uploader.ui_theme import GlassCard
 from uploader.windows_file_identity import assert_local_windows_profile
 import logging
-from typing import Callable
+from pathlib import Path
+from typing import Callable, Dict, Literal, Optional
 
 class PhotosConnectionMixin:
     """Own this cohesive WatcherApp UI behavior domain."""

@@ -313,6 +313,8 @@ function view_render_verification_unavailable(array $viewModel): void
 
 /**
  * Render the shared viewer password policy hint.
+ *
+ * @return void Emit the localized password requirements hint.
  */
 function view_render_viewer_password_policy_hint(): void
 {
@@ -961,7 +963,10 @@ function view_render_viewer_reset_authorize(array $viewModel): void
 }
 
 /**
- * Return one localized Viewer security capability status label.
+ * Return a localized Viewer security capability status label.
+ *
+ * @param string $status Capability state identifier used by the security panel.
+ * @return string Localized available, unavailable, or unknown label.
  */
 function view_viewer_security_status_label(string $status): string
 {
@@ -973,7 +978,10 @@ function view_viewer_security_status_label(string $status): string
 }
 
 /**
- * Return one localized enabled/disabled label for Viewer security presentation.
+ * Return a localized enabled/disabled label for Viewer security presentation.
+ *
+ * @param bool $enabled Whether the corresponding security capability is enabled.
+ * @return string Localized enabled or disabled label.
  */
 function view_viewer_security_enabled_label(bool $enabled): string
 {

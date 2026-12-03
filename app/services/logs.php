@@ -80,6 +80,42 @@ use const Gallery\Core\ADMIN_LOG_RETENTION_DELETE_BATCH_SIZE;
 use const Gallery\Core\ADMIN_LOG_RETENTION_MAX_DELETE_PER_RUN;
 
 /**
+ * Bound rows returned by the compatibility recent-log service call.
+ * Type: integer. Units: log rows per result.
+ * Scope: admin_log_recent() when callers omit a limit.
+ * Consumers: recent-log model query default.
+ * Rationale: preserve the existing twelve-row result for lightweight log summaries.
+ */
+const ADMIN_LOG_RECENT_DEFAULT_LIMIT = 12;
+
+/**
+ * Bound the default rows returned by the ungrouped Admin log listing.
+ * Type: integer. Units: log rows per list call.
+ * Scope: direct admin_log_list() callers that omit a limit.
+ * Consumers: filtered log model query default.
+ * Rationale: keep a finite compatibility default while controllers may request a specific page.
+ */
+const ADMIN_LOG_LIST_DEFAULT_LIMIT = 100;
+
+/**
+ * Bound the default representative rows returned by grouped Admin log listing.
+ * Type: integer. Units: group rows per list call.
+ * Scope: direct admin_log_grouped_list() callers that omit a limit.
+ * Consumers: grouped log model query default.
+ * Rationale: preserve the existing bounded default independently of raw-row details.
+ */
+const ADMIN_LOG_GROUPED_LIST_DEFAULT_LIMIT = 100;
+
+/**
+ * Bound rows fetched by the compatibility helper that expands grouped logs.
+ * Type: integer. Units: raw log rows across requested groups.
+ * Scope: admin_log_group_member_rows() calls that omit a limit.
+ * Consumers: admin_log_attach_group_members() compatibility path.
+ * Rationale: cap materialized member rows while interactive detail uses paginated ownership.
+ */
+const ADMIN_LOG_GROUP_MEMBER_ROWS_DEFAULT_LIMIT = 500;
+
+/**
  * Administrative log service model.
  *
  * This module owns the persistent admin log data model and status workflow.
@@ -247,9 +283,9 @@ function admin_log_current_route_name(): string
 }
 
 /**
- * Handles ensure admin log status schema logic for the gallery application.
+ * Ensure the Admin log workflow columns and index are available.
  *
- * @return mixed Result produced by this operation.
+ * @return bool True when status storage is available after inspection or repair; false when unavailable or repair fails.
  */
 function ensure_admin_log_status_schema(): bool
 {
@@ -393,10 +429,10 @@ function admin_log_status_options(): array
 }
 
 /**
- * Handles admin log status label logic for the gallery application.
+ * Return the localized label for a known Admin log status, preserving unknown values.
  *
- * @param mixed $status Input used by this operation.
- * @return mixed Result produced by this operation.
+ * @param string $status Workflow status key.
+ * @return string Localized status label, or the original key when it is unknown.
  */
 function admin_log_status_label(string $status): string
 {
@@ -406,12 +442,12 @@ function admin_log_status_label(string $status): string
 }
 
 /**
- * Handles admin log recent logic for the gallery application.
+ * Return the most recent Admin log rows for a compact summary.
  *
- * @param mixed $limit Input used by this operation.
- * @return mixed Result produced by this operation.
+ * @param int $limit Maximum rows returned; defaults to 12.
+ * @return list<array{id?:int|string|null,created_at?:string|null,level?:string|null,severity?:string|null,category?:string|null,event_key?:string|null,message?:string|null,user_id?:int|string|null,username?:string|null,...}> Recent rows joined with usernames, or an empty list when log storage is unavailable.
  */
-function admin_log_recent(int $limit = 12): array
+function admin_log_recent(int $limit = ADMIN_LOG_RECENT_DEFAULT_LIMIT): array
 {
     if (!admin_log_schema_ready()) {
         return [];
@@ -442,8 +478,8 @@ function admin_log_filter_sql(
 /**
  * Return the normalized SQL sort direction for admin log time ordering.
  *
- * @param array $filters Filters value.
- * @return string Text result for the caller.
+ * @param array{time_sort?:string,...} $filters Validated time-sort filter and any other list filters.
+ * @return 'ASC'|'DESC' SQL ordering direction.
  */
 function admin_log_time_sort_sql(array $filters): string
 {
@@ -453,7 +489,7 @@ function admin_log_time_sort_sql(array $filters): string
 /**
  * Return columns used for default grouped admin log rows.
  *
- * @return array Structured result data for the caller.
+ * @return list<string> Grouping column names available in the current Admin log schema.
  */
 function admin_log_group_columns(): array
 {
@@ -475,14 +511,14 @@ function admin_log_group_hash_sql(string $tableAlias = 'l'): string
  * Return filtered admin-log rows in the requested order and page.
  *
  * @param ?string $status Optional workflow status filter.
- * @param int $limit Maximum number of rows requested before the model clamp.
- * @param array{category?:string,severity?:string,severities?:list<string>,q?:string,time_sort?:string} $filters Validated category, severity, search, and time-order filters.
- * @param int $offset Starting offset.
+ * @param int $limit Maximum number of rows requested before the model clamp; defaults to 100.
+ * @param array{category?:string,severity?:string,severities?:list<string>,q?:string,time_sort?:string} $filters Validated category, severity, search, and time-order filters; defaults to no filters.
+ * @param int $offset Starting offset; defaults to zero.
  * @return list<array<string,int|string|null>> Filtered log rows with username and grouping metadata, or an empty list when schema is unavailable.
  */
 function admin_log_list(
     ?string $status = null,
-    int $limit = 100,
+    int $limit = ADMIN_LOG_LIST_DEFAULT_LIMIT,
     array $filters = [],
     int $offset = 0,
 ): array {
@@ -525,14 +561,14 @@ function admin_log_count(?string $status = null, array $filters = []): int
  * Return grouped admin log rows matching the active filters.
  *
  * @param ?string $status Status value.
- * @param int $limit Maximum number of items.
- * @param array{category?:string,severity?:string,severities?:list<string>,q?:string,time_sort?:string} $filters Validated category, severity, search, and time-order filters.
- * @param int $offset Starting offset.
+ * @param int $limit Maximum representative rows returned; defaults to 100.
+ * @param array{category?:string,severity?:string,severities?:list<string>,q?:string,time_sort?:string} $filters Validated category, severity, search, and time-order filters; defaults to no filters.
+ * @param int $offset Starting offset; defaults to zero.
  * @return list<array<string,int|string|null>> Representative rows with group hash, count and timestamp boundaries.
  */
 function admin_log_grouped_list(
     ?string $status = null,
-    int $limit = 100,
+    int $limit = ADMIN_LOG_GROUPED_LIST_DEFAULT_LIMIT,
     array $filters = [],
     int $offset = 0,
 ): array {
@@ -576,8 +612,8 @@ function admin_log_grouped_count(
 /**
  * Return the deterministic grouped hash for one already-fetched admin log row.
  *
- * @param array $entry Entry value.
- * @return string Text result for the caller.
+ * @param array{event_key?:string|null,level?:string|null,category?:string|null,severity?:string|null,...} $entry Representative log row fields used to form its group hash.
+ * @return string Lowercase hexadecimal SHA-256 hash of the normalized grouping values.
  */
 function admin_log_group_hash_for_entry(array $entry): string
 {
@@ -675,12 +711,12 @@ function admin_log_group_member_summary(array $entry): array
  * single noisy event from materializing an arbitrarily large result in PHP memory.
  *
  * @param list<string> $groupHashes Stable grouped-event hashes to expand.
- * @param int $limit Maximum number of raw rows returned across all groups.
+ * @param int $limit Maximum number of raw rows returned across all groups; defaults to 500.
  * @return list<array<string,int|string|null>> Descending raw log rows matching the requested hashes.
  */
 function admin_log_group_member_rows(
     array $groupHashes,
-    int $limit = 500,
+    int $limit = ADMIN_LOG_GROUP_MEMBER_ROWS_DEFAULT_LIMIT,
 ): array {
     if ($groupHashes === [] || !admin_log_schema_ready()) {
         return [];
@@ -691,8 +727,8 @@ function admin_log_group_member_rows(
 /**
  * Attach grouped member rows to grouped summary entries.
  *
- * @param array $logs Logs value.
- * @return array Structured result data for the caller.
+ * @param list<array{group_count?:int|string|null,group_hash?:string|null,...}> $logs Representative grouped log rows.
+ * @return list<array{group_count?:int|string|null,group_hash?:string|null,group_members?:list<array{...}>,...}> The same rows with their fetched member rows attached when a group has multiple entries.
  */
 function admin_log_attach_group_members(array $logs): array
 {
@@ -798,7 +834,7 @@ function admin_log_cleanup_retention(
 /**
  * Return every admin log row available to the logs subsystem for full exports.
  *
- * @return array Structured result data for the caller.
+ * @return list<array{id?:int|string|null,created_at?:string|null,status?:string|null,level?:string|null,severity?:string|null,category?:string|null,event_key?:string|null,message?:string|null,user_id?:int|string|null,context_json?:string|null,...}> Raw Admin log database rows available for full export, or an empty list when schema is unavailable.
  */
 function admin_log_export_rows(): array
 {
@@ -811,7 +847,7 @@ function admin_log_export_rows(): array
 /**
  * Return the stable admin log export column order used by CSV and JSON metadata.
  *
- * @return array Structured result data for the caller.
+ * @return list<string> Stable field names in the CSV and JSON export order.
  */
 function admin_log_export_columns(): array
 {
@@ -892,8 +928,8 @@ function admin_log_export_normalize_entry(array $entry): array
 /**
  * Build the reusable JSON-ready admin log export payload.
  *
- * @param ?array $rows Rows to process.
- * @return array Structured result data for the caller.
+ * @param ?list<array{id?:int|string|null,created_at?:string|null,status?:string|null,level?:string|null,severity?:string|null,category?:string|null,event_key?:string|null,message?:string|null,user_id?:int|string|null,context_json?:string|null,...}> $rows Optional raw Admin log rows; null loads all rows from storage.
+ * @return array{schema:'php-gallery-admin-logs-v1',generated_at:string,row_count:int,columns:list<string>,logs:list<array{id:?int,created_at:string,status:string,status_label:string,status_updated_at:string,level:string,severity:string,category:string,event_key:string,message:string,user_id:?int,username:string,subject_type:string,subject_id:?int,request_id:string,route_name:string,fingerprint:string,http_method:string,is_ajax:int,resolved_at:string,resolution_note:string,context:array{...},context_json:string}>} JSON-ready export payload with normalized log rows.
  */
 function admin_log_export_payload(?array $rows = null): array
 {
@@ -1169,7 +1205,8 @@ function admin_log_create_export_zip_streamed(
  * Create a ZIP archive containing CSV and JSON exports of the same admin log payload.
  *
  * @param string $filePath File path filesystem path.
- * @param array $payload Payload value.
+ * @param array{schema:'php-gallery-admin-logs-v1',generated_at:string,row_count:int,columns:list<string>,logs:list<array{id:?int,created_at:string,status:string,status_label:string,status_updated_at:string,level:string,severity:string,category:string,event_key:string,message:string,user_id:?int,username:string,subject_type:string,subject_id:?int,request_id:string,route_name:string,fingerprint:string,http_method:string,is_ajax:int,resolved_at:string,resolution_note:string,context:array{...},context_json:string}>} $payload Reusable normalized Admin log export payload.
+ * @return void Attempts to write CSV and JSON members; throws when ZipArchive is unavailable, the archive cannot be opened, or the output is absent after close.
  */
 function admin_log_create_export_zip(string $filePath, array $payload): void
 {
@@ -1609,10 +1646,11 @@ function admin_log_update_status_where(
 }
 
 /**
- * Handles admin log update status logic for the gallery application.
+ * Update one Admin log's workflow status, failing when the status, schema, or row update is invalid.
  *
- * @param mixed $logId Input used by this operation.
- * @param mixed $status Input used by this operation.
+ * @param int $logId Admin log identifier.
+ * @param string $status Target key from the supported workflow statuses.
+ * @return void Returns normally only after the row update succeeds; throws on an invalid status, unavailable schema, or missing row.
  */
 function admin_log_update_status(int $logId, string $status): void
 {

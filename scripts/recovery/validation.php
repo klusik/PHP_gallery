@@ -56,7 +56,12 @@ function add_check(
     ];
 }
 
-/** Aggregate failures and gaps without treating inventory as recovery proof. */
+/**
+ * Aggregate failures and gaps without treating inventory as recovery proof.
+ *
+ * @param array{coverage:string,checks:list<array{id:string,status:string,source:string}>,...} $report In-progress recovery report retaining command-specific evidence fields.
+ * @return array{coverage:string,checks:list<array{id:string,status:string,source:string}>,status:'FAIL'|'INCOMPLETE'|'PASS',recovery_readiness:'operator_attested'|'not_proven',...} Report with aggregate status and the bounded readiness claim; other evidence fields are preserved.
+ */
 function finish_report(array $report): array
 {
     $statuses = array_column($report['checks'], 'status');

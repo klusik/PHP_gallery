@@ -46,6 +46,17 @@ use ZipArchive;
 use function Gallery\Core\run_migrations_bounded;
 
 /**
+ * Bound unattended update continuation and recovery to a short slice.
+ * Type: float
+ * Units: seconds
+ * Scope: default background continuation and recovery slice
+ * Consumers: application_update_continue_background_job
+ * Rationale: keep unattended maintenance in a shorter cooperative request slice.
+ * Value: 3.0 seconds
+ */
+const APPLICATION_UPDATE_CONTINUE_BACKGROUND_DEFAULT_BUDGET_SECONDS = 3.0;
+
+/**
  * Normalize and validate job-operation parameters before persistence.
  *
  * @param string $operation Update operation.
@@ -296,7 +307,7 @@ function application_update_start_rollback_job(
  */
 function application_update_process_job(
     string $jobId,
-    float $budgetSeconds = 8.0,
+    float $budgetSeconds = APPLICATION_UPDATE_TIME_BUDGET_DEFAULT_SECONDS,
 ): array {
     if (
         function_exists(__NAMESPACE__ . '\feature_capability_effective_enabled')
@@ -847,7 +858,9 @@ function application_update_retry_job(string $jobId, bool $automatic = false): a
  * @param float $budgetSeconds Background slice budget.
  * @return array<string,mixed>|null Safe retry, released or stopped job; null for idle or an ordinary paused manual job.
  */
-function application_update_continue_background_job(float $budgetSeconds = 3.0): ?array
+function application_update_continue_background_job(
+    float $budgetSeconds = APPLICATION_UPDATE_CONTINUE_BACKGROUND_DEFAULT_BUDGET_SECONDS,
+): ?array
 {
     $job = application_update_active_job();
     if ($job === null) {

@@ -30,23 +30,23 @@
  *   2026-09-05
  */
 
-import { setupTagSuggestions, setupGalleryLightbox } from './gallery-modules/lightbox-deferred.js?v=20261102-repeat-modes-v1';
+import { setupTagSuggestions, setupGalleryLightbox } from './gallery-modules/lightbox-deferred.js?v=20261102-repeat-modes-v3-20261203-r1';
 
 const optionalPublicModules = {
-    quickPhotoTags: './gallery-modules/quick-photo-tags.js?v=20261127-quick-tag-viewport-guard-v6',
-    votes: './gallery-modules/votes.js?v=20260512-lightbox-vote-clone-widget-v6',
-    backToTop: './gallery-modules/back-to-top.js?v=20261023-compact-scroll-v2',
-    publicHomeSearch: './gallery-modules/public-home-search.js?v=20261022-search-keyboard-v2',
-    progressiveThumbnailRenderer: './gallery-modules/progressive-thumbnail-renderer.js?v=20260824-aspect-aware-thumbnail-selection',
-    thumbnailRenderDiagnostics: './gallery-modules/public-thumbnail-render-diagnostics.js?v=20260809-thumbnail-render-diagnostics-v1',
-    thumbnailWarmup: './gallery-modules/thumbnail-warmup.js?v=20260608-thumbnail-warmup-v1',
-    heroTags: './gallery-modules/hero-tags.js?v=20261005-hero-info-panel-v2',
-    viewerFavourites: './gallery-modules/viewer-favourites.js?v=20260818-viewer-favourites-v1',
-    galleryDownload: './gallery-modules/gallery-download.js?v=20260903-download-capability-stage4-v1',
+    quickPhotoTags: './gallery-modules/quick-photo-tags.js?v=20261127-quick-tag-viewport-guard-v6-20261203-r1',
+    votes: './gallery-modules/votes.js?v=20260512-lightbox-vote-clone-widget-v6-20261203-r1',
+    backToTop: './gallery-modules/back-to-top.js?v=20261023-compact-scroll-v2-20261203-r1',
+    publicHomeSearch: './gallery-modules/public-home-search.js?v=20261022-search-keyboard-v2-20261203-r1',
+    progressiveThumbnailRenderer: './gallery-modules/progressive-thumbnail-renderer.js?v=20260824-aspect-aware-thumbnail-selection-v2-20261203-r1',
+    thumbnailRenderDiagnostics: './gallery-modules/public-thumbnail-render-diagnostics.js?v=20260809-thumbnail-render-diagnostics-v3-20261203-r1',
+    thumbnailWarmup: './gallery-modules/thumbnail-warmup.js?v=20260608-thumbnail-warmup-v1-20261203-r1',
+    heroTags: './gallery-modules/hero-tags.js?v=20261005-hero-info-panel-v2-20261203-r1',
+    viewerFavourites: './gallery-modules/viewer-favourites.js?v=20260818-viewer-favourites-v1-20261203-r1',
+    galleryDownload: './gallery-modules/gallery-download.js?v=20260903-download-capability-stage4-v3-20261203-r1',
     ofpViewer: './gallery-modules/simbrief-ofp-viewer.js?v=20261008-ofp-keyboard-repeat',
     publicContentWidgets: './gallery-modules/public-content-widgets.js?v=20261023-discovery-clearance-v1',
     music: './gallery-modules/gallery-music-player.js?v=20261102-repeat-modes-v1',
-    mediaPanels: './gallery-modules/gallery-media-panels.js?v=20261024-short-presentation-v1',
+    mediaPanels: './gallery-modules/gallery-media-panels.js?v=20261024-short-presentation-v1-20261203-r1',
 };
 
 /**
@@ -56,7 +56,8 @@ const optionalPublicModules = {
  * entrypoint aligned with the legacy gallery.js lifecycle for code that
  * measures DOM nodes or upgrades server-rendered media.
  *
- * @param {() => void} callback Feature setup function that expects parsed DOM nodes.
+ * @param {function():void} callback Feature setup function that expects parsed DOM nodes.
+ * @return {void} Runs the callback immediately or installs a one-time DOMContentLoaded handler.
  */
 function runWhenDomReady(callback) {
     if (document.readyState === 'loading') {
@@ -83,6 +84,7 @@ function publicFeatureMarkupExists(selector) {
  * @param {string} moduleUrl Browser module URL relative to this entrypoint.
  * @param {string} exportName Named setup function exported by the target module.
  * @param {string} selector CSS selector that proves the feature is present.
+ * @return {void} Starts the optional module import only when its required markup exists.
  */
 function setupOptionalPublicFeature(moduleUrl, exportName, selector) {
     if (!publicFeatureMarkupExists(selector)) {

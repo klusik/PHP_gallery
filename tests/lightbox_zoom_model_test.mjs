@@ -43,7 +43,12 @@ import {
     zoomLightboxStateAtPhotoAnchor,
 } from '../public/assets/gallery-modules/lightbox-zoom-model.js';
 
-/** Throw when a zoom-model expectation fails. */
+/**
+ * Throw when a zoom-model expectation fails.
+ * @param {boolean} condition Assertion result.
+ * @param {string} message Failure description.
+ * @returns {void} No value when the condition holds.
+ */
 function assert(condition, message) {
     if (!condition) {
         throw new Error(message);

@@ -99,7 +99,9 @@ function auth_throttle_subject_hash(string $subject): string
 /**
  * Return the current anonymous visitor hash used for visitor-level throttling.
  *
- * @return string Text result for the caller.
+ * @param string $remoteAddress Address used only when the visitor context service is unavailable; defaults to an empty string.
+ * @return string Stable visitor hash from the visitor context service, or a
+ *     hash derived from the supplied remote address when that service is absent.
  */
 function auth_throttle_visitor_subject(string $remoteAddress = ''): string
 {
@@ -148,6 +150,9 @@ function auth_throttle_policy(string $bucket): array
 
 /**
  * Remove expired throttle rows so the table stays small.
+ *
+ * @return void Deletes rows older than the 24-hour cleanup cutoff when the
+ *     throttle schema is available; otherwise leaves storage untouched.
  */
 function auth_throttle_cleanup(): void
 {
@@ -256,7 +261,8 @@ function auth_throttle_record_attempt(string $bucket, string $subject): void
  * Clear throttle rows after a successful login.
  *
  * @param string $bucket Bucket value.
- * @param string $subject Subject value.
+ * @param string $subject Raw subject used to derive the persisted hash.
+ * @return void Deletes the matching bucket/hash row when storage is available.
  */
 function auth_throttle_clear(string $bucket, string $subject): void
 {

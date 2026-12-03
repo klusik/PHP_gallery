@@ -44,16 +44,35 @@ use function Gallery\Core\is_dng_image_path;
 use function Gallery\Core\path_inside;
 use function Gallery\Models\thumbnail_metadata_model_legacy_jpg_inventory;
 
+/**
+ * Name the setting that selects stored-thumbnail compatibility behavior.
+ * Type: string. Units: app-setting key. Scope: site-level thumbnail pipeline.
+ * Consumers: compatibility mode read and save helpers.
+ * Rationale: Keep the persisted setting key stable across installations.
+ */
 const THUMBNAIL_COMPATIBILITY_SETTING = 'thumbnail_compatibility_mode';
 
+/**
+ * Identify the modern WebP-only thumbnail compatibility mode.
+ * Type: string. Units: mode identifier. Scope: site-level thumbnail pipeline.
+ * Consumers: mode validation, extension selection, and derivative inspection.
+ * Rationale: Preserve the current modern derivative policy as a stable value.
+ */
 const THUMBNAIL_COMPATIBILITY_MODERN = 'modern';
 
+/**
+ * Identify the legacy JPG/WebP compatibility mode.
+ * Type: string. Units: mode identifier. Scope: site-level thumbnail pipeline.
+ * Consumers: mode validation, extension selection, and derivative inspection.
+ * Rationale: Preserve existing JPG derivatives for installations using legacy
+ *     compatibility behavior.
+ */
 const THUMBNAIL_COMPATIBILITY_LEGACY = 'legacy';
 
 /**
  * Return supported thumbnail compatibility modes.
  *
- * @return array<int string>.
+ * @return list<'modern'|'legacy'> Supported compatibility mode identifiers.
  */
 function thumbnail_compatibility_modes(): array
 {

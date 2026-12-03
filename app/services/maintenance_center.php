@@ -95,19 +95,48 @@ const MAINTENANCE_CENTER_ATTACHMENT_USAGE_WEIGHT = 25;
  */
 const MAINTENANCE_CENTER_CACHE_LIFECYCLE_SLICES = 32;
 
-/** Terminal job history retained by normal maintenance. */
+/**
+ * Retain terminal Maintenance Center job history for the supported interval.
+ * Type: int. Units: days. Scope: one installation's terminal job records.
+ * Consumers: history analysis, cleanup cutoff, and status reporting.
+ * Rationale: Ninety days preserves a useful troubleshooting window while
+ *     keeping terminal history bounded.
+ */
 const MAINTENANCE_CENTER_HISTORY_RETENTION_DAYS = 90;
 
-/** Conservative web-maintenance classification threshold for one physical DB table operation. */
+/**
+ * Exclude very large database tables from routine physical optimization.
+ * Type: int. Units: bytes. Scope: one table in a Maintenance Center plan.
+ * Consumers: physical optimization analysis and pre-mutation recheck.
+ * Rationale: Tables at or above 256 MiB require explicit/operator-level
+ *     handling because they can exceed a bounded web maintenance request.
+ */
 const MAINTENANCE_CENTER_LARGE_TABLE_BYTES = 268435456;
 
-/** Minimum DATA_FREE signal used for the normal recommended OPTIMIZE set. */
+/**
+ * Require this minimum reclaimable-space estimate before recommending OPTIMIZE.
+ * Type: int. Units: bytes. Scope: one eligible physical database table.
+ * Consumers: physical reclaim recommendation analysis.
+ * Rationale: One MiB filters negligible DATA_FREE estimates while preserving
+ *     the existing additional ratio and absolute-space recommendation gates.
+ */
 const MAINTENANCE_CENTER_RECOMMEND_RECLAIM_BYTES = 1048576;
 
-/** Logical database cleanup batch size per browser request. */
+/**
+ * Bound logical database cleanup work in one Maintenance Center step.
+ * Type: int. Units: rows per cleanup batch. Scope: one browser continuation.
+ * Consumers: Maintenance Center database logical cleanup execution.
+ * Rationale: 250 rows preserve bounded request work and durable continuation.
+ */
 const MAINTENANCE_CENTER_DB_CLEANUP_BATCH = 250;
 
-/** Maximum recent activity entries persisted in one job row. */
+/**
+ * Bound recent activity entries kept in one Maintenance Center job row.
+ * Type: int. Units: entries. Scope: one job's persisted activity history.
+ * Consumers: activity append and state persistence.
+ * Rationale: Eighty recent entries retain useful progress context without
+ *     unbounded job state growth.
+ */
 const MAINTENANCE_CENTER_ACTIVITY_LIMIT = 80;
 
 /**
@@ -162,7 +191,12 @@ function maintenance_center_json_decode(?string $value): array
     return $decoded;
 }
 
-/** Return the current application version used for stale-plan protection. */
+/**
+ * Return the current application version used for stale-plan protection.
+ *
+ * @return string Current CMS_VERSION value, or 'unknown' when the version
+ *     constant is unavailable.
+ */
 function maintenance_center_app_version(): string
 {
     $constant = 'Gallery\\Core\\CMS_VERSION';

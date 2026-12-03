@@ -51,6 +51,12 @@ if (
 /**
  * Fail the regression script with one precise contract message.
  */
+/**
+ * Assert a lightbox metadata lifecycle invariant.
+ * @param bool $condition Whether the expected lifecycle state holds.
+ * @param string $message Failure description.
+ * @return void Returns normally when the invariant holds.
+ */
 function lightbox_metadata_assert(bool $condition, string $message): void
 {
     if ($condition) {

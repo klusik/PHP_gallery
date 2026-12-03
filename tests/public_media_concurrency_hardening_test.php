@@ -56,7 +56,10 @@ use function Gallery\Services\schema_inspection_store_table_snapshots;
 use function Gallery\Services\schema_inspection_table;
 
 /**
- * Fail the regression script with one precise contract message.
+ * Fail the regression script with one precise concurrency contract message.
+ * @param bool $condition Whether the expected concurrency behavior holds.
+ * @param string $message Diagnostic for a failed expectation.
+ * @return void Returns normally when true; otherwise writes to STDERR and exits.
  */
 function public_media_concurrency_assert(bool $condition, string $message): void
 {

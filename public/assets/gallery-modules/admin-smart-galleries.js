@@ -32,7 +32,10 @@
  * @typedef {{form:HTMLFormElement,hidden:HTMLInputElement,root:HTMLElement,rules:SmartRuleNode,catalog:Record<string,{label:string,kind:string,operators:string[],operator_labels?:Record<string,string>}>,tags:Array<{id:number|string,name:string}>,photoTags:Array<{id:number|string,name:string}>,galleries:Array<{id:number|string,title:string,folder_path?:string}>,labels:Record<string,string>}} SmartRuleEditor
  */
 
-/** Return a human-readable label for one stable identifier. */
+/** Return a human-readable label for one stable identifier.
+ * @param {string|number} value Stable identifier or operator value.
+ * @returns {string} Readable title-cased label.
+ */
 function label(value) {
     return String(value).replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
@@ -60,13 +63,19 @@ function selectHtml(values, selected, labels = {}) {
     return values.map(/** Format one catalog option. @param {string} value Stable option ID. @return {string} Escaped markup. */ (value) => `<option value="${escapeHtml(value)}"${value === selected ? ' selected' : ''}>${escapeHtml(labels[value] || label(value))}</option>`).join('');
 }
 
-/** Return a new condition using the first supported catalog entry. */
+/** Return a new condition using the first supported catalog entry.
+ * @param {Record<string,{label:string,kind:string,operators:string[],operator_labels?:Record<string,string>}>} catalog Server-provided field/operator allowlist.
+ * @returns {SmartRuleCondition} Empty condition initialized from the first supported field and operator.
+ */
 function newCondition(catalog) {
     const field = Object.keys(catalog)[0];
     return {type: 'condition', field, operator: catalog[field].operators[0], value: ''};
 }
 
-/** Write the current rule tree into the form payload. */
+/** Write the current rule tree into the form payload.
+ * @param {SmartRuleEditor} editor Editor whose hidden input stores the canonical rule tree.
+ * @returns {void} Serializes the versioned rule document into the hidden form field.
+ */
 function synchronize(editor) {
     editor.hidden.value = JSON.stringify({version: 1, root: editor.rules});
 }
@@ -178,14 +187,20 @@ function renderValue(editor, node, container) {
     input.value = node.value ?? ''; input.setAttribute('aria-label', ruleText(editor, 'value', 'Value')); input.addEventListener('input', () => { node.value = input.value; synchronize(editor); }); container.appendChild(input);
 }
 
-/** Re-render one editor after a structural change. */
+/** Re-render one editor after a structural change.
+ * @param {SmartRuleEditor} editor Editor and canonical rule tree to render.
+ * @returns {void} Replaces the visual tree and synchronizes its hidden payload.
+ */
 function renderEditor(editor) {
     editor.root.replaceChildren();
     renderNode(editor, editor.rules, editor.root);
     synchronize(editor);
 }
 
-/** Initialize Smart Gallery presentation controls using the same range semantics as physical galleries. */
+/** Initialize Smart Gallery presentation controls using the same range semantics as physical galleries.
+ * @param {HTMLFormElement} form Smart Gallery edit form containing presentation controls.
+ * @returns {void} Binds local controls and synchronizes their visibility and range semantics.
+ */
 function setupSmartGalleryPresentation(form) {
     const presentationToggle = form.querySelector('[data-smart-gallery-presentation-toggle]');
     const presentationFields = form.querySelector('[data-smart-gallery-presentation-fields]');

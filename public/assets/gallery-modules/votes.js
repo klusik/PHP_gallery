@@ -102,6 +102,7 @@ function currentVoteForForm(form) {
  *
  * @param {number|string} imageId Image ID returned by the server.
  * @param {number|string} vote Current viewer vote returned by the server.
+ * @return {void} Updates each matching vote form's active button and aria-pressed state.
  */
 function syncVoteFormsForImage(imageId, vote) {
     document.querySelectorAll('[data-vote-form]').forEach((form) => {
@@ -125,6 +126,7 @@ function syncVoteFormsForImage(imageId, vote) {
  *
  * @param {HTMLFormElement} form Vote form currently being submitted.
  * @param {HTMLButtonElement|null} submitter Button that initiated the vote, when available.
+ * @return {Promise<void>} Resolves after the vote request updates matching UI and emits its result event.
  */
 async function submitVoteForm(form, submitter = null) {
     if (form.dataset.voteSubmitting === '1') {
@@ -188,6 +190,7 @@ async function submitVoteForm(form, submitter = null) {
  * those values back to every matching public card first, then emits a CustomEvent
  * so stateful modules such as the lightbox can update their own controls without
  * this small module needing to import the full viewer implementation.
+ * @return {void} Installs delegated submit and capture-phase click handlers once per document.
  */
 export function setupVoteForms() {
     if (document.documentElement.dataset.voteFormsBound === '1') {

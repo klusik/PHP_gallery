@@ -25,7 +25,10 @@
 declare(strict_types=1);
 
 namespace Gallery\Core {
-    /** Return mutable viewer configuration for the focused wrapper test. */
+    /** Return mutable viewer configuration for the focused wrapper test.
+     *
+     * @return array<string,mixed> Viewer-account configuration fixture.
+     */
     function cms_config(): array
     {
         return $GLOBALS['viewer_feature_wrapper_config'] ?? [];
@@ -43,7 +46,10 @@ namespace Gallery\Core {
         );
     }
 
-    /** Deterministic SQL timestamp stub required only for symbol binding. */
+    /** Deterministic SQL timestamp stub required only for symbol binding.
+     *
+     * @return string Fixed SQL datetime used for deterministic service behavior.
+     */
     function now_sql(): string
     {
         return '2026-08-19 16:00:00';
@@ -90,7 +96,12 @@ namespace Gallery\Services {
             : $default;
     }
 
-    /** Persist one in-memory app setting for the focused feature test. */
+    /** Persist one in-memory app setting for the focused feature test.
+     *
+     * @param string $key Setting identifier to update.
+     * @param string $value Stored setting value.
+     * @return void Subsequent fixture reads observe the new value.
+     */
     function set_app_setting(string $key, string $value): void
     {
         $GLOBALS['viewer_feature_wrapper_settings'][$key] = $value;
@@ -110,7 +121,12 @@ namespace {
     use function Gallery\Services\viewer_accounts_enabled;
     use function Gallery\Services\viewer_registration_mode;
 
-    /** Throw when one global viewer-wrapper expectation fails. */
+    /** Throw when one global viewer-wrapper expectation fails.
+     *
+     * @param bool $condition Whether the checked wrapper contract holds.
+     * @param string $label Failure context shown when the condition is false.
+     * @return void Returns normally when the expectation holds.
+     */
     function viewer_feature_wrapper_assert(bool $condition, string $label): void
     {
         if (!$condition) {

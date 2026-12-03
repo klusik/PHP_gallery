@@ -98,11 +98,34 @@ use function Gallery\Views\view_render_admin_thumbnail_maintenance_notice;
 use function Gallery\Services\admin_log_event;
 
 /**
- * Admin thumbnail controller model.
+ * Bound a single request that inspects the full thumbnail inventory.
+ * Type: int. Units: seconds. Scope: full Admin dry-run thumbnail inventory.
+ * Consumers: cms_admin_check_thumbnail_maintenance().
+ * Rationale: preserve its existing five-minute request ceiling.
+ */
+const ADMIN_THUMBNAIL_CHECK_TIME_LIMIT_SECONDS = 300;
+
+/**
+ * Bound one dry-run batch while the browser advances the thumbnail inventory.
+ * Type: int. Units: seconds. Scope: one batched Admin thumbnail inventory request.
+ * Consumers: cms_admin_check_thumbnail_maintenance_batch().
+ * Rationale: preserve the existing two-minute batch request ceiling.
+ */
+const ADMIN_THUMBNAIL_BATCH_TIME_LIMIT_SECONDS = 120;
+
+/**
+ * Expire stale thumbnail repair queues from the Admin session.
+ * Type: int. Units: seconds. Scope: session-backed thumbnail repair queue.
+ * Consumers: cms_admin_thumbnail_repair_queue_prune() default lifetime.
+ * Rationale: preserve the existing one-hour recovery window for queued repairs.
+ */
+const ADMIN_THUMBNAIL_REPAIR_QUEUE_TTL_SECONDS = 3600;
+
+/**
+ * Render the prepared thumbnail maintenance summary through its view owner.
  *
- * This module renders thumbnail maintenance notices and handles manual or batched thumbnail generation requests.
- *
- * @param array $summary Summary value.
+ * @param array{images_with_missing:int,missing_variants:int,limited:bool,images_scanned?:int,inventory_fingerprint?:string,webp_skipped?:int} $summary Prepared dry-run thumbnail report values used by the notice.
+ * @return void Delegate notice markup rendering to the view.
  */
 function render_admin_thumbnail_maintenance_notice(array $summary): void
 {
@@ -159,6 +182,8 @@ function cms_admin_dismiss_thumbnail_notice(): void
 
 /**
  * Run a dry thumbnail inventory check without generating thumbnails.
+ *
+ * @return void Store the report and redirect to the maintenance tab.
  */
 function cms_admin_check_thumbnail_maintenance(): void
 {
@@ -174,7 +199,7 @@ function cms_admin_check_thumbnail_maintenance(): void
         return;
     }
 
-    @set_time_limit(300);
+    @set_time_limit(ADMIN_THUMBNAIL_CHECK_TIME_LIMIT_SECONDS);
     // $report stores a full dry-run inventory grouped by gallery.
     $report = thumbnail_maintenance_check_report(null, 0);
     thumbnail_maintenance_store_last_check($report);
@@ -197,7 +222,7 @@ function cms_admin_check_thumbnail_maintenance_batch(): void
     $bufferLevel = ob_get_level();
     ob_start();
     try {
-        @set_time_limit(120);
+        @set_time_limit(ADMIN_THUMBNAIL_BATCH_TIME_LIMIT_SECONDS);
 
         // $jobToken scopes the server-side aggregate to one browser progress run.
         $jobToken = preg_replace(
@@ -411,7 +436,9 @@ function cms_admin_record_thumbnail_check_completion(array $report): void
  * @param int $ttlSeconds Queue lifetime in seconds.
  * @return void Removes expired or malformed repair queues from the session.
  */
-function cms_admin_thumbnail_repair_queue_prune(int $ttlSeconds = 3600): void
+function cms_admin_thumbnail_repair_queue_prune(
+    int $ttlSeconds = ADMIN_THUMBNAIL_REPAIR_QUEUE_TTL_SECONDS,
+): void
 {
     if (
         !isset($_SESSION['thumbnail_maintenance_repair_jobs'])
@@ -1115,6 +1142,8 @@ function cms_admin_create_thumbnails_batch(): void
  *
  * The browser-driven thumbnail endpoint must not call verify_csrf(), because that
  * helper exits with a plain-text body and would corrupt the JSON completion path.
+ *
+ * @return bool True only when the submitted token matches the active session token.
  */
 function cms_admin_thumbnail_csrf_valid(): bool
 {
@@ -1130,6 +1159,7 @@ function cms_admin_thumbnail_csrf_valid(): bool
  * no public context list. Side-panel gallery jobs always carry one stable id.
  *
  * @param array<string, mixed> $post Submitted thumbnail request.
+ * @return int Positive gallery identifier, or zero when absent/invalid.
  */
 function cms_admin_thumbnail_explicit_gallery_id(array $post): int
 {

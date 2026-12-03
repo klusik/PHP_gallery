@@ -894,7 +894,8 @@ function view_render_admin_dashboard_deferred_read(
  *
  * Used by server-rendered view helpers.
  *
- * @param array $notices Notices value.
+ * @param list<string> $notices Prepared localized notice strings.
+ * @return void Emit each non-empty notice as escaped dashboard markup.
  */
 function view_render_admin_dashboard_notices(array $notices): void
 {
@@ -1459,7 +1460,10 @@ function view_render_admin_devmode_card(
 }
 
 /**
- * Render the admin dev mode panel.
+ * Render the Admin Development Diagnostics panel.
+ *
+ * @param array<string,mixed> $model Prepared dashboard data consumed by the diagnostics card.
+ * @return void Emit the panel shell and its prepared diagnostics card.
  */
 function view_render_admin_devmode_panel(array $model = []): void
 {

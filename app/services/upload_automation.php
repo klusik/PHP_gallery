@@ -647,7 +647,9 @@ function upload_automation_request_token(
 /**
  * Convert uploaded files from either images[] or image into the existing upload service shape.
  *
- * @return ?array Structured result data for the caller.
+ * @param ?array{name:list<string>,type:list<string>,tmp_name:list<string>,error:list<int>,size:list<int>,full_path?:list<string>} $images PHP multi-file upload group; passed through unchanged when present.
+ * @param ?array{name:string,type:string,tmp_name:string,error:int,size:int} $image PHP single-file upload entry used only when images[] is absent.
+ * @return ?array{name:list<string>,type:list<string>,tmp_name:list<string>,error:list<int>,size:list<int>,full_path?:list<string>} Normalized multi-file shape, or null when no valid single or multi-file entry is supplied.
  */
 function upload_automation_uploaded_files(?array $images, ?array $image): ?array
 {
@@ -769,7 +771,7 @@ function upload_automation_sim_camera_metadata(array $input): ?array
 /**
  * Parse one finite floating-point POST field.
  *
- * @param string $name Name value.
+ * @param scalar|array<array-key,mixed>|null $raw Raw submitted field; arrays are rejected and other supported scalar values are string-coerced before numeric validation.
  * @return ?float Numeric result for the caller.
  */
 function upload_automation_float_field(mixed $raw): ?float

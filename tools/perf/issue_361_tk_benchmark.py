@@ -365,6 +365,7 @@ class ProgressCheckpoint(TypedDict):
     raw_event_count: int
 
 
+# Purpose: Bound memory use while streaming file contents into the benchmark digest.
 # Streaming digest block-size policy.
 # Type: int.
 # Units: bytes. Scope: one file hash operation.
@@ -379,6 +380,7 @@ HASH_READ_BLOCK_BYTES = 1048576
 # Rationale: retain useful failure context without flooding CI output.
 DIAGNOSTIC_TAIL_CHARS = 2000
 
+# Purpose: Stop an individual GUI workload that fails to complete.
 # Workload process timeout policy.
 # Type: int.
 # Units: seconds. Scope: one workload subprocess.
@@ -386,6 +388,7 @@ DIAGNOSTIC_TAIL_CHARS = 2000
 # Rationale: stop a hung GUI fixture while preserving time for report validation.
 PROCESS_TIMEOUT_SECONDS = 90
 
+# Purpose: Bound total hosted runner occupancy for the benchmark matrix.
 # Whole-run deadline policy.
 # Type: int.
 # Units: seconds. Scope: one benchmark driver invocation.

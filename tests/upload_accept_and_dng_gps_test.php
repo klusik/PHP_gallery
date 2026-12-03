@@ -65,6 +65,7 @@ require_once __DIR__ . '/../app/services/exif.php';
  *
  * @param bool $condition Condition value.
  * @param string $message Message value.
+ * @return void Continues when the check passes and otherwise exits with the supplied diagnostic.
  */
 function assert_upload_dng_true(bool $condition, string $message): void
 {
@@ -134,9 +135,10 @@ function assert_upload_dng_invalid_argument(
 /**
  * Write one byte string into a binary buffer.
  *
- * @param string $buffer Buffer value.
- * @param int $offset Starting offset.
- * @param string $value Value to process.
+ * @param string $buffer Binary buffer updated by reference.
+ * @param int $offset Zero-based byte offset to replace.
+ * @param string $value Bytes written at the offset.
+ * @return void Mutates the buffer in place without returning a value.
  */
 function test_buffer_put(string &$buffer, int $offset, string $value): void
 {
@@ -167,8 +169,8 @@ function test_tiff_entry(
 /**
  * Build little-endian rational values.
  *
- * @param array $values Values value.
- * @return string Text result for the caller.
+ * @param list<array{0:int,1:int}> $values Ordered numerator/denominator pairs to encode as little-endian uint32 values.
+ * @return string Packed little-endian numerator and denominator values.
  */
 function test_tiff_rationals(array $values): string
 {

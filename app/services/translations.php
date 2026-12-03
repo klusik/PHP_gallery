@@ -52,18 +52,60 @@ use function Gallery\Core\session_context_get;
 use function Gallery\Core\session_context_remove;
 use function Gallery\Core\session_context_set;
 
+/**
+ * Name the legacy language-preference cookie shared with Admin language state.
+ * Type: string. Units: cookie name. Scope: application language preference.
+ * Consumers: public and administrator cookie intent builders.
+ * Rationale: Preserve compatibility with callers that read the legacy cookie.
+ */
 const CMS_LANGUAGE_COOKIE = 'cms_language';
 
+/**
+ * Name the cookie carrying the administrator language preference.
+ * Type: string. Units: cookie name. Scope: administrator language preference.
+ * Consumers: administrator cookie intent builder.
+ * Rationale: Keep Admin preference isolated while retaining its current key.
+ */
 const CMS_ADMIN_LANGUAGE_COOKIE = 'cms_admin_language';
 
+/**
+ * Name the cookie carrying the visitor's public language preference.
+ * Type: string. Units: cookie name. Scope: public visitor language preference.
+ * Consumers: public-language cookie intent and normalization helpers.
+ * Rationale: Keep visitor preference distinct from administrator language.
+ */
 const CMS_PUBLIC_LANGUAGE_COOKIE = 'cms_public_language';
 
+/**
+ * Define the language codes exposed by the language selection helpers.
+ * Type: list<string>. Units: ISO 639-1 language codes. Scope: installed UI.
+ * Consumers: normalization, availability checks, and public selector options.
+ * Rationale: These are the four catalogs maintained by this installation.
+ */
 const CMS_SELECTABLE_LANGUAGES = ['en', 'cs', 'de', 'sv'];
 
+/**
+ * Name the setting that controls the public language selector.
+ * Type: string. Units: app-setting key. Scope: public UI preference.
+ * Consumers: selector enablement reads and writes.
+ * Rationale: Keep the persisted setting key stable across requests.
+ */
 const CMS_PUBLIC_LANGUAGE_SELECTOR_ENABLED_KEY = 'public_language_selector_enabled';
 
+/**
+ * Name the setting storing languages enabled in the public selector.
+ * Type: string. Units: app-setting key. Scope: public UI preference.
+ * Consumers: selector language configuration reads and writes.
+ * Rationale: Keep the persisted setting key stable across requests.
+ */
 const CMS_PUBLIC_LANGUAGE_SELECTOR_LANGUAGES_KEY = 'public_language_selector_languages';
 
+/**
+ * Name the setting storing the public language selector's visual preset.
+ * Type: string. Units: app-setting key. Scope: public UI preference.
+ * Consumers: selector design configuration reads and writes.
+ * Rationale: Keep the persisted setting key stable across requests.
+ */
 const CMS_PUBLIC_LANGUAGE_SELECTOR_DESIGN_KEY = 'public_language_selector_design';
 
 /**
@@ -506,6 +548,9 @@ function translation_language_json_path(string $language): string
 
 /**
  * Clear the in-request language and pack discovery caches after admin edits.
+ *
+ * @return void Increments the cache version so later reads rebuild their
+ *     request-local catalog and pack lists.
  */
 function translation_clear_runtime_cache(): void
 {
@@ -972,7 +1017,7 @@ function translation_public_language_cookie_intent(
  * Build administrator-language cookie transport instructions.
  *
  * @param string $language Valid normalized language code.
- * @return array<int,array{name:string,value:string,expires:int,path:string,httponly:bool,samesite:string}>
+ * @return list<array{name:string,value:string,expires:int,path:string,httponly:bool,samesite:'Lax'}> Two cookie instructions on a valid language, or an empty list when the code is unsupported.
  */
 function translation_admin_language_cookie_intents(string $language): array
 {
@@ -1477,11 +1522,11 @@ function translation_language_coverage(string $language): array
 
     $defaultKeys = array_values(array_filter(
         array_keys($defaultStrings),
-        static fn($key): bool => is_string($key) && $key !== '_language_name',
+        static fn(int|string $key): bool => is_string($key) && $key !== '_language_name',
     ));
     $languageKeys = array_values(array_filter(
         array_keys($languageStrings),
-        static fn($key): bool => is_string($key) && $key !== '_language_name',
+        static fn(int|string $key): bool => is_string($key) && $key !== '_language_name',
     ));
     $missing = array_values(array_diff($defaultKeys, $languageKeys));
     $extra = array_values(array_diff($languageKeys, $defaultKeys));

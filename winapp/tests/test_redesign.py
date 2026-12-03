@@ -161,8 +161,12 @@ TEST_FLAT_DARK_MATTE_WIDTH = 20
 TEST_COMBINED_MATTE_SIZE = (160, 90)
 
 
-def load_main_module():
-    """Load the compatibility .pyw entry point without starting Tkinter."""
+def load_main_module() -> types.ModuleType:
+    """Load the compatibility entry point without starting Tkinter.
+
+    Returns:
+        types.ModuleType: Executed uploader module used by the regression fixtures.
+    """
     path = WINAPP_DIR / "gallery_watch_upload.pyw"
     loader = importlib.machinery.SourceFileLoader("gallery_watch_upload_test", str(path))
     spec = importlib.util.spec_from_loader(loader.name, loader)
@@ -3406,7 +3410,12 @@ class ConfigStateTests(unittest.TestCase):
             restored = MAIN.ConfigStore(path).load()
             self.assertEqual(saved.to_dict(), restored.to_dict())
 
-    def test_config_migration_preserves_legacy_keys_and_clamps_new_values(self):
+    def test_config_migration_preserves_legacy_keys_and_clamps_new_values(self) -> None:
+        """Preserve legacy values while clamping new configuration fields.
+
+        Returns:
+            None: Confirms migrated schema, credentials and bounded preferences.
+        """
         payload = {
             "gallery_url": "https://example.test",
             "api_key": "secret",
@@ -3444,7 +3453,12 @@ class ConfigStateTests(unittest.TestCase):
             migrated["activity_history_limit"],
         )
 
-    def test_atomic_state_write_and_restart_job_recovery(self):
+    def test_atomic_state_write_and_restart_job_recovery(self) -> None:
+        """Persist queued job state and restore it from the durable store.
+
+        Returns:
+            None: Verifies the recovered job retains its identity and queued item.
+        """
         with tempfile.TemporaryDirectory() as tmp:
             state = Path(tmp) / "state.json"
             atomic_write_json(state, {"schema_version": 2, "uploaded_paths": {}, "uploaded_hashes": {}, "failures": {}, "jobs": {}, "recent_events": []})
@@ -3461,7 +3475,12 @@ class ConfigStateTests(unittest.TestCase):
             self.assertEqual([job.id], [entry.id for entry in recovered])
             self.assertEqual("queued", recovered[0].items[0].state)
 
-    def test_malformed_state_is_quarantined(self):
+    def test_malformed_state_is_quarantined(self) -> None:
+        """Move malformed upload state aside during recovery.
+
+        Returns:
+            None: Confirms defaults load and one malformed-state backup remains.
+        """
         with tempfile.TemporaryDirectory() as tmp:
             state = Path(tmp) / "upload_state.json"
             state.write_text("{broken", encoding="utf-8")
@@ -3470,7 +3489,12 @@ class ConfigStateTests(unittest.TestCase):
             quarantined = list(Path(tmp).glob("upload_state.json.malformed-*"))
             self.assertEqual(1, len(quarantined))
 
-    def test_secret_and_path_redaction(self):
+    def test_secret_and_path_redaction(self) -> None:
+        """Remove credentials and local path details from diagnostic text.
+
+        Returns:
+            None: Confirms secrets and private filenames are redacted explicitly.
+        """
         secret = "API-KEY-123"
         source = f"API key: {secret}\nAuthorization=Bearer-X\nC:\\Users\\Someone\\Pictures\\private.jpg"
         redacted = redact_text(source, [secret], redact_paths=True)
@@ -3842,13 +3866,23 @@ class URLAndUploadStateTests(unittest.TestCase):
             self.assertIn(b'legacy-image-bytes', sent.data)
             self.assertEqual('pgu_fixture_legacy', store.load().api_key)
 
-    def test_url_normalization(self):
+    def test_url_normalization(self) -> None:
+        """Normalize unsupported, host-only and alternate upload addresses.
+
+        Returns:
+            None: Confirms accepted routes map to the canonical legacy endpoint.
+        """
         self.assertEqual("", MAIN.normalize_upload_url("ftp://example.test/gallery"))
         self.assertEqual("https://example.test/index.php?page=upload_automation_upload", MAIN.normalize_upload_url("example.test"))
         self.assertEqual("https://example.test/index.php?page=upload_automation_upload", MAIN.normalize_upload_url("https://example.test/index.php"))
         self.assertEqual("https://example.test/index.php?page=upload_automation_upload", MAIN.normalize_upload_url("https://example.test/api/upload"))
 
-    def test_config_store_migrates_clean_api_alias_to_canonical_query_endpoint(self):
+    def test_config_store_migrates_clean_api_alias_to_canonical_query_endpoint(self) -> None:
+        """Persist a clean upload alias as the canonical query endpoint.
+
+        Returns:
+            None: Confirms in-memory configuration and saved JSON use the same URL.
+        """
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "config.json"
             config = MAIN.WatcherConfig(gallery_url="https://example.test/api/upload", api_key="pgu_secret")
@@ -3858,7 +3892,12 @@ class URLAndUploadStateTests(unittest.TestCase):
             persisted = json.loads(path.read_text(encoding="utf-8"))
             self.assertEqual("https://example.test/index.php?page=upload_automation_upload", persisted["gallery_url"])
 
-    def test_endpoint_candidates_canonicalize_clean_route_and_add_safe_alternate(self):
+    def test_endpoint_candidates_canonicalize_clean_route_and_add_safe_alternate(self) -> None:
+        """Order canonical legacy and clean API endpoint candidates safely.
+
+        Returns:
+            None: Checks canonical URLs and their same-origin alternate routes.
+        """
         self.assertEqual(
             [
                 "https://example.test/index.php?page=upload_automation_upload",
@@ -3874,7 +3913,12 @@ class URLAndUploadStateTests(unittest.TestCase):
             MAIN.upload_endpoint_candidates("https://example.test/gallery/api/upload"),
         )
 
-    def test_extension_filtering_and_recursion_default(self):
+    def test_extension_filtering_and_recursion_default(self) -> None:
+        """Filter unsupported files and honor recursive folder discovery.
+
+        Returns:
+            None: Confirms flat and recursive scans report the expected images.
+        """
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "a.jpg").write_bytes(b"a")
@@ -4432,7 +4476,12 @@ class URLAndUploadStateTests(unittest.TestCase):
         self.assertEqual(2, wait.call_count)
         self.assertFalse(worker._claim_uncertain.is_set())
 
-    def test_upload_state_hash_dedup_and_retry_backoff(self):
+    def test_upload_state_hash_dedup_and_retry_backoff(self) -> None:
+        """Deduplicate successful uploads and enforce retry backoff by hash.
+
+        Returns:
+            None: Checks receipts and permits retry after source content changes.
+        """
         with tempfile.TemporaryDirectory() as tmp:
             state_path = Path(tmp) / "state.json"
             source = Path(tmp) / "photo.jpg"
@@ -4453,12 +4502,25 @@ class URLAndUploadStateTests(unittest.TestCase):
 class ZipSafetyTests(unittest.TestCase):
     """Archive staging rejects unsafe paths and bounded-resource violations."""
 
-    def limits(self, **overrides):
+    def limits(self, **overrides: int | float) -> ArchiveLimits:
+        """Build archive limits with the requested numeric field overrides.
+
+        Args:
+            **overrides (int | float): ArchiveLimits numeric fields, such as
+                ``max_entries`` or ``max_compression_ratio``, to replace.
+        Returns:
+            ArchiveLimits: Fixture defaults combined with the supplied overrides.
+        """
         values = dict(max_entries=50, max_uncompressed_bytes=1024 * 1024, max_file_bytes=256 * 1024, max_compression_ratio=100.0)
         values.update(overrides)
         return ArchiveLimits(**values)
 
-    def test_zip_rejects_traversal_absolute_drive_and_symlink_entries(self):
+    def test_zip_rejects_traversal_absolute_drive_and_symlink_entries(self) -> None:
+        """Reject unsafe ZIP paths and symbolic links during staging.
+
+        Returns:
+            None: Confirms only the safe member is extracted and escapes stay absent.
+        """
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             archive_path = root / "input.zip"
@@ -4476,7 +4538,12 @@ class ZipSafetyTests(unittest.TestCase):
             self.assertGreaterEqual(len(result.unsafe_entries), 4)
             self.assertFalse((root / "escape.jpg").exists())
 
-    def test_zip_skips_unsupported_without_extracting(self):
+    def test_zip_skips_unsupported_without_extracting(self) -> None:
+        """Skip unsupported archive members without writing them to staging.
+
+        Returns:
+            None: Confirms only the accepted image exists in the staging directory.
+        """
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             archive_path = root / "input.zip"
@@ -4508,7 +4575,12 @@ class ZipSafetyTests(unittest.TestCase):
             self.assertEqual([], list(Path(result.staging_dir).iterdir()))
             self.assertTrue(any("entr" in warning.lower() for warning in result.warnings))
 
-    def test_zip_per_file_and_ratio_limits(self):
+    def test_zip_per_file_and_ratio_limits(self) -> None:
+        """Apply per-file size and archive compression-ratio limits.
+
+        Returns:
+            None: Confirms either limit prevents the oversized image from staging.
+        """
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             big = root / "big.zip"
@@ -4550,24 +4622,46 @@ class MediaJobLifecycleTests(unittest.TestCase):
     """Media capability and durable job state contracts."""
 
     class FakeImageModule:
-        """Minimal Pillow-like module for deterministic capability tests."""
+        """Provide only the Pillow APIs needed by capability fixtures."""
 
         @staticmethod
-        def registered_extensions():
+        def registered_extensions() -> dict[str, str]:
+            """Report the formats available to the fake image decoder.
+
+            Returns:
+                dict[str, str]: Supported suffix-to-format names for the fixture.
+            """
             return {".jpg": "JPEG", ".heic": "HEIC"}
 
         @staticmethod
-        def open(_path):
+        def open(_path: Path) -> NoReturn:
+            """Reject every local decode to model an unsupported image payload.
+
+            Args:
+                _path (Path): Candidate image path passed by the capability probe.
+            Returns:
+                NoReturn: Always raises the decoder failure used by the fixture.
+            """
             raise ValueError("decoder failed")
 
-    def test_heic_dng_capabilities_do_not_conflate_server_and_local_support(self):
+    def test_heic_dng_capabilities_do_not_conflate_server_and_local_support(self) -> None:
+        """Report server upload and local preview support independently.
+
+        Returns:
+            None: Confirms HEIC and DNG expose their distinct capability flags.
+        """
         caps = detect_suffix_capabilities({".jpg", ".heic", ".dng"}, self.FakeImageModule)
         self.assertTrue(caps[".heic"].server_uploadable)
         self.assertTrue(caps[".heic"].local_thumbnailable)
         self.assertTrue(caps[".dng"].server_uploadable)
         self.assertFalse(caps[".dng"].local_previewable)
 
-    def test_decoder_failure_is_isolated_and_still_server_uploadable(self):
+    def test_decoder_failure_is_isolated_and_still_server_uploadable(self) -> None:
+        """Keep decoder failure local while allowing server upload of the file.
+
+        Returns:
+            None: Confirms HEIC remains server-uploadable without a local preview.
+        """
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "broken.heic"
             source.write_bytes(b"broken")
@@ -4576,7 +4670,12 @@ class MediaJobLifecycleTests(unittest.TestCase):
             self.assertFalse(cap.local_previewable)
             self.assertIn("failed", cap.detail.lower())
 
-    def test_job_transitions_progress_and_recovery(self):
+    def test_job_transitions_progress_and_recovery(self) -> None:
+        """Track retryable and terminal item transitions in durable job state.
+
+        Returns:
+            None: Checks counts and recoverability as the item changes state.
+        """
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "a.jpg"
             source.write_bytes(b"1234")
@@ -5285,11 +5384,26 @@ class IsolationAndCallbackTests(unittest.TestCase):
             report.assert_called_once()
             self.assertFalse(owned.exists())
 
-    def test_tray_callbacks_schedule_on_ui_thread(self):
+    def test_tray_callbacks_schedule_on_ui_thread(self) -> None:
+        """Schedule the tray start action through the Tk event queue.
+
+        Returns:
+            None: Invoking the queued callback performs the start action.
+        """
         called = []
 
         class FakeRoot:
-            def after(self, _delay, callback):
+            """Capture Tk's scheduled callback without creating a root window."""
+
+            def after(self, _delay: int, callback: Callable[[], None]) -> None:
+                """Retain one callback requested through Tk's event queue.
+
+                Args:
+                    _delay (int): Requested delay in milliseconds.
+                    callback (Callable[[], None]): No-argument action to run later.
+                Returns:
+                    None: Stores the callback for the test to invoke explicitly.
+                """
                 called.append(callback)
 
         fake = object.__new__(MAIN.WatcherApp)
@@ -5301,9 +5415,22 @@ class IsolationAndCallbackTests(unittest.TestCase):
         called[0]()
         self.assertIn("started", called)
 
-    def test_api_key_request_blockers_are_specific(self):
+    def test_api_key_request_blockers_are_specific(self) -> None:
+        """List each active worker and connection flow blocking key changes.
+
+        Returns:
+            None: Confirms the blocker list names only currently active operations.
+        """
+
         class AliveWorker:
-            def is_alive(self):
+            """Represent a worker that is still active during the key check."""
+
+            def is_alive(self) -> bool:
+                """Report that this fixture worker is still running.
+
+                Returns:
+                    bool: Always true for the blocker test fixture.
+                """
                 return True
 
         fake = object.__new__(MAIN.WatcherApp)
@@ -5343,7 +5470,19 @@ class IsolationAndCallbackTests(unittest.TestCase):
 
         original = http_transport._gallery_key_open
 
-        def fake_urlopen(http_request, timeout):
+        def fake_urlopen(
+            http_request: http_transport.request.Request,
+            timeout: float,
+        ) -> FakeResponse:
+            """Capture one mocked API-key request and return its reply.
+
+            Args:
+                http_request (http_transport.request.Request): Request whose URL,
+                    body and credential header are inspected by the test.
+                timeout (float): Bounded transport timeout captured for assertion.
+            Returns:
+                FakeResponse: Synthetic successful API-key revocation response.
+            """
             captured["url"] = http_request.full_url
             captured["body"] = json.loads(http_request.data.decode("utf-8"))
             captured["api_key"] = http_request.get_header("X-gallery-api-key")
@@ -5441,7 +5580,12 @@ class IsolationAndCallbackTests(unittest.TestCase):
         self.assertEqual(1, MAIN.resolve_upload_worker_count(0))
         self.assertEqual(1, MAIN.resolve_upload_worker_count(8))
 
-    def test_inventory_reconciliation_only_runs_for_ambiguous_transfer_failures(self):
+    def test_inventory_reconciliation_only_runs_for_ambiguous_transfer_failures(self) -> None:
+        """Reconcile remote inventory only after ambiguous transfer failures.
+
+        Returns:
+            None: Distinguishes uncertain transport outcomes from authorization failures.
+        """
         self.assertTrue(MAIN.upload_failure_needs_inventory_reconciliation(RuntimeError("HTTP 502: Bad Gateway")))
         self.assertTrue(MAIN.upload_failure_needs_inventory_reconciliation(RuntimeError("The read operation timed out")))
         self.assertTrue(MAIN.upload_failure_needs_inventory_reconciliation(RuntimeError("Remote end closed connection without response")))
@@ -5503,7 +5647,22 @@ class IsolationAndCallbackTests(unittest.TestCase):
         original_post_json = http_transport.post_json
         original_sleep = http_transport.time.sleep
 
-        def fake_post_json(upload_url, api_key, payload, timeout_seconds=MAIN.DEFAULT_TIMEOUT_SECONDS):
+        def fake_post_json(
+            upload_url: str,
+            api_key: str,
+            payload: dict[str, JsonValue],
+            timeout_seconds: float = MAIN.DEFAULT_TIMEOUT_SECONDS,
+        ) -> NoReturn:
+            """Record one metadata request and raise its configured failure.
+
+            Args:
+                upload_url (str): Legacy upload address passed to the request.
+                api_key (str): Synthetic key passed to the request.
+                payload (dict[str, JsonValue]): Action and file data submitted.
+                timeout_seconds (float): Bounded request timeout value.
+            Returns:
+                NoReturn: The gateway or revoked-key error always aborts the request.
+            """
             calls.append((upload_url, api_key, payload))
             if len(calls) == 1:
                 raise RuntimeError("HTTP 502: <html><body><h1>502 Bad Gateway</h1></body></html>")
@@ -5539,7 +5698,20 @@ class IsolationAndCallbackTests(unittest.TestCase):
             original_generate = thumbnails.generate_local_thumbnails
             original_upload = http_transport.multipart_upload
 
-            def fake_generate(path, output_root, client_upload_id):
+            def fake_generate(
+                path: Path,
+                output_root: Path,
+                client_upload_id: str,
+            ) -> list[MAIN.LocalThumbnail]:
+                """Write and return one fake 300-pixel upload thumbnail.
+
+                Args:
+                    path (Path): Original image associated with generation.
+                    output_root (Path): Isolated root for upload derivatives.
+                    client_upload_id (str): Upload identity used as output directory.
+                Returns:
+                    list[MAIN.LocalThumbnail]: The generated thumbnail record.
+                """
                 generated = output_root / client_upload_id / "photo_thumb300.jpg"
                 generated.parent.mkdir(parents=True, exist_ok=True)
                 generated.write_bytes(b"thumb")

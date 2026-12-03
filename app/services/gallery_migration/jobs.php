@@ -97,8 +97,8 @@ function gallery_migration_normalize_job_id(string $jobId): string
  * Build a stable job id for a target gallery and source manifest.
  *
  * @param int $targetGalleryId Target gallery id identifier.
- * @param array $manifest Manifest value.
- * @return string Text result for the caller.
+ * @param array{source_instance_id?:string,source_gallery_id?:int|string,migration_id?:string,...} $manifest Source manifest identity fields used in the stable key.
+ * @return string 32-character lowercase hexadecimal hash derived from the target gallery and manifest identity fields.
  */
 function gallery_migration_job_id(int $targetGalleryId, array $manifest): string
 {

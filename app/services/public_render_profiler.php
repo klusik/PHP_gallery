@@ -67,7 +67,7 @@ function public_render_profile_enabled(): bool
 /**
  * Return the mutable profiler state for this request.
  *
- * @return array Structured result data for the caller.
+ * @return array{started_at:float,route:string,gallery_id:?int,counters:array<string,int>,timers:array<string,array{count:int,total_ms:float,max_ms:float}>,events:list<array<string,mixed>>,thumbnail_purpose_stack:list<string>,thumbnail_purposes:array<string,int>,...} Mutable request-local profiling state.
  */
 function &public_render_profile_state(): array
 {
@@ -114,7 +114,7 @@ function &public_render_profile_state(): array
  *
  * @param string $route Route value.
  * @param ?int $galleryId Gallery identifier.
- * @return void Updates request-local profiling state when profiling is enabled.
+ * @return void Updates the active request-local profile route and gallery identifier when enabled.
  */
 function public_render_profile_start(
     string $route,
@@ -133,6 +133,7 @@ function public_render_profile_start(
  * Set or update the current gallery id after the route has resolved it.
  *
  * @param ?int $galleryId Gallery identifier.
+ * @return void Sets the request-local gallery identifier when profiling is enabled.
  */
 function public_render_profile_set_gallery(?int $galleryId): void
 {
@@ -148,6 +149,7 @@ function public_render_profile_set_gallery(?int $galleryId): void
  *
  * @param string $counter Counter value.
  * @param int $amount Amount value.
+ * @return void Adds the amount to the named request-local counter when enabled.
  */
 function public_render_profile_count(string $counter, int $amount = 1): void
 {
@@ -164,7 +166,7 @@ function public_render_profile_count(string $counter, int $amount = 1): void
 /**
  * Return the active thumbnail lookup purpose label for nested public render operations.
  *
- * @return string Text result for the caller.
+ * @return string Active purpose label, `unprofiled` when disabled, or `unlabeled` when no purpose is active.
  */
 function public_render_profile_thumbnail_purpose(): string
 {
@@ -210,8 +212,8 @@ function public_render_profile_with_thumbnail_purpose(
  * @param int $size Size value.
  * @param string $format Format value.
  * @param string $kind Kind value.
- * @param float $elapsedMs Elapsed ms value.
- * @return void Updates request-local profiling state when profiling is enabled.
+ * @param float $elapsedMs Elapsed duration in milliseconds.
+ * @return void Records the thumbnail purpose, size, format, kind and elapsed duration when profiling is enabled.
  */
 function public_render_profile_record_thumbnail_purpose(
     ?string $purpose,
@@ -264,8 +266,8 @@ function public_render_profile_record_thumbnail_purpose(
  * Add elapsed time to one named timer.
  *
  * @param string $timer Timer value.
- * @param float $elapsedMs Elapsed ms value.
- * @return void Updates request-local profiling state when profiling is enabled.
+ * @param float $elapsedMs Elapsed duration in milliseconds.
+ * @return void Adds elapsed milliseconds to the named request-local timer when profiling is enabled.
  */
 function public_render_profile_add_time(string $timer, float $elapsedMs): void
 {
@@ -316,6 +318,7 @@ function public_render_profile_span(string $timer, callable $callback): mixed
  * Record a database query duration and query count.
  *
  * @param float $elapsedMs Elapsed ms value.
+ * @return void Increments the database query count and records its elapsed duration.
  */
 function public_render_profile_record_db(float $elapsedMs): void
 {
@@ -331,7 +334,7 @@ function public_render_profile_record_db(float $elapsedMs): void
  * @return T Result value for the caller.
  * @template T
  */
-function public_render_profile_db(string $timer, callable $callback)
+function public_render_profile_db(string $timer, callable $callback): mixed
 {
     if (!public_render_profile_enabled()) {
         return $callback();
@@ -350,6 +353,7 @@ function public_render_profile_db(string $timer, callable $callback)
  * Record one filesystem existence check duration.
  *
  * @param float $elapsedMs Elapsed ms value.
+ * @return void Increments filesystem check count and records its elapsed duration.
  */
 function public_render_profile_record_filesystem_check(float $elapsedMs): void
 {

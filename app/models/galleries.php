@@ -83,6 +83,7 @@ use PDO;
 use PDOException;
 use RuntimeException;
 use Throwable;
+use const Gallery\Core\GALLERY_TITLE_COMPLETION_PAGE_SIZE;
 use function Gallery\Core\append_numbered_slug_suffix;
 use function Gallery\Core\db;
 use function Gallery\Core\slugify;
@@ -1327,17 +1328,17 @@ function gallery_model_linked_detail(
  *
  * @param int $parentGalleryId Selected parent, or zero for root galleries.
  * @param bool $siblings True for siblings, false for the disjoint fallback scope.
- * @param int $limit Requested page size, hard-capped at 513 including lookahead.
+ * @param int $limit Requested page size, capped at the shared page size plus one lookahead row.
  * @param ?array{id:int,created_at:string} $before Exclusive descending keyset cursor.
  * @return list<array{id:int|string,parent_id:int|string|null,title:string,created_at:string}> Raw naming candidates ordered by created_at DESC then id DESC; no visibility/access filtering or normalization.
  */
 function gallery_model_title_completion_rows(
     int $parentGalleryId = 0,
     bool $siblings = true,
-    int $limit = 512,
+    int $limit = GALLERY_TITLE_COMPLETION_PAGE_SIZE,
     ?array $before = null,
 ): array {
-    $limit = max(1, min(513, $limit));
+    $limit = max(1, min(GALLERY_TITLE_COMPLETION_PAGE_SIZE + 1, $limit));
     $params = [];
     if ($parentGalleryId > 0) {
         $scope = $siblings

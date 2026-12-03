@@ -45,7 +45,12 @@ use function PhpGallery\ReleaseQualification\render_summary;
 use function PhpGallery\ReleaseQualification\snapshot;
 use const PhpGallery\ReleaseQualification\MANUAL_CHECKS;
 
-/** Keep assertions active regardless of the PHP assertions.ini configuration. */
+/** Keep assertions active regardless of the PHP assertions.ini configuration.
+ *
+ * @param bool $condition Whether the release qualification assertion holds.
+ * @param string $message Failure context shown when the condition is false.
+ * @return void Returns normally when the condition holds.
+ */
 function qualification_assert(bool $condition, string $message): void
 {
     if (!$condition) {
@@ -53,7 +58,12 @@ function qualification_assert(bool $condition, string $message): void
     }
 }
 
-/** Expect invalid evidence to fail explicitly, never to become a passing record. */
+/** Expect invalid evidence to fail explicitly, never to become a passing record.
+ *
+ * @param callable():mixed $operation Operation expected to throw; its result is ignored.
+ * @param string $message Failure context used if the operation returns normally.
+ * @return void Returns only when the operation raises a RuntimeException.
+ */
 function qualification_rejects(callable $operation, string $message): void
 {
     try {

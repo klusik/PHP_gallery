@@ -237,6 +237,7 @@ function view_admin_storage_statistics_normalize_tab(string $activeTab): string
  * Render a storage-page notice when a controller action sets one.
  *
  * @param string $notice Notice text.
+ * @return void Renders the notice when non-empty.
  */
 function view_render_admin_storage_statistics_notice(string $notice): void
 {
@@ -798,7 +799,7 @@ function view_render_admin_storage_chart_help(array $items): void
 /**
  * Return a translated label for one chart row.
  *
- * @param array $row Row data.
+ * @param array{key:string,label:string,count:int,bytes:int,percent?:float,extension?:string,mime_type?:string,bucket_key?:string,label_key?:string,gallery_id?:int,folder_path?:string,kind?:string,format?:string} $row Storage chart row with fallback label fields.
  * @return string Text result for the caller.
  */
 function view_admin_storage_row_label(array $row): string
@@ -832,9 +833,9 @@ function view_admin_storage_int(
 /**
  * Return a safe array from a storage statistics array.
  *
- * @param array $statistics Statistics value.
+ * @param array<string,mixed> $statistics Storage snapshot keyed by its metric and chart-row names.
  * @param string $key Lookup key.
- * @return array<int array<string, mixed>>.
+ * @return list<array{key:string,label:string,count:int,bytes:int,percent?:float,extension?:string,mime_type?:string,bucket_key?:string,label_key?:string,gallery_id?:int,folder_path?:string,kind?:string,format?:string}> Selected chart rows, or an empty list when the field is absent or not a list.
  */
 function view_admin_storage_array(array $statistics, string $key): array
 {

@@ -193,6 +193,14 @@ namespace {
         $root = $argv[2] ?? '';
         online_update_assert($root !== '' && is_file($root . '/owned-fixture'),
             'Worker is outside its disposable installation.');
+        /**
+         * Keep the interrupted updater worker inside its verified fixture tree.
+         * Type: string. Units: absolute filesystem path.
+         * Scope: this child worker process.
+         * Consumers: updater cache, job and lock path resolution.
+         * Rationale: `$root` is accepted only with the fixture-owned marker,
+         * preventing recovery work from touching an unrelated installation.
+         */
         define('CACHE_LIFECYCLE_TEST_ROOT', $root);
         $GLOBALS['online_update_interrupt_root'] = $root;
         \Gallery\Services\application_update_process_job((string) ($argv[3] ?? ''));
@@ -203,6 +211,14 @@ namespace {
     \Gallery\Services\application_update_ensure_dir($root . '/cache/updates');
     \Gallery\Services\application_update_ensure_dir($root . '/galleries');
     file_put_contents($root . '/owned-fixture', 'isolated online update test');
+    /**
+     * Confine the main activation-maintenance scenario to its owned temp tree.
+     * Type: string. Units: absolute filesystem path.
+     * Scope: this activation maintenance fixture process.
+     * Consumers: updater cache, job and lock path resolution.
+     * Rationale: the fresh `gallery-online-update-*` tree holds the synthetic
+     * galleries, jobs and maintenance marker without using installed state.
+     */
     define('CACHE_LIFECYCLE_TEST_ROOT', $root);
     ini_set('error_log', $root . '/worker.log');
     $updates = $root . '/cache/updates';

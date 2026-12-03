@@ -34,6 +34,7 @@ require_once __DIR__ . '/support/php_source.php';
  *
  * @param bool $condition Condition value.
  * @param string $label Assertion label.
+ * @return void Returns normally when the Phase 1.2 expectation holds.
  */
 function viewer_phase12_assert(bool $condition, string $label): void
 {

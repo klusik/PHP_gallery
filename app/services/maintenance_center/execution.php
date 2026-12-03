@@ -48,7 +48,22 @@ use function Gallery\Models\maintenance_center_model_request_cancel;
 use function Gallery\Models\maintenance_center_model_schema_revision;
 use function Gallery\Models\maintenance_center_model_update_job;
 
-/** Return one plan task by stable key. */
+/**
+ * Bound orphan thumbnail metadata deletion in one maintenance slice.
+ * Type: int
+ * Units: orphan thumbnail metadata rows per request
+ * Scope: each Maintenance Center thumbnail metadata execution slice
+ * Consumers: maintenance_center_execute_thumbnail_metadata and the site maintenance owner
+ * Rationale: bound each request's deletion work while allowing later slices to continue.
+ * Value: 250 rows
+ */
+const MAINTENANCE_CENTER_THUMBNAIL_METADATA_DELETE_BATCH = 250;
+
+/** Return the immutable analyzed task record matching a stable task key.
+ * @param array{tasks?:array<array-key,array{key?:string,...}>,...} $plan Immutable Maintenance Center analysis plan.
+ * @param string $key Stable registered task key to find.
+ * @return array{key?:string,...}|null Matching task record, or null when absent.
+ */
 function maintenance_center_plan_task(array $plan, string $key): ?array
 {
     foreach ((array) ($plan['tasks'] ?? []) as $task) {
@@ -894,7 +909,11 @@ function maintenance_center_merge_metrics(array $base, array $delta): array
     return $base;
 }
 
-/** Recursively sum numeric cleanup counters for bounded security adapters. */
+/** Sum non-negative numeric cleanup counters recursively across adapter results.
+ * Numeric floats are truncated to integers; non-numeric leaves contribute zero.
+ * @param int|float|array<array-key,mixed> $value Numeric counter or nested adapter result to inspect.
+ * @return int Non-negative sum of integer/float values found recursively.
+ */
 function maintenance_center_numeric_total(mixed $value): int
 {
     if (is_int($value) || is_float($value)) {
@@ -910,7 +929,10 @@ function maintenance_center_numeric_total(mixed $value): int
     return $total;
 }
 
-/** Return true when a nested cleanup result likely exhausted a 1000-row owner batch. */
+/** Detect whether a nested adapter result reports exhaustion of a 1000-row batch.
+ * @param int|float|array<array-key,mixed> $value Numeric counter or nested adapter result to inspect.
+ * @return bool True when any integer/float leaf truncates to at least 1000.
+ */
 function maintenance_center_result_has_full_security_batch(mixed $value): bool
 {
     if (is_int($value) || is_float($value)) {
@@ -1932,7 +1954,7 @@ function maintenance_center_execute_downloads(array $context): array
  */
 function maintenance_center_execute_thumbnail_metadata(array $context): array
 {
-    $limit = 250;
+    $limit = MAINTENANCE_CENTER_THUMBNAIL_METADATA_DELETE_BATCH;
     $deleted = site_maintenance_delete_orphan_thumbnail_metadata($limit);
     $remaining = site_maintenance_thumbnail_orphan_analysis();
     if (empty($remaining['available'])) {

@@ -93,7 +93,14 @@ function parse_arguments(array $argv): array
     return [$command, $options];
 }
 
-/** Require an explicit option instead of inferring an installation or output. */
+/**
+ * Require an explicit option instead of inferring an installation or output.
+ *
+ * @param array<string,string> $options Parsed named command options.
+ * @param string $name Required option key.
+ * @return string Value supplied for that option.
+ * @throws \RuntimeException When the required key is absent.
+ */
 function required_option(array $options, string $name): string
 {
     demand(isset($options[$name]), 'missing_option');

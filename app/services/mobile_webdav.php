@@ -253,7 +253,7 @@ function mobile_webdav_authenticated_token(
  * Decode a Basic Authorization header when PHP did not populate PHP_AUTH_*.
  *
  * @param string $header Header value.
- * @return array Structured result data for the caller.
+ * @return array{username:string,password:string}|array{} Decoded credentials, or an empty array for an invalid Basic header/payload.
  */
 function mobile_webdav_decode_basic_authorization(string $header): array
 {

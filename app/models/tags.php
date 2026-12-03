@@ -67,7 +67,12 @@ function tag_model_assignment_target(string $type): array
     };
 }
 
-/** Return one tag id by canonical slug. */
+/**
+ * Look up the identifier associated with a canonical tag slug.
+ *
+ * @param string $slug Stored URL-safe tag slug.
+ * @return int Tag ID, or zero when no tag matches the slug.
+ */
 function tag_model_id_by_slug(string $slug): int
 {
     $stmt = db()->prepare('SELECT id FROM tags WHERE slug = ?');
@@ -207,7 +212,14 @@ function tag_model_create(
     return (int) $pdo->lastInsertId();
 }
 
-/** Remove every direct tag assignment from one gallery or image. */
+/**
+ * Remove every direct tag assignment for the selected entity.
+ *
+ * @param 'gallery'|'image'|'music_song' $type Supported entity kind.
+ * @param int $id Gallery, image, or logical song identifier.
+ * @return void Removes the entity's join rows while retaining the shared tags.
+ * @throws InvalidArgumentException When the assignment type is unsupported.
+ */
 function tag_model_clear_entity_tags(string $type, int $id): void
 {
     [$table, $idColumn] = tag_model_assignment_target($type);
@@ -839,7 +851,12 @@ function tag_model_global_suggestion_rows(
     return $stmt->fetchAll() ?: [];
 }
 
-/** Probe whether the optional tag description column is available. */
+/**
+ * Probe the optional tag description column with a bounded read.
+ *
+ * @return bool True once the probe executes successfully, including for an empty table.
+ * @throws \PDOException When the description column cannot be queried.
+ */
 function tag_model_description_column_ready(): bool
 {
     $stmt = db()->prepare('SELECT description FROM tags LIMIT 1');
@@ -937,7 +954,13 @@ function tag_model_admin_rows(
     return $stmt->fetchAll() ?: [];
 }
 
-/** @return array<int,array<string,mixed>> */
+/**
+ * Read the physical galleries that directly use a tag for the Admin usage view.
+ *
+ * @param int $tagId Identifier of the tag being inspected.
+ * @return list<array{id:int|string,title:string,slug:string,url_path:string|null,folder_path:string}>
+ *     Distinct gallery identity and navigation fields in title and ID order.
+ */
 function tag_model_admin_gallery_usage_rows(int $tagId): array
 {
     $stmt = db()->prepare('SELECT DISTINCT g.id, g.title, g.slug, g.url_path, g.folder_path
@@ -1009,7 +1032,13 @@ function tag_model_find_by_id(int $id): ?array
     return is_array($row) ? $row : null;
 }
 
-/** Return whether another tag owns a slug. */
+/**
+ * Check whether a different tag already owns the requested slug.
+ *
+ * @param string $slug Proposed canonical slug.
+ * @param int $excludeId Tag being edited, which does not count as a conflict.
+ * @return bool True when another stored tag has that slug.
+ */
 function tag_model_slug_exists_except(string $slug, int $excludeId): bool
 {
     $stmt = db()->prepare('SELECT id FROM tags WHERE slug = ? AND id <> ?');
@@ -1098,7 +1127,13 @@ function tag_model_delete_with_assignments(
     }
 }
 
-/** @return array<int,array<string,mixed>> */
+/**
+ * Read the complete tag inventory in stable identifier order.
+ *
+ * @return list<array{id:int|string,name:string,slug:string,media_type?:string,
+ *     description?:string|null,created_at?:string|null,updated_at?:string|null}>
+ *     Tag rows including optional metadata where supported by the schema.
+ */
 function tag_model_all_rows_by_id(): array
 {
     $stmt = db()->prepare('SELECT * FROM tags ORDER BY id');
@@ -1106,7 +1141,12 @@ function tag_model_all_rows_by_id(): array
     return $stmt->fetchAll() ?: [];
 }
 
-/** Delete one tag row only. */
+/**
+ * Delete the selected tag row after the caller handles its assignments.
+ *
+ * @param int $id Persistent tag identifier.
+ * @return void Executes the single-row deletion.
+ */
 function tag_model_delete_row(int $id): void
 {
     db()->prepare('DELETE FROM tags WHERE id = ?')->execute([$id]);

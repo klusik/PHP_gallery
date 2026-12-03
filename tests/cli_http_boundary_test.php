@@ -15,6 +15,16 @@
 
 declare(strict_types=1);
 
+/**
+ * Pace polling for the isolated HTTP server during startup.
+ * Type: int.
+ * Units: microseconds.
+ * Scope: CLI HTTP boundary fixture server-readiness loop.
+ * Consumers: cli_http_wait_ready() socket readiness check.
+ * Rationale: give the server 50 ms between loopback connection attempts.
+ */
+const CLI_HTTP_SERVER_READY_POLL_MICROSECONDS = 50000;
+
 /** Stop the fixture after recording a failed behavior assertion.
  * @param bool $condition Whether the behavior matched its contract.
  * @param string $message Safe assertion failure description.
@@ -132,7 +142,8 @@ function cli_http_start_process(
  * @param int $port Listening port.
  * @param resource $process Owned process resource.
  * @param int $attempts Maximum readiness checks.
- * @return void Returns when a connection succeeds or throws on timeout/exit.
+ * @return void Returns after the first successful loopback connection.
+ * @throws RuntimeException When the server exits or the readiness attempts run out.
  */
 function cli_http_wait_ready(
     int $port,
@@ -156,7 +167,7 @@ function cli_http_wait_ready(
             fclose($socket);
             return;
         }
-        usleep(50000);
+        usleep(CLI_HTTP_SERVER_READY_POLL_MICROSECONDS);
     }
     throw new RuntimeException(
         'The isolated HTTP server did not become ready.',

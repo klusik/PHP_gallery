@@ -54,6 +54,7 @@ import { setupThemeAdvancedAppearance, setupThemeCssOverrideEditor } from './the
  *
  * @param {string} controlSelector CSS selector for the range input.
  * @param {string} displaySelector CSS selector for the text value.
+ * @return {void} Synchronizes the paired range readouts and installs input/change listeners.
  */
 function syncGridRangeDisplay(controlSelector, displaySelector) {
     // controls stores every slider matching the requested control selector.
@@ -252,6 +253,7 @@ function setupThemeTagGridControls(form) {
  * English in JavaScript.
  *
  * @param {HTMLFormElement} form Theme form containing the background controls.
+ * @return {void} Synchronizes the localized optimized-background size display when its controls exist.
  */
 function setupThemeBackgroundOptimizedSizeDisplay(form) {
     // control stores the slider deciding the longest side of the generated WebP copy.
@@ -283,6 +285,7 @@ function setupThemeBackgroundOptimizedSizeDisplay(form) {
  * Keeps the visual gallery-description layout picker synchronized with the saved select field.
  *
  * @param {HTMLFormElement} form Theme form containing the layout controls.
+ * @return {void} Mirrors the saved layout and installs visual card selection handlers when controls exist.
  */
 function setupThemeDescriptionLayoutPicker(form) {
     // select stores the real persisted field submitted to the PHP controller.
@@ -918,6 +921,7 @@ function preserveThemeTabSelectionOnSubmit(form) {
  * every submitted value so direct POST requests cannot escape supported bounds.
  *
  * @param {HTMLFormElement} form Theme form containing hero-tag settings.
+ * @return {void} Initializes hero-tag range pairs and synchronizes dependent controls.
  */
 function setupThemeHeroTagControls(form) {
     setupThemeNumberSliderPair(

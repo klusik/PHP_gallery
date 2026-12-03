@@ -59,26 +59,103 @@ use function Gallery\Models\site_maintenance_model_source_images_after_id;
 use function Gallery\Models\site_maintenance_model_total_source_image_count;
 use function Gallery\Models\maintenance_center_model_mutation_owner;
 
+/**
+ * Identify the persisted in-progress site-maintenance state setting.
+ * Type: string. Units: application setting key.
+ * Scope: this installation's active maintenance cycle.
+ * Consumers: state read/write/reset functions.
+ * Rationale: retain resumable progress across bounded request slices.
+ */
 const SITE_MAINTENANCE_STATE_SETTING = 'site_maintenance_run_state';
 
+/**
+ * Identify the persisted summary of the most recently completed maintenance run.
+ * Type: string. Units: application setting key.
+ * Scope: this installation's site-maintenance status.
+ * Consumers: result storage and Admin maintenance diagnostics.
+ * Rationale: make the last run outcome available after its active state is cleared.
+ */
 const SITE_MAINTENANCE_LAST_RESULT_SETTING = 'site_maintenance_last_result';
 
+/**
+ * Identify the stored successful maintenance outcome.
+ * Type: string. Units: application setting key.
+ * Scope: this installation's maintenance history.
+ * Consumers: last-success read and outcome retention.
+ * Rationale: retain success evidence separately from failure diagnostics.
+ */
 const SITE_MAINTENANCE_LAST_SUCCESS_SETTING = 'site_maintenance_last_success';
 
+/**
+ * Identify the stored failed maintenance outcome.
+ * Type: string. Units: application setting key.
+ * Scope: this installation's maintenance history.
+ * Consumers: last-failure read and failure recording.
+ * Rationale: keep failure diagnostics independent of the last successful run.
+ */
 const SITE_MAINTENANCE_LAST_FAILURE_SETTING = 'site_maintenance_last_failure';
 
+/**
+ * Identify the date marker for a fully completed daily maintenance cycle.
+ * Type: string. Units: application setting key storing a UTC date.
+ * Scope: this installation's daily site-maintenance scheduler.
+ * Consumers: schedule due checks, completion recording and Admin diagnostics.
+ * Rationale: prevent repeating completed work within the same UTC cycle date.
+ */
 const SITE_MAINTENANCE_LAST_COMPLETED_DATE_SETTING = 'site_maintenance_last_completed_date';
 
+/**
+ * Identify the timestamp marker for the latest completed maintenance cycle.
+ * Type: string. Units: application setting key storing an SQL timestamp.
+ * Scope: this installation's site-maintenance history.
+ * Consumers: completion recording and Admin diagnostics.
+ * Rationale: retain precise completion time separately from the daily UTC date.
+ */
 const SITE_MAINTENANCE_LAST_COMPLETED_AT_SETTING = 'site_maintenance_last_completed_at';
 
+/**
+ * Name the touch file that throttles request-trigger maintenance attempts.
+ * Type: string. Units: filename in the maintenance cache directory.
+ * Scope: automatic web-request maintenance trigger.
+ * Consumers: request-trigger attempt timestamp path.
+ * Rationale: preserve cross-request throttling without database writes.
+ */
 const SITE_MAINTENANCE_REQUEST_TRIGGER_TOUCH_FILE = 'request-trigger.touch';
 
+/**
+ * Reserve execution time below PHP's request deadline for safe shutdown.
+ * Type: integer. Units: seconds subtracted from the PHP execution limit.
+ * Scope: web-request maintenance time budget.
+ * Consumers: effective maintenance budget and web cron slice setup.
+ * Rationale: leave time for response and cleanup work before PHP terminates the request.
+ */
 const SITE_MAINTENANCE_RUNTIME_RESERVE_SECONDS = 8;
 
+/**
+ * Require this remaining runtime before a web request starts thumbnail repair.
+ * Type: float. Units: seconds remaining in the maintenance deadline.
+ * Scope: web-request thumbnail repair admission.
+ * Consumers: web repair runtime guard.
+ * Rationale: avoid starting repair work that is unlikely to finish before request shutdown.
+ */
 const SITE_MAINTENANCE_MIN_SECONDS_BEFORE_WEB_REPAIR = 6.0;
 
+/**
+ * Bound source bytes read during one web-request thumbnail repair.
+ * Type: integer. Units: bytes per source image.
+ * Scope: site-maintenance thumbnail repair.
+ * Consumers: source image admission check.
+ * Rationale: prevent oversized source files from consuming excessive memory.
+ */
 const SITE_MAINTENANCE_WEB_REPAIR_MAX_BYTES = 25165824;
 
+/**
+ * Bound decoded pixel count admitted for web-request thumbnail repair.
+ * Type: integer. Units: pixels per source image.
+ * Scope: site-maintenance thumbnail repair.
+ * Consumers: decoded image dimension admission check.
+ * Rationale: limit memory use from very large source image dimensions.
+ */
 const SITE_MAINTENANCE_WEB_REPAIR_MAX_PIXELS = 36000000;
 
 /**
@@ -89,12 +166,40 @@ const SITE_MAINTENANCE_WEB_REPAIR_MAX_PIXELS = 36000000;
  */
 const SITE_MAINTENANCE_DAY_SECONDS = 86400;
 
+/**
+ * Select the default daily scheduled maintenance window duration.
+ * Type: integer. Units: minutes per UTC day.
+ * Scope: site-maintenance scheduling window setting.
+ * Consumers: window normalization and default request budget.
+ * Rationale: preserve the existing three-hour daily opportunity for bounded work.
+ */
 const SITE_MAINTENANCE_DEFAULT_WINDOW_MINUTES = 180;
 
+/**
+ * Set the shortest configurable daily maintenance window.
+ * Type: integer. Units: minutes per UTC day.
+ * Scope: administrator-configurable site-maintenance window.
+ * Consumers: window duration normalization.
+ * Rationale: retain a useful minimum opportunity for scheduled maintenance.
+ */
 const SITE_MAINTENANCE_MIN_WINDOW_MINUTES = 15;
 
+/**
+ * Set the longest configurable daily maintenance window.
+ * Type: integer. Units: minutes per UTC day.
+ * Scope: administrator-configurable site-maintenance window.
+ * Consumers: window duration normalization.
+ * Rationale: cap scheduled work to one day while allowing continuous catch-up.
+ */
 const SITE_MAINTENANCE_MAX_WINDOW_MINUTES = 1440;
 
+/**
+ * Require enough schedule time to queue the next chained maintenance slice.
+ * Type: integer. Units: seconds remaining in the scheduled window.
+ * Scope: chained web-request maintenance scheduling.
+ * Consumers: chain eligibility check.
+ * Rationale: avoid queuing a follow-up when the daily maintenance window is nearly over.
+ */
 const SITE_MAINTENANCE_MIN_CHAIN_SECONDS_LEFT = 10;
 
 /**
@@ -472,7 +577,7 @@ function site_maintenance_lock_path(): string
 /**
  * Read the persisted maintenance run state.
  *
- * @return array<string mixed>.
+ * @return array{...} Persisted maintenance checkpoint data, or an empty array when the setting is blank or does not decode to an array.
  */
 function site_maintenance_state(): array
 {
@@ -502,6 +607,8 @@ function site_maintenance_save_state(array $state): void
 
 /**
  * Reset an interrupted maintenance run without changing the daily completion marker.
+ *
+ * @return void
  */
 function site_maintenance_reset_state(): void
 {
@@ -568,13 +675,19 @@ function site_maintenance_last_outcome(string $settingKey): array
     return is_array($decoded) ? $decoded : [];
 }
 
-/** Return the most recent successful maintenance outcome. */
+/** Return the most recent successful maintenance outcome.
+ *
+ * @return array{...} Persisted success outcome, or an empty array when no valid outcome is stored.
+ */
 function site_maintenance_last_success(): array
 {
     return site_maintenance_last_outcome(SITE_MAINTENANCE_LAST_SUCCESS_SETTING);
 }
 
-/** Return the most recent maintenance failure, including isolated cleanup failures. */
+/** Return the most recent maintenance failure, including isolated cleanup failures.
+ *
+ * @return array{...} Persisted failure outcome, or an empty array when no valid outcome is stored.
+ */
 function site_maintenance_last_failure(): array
 {
     return site_maintenance_last_outcome(SITE_MAINTENANCE_LAST_FAILURE_SETTING);
@@ -628,7 +741,11 @@ function site_maintenance_store_outcome(
     ));
 }
 
-/** Return a stable, privacy-safe cleanup exception code. */
+/** Return a stable, privacy-safe cleanup exception code without exposing its message.
+ *
+ * @param Throwable $exception Cleanup exception whose details are deliberately discarded.
+ * @return 'cleanup_exception' Stable non-sensitive error code.
+ */
 function site_maintenance_cleanup_error_code(Throwable $exception): string
 {
     unset($exception);
@@ -846,7 +963,7 @@ function site_maintenance_new_state(string $cycleDate, string $source): array
 /**
  * Return zero counters for a maintenance run.
  *
- * @return array<string mixed>.
+ * @return array{images_seen:int,images_processed:int,images_interrupted:int,images_with_repairs_needed:int,images_deferred:int,thumbs_created:int,thumbs_skipped:int,variants_missing_or_invalid:int,webp_skipped:int,failed:int,invalid_geometry_deleted:int,metadata_rows_refreshed:int,metadata_source_syncs:int,errors:list<string>} Zero-valued run counters and an empty error list.
  */
 function site_maintenance_empty_totals(): array
 {
@@ -885,9 +1002,9 @@ function site_maintenance_total_source_image_count(): int
 /**
  * Add one error message to a bounded diagnostic list.
  *
- * @param array $errors Error messages for the caller.
+ * @param list<string> $errors Existing bounded error messages.
  * @param string $error Error value.
- * @return array<int string>.
+ * @return list<string> Reindexed, unique non-empty messages, each truncated to 300 characters and capped at 20 entries.
  */
 function site_maintenance_append_error(array $errors, string $error): array
 {
@@ -976,6 +1093,8 @@ function site_maintenance_request_trigger_recently_attempted(?int $now = null): 
 
 /**
  * Mark that a request-triggered maintenance attempt was made.
+ *
+ * @return void Touches the request-trigger throttle marker.
  */
 function site_maintenance_mark_request_trigger_attempt(): void
 {
@@ -2656,9 +2775,9 @@ function site_maintenance_finish_current_image(
 /**
  * Return a compact summary for the last thumbnail step.
  *
- * @param array $step Step value.
- * @param int $cursorImageId Cursor image id identifier.
- * @return array<string mixed>.
+ * @param array{images_seen?:int,images_processed?:int,images_with_repairs_needed?:int,variants_missing_or_invalid?:int,thumbs_created?:int,thumbs_skipped?:int,invalid_geometry_deleted?:int,metadata_rows_refreshed?:int,metadata_source_syncs?:int,images_deferred?:int,failed?:int,duration_seconds?:int|float,image_ids?:list<int>} $step Thumbnail maintenance step counters and observed image IDs.
+ * @param int $cursorImageId Last committed image cursor.
+ * @return array{images_checked:int,repair_attempts:int,repairs_needed:int,variants_missing_or_invalid:int,thumbnails_created:int,valid_thumbnails_reused:int,invalid_thumbnails_removed:int,metadata_rows_refreshed:int,metadata_source_syncs:int,deferred_images:int,failed_images:int,duration_seconds:float,image_id_range:list<int>,cursor_image_id:int} Compact counters and observed image range for the step.
  */
 function site_maintenance_step_summary(array $step, int $cursorImageId): array
 {
@@ -2898,7 +3017,7 @@ function site_maintenance_process_cleanup_step(
         $cacheAllowed
         && function_exists(__NAMESPACE__ . '\cleanup_download_manifest_cache')
     ) {
-        $run('download_manifests', static fn() => cleanup_download_manifest_cache());
+        $run('download_manifests', static fn(): array => cleanup_download_manifest_cache());
     }
 
     if (
@@ -2906,14 +3025,14 @@ function site_maintenance_process_cleanup_step(
         && function_exists(__NAMESPACE__
             . '\cleanup_legacy_download_artifact_cache')
     ) {
-        $run('legacy_download_artifacts', static fn() => cleanup_legacy_download_artifact_cache());
+        $run('legacy_download_artifacts', static fn(): array => cleanup_legacy_download_artifact_cache());
     }
 
     if (
         $cacheAllowed
         && function_exists(__NAMESPACE__ . '\\cleanup_expired_zip_cache')
     ) {
-        $run('zip_cache', static fn() => cleanup_expired_zip_cache());
+        $run('zip_cache', static fn(): array => cleanup_expired_zip_cache());
     }
 
     if (function_exists('Gallery\Services\auth_throttle_cleanup')) {
@@ -2947,7 +3066,7 @@ function site_maintenance_process_cleanup_step(
     if (function_exists(
         'Gallery\Services\viewer_security_maintenance_cleanup',
     )) {
-        $run('viewer_security', static fn() => viewer_security_maintenance_cleanup());
+        $run('viewer_security', static fn(): array => viewer_security_maintenance_cleanup());
     }
 
     if (function_exists(
@@ -2963,7 +3082,7 @@ function site_maintenance_process_cleanup_step(
     if (function_exists('Gallery\Services\purge_expired_gallery_trash')) {
         // Trashed galleries are destroyed only after their configured retention
         // window. The work is bounded per slice and each candidate is atomically claimed.
-        $run('gallery_trash', static fn() => purge_expired_gallery_trash());
+        $run('gallery_trash', static fn(): array => purge_expired_gallery_trash());
     }
 
     // Telemetry now runs independently before the site-maintenance lock/thumbnail phase.
@@ -2972,7 +3091,7 @@ function site_maintenance_process_cleanup_step(
         function_exists('Gallery\Services\thumbnail_metadata_schema_ready')
         && thumbnail_metadata_schema_ready()
     ) {
-        $run('thumbnail_metadata_orphans_deleted', static fn() => site_maintenance_delete_orphan_thumbnail_metadata());
+        $run('thumbnail_metadata_orphans_deleted', static fn(): int => site_maintenance_delete_orphan_thumbnail_metadata());
     }
 
     $run('pending_migrations', static fn(): bool => function_exists(
@@ -3045,8 +3164,8 @@ function site_maintenance_delete_orphan_thumbnail_metadata(?int $limitPerRelatio
 /**
  * Return a best-effort duration for a persisted maintenance state.
  *
- * @param array $state State value.
- * @return int Integer result for the caller.
+ * @param array{started_at?:string|null,finished_at?:string|null,...} $state Persisted state with optional start and finish timestamps.
+ * @return int Nonnegative whole seconds between valid timestamps, or zero when either timestamp is absent or invalid.
  */
 function site_maintenance_state_duration_seconds(array $state): int
 {

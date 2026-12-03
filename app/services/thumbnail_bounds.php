@@ -68,7 +68,7 @@ function thumbnail_bounds_schema_ready(): bool
 /**
  * Return slider options as integers with the virtual Auto sentinel at both ends.
  *
- * @return array Structured result data for the caller.
+ * @return list<int> Available thumbnail widths, including the zero Auto sentinel.
  */
 function thumbnail_bound_slider_values(): array
 {
@@ -78,8 +78,8 @@ function thumbnail_bound_slider_values(): array
 /**
  * Convert a stored thumbnail-bound value to the slider sentinel when unset.
  *
- * @param mixed $value Value to process.
- * @return int Integer result for the caller.
+ * @param scalar|array<array-key,mixed>|object{}|resource|null $value Stored value cast to integer before checking the generated size list.
+ * @return int A supported width, or zero to represent automatic sizing.
  */
 function thumbnail_bound_form_value(mixed $value): int
 {
@@ -90,8 +90,8 @@ function thumbnail_bound_form_value(mixed $value): int
 /**
  * Sanitize a posted thumbnail-bound value.
  *
- * @param mixed $value Value to process.
- * @return ?int Integer result for the caller.
+ * @param scalar|array<array-key,mixed>|object{}|resource|null $value Submitted value cast to integer before validation against the generated size list.
+ * @return ?int Supported width, or null when unset or unsupported.
  */
 function thumbnail_bound_post_value(mixed $value): ?int
 {
@@ -105,8 +105,9 @@ function thumbnail_bound_post_value(mixed $value): ?int
 /**
  * Normalize a submitted thumbnail-bound pair, preserving Auto when either side is unset.
  *
- * @param string $prefix Prefix value.
- * @return array Structured result data for the caller.
+ * @param string $prefix Form field prefix used for the min/max pair.
+ * @param array<array-key,mixed> $input Submitted form values.
+ * @return array{?int,?int} Normalized minimum and maximum; null represents Auto.
  */
 function thumbnail_bound_pair_from_post(string $prefix, array $input): array
 {

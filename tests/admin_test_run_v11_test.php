@@ -31,8 +31,11 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/support/php_source.php';
 
-/**
- * Throw when one Admin Test Run v1.1.3 regression assertion fails.
+/** Throw when one Admin Test Run v1.1.3 regression assertion fails.
+ *
+ * @param bool $condition Whether the lifecycle or request assertion holds.
+ * @param string $label Failure context shown when the condition is false.
+ * @return void Returns normally when the assertion holds.
  */
 function assert_admin_test_run_v11(bool $condition, string $label): void
 {
@@ -136,7 +139,11 @@ assert_admin_test_run_v11(
         )
         && str_contains(
             $browserSource,
-            'await new Promise((resolve) => window.setTimeout(resolve, 250))',
+            'const TEST_RUN_PAYLOAD_RECORDER_SETTLE_DELAY_MILLISECONDS = 250;',
+        )
+        && str_contains(
+            $browserSource,
+            'await new Promise((resolve) => window.setTimeout(resolve, TEST_RUN_PAYLOAD_RECORDER_SETTLE_DELAY_MILLISECONDS))',
         ),
     'Browser payload storage must complete its traced shutdown before the separate final report assembly request.',
 );
@@ -150,7 +157,7 @@ assert_admin_test_run_v11(
         )
         && php_source_contains(
             $gallerySource,
-            'admin-test-run.js?v=20260821-admin-test-run-v1.1.3',
+            'admin-test-run.js?v=20260821-admin-test-run-v1.1.3-20261203-r1',
         ),
     'The PHP report, browser payload, and module cache-buster must identify Admin Test Run v1.1.3 consistently.',
 );

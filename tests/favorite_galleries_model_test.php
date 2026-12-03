@@ -86,7 +86,7 @@ if (!function_exists('url_for')) {
      * Deterministic route URL shim for navigation model tests.
      *
      * @param string $route Route value.
-     * @param array $params Params value.
+     * @param array<string,string|int|float|bool|null> $params Query parameter names and scalar URL values.
      * @return string Text result for the caller.
      */
     function url_for(string $route, array $params = []): string

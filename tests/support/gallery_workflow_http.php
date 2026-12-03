@@ -492,7 +492,13 @@ function envelope(array $response, string $label): array
     return $result;
 }
 
-/** Read one durable fixture row with bound parameters. */
+/** Read one durable fixture row with bound parameters.
+ *
+ * @param \PDO $pdo Disposable workflow database connection.
+ * @param string $sql SELECT statement with placeholders for the supplied values.
+ * @param array<int|string,scalar|null> $parameters Bound scalar values in placeholder order.
+ * @return array<string,mixed> Associative database row, or an empty array when none exists.
+ */
 function row(\PDO $pdo, string $sql, array $parameters = []): array
 {
     $statement = $pdo->prepare($sql);

@@ -34,7 +34,11 @@ namespace Gallery\Models;
 use PDO;
 use function Gallery\Core\db;
 
-/** Return every indexed gallery folder path. */
+/**
+ * Read every folder path currently indexed in the gallery table.
+ *
+ * @return list<string> Stored folder paths for excluding known directories.
+ */
 function admin_gallery_discovery_model_folder_paths(): array
 {
     $stmt = db()->prepare('SELECT folder_path FROM galleries');
@@ -43,7 +47,12 @@ function admin_gallery_discovery_model_folder_paths(): array
     return is_array($rows) ? $rows : [];
 }
 
-/** Return compact existing gallery rows used by title/path duplicate detection. */
+/**
+ * Load the gallery identity and path fields used to detect duplicates.
+ *
+ * @return list<array{id:int|string,title:string,folder_path:string}>
+ *     Indexed galleries for the title and folder comparisons.
+ */
 function admin_gallery_discovery_model_existing_gallery_rows(): array
 {
     $stmt = db()->prepare('SELECT id, title, folder_path FROM galleries');

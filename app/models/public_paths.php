@@ -98,7 +98,14 @@ function public_path_model_public_images(
     return $stmt->fetchAll() ?: [];
 }
 
-/** Find one gallery by the SHA-256 hash of its normalized public path. */
+/**
+ * Find the gallery assigned to a normalized public path.
+ *
+ * @param string $pathHash Hexadecimal SHA-256 hash of the normalized path.
+ * @return array{id:int|string,parent_id:int|string|null,title:string,slug:string,
+ *     folder_path:string,url_path:string|null,url_path_hash:string|null,...}|null
+ *     Matching stored gallery row, or null when the path is unassigned.
+ */
 function public_path_model_find_gallery_by_path_hash(string $pathHash): ?array
 {
     $stmt = db()->prepare('SELECT * FROM galleries WHERE url_path_hash = ?');
@@ -125,7 +132,13 @@ function public_path_model_find_image_by_slug(
     return is_array($row) ? $row : null;
 }
 
-/** Return every image row for one gallery for legacy clean-slug fallback matching. */
+/**
+ * Load the gallery images used by legacy clean-slug fallback matching.
+ *
+ * @param int $galleryId Physical gallery containing the image candidates.
+ * @return list<array{id:int|string,gallery_id:int|string,filename:string,
+ *     relative_path:string,url_slug?:string|null,...}> Stored image rows for the gallery.
+ */
 function public_path_model_gallery_images(int $galleryId): array
 {
     $stmt = db()->prepare('SELECT * FROM images WHERE gallery_id = ?');

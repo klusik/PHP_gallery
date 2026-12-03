@@ -59,6 +59,7 @@ $openaiBrowser = (string) file_get_contents($root
  *
  * @param bool $condition Assertion result.
  * @param string $label Failure label.
+ * @return void Returns normally when the localization assertion holds.
  */
 function admin_content_assert(bool $condition, string $label): void
 {

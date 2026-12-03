@@ -167,6 +167,7 @@ function admin_test_run_active_context(): ?array
 
 /**
  * Return whether detailed request instrumentation is active for this request.
+ * @return bool True when an unfinalized, unexpired test-run context is active.
  */
 function admin_test_run_active(): bool
 {

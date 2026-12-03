@@ -34,7 +34,12 @@ namespace {
     require_once __DIR__ . '/support/php_source.php';
     require_once __DIR__ . '/support/gallery_edit_writer_source.php';
 
-    /** Fail this standalone test with one concise contract message. */
+    /** Fail this standalone test with one concise contract message.
+     *
+     * @param bool $condition Whether the asserted trash contract holds.
+     * @param string $message Failure explanation written to stderr.
+     * @return void Exit with failure when the condition is false.
+     */
     function gallery_trash_assert(bool $condition, string $message): void
     {
         if (!$condition) {
@@ -43,7 +48,11 @@ namespace {
         }
     }
 
-    /** Remove a temporary fixture tree created by this test. */
+    /** Remove a temporary fixture tree created by this test.
+     *
+     * @param string $path File or directory path owned by this fixture.
+     * @return void Remove files and recursively remove directories when present.
+     */
     function gallery_trash_test_rmtree(string $path): void
     {
         if (!is_dir($path)) {
@@ -62,7 +71,11 @@ namespace {
 
 namespace Gallery\Core {
     require_once __DIR__ . '/support/php_source.php';
-    /** Test double for normalize_relative_path(). */
+    /** Test double for normalize_relative_path().
+     *
+     * @param string $path Candidate relative path to normalize.
+     * @return string Slash-separated relative path; parent traversal throws.
+     */
     function normalize_relative_path(string $path): string
     {
         $path = str_replace('\\', '/', $path);
@@ -79,13 +92,21 @@ namespace Gallery\Core {
         return implode('/', $segments);
     }
 
-    /** Test double for now_sql(). */
+    /** Test double for now_sql().
+     *
+     * @return string Current timestamp formatted for MySQL DATETIME fields.
+     */
     function now_sql(): string
     {
         return date('Y-m-d H:i:s');
     }
 
-    /** Test double for path_inside(). */
+    /** Test double for path_inside().
+     *
+     * @param string $root Allowed parent path.
+     * @param string $path Candidate path to check.
+     * @return bool Whether the normalized candidate equals or descends from root.
+     */
     function path_inside(string $root, string $path): bool
     {
         $root = rtrim(str_replace('\\', '/', $root), '/');
@@ -107,19 +128,34 @@ namespace Gallery\Core {
 }
 
 namespace Gallery\Services {
-    /** Test double for app_setting(). */
+    /** Test double for app_setting().
+     *
+     * @param string $key Setting identifier requested by the trash service.
+     * @param string|null $default Value used when the setting is absent.
+     * @return string|null Stored fixture value, or the supplied default.
+     */
     function app_setting(string $key, ?string $default = null): ?string
     {
         return $GLOBALS['gallery_trash_test_settings'][$key] ?? $default;
     }
 
-    /** Test double for set_app_setting(). */
+    /** Test double for set_app_setting().
+     *
+     * @param string $key Setting identifier to update.
+     * @param string|null $value New value, or null to retain the owner's null semantics.
+     * @return void Store the value in fixture state.
+     */
     function set_app_setting(string $key, ?string $value): void
     {
         $GLOBALS['gallery_trash_test_settings'][$key] = $value;
     }
 
-    /** Test double for delete_directory_tree() used by the cross-device move fallback. */
+    /** Test double for delete_directory_tree() used by the cross-device move fallback.
+     *
+     * @param string $directory Directory selected for removal.
+     * @param string $allowedRoot Root boundary that the directory must stay below.
+     * @return void Remove the owned tree, or throw when the path is unsafe.
+     */
     function delete_directory_tree(string $directory, string $allowedRoot): void
     {
         if (
@@ -132,7 +168,11 @@ namespace Gallery\Services {
         \gallery_trash_test_rmtree($directory);
     }
 
-    /** Test double for schema_inspection_is_available(). */
+    /** Test double for schema_inspection_is_available().
+     *
+     * @param array{state?:string} $status Schema inspection result.
+     * @return bool Whether the inspection state is available.
+     */
     function schema_inspection_is_available(array $status): bool
     {
         return (string) ($status['state'] ?? '') === 'available';

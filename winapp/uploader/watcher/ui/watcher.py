@@ -11,6 +11,7 @@
 from contextlib import ExitStack
 
 from uploader.watcher import runtime
+from uploader.watcher.recovery import WatchRecoveryCoordinator
 from uploader.watcher import state as watcher_state
 from uploader.localization import gettext, gettext_noop
 from .support import (
@@ -45,6 +46,7 @@ from uploader.flight_jobs import connection_binding
 from uploader.flight_jobs import read_document
 from uploader.flight_report_translations import recovery_text
 from uploader.linked_upload import UploadPipelineLease
+from uploader.linking import LinkedGallery, LinkingSession
 from uploader.mode_admission import LEGACY_UPLOAD_STATES, ModeView
 from uploader.models import RECOVERABLE_ITEM_STATES
 from uploader.ui_shell import help_button
@@ -72,6 +74,7 @@ from uploader.watcher.update_policy import FINISH_INSPECTION_WINDOW_SECONDS
 from uploader.watcher.profile import discard_capture_queues
 from uploader.watcher.profile import discard_once_queues
 import logging
+from typing import Callable, Dict, Optional
 
 class WatcherPageMixin:
     """Own this cohesive WatcherApp UI behavior domain."""

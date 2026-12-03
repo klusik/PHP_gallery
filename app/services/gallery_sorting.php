@@ -45,7 +45,7 @@ use function Gallery\Models\gallery_order_model_tree_rows;
 /**
  * Return whether a gallery row has a filled start date usable for sorting.
  *
- * @param array $gallery Gallery row or gallery data.
+ * @param array<string,mixed> $gallery Gallery row; gallery_date determines whether it is sortable.
  * @return bool True when the gallery has a non-empty start date.
  */
 function gallery_sort_row_has_start_date(array $gallery): bool
@@ -56,7 +56,7 @@ function gallery_sort_row_has_start_date(array $gallery): bool
 /**
  * Count gallery rows that can participate in start-date sorting.
  *
- * @param array $galleries Gallery rows in their current order.
+ * @param array<array-key,mixed> $galleries Candidate gallery rows in their current order; non-array entries are ignored.
  * @return int Number of rows with a filled start date.
  */
 function gallery_count_dated_rows(array $galleries): int

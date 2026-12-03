@@ -262,7 +262,9 @@ function cms_request_trace_begin(): void
 /**
  * Mirror one lifecycle mark into every request diagnostics collector that is active.
  *
+ * @param string $name Short lifecycle event name shared by the active collectors.
  * @param array<string,mixed> $context Structured non-secret mark context.
+ * @return void Forwards the mark and context to each loaded request diagnostics owner.
  */
 function cms_request_trace_mark(string $name, array $context = []): void
 {

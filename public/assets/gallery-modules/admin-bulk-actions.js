@@ -252,6 +252,7 @@ export function setupAdminBulkSelection() {
  * Handle setup gallery bulk delete confirmation.
  *
  * Used by browser-side gallery behavior.
+ * @return {void} Installs delegated submission confirmation for gallery deletion.
  */
 export function setupGalleryBulkDeleteConfirmation() {
     // Confirm destructive gallery bulk deletes with the exact selected names.
@@ -372,6 +373,7 @@ export function setupImageBulkMoveFields() {
 
                 /**
          * Show or hide the staged target fields for the selected move action.
+         * @return {void} Updates field visibility, disabled state, and choice button state.
          */
         function updateTargetVisibility() {
             if (existingFields instanceof HTMLElement) {
@@ -418,6 +420,7 @@ export function setupImageBulkMoveFields() {
 
                 /**
          * Update selected count, summary text, and submit availability.
+         * @return {void} Refreshes the panel summary and move-step controls from current selections.
          */
         function updateMoveState() {
             const names = selectedImageNames();
@@ -476,6 +479,7 @@ export function setupImageBulkMoveFields() {
          * Set the active move action and mirror it into the submitted select field.
          *
          * @param {string} value Submitted backend action value.
+         * @return {void} Stores the accepted action and refreshes the move panel state.
          */
         function chooseMoveAction(value) {
             moveAction = value === 'move_existing' || value === 'move_new' ? value : '';
@@ -663,6 +667,7 @@ export function setupImageBulkDeleteConfirmation() {
  * Handle setup thumbnail cache delete confirmation.
  *
  * Used by browser-side gallery behavior.
+ * @return {void} Installs delegated confirmation for all-thumbnail deletion.
  */
 export function setupThumbnailCacheDeleteConfirmation() {
     // Confirm all-thumbnail deletion with a randomly selected simple word. The

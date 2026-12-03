@@ -62,7 +62,7 @@ use function Gallery\Core\now_sql;
 /**
  * Return the aggregate three-state storage capability required by viewer lifecycle mutations.
  *
- * @return array Aggregate schema inspection result.
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Aggregate schema status and required object inspection results.
  */
 function viewer_lifecycle_schema_status(): array
 {
@@ -162,6 +162,8 @@ function viewer_reauthentication_lifetime_seconds(): int
 
 /**
  * Clear recent viewer credential proof without altering administrator session state.
+ *
+ * @return void Removes the viewer-owned reauthentication record from the current session.
  */
 function viewer_clear_reauthentication(): void
 {

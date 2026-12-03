@@ -25,6 +25,7 @@ from typing import Any, Dict, Mapping, Tuple
 from .flight_jobs import read_document
 from .gallery_media_cache import GalleryMediaCache, MEDIA_CACHE_MAX_BYTES
 from .localization import DEFAULT_LANGUAGE, LANGUAGE_NAMES, gettext
+from .models import JsonValue
 from .state_store import atomic_write_json
 from .thumbnail_batch_protocol import PRODUCTION_MAX_ITEMS
 
@@ -36,6 +37,10 @@ APP_PROFILE_NAME = "PHPGalleryUploader"
 # Rationale: Thumbnail preparation can use up to 32 workers while FIFO sends
 # one upload at a time. These are the existing Tk choices within those bounds.
 MAX_THUMBNAIL_WORKERS = 32
+# Purpose: Keep each serial upload worker group's concurrency at one.
+# Type: int. Units: upload workers. Scope: Tk and Qt upload admission.
+# Consumers: WatcherConfig editors, worker-choice widgets and manual uploader.
+# Rationale: FIFO upload order and transport ownership remain serial by design.
 MAX_UPLOAD_WORKERS = 1
 WORKER_COUNT_PRESETS = (1, 2, 4, 6, 8, 12, 16, 24, 32)
 
@@ -224,8 +229,20 @@ ALLOWED_EXTRA_KEYS = set(DEFAULTS)
 CANVAS_GALLERY_RENDERER_ENVIRONMENT_VARIABLE = "PHP_GALLERY_CANVAS_GRID"
 
 
-def _clamp_int(value: Any, default: int, low: int, high: int) -> int:
-    """Convert and clamp one integer configuration value."""
+def _clamp_int(value: JsonValue, default: int, low: int, high: int) -> int:
+    """Convert and clamp one integer configuration value.
+
+    Args:
+        value (JsonValue): Decoded configuration value to convert to an
+            integer; unsupported values use the supplied default.
+        default (int): Fallback integer when conversion fails.
+        low (int): Inclusive minimum accepted result.
+        high (int): Inclusive maximum accepted result.
+
+    Returns:
+        int: Converted value clamped to the inclusive bounds, or the clamped
+            default when conversion fails.
+    """
     try:
         parsed = int(value)
     except (TypeError, ValueError):
@@ -233,8 +250,20 @@ def _clamp_int(value: Any, default: int, low: int, high: int) -> int:
     return max(low, min(high, parsed))
 
 
-def _clamp_float(value: Any, default: float, low: float, high: float) -> float:
-    """Convert and clamp one floating-point configuration value."""
+def _clamp_float(value: JsonValue, default: float, low: float, high: float) -> float:
+    """Convert and clamp one floating-point configuration value.
+
+    Args:
+        value (JsonValue): Decoded configuration value to convert to a float;
+            unsupported values use the supplied default.
+        default (float): Fallback float when conversion fails.
+        low (float): Inclusive minimum accepted result.
+        high (float): Inclusive maximum accepted result.
+
+    Returns:
+        float: Converted value clamped to the inclusive bounds, or the clamped
+            default when conversion fails.
+    """
     try:
         parsed = float(value)
     except (TypeError, ValueError):

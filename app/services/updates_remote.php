@@ -236,7 +236,7 @@ function application_update_fetch_github_content(
  * Read the remote version marker that identifies the newest branch version.
  *
  * @param string $branch Branch value.
- * @return array Structured result data for the caller.
+ * @return list<array<string,mixed>> Candidate version records returned by the branch probe, or an empty list when none are available.
  */
 function application_update_remote_version_candidates(string $branch): array
 {
@@ -244,6 +244,15 @@ function application_update_remote_version_candidates(string $branch): array
     $result = application_update_remote_version_result($branch);
     return (array) ($result['candidates'] ?? []);
 }
+
+/**
+ * Use the legacy update HTTP timeout when the caller provides no deadline.
+ * @var int
+ * Units: seconds. Scope: one remote update request.
+ * Consumers: application_update_remote_timeout_seconds() default argument.
+ * Rationale: retain the existing default request timeout.
+ */
+const APPLICATION_UPDATE_REMOTE_DEFAULT_TIMEOUT_SECONDS = 12;
 
 /**
  * Return a safe HTTP timeout that fits inside an optional wall-clock deadline.
@@ -258,7 +267,7 @@ function application_update_remote_version_candidates(string $branch): array
  */
 function application_update_remote_timeout_seconds(
     ?float $deadline,
-    int $defaultSeconds = 12,
+    int $defaultSeconds = APPLICATION_UPDATE_REMOTE_DEFAULT_TIMEOUT_SECONDS,
 ): int {
     $defaultSeconds = max(1, min(15, $defaultSeconds));
     if ($deadline === null) {
@@ -570,7 +579,7 @@ function http_fetch_response_with_headers(
     // $requestHeaders stores caller-provided headers after shared cache-control headers.
     $requestHeaders = array_values(array_filter(
         array_merge($baseHeaders, $headers),
-        static fn($header): bool => is_string($header) && trim($header) !== '',
+        static fn(string $header): bool => trim($header) !== '',
     ));
 
     if (function_exists('curl_init')) {

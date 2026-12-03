@@ -116,7 +116,7 @@ namespace {
         coop_storage_refuses(
             /** Exercise configured-key refusal without persistent changes.
              * @return string Derived key, unless the expected refusal is raised.
-             */ static fn() => \Gallery\Services\cooperative_storage_key(),
+             */ static fn(): string => \Gallery\Services\cooperative_storage_key(),
             'secret_unavailable',
         );
     }
@@ -296,7 +296,7 @@ namespace {
     coop_storage_refuses(
         /** Exercise decryption refusal for unusable configured key material.
          * @return string Outbound credential, unless the expected refusal is raised.
-         */ static fn() => cooperative_peer_outbound_credential($remote),
+         */ static fn(): string => cooperative_peer_outbound_credential($remote),
         'secret_unavailable',
     );
     coop_storage_refuses(
@@ -327,7 +327,9 @@ namespace {
         /**
          * Evaluate the captured cooperative fixture operation without external state.
          * @return bool|string|array<string,mixed>|null Validated domain result described above; null represents absence or refusal where allowed.
-         */ static fn() => cooperative_peer_suspend($remote, 2),
+         */ static function () use ($remote): void {
+            cooperative_peer_suspend($remote, 2);
+        },
         'revision_conflict',
     );
     cooperative_peer_suspend($remote, 6);
@@ -448,7 +450,7 @@ namespace {
         /**
          * Evaluate the captured cooperative fixture operation without external state.
          * @return bool|string|array<string,mixed>|null Validated domain result described above; null represents absence or refusal where allowed.
-         */ static fn() => cooperative_peer_outbound_credential($remote),
+         */ static fn(): string => cooperative_peer_outbound_credential($remote),
         'peer_inactive',
     );
 
@@ -486,14 +488,11 @@ namespace {
         'Storage and membership revisions conflated.',
     );
     coop_storage_refuses(
-        /**
-         * Evaluate the captured cooperative fixture operation without external state.
-         * @return bool|string|array<string,mixed>|null Validated domain result described above; null represents absence or refusal where allowed.
-         */ static fn() => cooperative_group_update($groupId, 1, /**
-         * Evaluate the captured cooperative fixture operation without external state.
-         * @param array<string,mixed> $group Trusted local collaboration aggregate, not a remotely supplied snapshot.
-         * @return array<string,mixed> Validated domain result described above; null represents absence or refusal where allowed.
-         */ static fn(array $group): array => $group),
+        static fn(): array => cooperative_group_update(
+            $groupId,
+            1,
+            static fn(array $group): array => $group,
+        ),
         'revision_conflict',
     );
     coop_storage_check(

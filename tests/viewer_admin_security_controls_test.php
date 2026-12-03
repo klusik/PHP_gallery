@@ -46,8 +46,10 @@ namespace {
         public array $data;
         private bool $transaction = false;
 
-        /**
-         * @param array<string,mixed> $data Fixture tables/state.
+        /** Create the deterministic database state for Phase 2.5 tests.
+         *
+         * @param array<string,mixed> $data Fixture tables and their row state.
+         * @return void Initializes the isolated PDO subclass state.
          */
         public function __construct(array $data)
         {
@@ -128,6 +130,7 @@ namespace {
          *
          * @param ViewerPhase25Pdo $pdo Fixture database.
          * @param string $sql SQL statement.
+         * @return void Store the database and normalized SQL for later execution.
          */
         public function __construct(ViewerPhase25Pdo $pdo, string $sql)
         {
@@ -400,8 +403,7 @@ namespace {
 }
 
 namespace Gallery\Core {
-    /**
-     * Return mutable Phase 2.5 fixture configuration.
+    /** Return mutable Phase 2.5 fixture configuration.
      *
      * @return array<string,mixed> Fixture configuration.
      */
@@ -410,16 +412,18 @@ namespace Gallery\Core {
         return $GLOBALS['viewer_phase25_config'];
     }
 
-    /**
-     * Return the deterministic Phase 2.5 PDO fixture.
+    /** Return the deterministic Phase 2.5 PDO fixture.
+     *
+     * @return \PDO The in-memory PDO subclass used by lifecycle assertions.
      */
     function db(): \PDO
     {
         return $GLOBALS['viewer_phase25_db'];
     }
 
-    /**
-     * Return a deterministic SQL timestamp for lifecycle mutation assertions.
+    /** Return a deterministic SQL timestamp for lifecycle mutation assertions.
+     *
+     * @return string Fixed SQL datetime used by mutation fixture results.
      */
     function now_sql(): string
     {
@@ -439,8 +443,11 @@ namespace {
     use function Gallery\Services\viewer_first_login_password_state;
     use function Gallery\Services\viewer_session_revoke_all;
 
-    /**
-     * Throw when one Phase 2.5 expectation fails.
+    /** Throw when one Phase 2.5 expectation fails.
+     *
+     * @param bool $condition Whether the lifecycle or security expectation holds.
+     * @param string $label Failure context shown when the condition is false.
+     * @return void Returns normally when the expectation holds.
      */
     function viewer_phase25_assert(bool $condition, string $label): void
     {

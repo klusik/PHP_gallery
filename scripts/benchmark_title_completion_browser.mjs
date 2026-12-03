@@ -17,6 +17,28 @@ import {createHash, randomBytes} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 
+/**
+ * Bound how long the browser has to return its synthetic measurement result.
+ * Type: number.
+ * Units: milliseconds from browser launch.
+ * Scope: title-completion benchmark result collection.
+ * Consumers: result timeout that resolves the measurement as unavailable.
+ * Rationale: preserve a finite 30-second ceiling for browser startup and CPU measurement.
+ * @type {number}
+ */
+const TITLE_BENCHMARK_RESULT_TIMEOUT_MS = 30000;
+
+/**
+ * Bound waiting for Chromium to exit after the cleanup kill request.
+ * Type: number.
+ * Units: milliseconds after browser termination is requested.
+ * Scope: title-completion benchmark browser cleanup.
+ * Consumers: browser exit cleanup race before profile removal.
+ * Rationale: preserve a finite five-second shutdown grace without stalling fixture cleanup.
+ * @type {number}
+ */
+const TITLE_BENCHMARK_BROWSER_EXIT_GRACE_MS = 5000;
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const executable = process.argv[2];
 const baseline = process.argv[3] || 'HEAD';
@@ -101,7 +123,10 @@ try {
         '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--user-data-dir=' + profile,
         'http://127.0.0.1:' + server.address().port + '/'], {windowsHide:true, stdio:'ignore'});
     browser.once('error', () => resolveResult(null));
-    timer = setTimeout(() => resolveResult(null), 30000);
+    timer = setTimeout(
+        () => resolveResult(null),
+        TITLE_BENCHMARK_RESULT_TIMEOUT_MS,
+    );
     const result = await completed;
     if (!result?.ok || !Array.isArray(result.rows) || result.rows.length !== 3) {
         throw new Error('Browser matcher measurement failed or timed out.');
@@ -124,7 +149,12 @@ try {
         const exited = new Promise(resolve => browser.once('exit', resolve));
         browser.kill();
         let cleanupTimer;
-        await Promise.race([exited, new Promise(resolve => { cleanupTimer = setTimeout(resolve, 5000); })]);
+        await Promise.race([exited, new Promise(resolve => {
+            cleanupTimer = setTimeout(
+                resolve,
+                TITLE_BENCHMARK_BROWSER_EXIT_GRACE_MS,
+            );
+        })]);
         clearTimeout(cleanupTimer);
     }
     if (path.dirname(profile) === path.join(root,'cache') && path.basename(profile).startsWith('title-benchmark-')) {

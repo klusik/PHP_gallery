@@ -469,6 +469,7 @@ function view_render_public_gallery_description_documents(array $viewModel): voi
  * Render the optional per-gallery branding separator.
  *
  * @param array<string,mixed> $viewModel Controller-prepared separator state.
+ * @return void Renders the separator when a URL is configured.
  */
 function view_render_public_gallery_branding_separator(array $viewModel): void
 {

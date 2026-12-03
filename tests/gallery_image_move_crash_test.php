@@ -14,6 +14,16 @@
  */
 declare(strict_types=1);
 
+/**
+ * Pace polling for an owned worker checkpoint or result.
+ * Type: int.
+ * Units: microseconds.
+ * Scope: image-move crash-recovery fixture checkpoint/result loop.
+ * Consumers: imageMoveCrashWorker() while awaiting the worker result file.
+ * Rationale: give the worker 20 ms between result checks.
+ */
+const IMAGE_MOVE_CRASH_CHECKPOINT_POLL_MICROSECONDS = 20000;
+
 require_once __DIR__ . '/support/gallery_workflow_http.php';
 
 use GalleryWorkflow\Http;
@@ -34,9 +44,11 @@ if (!getenv('GALLERY_WORKFLOW_FIXTURE')) {
 /**
  * Start an owned fixture worker and read only its bounded checkpoint/result line.
  *
- * @param array<int,string> $arguments Worker mode and numeric fixture scope.
+ * @param list<string> $arguments Worker mode and its fixture arguments.
  * @param bool $terminate Whether to kill at the announced checkpoint.
- * @return array<string,mixed> Safe checkpoint or recovery result.
+ * @return array{operation_id:string,checkpoint:string}|array{operation_id:string,state:string}
+ *     Checkpoint notice or the recovery result for the selected operation.
+ * @throws RuntimeException When the owned worker or its expected result is unavailable.
  */
 function imageMoveCrashWorker(array $arguments, bool $terminate): array
 {
@@ -77,7 +89,7 @@ function imageMoveCrashWorker(array $arguments, bool $terminate): array
             if (!proc_get_status($process)['running']) {
                 break;
             }
-            usleep(20000);
+            usleep(IMAGE_MOVE_CRASH_CHECKPOINT_POLL_MICROSECONDS);
         }
         check(
             is_array($result) && isset($result['operation_id']),

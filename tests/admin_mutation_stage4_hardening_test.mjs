@@ -27,19 +27,44 @@ const source = await fs.readFile(modulePath, 'utf8');
 const moduleUrl = `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
 const mutation = await import(moduleUrl);
 
+/** @typedef {{galleryId?:number,subCount?:number,subRevision?:string,cards?:number[],galleryPage?:number,galleryTotalPages?:number,imageCount?:number,imageRevision?:string,imagePage?:number,imageTotalPages?:number,imageOrder?:number[],imageMeta?:Record<number,{visibility?:string,nsfw?:boolean,updatedAt?:string}>,smartCount?:number,smartCards?:Record<number,{placement:string,order?:number}>}} GalleryState Partial state overrides used by the physical gallery fixture. */
+/** @typedef {{dataset?:Record<string,string>,getAttribute?:(name:string)=>string|null,setAttribute?:(name:string,value:string)=>void,querySelector?:(selector:string)=>FixtureNode|null,querySelectorAll?:(selector:string)=>FixtureNode[]}} FixtureNode DOM-like element returned by fixture selectors. */
+
+/**
+ * Raise a named failure when a behavioral expectation is false.
+ * @param {boolean} condition Whether the expectation holds.
+ * @param {string} message Failure description.
+ * @returns {void} Returns normally when the expectation holds.
+ */
 function assert(condition, message) {
     if (!condition) {
         throw new Error(message);
     }
 }
 
+/**
+ * Create a DOM-like node backed by the supplied dataset values.
+ * @param {Record<string,string|number|boolean|null>} [dataset={}] Initial data attributes.
+ * @returns {FixtureNode} Node exposing dataset-backed attribute methods.
+ */
 function dataNode(dataset = {}) {
     return {
         dataset: {...dataset},
+        /**
+         * Read a data attribute using DOM kebab-case to dataset camel-case mapping.
+         * @param {string} name Data attribute name.
+         * @returns {string|null} String value when present, otherwise null.
+         */
         getAttribute(name) {
             const key = name.replace(/^data-/, '').replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
             return Object.prototype.hasOwnProperty.call(this.dataset, key) ? String(this.dataset[key]) : null;
         },
+        /**
+         * Write a string-valued data attribute through the dataset record.
+         * @param {string} name Data attribute name.
+         * @param {string} value Attribute value.
+         * @returns {void} Updates the node dataset in place.
+         */
         setAttribute(name, value) {
             const key = name.replace(/^data-/, '').replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
             this.dataset[key] = String(value);
@@ -47,6 +72,11 @@ function dataNode(dataset = {}) {
     };
 }
 
+/**
+ * Build the gallery DOM projection used to exercise mutation refresh contracts.
+ * @param {GalleryState} [initial={}] State values overriding the fixture defaults.
+ * @returns {FixtureNode} Root facade for gallery, image and smart-gallery selectors.
+ */
 function physicalGalleryRoot(initial = {}) {
     const state = {
         galleryId: 55,
@@ -67,6 +97,11 @@ function physicalGalleryRoot(initial = {}) {
     };
     const root = {
         __state: state,
+        /**
+         * Resolve the supported selector subset against the current fixture state.
+         * @param {string} selector CSS-like selector understood by this fixture.
+         * @returns {FixtureNode|null} Matching projection node or null.
+         */
         querySelector(selector) {
             const hero = dataNode({
                 publicGalleryId: String(state.galleryId),
@@ -96,7 +131,12 @@ function physicalGalleryRoot(initial = {}) {
                     publicSubgalleryTotalCount: String(state.subCount),
                     publicSubgalleryRevision: state.subRevision,
                 }).getAttribute,
-                querySelector(cardSelector) {
+                /**
+                     * Return a matching gallery card or null when it is absent.
+                     * @param {string} cardSelector Gallery card identity selector.
+                     * @returns {FixtureNode|null} Matching card or null.
+                     */
+                    querySelector(cardSelector) {
                     const match = cardSelector.match(/^\[data-gallery-id="(\d+)"\]$/);
                     if (!match || !state.cards.map(Number).includes(Number(match[1]))) {
                         return null;
@@ -125,7 +165,12 @@ function physicalGalleryRoot(initial = {}) {
                     publicImagePage: String(state.imagePage),
                     publicImageTotalPages: String(state.imageTotalPages),
                 }).getAttribute,
-                querySelector(imageSelector) {
+                /**
+                     * Return matching image metadata or null when no order item matches.
+                     * @param {string} imageSelector Image identity selector.
+                     * @returns {FixtureNode|null} Matching image record or null.
+                     */
+                    querySelector(imageSelector) {
                     const match = imageSelector.match(/(?:data-public-order-id|data-image-id)="(\d+)"/);
                     if (!match) {
                         return null;
@@ -142,6 +187,11 @@ function physicalGalleryRoot(initial = {}) {
                         publicImageUpdatedAt: String(meta.updatedAt || ''),
                     });
                 },
+                /**
+                     * Return ordered image nodes for the supported image-list selector.
+                     * @param {string} imageSelector Supported ordered-image selector.
+                     * @returns {FixtureNode[]} Matching nodes in current image order.
+                     */
                 querySelectorAll(imageSelector) {
                     if (imageSelector !== '[data-public-photo-order-item][data-public-order-id]') {
                         return [];
@@ -156,6 +206,11 @@ function physicalGalleryRoot(initial = {}) {
             if (smartGroupMatch) {
                 const placement = smartGroupMatch[1];
                 return {
+                    /**
+                     * Return a matching gallery card or null when it is absent.
+                     * @param {string} cardSelector Gallery card identity selector.
+                     * @returns {FixtureNode|null} Matching card or null.
+                     */
                     querySelector(cardSelector) {
                         const match = cardSelector.match(/^\[data-smart-gallery-id="(\d+)"\]$/);
                         if (!match) {
@@ -180,6 +235,11 @@ function physicalGalleryRoot(initial = {}) {
     return root;
 }
 
+/**
+ * Build the root index projection for gallery and smart-gallery mutations.
+ * @param {Partial<{galleryCount:number,galleryRevision:string,smartCount:number,galleryPage:number,galleryTotalPages:number,cards:number[],smartCards:number[]}>} initial Initial index state overrides; defaults are empty counts and page one.
+ * @returns {FixtureNode} Root facade for index and grid selectors.
+ */
 function rootGalleryIndex(initial = {}) {
     const state = {
         galleryCount: 0,
@@ -205,6 +265,11 @@ function rootGalleryIndex(initial = {}) {
             publicGalleryPage: String(state.galleryPage),
             publicGalleryTotalPages: String(state.galleryTotalPages),
         }).getAttribute,
+        /**
+         * Resolve the supported selector subset against the current fixture state.
+         * @param {string} selector CSS-like selector understood by this fixture.
+         * @returns {FixtureNode|null} Matching projection node or null.
+         */
         querySelector(selector) {
             const galleryMatch = selector.match(/^\[data-gallery-id="(\d+)"\]$/);
             if (galleryMatch && state.cards.map(Number).includes(Number(galleryMatch[1]))) {
@@ -219,6 +284,11 @@ function rootGalleryIndex(initial = {}) {
     };
     return {
         __state: state,
+        /**
+         * Resolve the supported selector subset against the current fixture state.
+         * @param {string} selector CSS-like selector understood by this fixture.
+         * @returns {FixtureNode|null} Matching projection node or null.
+         */
         querySelector(selector) {
             if (selector === '[data-public-gallery-index]' || selector.startsWith('[data-public-gallery-index][')) {
                 return rootMarker;

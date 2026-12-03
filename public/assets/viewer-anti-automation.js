@@ -22,6 +22,16 @@
     'use strict';
 
     /**
+     * Delay before yielding a bounded proof loop to the browser's next task.
+     * Type: number.
+     * Units: milliseconds.
+     * Scope: one browser verification challenge.
+     * Consumers: yieldToBrowser().
+     * Rationale: queue a macrotask without adding a deliberate wait. Value: 0.
+     */
+    var VIEWER_AA_COOPERATIVE_YIELD_DELAY_MILLISECONDS = 0;
+
+    /**
      * Return whether a SHA-256 byte array satisfies the requested leading-zero-bit target.
      *
      * @param {Uint8Array} bytes SHA-256 digest bytes.
@@ -51,7 +61,7 @@
      */
     function yieldToBrowser() {
         return new Promise(function (resolve) {
-            window.setTimeout(resolve, 0);
+            window.setTimeout(resolve, VIEWER_AA_COOPERATIVE_YIELD_DELAY_MILLISECONDS);
         });
     }
 
@@ -60,6 +70,7 @@
      *
      * @param {HTMLFormElement} form Challenge form.
      * @param {HTMLElement|null} status Status element.
+     * @returns {void} Reveals the server fallback and displays its localized failure text.
      */
     function showFallback(form, status) {
         var fallback = form.querySelector('[data-viewer-aa-fallback]');
@@ -123,6 +134,7 @@
 
     /**
      * Initialize the single Phase 4.3 challenge form when present on the page.
+     * @returns {void} Starts bounded challenge work for the rendered form when present.
      */
     function initializeViewerAntiAutomation() {
         var form = document.querySelector('form[data-viewer-anti-automation]');

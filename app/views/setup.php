@@ -45,6 +45,7 @@ use function Gallery\Services\t;
  * Render one locked setup state.
  *
  * @param array<string, mixed> $viewModel Controller-prepared title and message.
+ * @return void Renders the locked setup state.
  */
 function view_render_setup_locked(array $viewModel): void
 {

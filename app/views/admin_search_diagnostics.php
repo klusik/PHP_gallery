@@ -414,7 +414,10 @@ function view_render_admin_search_diagnostics_database_summary(array $report): v
 }
 
 /**
- * Format one diagnostic millisecond value.
+ * Format one diagnostic millisecond value to three decimal places.
+ *
+ * @param string|int|float|bool|resource|object|array|null $value Numeric value or input coerced to a diagnostic number.
+ * @return string Formatted milliseconds using a period decimal separator.
  */
 function view_search_diag_number(mixed $value): string
 {
@@ -422,7 +425,10 @@ function view_search_diag_number(mixed $value): string
 }
 
 /**
- * Format bytes as decimal-display MiB for compact table output.
+ * Format a byte count as decimal-display MiB for compact table output.
+ *
+ * @param int $bytes Byte count; negative values are displayed as zero.
+ * @return string Formatted MiB using two decimal places.
  */
 function view_search_diag_megabytes(int $bytes): string
 {

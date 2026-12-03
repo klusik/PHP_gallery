@@ -26,37 +26,54 @@
 declare(strict_types=1);
 
 namespace Gallery\Core {
+    /** Provide metadata query rows to the thumbnail format fixture. */
     final class ThumbnailFormatMetadataStatement
     {
         /** @var array<int,array<string,mixed>> */
         private array $rows;
 
-        /** @param array<int,array<string,mixed>> $rows */
+        /** Construct a result statement over configured fixture rows.
+         *
+         * @param list<array<string,mixed>> $rows Rows returned by fetchAll().
+         * @return void Retain the supplied query result rows.
+         */
         public function __construct(array $rows)
         {
             $this->rows = $rows;
         }
 
-        /** Record bound parameters for the fake metadata query. */
+        /** Record bound parameters for the fake metadata query.
+         *
+         * @param list<int|string|null> $params Bound values in query order.
+         * @return bool True because the fixture execution is synchronous.
+         */
         public function execute(array $params = []): bool
         {
             $GLOBALS['thumbnail_format_metadata_params'][] = $params;
             return true;
         }
 
-        /** @return array<int,array<string,mixed>> */
+        /** Return the configured metadata query rows.
+         *
+         * @return list<array<string,mixed>> Ordered fixture rows.
+         */
         public function fetchAll(): array
         {
             return $this->rows;
         }
     }
 
+    /** Supply deterministic metadata rows to production thumbnail queries. */
     final class ThumbnailFormatMetadataDatabase
     {
         /** @var array<int,array<string,mixed>> */
         public array $rows = [];
 
-        /** Prepare one fake metadata statement and retain its SQL. */
+        /** Prepare one fake metadata statement and retain its SQL.
+         *
+         * @param string $sql Metadata SELECT or inspection query.
+         * @return ThumbnailFormatMetadataStatement Statement over current fixture rows.
+         */
         public function prepare(string $sql): ThumbnailFormatMetadataStatement
         {
             $GLOBALS['thumbnail_format_metadata_queries'][] = $sql;
@@ -64,7 +81,10 @@ namespace Gallery\Core {
         }
     }
 
-    /** Return the fake metadata database. */
+    /**
+     * Return the fake metadata database used by thumbnail metadata services.
+     * @return ThumbnailFormatMetadataDatabase Connection fake backed by fixture rows.
+     */
     function db(): ThumbnailFormatMetadataDatabase
     {
         return $GLOBALS['thumbnail_format_metadata_db'];
@@ -85,7 +105,12 @@ namespace Gallery\Core {
         );
     }
 
-    /** Build one deterministic test route. */
+    /** Build one deterministic test route.
+     *
+     * @param string $route Route name supplied by the production URL helper.
+     * @param array<string,scalar|null> $params Query values; this fixture reads id.
+     * @return string Stable route path with the selected gallery/image identifier.
+     */
     function url_for(string $route, array $params = []): string
     {
         return '/' . $route . '/' . (int) ($params['id'] ?? 0);
@@ -106,7 +131,12 @@ namespace Gallery\Core {
         return $url . '?v=' . (int) ($image['derivative_version'] ?? 0);
     }
 
-    /** Build one deterministic public media URL. */
+    /** Build one deterministic public media URL.
+     *
+     * @param array{id:int} $image Image identity supplied by the renderer.
+     * @param array{id:int} $gallery Owning gallery identity supplied by the renderer.
+     * @return string Stable synthetic media path for the image identifier.
+     */
     function image_public_media_url(array $image, array $gallery): string
     {
         return '/media/' . (int) $image['id'];
@@ -138,7 +168,12 @@ namespace Gallery\Core {
         );
     }
 
-    /** Build one deterministic public image base URL. */
+    /** Build one deterministic public image base URL.
+     *
+     * @param array{id:int} $image Image identity supplied by the renderer.
+     * @param array{id:int} $gallery Owning gallery identity supplied by the renderer.
+     * @return string Fixed public gallery photo path.
+     */
     function image_public_url(array $image, array $gallery): string
     {
         return '/gallery/photo';
@@ -180,25 +215,40 @@ namespace Gallery\Services {
             : $default;
     }
 
-    /** Persist one in-memory compatibility setting. */
+    /** Persist one in-memory compatibility setting.
+     *
+     * @param string $key Compatibility setting name.
+     * @param string $value Setting value to store in fixture state.
+     * @return void Replace the in-memory setting at the supplied key.
+     */
     function set_app_setting(string $key, string $value): void
     {
         $GLOBALS['thumbnail_format_metadata_settings'][$key] = $value;
     }
 
-    /** Return the bounded thumbnail sizes used by this fixture. */
+    /** Return the bounded thumbnail sizes used by this fixture.
+     *
+     * @return list<int> Supported widths in pixels for these assertions.
+     */
     function thumbnail_sizes(): array
     {
         return [300, 600];
     }
 
-    /** Report durable metadata as available for this fixture. */
+    /** Report durable metadata as available for this fixture.
+     *
+     * @return bool True because the isolated metadata table is available.
+     */
     function thumbnail_metadata_schema_ready(): bool
     {
         return true;
     }
 
-    /** Report whether the fake metadata schema has one optional column. */
+    /** Report whether the fake metadata schema has one optional column.
+     *
+     * @param string $column Column name inspected by the metadata adapter.
+     * @return bool True only for the derivative_version column.
+     */
     function thumbnail_metadata_variant_column_exists(string $column): bool
     {
         return $column === 'derivative_version';
@@ -223,13 +273,19 @@ namespace Gallery\Services {
         );
     }
 
-    /** Keep URL generation on the deterministic query-route fixture path. */
+    /** Keep URL generation on the deterministic query-route fixture path.
+     *
+     * @return bool False because this fixture has no public path schema.
+     */
     function public_path_schema_ready(): bool
     {
         return false;
     }
 
-    /** Disable clean URL rewriting for this isolated fixture. */
+    /** Disable clean URL rewriting for this isolated fixture.
+     *
+     * @return bool False so route assertions use query-style URLs.
+     */
     function url_rewrite_should_emit_clean_urls(): bool
     {
         return false;
@@ -365,7 +421,11 @@ namespace Gallery\Services {
         return 0;
     }
 
-    /** Bypass database schema setup in the isolated generation fixture. */
+    /** Bypass database schema setup in the isolated generation fixture.
+     *
+     * @param string $operation Metadata write operation requesting schema setup.
+     * @return void Schema creation is outside this isolated fixture.
+     */
     function thumbnail_metadata_preflight_write_schema(string $operation): void {}
 
     /**
@@ -465,13 +525,25 @@ namespace Gallery\Services {
         string $source,
     ): void {}
 
-    /** Execute one profiled callback directly. */
+    /** Execute one profiled callback directly.
+     *
+     * @template T
+     * @param string $name Profile span label supplied by the caller.
+     * @param callable():T $callback Operation executed without profiler state.
+     * @return T Exact callback result; thrown exceptions propagate unchanged.
+     */
     function public_render_profile_span(string $name, callable $callback): mixed
     {
         return $callback();
     }
 
-    /** Execute one profiled database callback directly. */
+    /** Execute one profiled database callback directly.
+     *
+     * @template T
+     * @param string $name Database profile label supplied by the caller.
+     * @param callable():T $callback Query operation executed without profiler state.
+     * @return T Exact query result; thrown exceptions propagate unchanged.
+     */
     function public_render_profile_db(string $name, callable $callback): mixed
     {
         return $callback();

@@ -20,14 +20,71 @@
  *   MIT License (see LICENSE file in repository)
  */
 
+/**
+ * Maximum classic ZIP32 field value, used as the ZIP64 sentinel/boundary.
+ * @type {bigint}
+ * Type: bigint. Units: bytes or unsigned field value, by use.
+ * Scope: ZIP record encoding and ZIP64 boundary selection in this module.
+ * Consumers: local/central headers, descriptors, end records and boundary checks.
+ * Rationale: classic ZIP fields reserve this all-ones value to signal ZIP64 data.
+ */
 const ZIP32_MAX = 0xffffffffn;
+/**
+ * Maximum classic ZIP16 field value and ZIP64 entry-count boundary.
+ * @type {number}
+ * Type: number. Units: entries or unsigned 16-bit field value, by use.
+ * Scope: ZIP record encoding and archive entry-count boundary in this module.
+ * Consumers: central-directory count fields and ZIP64 selection.
+ * Rationale: classic ZIP16 values cannot represent counts at this boundary.
+ */
 const ZIP16_MAX = 0xffff;
+/**
+ * ZIP general-purpose flags for UTF-8 names and trailing data descriptors.
+ * @type {number}
+ * Type: number. Units: ZIP flag bits.
+ * Scope: local and central records for every entry written here.
+ * Consumers: localHeader() and centralDirectoryHeader().
+ * Rationale: identify UTF-8 names and permit CRC/size values after streamed data.
+ */
 const UTF8_DATA_DESCRIPTOR_FLAGS = 0x0808;
+/**
+ * ZIP method identifier for stored, uncompressed entries.
+ * @type {number}
+ * Type: number. Units: ZIP compression method identifier.
+ * Scope: all file entries emitted by this stored-method writer.
+ * Consumers: localHeader() and centralDirectoryHeader().
+ * Rationale: stream source bytes unchanged without compression or payload buffering.
+ */
 const STORED_METHOD = 0;
+/**
+ * Minimum ZIP version required for classic records emitted by this writer.
+ * @type {number}
+ * Type: number. Units: ZIP version, hundredths.
+ * Scope: version fields of classic local and central records.
+ * Consumers: localHeader() and centralDirectoryHeader().
+ * Rationale: identify the classic feature set used by stored entries and descriptors.
+ */
 const VERSION_CLASSIC = 20;
+/**
+ * Minimum ZIP version required for ZIP64 records emitted by this writer.
+ * @type {number}
+ * Type: number. Units: ZIP version, hundredths.
+ * Scope: ZIP64 local, central, and end records.
+ * Consumers: localHeader(), centralDirectoryHeader(), and ZIP64 end records.
+ * Rationale: mark records that use ZIP64 size, offset, or count fields.
+ */
 const VERSION_ZIP64 = 45;
 
-/** CRC32_TABLE supports the browser ZIP download workflow. */
+/**
+ * Lookup table for the reflected CRC-32 polynomial used by ZIP.
+ * @type {Uint32Array}
+ * Type: Uint32Array.
+ * Units: 256 precomputed unsigned accumulator updates, one per byte value.
+ * Scope: CRC-32 updates for every streamed ZIP entry in this writer.
+ * Consumers: crc32Update().
+ * Rationale: avoid recalculating the eight polynomial steps for every source byte.
+ * Value: table generated for the reflected ZIP polynomial 0xedb88320.
+ */
 const CRC32_TABLE = (() => {
     const table = new Uint32Array(256);
     for (let i = 0; i < 256; i += 1) {
@@ -40,7 +97,12 @@ const CRC32_TABLE = (() => {
     return table;
 })();
 
-/** crc32Update supports the browser ZIP download workflow. */
+/**
+ * Update an unfinalized ZIP CRC-32 state with a byte sequence.
+ * @param {number} crc Unsigned CRC-32 accumulator before this chunk.
+ * @param {Uint8Array} bytes Chunk whose bytes are folded into the accumulator.
+ * @returns {number} Unsigned, still-unfinalized CRC-32 accumulator.
+ */
 function crc32Update(crc, bytes) {
     let value = crc >>> 0;
     for (let i = 0; i < bytes.length; i += 1) {
@@ -49,17 +111,35 @@ function crc32Update(crc, bytes) {
     return value >>> 0;
 }
 
-/** writeUint16 supports the browser ZIP download workflow. */
+/**
+ * Store an unsigned 16-bit ZIP field in little-endian byte order.
+ * @param {DataView} view Destination record view.
+ * @param {number} offset Byte offset of the field in the view.
+ * @param {number|bigint|string} value Integer field value convertible to Number.
+ * @returns {void} Writes the field into the supplied view.
+ */
 function writeUint16(view, offset, value) {
     view.setUint16(offset, Number(value), true);
 }
 
-/** writeUint32 supports the browser ZIP download workflow. */
+/**
+ * Store the low 32 bits of an integer ZIP field in little-endian order.
+ * @param {DataView} view Destination record view.
+ * @param {number} offset Byte offset of the field in the view.
+ * @param {number|bigint|string} value Integer value converted to BigInt and masked.
+ * @returns {void} Writes the low 32 bits into the supplied view.
+ */
 function writeUint32(view, offset, value) {
     view.setUint32(offset, Number(BigInt(value) & ZIP32_MAX), true);
 }
 
-/** writeUint64 supports the browser ZIP download workflow. */
+/**
+ * Store the low 64 bits of an integer ZIP field in little-endian order.
+ * @param {DataView} view Destination record view.
+ * @param {number} offset Byte offset of the field in the view.
+ * @param {number|bigint|string} value Integer value converted to BigInt.
+ * @returns {void} Writes the low and high 32-bit words into the supplied view.
+ */
 function writeUint64(view, offset, value) {
     let remaining = BigInt(value);
     view.setUint32(offset, Number(remaining & ZIP32_MAX), true);
@@ -67,7 +147,11 @@ function writeUint64(view, offset, value) {
     view.setUint32(offset + 4, Number(remaining & ZIP32_MAX), true);
 }
 
-/** concatBytes supports the browser ZIP download workflow. */
+/**
+ * Concatenate byte arrays into one newly allocated byte array.
+ * @param {...Uint8Array} parts Ordered byte arrays to copy.
+ * @returns {Uint8Array} A new array containing every input byte in order.
+ */
 function concatBytes(...parts) {
     const total = parts.reduce((sum, part) => sum + part.length, 0);
     const result = new Uint8Array(total);
@@ -79,7 +163,11 @@ function concatBytes(...parts) {
     return result;
 }
 
-/** dosDateTime supports the browser ZIP download workflow. */
+/**
+ * Encode a local Date as the two DOS date/time fields used by ZIP records.
+ * @param {Date} [date=new Date()] Local date to encode; years are clamped to ZIP's range.
+ * @returns {{time:number,date:number}} Packed DOS time and date field values.
+ */
 function dosDateTime(date = new Date()) {
     const year = Math.min(2107, Math.max(1980, date.getFullYear()));
     const month = date.getMonth() + 1;
@@ -93,7 +181,11 @@ function dosDateTime(date = new Date()) {
     };
 }
 
-/** zip64Extra supports the browser ZIP download workflow. */
+/**
+ * Encode ordered 64-bit values as a ZIP64 extended-information extra field.
+ * @param {Array<number|bigint|string>} values Integer values in ZIP field order.
+ * @returns {Uint8Array} Extra-field header and little-endian 64-bit payload.
+ */
 function zip64Extra(values) {
     const payloadLength = values.length * 8;
     const bytes = new Uint8Array(4 + payloadLength);
@@ -104,7 +196,13 @@ function zip64Extra(values) {
     return bytes;
 }
 
-/** localHeader supports the browser ZIP download workflow. */
+/**
+ * Build a local file header and optional ZIP64 size extra field.
+ * @param {Uint8Array} nameBytes UTF-8 encoded safe entry name.
+ * @param {bigint} expectedSize Declared uncompressed size used to select ZIP64.
+ * @param {{time:number,date:number}} dateParts Packed DOS time/date values.
+ * @returns {{bytes:Uint8Array,zip64:boolean}} Header bytes and whether ZIP64 sizes are required.
+ */
 function localHeader(nameBytes, expectedSize, dateParts) {
     const zip64 = expectedSize >= ZIP32_MAX;
     const extra = zip64 ? zip64Extra([expectedSize, expectedSize]) : new Uint8Array(0);
@@ -124,7 +222,13 @@ function localHeader(nameBytes, expectedSize, dateParts) {
     return {bytes: concatBytes(bytes, nameBytes, extra), zip64};
 }
 
-/** dataDescriptor supports the browser ZIP download workflow. */
+/**
+ * Build a data descriptor containing the finalized CRC and file sizes.
+ * @param {number} crc Final unsigned CRC-32 value.
+ * @param {bigint} size Actual uncompressed size.
+ * @param {boolean} zip64 Whether sizes use ZIP64 64-bit fields.
+ * @returns {Uint8Array} Little-endian descriptor record.
+ */
 function dataDescriptor(crc, size, zip64) {
     const bytes = new Uint8Array(zip64 ? 24 : 16);
     const view = new DataView(bytes.buffer);
@@ -140,7 +244,11 @@ function dataDescriptor(crc, size, zip64) {
     return bytes;
 }
 
-/** centralDirectoryHeader supports the browser ZIP download workflow. */
+/**
+ * Build a central-directory record with ZIP64 extras when size or offset requires them.
+ * @param {{size:bigint,offset:bigint,crc:number,nameBytes:Uint8Array,time:number,date:number}} entry Completed entry metadata.
+ * @returns {Uint8Array} Central-directory header, name, and optional ZIP64 extra field.
+ */
 function centralDirectoryHeader(entry) {
     const needsSize64 = entry.size >= ZIP32_MAX;
     const needsOffset64 = entry.offset >= ZIP32_MAX;
@@ -174,7 +282,13 @@ function centralDirectoryHeader(entry) {
     return concatBytes(bytes, entry.nameBytes, extra);
 }
 
-/** zip64EndOfCentralDirectory supports the browser ZIP download workflow. */
+/**
+ * Build the ZIP64 end-of-central-directory record.
+ * @param {bigint} entryCount Number of completed archive entries.
+ * @param {bigint} centralSize Byte size of the central directory.
+ * @param {bigint} centralOffset Byte offset where the central directory begins.
+ * @returns {Uint8Array} ZIP64 end-of-central-directory record bytes.
+ */
 function zip64EndOfCentralDirectory(entryCount, centralSize, centralOffset) {
     const bytes = new Uint8Array(56);
     const view = new DataView(bytes.buffer);
@@ -191,7 +305,11 @@ function zip64EndOfCentralDirectory(entryCount, centralSize, centralOffset) {
     return bytes;
 }
 
-/** zip64Locator supports the browser ZIP download workflow. */
+/**
+ * Build the locator pointing to the ZIP64 end-of-central-directory record.
+ * @param {bigint} zip64EocdOffset Byte offset of the ZIP64 end record.
+ * @returns {Uint8Array} ZIP64 locator record bytes.
+ */
 function zip64Locator(zip64EocdOffset) {
     const bytes = new Uint8Array(20);
     const view = new DataView(bytes.buffer);
@@ -202,7 +320,14 @@ function zip64Locator(zip64EocdOffset) {
     return bytes;
 }
 
-/** endOfCentralDirectory supports the browser ZIP download workflow. */
+/**
+ * Build the classic end-of-central-directory record, using sentinels for ZIP64.
+ * @param {bigint} entryCount Number of completed archive entries.
+ * @param {bigint} centralSize Byte size of the central directory.
+ * @param {bigint} centralOffset Byte offset where the central directory begins.
+ * @param {boolean} useZip64 Whether classic fields must contain ZIP64 sentinels.
+ * @returns {Uint8Array} Classic end-of-central-directory record bytes.
+ */
 function endOfCentralDirectory(entryCount, centralSize, centralOffset, useZip64) {
     const bytes = new Uint8Array(22);
     const view = new DataView(bytes.buffer);
@@ -218,7 +343,12 @@ function endOfCentralDirectory(entryCount, centralSize, centralOffset, useZip64)
 }
 
 /**
- * Incremental stored-method ZIP writer.
+ * Decide whether ZIP64 records are needed for archive totals or any entry.
+ * @param {number|bigint|string} entryCount Number of archive entries.
+ * @param {number|bigint|string} centralSize Central-directory byte size.
+ * @param {number|bigint|string} centralOffset Central-directory byte offset.
+ * @param {Array<{size:number|bigint|string,offset:number|bigint|string}>} entries Completed entry sizes and local-header offsets; defaults to an empty list.
+ * @returns {boolean} True when classic count, size, offset, or entry fields overflow.
  */
 export function zip64RequiredForArchive(entryCount, centralSize, centralOffset, entries = []) {
     return BigInt(entryCount) >= BigInt(ZIP16_MAX)
@@ -227,8 +357,17 @@ export function zip64RequiredForArchive(entryCount, centralSize, centralOffset, 
         || entries.some((entry) => BigInt(entry.size) >= ZIP32_MAX || BigInt(entry.offset) >= ZIP32_MAX);
 }
 
+/**
+ * Incrementally write stored ZIP entries and their directory records to a sink.
+ * @class
+ */
 export class ZipStreamWriter {
-/** constructor supports the browser ZIP download workflow. */
+    /**
+     * Create a writer for an asynchronous or synchronous byte sink.
+     * @param {{write:function(Uint8Array): (void|Promise<void>)}} sink Destination that accepts each complete ZIP byte chunk.
+     * @returns {ZipStreamWriter} The initialized ZIP writer.
+     * @throws {TypeError} If the sink does not expose a callable write method.
+     */
     constructor(sink) {
         if (!sink || typeof sink.write !== 'function') {
             throw new TypeError('ZIP sink must provide write(Uint8Array).');
@@ -240,7 +379,12 @@ export class ZipStreamWriter {
         this.encoder = new TextEncoder();
     }
 
-/** write supports the browser ZIP download workflow. */
+    /**
+     * Write one byte sequence and advance the archive offset after sink completion.
+     * @param {Uint8Array|ArrayBuffer|ArrayLike<number>} bytes Bytes to append.
+     * @returns {Promise<void>} Resolves after the sink accepts the bytes.
+     * @throws {Error} Rejects if the sink's write operation rejects or throws.
+     */
     async write(bytes) {
         if (!(bytes instanceof Uint8Array)) {
             bytes = new Uint8Array(bytes);
@@ -250,7 +394,13 @@ export class ZipStreamWriter {
     }
 
     /**
-     * Add one file from a ReadableStream while calculating CRC and byte count.
+     * Stream one declared-size file into the archive and record its metadata.
+     * @param {string} name Relative ZIP entry path; absolute, empty, dot, traversal, control-character, backslash, colon, and overlong UTF-8 names are rejected.
+     * @param {number|bigint|string} expectedSize Declared nonnegative source byte count.
+     * @param {ReadableStream<Uint8Array>} readable Response body stream to consume.
+     * @param {function(number):void|null} [onChunk=null] Optional callback receiving each written chunk's byte length.
+     * @returns {Promise<void>} Resolves after the complete file and descriptor are written and its entry metadata is recorded.
+     * @throws {Error} Rejects for a finalized writer, invalid stream/name/size, size mismatch, overrun, or sink/reader failure.
      */
     async addReadable(name, expectedSize, readable, onChunk = null) {
         if (this.closed) {
@@ -319,7 +469,9 @@ export class ZipStreamWriter {
     }
 
     /**
-     * Write central directory records and close the logical ZIP stream.
+     * Write central-directory and end records, then mark the writer finalized.
+     * @returns {Promise<void>} Resolves after all directory records are accepted; repeated calls after success are no-ops.
+     * @throws {Error} Rejects if a sink write fails while finalizing.
      */
     async finalize() {
         if (this.closed) {
@@ -342,7 +494,11 @@ export class ZipStreamWriter {
     }
 }
 
-/** crc32ForBytes supports the browser ZIP download workflow. */
+/**
+ * Calculate the finalized ZIP CRC-32 value for one complete byte array.
+ * @param {Uint8Array} bytes Complete input bytes.
+ * @returns {number} Unsigned finalized CRC-32 value.
+ */
 export function crc32ForBytes(bytes) {
     return (crc32Update(0xffffffff, bytes) ^ 0xffffffff) >>> 0;
 }

@@ -30,6 +30,9 @@
 declare(strict_types=1);
 
 namespace Gallery\Core {
+    /**
+     * Provide the deterministic statement responses used by inventory loading.
+     */
     final class UploadAutomationInventoryFakeStatement
     {
         /**
@@ -68,6 +71,9 @@ namespace Gallery\Core {
         }
     }
 
+    /**
+     * Return the inventory statement fake for database prepare calls.
+     */
     final class UploadAutomationInventoryFakeDb
     {
         /**

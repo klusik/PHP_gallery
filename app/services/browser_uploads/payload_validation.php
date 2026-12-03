@@ -179,7 +179,7 @@ function browser_upload_original_payload_diagnostics(
                 'detected_format' => $detectedFormat ?? '',
                 'signature_hex' => bin2hex(substr($payload, 0, 16)),
             ],
-        static fn($value): bool => $value !== null && $value !== '',
+        static fn(mixed $value): bool => $value !== null && $value !== '',
     );
 }
 

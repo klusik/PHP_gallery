@@ -557,7 +557,17 @@ def safe_photos_error_site(error: Exception) -> str:
 
 
 def redact_text(text: str, secrets: Iterable[str] = (), redact_paths: bool = True) -> str:
-    """Redact configured secrets and obvious credential assignments from text."""
+    """Redact configured secrets and obvious credential assignments from text.
+
+    Args:
+        text (str): Source text that may contain credentials or local paths.
+        secrets (Iterable[str]): Exact sensitive strings to replace.
+        redact_paths (bool): Whether to mask Windows paths and the user profile.
+
+    Returns:
+        str: Text with configured secrets, credential assignments and optional
+            local path values replaced by safe markers.
+    """
     result = str(text)
     for secret in secrets:
         value = str(secret or "")

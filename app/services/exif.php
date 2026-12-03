@@ -316,8 +316,8 @@ function reset_all_gallery_gps_map_overrides(): int
 /**
  * Convert one EXIF rational value such as 35/10 into a float.
  *
- * @param mixed $value Value to process.
- * @return ?float Numeric result for the caller.
+ * @param scalar|array<array-key,mixed>|resource|null $value EXIF numeric text or rational; arrays use their first value.
+ * @return ?float Parsed numeric value, or null for empty, invalid, or zero-denominator input.
  */
 function exif_rational_to_float(mixed $value): ?float
 {
@@ -378,8 +378,9 @@ function exif_gps_coordinate_to_decimal(
 /**
  * Normalize common EXIF date strings into MySQL DATETIME format.
  *
- * @param mixed $value Value to process.
- * @return ?string Text result for the caller.
+ * @param scalar|resource|null $value EXIF date text accepted by PHP string
+ *     conversion and strtotime.
+ * @return ?string MySQL DATETIME value, or null for empty or unparseable input.
  */
 function exif_datetime_to_sql(mixed $value): ?string
 {
@@ -398,9 +399,11 @@ function exif_datetime_to_sql(mixed $value): ?string
 /**
  * Format a rational EXIF value with a suffix while preserving useful precision.
  *
- * @param mixed $value Value to process.
- * @param string $suffix Suffix value.
- * @return ?string Text result for the caller.
+ * @param scalar|array<array-key,mixed>|resource|\Stringable|null $value
+ *     EXIF numeric or rational value accepted by exif_rational_to_float.
+ * @param string $suffix Text appended after formatting; defaults to empty.
+ * @return ?string Rounded-to-two-decimals value with trailing zeroes removed
+ *     and the requested suffix, or null when the value cannot be parsed.
  */
 function exif_format_rational(mixed $value, string $suffix = ''): ?string
 {

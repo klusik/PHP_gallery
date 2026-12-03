@@ -50,22 +50,85 @@ use function Gallery\Models\link_favicons_model_public_file;
 use function Gallery\Models\link_favicons_model_refresh_state;
 use function Gallery\Models\link_favicons_model_upsert;
 
+/**
+ * Identify the model-owned persistent favicon cache table.
+ * Type: string. Units: SQL table identifier.
+ * Scope: link-favicon cache persistence.
+ * Consumers: cache schema status and model refresh-state lookup.
+ * Rationale: keep the compatibility schema name in one service constant.
+ */
 const LINK_FAVICON_CACHE_TABLE = 'link_favicon_cache';
 
+/**
+ * Keep fetched favicon files in the internal project data namespace.
+ * Type: string. Units: relative directory path.
+ * Scope: persisted link-favicon files.
+ * Consumers: favicon destination path resolution.
+ * Rationale: separate internal cache files from public gallery assets.
+ */
 const LINK_FAVICON_INTERNAL_DIRECTORY = '_php-gallery-internal/link-favicons';
 
+/**
+ * Bound HTML bytes read while discovering linked pages' favicon declarations.
+ * Type: integer. Units: bytes per HTML response.
+ * Scope: one link-favicon fetch operation.
+ * Consumers: HTML response reader.
+ * Rationale: limit memory and parsing work on remote page content.
+ */
 const LINK_FAVICON_MAX_HTML_BYTES = 131072;
 
+/**
+ * Bound the bytes accepted for one downloaded favicon image.
+ * Type: integer. Units: bytes per image response.
+ * Scope: one cached favicon image.
+ * Consumers: image downloader and persisted image validator.
+ * Rationale: cap remote payload size before storing cache files.
+ */
 const LINK_FAVICON_MAX_IMAGE_BYTES = 524288;
 
+/**
+ * Bound followed redirects while resolving a favicon URL.
+ * Type: integer. Units: redirects per requested URL.
+ * Scope: one favicon fetch chain.
+ * Consumers: redirect-following HTTP client.
+ * Rationale: prevent unbounded remote redirect chains.
+ */
 const LINK_FAVICON_MAX_REDIRECTS = 3;
 
+/**
+ * Bound distinct hosts attempted during one gallery save refresh.
+ * Type: integer. Units: new hosts per save.
+ * Scope: one gallery-description save operation.
+ * Consumers: save-time favicon discovery loop.
+ * Rationale: cap remote network fan-out for a single save.
+ */
 const LINK_FAVICON_MAX_NEW_HOSTS_PER_SAVE = 5;
 
+/**
+ * Bound connection establishment time for one favicon request.
+ * Type: integer. Units: seconds per connection.
+ * Scope: one HTTP or socket favicon request.
+ * Consumers: cURL and stream transport setup.
+ * Rationale: prevent slow connection attempts from consuming the save budget.
+ */
 const LINK_FAVICON_CONNECT_TIMEOUT_SECONDS = 2;
 
+/**
+ * Bound total response time for one favicon request.
+ * Type: integer. Units: seconds per request.
+ * Scope: one HTTP or socket favicon request.
+ * Consumers: cURL and stream transports.
+ * Rationale: ensure individual fetches terminate within the save network budget.
+ */
 const LINK_FAVICON_REQUEST_TIMEOUT_SECONDS = 4;
 
+/**
+ * Bound cumulative remote work started by a gallery save.
+ * Type: float. Units: seconds per save operation.
+ * Scope: save-time favicon refresh only.
+ * Consumers: favicon host-discovery loop deadline.
+ * Rationale: keep optional cache refresh from delaying the gallery save indefinitely.
+ */
 const LINK_FAVICON_SAVE_NETWORK_BUDGET_SECONDS = 8.0;
 
 /**
@@ -173,7 +236,7 @@ function link_favicon_known_icon_id(string $url): ?string
 /**
  * Return the explicit three-state capability for persistent favicon metadata.
  *
- * @return array{state:string,feature:string,requirements:array}
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Availability and diagnostics for the favicon metadata table and required columns.
  */
 function link_favicon_cache_schema_status(): array
 {
@@ -591,7 +654,11 @@ function link_favicon_store_fetch_result(string $host, array $fetch): void
 }
 
 /**
- * Limit stored metadata text without splitting a UTF-8 code point.
+ * Limit stored metadata text to a character bound when mbstring is available, or a byte bound otherwise.
+ *
+ * @param string $value Metadata text to limit.
+ * @param int $limit Maximum number of characters, or bytes when mbstring is unavailable.
+ * @return string Truncated text, or an empty string when the limit is nonpositive.
  */
 function link_favicon_limit_text(string $value, int $limit): string
 {
@@ -610,7 +677,7 @@ function link_favicon_limit_text(string $value, int $limit): string
  * Public rendering performs only a local DB lookup and filesystem existence
  * check. It never initiates an outbound network request.
  *
- * @param string $url Link target.
+ * @param string $url Link URL used to look up its cached favicon.
  * @return ?string Cached local favicon URL, or null when unavailable.
  */
 function link_favicon_cached_public_url(string $url): ?string
@@ -689,6 +756,9 @@ function link_favicon_valid_file_name(string $file): ?string
  * intentionally denied. Serving every cached favicon through the existing asset
  * controller keeps repository-root, public/ document-root, and custom gallery
  * storage layouts consistent with that access-control policy.
+ *
+ * @param string $file Candidate cached favicon filename.
+ * @return string Protected favicon asset URL, or an empty string when the filename is invalid.
  */
 function link_favicon_public_file_url(string $file): string
 {
@@ -1514,8 +1584,10 @@ function link_favicon_resolve_relative_url(
     return link_favicon_normalize_url($origin . $normalizedPath . $query);
 }
 
-/**
- * Return only the scheme/host/port origin of one HTTP(S) URL.
+/** Return only the scheme, host, and optional port of one valid HTTP(S) URL.
+ *
+ * @param string $url Candidate URL to normalize.
+ * @return string|null Normalized origin without a trailing slash, or null when the URL is invalid.
  */
 function link_favicon_origin_url(string $url): ?string
 {

@@ -446,18 +446,22 @@ const ADMIN_LOG_RETENTION_MAX_DELETE_PER_RUN = 100000;
 
 /**
  * Immutable gallery-edit advisory-lock protocol owned by application writers.
+ * Type: string.
  * @var string
  * Units: ASCII suffix, hashed with DATABASE() to a 64-byte MySQL lock name.
  * Scope: all gallery writers; conservatively serializes across the installation.
  * Consumers: gallery_edit_concurrency model and all guarded gallery writer services.
  * Compatibility: changing this suffix while requests are active defeats cross-request exclusion.
+ * Rationale: share one installation-wide advisory-lock identity across every gallery writer.
  */
 const GALLERY_EDIT_LOCK_SUFFIX = ':gallery_edit';
 
 /**
  * Do not queue an HTTP editor behind a long-running gallery filesystem operation.
+ * Type: integer.
  * @var int Seconds; zero means return busy immediately, with the draft preserved.
- * Scope/consumers: gallery edit and specialized-writer advisory-lock acquisition.
+ * Scope: gallery edit and specialized-writer advisory-lock acquisition.
+ * Consumers: gallery edit and specialized-writer lock callers.
  * Units: seconds. Rationale: preserve nonblocking admission and let the administrator retry the retained draft.
  */
 const GALLERY_EDIT_LOCK_WAIT_SECONDS = 0;

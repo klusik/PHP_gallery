@@ -32,13 +32,21 @@ namespace Gallery\Services;
 
 require_once __DIR__ . '/support/php_source.php';
 
-/** Test stub for the public-listing half of search eligibility. */
+/** Test whether a gallery passes the public-listing half of search eligibility.
+ *
+ * @param array<string,mixed> $gallery Gallery row containing the fixture listing marker.
+ * @return bool True when the fixture marks the gallery as publicly listed.
+ */
 function gallery_is_public_listed(array $gallery): bool
 {
     return !empty($gallery['test_listed']);
 }
 
-/** Test stub for canonical visitor gallery authorization. */
+/** Test whether the fixture grants the visitor access to a gallery.
+ *
+ * @param array<string,mixed> $gallery Gallery row containing the fixture access marker.
+ * @return bool True when the fixture marks visitor access as granted.
+ */
 function visitor_can_access_gallery(array $gallery): bool
 {
     return !empty($gallery['test_access_granted']);

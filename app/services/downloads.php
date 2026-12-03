@@ -94,7 +94,10 @@ final class GalleryDownloadManifestException extends RuntimeException
             : 'manifest_failed';
     }
 
-    /** Return the stable diagnostic reason without parsing localized text. */
+    /** Return the stable diagnostic reason without parsing localized text.
+     *
+     * @return string Stable internal reason code.
+     */
     public function reason(): string
     {
         return $this->reason;
@@ -113,6 +116,7 @@ final class GalleryZipBuildException extends RuntimeException
      *
      * @param string $reason Stable internal diagnostic reason.
      * @param string $message Visitor-safe localized message.
+     * @return void Initializes the archive-build exception.
      */
     public function __construct(string $reason, string $message)
     {
@@ -122,7 +126,10 @@ final class GalleryZipBuildException extends RuntimeException
             : 'archive_build_failed';
     }
 
-    /** Return the stable diagnostic reason without parsing localized text. */
+    /** Return the stable diagnostic reason without parsing localized text.
+     *
+     * @return string Stable internal reason code.
+     */
     public function reason(): string
     {
         return $this->reason;
@@ -141,6 +148,7 @@ class LegacyDownloadBuildException extends RuntimeException
      *
      * @param string $reason Stable internal diagnostic reason.
      * @param string $message Visitor-safe localized message.
+     * @return void Initializes the legacy-build exception.
      */
     public function __construct(string $reason, string $message)
     {
@@ -150,7 +158,10 @@ class LegacyDownloadBuildException extends RuntimeException
             : 'legacy_build_failed';
     }
 
-    /** Return the stable diagnostic reason without parsing localized text. */
+    /** Return the stable diagnostic reason without parsing localized text.
+     *
+     * @return string Stable internal reason code.
+     */
     public function reason(): string
     {
         return $this->reason;
@@ -182,7 +193,10 @@ final class LegacyDownloadBuildBusyException extends
         $this->retryAfterSeconds = max(1, min(60, $retryAfterSeconds));
     }
 
-    /** Return the bounded Retry-After delay in seconds. */
+    /** Return the bounded Retry-After delay in seconds.
+     *
+     * @return int Retry delay clamped to 1 through 60 seconds.
+     */
     public function retryAfterSeconds(): int
     {
         return $this->retryAfterSeconds;
@@ -202,7 +216,11 @@ final class LegacyDownloadBuildCapacityException extends
 final class LegacyDownloadBuildUnavailableException extends
     LegacyDownloadBuildException {}
 
-/** Return a stable reason for generic physical-gallery legacy ZIP failures. */
+/** Return a stable reason for generic physical-gallery legacy ZIP failures.
+ *
+ * @param Throwable $exception Archive or legacy-build exception.
+ * @return string Stable internal reason code, falling back to `archive_build_failed`.
+ */
 function gallery_zip_failure_reason(Throwable $exception): string
 {
     if (
@@ -1239,6 +1257,7 @@ final class SmartGalleryZipBuildException extends RuntimeException
      *
      * @param string $reason Stable internal reason code.
      * @param string $message Visitor-safe localized exception message.
+     * @return void Initializes the Smart Gallery archive-build exception.
      */
     public function __construct(string $reason, string $message)
     {
@@ -1248,7 +1267,10 @@ final class SmartGalleryZipBuildException extends RuntimeException
             : 'archive_build_failed';
     }
 
-    /** Return the stable diagnostic reason without exposing the exception message. */
+    /** Return the stable diagnostic reason without exposing the exception message.
+     *
+     * @return string Stable internal reason code.
+     */
     public function reason(): string
     {
         return $this->reason;
@@ -1490,7 +1512,8 @@ function legacy_download_build_slot_acquire(): mixed
 /**
  * Release one owned flock handle without deleting the shared lock file.
  *
- * @param mixed $handle Owned lock or slot handle.
+ * @param resource|bool|int|float|string|array{...}|object|null $handle Owned lock or slot resource; non-resources are ignored.
+ * @return void Releases an owned resource lock and closes its handle when one was supplied.
  */
 function legacy_download_build_lock_release(mixed $handle): void
 {
@@ -1544,7 +1567,11 @@ function smart_gallery_zip_max_source_bytes(): int
         );
 }
 
-/** Return a bounded reason code suitable for persistent Smart Gallery download logs. */
+/** Return a bounded reason code suitable for persistent Smart Gallery download logs.
+ *
+ * @param Throwable $exception Smart Gallery archive-build exception or a generic archive failure.
+ * @return string Stable internal reason code, falling back to the generic archive-build reason.
+ */
 function smart_gallery_zip_failure_reason(Throwable $exception): string
 {
     if ($exception instanceof SmartGalleryZipBuildException) {
@@ -1727,9 +1754,9 @@ function cleanup_expired_zip_cache(?int $now = null): array
 /**
  * Return descendant galleries for one gallery, including the gallery itself.
  *
- * @param array $gallery Gallery row or gallery data.
- * @param bool $publicOnly Public only value.
- * @return array Structured result data for the caller.
+ * @param array{folder_path:string,...} $gallery Gallery row whose folder path anchors the subtree lookup.
+ * @param bool $publicOnly Whether to retain only galleries accessible to the current visitor.
+ * @return list<array{...}> Descendant gallery rows, including the selected gallery, or an empty list for an unusable folder path.
  */
 function gallery_zip_gallery_rows(array $gallery, bool $publicOnly): array
 {
@@ -1753,8 +1780,8 @@ function gallery_zip_gallery_rows(array $gallery, bool $publicOnly): array
 /**
  * Return gallery IDs from rows as integer values.
  *
- * @param array $galleries Galleries value.
- * @return array Structured result data for the caller.
+ * @param list<array{id:int|string,...}> $galleries Gallery rows with integer or string identifiers.
+ * @return list<int> Gallery IDs converted to integers in input order.
  */
 function gallery_zip_gallery_ids(array $galleries): array
 {

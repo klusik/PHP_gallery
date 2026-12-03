@@ -91,6 +91,8 @@ use function Gallery\Services\visitor_can_access_nsfw_content_without_admin_bypa
  * the session here preserves the in-memory session data for any later read-only
  * checks while allowing pagination and other requests from the same visitor to
  * run concurrently with thumbnail generation and large file delivery.
+ *
+ * @return void Closes the active session write lock when one is open.
  */
 function cms_release_public_media_session_lock(): void
 {
@@ -1183,7 +1185,9 @@ function cms_robots_txt(): void
 }
 
 /**
- * Handles cms sitemap xml logic for the gallery application.
+ * Emit the public XML sitemap from the current canonical entries.
+ *
+ * @return void Sets the XML content type and renders the sitemap response.
  */
 function cms_sitemap_xml(): void
 {

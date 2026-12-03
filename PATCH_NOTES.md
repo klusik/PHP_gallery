@@ -1,5 +1,47 @@
 # Patch notes
 
+## Version 1.9.2
+
+PHP Gallery 1.9.2 clarifies the four user manuals and strengthens source checks
+for PHP Gallery and WinApp. The companion installer is version 2.0.11.
+
+### Highlights
+
+#### Manuals and maintenance
+
+- Removed project-internal Git, CI and release procedures from the English,
+  Czech, German and Swedish user manuals. The manuals cover installation,
+  publishing, updates, API usage and recovery.
+- Cleared the historical source-contract findings in PHP, browser code, WinApp,
+  tools and tests. The required whole-tree check now rejects a single reliable
+  violation, including in an unchanged file.
+  [Issue #467](https://github.com/klusik/PHP_gallery/issues/467)
+
+### Technical Details
+
+#### Source checks and tests
+
+- Made the historical measurements read-only and set all category limits to
+  zero in `scripts/source_contract_debt_baseline.json`. Extended the checker
+  regression to cover incomplete evidence, unknown rules and positive limits.
+- Made JavaScript lint select an explicit parse mode so malformed modules cause
+  a failure on Node 22. Kept the shared updater time budget and the recorder
+  shutdown delay under regression coverage after naming those values.
+- Clarified native policy contracts and named existing Watcher retry and
+  thumbnail polling values in the WinApp code.
+
+### User Impact
+
+#### For administrators
+
+- The updated manuals focus on operating a gallery. The companion installer
+  carries the independent WinApp 2.0.11 maintenance update.
+
+#### For maintainers
+
+- Source-check failures identify the exact rule, file, line and declaration
+  that needs attention.
+
 ## Version 1.9.1
 
 PHP Gallery 1.9.1 corrects the activity history shown in Maintenance Center.

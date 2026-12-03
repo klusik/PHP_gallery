@@ -33,6 +33,34 @@
  */
 
 /**
+ * Wait after the window load event before running verification probes.
+ * Type: number.
+ * Units: milliseconds.
+ * Scope: one browser Admin test-run finalization.
+ * Consumers: finalizeTestRun().
+ * Rationale: allow late lazy upgrades and telemetry scheduling to settle. Value: 1200.
+ */
+const TEST_RUN_POST_LOAD_SETTLE_DELAY_MILLISECONDS = 1200;
+/**
+ * Wait for PHP shutdown recorders after the browser probe batch completes.
+ * Type: number.
+ * Units: milliseconds.
+ * Scope: one browser Admin test-run payload assembly.
+ * Consumers: finalizeTestRun().
+ * Rationale: let completed subrequests execute their shutdown recording hooks. Value: 350.
+ */
+const TEST_RUN_PROBE_RECORDER_SETTLE_DELAY_MILLISECONDS = 350;
+/**
+ * Wait for the browser payload request's PHP shutdown observer before report assembly.
+ * Type: number.
+ * Units: milliseconds.
+ * Scope: one browser Admin test-run finalization sequence.
+ * Consumers: finalizeTestRun().
+ * Rationale: let the traced payload request leave PHP and complete shutdown recording. Value: 250.
+ */
+const TEST_RUN_PAYLOAD_RECORDER_SETTLE_DELAY_MILLISECONDS = 250;
+
+/**
  * Remove credential-like query parameters before diagnostics persistence.
  *
  * @param {string} raw URL or local request target.
@@ -328,6 +356,7 @@ function firstThumbnailProbeUrl() {
  * Finalize one active Admin test run after the browser load settles.
  *
  * @param {HTMLElement} panel Test-run panel.
+ * @return {Promise<void>} Resolves after probes are collected and the run is finalized or its failure is shown.
  */
 async function finalizeTestRun(panel) {
     if (panel.dataset.testRunFinishing === '1') {
@@ -349,7 +378,7 @@ async function finalizeTestRun(panel) {
     }
 
     // Wait after window.load so late lazy upgrades and telemetry scheduling can settle before verification probes begin.
-    await new Promise((resolve) => window.setTimeout(resolve, 1200));
+    await new Promise((resolve) => window.setTimeout(resolve, TEST_RUN_POST_LOAD_SETTLE_DELAY_MILLISECONDS));
 
     const before = performanceSnapshot();
     const probes = [];
@@ -385,7 +414,7 @@ async function finalizeTestRun(panel) {
     }
 
     // Give completed PHP subrequests a brief deterministic interval to run their shutdown recorders before payload submission.
-    await new Promise((resolve) => window.setTimeout(resolve, 350));
+    await new Promise((resolve) => window.setTimeout(resolve, TEST_RUN_PROBE_RECORDER_SETTLE_DELAY_MILLISECONDS));
 
     const after = performanceSnapshot();
     const payload = {
@@ -423,7 +452,7 @@ async function finalizeTestRun(panel) {
         }
 
         // The payload request is traced. Let it leave PHP and execute its shutdown observer before report assembly.
-        await new Promise((resolve) => window.setTimeout(resolve, 250));
+        await new Promise((resolve) => window.setTimeout(resolve, TEST_RUN_PAYLOAD_RECORDER_SETTLE_DELAY_MILLISECONDS));
         const finalizeForm = new URLSearchParams();
         finalizeForm.set('csrf_token', csrfToken);
         finalizeForm.set('token', token);
@@ -460,6 +489,7 @@ async function finalizeTestRun(panel) {
 
 /**
  * Initialize the full Admin test-run browser finalizer when an active panel is present.
+ * @return {void} Starts finalization immediately or after the window load event when an active panel exists.
  */
 export function setupAdminTestRun() {
     const panel = document.querySelector('[data-admin-test-run-panel][data-test-run-active="1"]');

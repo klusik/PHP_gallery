@@ -122,7 +122,10 @@ function database_dispatch_query_observation(
  */
 class TelemetryPDOStatement extends PDOStatement
 {
-    /** PDO constructs statement subclasses internally. */
+    /**
+     * PDO constructs statement subclasses internally.
+     * @return void Initializes no user-supplied state.
+     */
     protected function __construct() {}
 
     /**
@@ -310,7 +313,10 @@ class TelemetryPDO extends PDO
  */
 class AdminTestRunPDOStatement extends PDOStatement
 {
-    /** PDO constructs statement subclasses internally. */
+    /**
+     * PDO constructs statement subclasses internally.
+     * @return void Initializes no user-supplied state.
+     */
     protected function __construct() {}
 
     /**

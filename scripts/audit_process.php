@@ -16,6 +16,33 @@ declare(strict_types=1);
 namespace PhpGallery\Audit;
 
 /**
+ * Poll the temporary operating-system process used to snapshot descendants.
+ * Type: integer. Units: microseconds per status check.
+ * Scope: descendant_process_ids() while reading an owned process tree.
+ * Consumers: process snapshot completion loop.
+ * Rationale: preserve responsive checks within the existing one-second snapshot deadline.
+ */
+const AUDIT_DESCENDANT_SNAPSHOT_POLL_MICROSECONDS = 10000;
+
+/**
+ * Give gracefully signalled descendants time to exit before force termination.
+ * Type: integer. Units: microseconds after the graceful signal.
+ * Scope: terminate_process() process-tree cleanup.
+ * Consumers: TERM-to-KILL transition for owned descendants.
+ * Rationale: retain the existing 100 ms cleanup grace while ensuring hung children are then stopped.
+ */
+const AUDIT_PROCESS_TERMINATION_GRACE_MICROSECONDS = 100000;
+
+/**
+ * Poll active audit children while the bounded process pool is running.
+ * Type: integer. Units: microseconds per scheduler poll.
+ * Scope: run_process_pool() waiting for active child completion.
+ * Consumers: process-pool active-child supervision loop.
+ * Rationale: preserve 10 ms scheduling responsiveness without busy-spinning.
+ */
+const AUDIT_PROCESS_POOL_POLL_MICROSECONDS = 10000;
+
+/**
  * Resolve the conservative PHP worker count, rejecting invalid configuration.
  *
  * @param ?string $override Explicit setting, or null to read PHP_GALLERY_AUDIT_WORKERS.
@@ -192,7 +219,7 @@ function descendant_process_ids(int $parentPid): array
         if (!$status['running']) {
             break;
         }
-        usleep(10000);
+        usleep(AUDIT_DESCENDANT_SNAPSHOT_POLL_MICROSECONDS);
     } while ((hrtime(true) / 1e9) < $deadline);
     if ($status['running']) {
         proc_terminate($process, 9);
@@ -299,7 +326,7 @@ function terminate_process(array $active): void
         signal_process_ids($descendants, 15);
     }
     @proc_terminate($active['process']);
-    usleep(100000);
+    usleep(AUDIT_PROCESS_TERMINATION_GRACE_MICROSECONDS);
     signal_process_ids($descendants, 9);
     if ($active['group'] && function_exists('posix_kill')) {
         // The group ID was allocated only to this child, never to the audit parent.
@@ -406,7 +433,7 @@ function run_process_pool(array $jobs, string $cwd, int $workers): array
                 }
             }
             if ($active !== []) {
-                usleep(10000);
+                usleep(AUDIT_PROCESS_POOL_POLL_MICROSECONDS);
             }
         }
     } finally {

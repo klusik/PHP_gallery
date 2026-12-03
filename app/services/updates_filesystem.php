@@ -65,6 +65,15 @@ use function Gallery\Core\run_migrations;
 const UPDATES_FILESYSTEM_INVALIDATES_REWRITE_OBSERVATIONS = true;
 
 /**
+ * Bound the default wall-clock admission budget for one updater cleanup slice.
+ * Type: float. Units: seconds. Scope: one request-owned trash-tree slice.
+ * Consumers: application_update_delete_tree_slice default argument.
+ * Rationale: 180 milliseconds keeps automatic update cleanup responsive while
+ *     the existing per-slice entry and hard-time limits remain authoritative.
+ */
+const APPLICATION_UPDATE_DELETE_TREE_SLICE_DEFAULT_BUDGET_SECONDS = 0.18;
+
+/**
  * Application update service model.
  *
  * This module owns GitHub version checks, cached update status, release ZIP download,
@@ -81,6 +90,8 @@ const UPDATES_FILESYSTEM_INVALIDATES_REWRITE_OBSERVATIONS = true;
  * Create an updater working directory when needed.
  *
  * @param string $path Filesystem path.
+ * @return void Ensures a writable directory exists; throws when creation or
+ *     writability checks fail.
  */
 function application_update_ensure_dir(string $path): void
 {
@@ -1119,14 +1130,16 @@ function application_update_stage_legacy_cache_artifacts(
  *
  * @param string $path Owner-approved tree to reclaim; callers must validate its ancestors.
  * @param int $maxEntries Maximum filesystem observations and mutation attempts per slice.
- * @param float $maxSeconds Wall-clock admission budget in seconds; blocking filesystem calls may overrun it.
+ * @param float $maxSeconds Wall-clock admission budget in seconds; defaults to
+ *     the 180ms slice policy and is clamped to the existing 10..500ms range.
+ *     Blocking filesystem calls may overrun the admission deadline.
  * @param list<string> $cursor Relative directory stack from the preceding slice, never trusted as an absolute path.
  * @return array{removed:int,done:bool,elapsed_ms:float,bytes_removed:int,visited:int,blocked:bool,cursor:list<string>,failure_code:string,failure_operation:string,object_token:string} Actual reclamation, safe failure classification and a bounded continuation stack.
  */
 function application_update_delete_tree_slice(
     string $path,
     int $maxEntries = 180,
-    float $maxSeconds = 0.18,
+    float $maxSeconds = APPLICATION_UPDATE_DELETE_TREE_SLICE_DEFAULT_BUDGET_SECONDS,
     array $cursor = [],
 ): array {
     // Never reuse marker observations after a writer starts, including partial
@@ -1391,8 +1404,10 @@ function application_update_backup_and_remove_misplaced_project_copy(
 /**
  * Return known wrong locations created when the updater used app as the project root.
  *
- * @param string $root Root value.
- * @return array Structured result data for the caller.
+ * @param string $root Project root from the backup/removal workflow; this fixed
+ *     candidate list does not inspect the root or filesystem.
+ * @return list<string> Known misplaced project-copy paths under app/ that the
+ *     updater can archive before removing.
  */
 function application_update_misplaced_project_paths(string $root): array
 {
@@ -1573,6 +1588,8 @@ function application_update_cleanup_transient_extracts(
  * Invalidate cached PHP bytecode for a freshly copied file when opcache is enabled.
  *
  * @param string $path Filesystem path.
+ * @return void Invalidates the OPcache entry for an existing PHP file when the
+ *     OPcache API is available; otherwise does nothing.
  */
 function application_update_invalidate_opcache_for_path(string $path): void
 {

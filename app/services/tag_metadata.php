@@ -100,7 +100,7 @@ const TAG_MEDIA_SLUG_MAX_ATTEMPTS = 128;
  * Parse admin-entered comma/semicolon/newline tag text into unique names.
  *
  * @param string $tags Tags value.
- * @return array Structured result data for the caller.
+ * @return list<string> Unique nonempty sanitized tag names in first-seen order.
  */
 function split_tag_names(string $tags): array
 {
@@ -628,6 +628,15 @@ function all_tag_names(): array
 }
 
 /**
+ * Bound the default number of tag suggestions shown in editor contexts.
+ * @var int
+ * Units: suggestions. Scope: one tag suggestion result set.
+ * Consumers: weighted gallery and global tag suggestion defaults.
+ * Rationale: preserve the existing 80-suggestion default.
+ */
+const TAG_SUGGESTION_DEFAULT_LIMIT = 80;
+
+/**
  * Return weighted tag suggestions for a gallery editor context.
  *
  * The score intentionally favors nearby galleries over global popularity:
@@ -640,7 +649,7 @@ function all_tag_names(): array
  */
 function weighted_tag_suggestions_for_gallery(
     int $galleryId,
-    int $limit = 80,
+    int $limit = TAG_SUGGESTION_DEFAULT_LIMIT,
 ): array {
     $mediaSchemaState = tag_media_type_schema_state();
     if ($mediaSchemaState === 'unknown') {
@@ -802,7 +811,7 @@ function weighted_tag_suggestions_for_gallery(
  * @return list<array{id:int,name:string,slug:string,score:float,sources:list<string>}> Globally ranked suggestions, or an empty list when storage is unavailable.
  */
 function weighted_global_tag_suggestions(
-    int $limit = 80,
+    int $limit = TAG_SUGGESTION_DEFAULT_LIMIT,
     string $mediaType = 'image',
 ): array
 {

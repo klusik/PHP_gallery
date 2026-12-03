@@ -271,7 +271,7 @@ function child_galleries_tree_preload(array $rootIds, bool $publicOnly): void
  *
  * @param int $parentId Parent id identifier.
  * @param bool $publicOnly Public only value.
- * @return array Structured result data for the caller.
+ * @return list<array<string,mixed>&array{id:int|string,parent_id:int|string|null,image_count:int|string}> Direct child gallery database rows with direct public-image counts, filtered for public listing only when requested.
  */
 function child_galleries(int $parentId, bool $publicOnly): array
 {
@@ -291,9 +291,9 @@ function child_galleries(int $parentId, bool $publicOnly): array
 /**
  * Walk from a gallery to its root ancestors for breadcrumb rendering.
  *
- * @param array $gallery Gallery row or gallery data.
+ * @param array{id:int|string,parent_id?:int|string|null} $gallery Gallery row containing the current ID and optional parent ID.
  * @param bool $publicOnly Public only value.
- * @return array Structured result data for the caller.
+ * @return list<array<string,mixed>> Ancestor gallery rows ordered from the root toward the current gallery's parent; unpublished rows are omitted when public-only filtering is enabled.
  */
 function gallery_ancestors(array $gallery, bool $publicOnly): array
 {
@@ -329,8 +329,8 @@ function gallery_ancestors(array $gallery, bool $publicOnly): array
  * unpublished ancestors because those galleries can still be opened by direct
  * URL and must not disappear from the path shown for a public child gallery.
  *
- * @param array $gallery Gallery row or gallery data.
- * @return array Structured result data for the caller.
+ * @param array{id:int|string,parent_id?:int|string|null} $gallery Gallery row containing the current ID and optional parent ID.
+ * @return list<array<string,mixed>> Structural ancestor rows ordered root-first, including unpublished ancestors for breadcrumb continuity.
  */
 function gallery_breadcrumb_ancestors(array $gallery): array
 {
@@ -755,7 +755,7 @@ function find_image_by_path(int $galleryId, string $relativePath): ?array
  *
  * @param int $galleryId Gallery identifier.
  * @param bool $publicOnly Public only value.
- * @return array Structured result data for the caller.
+ * @return list<array<string,mixed>> Direct image database rows in display order; nested-path images are excluded and visibility is restricted only when publicOnly is true.
  */
 function gallery_images(int $galleryId, bool $publicOnly): array
 {

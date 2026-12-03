@@ -158,6 +158,7 @@ function view_lightbox_image_data_attributes(array $viewModel): string
  * Render an inert vote template for one hidden lightbox source.
  *
  * @param string $voteFormHtml Prepared vote-form HTML.
+ * @return void Renders the vote form inside an inert template when non-empty.
  */
 function view_render_lightbox_vote_template(string $voteFormHtml): void
 {

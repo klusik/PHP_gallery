@@ -110,7 +110,7 @@ ForceFinishAdmission = Literal[
     'admitted', 'worker_unavailable', 'finalizer_unavailable',
 ]
 
-# Poll the separate update-pause signal without changing Stop's cutoff fence.
+# Purpose: Poll update pause without changing Stop's cutoff fence.
 # Type: float. Units: seconds. Scope: one watcher scan-interval wait.
 # Consumers: WatcherThread._run_owned. Rationale: bounded responsiveness while
 # keeping update pause independent from drain_event and stop_event.
@@ -121,8 +121,8 @@ WATCHER_UPDATE_PAUSE_POLL_SECONDS = 0.1
 # Rationale: A quarter second keeps observation responsive without busy polling;
 # the same owner retains its leases while a transient Windows reader can close.
 WATCHER_OWNER_WAIT_POLL_SECONDS = 0.25
-# Require the host to durably consume a one-use update checkpoint before a
-# resumed watcher may begin its first scan or dispatch.
+# Purpose: Require the host to durably consume the one-use update checkpoint
+# before a resumed watcher may begin its first scan or dispatch.
 # Type: float; Units: seconds; Scope: one prepared Watcher continuation.
 # Consumers: WatcherThread._run_owned. Rationale: 15 seconds covers ordinary
 # Tk event handling while bounding a lost host acknowledgement.

@@ -197,8 +197,8 @@ function telemetry_enum(
 /**
  * Return a nullable positive integer for id/count fields.
  *
- * @param mixed $value Value to process.
- * @return ?int Integer result for the caller.
+ * @param scalar|array<array-key,mixed>|object{}|resource|null $value Candidate cast to an integer; non-positive results are treated as absent.
+ * @return ?int Positive integer value, or null for empty, zero, or negative input.
  */
 function telemetry_nullable_positive_int(mixed $value): ?int
 {
@@ -213,9 +213,9 @@ function telemetry_nullable_positive_int(mixed $value): ?int
 /**
  * Return a bounded short text identifier.
  *
- * @param mixed $value Value to process.
+ * @param scalar|null $value Candidate identifier; non-scalars are rejected.
  * @param int $maxLength Max length value.
- * @return ?string Text result for the caller.
+ * @return ?string Trimmed identifier normalized to allowed ASCII characters and truncated to the configured length, or null for non-scalars/empty input.
  */
 function telemetry_short_identifier(mixed $value, int $maxLength = 80): ?string
 {
@@ -234,8 +234,8 @@ function telemetry_short_identifier(mixed $value, int $maxLength = 80): ?string
 /**
  * Return a safe metric bucket name.
  *
- * @param mixed $value Value to process.
- * @return ?string Text result for the caller.
+ * @param scalar|null $value Candidate metric bucket passed to the identifier normalizer.
+ * @return ?string Identifier-like metric bucket with a 40-character maximum, or null for invalid input.
  */
 function telemetry_value_bucket(mixed $value): ?string
 {
@@ -245,8 +245,8 @@ function telemetry_value_bucket(mixed $value): ?string
 /**
  * Return a safe error kind.
  *
- * @param mixed $value Value to process.
- * @return ?string Text result for the caller.
+ * @param scalar|null $value Candidate error kind passed to the identifier normalizer.
+ * @return ?string Identifier-like error kind with an 80-character maximum, or null for invalid input.
  */
 function telemetry_error_kind(mixed $value): ?string
 {
@@ -256,8 +256,8 @@ function telemetry_error_kind(mixed $value): ?string
 /**
  * Return a bounded sampled rate value.
  *
- * @param mixed $value Value to process.
- * @return float Numeric result for the caller.
+ * @param scalar|array<array-key,mixed>|object{}|resource|null $value Candidate cast to a floating-point sampling rate.
+ * @return float Sampling rate clamped to 0.0001..1.0; non-positive values use 1.0.
  */
 function telemetry_sample_rate(mixed $value): float
 {
@@ -272,8 +272,8 @@ function telemetry_sample_rate(mixed $value): float
 /**
  * Return a SQL datetime derived from an event timestamp or now if invalid.
  *
- * @param mixed $value Value to process.
- * @return string The candidate value when it exactly matches an allowed value, otherwise the supplied default.
+ * @param scalar|array<array-key,mixed>|object{}|resource|null $value Timestamp candidate; only non-empty strings are parsed, other values use the current SQL time.
+ * @return string SQL datetime for a valid event timestamp no older than 24 hours or more than 5 minutes ahead; otherwise the current SQL datetime.
  */
 function telemetry_datetime_from_event(mixed $value): string
 {

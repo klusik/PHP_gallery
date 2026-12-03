@@ -61,16 +61,52 @@ use function Gallery\Models\navigation_data_model_cached_point;
 use function Gallery\Models\navigation_data_model_local_point;
 use function Gallery\Models\navigation_data_model_local_point_count;
 
+/**
+ * Type: string. Units: source identifier. Scope: locally imported navigation points.
+ * Consumers: point normalization, lookup results, and provider diagnostics.
+ * Rationale: distinguish the indexed database provider from other navdata sources.
+ * Value: local_db.
+ */
 const NAVIGATION_DATA_SOURCE_LOCAL_DB = 'local_db';
 
+/**
+ * Type: string. Units: source identifier. Scope: packaged offline navigation points.
+ * Consumers: bundled-index records and lookup results.
+ * Rationale: identify points read from the shipped dataset.
+ * Value: bundled.
+ */
 const NAVIGATION_DATA_SOURCE_BUNDLED = 'bundled';
 
+/**
+ * Type: string. Units: source identifier. Scope: cached remote navigation points.
+ * Consumers: cache reads/writes and resolved point metadata.
+ * Rationale: distinguish cached provider data from direct Navigraph results.
+ * Value: remote_cache.
+ */
 const NAVIGATION_DATA_SOURCE_REMOTE_CACHE = 'remote_cache';
 
+/**
+ * Type: string. Units: source identifier. Scope: direct Navigraph lookup results.
+ * Consumers: remote lookup and resolved point metadata.
+ * Rationale: preserve the provider identity in returned navigation records.
+ * Value: navigraph.
+ */
 const NAVIGATION_DATA_SOURCE_NAVIGRAPH = 'navigraph';
 
+/**
+ * Type: integer. Units: seconds. Scope: default lifetime of cached remote points.
+ * Consumers: navigation-data configuration and cache expiry checks.
+ * Rationale: retain remote results for thirty days when no override is configured.
+ * Value: 2592000.
+ */
 const NAVIGATION_DATA_DEFAULT_CACHE_TTL_SECONDS = 2592000;
 
+/**
+ * Type: string. Units: cycle label. Scope: bundled navigation-data records.
+ * Consumers: point normalization when no dataset cycle is supplied.
+ * Rationale: identify the packaged dataset as offline data without a dated cycle.
+ * Value: offline.
+ */
 const NAVIGATION_DATA_BUNDLED_CYCLE = 'offline';
 
 /**
@@ -172,7 +208,7 @@ function navigation_data_local_db_schema_ready(): bool
 /**
  * Build an admin and diagnostics status snapshot for the hybrid navdata layer.
  *
- * @return array<string mixed>.
+ * @return array{cache_ready:bool,local_db_ready:bool,bundled_path:string,bundled_count:int,cache_count:int,cache_last_update:string,local_db_count:int,navigraph:array{enabled:bool,configured:bool,connected:bool,account_storage_ready:bool,persistent_connection:bool,client_id_present:bool,lookup_endpoint_configured:bool,packages_endpoint:string,redirect_uri:string,package_cycle:string,package_status:string,package_format:string,package_checked_at:string,token_expires_at:int,access_token_valid:bool,scope:string,display_name:string,subscription:scalar|array{...}|null}} Schema availability and provider counts with Navigraph connection status.
  */
 function navigation_data_status(): array
 {
@@ -266,7 +302,7 @@ function navigation_data_resolve_ident(
  * Resolve one identifier using only local offline providers.
  *
  * @param string $ident Ident value.
- * @return array<string mixed>|null.
+ * @return array{ident:string,latitude:float,longitude:float,kind:string,source:string,cycle:string,region:string,name:string,remote_source?:string}|null Matching bundled point, or null when the identifier is absent.
  */
 function navigation_data_local_lookup(string $ident): ?array
 {
@@ -315,7 +351,7 @@ function navigation_data_local_db_lookup(string $ident): ?array
  * Resolve one identifier from the bundled offline CSV file.
  *
  * @param string $ident Ident value.
- * @return array<string mixed>|null.
+ * @return array{ident:string,latitude:float,longitude:float,kind:string,source:string,cycle:string,region:string,name:string,remote_source?:string}|null Matching point from local database or bundled data, or null when unavailable.
  */
 function navigation_data_bundled_lookup(string $ident): ?array
 {
@@ -547,8 +583,8 @@ function navigation_data_normalize_kind(string $kind): string
 /**
  * Convert a scalar value to float or null.
  *
- * @param mixed $value Value to process.
- * @return ?float Numeric result for the caller.
+ * @param scalar|\Stringable|array{...}|resource|null $value Value converted to text before numeric validation.
+ * @return ?float Finite numeric value, or null for empty, nonnumeric or nonfinite input.
  */
 function navigation_data_float_or_null(mixed $value): ?float
 {
@@ -809,7 +845,7 @@ function navigation_data_navigraph_disconnect(): void
 /**
  * Return a status snapshot for Navigraph UI and diagnostics.
  *
- * @return array<string mixed>.
+ * @return array{enabled:bool,configured:bool,connected:bool,account_storage_ready:bool,persistent_connection:bool,client_id_present:bool,lookup_endpoint_configured:bool,packages_endpoint:string,redirect_uri:string,package_cycle:string,package_status:string,package_format:string,package_checked_at:string,token_expires_at:int,access_token_valid:bool,scope:string,display_name:string,subscription:scalar|array{...}|null} Navigraph configuration, connection, package, token, and account display status.
  */
 function navigation_data_navigraph_status(): array
 {
@@ -1084,8 +1120,8 @@ function navigation_data_navigraph_delete_account_session(): void
 /**
  * Return a display name from OAuth claims without trusting it for authorization.
  *
- * @param array $claims Claims value.
- * @return string Text result for the caller.
+ * @param array{name?:mixed,preferred_username?:mixed,email?:mixed,sub?:mixed,...} $claims OAuth claims considered as display-name candidates.
+ * @return string First non-empty candidate, truncated to 190 characters, or an empty string.
  */
 function navigation_data_navigraph_display_name(array $claims): string
 {

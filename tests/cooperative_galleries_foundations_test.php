@@ -112,14 +112,14 @@ coop_refuses(
     /**
      * Evaluate the captured cooperative fixture operation without external state.
      * @return bool|string|array<string,mixed>|null Validated domain result described above; null represents absence or refusal where allowed.
-     */ fn() => cooperative_group_activate($pending, $digest, $now, $friends),
+     */ fn(): mixed => cooperative_group_activate($pending, $digest, $now, $friends),
     'consent_missing',
 );
 coop_refuses(
     /**
      * Evaluate the captured cooperative fixture operation without external state.
      * @return bool|string|array<string,mixed>|null Validated domain result described above; null represents absence or refusal where allowed.
-     */ fn() => cooperative_group_approve($pending, $c, $digest, $now),
+     */ fn(): mixed => cooperative_group_approve($pending, $c, $digest, $now),
     'actor_not_member',
 );
 $approved = cooperative_group_approve($pending, $a, $digest, $now);
@@ -132,20 +132,20 @@ coop_refuses(
     /**
      * Evaluate the captured cooperative fixture operation without external state.
      * @return bool|string|array<string,mixed>|null Validated domain result described above; null represents absence or refusal where allowed.
-     */ fn() => cooperative_group_activate($approved, $digest, $now, /**
+     */ fn(): mixed => cooperative_group_activate($approved, $digest, $now, /**
      * Evaluate the captured cooperative fixture operation without external state.
      * @return bool|string|array<string,mixed>|null Validated domain result described above; null represents absence or refusal where allowed.
-     */ static fn() => null),
+     */ static fn(): mixed => null),
     'friendship_unavailable',
 );
 coop_refuses(
     /**
      * Evaluate the captured cooperative fixture operation without external state.
      * @return bool|string|array<string,mixed>|null Validated domain result described above; null represents absence or refusal where allowed.
-     */ fn() => cooperative_group_activate($approved, $digest, $now, /**
+     */ fn(): mixed => cooperative_group_activate($approved, $digest, $now, /**
      * Evaluate the captured cooperative fixture operation without external state.
      * @return bool|string|array<string,mixed>|null Validated domain result described above; null represents absence or refusal where allowed.
-     */ static fn() => true),
+     */ static fn(): mixed => true),
     'friendship_unavailable',
 );
 $active = cooperative_group_activate($approved, $digest, $now, $friends);
@@ -234,7 +234,7 @@ coop_check(
         /**
          * Evaluate the captured cooperative fixture operation without external state.
          * @return bool|string|array<string,mixed>|null Validated domain result described above; null represents absence or refusal where allowed.
-         */ static fn() => false,
+         */ static fn(): mixed => false,
     ),
     'Source policy bypassed.',
 );
@@ -249,7 +249,7 @@ coop_check(
         /**
          * Evaluate the captured cooperative fixture operation without external state.
          * @return bool|string|array<string,mixed>|null Validated domain result described above; null represents absence or refusal where allowed.
-         */ static fn() => throw new RuntimeException('offline'),
+         */ static fn(): mixed => throw new RuntimeException('offline'),
         $publicSource,
     ),
     'Unknown friendship authorized.',
@@ -265,7 +265,7 @@ coop_check(
         /**
          * Evaluate the captured cooperative fixture operation without external state.
          * @return bool|string|array<string,mixed>|null Validated domain result described above; null represents absence or refusal where allowed.
-         */ static fn() => hash('sha256', 'new-generation'),
+         */ static fn(): mixed => hash('sha256', 'new-generation'),
         $publicSource,
     ),
     'Renewed friendship revived old consent.',
@@ -320,7 +320,7 @@ coop_refuses(
     /**
      * Evaluate the captured cooperative fixture operation without external state.
      * @return bool|string|array<string,mixed>|null Validated domain result described above; null represents absence or refusal where allowed.
-     */ fn() => cooperative_group_approve($expansion, $a, $digest, $now),
+     */ fn(): mixed => cooperative_group_approve($expansion, $a, $digest, $now),
     'proposal_mismatch',
 );
 $two = cooperative_group_approve(
@@ -333,7 +333,7 @@ coop_refuses(
     /**
      * Evaluate the captured cooperative fixture operation without external state.
      * @return bool|string|array<string,mixed>|null Validated domain result described above; null represents absence or refusal where allowed.
-     */ fn() => cooperative_group_activate($two, $newDigest, $now, $friends),
+     */ fn(): mixed => cooperative_group_activate($two, $newDigest, $now, $friends),
     'consent_missing',
 );
 $all = cooperative_group_approve($two, $a, $newDigest, $now);
@@ -341,15 +341,15 @@ $missingAC = /**
  * Evaluate the captured cooperative fixture operation without external state.
  * @param string $first First installation identity in a canonical friendship pair.
  * @param string $second Second installation identity in a canonical friendship pair.
- * @return bool|string|array<string,mixed>|null Validated domain result described above; null represents absence or refusal where allowed.
- */ static fn(string $first, string $second) => $first === $a && $second === $c
+ * @return string|null Null for the unavailable friendship pair; otherwise the fixture digest.
+ */ static fn(string $first, string $second): ?string => $first === $a && $second === $c
     ? null
     : $friends($first, $second);
 coop_refuses(
     /**
      * Evaluate the captured cooperative fixture operation without external state.
      * @return bool|string|array<string,mixed>|null Validated domain result described above; null represents absence or refusal where allowed.
-     */ fn() => cooperative_group_activate($all, $newDigest, $now, $missingAC),
+     */ fn(): mixed => cooperative_group_activate($all, $newDigest, $now, $missingAC),
     'friendship_unavailable',
 );
 $three = cooperative_group_activate($all, $newDigest, $now, $friends);
@@ -460,7 +460,7 @@ coop_refuses(
     /**
      * Evaluate the captured cooperative fixture operation without external state.
      * @return bool|string|array<string,mixed>|null Validated domain result described above; null represents absence or refusal where allowed.
-     */ fn() => cooperative_group_propose($group, $a, $duplicate, $now),
+     */ fn(): mixed => cooperative_group_propose($group, $a, $duplicate, $now),
     'duplicate_instance',
 );
 $private = $pending['pending']['body'];
@@ -469,7 +469,7 @@ coop_refuses(
     /**
      * Evaluate the captured cooperative fixture operation without external state.
      * @return bool|string|array<string,mixed>|null Validated domain result described above; null represents absence or refusal where allowed.
-     */ fn() => cooperative_proposal_digest($private),
+     */ fn(): mixed => cooperative_proposal_digest($private),
     'invalid_proposal',
 );
 $changedMembers = [...$members, $member($c)];
@@ -478,7 +478,7 @@ coop_refuses(
     /**
      * Evaluate the captured cooperative fixture operation without external state.
      * @return bool|string|array<string,mixed>|null Validated domain result described above; null represents absence or refusal where allowed.
-     */ fn() => cooperative_group_propose($active, $b, $changedMembers, $now),
+     */ fn(): mixed => cooperative_group_propose($active, $b, $changedMembers, $now),
     'existing_consent_changed',
 );
 
@@ -500,7 +500,7 @@ foreach ([
         /**
          * Evaluate the captured cooperative fixture operation without external state.
          * @return bool|string|array<string,mixed>|null Validated domain result described above; null represents absence or refusal where allowed.
-         */ fn() => cooperative_peer_base_url($url),
+         */ fn(): mixed => cooperative_peer_base_url($url),
         'invalid_peer_url',
     );
 }
@@ -508,7 +508,7 @@ coop_refuses(
     /**
      * Evaluate the captured cooperative fixture operation without external state.
      * @return bool|string|array<string,mixed>|null Validated domain result described above; null represents absence or refusal where allowed.
-     */ fn() => cooperative_peer_new($a, $a, 'https://example.com'),
+     */ fn(): mixed => cooperative_peer_new($a, $a, 'https://example.com'),
     'self_friendship',
 );
 $peer = cooperative_peer_new($a, $b, 'https://example.com');
@@ -516,7 +516,7 @@ coop_refuses(
     /**
      * Evaluate the captured cooperative fixture operation without external state.
      * @return bool|string|array<string,mixed>|null Validated domain result described above; null represents absence or refusal where allowed.
-     */ fn() => cooperative_peer_confirm($peer, 'local_consent'),
+     */ fn(): mixed => cooperative_peer_confirm($peer, 'local_consent'),
     'invalid_pairing_confirmation',
 );
 $peer['incoming_hash'] = hash('sha256', 'test-only');

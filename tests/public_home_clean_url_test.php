@@ -34,6 +34,7 @@ require_once __DIR__ . '/support/php_source.php';
  *
  * @param bool $condition Assertion condition.
  * @param string $label Assertion label.
+ * @return void Returns normally when the URL contract holds.
  */
 function assert_public_home_clean_url(bool $condition, string $label): void
 {

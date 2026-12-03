@@ -32,7 +32,7 @@
  *   2026-06-10
  */
 
-import { i18n, updateThumbnailProgress } from './admin-core.js?v=20260512-modular-admin-v1';
+import { i18n, updateThumbnailProgress } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
 
 /**
  * Normalized endpoint, worker and encoder settings for the existing pipeline.
@@ -66,7 +66,7 @@ import { i18n, updateThumbnailProgress } from './admin-core.js?v=20260512-modula
  * @property {Array<{size:number,format:string,width:number,height:number,
  *     path:string,blob:Blob}>=} variants Browser-encoded output variants.
  */
-const workerScriptUrl = new URL('./browser-image-worker.js?v=20261101-consistency-variants-v6', import.meta.url);
+const workerScriptUrl = new URL('./browser-image-worker.js?v=20261101-consistency-variants-v6-20261203-r1', import.meta.url);
 
 /** Bound automatic missing-only follow-up passes for the general rebuild tool.
  * Type: number. Units: passes. Scope: one general browser rebuild operation.
@@ -282,7 +282,7 @@ function browserThumbnailRebuildConfig(form) {
 /**
  * Normalize one item-specific thumbnail format list from the source manifest.
  *
- * @param {*} formats Candidate format list.
+ * @param {unknown} formats Candidate item-specific format list from the source manifest.
  * @param {Array<string>} fallback Fallback formats from the page-level config.
  * @return {Array<string>} Safe format names for worker payloads.
  */
@@ -771,8 +771,8 @@ async function uploadPreparedThumbnailBatch(form, config, sessionId, batch, batc
 /**
  * Package entries in a worker so ZIP creation does not run on the main thread.
  *
- * @param {*} entries Entries value.
- * @return {Promise<Blob>} ZIP blob.
+ * @param {Array<{path:string,blob:Blob}>} entries Named generated thumbnail files to package.
+ * @return {Promise<Blob>} ZIP archive produced by the worker, rejecting on worker or payload failure.
  */
 function createStoreOnlyZipInWorker(entries) {
     return workerRoundTrip({action: 'zip', entries}, i18n('admin.browser_thumbnail_rebuild.zip_failed', 'Prepared thumbnail ZIP packaging failed.')).then((data) => {
@@ -848,6 +848,7 @@ async function readJsonOrTextResponse(response, fallbackMessage) {
  *
  * @param {Record<string, *>} aggregate Aggregate counters.
  * @param {Record<string, *>} result Batch response.
+ * @returns {void} Accumulates created, skipped, failed and unique error results.
  */
 function mergeRebuildBatchResult(aggregate, result) {
     aggregate.created += Number(result.created || 0);
@@ -880,6 +881,7 @@ function emptyRebuildAggregate() {
  * @param {number} total Total source images.
  * @param {Record<string, *>} aggregate Aggregate counters.
  * @param {string} label Status label.
+ * @returns {void} Updates progress and appends the current failure count when needed.
  */
 function updateRebuildProgress(progress, processed, total, aggregate, label) {
     const skipped = Number(aggregate.skipped || 0) + Number(aggregate.sourceSkipped || 0);
@@ -895,7 +897,7 @@ function updateRebuildProgress(progress, processed, total, aggregate, label) {
 /**
  * Clamp an integer value.
  *
- * @param {*} value Input value.
+ * @param {unknown} value Input value.
  * @param {number} fallback Fallback value.
  * @param {number} minimum Minimum value.
  * @param {number} maximum Maximum value.
@@ -910,7 +912,7 @@ function clampInteger(value, fallback, minimum, maximum) {
 /**
  * Normalize image export quality from a 0 to 100 PHP setting.
  *
- * @param {*} value Input value.
+ * @param {unknown} value Input value.
  * @param {number} fallback Fallback percentage.
  * @return {number} Canvas quality from 0.1 to 0.95.
  */

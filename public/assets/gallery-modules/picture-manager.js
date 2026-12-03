@@ -35,8 +35,8 @@
  *   2026-09-14
  */
 
-import { PUBLIC_PHOTO_MOVE_EVENT, highlightPublicPhotoDropTarget, publicPhotoDropTargetAtPoint, publicPhotoDropTargetGalleryId, publicPhotoDropTargets, publicPhotoImageIdsFromDataTransfer, setPublicPhotoDropTargetsActive, writePublicPhotoImageIdsToDataTransfer } from './public-photo-drop-actions.js?v=20260519-public-photo-drop-v1';
-import { i18n } from './admin-core.js?v=20260512-modular-admin-v1';
+import { PUBLIC_PHOTO_MOVE_EVENT, highlightPublicPhotoDropTarget, publicPhotoDropTargetAtPoint, publicPhotoDropTargetGalleryId, publicPhotoDropTargets, publicPhotoImageIdsFromDataTransfer, setPublicPhotoDropTargetsActive, writePublicPhotoImageIdsToDataTransfer } from './public-photo-drop-actions.js?v=20260519-public-photo-drop-v1-20261203-r1';
+import { i18n } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
 
 // activePictureManager stores the currently bound toolbar instance so fragment
 // refreshes can safely replace the toolbar and bind a fresh one.
@@ -44,6 +44,7 @@ let activePictureManager = null;
 
 /**
  * Release the currently bound Picture manager instance, if any.
+ * @returns {void} Tears down the active Picture manager binding, when present.
  */
 export function teardownPictureManager() {
     if (!activePictureManager || typeof activePictureManager.teardown !== 'function') {
@@ -64,7 +65,7 @@ export function teardownPictureManager() {
  * still open the lightbox. Modifier-clicks and the visible check buttons are the
  * only card-level selection gestures, so anonymous browsing behavior stays intact.
  *
- * @return {void} Result value for the caller.
+ * @return {void} Binds the rendered toolbar and its photo and gallery controls once.
  */
 export function setupPictureManager(completeGalleryMove) {
     // toolbar stores the public-page manager controls rendered by PHP.
@@ -148,7 +149,8 @@ export function setupPictureManager(completeGalleryMove) {
      * Expands or collapses the Picture manager action panel.
      *
      * @param {boolean} expanded Whether the detailed controls should be visible.
-     */
+      * @returns {void} Updates the toolbar classes, aria state, and detail panel visibility.
+*/
     function setPanelExpanded(expanded) {
         toolbar.classList.toggle('is-picture-manager-collapsed', !expanded);
         toolbar.classList.toggle('is-picture-manager-expanded', expanded);
@@ -163,7 +165,8 @@ export function setupPictureManager(completeGalleryMove) {
 
         /**
      * Expands the manager when a selection makes bulk actions relevant.
-     */
+      * @returns {void} Expands the action panel when at least one item is selected.
+*/
     function expandForSelection() {
         if (selectedKeys.size > 0) {
             setPanelExpanded(true);
@@ -229,7 +232,8 @@ export function setupPictureManager(completeGalleryMove) {
      *
      * @param {string} message Message visible to the user.
      * @param {'idle'|'ok'|'error'|'working'} state Visual state used by CSS.
-     */
+      * @returns {void} Writes the status message and visual state when the status element exists.
+*/
     function setStatus(message, state = 'idle') {
         if (!(statusLabel instanceof HTMLElement)) {
             return;
@@ -273,7 +277,8 @@ export function setupPictureManager(completeGalleryMove) {
      * Applies visual selected state to one card and its check button.
      *
      * @param {HTMLElement} card Visible image card.
-     */
+      * @returns {void} Synchronizes one card and its check control with selection state.
+*/
     function syncCardState(card) {
         const selectionKey = cardSelectionKey(card);
         const isSelected = selectionKey !== '' && selectedKeys.has(selectionKey);
@@ -351,7 +356,8 @@ export function setupPictureManager(completeGalleryMove) {
      * Sets active state for all server-side mutation controls.
      *
      * @param {boolean} isActive Whether a request is running.
-     */
+      * @returns {void} Updates mutation controls and status for the current request state.
+*/
     function setRequestActive(isActive) {
         activeRequest = isActive;
         if (destinationInput instanceof HTMLInputElement) {
@@ -456,7 +462,8 @@ export function setupPictureManager(completeGalleryMove) {
      * Submit the selected photo IDs to the ZIP fallback endpoint without leaving the page.
      *
      * @param {string[]} imageIds Selected image IDs.
-     */
+      * @returns {void} Submits the selected image ids through the native ZIP form fallback.
+*/
     function downloadSelectionFallback(imageIds) {
         if (!downloadUrl) {
             setStatus(i18n('picture_manager.share_unavailable_no_zip', 'Native sharing is not available and the ZIP fallback is not configured.'), 'error');
@@ -510,7 +517,8 @@ export function setupPictureManager(completeGalleryMove) {
      *
      * Browser code cannot force Instagram Story or Reel as the target. The share
      * sheet decides which installed apps can receive multiple images.
-     */
+      * @returns {Promise<void>} Shares selected images when supported or starts the ZIP download fallback.
+*/
     async function shareSelectedPhotos() {
         const imageIds = selectedIdsInPageOrder();
         const selectedCards = selectedCardsInPageOrder();
@@ -559,7 +567,8 @@ export function setupPictureManager(completeGalleryMove) {
      *
      * @param {HTMLElement[]} nextCards Cards that should be selected.
      * @param {HTMLElement|null} nextAnchor Card that becomes the new range anchor.
-     */
+      * @returns {void} Replaces selected keys and anchor, then synchronizes visible selection state.
+*/
     function replaceSelection(nextCards, nextAnchor) {
         selectedKeys.clear();
         nextCards.forEach((card) => {
@@ -574,7 +583,8 @@ export function setupPictureManager(completeGalleryMove) {
 
         /**
      * Selects all visible photos on the current page.
-     */
+      * @returns {void} Selects every visible item and updates the toolbar status.
+*/
     function selectAllVisible() {
         replaceSelection(cards, cards[0] || null);
         setStatus(i18n('picture_manager.selected_all_visible', 'Selected all {count} visible item(s).', {count: cards.length}), 'ok');
@@ -582,7 +592,8 @@ export function setupPictureManager(completeGalleryMove) {
 
         /**
      * Clears every visible selected photo.
-     */
+      * @returns {void} Clears selected keys, resets the anchor, and updates the panel and status.
+*/
     function clearSelection() {
         selectedKeys.clear();
         anchorCard = null;
@@ -595,7 +606,8 @@ export function setupPictureManager(completeGalleryMove) {
      * Toggles one card in the selected set.
      *
      * @param {HTMLElement} card Card to toggle.
-     */
+      * @returns {void} Adds or removes one card from the mixed selection and updates state.
+*/
     function toggleCard(card) {
         const selectionKey = cardSelectionKey(card);
         if (selectionKey === '') {
@@ -614,7 +626,8 @@ export function setupPictureManager(completeGalleryMove) {
      * Selects an inclusive range from the anchor card to the target card.
      *
      * @param {HTMLElement} targetCard Card at the end of the range.
-     */
+      * @returns {void} Selects the inclusive visible range between anchor and target cards.
+*/
     function selectRange(targetCard) {
         if (!anchorCard) {
             replaceSelection([targetCard], targetCard);
@@ -641,7 +654,8 @@ export function setupPictureManager(completeGalleryMove) {
      * Handles a click on a visible selection check button.
      *
      * @param {MouseEvent} event Click event from the check button.
-     */
+      * @returns {void} Toggles selection for the card associated with the check button.
+*/
     function handleSelectButtonClick(event) {
         const button = event.currentTarget;
         const card = button instanceof HTMLElement ? button.closest('[data-picture-manager-image], [data-picture-manager-gallery]') : null;
@@ -661,7 +675,8 @@ export function setupPictureManager(completeGalleryMove) {
      * Handles modifier-click selection on the card itself.
      *
      * @param {MouseEvent} event Click event from the card.
-     */
+      * @returns {void} Handles modifier-click selection without changing ordinary card navigation.
+*/
     function handleCardClick(event) {
         if (event.defaultPrevented || activeRequest) {
             return;
@@ -693,7 +708,8 @@ export function setupPictureManager(completeGalleryMove) {
      * Collapses the HUD when the user clicks away from it without an active selection.
      *
      * @param {PointerEvent} event Pointer event from the document.
-     */
+      * @returns {void} Collapses the panel after an outside pointer press when selection is empty.
+*/
     function handleDocumentPointerDown(event) {
         if (selectedKeys.size > 0 || toolbar.dataset.pictureManagerExpanded !== '1') {
             return;
@@ -751,8 +767,9 @@ export function setupPictureManager(completeGalleryMove) {
         /**
      * Reloads the gallery page after a successful mutation.
      *
-     * @param {object} payload JSON payload returned by the server.
-     */
+     * @param {{refresh_url?: string}} payload Successful server payload; an optional URL selects the next page.
+      * @returns {void} Navigates to the server-provided refresh URL or reloads the current page.
+*/
     function reloadAfterSuccess(payload) {
         const refreshUrl = typeof payload.refresh_url === 'string' && payload.refresh_url !== '' ? payload.refresh_url : window.location.href;
         window.location.href = refreshUrl;
@@ -870,7 +887,8 @@ export function setupPictureManager(completeGalleryMove) {
 
         /**
      * Creates a child gallery by copying the current selection.
-     */
+      * @returns {Promise<void>} Validates and submits the selected photos to create a child gallery, then reports the result.
+*/
     async function createGalleryFromSelection() {
         const imageIds = selectedIdsInPageOrder();
         const galleryIds = selectedGalleryIdsInPageOrder();
@@ -921,7 +939,8 @@ export function setupPictureManager(completeGalleryMove) {
      *
      * Physical galleries follow the configured server-side trash policy. The browser
      * intentionally does not try to predict whether trash or permanent deletion is active.
-     */
+      * @returns {Promise<void>} Confirms and submits deletion of the selected photos or galleries, then reports the result.
+*/
     async function deleteSelectedItems() {
         const imageIds = selectedIdsInPageOrder();
         const galleryIds = selectedGalleryIdsInPageOrder();
@@ -991,7 +1010,8 @@ export function setupPictureManager(completeGalleryMove) {
      * Updates the highlighted native drag destination.
      *
      * @param {HTMLElement|null} activeTarget Target that should be highlighted.
-     */
+      * @returns {void} Updates the shared subgallery drop-target highlight.
+*/
     function highlightDropTarget(activeTarget) {
         highlightPublicPhotoDropTarget(activeTarget, sourceGalleryId);
     }
@@ -1000,7 +1020,8 @@ export function setupPictureManager(completeGalleryMove) {
      * Updates visible subgallery targets during drag sessions.
      *
      * @param {boolean} isActive Whether drag affordance should be shown.
-     */
+      * @returns {void} Enables or clears shared subgallery drop affordances.
+*/
     function setDropTargetsActive(isActive) {
         setPublicPhotoDropTargetsActive(sourceGalleryId, isActive);
     }
@@ -1009,7 +1030,8 @@ export function setupPictureManager(completeGalleryMove) {
      * Starts native desktop dragging for selected picture cards.
      *
      * @param {DragEvent} event Drag event from an image card.
-     */
+      * @returns {void} Sets drag data and activates targets for a valid selected-photo drag.
+*/
     function handleDragStart(event) {
         if (activeRequest || !(event.currentTarget instanceof HTMLElement)) {
             event.preventDefault();
@@ -1037,7 +1059,8 @@ export function setupPictureManager(completeGalleryMove) {
 
         /**
      * Ends a native drag session and removes transient visual state.
-     */
+      * @returns {void} Clears drop affordances and reports the selection state after a drag.
+*/
     function handleDragEnd() {
         dragSelection = [];
         document.body.classList.remove('picture-manager-drag-active');
@@ -1051,7 +1074,8 @@ export function setupPictureManager(completeGalleryMove) {
      * Handles dragover on visible subgallery cards.
      *
      * @param {DragEvent} event Drag event from a drop target.
-     */
+      * @returns {void} Marks a valid subgallery target and advertises a move operation.
+*/
     function handleTargetDragOver(event) {
         if (dragSelection.length === 0 || activeRequest) {
             return;
@@ -1070,7 +1094,8 @@ export function setupPictureManager(completeGalleryMove) {
 
         /**
      * Handles dragleave on visible subgallery cards.
-     */
+      * @returns {void} Clears highlighting when a drag leaves a subgallery target.
+*/
     function handleTargetDragLeave() {
         highlightDropTarget(null);
     }
@@ -1107,7 +1132,8 @@ export function setupPictureManager(completeGalleryMove) {
      * the native Picture manager card drag path.
      *
      * @param {CustomEvent} event Drop request emitted by public photo reordering.
-     */
+      * @returns {void} Forwards a public reorder drop request to the selected-photo move action.
+*/
     function handleExternalDropMove(event) {
         const detail = event.detail || {};
         const destinationGalleryId = typeof detail.destinationGalleryId === 'string' ? detail.destinationGalleryId : '';
@@ -1126,7 +1152,8 @@ export function setupPictureManager(completeGalleryMove) {
      * inside subgallery cards cannot swallow the dragover event.
      *
      * @param {DragEvent} event Dragover event captured from the document.
-     */
+      * @returns {void} Allows valid selected-photo drags over recognized subgallery targets.
+*/
     function handleDocumentDragOver(event) {
         if (dragSelection.length === 0 || activeRequest) {
             return;
@@ -1147,7 +1174,8 @@ export function setupPictureManager(completeGalleryMove) {
      * dropping over any visible part of a subgallery card behave consistently.
      *
      * @param {DragEvent} event Drop event captured from the document.
-     */
+      * @returns {void} Routes valid document-level drops to the matching subgallery handler.
+*/
     function handleDocumentDrop(event) {
         if (dragSelection.length === 0 || activeRequest) {
             return;
@@ -1163,7 +1191,8 @@ export function setupPictureManager(completeGalleryMove) {
      * Enables Ctrl/Cmd+A selection when focus is not inside an editor field.
      *
      * @param {KeyboardEvent} event Keyboard event from the document.
-     */
+      * @returns {void} Handles the document-level selection shortcut when focus allows it.
+*/
     function handleDocumentKeyDown(event) {
         if (event.key === 'Escape' && selectedKeys.size === 0 && toolbar.dataset.pictureManagerExpanded === '1') {
             setPanelExpanded(false);
@@ -1264,7 +1293,10 @@ export function setupPictureManager(completeGalleryMove) {
 
     activePictureManager = {
         toolbar,
-        /** Release event handlers, drag state, and toolbar state for this manager. */
+            /**
+             * Release event handlers, drag state, and toolbar state for this manager.
+             * @return {void} Aborts owned listeners and clears active drag and drop presentation.
+             */
         teardown() {
             eventController.abort();
             dragSelection = [];

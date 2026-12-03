@@ -68,6 +68,7 @@ use function PhpGallery\Audit\resolve_python_command;
 use function PhpGallery\Audit\run_process;
 use function PhpGallery\Audit\run_process_pool;
 use function PhpGallery\Audit\run_file_checks;
+use function PhpGallery\Audit\run_javascript_file_checks;
 use function PhpGallery\Audit\worker_count;
 use function PhpGallery\Audit\process_status;
 use function PhpGallery\Audit\browser_required;
@@ -86,6 +87,16 @@ require_once __DIR__ . '/audit_source_evidence.php';
 require_once __DIR__ . '/audit_route_performance.php';
 require_once __DIR__ . '/audit_winapp.php';
 require_once __DIR__ . '/source_contracts/debt_ratchet.php';
+
+/**
+ * Bound PHP audit utilities that do not provide a task-specific timeout.
+ * @var int
+ * Units: seconds. Scope: one subprocess launched by the central audit.
+ * Consumers: audit_run_php_command() and its manifest and contract checks.
+ * Rationale: stop stalled utility processes while allowing routine checks to
+ * complete without a separate deadline per task.
+ */
+const AUDIT_PHP_COMMAND_TIMEOUT_SECONDS = 45;
 
 /**
  * Bound publication of one complete immutable-tree readability report.
@@ -638,7 +649,7 @@ $slowChecks = [];
  * Write one suite log and return its repository-relative path.
  *
  * @param string $suiteId Stable suite identifier.
- * @param array $lines Log lines.
+ * @param list<string> $lines Ordered suite log lines.
  * @return ?string Repository-relative log path, or null when report persistence is disabled.
  */
 function audit_write_log(string $suiteId, array $lines): ?string
@@ -675,8 +686,8 @@ function audit_record_slow_check(string $name, float $duration): void
 /**
  * Return a compact output excerpt suitable for a detailed suite log.
  *
- * @param array $process Process result.
- * @return string Combined output.
+ * @param array{exit_code:int,stdout:string,stderr:string,timed_out:bool,blocked?:bool,duration:float} $process Captured result from the audit process runner.
+ * @return string Trimmed stdout and stderr joined by one newline when both exist.
  */
 function audit_process_output(array $process): string
 {
@@ -3250,7 +3261,7 @@ function audit_run_php_command(
     string $label,
     string $relativeScript,
     array $arguments = [],
-    int $timeout = 45,
+    int $timeout = AUDIT_PHP_COMMAND_TIMEOUT_SECONDS,
 ): array {
     global $root;
     $path = $root . '/' . $relativeScript;
@@ -3440,14 +3451,14 @@ function audit_run_mvc_boundaries(): array
 }
 
 /**
- * Persist complete discovery and enforce reviewed category budgets on reliable source debt.
+ * Persist complete analyzer reports and enforce zero reliable source-contract findings.
  *
  * Each existing analyzer runs once. Its decoded complete report feeds the pure
- * ratchet; historical debt stays visible, while reliable category growth fails.
- * The three explicitly noisy policy heuristics remain advisory. Missing history,
- * malformed reports or baseline/classifier drift block coverage without resetting budgets.
+ * policy. Every reliable finding fails, including findings in unchanged files.
+ * Policy heuristics remain visible for advisory review. Missing or malformed
+ * reports and altered policy evidence block verification.
  *
- * @return array<string,mixed> Normalized debt gate with historical counts, growth evidence and artifact paths.
+ * @return array{id:string,label:string,status:string,duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array{problems:list<string>,artifacts:array<string,string>}} Audit outcome with reliable and advisory counts and report paths.
  */
 function audit_run_source_contract_inventory(): array
 {
@@ -3520,7 +3531,9 @@ function audit_run_source_contract_inventory(): array
                 json_encode(
                     [
                         'schema_version' => 1,
+                        'baseline_schema_version' => $baseline['schema_version'],
                         'classifier_sha256' => $baseline['classifier_sha256'],
+                        'historical_evidence_sha256' => $baseline['evidence_sha256'],
                         'provenance' => $baseline['provenance'],
                         'evaluation' => $evaluation,
                     ],
@@ -3539,14 +3552,14 @@ function audit_run_source_contract_inventory(): array
                 $evaluation['violations'],
             );
             $counts['advisory_categories'] = count($evaluation['advisory']);
+            $counts['reliable_findings'] = array_sum(array_column($evaluation['violations'], 'current'));
+            $counts['advisory_findings'] = array_sum(array_column($evaluation['advisory'], 'current'));
             foreach ($evaluation['violations'] as $category => $violation) {
                 $problems[] =
                     $category
                     . ': '
                     . $violation['current']
-                    . ' findings exceed cap '
-                    . $violation['cap']
-                    . '.';
+                    . ' reliable findings. The required count is zero.';
             }
             if ($evaluation['status'] !== STATUS_PASS) {
                 $status = STATUS_FAIL;
@@ -3559,12 +3572,8 @@ function audit_run_source_contract_inventory(): array
     }
     $summary = $problems !== []
         ? implode(' ', $problems)
-        : $counts['documentation_findings']
-        . ' documentation / '
-        . $counts['policy_findings']
-        . ' policy findings; '
-        . $counts['debt_growth_categories']
-        . ' reliable categories grew; noisy policy heuristics advisory';
+        : $counts['reliable_findings'] . ' reliable findings and '
+        . $counts['advisory_findings'] . ' advisory review candidates.';
     $logPath = $status === STATUS_PASS
         ? null
         : audit_write_log('source-contract-inventory', [$summary]);
@@ -3927,9 +3936,9 @@ function audit_run_js_lint(
     $files = $targets['files'];
     $failed = [];
     $log = [$label];
-    foreach (run_file_checks(
+    foreach (run_javascript_file_checks(
         $files,
-        [$node, '--check'],
+        $node,
         $root,
         $workers,
         15,

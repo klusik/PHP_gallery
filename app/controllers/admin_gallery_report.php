@@ -165,7 +165,8 @@ function cms_admin_gallery_report_generate(): void
 /**
  * Emit a JSON response for the complete gallery overview report endpoint.
  *
- * @param array $payload Payload value.
+ * @param array<string, mixed> $payload JSON-serializable report fields.
+ * @return void Emits the JSON response body and content type.
  */
 function admin_gallery_report_json_response(array $payload): void
 {

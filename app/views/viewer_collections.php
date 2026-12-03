@@ -43,7 +43,11 @@ use function Gallery\Core\render_footer;
 use function Gallery\Core\render_header;
 use function Gallery\Services\t;
 
-/** @param array<string,mixed> $viewModel Controller-prepared error state. */
+/** Render an error response for a private collection workflow.
+ *
+ * @param array<string,mixed> $viewModel Controller-prepared message and back-link state.
+ * @return void Emit the localized error panel and footer.
+ */
 function view_render_viewer_collection_error(array $viewModel): void
 {
     render_header(t('viewer.collections.title', 'Collections'));
@@ -138,7 +142,11 @@ function view_render_viewer_collection_add_control_html(array $viewModel): strin
     return (string) ob_get_clean();
 }
 
-/** @param array<string,mixed> $viewModel Controller-prepared reorder form state. */
+/** Render one collection-item reorder control.
+ *
+ * @param array<string,mixed> $viewModel Controller-prepared form action, token, item, direction, and label.
+ * @return void Emit the reorder form markup.
+ */
 function view_render_viewer_collection_reorder_form(array $viewModel): void
 {
     echo

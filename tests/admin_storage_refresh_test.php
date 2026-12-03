@@ -31,6 +31,16 @@ namespace Gallery\Services;
 
 use RuntimeException;
 
+/**
+ * Bound each fixture database statistics query to the established page size.
+ * Type: integer.
+ * Units: tables per database statistics batch.
+ * Scope: Admin storage refresh regression fixture.
+ * Consumers: admin_database_usage_recompute_statistics_batch default.
+ * Rationale: preserve the fixture's five-table first slice and continuation cursor.
+ */
+const ADMIN_STORAGE_REFRESH_FIXTURE_DATABASE_BATCH_SIZE = 5;
+
 $GLOBALS['storage_refresh_fixture'] = [
     'file_start_calls' => 0,
     'file_step_calls' => 0,
@@ -105,15 +115,16 @@ function admin_log_event(
 }
 
 /**
- * Simulate two bounded database ANALYZE batches, including one recoverable table failure.
+ * Simulate two database ANALYZE batches, including a recoverable table failure.
  *
  * @param int $offset Server-owned database cursor.
- * @param int $batchSize Requested table batch bound.
- * @return array<string, int|bool> Bounded database progress.
+ * @param int $batchSize Maximum table count requested for this batch. Defaults to five.
+ * @return array{processed:int,total:int,failed_table_count:int,complete:bool} Batch progress.
+ * @throws RuntimeException When the request supplies an unexpected fixture cursor.
  */
 function admin_database_usage_recompute_statistics_batch(
     int $offset,
-    int $batchSize = 5,
+    int $batchSize = ADMIN_STORAGE_REFRESH_FIXTURE_DATABASE_BATCH_SIZE,
 ): array {
     $GLOBALS['storage_refresh_fixture']['database_calls'][] = [
         $offset,

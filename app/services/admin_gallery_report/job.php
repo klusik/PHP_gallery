@@ -280,9 +280,9 @@ function admin_gallery_report_finish_job(array $job, ?array &$checkpoint): array
 /**
  * Return compact progress information for the browser.
  *
- * @param array $job Job data.
- * @param array $extra Extra response fields.
- * @return array<string, mixed> Public state.
+ * @param array{total?:int|string,processed?:int|string,status?:string,...} $job Durable report job progress fields.
+ * @param array<string,mixed> $extra Additional report presentation fields merged into the public state.
+ * @return array{ok:true,status:string,processed:int,total:int,percent:float,message:string,...<string,mixed>} Public progress state with caller-supplied presentation fields.
  */
 function admin_gallery_report_public_state(array $job, array $extra = []): array
 {

@@ -123,8 +123,8 @@ function mutation_schema_tables_status(string $feature, array $tables): array
 /**
  * Return only validated affected object names from a schema capability result.
  *
- * @param array $status Aggregate schema status.
- * @return array<int,string> Bounded table/column identities.
+ * @param array{requirements?:array<array-key,array{state?:string,table?:string,object?:string,object_type?:string,...}>,...} $status Aggregate schema feature inspection result.
+ * @return list<string> Validated unique table and column identities from requirements that are not available.
  */
 function mutation_schema_affected_objects(array $status): array
 {

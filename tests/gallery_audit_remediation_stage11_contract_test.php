@@ -31,7 +31,12 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/support/php_source.php';
 
-/** Throw when one cross-stage remediation invariant is no longer visible in source. */
+/** Throw when one cross-stage remediation invariant is no longer visible in source.
+ *
+ * @param bool $condition Whether the cross-stage source invariant holds.
+ * @param string $message Failure context shown when the invariant is absent.
+ * @return void Returns normally when the invariant holds.
+ */
 function gallery_audit_stage11_assert(bool $condition, string $message): void
 {
     if (!$condition) {

@@ -192,6 +192,8 @@ function cms_theme_branding_asset(): void
 
 /**
  * Stream the stored favicon image variant.
+ *
+ * @return void Sends the PNG asset or a not-found response.
  */
 function cms_favicon_asset(): void
 {
@@ -218,6 +220,8 @@ function cms_favicon_asset(): void
 /**
  * Stream one persistent gallery-description favicon when galleries/ is outside
  * the active public document root.
+ *
+ * @return void Sends the favicon asset or a not-found response.
  */
 function cms_link_favicon_asset(): void
 {

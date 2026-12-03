@@ -49,7 +49,8 @@ final class MigrationSchemaCacheResetPdo extends PDO
     public bool $duplicateNext = false;
 
     /**
-     * Construct without opening a real database connection.
+     * Construct the recording connection without opening a real database connection.
+     * @return void Initializes the fixture's query and duplicate tracking state.
      */
     public function __construct() {}
 

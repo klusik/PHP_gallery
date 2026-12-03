@@ -16,6 +16,26 @@ namespace GalleryWorkflow;
 
 require_once __DIR__ . '/gallery_workflow_safety.php';
 
+/**
+ * Pace polling for the disposable HTTP server during startup.
+ * Type: int.
+ * Units: microseconds.
+ * Scope: gallery workflow fixture HTTP readiness loop.
+ * Consumers: Fixture::start() socket readiness checks.
+ * Rationale: give the server 50 ms between socket readiness attempts.
+ */
+const SERVER_READY_POLL_MICROSECONDS = 50000;
+
+/**
+ * Pace status polling while waiting for an owned process to exit.
+ * Type: int.
+ * Units: microseconds.
+ * Scope: gallery workflow fixture process-stop helper.
+ * Consumers: Fixture::run() child-process status loop.
+ * Rationale: check the child status every 50 ms within the process deadline.
+ */
+const PROCESS_STOP_POLL_MICROSECONDS = 50000;
+
 /** A fresh database and copied application; no active config or writable installation data is read. */
 final class Fixture
 {
@@ -186,7 +206,7 @@ final class Fixture
                 $ready = true;
                 break;
             }
-            usleep(50000);
+            usleep(SERVER_READY_POLL_MICROSECONDS);
         }
         check($ready, 'Isolated PHP HTTP server did not become ready.');
         $probe = curl_init(
@@ -272,7 +292,10 @@ final class Fixture
         copy($this->source . '/index.php', $this->directory . '/index.php');
     }
 
-    /** Pass generated fixture identities and database settings to isolated children. */
+    /**
+     * Pass generated fixture identities and database settings to isolated children.
+     * @return array<string,string> Environment variables for the child process.
+     */
     public function environment(): array
     {
         return array_merge(getenv(), [
@@ -326,7 +349,7 @@ final class Fixture
             $status = proc_get_status($process);
             if (!$status['running'])
                 break;
-            usleep(50000);
+            usleep(PROCESS_STOP_POLL_MICROSECONDS);
         } while (microtime(true) < $deadline);
         if ($status['running'])
             proc_terminate($process);
@@ -349,7 +372,10 @@ final class Fixture
         );
     }
 
-    /** Stop the owned server before dropping its database and removing its temporary directory. */
+    /**
+     * Stop the owned server, then remove its database and temporary directory.
+     * @return void Completes fixture cleanup before returning.
+     */
     public function close(): void
     {
         if (is_resource($this->httpProcess)) {

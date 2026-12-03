@@ -100,6 +100,7 @@ namespace {
      *
      * @param bool $condition Condition value.
      * @param string $label Assertion label.
+     * @return void Returns normally when the registration expectation holds.
      */
     function viewer_registration_assert(bool $condition, string $label): void
     {
@@ -211,7 +212,12 @@ namespace {
     );
 
     schema_inspection_set_query_executor_for_tests(
-        static fn(...$args): bool => true,
+        static fn(
+            string $objectType,
+            string $table,
+            string $object,
+            mixed $token = '',
+        ): bool => true,
     );
     viewer_registration_assert(
         viewer_registration_storage_available(),
@@ -219,16 +225,28 @@ namespace {
     );
 
     schema_inspection_set_query_executor_for_tests(
-        static fn(...$args): bool => false,
+        static fn(
+            string $objectType,
+            string $table,
+            string $object,
+            mixed $token = '',
+        ): bool => false,
     );
     viewer_registration_assert(
         !viewer_registration_storage_available(),
         'Confirmed missing registration schema must fail closed.',
     );
 
-    schema_inspection_set_query_executor_for_tests(static function (...$args): bool {
-        throw new RuntimeException('fixture inspection failure');
-    });
+    schema_inspection_set_query_executor_for_tests(
+        static function (
+            string $objectType,
+            string $table,
+            string $object,
+            mixed $token = '',
+        ): bool {
+            throw new RuntimeException('fixture inspection failure');
+        },
+    );
     viewer_registration_assert(
         !viewer_registration_storage_available(),
         'Unknown registration schema state must fail closed.',

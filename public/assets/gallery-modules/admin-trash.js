@@ -34,7 +34,7 @@
  *   2026-09-07
  */
 
-import {completeAdminMutation} from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1';
+import {completeAdminMutation} from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1-20261203-r1';
 
 /**
  * Bound a preference write before requiring a passive authoritative reload.

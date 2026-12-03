@@ -175,6 +175,9 @@ function admin_test_run_create(string $target, string $targetPage): array
 
 /**
  * Start detailed instrumentation for the current PHP request when the context cookie is active.
+ *
+ * @return void Begins instrumentation from an active cookie context and ignores
+ *     requests without an active diagnostic run.
  */
 function admin_test_run_request_begin(): void
 {
@@ -330,6 +333,9 @@ function admin_test_run_request_begin_for_token(
 
 /**
  * Return the current participating diagnostic request ID.
+ *
+ * @return string Active request identifier, or an empty string when the current
+ *     request is not participating in an Admin Test Run.
  */
 function admin_test_run_current_request_id(): string
 {
@@ -342,7 +348,7 @@ function admin_test_run_current_request_id(): string
 /**
  * Return response headers associated with the currently traced request.
  *
- * @return array<int,array{name:string,value:string,replace?:bool}>
+ * @return list<array{name:'X-Gallery-Test-Request-ID',value:string,replace:true}> One request-ID response header intent for an active traced request, or an empty list otherwise.
  */
 function admin_test_run_request_header_intents(): array
 {
@@ -359,6 +365,9 @@ function admin_test_run_request_header_intents(): array
 
 /**
  * Register the final shutdown observer after maintenance callbacks so worker-tail work is included.
+ *
+ * @return void Registers the observer once for an active traced request; no-ops
+ *     when instrumentation is inactive or the observer is already registered.
  */
 function admin_test_run_register_final_shutdown_observer(): void
 {

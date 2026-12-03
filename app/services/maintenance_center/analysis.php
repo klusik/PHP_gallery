@@ -791,7 +791,13 @@ function maintenance_center_analyze_logs(array $context): array
         ];
 }
 
-/** Read-only normal Trash retention analyzer. */
+/**
+ * Read-only normal Trash retention analyzer.
+ *
+ * @param array<string,mixed> $context Shared analyzer context required by the
+ *     registry contract; this calculation reads the current Trash summary.
+ * @return array{available:bool,has_work:bool,affected_rows:int,estimated_bytes:int,work_units:int,summary:array{available:bool,count:int,trashed_count:int,broken_count:int,transitional_count:int,problem_count:int,purgeable_count:int,active_count:int,bytes:int,expired:int,next_purge_at:string}} Current Trash availability, expired-row work estimate, and the complete read-only summary.
+ */
 function maintenance_center_analyze_trash_retention(array $context): array
 {
     $summary = gallery_trash_summary();
@@ -985,7 +991,13 @@ function maintenance_center_analyze_history(array $context): array
     ];
 }
 
-/** Read-only database inventory and physical eligibility analyzer. */
+/**
+ * Read-only database inventory and physical eligibility analyzer.
+ *
+ * @param array<string,mixed> $context Shared analyzer context required by the
+ *     registry contract; this calculation queries the current database inventory.
+ * @return array{available:true,has_work:true,work_units:int,table_count:int,total_bytes:int,reclaimable_bytes_estimate:int,physical:array{eligible:array<string,array<string,mixed>>,eligible_count:int,recommended:array<string,array<string,mixed>>,recommended_count:int,analyze_candidates:array<string,array<string,mixed>>,analyze_candidate_count:int,large:array<string,array<string,mixed>>,large_count:int,blocked:list<string>,blocked_count:int,recommended_reclaimable_bytes:int,recommended_work_units:int}} Current compact schema totals with physically classified table sets and estimates.
+ */
 function maintenance_center_analyze_database_inventory(array $context): array
 {
     $inventory = database_maintenance_schema_inventory();

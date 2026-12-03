@@ -259,13 +259,9 @@ _SCENE = (
 PRELOAD_STATUS_POLL_MS = 150
 
 # Purpose: Account for Qt's largest decoded thumbnail format.
-
 # Type: int. Units: bytes per pixel. Scope: Qt Photos viewport capacity.
-
-# Consumers: VIEWPORT_TEXTURE_LIMIT. Rationale: 16 covers four 32-bit
-
+# Consumers: VIEWPORT_TEXTURE_LIMIT. Rationale: 16 bytes cover four 32-bit
 # floating-point channels in QImage's RGBA32FPx4 formats.
-
 QIMAGE_MAX_BYTES_PER_PIXEL = 16
 
 # Purpose: Bound the active texture window from the existing decoded-cache budget.

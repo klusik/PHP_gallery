@@ -50,14 +50,49 @@ use function Gallery\Core\url_for;
  * photo/gallery listing defaults can be added without changing controller calls.
  */
 
+/**
+ * Name the query parameter that selects a public-list page.
+ * Type: string. Units: URL query parameter name.
+ * Scope: public gallery and photo pagination URLs.
+ * Consumers: current-page parsing and pagination link construction.
+ * Rationale: keep page selection consistent across public list types.
+ */
 const CMS_PAGINATION_PARAM = 'list_page';
 
+/**
+ * Select the default number of columns in a public gallery grid.
+ * Type: integer. Units: columns per grid row.
+ * Scope: global public-list setting and inherited tag-page grid.
+ * Consumers: global pagination normalization and tag-page grid fallback.
+ * Rationale: preserve the established three-column layout when no setting exists.
+ */
 const CMS_PAGINATION_DEFAULT_COLUMNS = 3;
 
+/**
+ * Select the default number of rows in a public gallery grid.
+ * Type: integer. Units: rows per page.
+ * Scope: global public-list setting and inherited tag-page grid.
+ * Consumers: global pagination normalization and tag-page grid fallback.
+ * Rationale: preserve the established three-row page when no setting exists.
+ */
 const CMS_PAGINATION_DEFAULT_ROWS = 3;
 
+/**
+ * Set the largest supported column count for a public gallery grid.
+ * Type: integer. Units: columns per grid row.
+ * Scope: administrator-configurable global and tag-page grids.
+ * Consumers: pagination dimension normalization.
+ * Rationale: keep grid columns within the supported responsive layout range.
+ */
 const CMS_PAGINATION_MAX_COLUMNS = 12;
 
+/**
+ * Set the largest supported row count for a public gallery page.
+ * Type: integer. Units: rows per page.
+ * Scope: administrator-configurable global and tag-page grids.
+ * Consumers: pagination dimension normalization.
+ * Rationale: bound per-page media work and response size.
+ */
 const CMS_PAGINATION_MAX_ROWS = 50;
 
 /**

@@ -81,11 +81,35 @@
 import {
     progressiveThumbnailRequiredWidth,
     upgradeProgressiveThumbnailImage,
-} from './progressive-thumbnail-upgrade.js?v=20260824-aspect-aware-thumbnail-selection';
+} from './progressive-thumbnail-upgrade.js?v=20260824-aspect-aware-thumbnail-selection-20261203-r1';
 
+/**
+ * Limit simultaneous full-candidate image upgrades.
+ * Type: number. Units: active image upgrades. Scope: one renderer lifecycle.
+ * Consumers: bounded upgrade queue construction and renderer diagnostics.
+ * Rationale: preserve the existing network and decode concurrency bound.
+ */
 export const PROGRESSIVE_THUMBNAIL_UPGRADE_CONCURRENCY = 2;
+/**
+ * Begin considering thumbnails within this distance of the viewport.
+ * Type: string. Units: IntersectionObserver root margin. Scope: near-image eligibility.
+ * Consumers: near observer configuration.
+ * Rationale: preserve the existing one-screen-ahead loading zone.
+ */
 const PROGRESSIVE_THUMBNAIL_NEAR_ROOT_MARGIN = '720px 0px';
+/**
+ * Bound how long idle work may wait before requestIdleCallback dispatches it.
+ * Type: number. Units: milliseconds. Scope: one pending thumbnail upgrade.
+ * Consumers: requestIdleCallback timeout option.
+ * Rationale: prevent visible sharpening from being postponed indefinitely.
+ */
 const PROGRESSIVE_THUMBNAIL_IDLE_TIMEOUT_MS = 1000;
+/**
+ * Schedule eligible work when requestIdleCallback is unavailable.
+ * Type: number. Units: milliseconds. Scope: one fallback thumbnail upgrade.
+ * Consumers: setTimeout fallback for idle scheduling.
+ * Rationale: retain a short yield before bounded queue admission.
+ */
 const PROGRESSIVE_THUMBNAIL_IDLE_FALLBACK_MS = 160;
 
 const progressiveThumbnailRendererState = {
@@ -117,7 +141,7 @@ const progressiveThumbnailRendererState = {
  * the active pass finishes, which is enough to reconsider a resize without parallel downloads for the same image.
  *
  * @template T
- * @param {(item: T) => Promise<unknown>|unknown} worker Worker invoked for one item at a time.
+ * @param {function(T):Promise<unknown>|unknown} worker Worker invoked for one item at a time.
  * @param {number} concurrency Maximum simultaneous worker calls.
  * @return {{enqueue: function(T, string=): boolean, remove: function(T): void, clear: function(): void, close: function(): void, activeCount: function(): number, pendingCount: function(): number}} Queue API.
  */
@@ -209,31 +233,42 @@ export function createProgressiveThumbnailUpgradeQueue(worker, concurrency = PRO
             return true;
         },
 
-        /** Remove future work for one item; an already active native image load is allowed to finish harmlessly. */
+        /** Remove future work for one item; an already active native image load is allowed to finish harmlessly.
+         * @param {T} item Item whose queued or collapsed rerun work should be removed.
+         * @returns {void} Removes waiting work while allowing any active worker to settle.
+         */
         remove(item) {
             queued.delete(item);
             rerun.delete(item);
         },
 
-        /** Remove all waiting and collapsed-rerun work while leaving current worker slots to settle. */
+        /** Remove all waiting and collapsed-rerun work while leaving current worker slots to settle.
+         * @returns {void} Clears queued and rerun entries.
+         */
         clear() {
             queued.clear();
             rerun.clear();
         },
 
-        /** Permanently stop queue intake and discard all waiting work for the current renderer lifecycle. */
+        /** Permanently stop queue intake and discard all waiting work for the current renderer lifecycle.
+         * @returns {void} Closes this queue and clears work not already active.
+         */
         close() {
             closed = true;
             queued.clear();
             rerun.clear();
         },
 
-        /** @return {number} Number of active worker slots. */
+        /** Return the number of active worker slots.
+         * @returns {number} Active worker count.
+         */
         activeCount() {
             return active.size;
         },
 
-        /** @return {number} Number of waiting jobs excluding active work. */
+        /** Return the number of waiting jobs excluding active work.
+         * @returns {number} Queued job count.
+         */
         pendingCount() {
             return queued.size;
         },
@@ -269,7 +304,9 @@ export function progressiveThumbnailRendererDiagnostics() {
     };
 }
 
-/** Reset aggregate counters when a new progressive renderer lifecycle starts. */
+/** Reset aggregate counters when a new progressive renderer lifecycle starts.
+ * @returns {void} Zeros lifecycle-scoped upgrade counters.
+ */
 function resetProgressiveThumbnailRendererDiagnostics() {
     progressiveThumbnailRendererState.diagnostics.upgradeAttempts = 0;
     progressiveThumbnailRendererState.diagnostics.upgraded = 0;
@@ -282,6 +319,7 @@ function resetProgressiveThumbnailRendererDiagnostics() {
  * Cancel one not-yet-enqueued idle callback or timer for an image.
  *
  * @param {HTMLImageElement} image Progressive image whose pending idle activation should be cancelled.
+ * @returns {void} Cancels its pending idle callback or timer and removes the entry.
  */
 function cancelProgressiveThumbnailIdleWork(image) {
     const pending = progressiveThumbnailRendererState.idleWork.get(image);
@@ -301,6 +339,7 @@ function cancelProgressiveThumbnailIdleWork(image) {
  *
  * @param {HTMLImageElement} image Progressive image that is currently visible or near-visible.
  * @param {string} priority "visible" or "near" scheduling priority.
+ * @returns {void} Schedules eligible work for bounded queue admission.
  */
 function scheduleProgressiveThumbnailIdleWork(image, priority) {
     if (!image.isConnected || progressiveThumbnailRendererState.controller?.signal.aborted) {
@@ -348,6 +387,7 @@ function scheduleProgressiveThumbnailIdleWork(image, priority) {
  *
  * @param {HTMLImageElement} image Progressive image eligible for near-viewport work.
  * @param {string} priority Current intersection priority.
+ * @returns {void} Queues the image after its small thumbnail is loaded.
  */
 function scheduleProgressiveThumbnailAfterSmallLoad(image, priority) {
     const signal = progressiveThumbnailRendererState.controller?.signal;
@@ -441,6 +481,7 @@ async function runProgressiveThumbnailUpgrade(image) {
  * Register one server-rendered progressive image with all relevant observers exactly once.
  *
  * @param {HTMLImageElement} image Progressive thumbnail image.
+ * @returns {void} Adds an eligible image to renderer state and active observers once.
  */
 function registerProgressiveThumbnail(image) {
     if (!image.matches('img[data-progressive-thumbnail]') || progressiveThumbnailRendererState.registeredImages.has(image)) {
@@ -455,6 +496,7 @@ function registerProgressiveThumbnail(image) {
  * Remove a disconnected progressive image from future work and observer state.
  *
  * @param {HTMLImageElement} image Progressive thumbnail image being removed or replaced.
+ * @returns {void} Removes the image from observers, idle work, queue and lifecycle sets.
  */
 function unregisterProgressiveThumbnail(image) {
     cancelProgressiveThumbnailIdleWork(image);
@@ -470,6 +512,7 @@ function unregisterProgressiveThumbnail(image) {
 
 /**
  * Release observers, scheduled work, and late decode mutations from the current progressive renderer lifecycle.
+ * @returns {void} Aborts the lifecycle and releases its observers, queue and scheduled work.
  */
 export function teardownProgressiveThumbnailRenderer() {
     progressiveThumbnailRendererState.controller?.abort();
@@ -497,6 +540,7 @@ export function teardownProgressiveThumbnailRenderer() {
  *
  * IntersectionObserver is intentionally required for larger activation. If it is unavailable, returning leaves the
  * server-rendered small thumbnails fully usable and avoids the much worse fallback of upgrading every distant image.
+ * @returns {void} Replaces the current lifecycle with a bounded progressive-image observer setup.
  */
 export function setupProgressiveThumbnailRenderer() {
     teardownProgressiveThumbnailRenderer();

@@ -555,7 +555,7 @@ function view_render_admin_diagnostics_page(array $viewModel): void
         foreach ($gdInfo as $label => $value) {
             if (is_array($value)) {
                 $value = implode(', ', array_map(
-                    static fn($item): string => (string) $item,
+                    static fn(mixed $item): string => (string) $item,
                     $value,
                 ));
             }

@@ -15,7 +15,13 @@ declare(strict_types=1);
 
 namespace Gallery\Core;
 
-// This fixture represents the new version already unpacked over an older job.
+/**
+ * Represent the replacement site's version after an update ZIP overlay.
+ * Type: string. Units: semantic version. Scope: this disposable site's bootstrap.
+ * Consumers: public entry points loading the bootstrap and runtime version readers.
+ * Rationale: `1.5.0` stands in for the new installation over an older update
+ * job, so the real front controller serves content from the replacement tree.
+ */
 const CMS_VERSION = '1.5.0';
 
 /**

@@ -64,25 +64,104 @@ use function Gallery\Models\viewer_account_model_lock;
 use function Gallery\Models\viewer_account_model_update_status;
 use function Gallery\Models\viewer_account_model_revoke_transition_authority;
 
+/**
+ * Persist the status for an account awaiting email verification.
+ * Type: string. Units: account status code.
+ * Scope: viewer_accounts.status while the primary address is unverified.
+ * Consumers: account admission, registration completion and Admin status handling.
+ * Rationale: distinguish unverified accounts from active or administrator-disabled accounts.
+ */
 const VIEWER_ACCOUNT_STATUS_PENDING_VERIFICATION = 'pending_verification';
 
+/**
+ * Persist the status for an account admitted to viewer authentication.
+ * Type: string. Units: account status code.
+ * Scope: viewer_accounts.status for usable accounts.
+ * Consumers: login and account status transitions.
+ * Rationale: keep active-account authorization distinct from suspended and disabled states.
+ */
 const VIEWER_ACCOUNT_STATUS_ACTIVE = 'active';
 
+/**
+ * Persist the status for an administrator-suspended viewer account.
+ * Type: string. Units: account status code.
+ * Scope: viewer_accounts.status during a reversible suspension.
+ * Consumers: account status transitions and authentication admission.
+ * Rationale: retain a reversible state distinct from permanent disablement.
+ */
 const VIEWER_ACCOUNT_STATUS_SUSPENDED = 'suspended';
 
+/**
+ * Persist the status for an administrator-disabled viewer account.
+ * Type: string. Units: account status code.
+ * Scope: viewer_accounts.status after explicit disablement.
+ * Consumers: account status transitions and authentication admission.
+ * Rationale: preserve the established terminal-disabled state in authorization checks.
+ */
 const VIEWER_ACCOUNT_STATUS_DISABLED = 'disabled';
 
+/**
+ * Name the session namespace holding viewer authentication state.
+ * Type: string. Units: session-map namespace key.
+ * Scope: authenticated viewer session data.
+ * Consumers: viewer session identity and authorization helpers.
+ * Rationale: isolate viewer authentication from administrator and unrelated session state.
+ */
 const VIEWER_SESSION_NAMESPACE = 'viewer_auth';
 
+/**
+ * Name the session namespace holding viewer CSRF authority.
+ * Type: string. Units: session-map namespace key.
+ * Scope: viewer account forms and mutations.
+ * Consumers: viewer CSRF token issue and validation helpers.
+ * Rationale: keep viewer CSRF state separate from other application forms.
+ */
 const VIEWER_CSRF_NAMESPACE = 'viewer_csrf_token';
 
+/**
+ * Name the session namespace holding recent viewer reauthentication state.
+ * Type: string. Units: session-map namespace key.
+ * Scope: viewer security-sensitive account changes.
+ * Consumers: reauthentication lifecycle helpers.
+ * Rationale: scope fresh-authentication evidence to viewer identity operations.
+ */
 const VIEWER_REAUTHENTICATION_NAMESPACE = 'viewer_reauthentication';
 
+/**
+ * Name the session namespace holding viewer email-change confirmation state.
+ * Type: string. Units: session-map namespace key.
+ * Scope: one pending viewer email-change flow.
+ * Consumers: email-change confirmation lifecycle helpers.
+ * Rationale: retain confirmation context without mixing it with login or CSRF state.
+ */
 const VIEWER_EMAIL_CHANGE_CONFIRMATION_NAMESPACE = 'viewer_email_change_confirmation';
 
+/**
+ * Identify the singleton capacity-state row for viewer accounts.
+ * Type: string. Units: database state-row key.
+ * Scope: viewer account capacity admission and recount.
+ * Consumers: viewer-account, registration and security-operation capacity locks.
+ * Rationale: serialize account-slot changes through one stable state owner.
+ */
 const VIEWER_ACCOUNT_CAPACITY_STATE_KEY = 'accounts';
 
+/**
+ * Identify the administrator setting that selects viewer account mode.
+ * Type: string. Units: application setting key.
+ * Scope: this installation's viewer account mode.
+ * Consumers: account mode normalization, persistence and effective policy reads.
+ * Rationale: preserve one canonical stored mode across administrator workflows.
+ */
 const VIEWER_ACCOUNT_ADMIN_MODE_SETTING_KEY = 'viewer_accounts_admin_mode';
+
+/**
+ * Bound expired or revoked sessions deleted during one account cleanup call.
+ * Type: integer. Units: session rows per account cleanup.
+ * Scope: one locked viewer account's inactive-session cleanup.
+ * Consumers: viewer_session_cleanup_account_locked() default.
+ * Rationale: retain the existing bounded cleanup slice independently of active-session admission.
+ */
+const VIEWER_ACCOUNT_SESSION_CLEANUP_DEFAULT_BATCH = 100;
 
 /**
  * Parse one bounded integer configuration value without permissive numeric coercion.
@@ -129,10 +208,10 @@ function viewer_config_bounded_int(
  * Invalid or unknown values fail closed to disabled. This helper is the single
  * normalization boundary for config and database-backed administrator overrides.
  *
- * @param mixed $value Raw registration policy value.
+ * @param scalar|\Stringable|array{...}|resource|null $value Raw registration policy value; scalar values are string-normalized, and unknown candidates fail closed.
  * @return string One of disabled, invite_only, or open.
  */
-function viewer_registration_mode_normalize($value): string
+function viewer_registration_mode_normalize(mixed $value): string
 {
     $mode = strtolower(trim((string) $value));
     return in_array($mode, ['disabled', 'invite_only', 'open'], true)
@@ -579,7 +658,7 @@ function viewer_registration_mode(): string
 /**
  * Return the aggregate three-state schema capability required by viewer authentication.
  *
- * @return array Aggregate schema inspection result.
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Aggregate authentication schema state and requirement details.
  */
 function viewer_auth_schema_status(): array
 {
@@ -614,7 +693,7 @@ function viewer_auth_storage_available(): bool
 /**
  * Return the aggregate schema capability needed for account security-state transitions.
  *
- * @return array Aggregate schema inspection result.
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Aggregate security-transition schema state and requirement details.
  */
 function viewer_account_security_transition_schema_status(): array
 {
@@ -787,7 +866,7 @@ function viewer_email_fingerprint(string $email): string
  *
  * @return string|int Native password_hash() algorithm identifier.
  */
-function viewer_password_algorithm()
+function viewer_password_algorithm(): string|int
 {
     if (
         defined('PASSWORD_ARGON2ID')
@@ -1061,13 +1140,13 @@ function viewer_session_clear(): void
  *
  * @param int $viewerAccountId Viewer account identifier whose row lock is held.
  * @param string $now Current SQL timestamp.
- * @param int $limit Maximum inactive rows removed.
+ * @param int $limit Maximum inactive rows removed; defaults to 100.
  * @return int Number of deleted rows.
  */
 function viewer_session_cleanup_account_locked(
     int $viewerAccountId,
     string $now,
-    int $limit = 100,
+    int $limit = VIEWER_ACCOUNT_SESSION_CLEANUP_DEFAULT_BATCH,
 ): int {
     return viewer_account_model_session_cleanup($viewerAccountId, $now, $limit);
 }

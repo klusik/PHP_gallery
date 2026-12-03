@@ -69,6 +69,7 @@ function view_render_meta_tag(
  *
  * @param string $rel Rel value.
  * @param string $href Href value.
+ * @return void Emits the link element.
  */
 function view_render_link_tag(string $rel, string $href): void
 {
@@ -220,6 +221,7 @@ function view_render_gallery_json_ld(array $jsonLd): void
  * Render the public sitemap XML body from controller-prepared entries.
  *
  * @param array<int, array<string, mixed>> $entries Sitemap entries.
+ * @return void Emits the sitemap XML document.
  */
 function view_render_sitemap_xml(array $entries): void
 {

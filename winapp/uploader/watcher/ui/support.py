@@ -9,13 +9,14 @@
 """Shared presentation helpers for Watcher UI owners."""
 
 from dataclasses import dataclass, field
-from typing import Callable, List, Tuple
+from typing import Callable, Dict, List, Literal, Optional, Tuple, TypeAlias
 
 from uploader.watcher import runtime, state as watcher_state
 from uploader.config import worker_choices
 from uploader.localization import DEFAULT_LANGUAGE, current_language, gettext, gettext_noop
 from uploader.flight_report_translations import tr
 from uploader.models import ActivityEvent
+from uploader.import_ui_snapshot import ImportItemView, ImportProgressSnapshot
 from uploader.simconnect_time import utc_status_caption
 from uploader.ui_layout import WATCHER_WINDOW_MINIMUM
 from uploader.ui_theme import paint_backdrop
@@ -544,6 +545,9 @@ class _TreeRowSnapshot:
     retained_activity_events: Tuple[ActivityEvent, ...] = field(
         default_factory=tuple,
     )
+
+
+ImportDetailPane: TypeAlias = Literal["import", "activity"]
 
 
 @dataclass(slots=True)

@@ -58,7 +58,12 @@ function view_render_admin_gallery_discovery_page(array $viewModel): void
     render_footer();
 }
 
-/** @param array<string,mixed> $viewModel Controller-prepared discovery shell state. */
+/**
+ * Render the Admin gallery-discovery shell.
+ *
+ * @param array<string,mixed> $viewModel Controller-prepared discovery shell state.
+ * @return void
+ */
 function view_render_admin_gallery_discovery_shell(array $viewModel): void
 {
     echo

@@ -58,6 +58,16 @@ use function Gallery\Models\admin_support_model_revoke;
 use function Gallery\Models\admin_support_model_touch;
 
 /**
+ * Retain up to ten persistent login tokens for each administrator.
+ * Type: integer. Units: active persistent-login tokens per administrator.
+ * Scope: tokens retained after issuing a new remember credential.
+ * Consumers: auth_issue_persistent_login() and token-pruning model policy.
+ * Rationale: preserve the existing per-account token cap to bound forgotten browser credentials.
+ * Value: 10.
+ */
+const AUTH_PERSISTENT_LOGIN_ACTIVE_TOKEN_LIMIT = 10;
+
+/**
  * Raised when authentication policy cannot safely determine required schema state.
  *
  * The exception exposes only a bounded feature key. Database error text and
@@ -97,7 +107,7 @@ final class AuthenticationSchemaUnavailableException extends RuntimeException
 /**
  * Return structured schema status for DB-backed persistent administrator login.
  *
- * @return array Structured schema-inspection result.
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Persistent-login table state and inspection details.
  */
 function auth_persistent_login_schema_status(): array
 {
@@ -113,7 +123,7 @@ function auth_persistent_login_schema_status(): array
  * Unknown must not be interpreted as missing because that could silently change
  * identity lookup semantics while metadata inspection is failing.
  *
- * @return array Structured schema-inspection result.
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} User email-column state and inspection details.
  */
 function auth_user_email_schema_status(): array
 {
@@ -125,7 +135,7 @@ function auth_user_email_schema_status(): array
 /**
  * Return structured schema status for password-reset issue and consume operations.
  *
- * @return array Structured schema-inspection result.
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Password-reset table and user email-column state with inspection details.
  */
 function auth_password_reset_schema_status(): array
 {
@@ -138,7 +148,7 @@ function auth_password_reset_schema_status(): array
 /**
  * Return true when a schema capability is verified available.
  *
- * @param array $status Structured schema-inspection status.
+ * @param array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} $status Aggregate schema status to evaluate.
  * @return bool True when the capability is available.
  */
 function auth_schema_status_available(array $status): bool
@@ -153,8 +163,9 @@ function auth_schema_status_available(array $status): bool
  * compatibility policy. This helper prevents metadata failures from being
  * silently converted into confirmed absence.
  *
- * @param array $status Structured schema-inspection status.
+ * @param array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} $status Aggregate schema status to evaluate.
  * @param string $feature Bounded feature key.
+ * @return void Returns normally unless schema state is unknown, in which case a sanitized authentication schema exception is thrown.
  */
 function auth_schema_assert_known(array $status, string $feature): void
 {
@@ -316,7 +327,7 @@ function auth_remember_cookie_name(): string
  *
  * @param string $value Cookie value.
  * @param int $expiresAt Unix expiry timestamp.
- * @return array{name:string,value:string,expires_at:int,path:string,httponly:bool,samesite:string}
+ * @return array{name:string,value:string,expires_at:int,path:string,httponly:bool,samesite:string} HTTP adapter instruction for setting the persistent-login cookie.
  */
 function auth_remember_cookie_instruction(string $value, int $expiresAt): array
 {
@@ -334,6 +345,7 @@ function auth_remember_cookie_instruction(string $value, int $expiresAt): array
  * Remove expired and revoked persistent login tokens.
  *
  * @param ?int $userId User id identifier.
+ * @return void Prunes tokens for the selected user, or globally when no user is supplied, if storage is available.
  */
 function auth_prune_persistent_tokens(?int $userId = null): void
 {
@@ -373,7 +385,7 @@ function auth_issue_persistent_login(
 
     // Limit old active tokens per admin account so forgotten browsers do not accumulate forever.
     // $oldTokenLimit stores the number of newest active tokens to keep before issuing this one.
-    $oldTokenLimit = 10;
+    $oldTokenLimit = AUTH_PERSISTENT_LOGIN_ACTIVE_TOKEN_LIMIT;
     // Persistence receives only the selector and one-way credential hashes, never the raw validator.
     auth_persistence_model_issue_token(
         $userId,
@@ -394,7 +406,8 @@ function auth_issue_persistent_login(
 /**
  * Parse the browser persistent login cookie into selector and validator parts.
  *
- * @return ?array Structured result data for the caller.
+ * @param string $cookie Raw browser cookie containing selector and validator.
+ * @return array{selector:string,validator:string}|null Validated cookie components, or null when the value has an invalid form.
  */
 function auth_parse_remember_cookie(string $cookie): ?array
 {
@@ -501,6 +514,7 @@ function auth_revoke_current_persistent_login(string $cookieValue): void
  * Revoke every persistent login token for one user.
  *
  * @param int $userId User id identifier.
+ * @return void Revokes stored tokens when the schema operation is available; schema-unavailable state is treated as a no-op.
  */
 function auth_revoke_user_persistent_logins(int $userId): void
 {

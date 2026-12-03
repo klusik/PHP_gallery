@@ -45,10 +45,32 @@ use Throwable;
 use function Gallery\Core\cms_runtime_limit;
 use function Gallery\Core\path_inside;
 
+/**
+ * Version the serialized download-manifest metadata cache format.
+ * Type: int. Units: cache format version. Scope: one manifest cache entry.
+ * Consumers: cached payload creation and format validation.
+ * Rationale: A versioned format prevents stale entries from being read as the
+ *     current cache structure.
+ */
 const DOWNLOAD_MANIFEST_CACHE_FORMAT = 1;
 
+/**
+ * Identify a standard gallery as a manifest resource type.
+ * Type: string. Units: manifest resource identifier. Scope: one authorized
+ *     download manifest request.
+ * Consumers: capability checks, cache keys, and manifest resource dispatch.
+ * Rationale: Keep the resource type stable across URL and cache handling.
+ */
 const DOWNLOAD_MANIFEST_RESOURCE_GALLERY = 'gallery';
 
+/**
+ * Identify a smart gallery as a manifest resource type.
+ * Type: string. Units: manifest resource identifier. Scope: one authorized
+ *     download manifest request.
+ * Consumers: capability checks, cache keys, and manifest resource dispatch.
+ * Rationale: Keep smart-gallery authorization and caching separate from
+ *     standard gallery resources.
+ */
 const DOWNLOAD_MANIFEST_RESOURCE_SMART_GALLERY = 'smart_gallery';
 
 /**
@@ -68,7 +90,7 @@ function download_manifest_profile_current_db_query_count(): ?int
 /**
  * Return the mutable request-local manifest profile state.
  *
- * @return array<string,mixed>
+ * @return array{}|array{resource_type:string,resource_id:int,started_at:float,memory_start_bytes:int,db_query_start:?int,cache:'none'|'hit'|'miss'|'bypass',gallery_rows:int,image_rows:int,filesystem_checks:int,filesystem_size_reads:int,filesystem_realpath_checks:int,finished:bool,elapsed_ms?:float,memory_delta_bytes?:int,memory_peak_bytes?:int,db_queries?:?int} Mutable request-local profile, initially empty and populated by begin/finish operations.
  */
 function &download_manifest_profile_state(): array
 {
@@ -108,7 +130,9 @@ function download_manifest_profile_begin(
  * Increment one non-negative manifest profile counter.
  *
  * @param string $counter Counter key owned by the manifest profiler.
- * @param int $amount Non-negative increment amount.
+ * @param int $amount Non-negative counter increment; defaults to one event.
+ * @return void Increments the active profile counter; no-ops when profiling is
+ *     inactive or the increment is not positive.
  */
 function download_manifest_profile_count(string $counter, int $amount = 1): void
 {
@@ -122,7 +146,10 @@ function download_manifest_profile_count(string $counter, int $amount = 1): void
 /**
  * Record whether the current manifest used a reusable metadata cache entry.
  *
- * @param string $status Cache status: hit, miss, or bypass.
+ * @param string $status Cache status: hit, miss, or bypass; unsupported values
+ *     normalize to none.
+ * @return void Updates the active profile cache status; no-ops when profiling
+ *     has not started.
  */
 function download_manifest_profile_set_cache(string $status): void
 {

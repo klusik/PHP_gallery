@@ -48,6 +48,12 @@ if (!is_string($source) || !is_string($resourceSource)) {
 /**
  * Fail the regression script with one precise contract message.
  */
+/**
+ * Assert a lightbox resource lifecycle invariant.
+ * @param bool $condition Whether the expected resource state holds.
+ * @param string $message Failure description.
+ * @return void Returns normally when the invariant holds.
+ */
 function lightbox_resource_assert(bool $condition, string $message): void
 {
     if ($condition) {

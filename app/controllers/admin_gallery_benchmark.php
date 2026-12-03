@@ -59,6 +59,8 @@ use function Gallery\Services\t;
  * Benchmark endpoints must return parseable JSON even when a lower-level helper
  * emits a warning, notice, or plain-text validation failure. The stored base
  * level prevents the response helper from closing unrelated outer buffers.
+ *
+ * @return void Starts a buffer and records its initial level once per request.
  */
 function admin_gallery_benchmark_start_json_buffer(): void
 {
@@ -143,6 +145,8 @@ function admin_gallery_benchmark_require_admin(): bool
  * Benchmark logging can serialize large JSON payloads. Keeping the admin session
  * locked during that work would make the diagnostic runner create the very
  * contention it is trying to measure.
+ *
+ * @return void Closes the active session to release its request lock.
  */
 function admin_gallery_benchmark_release_session_lock(): void
 {

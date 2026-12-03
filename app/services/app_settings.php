@@ -393,6 +393,9 @@ function app_settings_reset_request_cache(): void
  * Public rendering reads many independent settings. Loading the small settings
  * table once prevents dozens of one-row round trips while keeping all values
  * request-local and preserving same-request writes through set_app_setting().
+ *
+ * @return void Loads settings once into request-local state; database failures
+ *     leave the cache empty for the existing per-key fallback path.
  */
 function app_settings_prime_request_cache(): void
 {
@@ -471,6 +474,7 @@ function app_setting(string $key, ?string $default = null): ?string
  *
  * @param string $key Lookup key.
  * @param string $value Value to process.
+ * @return void Persists the value and updates the request-local cache.
  */
 function set_app_setting(string $key, string $value): void
 {
@@ -869,6 +873,7 @@ function dev_mode_enabled(): bool
  * Persist the admin-only JavaScript diagnostics switch.
  *
  * @param bool $enabled Enabled flag.
+ * @return void Stores the switch as the canonical '1' or '0' setting value.
  */
 function set_dev_mode_enabled(bool $enabled): void
 {

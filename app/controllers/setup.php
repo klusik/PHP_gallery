@@ -60,6 +60,8 @@ use function Gallery\Views\view_render_setup_locked;
  * Setup controller model.
  *
  * This module owns the setup wizard controller. It remains independent from theme customization and runtime gallery rendering.
+ *
+ * @return void Renders the setup flow or sends its access/redirect response.
  */
 function cms_setup(): void
 {

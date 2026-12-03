@@ -21,7 +21,8 @@ import time
 
 # Purpose: Mirror the existing PHP A2 maximum phase without altering the server.
 # Type: float. Units: milliseconds. Scope: one accepted HTTP response.
-# Consumers: parse_server_timing and ServerTimingWindow.observe.
+# Consumers: parse_server_timing and ServerTimingWindow.observe. Rationale:
+# preserve the server's 600,000 ms maximum phase while rejecting stale values.
 MAX_PASSIVE_SERVER_MS = 600_000.0
 
 # Purpose: Require exactly the six metrics of our own opt-in PHP profiler.

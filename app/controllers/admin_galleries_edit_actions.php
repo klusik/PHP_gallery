@@ -1147,7 +1147,7 @@ function render_admin_simbrief_description_tool(
  * Return true when a partial gallery save contains any value from a field group.
  *
  * @param array<string, mixed> $input Submitted checkbox values.
- * @param array $keys Keys value.
+ * @param list<string> $keys Submitted field keys to check in the partial update.
  * @return bool True when the condition matches.
  */
 function admin_gallery_input_has_any_key(array $input, array $keys): bool

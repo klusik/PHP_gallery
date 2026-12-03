@@ -25,14 +25,46 @@ import {ZipStreamWriter, crc32ForBytes, zip64RequiredForArchive} from '../public
 const output = process.argv[2];
 if (!output) throw new Error('Output ZIP path required.');
 
+/**
+ * Small default chunk size for the deterministic readable stream fixture.
+ * Type: number.
+ * Units: bytes per stream pull.
+ * Scope: default source chunking in this ZIP writer regression test.
+ * Consumers: readable().
+ * Rationale: exercise multi-pull ZIP streaming with tiny source chunks. Value: 3.
+ */
+const ZIP_FIXTURE_DEFAULT_READ_CHUNK_BYTES = 3;
+
+/** Collect streamed ZIP bytes for deterministic archive assertions. */
 class FileSink {
+    /**
+     * Store the output file handle used for streamed ZIP chunks.
+     * @param {import('node:fs/promises').FileHandle} handle Open archive destination.
+     * @returns {void} Initializes the sink around the supplied file handle.
+     */
     constructor(handle) { this.handle = handle; }
+    /**
+     * Write one byte chunk to the underlying output file.
+     * @param {Uint8Array} bytes Chunk emitted by the ZIP stream writer.
+     * @returns {Promise<void>} Resolves after the file handle accepts the chunk.
+     */
     async write(bytes) { await this.handle.write(bytes); }
 }
 
-function readable(bytes, chunkSize = 3) {
+/**
+ * Create a readable byte stream split into fixed-size chunks.
+ * @param {Uint8Array} bytes Source bytes yielded without modification.
+ * @param {number} chunkSize Maximum number of bytes enqueued per pull; defaults to the small fixture chunk policy.
+ * @returns {ReadableStream<Uint8Array>} Stream yielding ordered slices of the source.
+ */
+function readable(bytes, chunkSize = ZIP_FIXTURE_DEFAULT_READ_CHUNK_BYTES) {
     let offset = 0;
     return new ReadableStream({
+        /**
+         * Enqueue the next configured byte chunk or close at end of input.
+         * @param {ReadableStreamDefaultController<Uint8Array>} controller Stream controller supplied by the platform.
+         * @returns {void} Enqueues one slice or closes the stream.
+         */
         pull(controller) {
             if (offset >= bytes.length) {
                 controller.close();
@@ -99,9 +131,20 @@ await assert.rejects(
     /synthetic sink failure/
 );
 
+/**
+ * Generate a deterministic byte stream without retaining a full source buffer.
+ * @param {number} totalBytes Total number of zero bytes to produce.
+ * @param {number} chunkSize Maximum bytes produced by one pull.
+ * @returns {ReadableStream<Uint8Array>} Stream containing the requested byte count.
+ */
 function generatedReadable(totalBytes, chunkSize) {
     let remaining = totalBytes;
     return new ReadableStream({
+        /**
+         * Enqueue the next configured byte chunk or close at end of input.
+         * @param {ReadableStreamDefaultController<Uint8Array>} controller Stream controller supplied by the platform.
+         * @returns {void} Enqueues one slice or closes the stream.
+         */
         pull(controller) {
             if (remaining === 0) {
                 controller.close();

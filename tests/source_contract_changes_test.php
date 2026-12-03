@@ -19,6 +19,7 @@ use function PhpGallery\SourceContracts\changed_documentation_report;
 use function PhpGallery\SourceContracts\changed_source_contracts;
 use function PhpGallery\SourceContracts\declaration_issues;
 use function PhpGallery\SourceContracts\php_declarations;
+use function PhpGallery\SourceContracts\javascript_declarations;
 
 /**
  * Stop fixture verification on a violated changed-source contract.
@@ -322,6 +323,64 @@ $result = changed_source_contracts('', $jsTyped, 'fixture.mjs');
 source_changes_assert(
     $result['added'] === 1 && $result['findings'] === [],
     'Nested braced JSDoc shapes must satisfy a named-function contract.',
+);
+$documentedAwaitMethod = <<<'JS'
+/** Host for one local asynchronous state transition. */
+class AwaitHost {
+    /**
+     * Wait for the host's next local state transition.
+     * @return {Promise<void>} Resolves after the transition is observed.
+     */
+    await() { return Promise.resolve(); }
+}
+JS;
+$awaitDeclarations = javascript_declarations($documentedAwaitMethod);
+$result = changed_source_contracts(
+    '',
+    $documentedAwaitMethod,
+    'fixture.mjs',
+);
+source_changes_assert(
+    in_array('await', array_column($awaitDeclarations, 'name'), true)
+        && $result['findings'] === [],
+    'A documented class method named await must remain a callable contract.',
+);
+$undocumentedAwaitMethod = 'const worker = { await() { return null; } };';
+$awaitDeclarations = javascript_declarations($undocumentedAwaitMethod);
+$awaitIssues = [];
+foreach ($awaitDeclarations as $declaration) {
+    if ($declaration['name'] === 'await') {
+        $awaitIssues = declaration_issues($declaration);
+        break;
+    }
+}
+source_changes_assert(
+    in_array('await', array_column($awaitDeclarations, 'name'), true)
+        && in_array('documentation.missing', $awaitIssues, true),
+    'An undocumented object method named await must remain visible to the contract gate.',
+);
+$forAwait = <<<'JS'
+async function consume(stream) {
+    for /* The comment does not end the control statement. */ await (const chunk of stream) {
+        function retainChunk() { return chunk; }
+    }
+}
+JS;
+$loopDeclarations = javascript_declarations($forAwait);
+$loopNames = array_column($loopDeclarations, 'name');
+$childIssues = [];
+foreach ($loopDeclarations as $declaration) {
+    if ($declaration['name'] === 'retainChunk') {
+        $childIssues = declaration_issues($declaration);
+        break;
+    }
+}
+source_changes_assert(
+    in_array('consume', $loopNames, true)
+        && in_array('retainChunk', $loopNames, true)
+        && !in_array('await', $loopNames, true)
+        && in_array('documentation.missing', $childIssues, true),
+    'For-await control flow must not become an await method, while its named child remains checked.',
 );
 $memberCallback = <<<'JS'
 /**

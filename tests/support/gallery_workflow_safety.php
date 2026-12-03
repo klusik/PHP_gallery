@@ -17,7 +17,12 @@ namespace GalleryWorkflow;
 
 use RuntimeException;
 
-/** Throw a bounded assertion message without including application or connection data. */
+/**
+ * Throw a bounded assertion message without including application or connection data.
+ * @param bool $condition Whether the fixture safety invariant holds.
+ * @param string $message Safe failure description supplied by the test.
+ * @return void Returns normally when the invariant holds.
+ */
 function check(bool $condition, string $message): void
 {
     if (!$condition) {

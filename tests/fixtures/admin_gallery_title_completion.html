@@ -21,11 +21,20 @@ document.addEventListener('keydown', event => { if (event.key === 'Escape') clos
 document.addEventListener('submit', event => { event.preventDefault(); submissions++; });
 setupAdminGalleryTitleCompletion();
 setupAdminGalleryTitleCompletion();
-/** Throw with a useful assertion name. */
+/** @typedef {HTMLInputElement} TitleInput Fixture title input returned by mount(). */
+/** @typedef {{ok: boolean, json: () => Promise<{ok: boolean, candidates: Array<{id: number, parent_id: number, title: string}>}>}} SuggestionResponse Mock suggestion response. */
+/** @typedef {{Type: 'timer', Units: 'milliseconds', Scope: 'fixture waits', Consumers: 'wait and mocked suggestion latency', Rationale: 'Keep debounce and stale-response phases deterministic.'}} TimerPolicy */
+/** @type {TimerPolicy} */
+const FIXTURE_SETTLE_MS = 250;
+/** @type {TimerPolicy} */
+const FAST_SUGGESTION_MS = 10;
+/** @type {TimerPolicy} */
+const SLOW_SUGGESTION_MS = 650;
+/** Raise a named fixture failure when a condition is false. @param {boolean} condition Assertion result. @param {string} message Failure description. @returns {void} */
 function check(condition, message) { if (!condition) throw new Error(message); }
-/** Wait for a queued fixture action. */
-function wait(ms = 250) { return new Promise(resolve => setTimeout(resolve, ms)); }
-/** Insert the same control again to exercise delegated ownership. */
+/** Resolve after the requested fixture delay. @param {number} [ms=FIXTURE_SETTLE_MS] Delay in milliseconds. @returns {Promise<void>} Completion of the timer. */
+function wait(ms = FIXTURE_SETTLE_MS) { return new Promise(resolve => setTimeout(resolve, ms)); }
+/** Insert the control again to exercise delegated ownership. @returns {TitleInput} Newly mounted title input. */
 function mount() {
     document.getElementById('mount').innerHTML = '<form><select name="parent_id"><option value="42">Parent A</option><option value="7">Parent B</option></select><span data-gallery-title-completion data-gallery-title-completion-url="/suggest" data-gallery-title-completion-announcement="Suggested: {title}"><input name="title" required data-gallery-title-completion-input><span data-gallery-title-completion-overlay hidden aria-hidden="true"><span data-gallery-title-completion-prefix></span><span data-gallery-title-completion-tail></span></span><span data-gallery-title-completion-help>Tab accepts; Escape dismisses.</span><span data-gallery-title-completion-status role="status" aria-live="polite"></span></span><button>Save</button></form>';
     return document.querySelector('input');
@@ -38,17 +47,17 @@ window.fetch = async (url, options) => {
     const value = query.get('q');
     const parent = Number(query.get('parent_id'));
     // Ignore abort deliberately: ownership must still suppress stale completions.
-    await wait(slow && value === 'We' ? 650 : 10);
+    await wait(slow && value === 'We' ? SLOW_SUGGESTION_MS : FAST_SUGGESTION_MS);
     return {ok: true, json: async () => ({ok: true, candidates: [
         {id: 2, parent_id: parent, title: value === 'ff' ? '\ufb00light notes' : parent === 7 ? 'West alternative' : 'West recent'},
     ]})};
 };
-/** Enter text through the production delegated handler. */
+/** Enter text through the production delegated handler. @param {TitleInput} input Mounted title input. @param {string} value Text to enter. @returns {void} */
 function type(input, value) {
     input.focus(); input.value = value; input.setSelectionRange(value.length, value.length);
     input.dispatchEvent(new Event('input', {bubbles: true}));
 }
-/** Send a real DOM keyboard event and return its cancellation state. */
+/** Dispatch a DOM keyboard event and report whether it was cancelled. @param {TitleInput} input Mounted title input. @param {string} value Keyboard key. @param {KeyboardEventInit} [options={}] Additional event flags. @returns {boolean} Whether default was prevented. */
 function key(input, value, options = {}) {
     const event = new KeyboardEvent('keydown', {key: value, bubbles: true, cancelable: true, ...options});
     input.dispatchEvent(event);

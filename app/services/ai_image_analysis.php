@@ -69,10 +69,30 @@ use function Gallery\Models\ai_image_analysis_model_validate_claim;
  * selecting the same image independently.
  */
 
+/**
+ * Default the lease used for newly assigned AI image-analysis work.
+ * Type: int. Units: seconds. Scope: one client-owned queue claim.
+ * Consumers: AI claim creation and lease normalization.
+ * Rationale: Ten minutes supports a single local analysis while allowing
+ *     stalled work to become reclaimable within a bounded interval.
+ */
 const AI_IMAGE_ANALYSIS_DEFAULT_LEASE_SECONDS = 600;
 
+/**
+ * Bound client-requested AI queue leases from below.
+ * Type: int. Units: seconds. Scope: one client-owned queue claim.
+ * Consumers: AI lease normalization.
+ * Rationale: A one-minute minimum avoids rapid claim churn while keeping
+ *     shorter submitted leases within the established queue contract.
+ */
 const AI_IMAGE_ANALYSIS_MIN_LEASE_SECONDS = 60;
 
+/**
+ * Bound client-requested AI queue leases from above.
+ * Type: int. Units: seconds. Scope: one client-owned queue claim.
+ * Consumers: AI lease normalization.
+ * Rationale: One hour limits stale claims while covering long local analysis.
+ */
 const AI_IMAGE_ANALYSIS_MAX_LEASE_SECONDS = 3600;
 
 /**
@@ -109,12 +129,42 @@ const AI_IMAGE_ANALYSIS_CLAIM_ATTEMPT_EPOCH_HEX_LENGTH = 8;
  */
 const AI_IMAGE_ANALYSIS_CLAIM_ATTEMPT_RANDOM_HEX_LENGTH = 56;
 
+/**
+ * Stop retrying an AI image-analysis job after its bounded attempt count.
+ * Type: int. Units: attempts per job. Scope: one queued image-analysis job.
+ * Consumers: failure completion and retry admission.
+ * Rationale: Five attempts allow transient failures to recover without
+ *     retrying permanently failing inputs indefinitely.
+ */
 const AI_IMAGE_ANALYSIS_MAX_ATTEMPTS = 5;
 
+/**
+ * Bound each enqueue operation's scan of missing AI analysis jobs.
+ * Type: int. Units: jobs per batch. Scope: one enqueue request.
+ * Consumers: missing-job enqueue defaults and continuation scans.
+ * Rationale: Thirty jobs bounds queue work per request while allowing
+ *     progress through repeated bounded calls.
+ */
 const AI_IMAGE_ANALYSIS_ENQUEUE_BATCH_SIZE = 30;
 
+/**
+ * Cap searchable text copied from AI analysis metadata.
+ * Type: int. Units: text characters with mbstring, otherwise bytes. Scope:
+ *     one image's search-text payload.
+ * Consumers: AI metadata indexing.
+ * Rationale: Sixty thousand characters bounds persisted/indexed text while
+ *     retaining useful descriptive metadata.
+ */
 const AI_IMAGE_ANALYSIS_SEARCH_TEXT_LIMIT = 60000;
 
+/**
+ * Cap the error detail retained when an AI analysis attempt fails.
+ * Type: int. Units: text characters with mbstring, otherwise bytes. Scope:
+ *     one failed job's error field.
+ * Consumers: AI failure persistence.
+ * Rationale: Two thousand characters preserve actionable diagnostics without
+ *     allowing an unbounded client response into queue storage.
+ */
 const AI_IMAGE_ANALYSIS_ERROR_LIMIT = 2000;
 
 /**

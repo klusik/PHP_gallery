@@ -180,7 +180,7 @@ function public_subgallery_date_sort_mode(): string
 /**
  * Return whether a gallery row has a filled start date for date sorting.
  *
- * @param array $gallery Gallery row or gallery data.
+ * @param array{gallery_date?:scalar|null,...} $gallery Gallery row; the date field determines sorting eligibility.
  * @return bool True when the gallery has a usable start date.
  */
 function public_subgallery_has_start_date(array $gallery): bool
@@ -191,7 +191,7 @@ function public_subgallery_has_start_date(array $gallery): bool
 /**
  * Count direct child galleries that have a filled start date.
  *
- * @param array $children Direct child gallery rows.
+ * @param array<array-key,array{gallery_date?:scalar|null,...}> $children Direct child gallery rows.
  * @return int Number of child galleries that can participate in date sorting.
  */
 function public_count_dated_subgalleries(array $children): int
@@ -821,7 +821,9 @@ function cms_gallery_access(): void
 }
 
 /**
- * Handles cms share logic for the gallery application.
+ * Resolve a public gallery share token and grant access when it is valid.
+ *
+ * @return void Redirect to the gallery after a valid token or emit the not-found response.
  */
 function cms_share(): void
 {
@@ -862,11 +864,11 @@ function cms_share(): void
 }
 
 /**
- * Handles gallery share url logic for the gallery application.
+ * Build the public URL that carries one gallery share token.
  *
- * @param mixed $galleryId Input used by this operation.
- * @param mixed $token Input used by this operation.
- * @return mixed Result produced by this operation.
+ * @param int $galleryId Gallery identifier included in the share URL.
+ * @param string $token Share token supplied by the owning service.
+ * @return string Relative share URL with both values encoded by the route helper.
  */
 function gallery_share_url(int $galleryId, string $token): string
 {

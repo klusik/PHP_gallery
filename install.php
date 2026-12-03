@@ -312,6 +312,8 @@ function installer_run_migrations(PDO $pdo, string $migrationPath): array
  *
  * @param PDO $pdo Database connection.
  * @param string $statement Statement value.
+ * @return void Executes the statement or suppresses only a recognized duplicate-object DDL error.
+ * @throws PDOException When the database rejects a statement for any other reason.
  */
 function installer_apply_migration_statement(PDO $pdo, string $statement): void
 {
@@ -370,7 +372,9 @@ function installer_write_config(string $configFile, array $config): void
 /**
  * Create the galleries and ZIP cache folders if needed.
  *
- * @param array $paths Paths filesystem path.
+ * @param list<string> $paths Absolute directory paths that must be writable.
+ * @return void Creates missing directories and verifies each destination is writable.
+ * @throws RuntimeException When a directory cannot be created or written.
  */
 function installer_prepare_writable_folders(array $paths): void
 {
@@ -430,9 +434,9 @@ function installer_save_site_name(PDO $pdo, string $siteName): void
 /**
  * Build final application config from verified installer data.
  *
- * @param array $setup Setup value.
- * @param string $root Root value.
- * @return array Structured result data for the caller.
+ * @param array{site_name:string,base_url:string,database:array{host:string,port:string,name:string,user:string,password:string,charset:string}} $setup Verified database and site settings collected from the first installer step.
+ * @param string $root Absolute installation root.
+ * @return array{database:array{host:string,port:?int,name:string,user:string,password:string,charset:string},base_url:string,galleries_root:string,zip_cache_path:string,admin_session_name:string,visitor_vote_secret:string,setup_key:string} Final application config with newly generated application secrets and absolute media/cache paths.
  */
 function installer_build_config(array $setup, string $root): array
 {

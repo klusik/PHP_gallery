@@ -799,7 +799,10 @@ namespace {
     $reasonDiagnostic = maintenance_center_exception_diagnostic(new /** Exception fixture exposing one stable diagnostic reason. */ class(
         'safe localized text',
     ) extends RuntimeException {
-        /** Return a stable synthetic reason for bounded-diagnostic regression coverage. */
+        /**
+         * Return the fixed safe reason used by bounded diagnostic coverage.
+         * @return string Stable synthetic diagnostic text.
+         */
         public function reason(): string
         {
             return 'legacy_cache_not_writable';

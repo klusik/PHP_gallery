@@ -166,13 +166,21 @@ function auth_account_normalize_email(string $email): string
     return trim(strtolower($email));
 }
 
-/** @return array<string,mixed>|null */
+/** Find one user row by case-insensitive email match.
+ *
+ * @param string $email Email candidate used by the account lookup.
+ * @return array{id:int|string,username:string,email?:string|null,...}|null Matching user row, or null when no address matches.
+ */
 function auth_account_find_by_email(string $email): ?array
 {
     return auth_model_find_user_by_email($email);
 }
 
-/** @return array<string,mixed>|null */
+/** Find one user row by exact username.
+ *
+ * @param string $username Username candidate used by the account lookup.
+ * @return array{id:int|string,username:string,...}|null Matching user row, or null when no username matches.
+ */
 function auth_account_find_by_username(string $username): ?array
 {
     return auth_model_find_user_by_username($username);
@@ -180,6 +188,8 @@ function auth_account_find_by_username(string $username): ?array
 
 /**
  * Remove expired and consumed password-reset tokens.
+ *
+ * @return void Deletes expired and consumed reset-token rows using the current SQL timestamp.
  */
 function auth_account_cleanup_password_reset_tokens(): void
 {
@@ -213,7 +223,11 @@ function auth_account_replace_password_reset_token(
     );
 }
 
-/** @return array<string,mixed>|null */
+/** Find an unused, unexpired password-reset token joined to its account.
+ *
+ * @param string $selector Public reset-token selector.
+ * @return array{id:int|string,user_id:int|string,selector:string,expires_at:string,used_at?:string|null,username:string,email?:string|null,...}|null Matching active reset-token and account fields, or null when unavailable or invalid.
+ */
 function auth_account_find_valid_password_reset(string $selector): ?array
 {
     return auth_model_find_valid_password_reset($selector, now_sql());

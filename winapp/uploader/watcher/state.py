@@ -64,7 +64,16 @@ STAGING_ROOT = CONFIG_DIR / "staging"
 SUPPORTED_SUFFIXES = {
     ".jpg", ".jpeg", ".png", ".gif", ".webp", ".heic", ".heif", ".dng",
 }
+# Purpose: Set the default delay between Watcher directory scans.
+# Type: float. Units: seconds. Scope: a new or missing Watcher configuration.
+# Consumers: WatcherConfig.scan_interval_seconds, ConfigStore and WatcherApp.
+# Rationale: preserve the established one-second poll while permitting explicit
+# faster operator settings through the separate minimum interval.
 DEFAULT_INTERVAL_SECONDS = 1.0
+# Purpose: Set the default quiet period before a newly observed file is eligible.
+# Type: float. Units: seconds. Scope: a new or missing Watcher configuration.
+# Consumers: WatcherConfig.stable_seconds, ConfigStore and WatcherApp.
+# Rationale: retain the existing two-second stability check before upload.
 DEFAULT_STABLE_SECONDS = 2.0
 # Purpose: Limit how often the watcher checks the directory.
 # Type: float. Units: seconds. Scope: the Watcher form.
@@ -91,16 +100,40 @@ WATCHER_RECORDING_PULSE_MS = 267
 WATCHER_START_ACTIVITY_MS = 50
 # Purpose: Preserve transient-failure backoff without unbound historical state.
 # Type: int. Units: seconds. Scope: one live legacy watcher and source hash.
-# Consumers: WatcherThread.scan_once. Rationale: start at the existing five
+# Consumers: UploadState.mark_failure. Rationale: start at the existing five
 # seconds and retain the old one-hour ceiling while avoiding another gallery's
 # persisted retry metadata. The exponent remains bounded at the existing seven.
 LEGACY_WATCH_RETRY_BASE_SECONDS = 5
+# Purpose: Cap exponential retry delay for one unchanged legacy upload source.
+# Type: int. Units: seconds. Scope: one legacy watcher file and source hash.
+# Consumers: UploadState.mark_failure. Rationale: preserve the existing
+# one-hour ceiling so transient failures do not hammer the gallery endpoint.
 LEGACY_WATCH_RETRY_CAP_SECONDS = 3600
+# Purpose: Bound exponent growth for retry delay of one legacy source.
+# Type: int. Units: retry exponent. Scope: one legacy watcher file and source hash.
+# Consumers: UploadState.mark_failure. Rationale: retain seven doublings before
+# the existing one-hour cap dominates the backoff.
 LEGACY_WATCH_RETRY_EXPONENT_MAX = 7
 
+# Purpose: Default polling cadence for a configured AI metadata worker.
+# Type: float. Units: seconds. Scope: one Watcher AI worker configuration.
+# Consumers: WatcherConfig, WatcherApp settings and AIAnalysisWorkerThread.
+# Rationale: retain the existing one-minute default between AI analysis polls.
 DEFAULT_AI_WORKER_POLL_SECONDS = 60.0
+# Purpose: Default lease duration for one configured AI worker.
+# Type: int. Units: seconds. Scope: one Watcher AI worker configuration.
+# Consumers: WatcherConfig, WatcherApp settings and AIAnalysisWorkerThread.
+# Rationale: keep the current ten-minute lease default while allowing tuning.
 DEFAULT_AI_WORKER_LEASE_SECONDS = 600
+# Purpose: Set the fastest supported AI worker polling cadence.
+# Type: float. Units: seconds. Scope: saved AI worker settings and runtime polls.
+# Consumers: WatcherConfig, WatcherApp settings and AIAnalysisWorkerThread.
+# Rationale: prevent rapid checks while preserving completion discovery.
 AI_WORKER_MIN_POLL_SECONDS = 5.0
+# Purpose: Set the longest supported AI worker lease.
+# Type: int. Units: seconds. Scope: saved AI worker settings and lease admission.
+# Consumers: WatcherConfig, WatcherApp settings and AIAnalysisWorkerThread.
+# Rationale: bound stale worker ownership to the existing one-hour maximum.
 AI_WORKER_MAX_LEASE_SECONDS = 3600
 
 # Purpose: Keep file inventory polling within the existing UI policy.
@@ -137,13 +170,26 @@ STAGING_RETENTION_RANGE = (1.0, 24.0 * 30.0)
 # Type: tuple[float, float]. Units: probability. Scope: both desktop forms.
 # Consumers: WatcherConfig editors. Rationale: 0.01 to 0.95 matches the current UI guard.
 AI_DETECTION_RANGE = (0.01, 0.95)
+# Purpose: Bound one AI image-analysis request before returning control.
+# Type: int. Units: seconds. Scope: one analyzer network request.
+# Consumers: AIImageAnalyzer request methods. Rationale: retain the existing
+# 30-minute cap for large local-model inference without allowing an endless read.
 AI_ANALYZER_TIMEOUT_SECONDS = 1800
+# Purpose: Set the shortest AI worker lease-heartbeat interval.
+# Type: float. Units: seconds. Scope: one active AI worker lease.
+# Consumers: PeriodicAIHeartbeat.__init__. Rationale: cap heartbeat frequency
+# while preserving the existing minimum for short lease configurations.
 AI_HEARTBEAT_MIN_SECONDS = 15.0
 AI_MODEL_NAME_DEFAULT = "local-image-metadata"
 AI_MODEL_VERSION_DEFAULT = "1"
 AI_VISION_BACKEND_DEFAULT = "auto"
 AI_TRANSFORMERS_CAPTION_MODEL_DEFAULT = "Salesforce/blip-image-captioning-base"
 AI_TRANSFORMERS_DETECTOR_MODEL_DEFAULT = "google/owlvit-base-patch32"
+# Purpose: Set the default object-detection confidence threshold.
+# Type: float. Units: probability. Scope: default Transformers AI settings.
+# Consumers: WatcherConfig decoding, WatcherApp settings and AIImageAnalyzer.
+# Rationale: preserve existing saved-profile behavior; operators can adjust it
+# within the established 0.01 to 0.95 configuration range.
 AI_TRANSFORMERS_DETECTION_THRESHOLD_DEFAULT = 0.18
 AI_TRANSFORMERS_OBJECT_LABELS_DEFAULT = (
     "person, people, man, woman, child, face, dog, cat, horse, bird, animal, car, truck, bus, "
@@ -1062,7 +1108,11 @@ class UploadState:
         previous = self.data["failures"].get(str(path))
         previous_attempts = int(previous.get("attempts", 0)) if isinstance(previous, dict) and previous.get("sha256") == file_hash else 0
         attempts = previous_attempts + 1
-        retry_delay = min(3600, 5 * (2 ** min(attempts - 1, 7)))
+        retry_delay = min(
+            LEGACY_WATCH_RETRY_CAP_SECONDS,
+            LEGACY_WATCH_RETRY_BASE_SECONDS
+            * (2 ** min(attempts - 1, LEGACY_WATCH_RETRY_EXPONENT_MAX)),
+        )
         now = time.time()
         self.data["failures"][str(path)] = {
             "sha256": file_hash,
@@ -1074,8 +1124,10 @@ class UploadState:
         self.save()
 
 
-# Bound a target recovery file before parsing. Oversize is unknown history, not
-# permission to reset the target or retry an upload.
+# Purpose: Bound a target recovery file before parsing.
+# Type: int. Units: bytes. Scope: one linked target recovery-state read.
+# Consumers: LinkedUploadState._safe_existing_document. Rationale: oversized
+# data is unknown history, never permission to reset or retry the target.
 LINKED_RECOVERY_STATE_MAX_BYTES = 16 * 1024 * 1024
 
 

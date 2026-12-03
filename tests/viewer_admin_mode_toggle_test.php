@@ -23,7 +23,10 @@
 declare(strict_types=1);
 
 namespace Gallery\Core {
-    /** Return mutable test configuration. */
+    /** Return mutable test configuration.
+     *
+     * @return array<string,mixed> Viewer-account configuration fixture.
+     */
     function cms_config(): array
     {
         return $GLOBALS['viewer_toggle_test_config'] ?? [];
@@ -41,7 +44,10 @@ namespace Gallery\Core {
         );
     }
 
-    /** SQL timestamp stub required only for symbol binding in the included service. */
+    /** SQL timestamp stub required only for symbol binding.
+     *
+     * @return string Fixed SQL datetime for deterministic service behavior.
+     */
     function now_sql(): string
     {
         return '2026-08-18 00:00:00';
@@ -66,7 +72,12 @@ namespace Gallery\Services {
             : $default;
     }
 
-    /** Persist one mutable in-memory app setting for the focused service test. */
+    /** Persist one mutable in-memory app setting for the focused service test.
+     *
+     * @param string $key Setting identifier to update.
+     * @param string $value Stored setting value.
+     * @return void Subsequent fixture reads observe the new value.
+     */
     function set_app_setting(string $key, string $value): void
     {
         $GLOBALS['viewer_toggle_test_settings'][$key] = $value;
@@ -75,7 +86,12 @@ namespace Gallery\Services {
 
 namespace {
     require_once __DIR__ . '/support/php_source.php';
-    /** Throw when one viewer Admin toggle expectation fails. */
+    /** Throw when one viewer Admin toggle expectation fails.
+     *
+     * @param bool $condition Whether the checked toggle expectation holds.
+     * @param string $label Failure context shown when the condition is false.
+     * @return void Returns normally when the expectation holds.
+     */
     function viewer_toggle_assert(bool $condition, string $label): void
     {
         if (!$condition) {

@@ -1048,7 +1048,7 @@ function normalize_gallery_sidecar_tags_recursive_owned(): void
  * Read optional gallery metadata from gallery.json.
  *
  * @param string $path Filesystem path.
- * @return array Structured result data for the caller.
+ * @return array<array-key,mixed> Decoded gallery.json values when valid JSON contains an array; empty when missing, unreadable, invalid, or non-array JSON.
  */
 function read_gallery_sidecar(string $path): array
 {

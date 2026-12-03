@@ -33,13 +33,20 @@ namespace Gallery\Core {
 }
 
 namespace Gallery\Controllers {
-    /** Capture real controller header calls without requiring a network server. */
+    /** Capture a controller header call without requiring a network server.
+     *
+     * @param string $value Complete header line requested by the controller.
+     * @return void Store the header for response assertions.
+     */
     function header(string $value): void
     {
         $GLOBALS['title_completion_headers'][] = $value;
     }
 
-    /** Clear captured headers before each isolated controller invocation. */
+    /** Clear captured headers before each isolated controller invocation.
+     *
+     * @return void Reset the fixture's response-header capture.
+     */
     function clear_response_cache_headers(): void
     {
         $GLOBALS['title_completion_headers'] = [];
@@ -64,7 +71,12 @@ namespace {
     use const Gallery\Core\GALLERY_TITLE_COMPLETION_SIBLING_BUDGET;
     use const Gallery\Core\GALLERY_TITLE_COMPLETION_PAGE_SIZE;
 
-    /** Fail the standalone regression test when a runtime contract is violated. */
+    /** Fail the standalone regression test when a runtime contract is violated.
+     *
+     * @param bool $condition Whether the completion-service contract holds.
+     * @param string $message Failure context shown when the condition is false.
+     * @return void Returns normally when the contract holds.
+     */
     function completion_assert(bool $condition, string $message): void
     {
         if (!$condition) {

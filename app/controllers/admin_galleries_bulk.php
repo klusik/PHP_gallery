@@ -439,7 +439,9 @@ function cms_admin_regenerate_paths(): void
 }
 
 /**
- * Handles cms admin save gallery collapse logic for the gallery application.
+ * Save the authenticated administrator's collapsed-gallery selection.
+ *
+ * @return void Writes the selected IDs and emits the existing JSON success response.
  */
 function cms_admin_save_gallery_collapse(): void
 {

@@ -98,7 +98,7 @@ function custom_css_preset_dir(): string
  * file path as the copy source. This preserves the existing admin behavior
  * while moving the path handling into a dedicated service.
  *
- * @return array Structured result data for the caller.
+ * @return array<string,string> Map from each preset CSS filename to its absolute source path; empty when the preset folder is unavailable.
  */
 function custom_css_presets(): array
 {

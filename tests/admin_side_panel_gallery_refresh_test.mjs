@@ -162,19 +162,37 @@ assert.match(sidePanelSource, /const content = sidePanelContentFromHtml\(html, w
 // Bind the real delegated setup once, then create form objects afterwards to model
 // controls arriving through a later body.innerHTML panel refresh. Both fresh forms
 // must still be intercepted without another setupAdminGallerySidePanel() call.
+/** Minimal element protocol for delegated form event fixture assertions. */
 class DelegatedElement {}
+/** Element protocol with HTML dataset and attribute behavior. */
 class DelegatedHtmlElement extends DelegatedElement {}
+/** Anchor protocol with navigation-specific properties. */
 class DelegatedAnchorElement extends DelegatedHtmlElement {}
+/** Form element protocol with submission-specific properties. */
 class DelegatedFormElement extends DelegatedHtmlElement {
+    /**
+     * Store the CSS selector that this fake form matches.
+     * @param {string} selector Selector assigned to the synthetic form.
+     * @returns {void} Initializes the fixture form state.
+     */
     constructor(selector) {
         super();
         this.selector = selector;
     }
 
+    /**
+     * Match a fixture selector against the delegated element state.
+     * @param {string} selector Selector being tested.
+     * @returns {boolean} True only for the selector assigned to this form.
+     */
     matches(selector) {
         return selector === this.selector;
     }
 
+    /**
+     * Report that no ancestor satisfies the requested closest lookup.
+     * @returns {null} This standalone event fixture has no parent tree.
+     */
     closest() {
         return null;
     }
@@ -214,15 +232,32 @@ assert.equal(delegatedDocument.body.dataset.adminGallerySidePanelBound, '1');
 assert.equal(delegatedDeepLinkCalls, 1,
     'The installed drawer must consume its initial gallery handoff once.');
 
+/**
+ * Dispatch the captured delegated submit handler against the test form.
+ * @param {DelegatedFormElement} form Synthetic delegated form target.
+ * @returns {Promise<{target: DelegatedFormElement, defaultPrevented: boolean, submitter: null}>} Captured event after listeners complete.
+ */
 async function dispatchDelegatedSubmit(form) {
     const event = {
         target: form,
         defaultPrevented: false,
         submitter: null,
+        /**
+         * Mark the fixture event default as prevented.
+         * @returns {void} Sets the event cancellation flag.
+         */
         preventDefault() {
             this.defaultPrevented = true;
         },
+        /**
+         * Mark fixture event propagation as stopped.
+         * @returns {void} This fixture does not bubble after this call.
+         */
         stopPropagation() {},
+        /**
+         * Mark fixture immediate propagation as stopped.
+         * @returns {void} This fixture stops remaining listeners.
+         */
         stopImmediatePropagation() {},
     };
     for (const callback of delegatedListeners.get('submit') || []) {

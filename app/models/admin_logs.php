@@ -66,13 +66,22 @@ function admin_log_model_columns(): array
     return $columns;
 }
 
-/** Return whether one Admin log column is available. */
+/**
+ * Check whether the request-local Admin log schema inventory knows a column.
+ *
+ * @param string $columnName Unqualified name in the Admin log table.
+ * @return bool True when column inspection confirmed the column is present.
+ */
 function admin_log_model_column_exists(string $columnName): bool
 {
     return isset(admin_log_model_columns()[$columnName]);
 }
 
-/** Return whether the Admin log workflow schema is ready. */
+/**
+ * Check whether the Admin log workflow status field is available.
+ *
+ * @return bool True when the inspected schema contains the status column.
+ */
 function admin_log_model_schema_ready(): bool
 {
     return admin_log_model_column_exists('status');
@@ -211,7 +220,11 @@ function admin_log_model_insert_available(
     }
 }
 
-/** Return columns used for grouped Admin log rows. */
+/**
+ * Select the dimensions that form an Admin log group.
+ *
+ * @return list<string> Event key and level followed by category and severity when present.
+ */
 function admin_log_model_group_columns(): array
 {
     $columns = ['event_key', 'level'];
@@ -223,7 +236,12 @@ function admin_log_model_group_columns(): array
     return $columns;
 }
 
-/** Return the SQL expression used to identify one grouped Admin log bucket. */
+/**
+ * Build the SQL expression that identifies an Admin log group.
+ *
+ * @param string $tableAlias SQL alias owned by the model query, defaulting to `l`.
+ * @return string SHA-256 expression over the schema-supported group dimensions.
+ */
 function admin_log_model_group_hash_sql(string $tableAlias = 'l'): string
 {
     $parts = [];
@@ -233,7 +251,12 @@ function admin_log_model_group_hash_sql(string $tableAlias = 'l'): string
     return 'SHA2(CONCAT_WS(\'|\', ' . implode(', ', $parts) . '), 256)';
 }
 
-/** Return the normalized SQL sort direction for Admin log time ordering. */
+/**
+ * Normalize the Admin log timestamp ordering to a fixed SQL token.
+ *
+ * @param array{time_sort?:string|null,...} $filters Admin log filters including the optional sort preference.
+ * @return 'ASC'|'DESC' Ascending for a case-insensitive `asc` preference, descending otherwise.
+ */
 function admin_log_model_time_sort(array $filters): string
 {
     return strtolower((string) ($filters['time_sort'] ?? 'desc')) === 'asc'

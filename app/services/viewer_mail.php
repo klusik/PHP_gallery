@@ -44,12 +44,37 @@ use InvalidArgumentException;
 use Throwable;
 use function Gallery\Core\cms_config;
 
+/**
+ * Identify mail sent to verify a viewer account address.
+ * Type: string. Units: viewer-mail action identifier. Scope: one account email.
+ * Consumers: verification request controller and mail template selection.
+ * Rationale: Keep the action key shared by request handling and template copy.
+ */
 const VIEWER_MAIL_ACTION_VERIFICATION = 'verification';
 
+/**
+ * Identify mail sent to complete a viewer password reset.
+ * Type: string. Units: viewer-mail action identifier. Scope: one reset email.
+ * Consumers: password-reset flow and mail template selection.
+ * Rationale: Keep the action key shared by reset handling and template copy.
+ */
 const VIEWER_MAIL_ACTION_PASSWORD_RESET = 'password_reset';
 
+/**
+ * Identify an invitation sent to a viewer account recipient.
+ * Type: string. Units: viewer-mail action identifier. Scope: one invitation.
+ * Consumers: invitation link and mail template selection.
+ * Rationale: Keep the action key stable across invitation delivery paths.
+ */
 const VIEWER_MAIL_ACTION_INVITATION = 'invitation';
 
+/**
+ * Identify mail sent to confirm a viewer email-address change.
+ * Type: string. Units: viewer-mail action identifier. Scope: one email change.
+ * Consumers: email-change flow and verification template selection.
+ * Rationale: Keep the action key shared by email-change request handling and
+ *     its mail template copy.
+ */
 const VIEWER_MAIL_ACTION_EMAIL_CHANGE = 'email_change';
 
 /**

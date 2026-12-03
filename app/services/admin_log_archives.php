@@ -53,26 +53,103 @@ use Throwable;
 use ZipArchive;
 use function Gallery\Core\now_sql;
 
+/**
+ * Select the default live-retention period for Admin logs.
+ * Type: integer. Units: days.
+ * Scope: Admin log retention setting when missing or unsupported.
+ * Consumers: retention normalization and settings fallback.
+ * Rationale: keep the current 30-day default while allowing explicit supported choices.
+ */
 const ADMIN_LOG_ARCHIVE_DEFAULT_RETENTION_DAYS = 30;
 
+/**
+ * Enumerate supported live-retention periods; zero means retain logs indefinitely.
+ * Type: list<int>. Units: days, with zero meaning no automatic archive.
+ * Scope: Admin log retention setting and selector.
+ * Consumers: retention option presenter and normalization.
+ * Rationale: accept only reviewed retention periods, including the Forever choice.
+ */
 const ADMIN_LOG_ARCHIVE_RETENTION_OPTIONS = [2, 7, 30, 90, 0];
 
+/**
+ * Schedule the normal next Admin log archive maintenance check.
+ * Type: integer. Units: seconds between scheduled checks.
+ * Scope: Admin log archive scheduler.
+ * Consumers: request scheduler cadence and maintenance retry state.
+ * Rationale: keep routine archival checks on a daily cadence.
+ */
 const ADMIN_LOG_ARCHIVE_INTERVAL_SECONDS = 86400;
 
+/**
+ * Retry soon when eligible archive backlog remains after a bounded slice.
+ * Type: integer. Units: seconds before retry.
+ * Scope: Admin log archive scheduler after incomplete progress.
+ * Consumers: next-run state calculation.
+ * Rationale: continue backlog catch-up without waiting for the normal daily interval.
+ */
 const ADMIN_LOG_ARCHIVE_BACKLOG_RETRY_SECONDS = 60;
 
+/**
+ * Delay another maintenance attempt after an archive operation fails.
+ * Type: integer. Units: seconds before retry.
+ * Scope: Admin log archive scheduler after failure.
+ * Consumers: next-run state calculation.
+ * Rationale: avoid tight failure loops while preserving eventual retry.
+ */
 const ADMIN_LOG_ARCHIVE_FAILURE_RETRY_SECONDS = 3600;
 
+/**
+ * Bound rows read into one verified archive-building batch.
+ * Type: integer. Units: rows per query batch.
+ * Scope: one Admin log archive run.
+ * Consumers: archive row batch reader and archive stream loop.
+ * Rationale: cap memory use while streaming larger archives in successive batches.
+ */
 const ADMIN_LOG_ARCHIVE_ROW_BATCH_SIZE = 200;
 
+/**
+ * Bound eligible database rows deleted after archive verification.
+ * Type: integer. Units: rows per delete batch.
+ * Scope: one Admin log archive maintenance slice.
+ * Consumers: verified retention deletion loop.
+ * Rationale: keep each destructive database operation bounded and resumable.
+ */
 const ADMIN_LOG_ARCHIVE_DELETE_BATCH_SIZE = 2000;
 
+/**
+ * Bound Admin log archive history returned in one page.
+ * Type: integer. Units: archive records per page.
+ * Scope: Admin archive history listing.
+ * Consumers: history page default.
+ * Rationale: keep each history response finite while allowing pagination.
+ */
 const ADMIN_LOG_ARCHIVE_LIST_PAGE_SIZE = 50;
 
+/**
+ * Name the exclusive lock file used by archive maintenance.
+ * Type: string. Units: filename within the service state directory.
+ * Scope: one installation's Admin log archive worker.
+ * Consumers: maintenance lock path construction.
+ * Rationale: serialize archive state and deletion across concurrent requests.
+ */
 const ADMIN_LOG_ARCHIVE_LOCK_FILE = 'admin-log-archive-maintenance.lock';
 
+/**
+ * Name the durable scheduler state file for archive maintenance.
+ * Type: string. Units: filename within the service state directory.
+ * Scope: one installation's Admin log archive scheduler.
+ * Consumers: persisted retry/next-run state path construction.
+ * Rationale: retain scheduling progress across PHP requests.
+ */
 const ADMIN_LOG_ARCHIVE_STATE_FILE = 'admin-log-archive-maintenance-state.json';
 
+/**
+ * Identify the archive manifest format written by this service.
+ * Type: string. Units: manifest schema identifier.
+ * Scope: persisted Admin log archive manifests.
+ * Consumers: archive writer and manifest reader validation.
+ * Rationale: reject unsupported archive metadata before serving or deleting data.
+ */
 const ADMIN_LOG_ARCHIVE_SCHEMA = 'php-gallery-admin-log-archive-v1';
 
 /**
@@ -352,7 +429,8 @@ function admin_log_archive_path(
  * Return the start and end timestamps for one local calendar day.
  *
  * @param string $date Canonical archive date.
- * @return array{start:string,end:string}
+ * @return array{start:string,end:string} Local-time SQL timestamps for the
+ *     inclusive start and exclusive next-midnight end; invalid dates throw.
  */
 function admin_log_archive_day_bounds(string $date): array
 {
@@ -1238,9 +1316,11 @@ function admin_log_archive_acquire_lock(): mixed
 /**
  * Release the cross-request archive-maintenance lock.
  *
- * @param resource|false $handle Lock handle.
+ * @param resource|false $handle Lock handle to unlock and close; false or a
+ *     non-resource value is ignored.
+ * @return void Releases and closes a valid lock resource.
  */
-function admin_log_archive_release_lock($handle): void
+function admin_log_archive_release_lock(mixed $handle): void
 {
     if (!is_resource($handle)) {
         return;

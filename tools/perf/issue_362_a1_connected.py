@@ -331,6 +331,9 @@ def measure_overflow(
         # Bound the genuine fallback to one full 201-page journey. The
         # production PhotosWorkspace constants are reused, but the
         # actual Tk scheduler is tested separately.
+        # Purpose: Bound recovery attempts after HTTP 429 responses in this fallback probe.
+        # Type: int. Units: retries. Scope: one legacy pagination journey.
+        # Consumers: throttled page-fetch loop. Rationale: two retries exercise server-paced recovery without allowing a disposable benchmark client to loop indefinitely.
         max_throttle_retries = 2
         while cursor is not None:
             if page_count >= A1_MAX_GALLERY_PAGES:

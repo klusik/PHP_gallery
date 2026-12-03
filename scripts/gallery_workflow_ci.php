@@ -26,6 +26,25 @@ require_once __DIR__ . '/../tests/support/gallery_workflow_safety.php';
 use function GalleryWorkflow\check;
 use function GalleryWorkflow\databaseOptions;
 
+/**
+ * Limit connection attempts while the disposable MariaDB service starts.
+ * @var int
+ * Units: attempts. Scope: one hosted database provisioning run.
+ * Consumers: the PDO startup retry loop below.
+ * Rationale: give the service time to initialize and bound failed retries
+ * before reporting an unavailable service.
+ */
+const GALLERY_WORKFLOW_CI_DATABASE_STARTUP_ATTEMPTS = 60;
+
+/**
+ * Pause after a failed attempt to connect to the disposable service.
+ * @var int
+ * Units: microseconds. Scope: one failed startup connection attempt.
+ * Consumers: usleep() in the PDO startup retry loop.
+ * Rationale: avoid repeated immediate connection attempts during startup.
+ */
+const GALLERY_WORKFLOW_CI_DATABASE_RETRY_DELAY_MICROSECONDS = 500000;
+
 try {
     $arguments = array_slice($argv, 1);
     check($arguments === [] || $arguments === ['--php-regression']
@@ -52,7 +71,7 @@ try {
         'CI service bootstrap credential missing.',
     );
     $pdo = null;
-    for ($attempt = 0; $attempt < 60; $attempt++) {
+    for ($attempt = 0; $attempt < GALLERY_WORKFLOW_CI_DATABASE_STARTUP_ATTEMPTS; $attempt++) {
         try {
             $pdo = new PDO(
                 'mysql:host=127.0.0.1;port=' . $options['port'],
@@ -62,7 +81,7 @@ try {
             );
             break;
         } catch (Throwable) {
-            usleep(500000);
+            usleep(GALLERY_WORKFLOW_CI_DATABASE_RETRY_DELAY_MICROSECONDS);
         }
     }
     check(

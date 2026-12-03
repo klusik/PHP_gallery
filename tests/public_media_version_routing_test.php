@@ -24,7 +24,10 @@
 declare(strict_types=1);
 
 namespace Gallery\Services {
-    /** Return whether this fixture should emit clean public URLs. */
+    /** Report whether this fixture should emit clean public URLs.
+     *
+     * @return bool True when the global fixture switch enables clean routes.
+     */
     function url_rewrite_should_emit_clean_urls(): bool
     {
         return !empty($GLOBALS['php_gallery_test_clean_urls']);
@@ -32,7 +35,11 @@ namespace Gallery\Services {
 }
 
 namespace Gallery\Core {
-    /** Return a deterministic slug suitable for this isolated URL fixture. */
+    /** Convert a fixture value into a deterministic URL slug.
+     *
+     * @param string $value Source text to normalize for a URL path segment.
+     * @return string Lowercase hyphenated slug, or "item" when no characters remain.
+     */
     function slugify(string $value): string
     {
         $value = strtolower(trim($value));
@@ -54,7 +61,10 @@ namespace Gallery\Core {
         )));
     }
 
-    /** Return the fixed public origin used by this isolated URL fixture. */
+    /** Return the fixed public origin used by this isolated URL fixture.
+     *
+     * @return string Test-only HTTPS origin used to build absolute media URLs.
+     */
     function public_base_url(): string
     {
         return 'https://gallery.example.test';

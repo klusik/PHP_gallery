@@ -61,7 +61,7 @@ use function Gallery\Models\gallery_model_update_fields;
 /**
  * Return the supported gallery branding asset definitions.
  *
- * @return array Structured result data for the caller.
+ * @return array{banner:array{column:'banner_image_path',filename:'banner',label:string,description:string},logo:array{column:'logo_image_path',filename:'logo',label:string,description:string},separator:array{column:'separator_image_path',filename:'separator',label:string,description:string}} Localized definitions for the three per-gallery branding assets.
  */
 function gallery_branding_asset_types(): array
 {
@@ -230,8 +230,8 @@ function gallery_branding_asset_path(array $gallery, string $kind): ?string
 /**
  * Return every configured gallery branding asset path keyed by asset kind.
  *
- * @param array $gallery Gallery row or gallery data.
- * @return array Structured result data for the caller.
+ * @param array{banner_image_path?:string|null,logo_image_path?:string|null,separator_image_path?:string|null} $gallery Persisted gallery branding paths.
+ * @return array{banner:?string,logo:?string,separator:?string} Normalized configured relative paths keyed by supported asset kind; absent or invalid paths are null.
  */
 function gallery_branding_asset_paths(array $gallery): array
 {
@@ -385,7 +385,7 @@ function delete_gallery_branding_asset_owned(int $galleryId, string $kind): void
 /**
  * Return the supported global theme branding fallback definitions.
  *
- * @return array Structured result data for the caller.
+ * @return array{banner:array{setting:'theme_branding_banner_path',filename:'banner',label:string,description:string},separator:array{setting:'theme_branding_separator_path',filename:'separator',label:string,description:string}} Localized definitions for the global banner and separator fallback assets.
  */
 function theme_branding_asset_types(): array
 {
@@ -638,7 +638,10 @@ function store_uploaded_theme_branding_asset(string $kind, array $file): string
 /**
  * Delete one global theme branding fallback asset and clear its app setting.
  *
- * @param string $kind Kind value.
+ * @param string $kind Supported Theme fallback kind (`banner` or `separator`);
+ *     normalization rejects unknown kinds.
+ * @return void Removes the configured asset file when present and clears its
+ *     setting.
  */
 function delete_theme_branding_asset(string $kind): void
 {

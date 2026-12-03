@@ -245,7 +245,10 @@ function render_header(
 }
 
 /**
- * Replace extra head HTML for the next rendered page.
+ * Replace buffered head markup for the next rendered page.
+ *
+ * @param string $html Trusted server-generated markup to emit in the next head.
+ * @return void Replace any head markup previously buffered for this request.
  */
 function set_cms_head_extras(string $html): void
 {
@@ -253,7 +256,10 @@ function set_cms_head_extras(string $html): void
 }
 
 /**
- * Append extra head HTML for the next rendered page.
+ * Append trusted head markup for the next rendered page.
+ *
+ * @param string $html Trusted server-generated markup to append.
+ * @return void Preserve existing head markup and append the supplied content.
  */
 function append_cms_head_extras(string $html): void
 {
@@ -262,7 +268,9 @@ function append_cms_head_extras(string $html): void
 }
 
 /**
- * Return buffered head extras and clear them after rendering.
+ * Return buffered head markup and clear it after rendering.
+ *
+ * @return string All head markup buffered for this request, then clear the buffer.
  */
 function cms_head_extras_html(): string
 {
@@ -274,6 +282,9 @@ function cms_head_extras_html(): string
 
 /**
  * Append an inline footer script for the next rendered page.
+ *
+ * @param string $script Trusted server-generated JavaScript source.
+ * @return void Queue the script for inclusion in the next rendered footer.
  */
 function append_cms_footer_script(string $script): void
 {
@@ -285,6 +296,9 @@ function append_cms_footer_script(string $script): void
 
 /**
  * Append raw footer HTML for the next rendered page.
+ *
+ * @param string $html Trusted server-generated footer markup.
+ * @return void Queue the markup for inclusion in the next rendered footer.
  */
 function append_cms_footer_html(string $html): void
 {
@@ -294,6 +308,8 @@ function append_cms_footer_html(string $html): void
 
 /**
  * Return buffered footer scripts and clear them after rendering.
+ *
+ * @return string Script tags and queued footer markup, then clear both buffers.
  */
 function cms_footer_scripts_html(): string
 {

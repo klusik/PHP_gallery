@@ -44,14 +44,23 @@ import {
     parsePublicThumbnailDiagnosticSrcset,
 } from '../public/assets/gallery-modules/public-thumbnail-render-diagnostics.js';
 
-/** Throw when a JavaScript renderer expectation fails. */
+/**
+ * Throw when a renderer expectation fails.
+ * @param {boolean} condition Assertion result.
+ * @param {string} message Failure description.
+ * @returns {void} No value when the condition holds.
+ */
 function assert(condition, message) {
     if (!condition) {
         throw new Error(message);
     }
 }
 
-/** Wait for queued promise continuations and short test workers to settle. */
+/**
+ * Wait for queued promise continuations and short test workers to settle.
+ * @param {number} milliseconds Delay before resuming the test.
+ * @returns {Promise<void>} Completion of the requested delay.
+ */
 function delay(milliseconds) {
     return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }

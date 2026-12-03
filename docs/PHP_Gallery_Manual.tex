@@ -65,7 +65,7 @@
 \definecolor{GalleryRed}{HTML}{8A2F2F}
 
 % Edition metadata lives here so a release update requires one version edit.
-\newcommand{\version}{1.9.1}
+\newcommand{\version}{1.9.2}
 \newcommand{\manualdate}{3 December 2026}
 
 \hypersetup{
@@ -202,8 +202,6 @@ library.
 The~manual is~organized around work that an~owner actually performs. The~early
 sections cover installation and~the~first gallery; the~middle of~the~manual
 deals with publishing, media, privacy, presentation, and~maintenance.
-Architecture and~developer material is~kept near the~end so~it~does
-not~interrupt ordinary administration.
 
 For~a~new installation, begin with Section~\ref{sec:first-hour}. Collection
 planning is~covered in~Section~\ref{sec:planning}; routine gallery and~photo
@@ -228,13 +226,6 @@ are~included only where they explain a~visible behavior, a~recovery decision,
 or~a~maintenance requirement.
 
 \subsection{Further project references}
-
-Developer and~hosting references remain separate from this owner manual.
-The~References section lists the~repository documents used for~architecture,
-database, source ownership, testing, and~contribution rules
-\cite{readme,architecture,database,codemap,testing,agents}.\footnote{Those files
-are~the~better source when changing code, inspecting schema details,
-or~preparing a~release.}
 
 The~\href{https://phpgallery.site/}{project website} offers
 the~published download and~documentation in~English, Czech, German,
@@ -354,14 +345,11 @@ routing supports compatible environments without rewrites.\\
 \bottomrule
 \end{longtable}
 
-The~maintained support matrix names MySQL~8.4 LTS, MariaDB~10.11 LTS,
-and~MariaDB~11.4 LTS as~representatives directly exercised by~required CI.
-The~canonical support document lists MySQL~8.0 and~MariaDB~10.4--10.10 as~legacy
-best-effort series without a~required project database workflow or~project
-regression and~security assurance; they~are~outside the~maintained qualification
-set. MySQL~5.7 or~older and~MariaDB~10.3 or~older are~unsupported. Other
-database-server series remain unqualified until~required CI tests them directly;
-a~higher version alone does~not~establish compatibility. See
+MySQL~8.4 LTS, MariaDB~10.11 LTS, and~MariaDB~11.4 LTS are~the maintained
+database series. MySQL~8.0 and~MariaDB~10.4--10.10 are~legacy best-effort
+series. MySQL~5.7 or~older and~MariaDB~10.3 or~older are~unsupported. Other
+database-server series are~not~currently supported; a~higher version alone
+does~not~establish compatibility. See
 \filepath{docs/DATABASE_SUPPORT.md} for~the~full policy.
 
 Outbound HTTPS access supports application updates and~remote release metadata.
@@ -397,27 +385,14 @@ receive an~empty 404 before application startup. Continue to~use the~public
 front controller for~browser routes and~the~shell for~maintenance commands. See
 \filepath{docs/HTTP_ENTRYPOINTS.md}.
 
-Build requested production folders or~ZIPs with
-\filepath{scripts/package_production.php}. The~PHP 8.1+ builder uses
-\filepath{app/production-files.json}, requires current integrity data,
-and~verifies exact membership and~complete SHA-256 content before publication.
-Existing outputs, unsafe paths and~filesystem links are~refused. Tests, private
-media, installed configuration and~runtime state cannot enter the~package.
-WinApp sources retain their separate companion inventory. Historical interactive
-and~FTP deployment scripts have been removed. See
-\filepath{docs/PRODUCTION_FILES.md}.
-
-The~optional \codeword{companion_resource_files} field holds the~companion font
-and~license. WinApp gettext catalogs use \codeword{companion_locale_files}.
-The~dependency files, Qt Quick scene, notices and common onedir build inputs
-use \codeword{companion_backend_files}.
-Installed readers process the~fields they recognize. The~current package
-policy validates the~exact paths in each list. CMS replacement ownership comes
-from the~updater inventory. Direct updates use a~complete
-newer package and~all pending migrations, without requiring each intermediate
-release. This does~not~qualify arbitrary historical hosting or~database states.
-Cancel a~failed pre-activation job before selecting a~corrected newer package;
-retrying the~same incompatible build cannot repair its~inventory.
+Published production archives contain an~explicit inventory of~runtime files
+and~verify their exact membership and~SHA-256 content before publication.
+Tests, private media, installed configuration, and~runtime state are~excluded.
+Keep local configuration and~gallery data separate from~the~application package.
+Direct updates use a~complete newer package and~all pending migrations, without
+requiring each intermediate release. Cancel a~failed pre-activation job before
+selecting a~corrected newer package; retrying the~same incompatible package
+cannot repair its~contents.
 
 \subsection{Browser installation}
 
@@ -1765,7 +1740,7 @@ a~participant creates a~separate proposal requiring fresh approval from
 everyone. Ordinary use can~advance technical renewal on~demand; unattended
 renewal is~optional. Missing or~unknown required schema refuses sharing
 and~mutations. See \filepath{docs/COOPERATIVE_GALLERIES.md} for~operational
-limits and~deployment qualification.
+limits and~deployment guidance.
 
 \section{Windows companion uploader}
 Open \ui{Language} in~\ui{Settings} to~select English, Czech, German or~Swedish.
@@ -2034,9 +2009,6 @@ review without resend or~the~next image. Hash inventory and~request-local
 IDs are~not operation receipts. Idle updates omit capture continuation;
 active updates retain strict nonce/version checks. Diagnostics retain head,
 counts, producer/consumer progress, next retry and~historical failure.
-Feature BASIC checks source only; installed Windows, layout and~deployed
-server behavior require separate acceptance. The~permanent contract
-is~\texttt{docs/UPLOADER\_QUEUE.md}.
 
 \subsection{Uploader layout}
 
@@ -2109,10 +2081,6 @@ with user-scoped DPAPI; unsafe
 or~corrupt local storage is~a~cache miss. Media still needs live authorization;
 new upload/create actions wait for~fresh gallery confirmation. This metadata
 does~not grant offline photo access.
-Maintainer diagnostics can~select \texttt{native\_only} in~the~hosted WinApp
-workflow. The~central \texttt{winapp-native} suite records its~narrower native
-viewer scope and~cannot qualify complete WinApp coverage. Default complete
-discovery and~its~existing time limit remain unchanged.
 Drag the~folder/photo divider vertically to~allocate space. Its~relative position
 is~saved only on~this computer for~that gallery and~restored after navigation
 or~restart. Up/Down adjusts the~focused divider; Home restores automatic compact
@@ -2140,8 +2108,7 @@ updates, and~help controls. The~Watcher screen keeps the~selected folder path,
 watcher status, and~source-delete warning visible.
 If~the~configuration cannot be~read or~verified, startup stops before work
 begins. Preserve the~original file and~restore a~valid backup; a~missing file
-still starts with first-run defaults. Windows reparse points and~power-loss
-durability have not~yet been qualified.
+still starts with first-run defaults.
 Click \ui{Connect website} in~the~main window. Confirm the~suggested address
 from the~saved API connection or~enter the~PHP Gallery website address,
 including the~installation folder when present. Choose a~gallery after connecting.
@@ -2275,9 +2242,6 @@ omit this permission. The~operator command
 explicit current \texttt{--reconcile=FINGERPRINT} can~repair eligible version-two
 sidecar evidence and~retire its~marker after synchronized readback; it~does~not
 write the~database row or~revision. Version-one markers are~inspection-only.
-Candidate \texttt{8de8e50a} passed BASIC run \texttt{42107055888} and~WinApp
-run \texttt{42107055797}. Installed GUI, MariaDB, and~deployed behavior
-remain unqualified.
 An~active gallery listing link permits browsing listed public, non-sensitive
 photos. Supported servers offer explicit \texttt{presentation:read} consent
 in~the normal link flow for presentation settings and~visible music.
@@ -2488,7 +2452,7 @@ viewport update. Visible thumbnails load first, with a~bounded neighboring-row
 buffer for~quick reversals. Decoding stays in~a~worker and~Tk image updates
 stay on~the~GUI thread. Copied diagnostics include event/update counts, image
 creations/releases, cache hits and~the~longest viewport callback. These figures
-are~local observations; installed scrolling still needs manual qualification.
+describe local operations and~do not~measure installed performance.
 One thumbnail worker publishes ready images in~bounded serial batches without
 a~separate GUI polling wait between photos. Ready results and~decoded-cache
 hits attach in~small GUI slices; foreground work and~viewport changes interrupt
@@ -3064,9 +3028,7 @@ application restart.” WinApp saves the~choice in~the~background and~shows a
 restart hint in~the~status area after verification. The~optional
 \codeword{PHP_GALLERY_CANVAS_GRID} override takes precedence: unset follows the
 saved setting; exact \codeword{1} forces Canvas; exact \codeword{0} and any other
-present value select native widgets. The~2026-11-17 owner decision followed
-a~positive desktop scrolling experience; it~is~not a~statistical PASS or~a~general
-accessibility qualification.
+present value select native widgets.
 
 Embedded panels inherit the~central dialog surface and~button library; stacking
 does not define another skin. Capture progress retains its nonmodal overlay,
@@ -4321,22 +4283,6 @@ Errors stay visible; earlier PDFs remain intact.
 The~update notice resizes to~fit its wrapped status text and~complete button row
 when background checks change the~message. Text and~action-row backgrounds match
 the~window; the~primary \ui{Update} action remains distinct.
-
-The~independent uploader source targets 0.8.0. A~separately requested installer
-build will place the~installer and~matching generated
-\filepath{winapp-update.json} under \filepath{winapp/dist/0.8.0/}. The~installer
-and~metadata belong to~the~same hosted release. This build check
-does~not~replace
-acceptance testing of~the~installed Windows app or~the~simulator. Existing
-version folders, including 0.4.0, remain preserved.
-
-Develop integration compares the~complete installer inputs with current
-\texttt{main}. Changed WinApp runtime, assets, dependencies or~build inputs
-require a~version strictly greater than main's; tests, README and~instructions
-are~excluded. Several integrations may~keep the~same upcoming version while
-main retains its older version. After publication advances main, another runtime
-change needs another bump. Admission runs before FULL and~again before protected
-publication; release continues to~trust qualified develop.
 
 \subsection{Admin workspace}
 
@@ -5766,8 +5712,8 @@ to~reveal two compact outlined rows: \ui{Photo change speed} and~\ui{Transition
 speed}. Each range offers \ui{Fast}, \ui{Medium}, and~\ui{Slow}; the~current
 choice appears beside it. Both ranges run from Slow on~the~left to~Fast
 on~the~right. Arrow keys adjust a~focused range without navigating photographs.
-Actual input restarts the~inactivity timer. All controls, including optional
-developer diagnostics, disappear after inactivity even when a~range retains
+Actual input restarts the~inactivity timer. All controls disappear after
+inactivity even when a~range retains
 focus or~the~pointer rests over it. Dragging keeps controls visible until
 release; movement reveals them again.
 
@@ -6039,9 +5985,7 @@ The~automatic calculation excludes the~previous manual pan margins, so~reset
 and~width/page fitting keep the~PDF readable and~proportional even after
 resizing a~zoomed document. When document rendering fails, the~viewer offers
 the~original protected PDF. The~existing gallery visibility, password, and~NSFW
-authorization rules still guard viewing and~downloading. In~CI, the~required
-Chromium job retains the~detailed \codeword{browser-map.log} as~an artifact
-whenever the~document-viewer browser contract needs diagnosis.
+authorization rules still guard viewing and~downloading.
 
 Left and~Right arrows move by~one PDF page; holding either arrow continues
 at~a~controlled rate after the~previous page finishes rendering. Navigation
@@ -7222,14 +7166,6 @@ and~imported again. Imports are~accepted only when the~file is~a~JSON object
 containing text values, so~a~translator can~work on~the~pack without receiving
 access to~the~gallery server.
 
-For~developers and~maintainers, the~maintained catalogs live under
-\filepath{app/lang/}. JSON is~the~canonical editable format. English, Czech,
-German, and~Swedish PHP dictionaries are~retained only as~compatibility
-fallbacks for~installations that do~not~have the~corresponding JSON file.
-Server-rendered pages and~browser JavaScript use the~same active-language plus
-English-fallback model, so~a~translation does not~need to~be~duplicated
-in~separate front-end and~back-end catalogs.
-
 Custom CSS supports installation-specific visual refinement. Theme-generated CSS
 exposes validated variables and~computed selectors through a~dedicated route.
 Gallery branding can~override selected site-level assets while preserving
@@ -7471,13 +7407,7 @@ select a~card first. Open help remains available until dismissed.
 
 Migration callbacks use explicit database connections and~independent migration
 models. Replacing files does~not reload a~runtime model already included by~the
-updater; \codeword{require\_once} retains its~old definitions. Initial content
-evidence therefore uses a~separate bootstrap with fixed migration limits.
-FULL tests execute the~real callback after an~old-model/file-swap scenario with
-populated physical galleries, Smart Galleries, PDF and~music. They also cover
-the~previous seed symbol, replay, optional readiness deferral and~SQL rollback.
-Database owners run this vector on~disposable MySQL/MariaDB; source owners use
-an~isolated SQLite adapter. Fresh-install tests remain separate coverage.
+updater; \codeword{require\_once} retains its~old definitions.
 
 Schema changes live in~timestamped PHP files under
 \filepath{database/migrations/}. The~migration runner prevalidates pending
@@ -7866,10 +7796,9 @@ Preview, media and~failed responses cannot trigger work. Telemetry OFF
 and~central
 maintenance ownership remain respected; retention ages are~unchanged.
 
-\subsection{Runtime diagnostics, integrity, and~gallery benchmark}
+\subsection{Runtime diagnostics and~integrity}
 \index{Runtime diagnostics}
 \index{integrity checking}
-\index{gallery benchmark}
 
 \ui{Runtime diagnostics} provides a~copyable environment and~support view
 for~PHP, database-readiness classes, hosting limits, GD, Imagick/ImageMagick,
@@ -7886,47 +7815,11 @@ contain only capped operation/gallery identities and~safe state categories; use
 the~documented command-line recovery workflow for~an~explicit operation rather
 than~expecting the~diagnostics page to~move files.
 
-The~separate \ui{Development diagnostics} switch is~administrator-only. When
-enabled for~a~signed-in administrator it~adds viewer instrumentation
-for~preload, cache, memory, network, and~frame-timing work
-in~the~public/lightbox/fullscreen experience. It~does not~turn those diagnostics
-on~for~ordinary anonymous visitors. Keep it~off during normal ownership unless
-you~are~investigating rendering or~performance behavior; the~gallery benchmark
-also depends on~this development-diagnostics context.
-
-The~lightbox DEV dashboard opens as~a~compact overview. Use Freeze or~Resume
-to~hold or~continue observations, Collapse to~keep the~overview, and~Expand
-to~open separate pages for~media, preloading, graphs, viewport, and~lifecycle
-details. Pages fit the~available viewport without scrollbars, preserve your
-selected page during updates, and~remain within the~viewer in~native fullscreen.
-The~media page distinguishes the~displayed photograph from~a~pending navigation
-target and~shows loaded dimensions, displayed quality, and~requested quality.
-Source labels omit credentials, query parameters, and~fragments.
-
-The~three graphs have separate labeled scales: retained decoded-cache pixel
-estimates, cache entries and~active detached loads, and~animation-frame
-intervals with a~16.7~ms reference. Up~to~90 samples at~350~ms intervals cover
-about 31 seconds. The~pixel estimate excludes the~live image, GPU allocations,
-and~browser heap; frame intervals include scheduling and~background throttling
-rather than measuring render cost alone. A~past successful decode does~not~prove
-that the~viewer still retains that image. Unsupported browser measurements show
-an~unavailable marker. Diagnostics observe existing work without requesting
-extra media or~metadata; closing stops monitoring and~teardown removes
-the~panel. When DEV is~off, the~dashboard module is~not~loaded.
-
 The~Admin \ui{Integrity} workflow checks integrity-managed core files against
 the~installed manifest and~helps identify incomplete or~unexpected deployment
 changes. It~is~a~runtime verification tool; coordinated backups are~still
 required because an~integrity manifest does~not~contain user photographs
 or~replace recovery media.
-
-When development diagnostics are~available, a~signed-in administrator can~start
-a~\ui{Public gallery load benchmark} for~the~current gallery. The~browser loads
-the~gallery several times in~a~hidden same-origin frame using an~anonymous
-preview, combines PHP render counters with browser navigation timing, and~then
-offers the~benchmark log as~JSON. Use the~same gallery, presentation mode,
-and~network/cache conditions when comparing two changes; the~benchmark is~most
-useful as~a~before/after measurement rather than~as~a~universal score.
 
 \subsection{Scheduled site maintenance}
 \index{scheduled maintenance}
@@ -8012,22 +7905,13 @@ checkpoints remain unverified. OFF preserves the~registry and~progress;
 the~existing authenticated server continuation needs no open browser. A~killed
 chain still needs a~later restart opportunity.
 
-Registered disposable browser profiles and versioned release working copies have
-a fixed 24-hour lifetime. Use does not renew expiry. New browser profiles record
-creation; older workspaces use a filesystem-derived age anchor saved once.
-Pins and unsafe or busy ownership can defer physical removal. Persistent release
-preparation/qualification storage remains protected.
-
 The same Media and cache page adds \emph{Scan cache} and an explicit
 \emph{Clean eligible cache} approval for the exact preview. Inventory is
 non-destructive; continuation stays on the page. The compact table shows
 observed
 and eligible bytes by owner, candidate examples, partial scans and actual
-reclamation. Completed test audits and verified downloaded CI diagnostics expire
-after 24 hours; generated managed ZIPs remain available for seven days. New
-audit
-ownership markers also permit expired interrupted reports once their producer
-lease is free. Updater retention has no time limit: current installed files and
+reclamation. Generated managed ZIPs remain available for seven days. Updater
+retention has no time limit: current installed files and
 the latest successful rollback retain current/previous versions; active jobs,
 selected beta recovery and rollback sources remain protected. Older verified
 completed/cancelled work is reclaimable; failed jobs and unversioned legacy
@@ -8479,24 +8363,16 @@ thumbnail/metadata/cleanup/telemetry/log-archive tasks, and~yielding while
 the~Maintenance Center owns the~central mutation claim.\\
 Runtime diagnostics & PHP/hosting/database readiness,
 GD/Imagick/ImageMagick/format support, DNG policy, copyable support summary,
-administrator-only development diagnostics for~viewer
-preload/cache/memory/network/frame timing, and~development-only benchmark entry
-points.\\
+gallery edit-revision readiness, unresolved image moves, and~safe recovery
+diagnostics.\\
 Integrity & Installed core-manifest hash verification for~managed application
-files plus release-time manifest generation/validation; separate from~user-data
-backup.\\
-Gallery benchmark & Development-only authenticated browser benchmark that uses
-anonymous preview loads, same-origin hidden frames, server render counters
-and~navigation timing, then exports JSON for~before/after comparisons.\\
+files; separate from~user-data backup.\\
 Updater & Stable/beta discovery, cached patch notes, resumable durable jobs,
 Range download resume, archive/manifest verification, staging, rollback
 snapshot, activation, migrations, cleanup, locks/stale-lock recovery,
 retry/cancel before activation, file rollback after activation, stable
 restore/clean reinstall/beta install, CLI continuation, and~emergency
 \filepath{reset.php}.\\
-Production packaging & One portable PHP folder/ZIP builder, positive inventory,
-complete source-byte verification, release metadata and~core-manifest
-generation.\\
 \bottomrule
 \end{longtable}
 
@@ -8516,8 +8392,8 @@ after cooldown still needs an~eligible visit when the~host has no worker
 successor or~configured cron. See~\filepath{docs/AUTOUPDATE.md}.
 
 The~compact release summary keeps installed and~available versions, channel,
-status, and~the~main actions together; repository and~GitHub API details remain
-in~a~collapsed diagnostics section. When a~job completes, the~browser refreshes
+status, and~the~main actions together; detailed diagnostics remain collapsed.
+When a~job completes, the~browser refreshes
 the~summary from~local metadata in~place, keeps the~panel open and~the~URL
 unchanged, and~hides an~obsolete stable-update action. This refresh
 does~not~perform another GitHub check. If~it~fails, use the~status-refresh
@@ -8555,10 +8431,9 @@ including annotated tags. The~job persists this identity before transfer and
 downloads that exact production package directly, then verifies archive length,
 raw digest, structure and~target version. Missing or
 incomplete publication remains unknown and~creates no~job. Advanced tools
-retain explicit full-commit installation from~beta, develop or~feature sources.
-New explicit commit jobs stay on~their selected source archive. The~published
-asset fallback remains only for~older persisted jobs and~must match their
-original commit.
+retain the~explicit beta installation choice. The~published asset fallback
+remains only for~older persisted jobs and~must match their original source
+identity.
 Automatic stable installation requires a~strictly newer version; the~same or~an
 older published release remains available for~an~explicit stable return.
 Existing durable jobs keep their saved package identity and~checkpoints.
@@ -8674,19 +8549,11 @@ On~production, keep \codeword{display\_errors} disabled. See
 \subsection{Integrity manifest}
 \index{core manifest}
 
-\filepath{app/core-manifest.json} records the~application version and~hashes
-for~integrity-managed core files. The~local generator under
-\filepath{scripts/generate_manifest.php} calculates final hashes after runtime
-changes. Documentation and~user-data inclusion follow the~generator's
-established policy.
-
-During deterministic release preparation, the~manifest generator accepts
-the~optional \codeword{SOURCE_DATE_EPOCH} build timestamp for~its
-\codeword{generated_at} field; without it, normal generation uses the~current
-clock. The~hosted release workflow derives the~epoch from~the~release metadata
-and~uses it~for~both the~manual PDFs and~the~final manifest, so~identical
-prepared inputs retain reproducible timestamps. The~manifest still
-has~to~be~regenerated after changing an~integrity-managed application file.
+\filepath{app/core-manifest.json} records the~application version and~SHA-256
+hashes for~integrity-managed core files. The~updater checks these hashes before
+installation, while the~Admin integrity view can~compare installed files with
+the~recorded values. User photographs and~other gallery data are~not~part of
+the~manifest and~still require coordinated backups.
 
 \section{Optional background: how PHP Gallery works}
 \label{sec:architecture}
@@ -8700,8 +8567,7 @@ are~mainly relevant to~maintenance and~development; ordinary gallery
 administration does not~require them.
 
 The~generated module plan declares shared dependencies and~one canonical file
-order, preserving the~complete route closure and~include order. Keep dependency
-inputs and~the~generated plan together when changing routes. Request/session
+order, preserving the~complete route closure and~include order. Request/session
 adapters own transport access; language, navigation tokens, gallery grants, NSFW
 acknowledgement, and~flash behavior retain their established owners.
 The~lightbox separately owns navigation generations and~decoded resources, while
@@ -8736,8 +8602,6 @@ Shared Admin help and~factory-value markup belong to~the~existing
 \filepath{app/views/admin\_ui.php} owner; Maintenance sections remain deferred.
 Theme reuses the~complete gallery-access policy closure already needed by~its
 picker and~preview, while scoped saves use canonical mutation responses.
-These owners add no~logical module or~runtime file. Hosted preparation and~FULL
-verify the~unchanged duplicate-ownership limits.
 
 The~loader validates the~complete module plan in~each request. It~checks
 canonical layer/path order in~one pass, checks each selected physical path
@@ -8947,11 +8811,8 @@ that you are~authorized to~operate.
 \label{api352:scope}
 
 This reference describes the~existing gallery-scoped \codeword{pgu_} HTTP API. It
-is~intended for~independently written clients, not~only the~Windows uploader. The~reviewed
-baseline is~PHP Gallery \codeword{1.0.4}, commit
-\codeword{150160d3771f97f5b96dab86e98ac6fe5365ccb4}. This identifies the~source checked
-for~this edition; it~is~not~runtime version negotiation or~a~promise that every older
-installation has~every optional action.
+is~intended for~independently written clients, not~only the~Windows uploader.
+Optional actions depend on~the~features available in~the~installed release.
 
 Only explicit operations authorized by~a~gallery key belong here. Automatic browsing,
 server-wide gallery discovery/listing/search, filesystem discovery, Watcher traversal,
@@ -10407,436 +10268,7 @@ curl --silent --show-error --proto '=https' --max-time 120 \
   "$TARGET_BASE/index.php?page=gallery_migration_receive_complete"
 \end{lstlisting}
 
-\subsection{\texorpdfstring{Implementation map and~maintenance}{Implementation map and maintenance}}
-
-\label{api352:source-map}
-
-The~public contract above is~intentionally separate from internal function documentation.
-The~following source owners support verification of~types, gates and~error behavior.
-Preserve comments/docstrings and~review Markdown plus all four manual editions when changing
-these wire contracts. A~branch-only implementation is~not~automatically a~supported released
-API. Do not~add automatic browsing, server-wide listing or~browser-approved APIs merely
-because their routes exist. docs/API.MD is~the~English reference; the~corresponding manual
-chapters contain the~same technical content in~the~edition language.
-
-\begin{lstlisting}[language={}]
-app/bootstrap.php
-app/bootstrap/routing.php
-app/bootstrap/dispatch.php
-app/controllers/upload_automation.php
-app/services/upload_automation.php
-app/models/upload_automation.php
-app/views/upload_automation.php
-app/services/ai_image_analysis.php
-app/services/upload_flight_reports.php
-app/services/gallery_pdf_documents.php
-app/controllers/gallery_migration.php
-app/services/gallery_migration/versions.php
-app/services/gallery_migration/manifest.php
-app/services/gallery_migration/metadata.php
-app/services/gallery_migration/assets.php
-app/services/gallery_migration/target_setup.php
-app/services/gallery_migration/install.php
-app/services/gallery_migration/packages.php
-app/services/gallery_migration/jobs.php
-app/services/gallery_migration/recovery.php
-winapp/uploader/simconnect_location.py
-winapp/uploader/flight_delivery.py
-docs/HTTP_ENTRYPOINTS.md
-docs/COMPATIBILITY_LIFECYCLE.md
-docs/AGENTS.md
-docs/LATEX_BUILD.md
-\end{lstlisting}
-
 % END gallery-key-api reference (#352)
-
-\section{Optional reference for~developers}
-\label{sec:development}
-\index{development}
-\index{coding style}
-
-This reference is~for~people changing PHP Gallery itself. Owners who only need
-publication and~maintenance checks can~continue with Section~\ref{sec:testing}.
-
-\subsection{Repository organization}
-
-\begin{longtable}{>{\ttfamily}p{0.27\linewidth}p{0.65\linewidth}}
-\toprule
-\textrm{Location} & \textrm{Responsibility}\\
-\midrule
-\endhead
-app/controllers/ & HTTP controllers and~response coordination.\\
-app/services/ & Reusable domain and~infrastructure services.\\
-app/views/ & Layout and~reusable server-rendered view helpers.\\
-app/lang/ & Server and~browser translation catalogs.\\
-database/migrations/ & Timestamped schema evolution.\\
-public/assets/ & Framework-free JavaScript, CSS, and~public assets.\\
-scripts/ & Migration, integrity, deployment, and~maintenance utilities.\\
-tests/ & Standalone PHP and~focused JavaScript tests.\\
-winapp/ & Windows-specific tools and~integrations.\\
-winapp/gallery\_watch\_upload.pyw & Stable early-flag bootstrap for compatible launches.\\
-winapp/uploader/launcher.py & CLI dispatch and~desktop backend assembly.\\
-winapp/uploader/watcher/ & Watcher runtime, state, queue, recovery, workers, and~Tk UI.\\
-winapp/uploader/watcher/configuration.py & Watcher configuration policy.\\
-winapp/uploader/watcher/ui/settings/ & Watcher preferences, update, and~shutdown modules.\\
-winapp/uploader/imports/ & Manual import policy, preflight, and~upload workers.\\
-winapp/uploader/ai/ & Optional AI analysis, workers, heartbeat, and~runtime dependencies.\\
-winapp/uploader/linking/ & Linked transport, session, and~Tk UI ownership.\\
-winapp/uploader/flight/reports/ & Canonical flight report implementation; \texttt{flight\_report.py} remains a~legacy navigation/import facade.\\
-winapp/uploader/flight/ui/ & Flight feature behavior behind the~\texttt{FlightUI} composition entry in~\texttt{flight\_ui.py}.\\
-WinApp updater and installed verification & \texttt{self\_update.py}, \texttt{update\_ui.py}, \texttt{update\_helper.py}, \texttt{installer.iss}, Watcher settings under \texttt{watcher/ui/settings/}, and~\texttt{qualify\_installer\_updates.py}. Hosted upgrade checks use published WinApp 1.7.1 and~2.0.0 setups plus one exact candidate build; see \texttt{TESTING.md} at~the repository root.\\
-winapp/uploader/translation\_catalog/ & Flight report catalogs grouped by~locale and~interface domain.\\
-\bottomrule
-\end{longtable}
-
-For~new or~materially changed Admin interfaces, follow the~permanent visual
-guidance in~\filepath{docs/ADMIN_DESIGN.md}. It~defines the~compact media-player
-and~WinApp direction and~feature-scoped CSS review.
-
-\subsection{Coding conventions}
-
-New PHP files use strict types and~four-space indentation. Controllers
-coordinate request behavior, while services own reusable logic. New JavaScript
-and~CSS remain framework-free and~belong under public assets. Migrations use
-timestamp-prefixed filenames. Existing explanatory comments, docstrings,
-and~PHPDoc receive preservation and~correction as~behavior evolves.
-
-Declaration docstrings are~required for~named functions, methods, and~class-like
-declarations, including interfaces, traits, and~enums. Place PHPDoc/JSDoc
-immediately above the~declaration and~Python docstrings first inside its~body.
-Named functions and~methods need a~factual purpose summary, a~typed
-and~described parameter entry for~each explicit parameter, and~a~typed return
-entry, including void. Classes need a~factual purpose summary. Anonymous
-functions, closures, arrow functions, callbacks, variables, constants, and~class
-properties do~not~require declaration docstrings; named declarations nested
-inside callbacks remain checked. File attribution, native signature typing,
-operational-policy comments, and~parser coverage remain separate requirements.
-
-Atomic modules should own one cohesive responsibility. Shared contracts deserve
-normalized inputs, explicit outputs, and~focused tests. Dynamic Admin and~public
-fragments require lifecycle-safe setup and~teardown.
-
-\subsection{Authoring code before source checks}
-
-Readability guidance covers code, TeX and~Markdown source. Prefer handwritten
-lines near 80 display columns; consider natural breaks at~81--100 and~seek
-readable splitting above 100. This is~advice, not~a~maximum or~CI gate. Put
-lengthy arguments and~collection entries on~separate indented lines, group
-conditions and~separate logical steps/declarations with idiomatic blank lines.
-Wrap documentation prose at~existing spaces while preserving paragraphs,
-TeX commands, non-breaking bindings and~Markdown structure. Preserve semantics,
-types, comments and~docstrings; allow necessary longer literals and~URLs.
-
-For~an~optional whole-tree report, open \ui{Code readability report}
-in~GitHub Actions, choose \ui{Run workflow} and~select only the~branch.
-Its~workflow, checker, rules and~source use that branch's exact event SHA;
-the~summary records the~branch/SHA. Download the~artifact for~complete HTML,
-Markdown, JSON and~per-file diagnostics covering PHP, JS, MJS, Python, CSS,
-TeX and~Markdown. Findings never fail CI or~rewrite source; tooling failures
-remain visible. The~workflow appears in~the~sidebar after reviewed
-default-branch installation. Rules, exclusions, Unicode/tab measurement
-and~focused examples are~in~\filepath{docs/CODE_READABILITY.md}; the~central
-optional audit profile is~\codeword{readability}. Required qualification
-remains unchanged.
-
-\filepath{AGENTS.md} makes User Experience First binding for proposals,
-implementation and~review. Define measurable user outcomes and~verify the
-interaction and~its recovery paths using~\filepath{docs/PRODUCT_DESIGN_PRINCIPLES.md}.
-
-The~canonical \filepath{AGENTS.md} requires each named declaration
-and~its~complete documentation in~the~same edit. Start with a~factual purpose
-before tags, document every explicit parameter (including defaults and~added
-parameters), actual return variants and~concrete collection/object shapes.
-PHP/Python native types remain independent. Anonymous callbacks need
-no~declaration docstring; named declarations inside them still do. Runtime
-policy sites independently need purpose, type, units, scope, consumers
-and~rationale immediately before the~site. Checked examples
-in~\filepath{docs/AGENT_AUTHORING.md} are~parsed by~the~existing scanners
-in~a~registered regression, with negative fixtures preserving failures
-for~incomplete contracts.
-
-Python sources consistently use typed Google-style \texttt{Args:} and
-\texttt{Returns:} sections. Each parameter entry names the~argument, its~type
-and~its~actual meaning; procedures document \texttt{None}. Native annotations
-remain independent. Legacy tag inputs stay supported by~the~scanner
-for~compatibility, while authored Python docstrings use one consistent format.
-
-GitHub Actions runs the~source preflight before hosted preparation. Coding
-agents follow CI-first: identify the~current authorized working branch and~HEAD,
-verify task-scoped branch/push access, finish source/tests/documentation, commit
-and~push that exact branch. Never directly mutate \codeword{develop}
-or~\codeword{main}. Missing authorization or~CI access is~BLOCKED. Local audits,
-generators and~test loops are~exceptional diagnostics, not~routine handoff
-gates. Hosted CI retains the~immutable merge-base with \codeword{origin/main};
-releases retain the~previous stable tag. Red or~slow CI does~not~justify
-local-only qualification.
-
-A~requested implementation or~fix authorizes automatic creation/checkout
-of~a~suitable codeword{feature/*} branch from verified codeword{origin/develop},
-commits, exact branch push and~hosted BASIC. Routine branch permission needs
-no~repeat question. Integration, squash, release, tags and~publication still
-require separate explicit approval under ilepath{AGENTS.md}.
-
-For~disposable MySQL diagnostics, \filepath{scripts/gallery_workflow_mysql.php}
-offers \codeword{--audit-php-regression} through the~central PHP regression
-suite. Isolate the~checkout separately to~isolate its~cache as~well.
-
-The~focused \codeword{gallery-request} suite selects existing PHP
-regressions from the~central registry: thumbnails, public URL rewriting,
-Smart Galleries, telemetry, Admin reports, sessions, access/NSFW policy
-and~runtime modules, plus central audit evidence and~feature-policy
-core/adapters. The~disposable CI selector \codeword{--gallery-request}
-delegates to~\codeword{--audit-gallery-request}; every selected child must PASS
-without hidden SKIPs. The~read-only workflow
-\filepath{.github/workflows/gallery-request-performance.yml} preserves feature
-history, pins PHP~8.1/MariaDB~10.11 and~PHP~8.5/MySQL~8.4 to~the~event SHA
-and~frozen main merge-base, and~prepares/checks all~three generated metadata
-files. Retain complete artifacts, exact-source identity, compact reports
-and~child logs. Persist outputs only on~the~authorized feature branch; its~new
-SHA needs fresh BASIC, hosted re-preparation and~byte equality with persisted
-outputs. BASIC, focused correctness and~FULL remain separate; protected
-integration, squash and~publication need separate authorization.
-The~optional \filepath{scripts/gallery_http_compare.py} compares exact clean
-ancestral baseline/candidate sources through pinned localhost: five alternating
-blocks, thirty waves per~arm, C1/C2/C4/C8, response timings and~markup hashes,
-without user cookies. Run~it~outside the~sandbox; it~preserves the~feature ref
-and~restores checkout without reset/force. Observations do~not~prove server/
-OPcache reload or~replace hosted qualification. See~\filepath{TESTING.md}
-and~\filepath{docs/performance/gallery-http-comparison.md}.
-For~any~\texttt{same} session case, supply
-\filepath{--session-cookie-name} with the~installation's explicitly configured
-PHP session cookie name, never its~value. Admit a~synthetic session through
-a~warmup request without cookies and~require a~matching \texttt{Set-Cookie}
-response before measured reuse. Do~not~import browser cookies or~retain cookie
-values in~evidence. Missing or~mismatched admission invalidates the~entire
-same-session cohort.
-
-Hosted qualification covers PHP/Node/WinApp tests, source contracts, required
-Chromium, real MySQL/MariaDB workflows, PHP compatibility and~required
-Linux/Windows package checks; macOS runs independently as~an~advisory check.
-Every mandatory job and~the~exact-SHA gate must pass. The~release workflow
-compiles all~four PDF manuals once after the~final source edits, not~during
-routine development.
-
-The~optional \codeword{watcher-tk-performance} audit measures the~existing
-Tkinter/ttk interface with synthetic offline data on~a~hosted Windows runner.
-Its~versioned protocol separates cold and~warm application caches, records
-the~exact source and~runner environment, and~requires repeated baseline
-measurements before optimization. Final comparisons pair unchanged baseline
-and~candidate processes on~the~same VM. Callback completion and~Tk submission
-do~not~prove physical-screen presentation or~absence of~flicker. Raw measurements
-and~uncertainty remain separate from functional qualification; this experiment
-grants no~merge or~release authority.
-
-A~measurement push must begin its~commit message with
-\codeword{[tk-measure]}. Markers inside retained squash history do~not~request
-new measurements. Feature cleanup cancels older functional and~benchmark
-runs only on~the~owned feature branch; it~excludes same-SHA measurements.
-
-The~scrolling protocol reuses the~optimized control from~PR~398. The~primary
-matrix admits 100, 500 and~2,000 photos through 64-item pages. It~requires
-12 pilot, 60 repeated-baseline and~120 paired-comparison processes. The~5,000-photo
-case is~a~separate stress test; its~reported timeout does~not~block P1.
-A~valid repeated primary baseline permits the~Canvas prototype, followed
-immediately by~targeted hosted checks and~an~orientational A/B observation.
-The~earlier four-extent attempts below remain historical failures. Initial geometry is~900×680 at~origin; resize uses 640
-and~960 client pixels at~origin after screen/maxsize checks and~before the
-unchanged strict-width wait. The~full-16 pilot (run~44011416072, workflow/
-harness SHA \codeword{01379b6b78ca178d1b87d892c2a3ef27fb830d3f}) and~targeted
-pilot (run~44012529759, SHA
-\codeword{9d4ea91b0766032aef3153939da06892cce8d23b}) are invalid attempts.
-The~targeted run requested 1,100 pixels, but~Windows constrained the~client to
-1028×680; strict width waiting hung although all~24 visible items were loaded
-with no~queued work or~active worker. The~driver publishes the~complete
-\codeword{summary.md} and~concise JSON in~the~Actions job summary.
-Application baseline A is~\codeword{ab245719ddf65ccba51a83ac10564a795a03dee9};
-workflow/harness SHAs are separate. No~baseline is accepted; Canvas changes
-remain gated. Tk feedback does~not~prove physical presentation.
-
-The~recorder separates setup from timed interactions. It~counts actual Tk
-operations in both phases, aggregates setup callback timing as fixed
-count/total/maximum values and~keeps mount, first-page, first-viewport and
-full-catalogue timings separate. Measured cold/warm scroll events begin after
-catalogue admission; warm priming is~excluded. The~20,000-event cap and~90/
-2,400-second deadlines remain unchanged; measured-event truncation still fails.
-
-Fixture setup uses a deterministic stored archive generated once per benchmark
-driver. Each independent child verifies the archive and dataset identity, then
-loads its requested catalogue in its own process with separate application
-profiles and caches. Shared preparation and child archive loading are separate
-metrics. The~scenario timer starts after verified loading and ends before
-lifecycle; the~complete child interval includes loading and teardown. GUI startup timings
-and the primary scroll CPU interval are unchanged. Two repeated P0 pilot runs
-and the formal 120-process comparison are accepted. The comparison passed the
-central audit, but G4 remains a historical NO-GO for general performance
-qualification; the 2026-11-17 owner decision does not reclassify it. After the
-user's positive desktop scrolling experience, Canvas became the persisted
-default for new profiles and legacy profiles missing the setting. Explicit
-saved False retains native widgets. Tk proxy metrics do not measure physical
-display presentation or establish screen-reader parity.
-
-The~Phase~2 WinApp responsiveness protocol uses the~central
-\codeword{watcher-tk-performance} suite on~GitHub-hosted Windows. It~records
-an~immutable baseline and~paired runs for~Watcher, Import, Photos, and
-Lightbox with~isolated synthetic profiles. The~workflow retains raw samples,
-software feedback, and~resource measurements alongside failed cells.
-
-The~Watcher retains its monitor indicator and~updates captions and~controls
-when their displayed values change. Activity records keep their order.
-A~batch displays its latest footer entry, and~the Activity table
-synchronizes the~retained records when its panel becomes visible.
-The~inline diagnostic log shows recent lines. Open log file accesses
-the~rotating log.
-
-Import publishes saved progress in~batches and~updates only changed rows
-within the~display limit. Activity prepares job history and~selected import
-details in~the~background. Opening a~pane displays the~current progress.
-
-WinApp Lightbox prepares picture previews on~a~background worker and
-publishes the~settled view at~full resampling quality. The~toolbar and~status
-can update while the~photo stays visible.
-
-Metadata admission, Tk idle feedback, and~settled
-viewports remain separate measurements. Select the~allowlisted
-\codeword{issue_399_tk_protocol.json} through
-\codeword{PHP_GALLERY_TK_PERF_PROTOCOL}. The~planned profile
-\codeword{issue_399_tk_cache_protocol.json} is~not yet implemented or selected,
-and~no cache-capacity results exist. It~is~intended to
-compare 16~MiB/256 entries with 256~MiB/4,096 entries for each fixed renderer,
-over 100, 500 and~2,000 photos in cold/warm states and ten independent matched
-process pairs per cell. The~single session-shared decoded-PIL LRU uses
-conservative 4-byte-per-pixel accounting; this is not an RSS limit and excludes
-allocator, Tk and widget overhead. PhotoImages may be recreated when bounded Tk
-slots re-admit photos; an~eligible PIL hit avoids decode only. Session entries
-survive gallery switches and clear at workspace/session teardown; a standalone
-viewer cache clears on close. Disk/photo-detail quotas and~TTL are unchanged.
-The~planned full down-and-back and repeated sweeps must request all N thumbnails;
-the return phase must reopen and sweep the original N-photo gallery. The~100-photo
-lifecycle sample is not a~2,000-photo capacity result. Planned per-process
-summaries include hit/miss/eviction/decode counts, PhotoImage publication
-P95/P99, CPU and peak RSS; GUI events are not independent samples. Timeout,
-missing counters or truncation blocks qualification; the existing 90~second child
-and 2,400~second driver deadlines and~20,000-event cap stay fixed. The~5,000-photo
-case remains separate nonblocking stress. No cache-capacity result exists; this plan does~not change G4's historical NO-GO. Separately, the~2026-11-17 owner decision makes the~persisted option
-\codeword{experimental_canvas_gallery_renderer} default to~Canvas for~new
-profiles and~legacy profiles missing the~key; explicitly saved False remains
-native widgets. The~choice is~resolved at~startup. Its exact label is “Experimental
-Canvas gallery renderer”; its help is “Use experimental virtualized Canvas
-rendering for photo galleries. Requires application restart.” Changes require a
-restart. \codeword{PHP_GALLERY_CANVAS_GRID} overrides the saved value: unset
-uses it, exact \codeword{1} forces Canvas, exact \codeword{0} forces native
-widgets, and any other present value forces native widgets. The~feature's native checks require
-\codeword{[winapp-full]} or~manual dispatch.
-
-The~WinApp partition coordinator discovers the~complete test inventory once.
-Each child loads only its~assigned local modules and~must report every selected
-identity. Module/class fixtures, the~complete disjoint identity proof and~the
-existing child/coordinator deadlines remain required.
-Fourteen serial processes give the~viewer two slices and~keep four measured
-classes, the~paired native visual suite and~the~Tk shell focus class isolated.
-Native Watcher restart uses two process groups for late recovery and~tray exit,
-and for regular retry and~uncertain upload recovery. Four deterministic,
-class-preserving shards contain the~remainder. Each process receives
-explicit source/test import roots.
-
-When native visuals are selected, macOS first retains the~ordinary audit from
-the~exact source SHA, then runs the~delegated visual suite on~a~separate fresh
-runner. The~central audit verifies the~clean source, Python runtime and~complete
-delegated identity set before using that artifact. No~ordinary socket-bearing
-tests run on~the~visual host before capture, and~the~job never changes macOS
-privacy permissions or~dismisses system prompts. Without visual selection, the
-existing advisory macOS ordinary run remains unchanged.
-
-The~hosted portable WinApp job installs the~constrained
-\filepath{winapp/requirements-core.txt} in~the~audit interpreter. Pillow is
-required for~the~tray-badge pixel fixture in~that job. Dedicated Qt jobs use
-the~complete source requirements.
-
-The~title-picture regression extends the~already registered Admin side-panel
-delegation and~browser lifecycle suites, plus the~existing gallery edit
-concurrency HTTP/database suite. These fixtures remain under
-\filepath{scripts/audit.php}; they add no~YAML test owner or~alternate runner,
-and~the~protected evaluator registry is~unchanged.
-
-Reports record source HEAD, resolved comparison SHA and~dirty state. A~modified
-checkout is~feedback, not~clean-commit qualification. The~linked
-\filepath{source-failures.md} lists all~failed changed-source findings, blockers
-and~findings in~over-budget categories; complete value-free JSON retains
-the~evidence and~historical debt stays identified. Candidate workflows upload
-these together. Repair the~whole batch before rerunning; unchanged input
-is~not~a~repair. Finish all~four manual sources and~push the~authorized working
-branch. Hosted Candidate preparation regenerates artifacts after the~final edit
-and~runs the~mandatory full CI matrix for~the~exact prepared SHA. Record SHA,
-base, profile/result and~material incomplete coverage. Measure first-attempt
-results and~repair cycles from actual reports; expected savings remain unknown
-until observed.
-
-\subsection{Adding a~feature}
-
-A~typical feature change follows this sequence:
-
-\begin{enumerate}
-  \item Trace current implementation and~identify the~owning controller,
-  services, views, browser modules, persistence, and~tests.
-  \item Define access, CSRF, scope, fallback, migration, and~no-JavaScript
-  contracts.
-  \item Add focused services and~route integration.
-  \item Add append-only migration work where persistent schema changes
-  are~required.
-  \item Add translated interface strings.
-  \item Add focused automated tests and~documented manual verification.
-  \item Update permanent Markdown references and~all~four TeX manual sources
-  whenever current user, administrator, architecture, or~maintainer guidance
-  changes.
-  \item Hosted Candidate preparation runs
-  \filepath{scripts/prepare_candidate.php} and~its read-only check: runtime
-  modules, indexed production inventory and~complete-byte integrity hashes
-  are~generated in~dependency order. It~commits only changed artifacts back
-  to~the~same authorized branch, refuses concurrent writers, and~qualifies
-  the~exact resulting SHA. Agents push focused source commits and~inspect CI;
-  they do~not~duplicate generation locally.
-  \item Report the~GitHub Actions URL, checked working branch, exact prepared
-  candidate SHA, immutable comparison base, required job results and~manual
-  or~missing coverage. A~stale, missing, skipped, cancelled, failed or~blocked
-  mandatory job is~not~green qualification. Fix source and~push the~same branch
-  for~fresh CI.
-\end{enumerate}
-
-\subsection{Preparing source candidates for~CI}
-
-Atomic source commits are~allowed during development, but~qualification must use
-a~candidate whose generated artifacts match the~exact source revision. Permanent
-technical documentation is~part of~the~source edit. Changes to~administrator
-behavior, architecture, runtime ownership, security, packaging, or~CI also
-require reviewing all~four TeX manual editions, not~only user-facing pages.
-Routine development leaves \filepath{PATCH_NOTES.md} and~the~tracked manual PDFs
-unchanged.
-
-Preparation in a temporary CI checkout does not update the local checkout.
-Persist all three canonical outputs on the feature branch and require final-SHA
-hosted re-preparation to reproduce them before claiming a runnable checkout.
-Startup checks every registered route, including optional routes with a disabled
-capability. When localhost smoke is explicitly requested, reload the exact mount
-and a content page after persistence; correlate any error reference with the PHP
-emergency log and repeat the browser check after repair.
-
-\begin{enumerate}
-  \item Hosted Candidate preparation runs
-  \filepath{scripts/prepare_candidate.php} and~its read-only check: runtime
-  modules, indexed production inventory and~complete-byte integrity hashes
-  are~generated in~dependency order. It~commits only changed artifacts back
-  to~the~same authorized branch, refuses concurrent writers, and~qualifies
-  the~exact resulting SHA. Agents push focused source commits and~inspect CI;
-  they do~not~duplicate generation locally.
-  \item Report the~GitHub Actions URL, checked working branch, exact prepared
-  candidate SHA, immutable comparison base, required job results and~manual
-  or~missing coverage. A~stale, missing, skipped, cancelled, failed or~blocked
-  mandatory job is~not~green qualification. Fix source and~push the~same branch
-  for~fresh CI.
-\end{enumerate}
-
-The~current qualification and~release assembly sequence is~described
-in~the~maintainer verification section and~\filepath{RELEASE.md}.
 
 \section{Checking your gallery before publication}
 \label{sec:testing}
@@ -10873,96 +10305,6 @@ Ask another person to~try the~gallery without instructions. Their first click
 and~first question often reveal navigation or~wording that felt obvious only
 to~the~owner.
 
-\subsection{Automated checks for~software maintainers}
-
-The~central audit covers clipboard MIME/name handling and~synthetic browser
-paste events, ordinary multipart upload and~panel persistence. These fixtures
-do~not~read the~operating-system clipboard. Record actual Windows
-Chrome/Edge/Firefox, Linux Chromium/Firefox and~macOS Safari/Chrome/Firefox
-results using the~manual matrix in~\filepath{TESTING.md}, for~both browser
-and~server preparation on~direct-page and~side-panel forms. Unexecuted checks
-remain pending.
-
-The~registered miniature tests cover bounded raster headers, cancellation
-and~resource disposal. The~Chromium fixtures also check 100-item FileList
-parity, a~320-pixel drawer, reset/navigation cleanup, focus and~classic/prepared
-retry without duplicate ingestion. Observed URL/decode counts
-are~not~a~whole-process memory measurement; real OS clipboard delivery
-and~Firefox/Safari checks remain manual.
-
-Based on~hosted timeout evidence, the~Windows feature job uses
-\codeword{php scripts/audit.php --suite=winapp-partitioned}. It~places all
-cases from \codeword{test_native_gallery_viewer.py} into two child slices and
-keeps the~measured classes in~separate processes. Two restart groups and
-four class-preserving children cover the~remaining inventory.
-All fourteen serial processes retain the~existing
-90-second child limit; the~coordinator has a~480-second outer bound for these
-child caps and~inventory/report handling. The~central
-audit verifies every schema-1 report and~the~complete disjoint test-ID
-union before merging actual outcomes. Missing, timed-out, malformed, duplicate
-or~unsuccessful evidence fails. The~ordinary full-suite owner keeps its
-existing single-process behavior and~limit. Earlier full-process and~two-,
-three- and~four-partition timeouts remain failed runs.
-The~optional \codeword{winapp-simbrief-preview} suite runs the~Photos scenario
-on~Windows and~retains screenshots before and~after loading a~test plan.
-Selected-child logs flush the~full failure traceback immediately after each
-FAIL/ERROR terminal record, preserving its~reason if~a~later timeout prevents
-the~final JSON report.
-The~opt-in \codeword{winapp-watcher-capacity} suite measures synthetic journal
-sizes from 1,000 through 19,900 generations, including durable I/O, reconciliation,
-consumer lock contention, a~Tk event-loop heartbeat and~memory. It~uses no~network;
-the heartbeat is not a~full-application rendering measurement.
-After a~capacity refusal, legacy Tk uses a~profile record to~block a~new startup
-whose initial scan overlaps the~old capture root, across target changes. Keep
-the~exact old session and its accepted or~uncertain originals under review.
-For files verified never admitted, start Watcher on a~separate empty folder,
-wait for its ready baseline, and~only then move those files into it; a~pre-filled
-folder is excluded at startup. Authorized normal Import may select only files
-positively known never admitted after the~old writer's protection permits it.
-
-The~manual \ui{WinApp diagnostics} workflow runs on~the~selected feature SHA.
-Use \codeword{gallery} for~Windows gallery checks, with optional before/after
-Qt screenshots and~installed upgrades. On~Linux and~Windows,
-\codeword{ui-regression} exercises the~native UI and~\codeword{watcher-recovery}
-checks Watcher recovery alongside separate source contracts.
-On~Windows, enable \codeword{watcher_liveness} under
-\codeword{watcher-recovery} to run the~centrally selected native Tk/Qt
-lifecycle regressions instead of the~complete recovery partitions. Missing
-toolkits or~skipped selected fixtures fail this focused result.
-Qt and~Tk process-restart cases run in~separate jobs within the~same audit limits.
-\codeword{browser-diagnostics} runs only the~central
-\codeword{php scripts/audit.php --suite=browser-map} and~retains reports
-and~screenshots. Each~profile has its~own concurrency group per~branch.
-Integration qualification requires the~complete FULL matrix.
-Interactive fixtures activate their own browser tab before trusted input;
-emulated DOM focus alone does~not prove native fullscreen entry.
-
-For~coding agents, GitHub Actions is~the~default and~authoritative verification
-environment (CI-first). The~central audit commands below describe the~hosted
-runner; agents do~not~execute them locally by~default. Focused local
-reproduction is~reserved for~an~observed environment-specific CI failure,
-genuinely inaccessible CI or~an~explicit request. Local evidence never replaces
-required hosted coverage.
-
-\begin{lstlisting}[language=bash]
-# Hosted source feedback (exceptional local diagnosis only):
-php scripts/audit.php --profile=release-preflight
-php scripts/audit.php --profile=quick
-# Hosted full source qualification:
-php scripts/audit.php --profile=full
-# Hosted authoritative release job:
-php scripts/audit.php --profile=release
-\end{lstlisting}
-
-The~current qualification and~release assembly sequence is~described
-in~the~maintainer verification section and~\filepath{RELEASE.md}.
-
-The~registered breadcrumb Theme test compares the~Theme and~physical-gallery
-style lists in~\filepath{docs/ADMIN_SETTINGS_INVENTORY.md} with
-\codeword{breadcrumb_style_registry()}. It~also protects the~\codeword{chevron}
-fallback and~the~gallery-only \codeword{inherit} sentinel. When adding a~style,
-update both documented lists; \codeword{inherit} is~not~a~Theme visual style.
-
 \subsection{Manual browser verification}
 
 \subsubsection{Network and~interaction checks}
@@ -10978,49 +10320,6 @@ mode should expose a~small active candidate and~inert larger candidates before
 activation, then perform at~most the~documented concurrent upgrades for~relevant
 cards. Check layout stability, cache reuse, error fallback, lightbox
 interaction, maps, voting, protected media, and~direct links.
-
-\subsection{Release hygiene}
-
-Follow \filepath{RELEASE.md} for~the~complete release sequence. Compare
-the~exact previous stable tag, complete the~release notes and~permanent
-documentation, and~align all~four maintained manual editions. Rebuild each PDF
-with the~indexed multi-pass sequence in~\filepath{docs/LATEX_BUILD.md} and~check
-compiler success, references, index entries, and~layout warnings. Visual PDF
-review is~reserved for~an~explicit request or~diagnosis of~a~concrete layout
-problem; routine successful builds need no~additional visual-approval gate.
-
-The commands in this section describe hosted release ownership and the retained
-local maintainer recovery path. Normal preparation and qualification run on
-GitHub; agents do not execute these commands locally by default. Local recovery
-requires an explicit request or genuinely unavailable CI and remains BLOCKED /
-not CI-qualified until hosted evidence exists. The later review workflow
-performs protected merge and tagging; GitHub Release publication stays manual.
-
-The~current qualification and~release assembly sequence is~described
-in~the~maintainer verification section and~\filepath{RELEASE.md}.
-
-Create a~production folder or~ZIP only when explicitly requested; hosted release
-assets use the~same PHP builder automatically. Pass the~candidate epoch with
-\codeword{--timestamp} for~deterministic metadata. The~builder refuses stale
-manifests and~existing outputs; \filepath{scripts/release_files.php} inspects
-membership only. Required Linux/Windows packaging owners cover the~real builder
-independently of~the~database matrix; macOS repeats the~same suite in~a~separate
-advisory run. The~main-only locked TinyTeX cache warmer requires reviewed
-installation before release branches can~reuse its exact key. A~CMS-only release
-does~not~require a~new WinApp installer. Commit, tag, publish, upload,
-and~deploy require explicit authorization. CI tests PHP 8.1 as~the~compatibility
-floor and~PHP 8.5 as~the~newest representative. All~three database variants run
-on~PHP 8.5; historical evidence retains its actual versions.
-
-During ordinary development, update all~four \codeword{.tex} sources together
-and~review their actual explanations; do~not~rebuild the~tracked PDFs after
-every change. The~PDFs may~lag behind the~sources until final release
-preparation. Automated version/date replacement is~not~semantic documentation
-generation: maintainers must add new feature, security, compatibility,
-and~operational content in~English, Czech, German, and~Swedish themselves.
-
-The~current qualification and~release assembly sequence is~described
-in~the~maintainer verification section and~\filepath{RELEASE.md}.
 
 \section{Making the~gallery feel fast}
 \label{sec:performance}
@@ -11047,7 +10346,7 @@ policy, branding assets, and~the~selected renderer all contribute.
   staged sharpening suits the~collection and~browser mix.
   \item Place the~gallery on~hosting geographically close to~its main audience
   where practical.
-  \item Test with an~empty cache. A~warm developer browser can~hide expensive
+  \item Test with an~empty cache. A~previously loaded browser cache can~hide expensive
   first-visit transfers.
   \item Check PHP/database latency separately from image-transfer time before
   assuming that every slow gallery is~a~thumbnail problem.
@@ -11056,33 +10355,10 @@ policy, branding assets, and~the~selected renderer all contribute.
 \subsection{Slow-connection test}
 
 Open the~gallery in~a~private browser window, select a~representative mobile
-viewport, enable network throttling in~developer tools, and~reload with an~empty
+viewport, enable the~browser's network throttling controls, and~reload with an~empty
 cache. Watch the~order in~which the~page, covers, visible cards, and~later image
 upgrades arrive. Repeat with the~renderer or~page-size setting you intend
 to~compare; otherwise cached files make the~comparison unreliable.
-
-\subsection{Technical measurements for~maintainers}
-
-Public render profiling and~browser diagnostics are~useful when a~subjective
-report needs numbers. Record at~least:
-
-\begin{itemize}
-  \item time to~first byte and~server-side render duration;
-  \item HTML transfer size;
-  \item request count and~bytes transferred for~initial thumbnails;
-  \item time until the~largest visible content has~settled;
-  \item layout shifts while cards and~media load;
-  \item main-thread work attributable to~browser modules;
-  \item number and~size of~progressive candidate upgrades;
-  \item database-query totals from the~development profiler where available;
-  \item image decode/memory pressure when testing very large originals or~deep
-  lightbox zoom.
-\end{itemize}
-
-The~development profiler and~captured benchmark records are~intended
-for~before/after comparisons across renderer modes and~gallery layouts. Use
-representative high-density screens and~constrained connections rather than
-relying only on~a~fast desktop with a~warm cache.
 
 \section{Troubleshooting}
 \label{sec:troubleshooting}
@@ -11129,13 +10405,6 @@ Version~\version{} does~not~need triggers, stored routines, \codeword{SUPER},
 If~the~bounded error remains, inspect Runtime Diagnostics and~give the~request
 reference to~the~maintainer or~hosting provider; do~not~paste database
 credentials or~raw production data into a~support report.
-
-\subsection{PDF manual compilation fails}
-
-Run the~commands in~\filepath{docs/LATEX_BUILD.md}. Confirm \codeword{pdflatex}
-and~\codeword{makeindex} are~installed. A~first MiKTeX run may~request common
-packages. Delete ignored intermediate build files after a~failed package
-transition and~repeat the~documented sequence.
 
 \section{Backup and~recovery checklist}
 \label{sec:backup}
@@ -11188,182 +10457,6 @@ copying secrets into reports. Use \filepath{docs/RECOVERY_OFF_HOST.md}
 for~the~full
 procedure. Updater file rollback still does~not~reverse database migrations.
 
-\section{Maintainer verification and~release evidence}
-\label{sec:release-evidence}
-
-\subsection{Source qualification and~selected feature workflows}
-
-Feature pushes and~the~final squash receive BASIC syntax and~declaration checks.
-In~GitHub Actions, choose \ui{Integrate into develop}, select main
-or~the~intended
-feature in~\ui{Use workflow from}, and~select the~source branch. The~owner's
-explicit dispatch runs that revision's actual workflow, audit and~tests.
-Changes to~tests or~registries need no~preliminary installation on~main.
-
-The~source is~one commit above observed develop. Hosted preparation generates
-runtime modules, inventory and~manifest, folds changed generated data into
-the~final candidate and~obtains fresh BASIC. A~separate authority checkout
-inspects the~clean candidate. FULL retains all~27 required native owners:
-shared source contracts, portable Node/WinApp, Linux/Windows packaging,
-four shards for~each~of~three databases, four shards for~each PHP
-8.1/8.5 source environment, required Chromium and~the~aggregate.
-Missing, failed, cancelled or~skipped mandatory owners block integration.
-
-After preparation, the~selected feature workflow dispatches macOS packaging
-as~an~independent advisory run on~the~same exact candidate and~base. It~executes
-the~central package suite and~retains its~actual result and~diagnostics.
-Runner queues, timeout, cancellation, failure or~dispatch refusal never block
-integration. Separate concurrency and~check names protect required FULL.
-Historical owner contracts 1--3 keep their original mandatory macOS proof;
-authenticated immutable workflow bytes determine the~applicable contract.
-
-Successful execution is~sealed before the~protected non-force fast-forward.
-\codeword{qualify_only} retains qualification without writing develop.
-Supply its~run ID as~\codeword{qualified_run} to~publish the~identical
-candidate, complete input tree and~base without another FULL. Changed inputs
-require new execution. The~publisher still checks actual owner/run identities,
-source leases and~branch protections.
-
-After successful integration and~record upload, the~workflow deletes
-the~selected
-remote feature branch with an~exact candidate-SHA lease. Newer commits prevent
-deletion. \codeword{qualify_only} and~\codeword{recover_existing} retain
-the~branch.
-Cleanup failure leaves the~completed integration and~retained evidence intact.
-
-For~an~explicit CI-only installation ahead of~a~release, base the~feature
-on~main and~dispatch \ui{Basic source checks} with \codeword{install_ci}.
-Complete FULL and~the~authoritative release audit produce a~bot PR;
-one real human approval installs it~through normal protected auto-merge.
-
-The~publisher binds the~same verified FULL to~both Checks and~a~standard
-Actions commit status, because dispatch-suite Checks can~be~absent from
-GitHub's branch-rule summary. It~rechecks the~status identity, state and~run
-before each protected fast-forward.
-
-After qualification and~protected installation, a~sole HTTP~422 rejection
-for~the~new required matrix check permits up~to~six publication attempts with
-two-second waits. Each retry revalidates the~active run, BASIC/FULL evidence,
-original check IDs and~branch leases. Other failures stop; FULL is~not~replayed.
-
-\subsection{Release assembly from qualified develop}
-
-Registered Markdown version markers accept soft line breaks within the~same
-paragraph. Preparation and~consistency checks preserve the~existing wrapping
-and~historical version prose while updating the~registered value.
-WinApp README, agent instructions and~tests alone do~not~trigger an~installer
-rebuild; runtime and~build-input changes still do.
-The~draft attachment reader uses the~same exclusions when reusing verified
-published installer bytes. Recovery after tagging preserves Q, M and~the~tag.
-
-In~GitHub Actions, run \ui{Begin Release} from~the~branch containing
-the~intended workflow revision, normally \codeword{develop}, and~enter
-the~version including \codeword{v_}, for~example \codeword{v_0.136.2}.
-The~workflow separately reads current protected develop, freezes its~SHA,
-creates \codeword{release/v_0.136.2} and~explicitly dispatches assembly
-on~that release branch. Its~new workflow and~scripts execute before they
-reach main. No~BASIC/FULL is~repeated. Initialization authenticates
-the~original maintainer and~initiating run, attempt and~version;
-the~bot identity alone grants no~authority. Retry can~reuse an~unmoved ref
-and~avoids duplicate active assembly. If~the~release ref has~advanced,
-continue its~existing assembly directly. PR approval and~publication remain
-separate maintainer actions.
-
-Before PR review, assembly retains the~frozen main history and~prepared tree.
-After approval and~tagging, unchanged develop fast-forwards to~the~actual tagged
-main commit. Both branch refs then match; no~content-copy commit is~created.
-Its~status represents verified assembly and~qualified source ancestry;
-functional FULL is~not~repeated. Parallel develop work is~preserved.
-The~permanent receipt records the~actual main result, tree and~base.
-Develop's history policy must admit reviewed main merges while retaining
-non-force updates, required Actions checks and~no~bypass. The~legacy
-linear-history requirement explicitly blocks readiness and~PR creation;
-only the~maintainer changes installed policy. A~later release can~join existing
-divergent histories without rewriting them. Historical content-copy receipts
-remain readable; immediate ref realignment requires separate authorization.
-The~next release trusts protected develop without historical reconciliation
-archives. Only the~post-assembly observer handles approval, including approval
-submitted early; successful origin Git push needs no~immediate REST readback.
-
-A~commit admitted to~protected develop is~qualified. Create the~separately
-authorized \codeword{release/v_X.Y[.Z]} branch from that source.
-Release does~not rerun BASIC/FULL or~download older qualification archives.
-It~freezes source A, updates metadata and~patch notes, aligns all~four manual
-editions, compiles their PDFs with the~locked TinyTeX toolchain and~reproducible
-timestamp, and~refreshes inventory and~the~complete-file manifest last.
-Changed WinApp inputs require the~installer; unchanged inputs retain its
-independent version and~verified existing assets.
-
-New patch notes link every evidenced issue or~PR directly addressed
-by~a~described
-change in~that release. Complete commit metadata includes changed paths
-for~each commit, supporting comparison with the~source diff and~evidence
-digests.
-Previous notes supply style only; historical examples and~routine release
-bookkeeping establish no~current issue work. Release origin messages and~PR
-wrappers add~no~fixed references. Actual new~work on~older issues remains
-eligible.
-Copilot may~return \codeword{NOTES_REVIEW_REQUIRED} when extraction,
-consolidation or~grounded synthesis cannot finish reliably, including
-an~unresolved material issue relationship. Validation then uses the~same
-external
-JSON handoff described below. Format checks do~not~prove semantic relevance.
-
-Editorial notes preserve completed maintainer prose or~use the~existing
-bounded Copilot generation from complete Git evidence. Automatic work admits
-at~most 100000 diff bytes, 20 source files and~180000 prompt bytes before
-provider setup. Larger changes, missing credentials, explicit external mode
-or~Copilot/quota/invalid-output failures create \codeword{NOTES_PENDING}.
-Download \codeword{release-notes-handoff} from~the~Actions run and~give
-\filepath{prompt.txt} to~your chosen AI. The~30-day artifact includes the~full
-template, commit evidence, source diff and~hash manifest. Review its~single-line
-JSON response, then select the~same release branch in~\ui{Release qualification
-> Run workflow}, paste it~into \codeword{external_notes} and~run.
-The~bundle README provides CLI continuation when the~button is~not~yet
-registered on~main. JSON escapes retain Markdown newlines. Repository, version,
-branch, source SHA and~prompt hash must match freshly rebuilt evidence;
-changed evidence needs a~new bundle. Existing notes remain authoritative.
-Pending handoff uses no~waiting runner and~creates no~prepared commit,
-qualification check, manuals build or~release PR. Continuation adds
-no~BASIC/FULL.
-Invalid output is~never applied. Build failures, missing attachments
-and~stale generated hashes stop
-assembly; they do~not introduce another source qualification stage.
-Lifecycle schema 4 records the~qualified develop source and~assembly outcome.
-
-The~existing stable tag remains immutable after CI-only main maintenance.
-Initialization follows actual first-parent main history instead of~requiring
-a~new tag or~a~version-specific exception. Git leases still protect concurrent
-writers. Original release identities and~published assets stay unchanged.
-
-\subsection{Review, version and~complete attachments}
-
-The~workflow opens the~exact bot-authored PR to~main. Approve Q once.
-Automation performs the~protected standard merge, verifies its~parents/tree,
-creates the~immutable version tag, attempts safe develop synchronization
-and~fills an~unpublished release draft with the~original ZIP, metadata,
-checksums, all~four PDFs, notes and~permanent assembly/completion evidence.
-It~adds missing verified assets and~preserves identical existing ones.
-
-Wait for~\codeword{DRAFT_READY}, then manually choose \ui{Publish release}.
-\codeword{TAGGED / DRAFT_PENDING} is~recoverable for~the~same Q;
-do~not~rebuild the~candidate or~move a~correct tag. Parallel develop work
-blocks unsafe synchronization, not~a~correct completed tag or~draft.
-After \codeword{DRAFT_READY} and~retention of~completion evidence, the~final job
-automatically removes the~exact release branch with a~Q SHA lease.
-It~rechecks uploaded asset hashes, reviewed merge/tag, main/develop ancestry
-and~active PR/workflow dependencies. Incomplete synchronization keeps
-the~branch;
-failed proof blocks cleanup while preserving the~draft. Retry only the~failed
-cleanup job; immutable Q and~retained evidence support an~already deleted
-branch.
-This starts with the~first release containing the~change in~qualified develop.
-Manual publication and~browser/hosting smoke tests remain separate. Historical
-branches retain the~separately approved retirement workflow.
-See \filepath{RELEASE.md}, \filepath{docs/RELEASE_LIFECYCLE.md},
-\filepath{docs/CI_COVERAGE_REUSE_CONTRACT.md}
-and~\filepath{docs/LATEX_BUILD.md}.
-
 \section{Glossary}
 \label{sec:glossary}
 \index{glossary}
@@ -11408,30 +10501,9 @@ and~\filepath{docs/LATEX_BUILD.md}.
 PHP Gallery project, \emph{README.md}, local product overview, feature guide,
 requirements, and~installation documentation, version \version.
 
-\bibitem{architecture}
-PHP Gallery project, \emph{ARCHITECTURE.md}, local application architecture
-and~subsystem lifecycle reference, version \version.
-
 \bibitem{database}
 PHP Gallery project, \emph{DATABASE.md}, local migration and~persistent schema
 reference, version \version.
-
-\bibitem{codemap}
-PHP Gallery project, \emph{CODEMAP.md}, local source ownership and~maintenance
-map, version \version.
-
-\bibitem{settingsinventory}
-PHP Gallery project, \emph{docs/ADMIN\_SETTINGS\_INVENTORY.md}, canonical global
-Settings ownership, fallback, sensitivity, and~migration inventory, version
-\version.
-
-\bibitem{testing}
-PHP Gallery project, \emph{TESTING.md}, local automated and~manual verification
-guide, version \version.
-
-\bibitem{agents}
-PHP Gallery project, \emph{AGENTS.md}, local repository contribution
-and~security guidelines.
 
 \bibitem{phpmanual}
 The~PHP Documentation Group, \emph{PHP Manual},

@@ -29,13 +29,20 @@
 declare(strict_types=1);
 
 namespace Gallery\Core {
-    /** Return deterministic SQL time for the isolated maintenance fixture. */
+    /** Return deterministic SQL time for the isolated maintenance fixture.
+     *
+     * @return string Fixed MySQL DATETIME value used in diagnostic tests.
+     */
     function now_sql(): string
     {
         return '2026-09-19 10:00:00';
     }
 
-    /** Return empty request data for the isolated maintenance fixture. */
+    /** Return empty request data for the isolated maintenance fixture.
+     *
+     * @param string|null $bucket Request-data source bucket requested by the service.
+     * @return array{} No request values are configured in this diagnostics fixture.
+     */
     function request_data(?string $bucket = null): array
     {
         return [];
@@ -43,19 +50,33 @@ namespace Gallery\Core {
 }
 
 namespace Gallery\Services {
-    /** Read one isolated maintenance fixture setting. */
+    /** Read one isolated maintenance fixture setting.
+     *
+     * @param string $key Setting identifier requested by the maintenance service.
+     * @param string|null $default Fallback used when the setting is absent.
+     * @return string|null Stored fixture value, or the supplied fallback.
+     */
     function app_setting(string $key, ?string $default = null): ?string
     {
         return $GLOBALS['site_maintenance_test_settings'][$key] ?? $default;
     }
 
-    /** Persist one isolated maintenance fixture setting. */
+    /** Persist one isolated maintenance fixture setting.
+     *
+     * @param string $key Setting identifier to update.
+     * @param string $value New serialized value.
+     * @return void Store the value in fixture state.
+     */
     function set_app_setting(string $key, string $value): void
     {
         $GLOBALS['site_maintenance_test_settings'][$key] = $value;
     }
 
-    /** Delete isolated maintenance fixture settings. */
+    /** Delete isolated maintenance fixture settings.
+     *
+     * @param list<string> $keys Setting identifiers to remove from fixture state.
+     * @return void Unset each supplied key.
+     */
     function delete_app_settings(array $keys): void
     {
         foreach ($keys as $key) {

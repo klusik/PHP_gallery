@@ -58,6 +58,28 @@ function () {
 
     const queue = [];
     const maxBatchSize = 20;
+    /**
+     * Delay ordinary telemetry batches to coalesce nearby events.
+     * Type: number. Units: milliseconds. Scope: one queued telemetry batch.
+     * Consumers: scheduleFlush() timer.
+     * Rationale: preserve batching while bounding delivery delay.
+     */
+    const TELEMETRY_BATCH_FLUSH_DELAY_MILLISECONDS = 750;
+    /**
+     * Defer navigation measurement until the current load dispatch has settled.
+     * Type: number. Units: milliseconds. Scope: one completed document navigation.
+     * Consumers: schedulePerformanceNavigation() task timer.
+     * Rationale: read finalized navigation timing after load handlers return.
+     */
+    const TELEMETRY_NAVIGATION_DISPATCH_DELAY_MILLISECONDS = 0;
+    /**
+     * Batch finalized navigation measurements with nearby telemetry events.
+     * Type: number. Units: milliseconds. Scope: initial navigation measurement events.
+     * Consumers: schedulePerformanceNavigation() flush timer.
+     * Rationale: preserve existing coalescing rather than sending a separate immediate request.
+     */
+    const TELEMETRY_NAVIGATION_FLUSH_DELAY_MILLISECONDS = 500;
+
     let flushTimer = null;
     let currentPhotoId = null;
     let currentPhotoGalleryId = null;
@@ -107,7 +129,7 @@ function () {
      *
      * Used by browser-side gallery behavior.
      *
-     * @return {*} Result value for the caller.
+     * @return {number|null} Browser major version or null when it cannot be identified.
      */
     function browserMajorBucket() {
         const userAgent = navigator.userAgent.toLowerCase();
@@ -170,7 +192,7 @@ function () {
      * Used by browser-side gallery behavior.
      *
      * @param {string} eventName Event name value.
-     * @return {object} Object result for the caller.
+     * @return {{event_name:string,source:string,session_id:string,occurred_at:string,route_name:string,page_kind:string,gallery_id:number|null,image_id:number|null,referrer_category:string,browser_family:string,browser_major_bucket:number|null,os_family:string,device_type:string,viewport_width:number|null,locale:string|null}} Client event with bounded browser and page metadata.
      */
     function baseEvent(eventName) {
         return {
@@ -195,7 +217,8 @@ function () {
     /**
      * Handle enqueue.
      *
-     * @param {Event} event Browser or application event.
+     * @param {Record<string, unknown>} event Client telemetry event to append to the current batch.
+     * @returns {void} Applies session sampling and queues or immediately flushes the event.
      */
     function enqueue(event) {
         const sampleRate = Number(config.sampleRate || 1);
@@ -214,6 +237,7 @@ function () {
      * Schedule flush.
      *
      * Used by browser-side gallery behavior.
+     * @returns {void} Schedules at most one delayed batch flush.
      */
     function scheduleFlush() {
         if (flushTimer !== null) {
@@ -222,11 +246,12 @@ function () {
         flushTimer = window.setTimeout(function () {
             flushTimer = null;
             flush();
-        }, 750);
+        }, TELEMETRY_BATCH_FLUSH_DELAY_MILLISECONDS);
     }
 
     /**
-     * Handle flush.
+     * Send the current event batch through sendBeacon or a same-origin keepalive request.
+     * @returns {void} Clears the timer and sends queued events when any exist.
      */
     function flush() {
         if (flushTimer !== null) {
@@ -284,12 +309,16 @@ function () {
         return '1201_plus';
     }
 
-    /** Return the bounded browser-performance sampling rate. */
+    /** Return the bounded browser-performance sampling rate.
+     * @returns {number} Configured probability clamped between zero and one.
+     */
     function performanceSamplingRate() {
         return Math.min(1, Math.max(0, Number(config.performanceSampleRate ?? 0.25)));
     }
 
-    /** Return whether one optional browser-performance observation should be emitted. */
+    /** Return whether one optional browser-performance observation should be emitted.
+     * @returns {boolean} Whether performance telemetry is enabled and passes sampling.
+     */
     function performanceTelemetrySampled() {
         if (config.performanceEnabled === false) {
             return false;
@@ -302,6 +331,7 @@ function () {
      * Start page events.
      *
      * Used by browser-side gallery behavior.
+     * @returns {void} Emits session start once and the current page view event.
      */
     function startPageEvents() {
         if (!sessionStarted) {
@@ -318,7 +348,7 @@ function () {
      * This value is intentionally low-cardinality and must never contain DOM
      * selectors, URLs, free-form labels, or user-provided content.
      *
-     * @param {*} trigger Candidate activation origin.
+     * @param {string} trigger Candidate activation origin.
      * @return {string} Privacy-safe activation origin bucket.
      */
     function photoOpenTrigger(trigger) {
@@ -468,7 +498,7 @@ function () {
      * Used by browser-side gallery behavior.
      *
      * @param {Event} event Browser or application event.
-     * @return {*} Result value for the caller.
+     * @return {Element|null} Lightbox card/source owned by the clicked target, or null when excluded.
      */
     function cardFromTelemetryClick(event) {
         if (!(event.target instanceof Element)) {
@@ -484,6 +514,7 @@ function () {
      * Handle setup lightbox fallback observers.
      *
      * Used by browser-side gallery behavior.
+     * @returns {void} Installs fallback photo-open listeners only when the native lightbox collector does not own them.
      */
     function setupLightboxFallbackObservers() {
         document.addEventListener('click', function (event) {
@@ -593,8 +624,8 @@ function () {
                 // Type: integer. Units: milliseconds. Scope: the queued telemetry batch.
                 // Consumers: the collector flush callback.
                 // Rationale: a short batching interval coalesces initial page and timing events.
-                window.setTimeout(flush, 500);
-            }, 0);
+                window.setTimeout(flush, TELEMETRY_NAVIGATION_FLUSH_DELAY_MILLISECONDS);
+            }, TELEMETRY_NAVIGATION_DISPATCH_DELAY_MILLISECONDS);
 
     }
     if (document.readyState === 'complete') {

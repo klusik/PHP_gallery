@@ -160,10 +160,10 @@ export function escapeHtmlAttribute(value) {
 }
 
 /**
- * Handles admin url with params behavior for the gallery UI.
+ * Build the current Admin URL with the supplied page query parameters.
  *
- * @param {*} params Value supplied by the caller or event context.
- * @return {*} Result of the UI operation, when a value is produced.
+ * @param {Record<string, string|number|boolean>} params Query parameter names and scalar values.
+ * @return {string} Current page URL with the Admin route and supplied parameters.
  */
 export function adminUrlWithParams(params) {
     // url stores state or configuration for the gallery front-end flow.
@@ -181,9 +181,9 @@ export function adminUrlWithParams(params) {
  *
  * Used by browser-side gallery behavior.
  *
- * @param {HTMLFormElement} form Form value.
- * @param {*} submitter Submitter value.
- * @return {*} Result value for the caller.
+ * @param {HTMLFormElement} form Submitted Admin form.
+ * @param {HTMLElement|null} submitter Submitter that selected the form action, when present.
+ * @return {boolean} Whether the form submits the thumbnail creation action.
  */
 export function isThumbnailSubmission(form, submitter) {
     // Variable `action` stores this steps working value.
@@ -199,9 +199,9 @@ export function isThumbnailSubmission(form, submitter) {
  *
  * Used by browser-side gallery behavior.
  *
- * @param {HTMLFormElement} form Form value.
- * @param {*} submitter Submitter value.
- * @return {*} Result value for the caller.
+ * @param {HTMLFormElement} form Submitted Admin form.
+ * @param {HTMLElement|null} submitter Submitter that selected the form action, when present.
+ * @return {string} Absolute thumbnail endpoint URL with its route query selected.
  */
 export function thumbnailEndpoint(form, submitter) {
     // Variable `action` stores this steps working value.
@@ -219,7 +219,7 @@ export function thumbnailEndpoint(form, submitter) {
  * Used by browser-side gallery behavior.
  *
  * @param {HTMLFormElement} form Form value.
- * @return {*} Result value for the caller.
+ * @return {HTMLElement} Visible progress panel, creating and inserting it when needed.
  */
 export function ensureThumbnailProgress(form) {
     // Variable `targetSelector` stores this steps working value.
@@ -274,7 +274,7 @@ export function ensureThumbnailProgress(form) {
  *
  * Used by browser-side gallery behavior.
  *
- * @return {*} Result value for the caller.
+ * @return {HTMLDivElement} New thumbnail progress panel with its progress, metrics, and log regions.
  */
 export function createThumbnailProgress() {
     // Variable `progress` stores this steps working value.
@@ -291,12 +291,13 @@ export function createThumbnailProgress() {
  *
  * Used by browser-side gallery behavior.
  *
- * @param {*} progress Progress value.
- * @param {*} processed Processed value.
+ * @param {HTMLElement} progress Thumbnail progress surface.
+ * @param {number} processed Number of images processed so far.
  * @param {number} total Total value.
- * @param {*} created Created value.
- * @param {*} skipped Skipped value.
+ * @param {number} created Number of files created.
+ * @param {number} skipped Number of existing files skipped.
  * @param {string} label Label value.
+ * @return {void} Updates the progress meter and status line from the supplied counts.
  */
 export function updateThumbnailProgress(progress, processed, total, created, skipped, label) {
     progress.hidden = false;
@@ -313,9 +314,10 @@ export function updateThumbnailProgress(progress, processed, total, created, ski
  *
  * Used by browser-side gallery behavior.
  *
- * @param {*} progress Progress value.
- * @param {*} percent Percent value.
+ * @param {HTMLElement} progress Thumbnail progress surface.
+ * @param {number} percent Progress percentage, clamped to 0 through 100.
  * @param {string} label Label value.
+ * @return {void} Updates the progress meter and its summary text.
  */
 export function updateBasicProgress(progress, percent, label) {
     progress.hidden = false;
@@ -330,8 +332,9 @@ export function updateBasicProgress(progress, percent, label) {
  *
  * Used by browser-side gallery behavior.
  *
- * @param {*} progress Progress element value.
+ * @param {HTMLElement} progress Progress surface containing the detailed metrics region.
  * @param {string} label Metrics label.
+ * @return {void} Updates and shows/hides the detailed upload metrics region.
  */
 export function updateUploadProgressMetrics(progress, label) {
     if (!(progress instanceof HTMLElement)) {
@@ -351,8 +354,9 @@ export function updateUploadProgressMetrics(progress, label) {
  *
  * Used by browser-side gallery behavior.
  *
- * @param {*} progress Progress element value.
+ * @param {HTMLElement} progress Progress surface containing the upload log.
  * @param {string} message Log message.
+ * @return {void} Appends a timestamped line and bounds the log to its newest 80 entries.
  */
 export function appendUploadProgressLog(progress, message) {
     if (!(progress instanceof HTMLElement)) {
@@ -379,9 +383,10 @@ export function appendUploadProgressLog(progress, message) {
  *
  * Used by browser-side gallery behavior.
  *
- * @param {*} row Row data.
- * @param {*} reason Reason value.
- * @param {*} hidden Hidden value.
+ * @param {HTMLElement} row Gallery row whose visibility is managed.
+ * @param {'filter'|'tree'} reason Owner flag to update.
+ * @param {boolean} hidden Whether this reason currently hides the row.
+ * @return {void} Updates the selected hidden-reason flag and recomputes row visibility.
  */
 export function setGalleryRowHiddenReason(row, reason, hidden) {
     if (!(row instanceof HTMLElement)) {

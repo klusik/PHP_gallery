@@ -51,6 +51,7 @@ $migration = module_source($root . '/app/services/gallery_migration.php');
  *
  * @param bool $condition Assertion result.
  * @param string $label Failure label.
+ * @return void Returns normally when the localization contract holds.
  */
 function public_content_assert(bool $condition, string $label): void
 {

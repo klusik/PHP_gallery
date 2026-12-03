@@ -37,14 +37,17 @@ WAVES = 6
 # Consumers: read_cases. Rationale: C1/C2/C4/C8 prevent arbitrary load generation.
 CONCURRENCIES = (1, 2, 4, 8)
 # Bound an HTTP subprocess including a stalled loopback application.
+# Purpose: Keep each explicitly invoked response probe within a finite deadline.
 # Type: int. Units: seconds. Scope: one HTTP response.
 # Consumers: request. Rationale: forty-five seconds preserves the historical local probe deadline.
 HTTP_SECONDS = 45
 # Bound local metadata/ref operations without changing their results.
+# Purpose: Stop stalled Git subprocesses during local benchmark setup.
 # Type: int. Units: seconds. Scope: one Git subprocess.
 # Consumers: git. Rationale: sixty seconds permits local switching but stops a hung hook.
 GIT_SECONDS = 60
 # Keep response decoding bounded in the measurement process.
+# Purpose: Prevent unusually large HTML responses from exhausting benchmark memory.
 # Type: int. Units: bytes. Scope: one HTML response.
 # Consumers: request. Rationale: 32 MiB admits representative gallery markup.
 BODY_BYTES = 33554432
@@ -54,10 +57,12 @@ BODY_BYTES = 33554432
 # Consumers: distribution. Rationale: 0.95 gives the requested nearest-rank p95.
 P95_QUANTILE = 0.95
 # Bound case-file admission before creating worker pools.
+# Purpose: Keep an explicitly invoked comparison's worker workload finite.
 # Type: int. Units: cases. Scope: one comparison.
 # Consumers: read_cases. Rationale: sixteen cases keep this explicitly invoked experiment finite.
 MAX_CASES = 16
 # Limit timeout overhead for establishing loopback connections.
+# Purpose: Bound connection setup independently from full response time.
 # Type: int. Units: seconds. Scope: one curl connection.
 # Consumers: request. Rationale: three seconds preserves the historical loopback connect deadline.
 CONNECT_SECONDS = 3
@@ -204,11 +209,13 @@ class Markup(html.parser.HTMLParser):
 
 
 # Bound the configured cookie name before constructing a curl header.
+# Purpose: Reject unbounded cookie-name metadata before forming request headers.
 # Type: int. Units: ASCII characters. Scope: one explicit session cookie name.
 # Consumers: validate_session_cookie_name. Rationale: 128 admits PHP names while
 # rejecting unbounded command metadata supplied to this experiment.
 SESSION_COOKIE_NAME_MAX_LENGTH = 128
 # Bound in-memory session tokens accepted from Set-Cookie responses.
+# Purpose: Reject oversized response tokens before reusing them in later requests.
 # Type: int. Units: ASCII characters. Scope: one isolated response session token.
 # Consumers: response_session. Rationale: 256 admits normal PHP IDs without
 # allowing arbitrary response text to become a request header.

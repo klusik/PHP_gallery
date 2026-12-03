@@ -42,6 +42,9 @@ use function Gallery\Services\link_favicon_validate_image;
 
 /**
  * Fail the standalone script when one expected contract is not satisfied.
+ * @param bool $condition Whether the favicon model behavior is correct.
+ * @param string $message Diagnostic for a failed expectation.
+ * @return void Returns normally when the condition is true; otherwise exits the script.
  */
 function link_favicon_test_assert(bool $condition, string $message): void
 {

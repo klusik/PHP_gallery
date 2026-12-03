@@ -154,6 +154,9 @@ function log_emergency(
 
 /**
  * Emit the minimal safe 500 response used by both Throwable and shutdown handling.
+ *
+ * @param string $reference Opaque diagnostic reference safe to show to the requester.
+ * @return void Sets a no-store 500 response and emits the request's JSON or HTML error envelope when headers are still available.
  */
 function emit_server_error(string $reference): void
 {

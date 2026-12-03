@@ -76,22 +76,18 @@ configuration reference. Explain grammar offsets and test boundary values
 locally
 instead of inventing configuration for structural arithmetic. Review every new
 numeric policy in the batch, including its test bridge and delegated children.
-Tooling is excluded from the changed-runtime gate, but whole-tree policy
-inventory
-still counts undocumented sites. Fix the source; preserve ratchet
-caps/baselines.
+Whole-tree policy inventory covers tooling as well as runtime source. Repair
+every reliable finding and retain the zero-only policy and frozen provenance.
 
-BASIC currently checks syntax and changed declaration docs, not native
-attribution
-headers or FULL inventory budgets. A green BASIC cannot waive headers. Adding a
+BASIC checks syntax and changed declaration docs. The whole-tree source gate
+owns native attribution headers and zero reliable findings. Adding a
 cheap changed-header gate is a separate evaluator/CI change: reuse
 `header_issues()`
 and the existing inventory/selection semantics, retain diagnostics and
 explicitly
 qualify/install any affected CI authority before relying on it.
 
-`quick` is diagnostic feedback: its curated `php-fast` subset excludes complete
-PHP, whole-tree inventory budgets, WinApp, slow Node and Chromium. `full`
+`quick` uses a curated `php-fast` subset for diagnostic feedback. `full`
 retains
 all deterministic owners; `release` adds release checks where selected by the
 release lifecycle. None of these profile interfaces grants agent execution or

@@ -52,7 +52,12 @@ namespace Gallery\Core {
         );
     }
 
-    /** Return a deterministic route URL for media fallback assertions. */
+    /** Return a deterministic route URL for media fallback assertions.
+     *
+     * @param string $route Route segment used by the fixture URL.
+     * @param array<string,int|string> $params Route values; the fixture reads the optional integer id.
+     * @return string Relative URL containing the route and selected identifier.
+     */
     function url_for(string $route, array $params = []): string
     {
         return '/' . $route . '/' . (int) ($params['id'] ?? 0);
@@ -88,19 +93,29 @@ namespace Gallery\Services {
         string $source,
     ): void {}
 
-    /** Keep JPEG as the deterministic img fallback for markup assertions. */
+    /** Keep JPEG as the deterministic img fallback for markup assertions.
+     *
+     * @return string JPEG format identifier used for the rendered fallback.
+     */
     function thumbnail_preferred_browser_format(): string
     {
         return 'jpg';
     }
 
-    /** Keep this structural markup fixture in explicit legacy compatibility mode. */
+    /** Keep this structural markup fixture in explicit legacy compatibility mode.
+     *
+     * @return list<string> Browser formats enabled by the fixture policy.
+     */
     function thumbnail_policy_requested_formats(): array
     {
         return ['jpg', 'webp'];
     }
 
-    /** Allow both formats in this explicit legacy compatibility fixture. */
+    /** Allow both formats in this explicit legacy compatibility fixture.
+     *
+     * @param string $format Candidate browser format to check.
+     * @return bool True when the candidate is in the fixture allowlist.
+     */
     function thumbnail_policy_format_allowed(string $format): bool
     {
         return in_array($format, thumbnail_policy_requested_formats(), true);
