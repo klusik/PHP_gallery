@@ -1,5 +1,40 @@
 # Patch notes
 
+## Version 1.9.3
+
+PHP Gallery 1.9.3 stabilizes browser qualification for the Gallery, the
+project website, and WinApp account linking. This release uses the WinApp
+2.0.11 installer.
+
+### Highlights
+
+#### Browser and website qualification
+
+- Stabilized Chromium startup and shutdown in GitHub Actions. Kept real
+  browser checks for the site, native Admin controls, and WinApp account
+  linking at both Chromium viewport sizes and in Firefox.
+  [Issue #460](https://github.com/klusik/PHP_gallery/issues/460)
+  [PR #470](https://github.com/klusik/PHP_gallery/pull/470)
+
+### Technical Details
+
+#### Tests
+
+- Bounded startup, DevTools connection, navigation, result collection, and
+  teardown in `tests/support/headless_browser_fixture.mjs`. Recorded progress
+  and cleanup outcomes in the audit artifacts.
+- Added fault checks for browser startup, malformed endpoint records, and
+  hung shutdown. Ran ten repeated linking attempts through a dedicated
+  diagnostics profile alongside the required browser qualification.
+
+### User Impact
+
+#### For maintainers
+
+- Hosted browser failures now show the affected phase and browser journey.
+  Website qualification handles cold Chromium starts within its explicit
+  startup allowance.
+
 ## Version 1.9.2
 
 PHP Gallery 1.9.2 clarifies the four user manuals and strengthens source checks
