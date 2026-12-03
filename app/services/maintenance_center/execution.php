@@ -419,10 +419,13 @@ function maintenance_center_execution_step(
 }
 
 /** Execute one maintenance slice while the per-job single-flight lock is held.
+ *
  * @param int $jobId Maintenance Center job identifier.
  * @param int $actorId Administrator account identifier.
- * @param callable|null $loadDependencies Optional callback that loads the modules required by the selected task.
- * @return array<string,mixed> Structured result for this operation following the Maintenance Center state or plan contract.
+ * @param callable(string):void|null $loadDependencies Optional logical-module loader.
+ * @return array{id:int,status:string,phase:string,progress_percent:float,task_index:int,activity:list<array{at:string,level:string,message:string,context:array<string,scalar|null>}>,warnings:list<array{code:string,message:string}>,...}
+ *     Persisted job status including the checkpoint, recent activity and warnings.
+ * @throws RuntimeException When the actor's job cannot be found or its state cannot be decoded.
  */
 function maintenance_center_execution_step_unlocked(
     int $jobId,
@@ -709,31 +712,36 @@ function maintenance_center_execution_step_unlocked(
         );
     }
     $activity = trim((string) ($result['activity'] ?? ''));
-    if ($activity !== '') {
-        maintenance_center_activity(
-            $state,
-            !empty($result['warning']) ? 'warning' : 'info',
-            $activity,
-            ['task' => $key],
-        );
-    }
+    $activityLevel = !empty($result['warning']) ? 'warning' : 'info';
     $state['current_task'] = $key;
     $state['current_subtask'] = (string) ($result['current_subtask'] ?? '');
 
     if (!empty($result['done'])) {
+        if ($activity === '') {
+            $activity = maintenance_center_runtime_text(
+                'admin.maintenance_center.runtime.task_completed',
+                'Completed task: {task}.',
+                ['task' => $key],
+            );
+            $activityLevel = 'info';
+        }
         return maintenance_center_advance_completed_task(
             $row,
             $state,
             $execution,
             $planTask,
             $key,
-            $activity !== ''
-                ? $activity
-                : maintenance_center_runtime_text(
-                    'admin.maintenance_center.runtime.task_completed',
-                    'Completed task: {task}.',
-                    ['task' => $key],
-                ),
+            $activity,
+            $activityLevel,
+        );
+    }
+
+    if ($activity !== '') {
+        maintenance_center_activity(
+            $state,
+            $activityLevel,
+            $activity,
+            ['task' => $key],
         );
     }
 
@@ -757,14 +765,17 @@ function maintenance_center_execution_step_unlocked(
     return maintenance_center_job_status($jobId, $actorId);
 }
 
-/** Advance after a task completes and persist its entire analyzed weight.
- * @param array<string,mixed> $row Persisted maintenance job row.
- * @param array<string,mixed> $state Decoded mutable maintenance job state.
- * @param array<string,mixed> $execution Current execution state and progress.
- * @param array<string,mixed> $planTask Selected task record from the immutable analyzed plan.
+/** Persist the terminal activity and the task's entire analyzed weight together.
+ *
+ * @param array{id:int|string,actor_id:int|string,progress_total?:int|string,progress_percent?:float|string,...} $row Persisted job row.
+ * @param array{activity?:list<array{at:string,level:string,message:string,context:array<string,scalar|null>}>,...} $state Decoded job state.
+ * @param array{completed_units?:int,task_index?:int,task_states:array<string,array{done?:bool,completed_at?:string,...}>,selected_tasks?:list<string>,...} $execution Current execution checkpoint.
+ * @param array{work_units?:int,...} $planTask Selected task record from the immutable analyzed plan.
  * @param string $key Stable task key from the maintenance registry.
  * @param string $activity Human-readable completion activity for the task.
- * @return array<string,mixed> Structured result for this operation following the Maintenance Center state or plan contract.
+ * @param 'info'|'warning' $activityLevel Executor activity severity, informational by default.
+ * @return array{id:int,status:string,phase:string,progress_percent:float,task_index:int,activity:list<array{at:string,level:string,message:string,context:array<string,scalar|null>}>,warnings:list<array{code:string,message:string}>,...}
+ *     Persisted job status including task completion and any terminal job result.
  */
 function maintenance_center_advance_completed_task(
     array $row,
@@ -773,6 +784,7 @@ function maintenance_center_advance_completed_task(
     array $planTask,
     string $key,
     string $activity,
+    string $activityLevel = 'info',
 ): array {
     $jobId = (int) $row['id'];
     $actorId = (int) $row['actor_id'];
@@ -786,7 +798,12 @@ function maintenance_center_advance_completed_task(
     $state['execution'] = $execution;
     $state['current_task'] = $key;
     $state['current_subtask'] = '';
-    maintenance_center_activity($state, 'info', $activity, ['task' => $key]);
+    maintenance_center_activity(
+        $state,
+        $activityLevel,
+        $activity,
+        ['task' => $key],
+    );
     $total = max(1, (int) ($row['progress_total'] ?? 1));
     $done = min($total, max(0, (int) $execution['completed_units']));
     $percent = maintenance_center_monotonic_percent(

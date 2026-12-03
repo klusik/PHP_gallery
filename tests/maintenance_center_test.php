@@ -14,6 +14,7 @@
  *   - Validate the canonical task registry, ordering, and state machine
  *   - Protect optional-task selection and server-authoritative dependency expansion
  *   - Verify read-only analysis and one-table-per-step physical DB boundaries
+ *   - Verify activity records across persisted execution and recovery checkpoints
  *   - Protect persisted resume, lock, HTTP, UI, translation, and migration contracts
  *
  * Author:
@@ -23,7 +24,7 @@
  *   MIT License (see LICENSE file in repository)
  *
  * Notes:
- *   - Source-level assertions deliberately avoid requiring a live MySQL/MariaDB server.
+ *   - The job checkpoint and physical DB boundaries use deterministic fixture data.
  *   - Real physical table rebuild behavior remains environment-dependent and is not claimed here.
  */
 
@@ -85,13 +86,98 @@ namespace Gallery\Services {
         }
         return $result;
     }
+
+    /** Supply the fixture's current feature state to execution admission.
+     * @param string $key Capability requested by the maintenance registry.
+     * @return bool True while the fixture leaves the capability enabled.
+     */
+    function feature_capability_effective_enabled(string $key): bool
+    {
+        return $key !== ($GLOBALS['maintenance_disabled_capability'] ?? null);
+    }
+
+    /** Interpolate the English message and allow one deliberately blank result.
+     * @param string $key Translation key selected by the real task.
+     * @param string $fallback English text supplied by that task.
+     * @param array<string,string|int|float> $parameters Placeholder replacements.
+     * @return string Fixture text or blank for the configured activity key.
+     */
+    function t(string $key, string $fallback, array $parameters = []): string
+    {
+        if ($key === ($GLOBALS['maintenance_blank_activity_key'] ?? null)) {
+            return '';
+        }
+        foreach ($parameters as $name => $value) {
+            $fallback = str_replace('{' . $name . '}', (string) $value, $fallback);
+        }
+        return $fallback;
+    }
+
+    /** Supply a deterministic inventory to the real physical-task adapters.
+     * @return array{tables:array<string,array{engine:string,estimated_rows:int,total_bytes:int,reclaimable_bytes_estimate:int}>}
+     *     Fixture tables with stable sizes and free-space evidence.
+     */
+    function database_maintenance_schema_inventory(): array
+    {
+        return ['tables' => $GLOBALS['maintenance_inventory_tables']];
+    }
+
+    /** Capture the durable cursor visible at the physical database boundary.
+     * @param 'ANALYZE'|'OPTIMIZE' $operation Physical statement selected by execution.
+     * @param list<string> $tables Server-authorized targets for this slice.
+     * @return array{ok:bool,failed_table_count:int} Controlled physical outcome.
+     */
+    function maintenance_center_test_physical_result(
+        string $operation,
+        array $tables,
+    ): array {
+        $state = maintenance_center_json_decode(
+            $GLOBALS['maintenance_center_checkpoint_row']['state_json'],
+        );
+        $inflight = $state['execution']['atomic_inflight'];
+        $GLOBALS['maintenance_physical_attempts'][] = [$operation, $tables];
+        $key = 'database.' . strtolower($operation);
+        $taskState = $state['execution']['task_states'][$key];
+        \maintenance_center_test_assert(
+            $inflight['operation'] === $operation
+                && [$inflight['table']] === $tables
+                && $taskState['tables'][$taskState['cursor'] - 1] === $inflight['table'],
+            'The selected table and advanced cursor must be durable before physical work.',
+        );
+        $failed = $inflight['table'] === ($GLOBALS['maintenance_failed_table'] ?? null);
+        return ['ok' => !$failed, 'failed_table_count' => (int) $failed];
+    }
+
+    /** Exercise the ANALYZE owner boundary without issuing a database statement.
+     * @param list<string> $selectedTables Server-authorized ANALYZE targets.
+     * @return array{ok:bool,failed_table_count:int} Controlled statement outcome.
+     */
+    function database_maintenance_analyze_tables(array $selectedTables): array
+    {
+        return maintenance_center_test_physical_result('ANALYZE', $selectedTables);
+    }
+
+    /** Exercise the OPTIMIZE owner boundary without issuing a database statement.
+     * @param list<string> $selectedTables Server-authorized OPTIMIZE targets.
+     * @return array{ok:bool,failed_table_count:int} Controlled statement outcome.
+     */
+    function database_maintenance_optimize_tables(array $selectedTables): array
+    {
+        return maintenance_center_test_physical_result('OPTIMIZE', $selectedTables);
+    }
 }
 
 namespace {
+    require_once __DIR__ . '/support/maintenance_center_checkpoint_fixture.php';
     require_once __DIR__ . '/support/php_source.php';
 
+    use function Gallery\Models\maintenance_center_model_schema_revision;
+    use function Gallery\Services\maintenance_center_app_version;
     use function Gallery\Services\maintenance_center_exception_diagnostic;
+    use function Gallery\Services\maintenance_center_execution_step_unlocked;
     use function Gallery\Services\maintenance_center_expand_selection;
+    use function Gallery\Services\maintenance_center_json_decode;
+    use function Gallery\Services\maintenance_center_json_encode;
     use function Gallery\Services\maintenance_center_monotonic_percent;
     use function Gallery\Services\maintenance_center_run_download_cleanup_operation
     ;
@@ -99,6 +185,8 @@ namespace {
     use function Gallery\Services\maintenance_center_task_registry;
     use function Gallery\Services\maintenance_center_task_runtime_modules;
     use function Gallery\Services\maintenance_center_transition_allowed;
+    use const Gallery\Services\MAINTENANCE_CENTER_RECOMMEND_RECLAIM_BYTES;
+    use const Gallery\Services\MAINTENANCE_CENTER_REGISTRY_REVISION;
 
     /**
      * Throw when one Maintenance Center regression contract fails.
@@ -136,8 +224,92 @@ namespace {
         return $source;
     }
 
+    /** Seed a running job with a fresh immutable plan and durable checkpoint.
+     * @param list<string> $selected Task keys in the approved execution order.
+     * @param array<string,array{tables:list<string>,cursor:int}> $taskStates
+     *     Optional resumed physical task checkpoint.
+     * @param array{operation:string,table:string,started_at:string}|null $inflight
+     *     Optional atomic attempt whose outcome was lost.
+     * @return void Seeds the isolated job row consumed by the real execution step.
+     */
+    function maintenance_center_test_seed_job(
+        array $selected,
+        array $taskStates = [],
+        ?array $inflight = null,
+    ): void {
+        $appVersion = maintenance_center_app_version();
+        $schemaRevision = maintenance_center_model_schema_revision();
+        // Two work units make the halfway checkpoint observable for two tables.
+        $workUnits = 2;
+        $plan = maintenance_center_json_encode([
+            'app_version' => $appVersion,
+            'schema_revision' => $schemaRevision,
+            'registry_revision' => MAINTENANCE_CENTER_REGISTRY_REVISION,
+            'tasks' => array_map(
+                static fn(string $key): array => [
+                    'key' => $key,
+                    'available' => true,
+                    'work_units' => $workUnits,
+                ],
+                $selected,
+            ),
+        ]);
+        $GLOBALS['maintenance_center_checkpoint_row'] = [
+            'id' => 1,
+            'actor_id' => 2,
+            'status' => 'running',
+            'lock_key' => 'central',
+            'app_version' => $appVersion,
+            'schema_revision' => $schemaRevision,
+            'registry_revision' => MAINTENANCE_CENTER_REGISTRY_REVISION,
+            'plan_json' => $plan,
+            'plan_hash' => hash('sha256', $plan),
+            'state_json' => maintenance_center_json_encode([
+                'execution' => [
+                    'selected_tasks' => $selected,
+                    'task_states' => $taskStates,
+                    'atomic_inflight' => $inflight,
+                ],
+            ]),
+            'progress_total' => $workUnits * count($selected),
+            'progress_percent' => 0.0,
+        ];
+        $GLOBALS['maintenance_physical_attempts'] = [];
+    }
+
+    /** Execute and read the serialized checkpoint through the fixture model.
+     * @return array{status:string,progress_done:int,progress_total:int,progress_percent:float,task_index:int,activity:list<array{at:string,level:string,message:string,context:array<string,string>}>,warnings:list<array{code:string,message:string}>,report:array{tables_analyzed?:list<string>,tables_optimized?:list<string>,...},...}
+     *     Actual status with the activity persisted by the production service.
+     */
+    function maintenance_center_test_step_job(): array
+    {
+        $row = $GLOBALS['maintenance_center_checkpoint_row'];
+        $status = maintenance_center_execution_step_unlocked(
+            $row['id'],
+            $row['actor_id'],
+        );
+        $persisted = maintenance_center_json_decode(
+            $GLOBALS['maintenance_center_checkpoint_row']['state_json'],
+        );
+        maintenance_center_test_assert(
+            $status['activity'] === $persisted['activity']
+                && $status['progress_percent'] >= $row['progress_percent'],
+            'Step status must show the saved activity and monotonic progress.',
+        );
+        return $status;
+    }
+
     $root = dirname(__DIR__);
     require_once $root . '/app/services/maintenance_center.php';
+
+    /** Set the allocated size of each table in the physical-maintenance fixture.
+     * Type: int. Units: bytes. Scope: a fixture table inventory row.
+     * Consumers: physical-maintenance eligibility and activity assertions.
+     * Rationale: an OPTIMIZE candidate has a 50 percent reclaimable share.
+     * Value: twice the production recommendation floor.
+     */
+    const MAINTENANCE_CENTER_TEST_TABLE_BYTES =
+        2 * MAINTENANCE_CENTER_RECOMMEND_RECLAIM_BYTES;
 
     $registry = maintenance_center_task_registry();
     $order = maintenance_center_registry_order($registry);
@@ -1343,6 +1515,214 @@ namespace {
             );
         }
     }
+
+    $tableBytes = MAINTENANCE_CENTER_TEST_TABLE_BYTES;
+    $analyzeTables = ['analyze_early', 'analyze_final'];
+    $optimizeTables = ['optimize_early', 'optimize_final'];
+    $GLOBALS['maintenance_inventory_tables'] = [];
+    foreach (array_merge($analyzeTables, $optimizeTables) as $table) {
+        $GLOBALS['maintenance_inventory_tables'][$table] = [
+            'engine' => 'InnoDB',
+            'estimated_rows' => 1,
+            'total_bytes' => $tableBytes,
+            'reclaimable_bytes_estimate' => in_array($table, $optimizeTables, true)
+                ? MAINTENANCE_CENTER_RECOMMEND_RECLAIM_BYTES
+                : 0,
+        ];
+    }
+    $terminalUsage = [
+        'done' => true, 'cursor_gallery_id' => 2,
+        'scanned' => 2, 'ready' => 1, 'failed' => 1,
+    ];
+    $GLOBALS['maintenance_attachment_usage_results'] = [
+        [
+            'done' => false, 'cursor_gallery_id' => 1,
+            'scanned' => 1, 'ready' => 1, 'failed' => 0,
+        ],
+        $terminalUsage,
+    ];
+    $musicSlices = [
+        [
+            'cursor' => ['gallery_id' => 1, 'track_id' => str_repeat('a', 32)],
+            'moved' => 0, 'bytes' => 0, 'complete' => false, 'error' => null,
+        ],
+        [
+            'cursor' => ['gallery_id' => 1, 'track_id' => str_repeat('b', 32)],
+            'moved' => 0, 'bytes' => 0, 'complete' => false, 'error' => null,
+        ],
+        [
+            'cursor' => null,
+            'moved' => 1, 'bytes' => 23, 'complete' => true, 'error' => null,
+        ],
+    ];
+    $GLOBALS['maintenance_music_calls'] = [];
+    $GLOBALS['maintenance_music_prune_result'] = ['removed' => 0, 'has_more' => false];
+    maintenance_center_test_seed_job([
+        'preflight', 'media.attachment_usage', 'music.repository',
+        'database.inventory', 'database.analyze', 'database.optimize', 'verify',
+    ]);
+    $usageWarning = 'Some gallery media counts could not be rebuilt; their badges remain omitted.';
+    $activitySteps = [
+        ['preflight', true, 'info', 'Preflight safety checks passed.'],
+        ['media.attachment_usage', false, 'info', 'Checked 1 galleries: 1 ready, 0 failed.'],
+        ['media.attachment_usage', true, 'warning', 'Checked 2 galleries: 1 ready, 1 failed.'],
+        ['music.repository', false, 'info', 'Moved 0 original(s) to the music repository.'],
+        ['music.repository', false, 'info', 'Moved 0 original(s) to the music repository.'],
+        ['music.repository', true, 'info', 'Moved 1 original(s) to the music repository. Removed 0 catalog record(s) without originals.'],
+        ['database.inventory', true, 'info', 'Refreshed database inventory for 4 table(s) after logical cleanup.'],
+    ];
+    $expectedCalls = [];
+    foreach (['ANALYZE' => $analyzeTables, 'OPTIMIZE' => $optimizeTables] as $operation => $tables) {
+        $task = 'database.' . strtolower($operation);
+        foreach ($tables as $index => $table) {
+            $activitySteps[] = [
+                $task, $index === array_key_last($tables), 'info',
+                "$operation TABLE completed for $table ($tableBytes -> $tableBytes bytes reported).",
+            ];
+            $expectedCalls[] = [$operation, [$table]];
+        }
+    }
+    $activitySteps[] = [
+        'verify', true, 'info', 'Postcondition verification completed; before/after report is ready.',
+    ];
+
+    $finishedTasks = 0;
+    foreach ($activitySteps as $index => [$task, $done, $level, $message]) {
+        if ($task === 'music.repository') {
+            $GLOBALS['maintenance_music_result'] = array_shift($musicSlices);
+        }
+        $status = maintenance_center_test_step_job();
+        $finishedTasks += (int) $done;
+        $completed = $task === 'verify';
+        $entry = $status['activity'][$index] ?? [];
+        maintenance_center_test_assert(
+            count($status['activity']) === ($index + ($completed ? 2 : 1))
+                && ($entry['message'] ?? null) === $message
+                && ($entry['level'] ?? null) === $level
+                && ($entry['context'] ?? null) === ['task' => $task]
+                && $status['task_index'] === $finishedTasks
+                && $status['status'] === ($completed ? 'completed' : 'running'),
+            'Each execution slice must persist one activity with its own severity and task: ' . $message,
+        );
+        if ($level === 'warning') {
+            maintenance_center_test_assert(
+                $status['warnings'] === [[
+                    'code' => 'task_warning.media_attachment_usage.1',
+                    'message' => $usageWarning,
+                ]],
+                'Completing a warning slice must preserve its diagnostic record.',
+            );
+        }
+    }
+    $finalActivity = $status['activity'][array_key_last($status['activity'])];
+    maintenance_center_test_assert(
+        $finalActivity['message'] === 'Maintenance completed and central mutation claim released.'
+            && $finalActivity['context'] === []
+            && $status['progress_percent'] === 100.0
+            && $status['progress_done'] === $status['progress_total']
+            && $status['report']['tables_analyzed'] === $analyzeTables
+            && $status['report']['tables_optimized'] === $optimizeTables
+            && $GLOBALS['maintenance_physical_attempts'] === $expectedCalls
+            && $GLOBALS['maintenance_center_checkpoint_row']['lock_key'] === null
+            && $GLOBALS['maintenance_music_calls'] === [
+                null,
+                ['gallery_id' => 1, 'track_id' => str_repeat('a', 32)],
+                ['gallery_id' => 1, 'track_id' => str_repeat('b', 32)],
+            ],
+        'Persisted continuation must preserve both equal-text music events and finish with one separate verified job result.',
+    );
+    $repeatedStatus = maintenance_center_test_step_job();
+    maintenance_center_test_assert(
+        $repeatedStatus['activity'] === $status['activity']
+            && $GLOBALS['maintenance_physical_attempts'] === $expectedCalls,
+        'Retrying a terminal job must preserve its activity without running SQL again.',
+    );
+
+    // A blank executor activity leaves the informational fallback and warning separate.
+    maintenance_center_test_seed_job(['media.attachment_usage']);
+    $GLOBALS['maintenance_blank_activity_key'] = 'admin.maintenance_center.runtime.attachment_usage_progress';
+    $GLOBALS['maintenance_attachment_usage_results'] = [$terminalUsage];
+    $fallback = maintenance_center_test_step_job();
+    unset($GLOBALS['maintenance_blank_activity_key']);
+    maintenance_center_test_assert(
+        count($fallback['activity']) === 2
+            && $fallback['activity'][0]['message'] === 'Completed task: media.attachment_usage.'
+            && $fallback['activity'][0]['level'] === 'info'
+            && $fallback['activity'][0]['context'] === ['task' => 'media.attachment_usage']
+            && $fallback['warnings'] === [[
+                'code' => 'task_warning.media_attachment_usage.0', 'message' => $usageWarning,
+            ]],
+        'An absent terminal activity must use the existing fallback and keep the warning.',
+    );
+
+    $analyzeState = ['database.analyze' => ['tables' => $analyzeTables, 'cursor' => 0]];
+    $resumedState = $analyzeState;
+    $resumedState['database.analyze']['cursor'] = 1;
+    maintenance_center_test_seed_job(['database.analyze'], $resumedState, [
+        'operation' => 'ANALYZE', 'table' => 'analyze_early', 'started_at' => \Gallery\Core\now_sql(),
+    ]);
+    $recovered = maintenance_center_test_step_job();
+    $recoveredState = maintenance_center_json_decode($GLOBALS['maintenance_center_checkpoint_row']['state_json']);
+    maintenance_center_test_assert(
+        $recovered['status'] === 'completed'
+            && count($recovered['activity']) === 3
+            && $recovered['activity'][0]['level'] === 'warning'
+            && $recovered['activity'][0]['context'] === ['operation' => 'ANALYZE', 'table' => 'analyze_early']
+            && $recovered['warnings'][0]['code'] === 'atomic_outcome_unknown.ANALYZE.analyze_early'
+            && $recovered['activity'][1]['message'] === "ANALYZE TABLE completed for analyze_final ($tableBytes -> $tableBytes bytes reported)."
+            && $recoveredState['execution']['atomic_inflight'] === null
+            && $GLOBALS['maintenance_physical_attempts'] === [['ANALYZE', ['analyze_final']]],
+        'Recovery must report the unknown result and execute only the next table once.',
+    );
+
+    maintenance_center_test_seed_job(['database.analyze'], $analyzeState);
+    $beforeCancel = maintenance_center_test_step_job();
+    $GLOBALS['maintenance_center_checkpoint_row']['cancel_requested'] = 1;
+    $cancelled = maintenance_center_test_step_job();
+    maintenance_center_test_assert(
+        $cancelled['status'] === 'cancelled'
+            && $cancelled['progress_percent'] === $beforeCancel['progress_percent']
+            && $beforeCancel['progress_percent'] === 50.0
+            && count($cancelled['activity']) === 2
+            && $cancelled['activity'][0] === $beforeCancel['activity'][0]
+            && $cancelled['activity'][1]['level'] === 'warning'
+            && $GLOBALS['maintenance_center_checkpoint_row']['lock_key'] === null
+            && $GLOBALS['maintenance_physical_attempts'] === [['ANALYZE', ['analyze_early']]],
+        'Cancellation must preserve the previous checkpoint and stop before the next operation.',
+    );
+
+    maintenance_center_test_seed_job(['database.optimize']);
+    $GLOBALS['maintenance_disabled_capability'] = 'advanced_database_maintenance';
+    $skipped = maintenance_center_test_step_job();
+    unset($GLOBALS['maintenance_disabled_capability']);
+    $skippedState = maintenance_center_json_decode($GLOBALS['maintenance_center_checkpoint_row']['state_json']);
+    maintenance_center_test_assert(
+        $skipped['status'] === 'completed'
+            && count($skipped['activity']) === 2
+            && $skipped['activity'][0]['message'] === 'Skipped disabled task: database.optimize.'
+            && $skipped['activity'][0]['level'] === 'info'
+            && $skipped['activity'][0]['context'] === ['task' => 'database.optimize']
+            && $skipped['warnings'][0]['code'] === 'feature_disabled.database_optimize'
+            && $skippedState['execution']['task_states']['database.optimize']['skipped'] === true
+            && $GLOBALS['maintenance_physical_attempts'] === [],
+        'A disabled optional task must persist one skip activity and its warning without physical work.',
+    );
+
+    maintenance_center_test_seed_job(['database.analyze'], $analyzeState);
+    $GLOBALS['maintenance_failed_table'] = 'analyze_early';
+    $failedStatus = maintenance_center_test_step_job();
+    unset($GLOBALS['maintenance_failed_table']);
+    $failedState = maintenance_center_json_decode($GLOBALS['maintenance_center_checkpoint_row']['state_json']);
+    maintenance_center_test_assert(
+        $failedStatus['status'] === 'failed'
+            && count($failedStatus['activity']) === 1
+            && $failedStatus['activity'][0]['level'] === 'error'
+            && $failedStatus['activity'][0]['context'] === ['task' => 'database.analyze']
+            && $failedState['execution']['atomic_inflight']['table'] === 'analyze_early'
+            && $failedState['execution']['task_states']['database.analyze']['cursor'] === 1
+            && $GLOBALS['maintenance_physical_attempts'] === [['ANALYZE', ['analyze_early']]],
+        'Physical failure must preserve its durable attempt and record one error activity.',
+    );
 
     echo "Maintenance Center regression contracts passed.\n";
 }

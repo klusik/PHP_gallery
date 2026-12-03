@@ -4494,6 +4494,14 @@ read-only schema analyzer and adapter-backed worker executor across resumable
 slices, checking cumulative cursor/counters, per-slice metrics and terminal
 warnings for failed snapshots.
 
+The execution regression reads the saved JSON checkpoint after each real
+execution step. It checks activity counts across single-step and resumable
+tasks, including ANALYZE, OPTIMIZE and final verification. It also checks
+equal messages from separate slices, warning severity and task context,
+fallback activity, progress, and the separate job completion entry. A fixture
+job store and physical-operation adapter exercise recovery from a saved atomic
+attempt, terminal retry, cancellation, disabled tasks and failed statements.
+
 The same contract exercises regional versus whole-cache completion, boolean
 scheduler yields versus integer preserved-file counts, and the exact central
 32-slice boundary. `tests/cache_lifecycle_registry_test.php` executes the real
