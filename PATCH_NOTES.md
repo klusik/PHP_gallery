@@ -1,5 +1,42 @@
 # Patch notes
 
+## Version 1.9.1
+
+PHP Gallery 1.9.1 corrects the activity history shown in Maintenance Center.
+
+### Highlights
+
+#### Maintenance Center
+
+- Fixed duplicate final activity entries in single-step and resumable tasks.
+  The affected results included database inventory, the last ANALYZE and
+  OPTIMIZE steps, and postcondition verification.
+  [Issue #98](https://github.com/klusik/PHP_gallery/issues/98)
+  [PR #466](https://github.com/klusik/PHP_gallery/pull/466)
+
+### Technical Details
+
+#### Backend
+
+- Stored the final activity with the task-completion checkpoint in
+  `app/services/maintenance_center/execution.php`. Each unfinished slice
+  records its activity with its own progress checkpoint.
+- Carried task context and warning severity into completion. Used the
+  standard completion message when the executor supplied no activity.
+
+#### Regression tests
+
+- Extended `tests/maintenance_center_test.php` to check saved activity and
+  progress, equal messages from distinct steps, physical database results,
+  interrupted-operation recovery, cancellation, skips, and failed statements.
+
+### User Impact
+
+#### For administrators
+
+- Made it easier to follow a maintenance run from its individual table
+  results through verification and the separate job completion entry.
+
 ## Version 1.9.0
 
 PHP Gallery 1.9.0 makes stable web updates use the published production
