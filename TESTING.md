@@ -11549,3 +11549,48 @@ admission invalidates the entire same-session cohort. Earlier runner evidence
 that assumed `PHPSESSID` without verifying the configured cookie name does not
 qualify same-session behavior; fresh no-cookie cohorts remain independently
 assessable.
+
+## Owned browser fixture reliability
+
+All repository headless Chromium owners share
+`tests/support/headless_browser_fixture.mjs`, including the Admin drawer and
+standalone title-matching benchmark. It discovers DevTools only from the exact
+new profile's `DevToolsActivePort`, checks `/json/version` on that owned loopback
+port, and bounds endpoint discovery, socket open, protocol requests, navigation,
+fixture result, graceful close, exact process-tree escalation and private-profile
+removal. Browser assertions and native input stay with their existing owners.
+The static website owner allows up to 30 seconds for its first endpoint startup
+because the two confirmed 2026-12-03 failures each ran 17.17 and 22.55 seconds
+before reporting an unavailable endpoint; a shared 165-second page/viewport
+budget leaves 15 seconds beneath its 180-second audit child. These durations do
+not identify the exact endpoint-file failure cause. Chromium stderr announcing
+`DevTools listening` remains diagnostic only and does not establish that the
+profile endpoint file or WebSocket is usable.
+
+The WinApp-linking browser owner records independent desktop Chromium, narrow
+Chromium and optional Firefox journeys. Its 240-second child budget composes two
+15-second PHP renders, 30-second per-profile Chromium startup, both 15-second
+fixture result windows and cleanup, optional Firefox version/startup/result,
+GeckoDriver tree termination and report overhead. Firefox remains exercised
+only where the hosted prerequisite is present and must be reported accurately.
+Its per-journey records retain exact same-origin POST Origin, root-only Referer,
+Sec-Fetch-Site, session cookie and form/CSRF payload checks, absent callback
+Referer, ordered requests, observed legacy probe, successful device removal and
+viewport overflow assertions. Each callback uses a unique journey identity so
+late requests cannot be charged to the next viewport. A loopback callback is a
+transport fixture; it is not a live installed WinApp authorization test.
+
+The opt-in **WinApp diagnostics** workflow profile `browser-linking-diagnostics`
+runs only the registered linking owner ten times serially on its exact workflow
+SHA. Each attempt log and a cumulative summary are uploaded even when a later
+attempt fails; this profile is independent of required FULL owners and does not
+retry away a failed result.
+
+`tests/headless_browser_fixture_lifecycle_test.mjs` fault-injects an owned
+process tree whose parent and child ignore normal termination, then a completed
+fixture whose `Browser.close` hangs. It verifies the captured PID identities,
+forced escalation, child settlement and teardown classification. Existing
+browser owners retain real Chromium protocol/navigation/application assertions;
+finite hosted repeats are evidence, not proof that future infrastructure
+failures are impossible. The linking workflow preserves per-stage records in
+`cache/test-audit/`; website artifacts upload the same helper checkpoints.

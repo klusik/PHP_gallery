@@ -26,6 +26,7 @@ on:
           - ui-regression
           - watcher-recovery
           - browser-diagnostics
+          - browser-linking-diagnostics
           - source-contracts
       native_only:
         description: Run only the central native viewer owner in the gallery profile
@@ -1052,13 +1053,13 @@ jobs:
           retention-days: 7
 
   browser-diagnostics:
-    name: Targeted Chromium browser diagnostics
-    if: inputs.profile == 'browser-diagnostics'
+    name: Targeted Chromium browser diagnostics (${{ inputs.profile }})
+    if: inputs.profile == 'browser-diagnostics' || inputs.profile == 'browser-linking-diagnostics'
     runs-on: ubuntu-24.04
     # Type: int. Units: minutes. Scope: one targeted browser diagnostic.
-    # Consumers: Actions timeout. Rationale: matches the required FULL Chromium
-    # owner and bounds browser-map fixtures without changing owner limits.
-    timeout-minutes: 25
+    # Consumers: Actions timeout. Rationale: browser-map keeps its 25-minute
+    # bound; ten serial linking attempts fit within the 45-minute diagnostic cap.
+    timeout-minutes: ${{ inputs.profile == 'browser-linking-diagnostics' && 45 || 25 }}
     env:
       PHP_GALLERY_AUDIT_CANDIDATE: ${{ github.sha }}
       PHP_GALLERY_BROWSER_REQUIRED: '1'
@@ -1102,12 +1103,16 @@ jobs:
           "$browser_path" --version
           printf 'PHP_GALLERY_BROWSER=%s\n' "$browser_path" >> "$GITHUB_ENV"
       - name: Run the central browser-map audit
+        if: inputs.profile == 'browser-diagnostics'
         run: php scripts/audit.php --suite=browser-map
+      - name: Run ten registered linking attempts
+        if: inputs.profile == 'browser-linking-diagnostics'
+        run: php scripts/audit.php --suite=browser-linking
       - name: Retain browser diagnostics and audit evidence
         if: always()
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: issue-381-browser-${{ github.sha }}
+          name: ${{ inputs.profile == 'browser-linking-diagnostics' && format('browser-linking-diagnostics-{0}', github.sha) || format('issue-381-browser-{0}', github.sha) }}
           path: |
             cache/test-audit/**/*
             cache/test-audit/latest.json
