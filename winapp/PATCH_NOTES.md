@@ -1,5 +1,30 @@
 # PHP Gallery Uploader Patch Notes
 
+## Version 2.1.0
+
+WinApp Help can locate commands and explain workflows offline in Qt and
+Legacy Tk. [Issue #472](https://github.com/klusik/PHP_gallery/issues/472)
+
+### Highlights
+
+- Search by task, command name or shortcut from the Help menu. Press F1 for
+  guidance on the active view and use the result to find the original command.
+- Find photo browsing, upload controls, saved flights and preferences in their
+  own menus. Saved flights provides separate actions for creating and opening
+  a local PDF.
+
+### Technical Details
+
+- Share offline search and localized topics across both frontends. Each
+  frontend reads paths, labels and availability from its actual commands.
+- Test search ranking, authorized results, menu reveal, keyboard navigation
+  and repeated opening and dismissal through the existing WinApp suite.
+
+### User Impact
+
+- The Help result shows what to do when a command is unavailable. You choose
+  the command in its menu to perform the operation.
+
 ## Version 1.5.3
 
 Restart a stalled website connection directly from the WinApp dialog.

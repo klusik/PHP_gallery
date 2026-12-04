@@ -106,6 +106,37 @@ const AUDIT_WINAPP_WATCHER_CAPACITY_TEST_IDS = [
 ];
 
 /**
+ * Identify the command discovery regression cases on native desktops.
+ * @var list<string>
+ * Units: fully qualified unittest IDs. Scope: focused WinApp command help audit.
+ * Consumers: audit_run_winapp() and audit_validate_winapp_report().
+ * Rationale: Keep native Help, keyboard focus and locale evidence available
+ * when unrelated ordinary partitions cannot complete on a hosted desktop.
+ */
+const AUDIT_WINAPP_COMMAND_HELP_TEST_IDS = [
+    'test_application_shell.ApplicationShellTests.test_menu_routes_commands_to_their_task_menus',
+    'test_command_help_gui.CommandHelpQtTests.test_contextual_f1_and_repeated_open_close',
+    'test_command_help_gui.CommandHelpQtTests.test_hidden_menu_bar_provides_the_real_path',
+    'test_command_help_gui.CommandHelpQtTests.test_real_menu_search_navigation_and_show_do_not_dispatch',
+    'test_command_help_gui.CommandHelpQtTests.test_saved_report_menu_uses_existing_actions_and_gates',
+    'test_command_help_gui.CommandHelpTkTests.test_f1_escape_and_repeated_panel_lifecycle',
+    'test_command_help_gui.CommandHelpTkTests.test_help_opens_inside_the_saved_reports_grab',
+    'test_command_help_gui.CommandHelpTkTests.test_search_navigation_and_show_preserve_real_menu_routes',
+    'test_help_search.HelpSearchTests.test_case_accents_czech_alias_and_hyphen_normalize',
+    'test_help_search.HelpSearchTests.test_context_availability_and_live_breadcrumbs_do_not_stale_cache',
+    'test_help_search.HelpSearchTests.test_context_breaks_duplicate_label_ties_but_not_stronger_matches',
+    'test_help_search.HelpSearchTests.test_empty_query_returns_all_topics_with_context_first',
+    'test_help_search.HelpSearchTests.test_exact_and_prefix_label_matches_rank_first',
+    'test_help_search.HelpSearchTests.test_group_order_and_deterministic_duplicate_label_results',
+    'test_help_search.HelpSearchTests.test_partial_multiword_typos_do_not_return_unrelated_entries',
+    'test_help_search.HelpSearchTests.test_path_description_alias_and_multiple_words_are_searchable',
+    'test_help_search.HelpSearchTests.test_shortcut_chords_and_conservative_typo_are_searchable',
+    'test_help_search.HelpSearchTests.test_timing_observation_is_finite_without_machine_threshold',
+    'test_localization.CatalogTests.test_catalogs_cover_literals_and_keep_format_fields',
+    'test_localization.NativeLocalizationTests.test_settings_menu_choices_and_restart_action_in_every_locale',
+];
+
+/**
  * Identify the exact portable and native regressions in Watcher liveness checks.
  * @var list<string>
  * Units: fully qualified unittest IDs. Scope: opt-in Windows Watcher liveness audit.
@@ -1272,7 +1303,8 @@ function audit_validate_winapp_report(
         }
         if ($selectedTestIds !== [AUDIT_WINAPP_SIMBRIEF_PREVIEW_TEST_ID]
             && !audit_winapp_is_watcher_liveness_selection($selectedTestIds)
-            && $selectedTestIds !== AUDIT_WINAPP_WATCHER_CAPACITY_TEST_IDS) {
+            && $selectedTestIds !== AUDIT_WINAPP_WATCHER_CAPACITY_TEST_IDS
+            && $selectedTestIds !== AUDIT_WINAPP_COMMAND_HELP_TEST_IDS) {
             foreach ($selectedTestIds as $testId) {
                 if (!str_starts_with(
                     $testId,

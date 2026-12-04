@@ -31,7 +31,7 @@ from PySide6.QtGui import (
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtWidgets import (
     QApplication, QButtonGroup, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel,
-    QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QScrollArea, QSizePolicy,
+    QMainWindow, QMenu, QMenuBar, QMessageBox, QPlainTextEdit, QScrollArea, QSizePolicy,
     QSystemTrayIcon, QTabWidget, QVBoxLayout, QWidget,
 )
 
@@ -47,6 +47,7 @@ from .localization import configure_language, current_language, gettext
 from .models import ActivityEvent
 from .qt_ai import AiWorkerFactory, QtAiWorker
 from .qt_capture import QtCapture
+from .qt_command_help import QtCommandHelp
 from .qt_flight_reports import QtFlightReports
 from .qt_import import QtImport
 from .qt_operator_views import QtOperatorViews
@@ -906,6 +907,7 @@ class QtWindow(QMainWindow):
             for action in actions:
                 action.setVisible(enabled)
                 action.setEnabled(enabled)
+        self._refresh_upload_menu_controls()
 
     def continue_profile_recovery(
         self, recovery: QtProfileRecovery, *, import_review: bool = False,
@@ -1406,21 +1408,12 @@ class QtWindow(QMainWindow):
         ))
 
     def _show_help(self) -> None:
-        """Present the same general operating guidance as the Tk Help menu.
+        """Show the local overview topic without blocking the current workflow.
 
         Returns:
-            None: Explains connection, capture, import, workspace and diagnostics actions.
+            None: Opens the overview article in the searchable help surface.
         """
-        QMessageBox.information(self, gettext("Using PHP Gallery"), gettext(
-            "Connect a gallery, choose a Watcher folder, then explicitly start "
-            "capture. Finish drains accepted photographs before completing.\n\n"
-            "Use File to choose an import source. Review preflight before "
-            "starting an import. View switches between Photos, Watcher, Import, "
-            "Activity, AI and Settings.\n\n"
-            "Help → Support diagnostics builds a local report you can review, "
-            "copy or save for support. Review it before sharing; nothing is sent "
-            "automatically."
-        ))
+        self.command_help.show_topic("help.overview")
 
     def _show_about(self) -> None:
         """Show the current application version and license attribution.
@@ -1469,17 +1462,19 @@ class QtWindow(QMainWindow):
         self.header.reflow()
 
     def _make_menu(self) -> None:
-        """Present shell commands in the reference native menu order.
+        """Present commands grouped by the user's workflow and object.
 
         Returns:
-            None: Adds keyboard-accessible File, Edit, View, Tools and Help menus.
+            None: Adds keyboard-accessible workflow menus and command discovery.
         """
-        # Tk exposes the first character of each translated title as a mnemonic.
-        file_menu = self.menuBar().addMenu("&" + gettext("File"))
+        # Keep each command beside the object or task it affects.
+        bar = self.menuBar()
+        file_menu = bar.addMenu("&" + gettext("File"))
         files = file_menu.addAction(gettext("Import files…"), lambda: (
             self.import_flow.choose_files() if self.import_flow is not None else None
         ))
         files.setShortcut(QKeySequence.StandardKey.Open)
+        files.setProperty("help_entry_id", "import.files")
         self._import_menu_actions.extend((
             files,
             file_menu.addAction(gettext("Import folder…"), lambda: (
@@ -1490,53 +1485,194 @@ class QtWindow(QMainWindow):
             )),
             file_menu.addSeparator(),
         ))
-        file_menu.addAction(gettext("Open watched folder"), self._open_watched_folder)
-        file_menu.addAction(gettext("Open log folder"), lambda: self.open_local(self.profile))
-        file_menu.addSeparator()
+        self._import_menu_actions[1].setProperty("help_entry_id", "import.folder")
+        self._import_menu_actions[2].setProperty("help_entry_id", "import.zip")
+        file_menu.addAction(gettext("Open log folder"), lambda: self.open_local(self.profile)).setProperty(
+            "help_entry_id", "app.logs",
+        )
         quit_action = QAction(gettext("Exit"), self)
         quit_action.setShortcut(QKeySequence.StandardKey.Quit)
+        quit_action.setProperty("help_entry_id", "app.exit")
+        quit_action.setMenuRole(QAction.MenuRole.QuitRole)
         quit_action.triggered.connect(self.exit_window)
         file_menu.addAction(quit_action)
-        edit = self.menuBar().addMenu("&" + gettext("Edit"))
+        edit = bar.addMenu("&" + gettext("Edit"))
         edit.aboutToShow.connect(self._remember_edit_focus)
         for caption, method in (("Cut", "cut"), ("Copy", "copy"), ("Paste", "paste"), ("Select all", "selectAll")):
             edit.addAction(gettext(caption), lambda _checked=False, command=method: self._edit_command(command))
-        edit.addSeparator()
-        settings = edit.addAction(gettext("Settings…"), lambda: self.show_page("settings"))
-        settings.setShortcut(QKeySequence("Ctrl+,"))
-        view = self.menuBar().addMenu("&" + gettext("View"))
-        for page, _symbol, label in self._workspace_labels:
-            view.addAction(label, lambda _checked=False, key=page: self.show_page(key))
-        tools = self.menuBar().addMenu("&" + gettext("Tools"))
-        backend_action = QAction(gettext("GUI backend settings…"), self)
-        backend_action.setShortcut(QKeySequence("Ctrl+Shift+B"))
-        backend_action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
-        backend_action.triggered.connect(self.focus_backend_picker)
-        self.addAction(backend_action)
-        tools.addAction(backend_action)
-        tools.addSeparator()
-        tools.addAction(gettext("Watcher settings…"), self._open_watcher_settings)
-        self._capture_menu_actions.append(tools.addAction(
-            gettext("Refresh upload queue"), lambda: (
-                self.capture.refresh() if self.capture is not None else None
-            ),
-        ))
-        tools.addAction("&" + gettext("Gallery connections…"), lambda: self._open_links())
-        tools.addAction(gettext("API-key connection…"), self._edit_api_connection)
-        tools.addAction(gettext("Check for updates…"), self.check_updates)
-        tools.addAction(gettext("Support diagnostics…"), self.open_support_report)
+        for action, entry_id in zip(edit.actions()[:4], (
+            "edit.cut", "edit.copy", "edit.paste", "edit.select_all",
+        )):
+            action.setProperty("help_entry_id", entry_id)
+        view = bar.addMenu("&" + gettext("View"))
+        view.addAction(gettext("Activity"), lambda: self.show_page("activity")).setProperty(
+            "help_entry_id", "activity.open",
+        )
+        view.addAction(gettext("AI"), lambda: self.show_page("ai")).setProperty(
+            "help_entry_id", "ai.open",
+        )
+        photos_menu = bar.addMenu("&" + gettext("Photos"))
+        photos_menu.addAction(gettext("Open photos"), lambda: self.show_page("photos")).setProperty(
+            "help_entry_id", "photos.open",
+        )
+        photos_menu.addSeparator()
+        photos_menu.addAction(gettext("Open local photo files…"), self.photos.choose_files).setProperty(
+            'help_entry_id', 'photos.open_local',
+        )
         choose_gallery = QAction(gettext("Choose gallery…"), self)
         choose_gallery.setShortcut(QKeySequence("Ctrl+Shift+G"))
         choose_gallery.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        choose_gallery.setProperty("help_entry_id", "photos.choose_gallery")
         choose_gallery.triggered.connect(self.photos.open_gallery_picker)
         self.addAction(choose_gallery)
-        tools.addAction(choose_gallery)
-        help_menu = self.menuBar().addMenu("&" + gettext("Help"))
+        photos_menu.addAction(choose_gallery)
+
+        uploads = bar.addMenu("&" + gettext("Uploads"))
+        uploads.aboutToShow.connect(self._refresh_upload_menu_controls)
+        uploads.addAction(gettext("Open upload queue"), lambda: self.show_page("import")).setProperty(
+            "help_entry_id", "import.open",
+        )
+        self._pause_import_menu = uploads.addAction(gettext("Pause import"), lambda: (
+            self.import_flow.pause_button.click() if self.import_flow is not None else None
+        ))
+        self._pause_import_menu.setProperty("help_entry_id", "import.pause")
+        self._pause_import_menu.setProperty("help_unavailable", gettext(
+            "Pause is available while an import is running.",
+        ))
+        self._resume_import_menu = uploads.addAction(gettext("Resume import"), lambda: (
+            self.import_flow.resume_button.click() if self.import_flow is not None else None
+        ))
+        self._resume_import_menu.setProperty("help_entry_id", "import.resume")
+        self._resume_import_menu.setProperty("help_unavailable", gettext(
+            "Resume is available when an import is paused.",
+        ))
+        uploads.addAction(gettext("Open Watcher"), lambda: self.show_page("watcher")).setProperty(
+            "help_entry_id", "watch.open",
+        )
+        uploads.addAction(gettext("Open watched folder"), self._open_watched_folder).setProperty(
+            "help_entry_id", "watch.open_folder",
+        )
+        self._refresh_queue_menu = uploads.addAction(
+            gettext("Refresh upload queue"), lambda: (
+                self.capture.refresh_button.click() if self.capture is not None else None
+            ),
+        )
+        self._refresh_queue_menu.setProperty("help_entry_id", "watch.refresh")
+        self._refresh_queue_menu.setProperty("help_unavailable", gettext("Start Watcher first."))
+        self._finish_watcher_menu = uploads.addAction(
+            gettext("Finish Watcher"), self._finish_watcher_from_header,
+        )
+        self._finish_watcher_menu.setProperty("help_entry_id", "watch.finish")
+        self._finish_watcher_menu.setProperty("help_unavailable", gettext("Start Watcher first."))
+        self._refresh_upload_menu_controls()
+
+        flight = bar.addMenu("&" + gettext("Flight"))
+        flight.addAction(tr(current_language(), "saved_reports"), self._show_saved_flight_reports).setProperty(
+            "help_entry_id", "flight.saved",
+        )
+
+        settings_menu = bar.addMenu("&" + gettext("Settings"))
+        settings_action = settings_menu.addAction(gettext("Settings…"), lambda: self.show_page("settings"))
+        settings_action.setProperty("help_entry_id", "settings.open")
+        settings_action.setShortcut(QKeySequence("Ctrl+,"))
+        settings_action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        settings_action.setMenuRole(QAction.MenuRole.PreferencesRole)
+        backend_action = QAction(gettext("GUI backend settings…"), self)
+        backend_action.setShortcut(QKeySequence("Ctrl+Shift+B"))
+        backend_action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        backend_action.setProperty("help_entry_id", "settings.backend")
+        backend_action.triggered.connect(self.focus_backend_picker)
+        self.addAction(backend_action)
+        settings_menu.addAction(backend_action)
+        settings_menu.addAction(gettext("Watcher settings…"), self._open_watcher_settings).setProperty(
+            "help_entry_id", "watch.settings",
+        )
+        settings_menu.addAction("&" + gettext("Gallery connections…"), self._open_links).setProperty(
+            "help_entry_id", "settings.connections",
+        )
+        settings_menu.addAction(gettext("API-key connection…"), self._edit_api_connection).setProperty(
+            "help_entry_id", "settings.api_key",
+        )
+        help_menu = bar.addMenu("&" + gettext("Help"))
+        search_action = help_menu.addAction(gettext("Search commands and help…"), self._show_command_help)
+        search_action.setShortcut(QKeySequence("Ctrl+Shift+P"))
+        search_action.setProperty("help_entry_id", "help.search")
+        self.addAction(search_action)
         help_action = help_menu.addAction(gettext("Using PHP Gallery"), self._show_help)
-        help_action.setShortcut(QKeySequence.StandardKey.HelpContents)
+        help_action.setProperty("help_entry_id", "help.guide")
+        contextual = help_menu.addAction(gettext("Contextual help"), self._show_context_help)
+        contextual.setShortcut(QKeySequence("F1"))
+        contextual.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        contextual.setProperty("help_entry_id", "help.context")
+        self.addAction(contextual)
+        help_menu.addAction(
+            gettext("Keyboard shortcuts"), lambda: self.command_help.show_topic("help.keyboard"),
+        ).setProperty(
+            "help_entry_id", "help.shortcuts",
+        )
+        help_menu.addAction(gettext("Check for updates…"), self.check_updates).setProperty(
+            "help_entry_id", "help.updates",
+        )
         diagnostics = help_menu.addAction(gettext("Support diagnostics…"), self.open_support_report)
         diagnostics.setShortcut(QKeySequence("Ctrl+Shift+D"))
-        help_menu.addAction(gettext("About PHP Gallery"), self._show_about)
+        diagnostics.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        self.addAction(diagnostics)
+        diagnostics.setProperty("help_entry_id", "help.diagnostics")
+        about = help_menu.addAction(gettext("About PHP Gallery"), self._show_about)
+        about.setProperty("help_entry_id", "help.about")
+        about.setMenuRole(QAction.MenuRole.AboutRole)
+        self.command_help = QtCommandHelp(
+            self, bar, context=self._help_context,
+        )
+
+    def _refresh_upload_menu_controls(self) -> None:
+        """Use the Import and Watcher controls' current admission for menus.
+
+        Returns:
+            None: Mirrors ready controls and attaches recovered owners when ready.
+        """
+        if not hasattr(self, '_pause_import_menu'):
+            return
+        imports, capture = self.import_flow, self.capture
+        for action, button in (
+            (self._pause_import_menu, imports.pause_button if imports is not None else None),
+            (self._resume_import_menu, imports.resume_button if imports is not None else None),
+            (self._refresh_queue_menu, capture.refresh_button if capture is not None else None),
+            (self._finish_watcher_menu, capture.finish_button if capture is not None else None),
+        ):
+            action.setProperty('help_owner_widget', button)
+            action.setEnabled(button is not None and button.isEnabled())
+
+    def _show_command_help(self) -> None:
+        """Show searchable commands and contextual local guidance.
+
+        Returns:
+            None: Opens the Qt command-help dialog without invoking a result.
+        """
+        self.command_help.show_search()
+
+    def _show_context_help(self) -> None:
+        """Open help relevant to the currently visible workspace.
+
+        Returns:
+            None: Uses live page, lightbox and Settings context identifiers.
+        """
+        self.command_help.show_contextual_help()
+
+    def _help_context(self) -> tuple[str, ...]:
+        """Return current shell contexts for contextual search suggestions.
+
+        Returns:
+            tuple[str, ...]: Active page and modal Lightbox contexts.
+        """
+        page = next((name for name, widget in self._pages.items()
+                     if self.tabs.currentWidget() is widget), "photos")
+        values = [page]
+        if self._lightbox_active:
+            values.append("lightbox")
+        if page == 'watcher' and self.capture is not None and self.capture.commands.snapshot().recording:
+            values.append('flight')
+        return tuple(values)
 
     def _remember_edit_focus(self) -> None:
         """Keep the field that was focused before opening the native Edit menu.
@@ -1544,7 +1680,7 @@ class QtWindow(QMainWindow):
         Returns:
             None: Preserves the editor as the destination for its usual clipboard action.
         """
-        self._edit_focus = QApplication.focusWidget()
+        self._edit_focus = self.command_help.focused_editor()
 
     def _edit_command(self, name: str) -> None:
         """Dispatch a native editing action only to the remembered editor.
@@ -1708,6 +1844,25 @@ class QtWindow(QMainWindow):
             dialog.setObjectName('savedReportsDialog')
             dialog.setWindowModality(Qt.WindowModality.WindowModal)
             layout = QVBoxLayout(dialog)
+            report_bar = QMenuBar(dialog)
+            layout.setMenuBar(report_bar)
+            saved_menu = self.operator.saved_report_menu(
+                self.flight_reports.create_action,
+                self.flight_reports.refresh_create_action,
+            )
+            report_bar.addMenu(saved_menu)
+            help_menu = report_bar.addMenu("&" + gettext("Help"))
+            dialog.command_help = QtCommandHelp(
+                dialog, report_bar, context=lambda: ("saved_flights", "flight"),
+            )
+            search_action = help_menu.addAction(gettext("Search commands and help…"))
+            search_action.triggered.connect(dialog.command_help.show_search)
+            contextual = help_menu.addAction(gettext("Contextual help"))
+            contextual.setShortcut(QKeySequence("F1"))
+            contextual.triggered.connect(
+                lambda: dialog.command_help.show_contextual_help(("saved_flights", "flight")),
+            )
+            dialog.command_help.attach_context_action(self.operator.flights, "saved_flights")
             layout.addWidget(self.operator.flights)
             dialog.resize(900, 500)
             self._saved_reports_dialog = dialog

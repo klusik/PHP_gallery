@@ -450,6 +450,9 @@ class NativeLocalizationTests(unittest.TestCase):
         app.events = Queue()
         app.updates = SimpleNamespace(check=mock.Mock())
         app.select_tab = mock.Mock()
+        app.flights = SimpleNamespace(
+            session_state=lambda: "stopped", show_reports=mock.Mock(),
+        )
         callbacks = (
             "save_and_test_connection", "open_connection_dialog", "revoke_api_key",
             "manage_gallery_link", "repair_dependencies", "browse_simconnect_dll",
@@ -477,11 +480,25 @@ class NativeLocalizationTests(unittest.TestCase):
         surface = MAIN.ScrollableFrame(self.root)
         surface.pack(fill="both", expand=True)
         app.build_menu()
+        aqua = self.root.tk.call('tk', 'windowingsystem') == 'aqua'
+        settings_host = gettext('Application menu' if aqua else 'Settings')
+        settings_menu = self.root.nametowidget(
+            app.menu_bar.entrycget(settings_host, "menu"),
+        )
+        settings_menu.invoke(gettext("Settings…"))
+        app.select_tab.assert_called_with("settings")
+        uploads_menu = self.root.nametowidget(
+            app.menu_bar.entrycget(gettext("Uploads"), "menu"),
+        )
+        uploads_menu.invoke(gettext("Open upload queue"))
+        app.select_tab.assert_called_with("import")
+        flight_menu = self.root.nametowidget(
+            app.menu_bar.entrycget(gettext("Flight"), "menu"),
+        )
+        flight_menu.invoke(tr(current_language(), 'saved_reports'))
+        app.flights.show_reports.assert_called_once_with()
         view_menu = self.root.nametowidget(app.menu_bar.entrycget(gettext("View"), "menu"))
-        for label, route in (
-            ("Photos", "photos"), ("Watcher", "watch"), ("Import", "import"),
-            ("Activity", "activity"), ("AI", "ai"), ("Settings", "settings"),
-        ):
+        for label, route in (("Activity", "activity"), ("AI", "ai")):
             view_menu.invoke(label if route == "ai" else gettext(label))
             app.select_tab.assert_called_with(route)
         try:

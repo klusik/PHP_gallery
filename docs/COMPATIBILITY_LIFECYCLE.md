@@ -153,6 +153,14 @@ accepted target to recover, so it remains on disk without withholding the
 upload commands.
 [WinApp composition and evidence](WINAPP_GUI_BACKENDS.md).
 
+WinApp command Help uses navigation instructions when the native menu owns
+its own interaction. Qt macOS retains its system menu, and Legacy Tk keeps
+the existing menu and grab owners. The fallback stays supported for these
+toolkit paths. Usage and physical display evidence on the affected Windows and
+macOS configurations are recorded with the candidate. A replacement needs the
+same successful navigation and cleanup with an actual native display.
+[WinApp command discovery](WINAPP_COMMAND_HELP.md)
+
 WinApp 1.8.0 uses a common onedir runtime and the ordinary installer asset
 name understood by the published 1.7.1 onefile updater. Setup retains its
 registered installation identity and the original profile. An onedir

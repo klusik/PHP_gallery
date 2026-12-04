@@ -10,7 +10,7 @@
 
 from uploader.watcher import runtime
 from uploader.watcher import state as watcher_state
-from uploader.localization import gettext, gettext_noop
+from uploader.localization import current_language, gettext, gettext_noop
 from .support import (
     ScrollableFrame,
     WATCHER_WINDOW_MINIMUM,
@@ -31,6 +31,7 @@ from uploader.ui_layout import WATCHER_HEADER_METRIC_MIN_CELLS
 from uploader.ui_layout import WATCHER_WINDOW_GEOMETRY
 from uploader.ui_shell import active_panel
 from uploader.ui_shell import help_button
+from uploader.tk_command_help import TkCommandHelp, add_help_command
 from uploader.ui_theme import Button
 from uploader.ui_theme import GlassCard
 from uploader.ui_theme import METRIC_ICON_SIZE
@@ -43,6 +44,7 @@ from uploader.ui_theme import icon_button
 from uploader.ui_theme import paint_backdrop
 from uploader.windows_startup import ACTIVATION_POLL_MS
 import logging
+import sys
 from typing import Callable, Dict, List, Optional
 
 class WatcherShellMixin:
@@ -366,115 +368,272 @@ class WatcherShellMixin:
 
 
     def build_menu(self) -> None:
-        """Connect the native application menu to existing command owners.
+        """Connect native menus to existing commands grouped by workflow.
 
         Returns:
-            None: Installs keyboard-accessible menus and guarded shortcuts.
+            None: Installs real menu entries, live help IDs and guarded shortcuts.
         """
         menu = runtime.tk.Menu(self.root, tearoff=False)
-        self.root.configure(menu=menu)
         self._edit_focus = None
+        aqua = self.root.tk.call("tk", "windowingsystem") == "aqua"
+        modifier = "Cmd" if aqua else "Ctrl"
+
+        def guarded(action: Callable[[], None]) -> Callable[[], str]:
+            """Keep the original dispatch gate on ordinary menu commands.
+
+            Args:
+                action (Callable[[], None]): Existing application entry point.
+            Returns:
+                Callable[[], str]: Event callback returning Tk's break marker.
+            """
+            return lambda: self.menu_command(action)
+
+        if aqua:
+            # Tk discovers the application menu only when the bar is attached.
+            application = runtime.tk.Menu(menu, name="apple", tearoff=False)
+            menu.add_cascade(label=gettext("Application menu"), menu=application)
+            add_help_command(
+                application, "help.about", gettext("About PHP Gallery"),
+                guarded(self.open_about),
+            )
+            add_help_command(
+                application, "settings.open", gettext("Settings…"),
+                guarded(lambda: self.select_tab("settings")), modifier + "+,",
+            )
+            self.root.tk.createcommand("::tk::mac::Quit", guarded(self.close))
+
         file_menu = runtime.tk.Menu(menu, tearoff=False)
         menu.add_cascade(label=gettext("File"), underline=0, menu=file_menu)
-        for label, action, shortcut in (
-            (gettext("Import files…"), self.select_manual_files, "Ctrl+O"),
-            (gettext("Import folder…"), self.select_manual_folder, ""),
-            (gettext("Import ZIP archive…"), self.select_manual_zip, ""),
+        for action_id, label, action, shortcut in (
+            ("import.files", gettext("Import files…"), self.select_manual_files, modifier + "+O"),
+            ("import.folder", gettext("Import folder…"), self.select_manual_folder, ""),
+            ("import.zip", gettext("Import ZIP archive…"), self.select_manual_zip, ""),
         ):
-            file_menu.add_command(
-                label=label, accelerator=shortcut,
-                command=lambda callback=action: self.menu_command(callback),
-            )
+            add_help_command(file_menu, action_id, label, guarded(action), shortcut)
         file_menu.add_separator()
-        file_menu.add_command(
-            label=gettext("Open watched folder"),
-            command=lambda: self.menu_command(self.open_watched_folder),
+        add_help_command(
+            file_menu, "app.logs", gettext("Open log folder"), guarded(self.open_config_folder),
         )
-        file_menu.add_command(
-            label=gettext("Open log folder"),
-            command=lambda: self.menu_command(self.open_config_folder),
-        )
-        file_menu.add_separator()
-        file_menu.add_command(label=gettext("Exit"), command=lambda: self.menu_command(self.close))
+        if not aqua:
+            file_menu.add_separator()
+            add_help_command(file_menu, "app.exit", gettext("Exit"), guarded(self.close))
 
         edit = runtime.tk.Menu(menu, tearoff=False, postcommand=self.remember_edit_focus)
         menu.add_cascade(label=gettext("Edit"), underline=0, menu=edit)
-        for label, event, shortcut in (
-            (gettext("Cut"), "<<Cut>>", "Ctrl+X"),
-            (gettext("Copy"), "<<Copy>>", "Ctrl+C"),
-            (gettext("Paste"), "<<Paste>>", "Ctrl+V"),
-            (gettext("Select all"), "<<SelectAll>>", "Ctrl+A"),
+        for action_id, label, event, key in (
+            ("edit.cut", gettext("Cut"), "<<Cut>>", "X"),
+            ("edit.copy", gettext("Copy"), "<<Copy>>", "C"),
+            ("edit.paste", gettext("Paste"), "<<Paste>>", "V"),
+            ("edit.select_all", gettext("Select all"), "<<SelectAll>>", "A"),
         ):
-            edit.add_command(
-                label=label, accelerator=shortcut,
-                command=lambda sequence=event: self.menu_edit(sequence),
+            add_help_command(
+                edit, action_id, label,
+                lambda sequence=event: self.menu_edit(sequence), modifier + "+" + key,
             )
-        edit.add_separator()
-        edit.add_command(
-            label=gettext("Settings…"), accelerator="Ctrl+,",
-            command=lambda: self.menu_command(lambda: self.select_tab("settings")),
-        )
+
         view = runtime.tk.Menu(menu, tearoff=False)
         menu.add_cascade(label=gettext("View"), underline=0, menu=view)
-        for name, label in (
-            ("photos", gettext("Photos")), ("watch", gettext("Watcher")),
-            ("import", gettext("Import")), ("activity", gettext("Activity")),
-            ("ai", "AI"), ("settings", gettext("Settings")),
-        ):
-            view.add_command(
-                label=label,
-                command=lambda key=name: self.menu_command(lambda: self.select_tab(key)),
+        for name, label in (("activity", gettext("Activity")), ("ai", "AI")):
+            add_help_command(
+                view, name + ".open", label, guarded(lambda key=name: self.select_tab(key)),
             )
-        tools = runtime.tk.Menu(menu, tearoff=False)
-        menu.add_cascade(label=gettext("Tools"), underline=0, menu=tools)
-        tools.add_command(
-            label=gettext("GUI backend settings…"), accelerator="Ctrl+Shift+B",
-            command=lambda: self.menu_command(self.focus_backend_picker),
+        photos = runtime.tk.Menu(menu, tearoff=False)
+        menu.add_cascade(label=gettext("Photos"), menu=photos)
+        add_help_command(
+            photos, "photos.open", gettext("Open photos"),
+            guarded(lambda: self.select_tab("photos")),
         )
-        tools.add_separator()
-        for label, action in (
-            (gettext("Watcher settings…"), self.open_watcher_settings),
-            (gettext("Refresh upload queue"), self.refresh_upload_queue),
-            (gettext("Gallery connections…"), self.open_gallery_links),
-            (gettext("API-key connection…"), self.open_connection_dialog),
-            (gettext("Check for updates…"), self.updates.check),
-            (gettext("Support diagnostics…"), self.open_support_report),
+        add_help_command(
+            photos, "photos.choose_gallery", gettext("Choose gallery…"),
+            guarded(self.choose_linked_gallery), modifier + "+Shift+G",
+        )
+
+        uploads = runtime.tk.Menu(menu, tearoff=False, postcommand=self.refresh_upload_menu_state)
+        menu.add_cascade(label=gettext("Uploads"), menu=uploads)
+        for action_id, label, action in (
+            ("import.open", gettext("Open upload queue"), lambda: self.select_tab("import")),
+            ("watch.open", gettext("Open Watcher"), lambda: self.select_tab("watch")),
+            ("watch.open_folder", gettext("Open watched folder"), self.open_watched_folder),
+            ("watch.refresh", gettext("Refresh upload queue"), self.refresh_upload_queue),
         ):
-            tools.add_command(
-                label=label,
-                command=lambda callback=action: self.menu_command(callback),
-            )
-        tools.add_command(
-            label=gettext("Choose gallery…"), accelerator="Ctrl+Shift+G",
-            command=lambda: self.menu_command(self.choose_linked_gallery),
+            add_help_command(uploads, action_id, label, guarded(action))
+        self._finish_watcher_menu = add_help_command(
+            uploads, "watch.finish", gettext("Finish Watcher"), self._finish_watcher_from_menu,
         )
-        help_menu = runtime.tk.Menu(menu, tearoff=False)
+        self._import_menu_controls = (
+            (add_help_command(
+                uploads, "import.pause", gettext("Pause import"),
+                lambda: self._menu_import_control("pause"),
+            ), "pause_import_button"),
+            (add_help_command(
+                uploads, "import.resume", gettext("Resume import"),
+                lambda: self._menu_import_control("resume"),
+            ), "resume_import_button"),
+        )
+        self.uploads_menu = uploads
+        self.refresh_upload_menu_state()
+
+        flight = runtime.tk.Menu(menu, tearoff=False)
+        menu.add_cascade(label=gettext("Flight"), menu=flight)
+        add_help_command(
+            flight, "flight.saved", tr(current_language(), "saved_reports"),
+            lambda: self.menu_command(self.flights.show_reports),
+        )
+
+        settings = runtime.tk.Menu(menu, tearoff=False)
+        menu.add_cascade(label=gettext("Settings"), menu=settings)
+        if not aqua:
+            add_help_command(
+                settings, "settings.open", gettext("Settings…"),
+                guarded(lambda: self.select_tab("settings")), modifier + "+,",
+            )
+        add_help_command(
+            settings, "settings.backend", gettext("GUI backend settings…"),
+            guarded(self.focus_backend_picker), modifier + "+Shift+B",
+        )
+        for action_id, label, action in (
+            ("watch.settings", gettext("Watcher settings…"), self.open_watcher_settings),
+            ("settings.connections", gettext("Gallery connections…"), self.open_gallery_links),
+            ("settings.api_key", gettext("API-key connection…"), self.open_connection_dialog),
+        ):
+            add_help_command(settings, action_id, label, guarded(action))
+
+        help_menu = runtime.tk.Menu(menu, tearoff=False, name="help" if aqua else "command_help")
         menu.add_cascade(label=gettext("Help"), underline=0, menu=help_menu)
-        help_menu.add_command(
-            label=gettext("Using PHP Gallery"), accelerator="F1",
-            command=lambda: self.menu_command(self.open_help),
-        )
-        help_menu.add_command(
-            label=gettext("Support diagnostics…"), accelerator="Ctrl+Shift+D",
-            command=lambda: self.menu_command(self.open_support_report),
-        )
-        help_menu.add_command(
-            label=gettext("About PHP Gallery"),
-            command=lambda: self.menu_command(self.open_about),
-        )
-        for sequence, callback in (
-            ("<Control-o>", self.select_manual_files),
-            ("<Control-comma>", lambda: self.select_tab("settings")),
-            ("<Control-Shift-B>", self.focus_backend_picker),
-            ("<Control-Shift-D>", self.open_support_report),
-            ("<Control-Shift-G>", self.choose_linked_gallery),
-            ("<F1>", self.open_help),
+        for action_id, label, action, shortcut in (
+            ("help.search", gettext("Search commands and help…"),
+             lambda: self.command_help.open(), modifier + "+Shift+P"),
+            ("help.context", gettext("Contextual help"),
+             lambda: self.command_help.contextual_help(), "F1"),
+            ("help.shortcuts", gettext("Keyboard shortcuts"),
+             lambda: self.command_help.open(topic_id="help.keyboard"), ""),
+            ("help.guide", gettext("User guide"),
+             lambda: self.command_help.open(topic_id="help.overview"), ""),
+            ("help.updates", gettext("Check for updates…"), guarded(self.updates.check), ""),
+            ("help.diagnostics", gettext("Support diagnostics…"),
+             guarded(self.open_support_report), modifier + "+Shift+D"),
         ):
-            self.root.bind(
-                sequence, lambda _event, action=callback: self.menu_command(action),
-                add="+",
+            add_help_command(help_menu, action_id, label, action, shortcut)
+        if not aqua:
+            add_help_command(
+                help_menu, "help.about", gettext("About PHP Gallery"), guarded(self.open_about),
             )
+
+        self.root.configure(menu=menu)
         self.menu_bar = menu
+        self.command_help = TkCommandHelp(self.root, menu, self._help_contexts, self._help_unavailable)
+        for modifier_key in ("Control", "Command") if aqua else ("Control",):
+            for sequence, callback in (
+                ("o", self.select_manual_files),
+                ("comma", lambda: self.select_tab("settings")),
+                ("Shift-B", self.focus_backend_picker),
+                ("Shift-G", self.choose_linked_gallery),
+                ("Shift-D", self.open_support_report),
+            ):
+                self.root.bind(
+                    f"<{modifier_key}-{sequence}>",
+                    lambda _event, action=callback: self.menu_command(action), add="+",
+                )
+            self.root.bind(
+                f"<{modifier_key}-Shift-P>",
+                lambda _event: self.command_help.open() or "break", add="+",
+            )
+        self.root.bind(
+            "<F1>", lambda _event: self.command_help.contextual_help() or "break", add="+",
+        )
+
+    def _menu_import_control(self, operation: str) -> str:
+        """Use existing Import pause/resume owners only when their controls admit it.
+
+        Args:
+            operation (str): `pause` or `resume` request from the Uploads menu.
+        Returns:
+            str: Tk break marker after the guarded action or no-op.
+        """
+        button = getattr(self, operation + "_import_button", None)
+        if button is None or "disabled" in button.state():
+            return "break"
+        callback = (
+            self.pause_manual_upload if operation == "pause"
+            else self.resume_manual_upload
+        )
+        return self.menu_command(callback)
+
+    def refresh_upload_menu_state(self) -> None:
+        """Reflect the existing Import owner's current pause/resume gates.
+
+        Returns:
+            None: Menu entries mirror their existing button enablement state.
+        """
+        if not hasattr(self, "uploads_menu"):
+            return
+        for index, name in self._import_menu_controls:
+            button = getattr(self, name, None)
+            enabled = button is not None and "disabled" not in button.state()
+            self.uploads_menu.entryconfigure(
+                index, state="normal" if enabled else "disabled",
+            )
+        state = "normal" if self.flights.session_state() == "active" else "disabled"
+        self.uploads_menu.entryconfigure(self._finish_watcher_menu, state=state)
+
+    def _finish_watcher_from_menu(self) -> str:
+        """Finish the active Watcher through the same command as its header.
+
+        Returns:
+            str: Tk break marker even if the session changed after posting.
+        """
+        if self.flights.session_state() == "active":
+            return self.menu_command(self.stop)
+        return "break"
+
+    def _help_contexts(self) -> tuple[str, ...]:
+        """Return current shell view contexts for contextual help ranking.
+
+        Returns:
+            tuple[str, ...]: Active page and any active photo viewer context.
+        """
+        self.refresh_upload_menu_state()
+        selected = self.notebook.select() if hasattr(self, "notebook") else ""
+        tab_indices = getattr(self, "tab_indices", {})
+        key = next((name for name, index in tab_indices.items()
+                    if selected and self.notebook.index(selected) == index), "photos")
+        contexts = [key]
+        workspace = getattr(self, "photos_workspace", None)
+        viewer = getattr(workspace, "_viewer", None)
+        controller = getattr(viewer, "_gallery_viewer_controller", None)
+        lightbox = getattr(controller, "_lightbox", None)
+        if getattr(lightbox, "visible", False):
+            contexts.append("lightbox")
+        if key == "watch":
+            contexts.append("watcher")
+        flights = getattr(self, "flights", None)
+        recorder = getattr(flights, 'recorder', None)
+        if key == 'watch' and recorder is not None and recorder.is_alive():
+            contexts.append('flight')
+        report_dialog = getattr(flights, "report_dialog", None)
+        if report_dialog is not None:
+            try:
+                if report_dialog.winfo_viewable():
+                    contexts.append("saved_flights")
+            except runtime.tk.TclError:
+                pass
+        return tuple(contexts)
+
+    def _help_unavailable(self, action_id: str) -> str:
+        """Explain why a currently disabled shell action needs another state.
+
+        Args:
+            action_id (str): Stable identifier for a live disabled menu action.
+        Returns:
+            str: Localized next-state requirement, or an empty generic fallback.
+        """
+        if action_id == "import.pause":
+            return gettext("Pause is available while an import is running.")
+        if action_id == "import.resume":
+            return gettext("Resume is available when an import is paused.")
+        if action_id == "watch.finish":
+            return gettext("Start Watcher first.")
+        return ""
 
 
     def menu_command(self, callback: Callable[[], None]) -> str:

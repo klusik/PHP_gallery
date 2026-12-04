@@ -16,7 +16,7 @@ from PySide6.QtCore import QPoint, QSize, Qt
 from PySide6.QtGui import QColor, QFontDatabase, QIcon, QImage, QPaintEvent, QPalette, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QFrame, QGraphicsDropShadowEffect, QMenu, QPushButton,
-    QStyle, QStyleOptionButton, QStylePainter,
+    QStyle, QStyleOptionButton, QStylePainter, QWidget,
 )
 
 from .ui_icons import render_smooth_icon, render_toggle_switch

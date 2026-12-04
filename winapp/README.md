@@ -1474,6 +1474,26 @@ that optional backend. Dependency repair in the EXE reports bundled dependency
 status without starting pip. The separate `gallery_http_monitor.py` diagnostic
 tool remains a source-only utility.
 
+## Find a command or get help
+
+Open **Help > Search commands and help…** and enter the task you want to
+complete. Try “save flight document” or “pause upload”. The result shows the
+current menu path, its shortcut, and any action needed before it is available.
+Press **F1** for topics related to the current view, including Import,
+Settings, Lightbox and Saved flights. The guides and search work offline in
+all four interface languages.
+
+Use the arrow keys to browse results. **Show in menu** reveals the item in
+supported Qt window menus. On native menus that provide guidance, follow the
+shown path. Run the command by selecting it in its own menu. Press **Escape**
+or click outside Help to return to your work.
+
+To make a local flight PDF, open **Flight > Saved flights and PDFs**, select a
+saved flight, and find the local PDF command under **More report actions**.
+Opening an existing PDF uses its own command or the selected PDF row. The menu
+layout, compatibility behavior and verification are recorded in the maintainer
+guide. [WinApp command help](../docs/WINAPP_COMMAND_HELP.md)
+
 ## Main window
 
 A normal launch opens **Photos**, the first task in the navigation order:

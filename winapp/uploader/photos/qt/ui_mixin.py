@@ -56,6 +56,7 @@ from .support import (
     QSize,
     QToolButton,
     QVBoxLayout,
+    QWidget,
     Qt,
     QtGalleryCacheProbe,
     ReadCancelled,

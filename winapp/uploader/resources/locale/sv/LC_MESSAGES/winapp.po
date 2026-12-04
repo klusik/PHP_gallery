@@ -1689,9 +1689,6 @@ msgstr "Tid"
 msgid "Tkinter is not available in this Python installation."
 msgstr "Tkinter är inte tillgängligt i den här Python-installationen."
 
-msgid "Tools"
-msgstr "Verktyg"
-
 msgid "Transformers caption model"
 msgstr "Modell för bildbeskrivning med Transformers"
 
@@ -2689,3 +2686,305 @@ msgstr "WinApp väntar på att galleriet bekräftar den föregående AI-uppgifte
 
 msgid "The gallery is unavailable for AI processing. WinApp will check again."
 msgstr "Galleriet är tillfälligt otillgängligt för AI-bearbetning. WinApp kontrollerar igen."
+
+msgid "Menu items"
+msgstr "Menyobjekt"
+
+msgid "Help topics"
+msgstr "Hjälpavsnitt"
+
+msgid "Search commands and help…"
+msgstr "Sök kommandon och hjälp…"
+
+msgid "Show in menu"
+msgstr "Visa i menyn"
+
+msgid "No matching commands or help topics."
+msgstr "Inga matchande kommandon eller hjälpavsnitt."
+
+msgid "Open this path in the menu: {path}"
+msgstr "Öppna den här sökvägen i menyn: {path}"
+
+msgid "Keyboard shortcuts"
+msgstr "Kortkommandon"
+
+msgid "Contextual help"
+msgstr "Kontextuell hjälp"
+
+msgid "User guide"
+msgstr "Användarhandbok"
+
+msgid "Uploads"
+msgstr "Uppladdningar"
+
+msgid "Flight"
+msgstr "Flygning"
+
+msgid "Lightbox"
+msgstr "Lightbox"
+
+msgid "AI metadata"
+msgstr "AI-metadata"
+
+msgid "1. Open Photos to browse, or Import to upload files, a folder or a ZIP.\n2. Use Watcher for ongoing capture and review Activity for recent results.\n3. Open Settings for connections and preferences.\n4. Help search works offline; select a result to see its current menu location."
+msgstr "1. Öppna Foton för att bläddra eller Importera för att ladda upp filer, en mapp eller en ZIP-fil.\n2. Watcher fångar nya filer löpande; se Aktivitet för de senaste resultaten.\n3. Öppna Inställningar för anslutningar och alternativ.\n4. Hjälpen fungerar offline. Ett sökresultat visar sin aktuella menyplats."
+
+msgid "1. Open a gallery and browse its albums.\n2. Select a photograph to inspect it; open the Lightbox for a larger view and photo actions.\n3. Choosing a gallery for Photos does not silently change the Watcher destination. Use the explicit Watcher choice when you intend to change uploads."
+msgstr "1. Öppna ett galleri och bläddra bland dess album.\n2. Välj ett foto för att granska det; Lightbox visar det större och erbjuder fotoåtgärder.\n3. Ett galleri som väljs i Foton ändrar inte Watchers mål automatiskt. Ändra uppladdningsmålet uttryckligen via Watcher."
+
+msgid "Open a photo from Photos to view it larger. Use the available photo controls to inspect or prepare that selected image. Escape returns to the gallery. The Lightbox does not change the Watcher queue or upload destination."
+msgstr "Öppna ett foto från Foton för att visa det större. Använd tillgängliga fotokontroller för att granska eller förbereda den valda bilden. Escape går tillbaka till galleriet. Lightbox ändrar inte Watchers kö eller uppladdningsmål."
+
+msgid "1. Choose the Watcher destination and watched folder.\n2. Start Watcher to capture new files; files already present at startup are excluded.\n3. Review the queue and Activity. Refresh queue reconciles safe work without clearing retry waits.\n4. Finish records a cutoff and settles accepted files. An interrupted capture can be reviewed after restart."
+msgstr "1. Välj Watchers mål och den bevakade mappen.\n2. Starta Watcher för att fånga nya filer; filer som redan finns vid start hoppas över.\n3. Granska kön och Aktivitet. Uppdatera kön stämmer av säkert arbete utan att rensa väntetider för återförsök.\n4. Avsluta sparar en gränstid och slutför godkända filer. En avbruten inspelning kan granskas efter omstart."
+
+msgid "1. Choose files, a folder or a ZIP archive.\n2. Review the prepared items and destination before starting.\n3. Pause when needed; Resume continues the saved queue and destination.\n4. Imported sources are retained locally for verification."
+msgstr "1. Välj filer, en mapp eller ett ZIP-arkiv.\n2. Granska förberedda objekt och mål innan du startar.\n3. Pausa vid behov; Återuppta fortsätter med den sparade kön och målet.\n4. Importkällor behålls lokalt för kontroll."
+
+msgid "Open Activity to review recent local operation results. Use the full history when you need older entries. Activity helps explain what happened; it does not retry or change an upload by itself."
+msgstr "Öppna Aktivitet för att granska de senaste lokala åtgärdsresultaten. Äldre poster finns i hela historiken. Aktivitet förklarar vad som hänt; den försöker inte ladda upp igen eller ändra en uppladdning."
+
+msgid "Finish flight records the ending state and can create configured report editions. To render a new PDF later, select a stopped saved flight and create a local PDF revision. To read a PDF that already exists, open that saved file; this does not create a new report."
+msgstr "Avsluta flygning sparar sluttillståndet och kan skapa konfigurerade rapportutgåvor. Skapa ett nytt PDF senare genom att välja en stoppad sparad flygning och skapa en lokal PDF-version. Öppna en PDF som redan finns bland de sparade filerna; detta skapar ingen ny rapport."
+
+msgid "Open AI to review metadata analysis work. AI availability depends on the configured connection and current server access. Reviewing this view does not start a new upload."
+msgstr "Öppna AI för att granska metadataanalys. AI beror på den konfigurerade anslutningen och aktuell serveråtkomst. Att visa vyn startar ingen ny uppladdning."
+
+msgid "Open Support diagnostics to inspect local status and troubleshooting details. Logs remain on this computer. Review the report before sharing it because it can contain operational information."
+msgstr "Öppna supportdiagnostik för att granska lokal status och felsökningsdetaljer. Loggarna stannar på datorn. Granska rapporten innan du delar den eftersom den kan innehålla driftinformation."
+
+msgid "This command is currently unavailable."
+msgstr "Det här kommandot är inte tillgängligt just nu."
+
+msgid "Open photos"
+msgstr "Öppna Foton"
+
+msgid "Open Watcher"
+msgstr "Öppna Watcher"
+
+msgid "Search results"
+msgstr "Sökresultat"
+
+msgid "Start Watcher first."
+msgstr "Starta Watcher först."
+
+msgid "Ctrl+O opens file import. Ctrl+, opens Settings. Ctrl+Shift+P opens command and help search. F1 opens contextual help. Ctrl+Shift+D opens support diagnostics. Use standard Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+A in text fields. On macOS, use Command in place of Ctrl where the application provides the platform equivalent, including Command+Shift+P for search."
+msgstr "Ctrl+O öppnar filvalet för import. Ctrl+, öppnar Inställningar. Ctrl+Shift+P öppnar sökningen efter kommandon och hjälp. F1 visar kontextuell hjälp. Ctrl+Shift+D öppnar supportdiagnostik. I textfält fungerar Ctrl+C, Ctrl+X, Ctrl+V och Ctrl+A som vanligt. På macOS används Command där appen tillhandahåller motsvarande genväg, inklusive Command+Shift+P för sökning."
+
+msgid "1. Open Watcher and use Refresh upload queue to reconcile eligible retained work.\n2. After an interrupted capture, review the saved session and its first pending file before continuing.\n3. For a paused manual import, open Import and choose Resume; it uses the saved destination and queue.\n4. If the destination or retained evidence cannot be verified, use Support diagnostics and follow the displayed review guidance."
+msgstr "1. Öppna Watcher och uppdatera uppladdningskön för att stämma av sparade jobb.\n2. Efter ett avbrott granskar du den sparade sessionen och den första väntande filen.\n3. För en pausad manuell import öppnar du Importera och väljer Återuppta; sparat mål och kö används.\n4. Om målet eller sparade underlag inte kan verifieras öppnar du supportdiagnostik och följer anvisningarna."
+
+msgid "Sync UTC time is an opt-in Watcher preference and is off by default. Turn it on in Watcher settings, then start watching. UTC synchronization runs while Watcher is active independently of flight recording; enabling it does not start recording. Turning it off stops UTC correction while photo watching can continue. The choice is remembered."
+msgstr "UTC-synkronisering är ett valfritt Watcher-alternativ och är avstängt som standard. Slå på det i Watchers inställningar och starta sedan Watcher. UTC-synkroniseringen körs medan Watcher är aktiv oberoende av flyginspelning; den startar inte inspelning. När du stänger av den stoppas UTC-korrigeringen medan fotobevakningen kan fortsätta. Valet sparas."
+
+
+msgid "Related actions"
+msgstr "Relaterade åtgärder"
+
+msgid "Pause is available while an import is running."
+msgstr "Det går att pausa medan en import körs."
+
+msgid "Resume is available when an import is paused."
+msgstr "Det går att återuppta när en import är pausad."
+
+msgid "Recover interrupted uploads"
+msgstr "Återställ avbrutna uppladdningar"
+
+msgid "Sync UTC time while watching"
+msgstr "Synkronisera UTC-tid under bevakning"
+
+msgid "Open Settings to review the interface, backend and saved connections. WinApp uses its built-in dark appearance; it does not offer a light/dark toggle. A backend change takes effect after restart. Connection changes can affect which gallery is available to uploads; verify the destination before starting work."
+msgstr "Granska gränssnitt, backend och sparade anslutningar i Inställningar. WinApp har ett fast mörkt utseende; det finns inget reglage för att växla mellan ljust och mörkt. En backendändring börjar gälla efter omstart. Anslutningsändringar kan påverka tillgängliga gallerier; kontrollera målet innan du startar arbetet."
+
+msgid "Application menu"
+msgstr "Programmeny"
+
+
+msgid "Browse saved flights and their locally retained PDF reports."
+msgstr ""
+"Bläddra bland sparade flygningar och deras lokalt bevarade PDF-rapporter."
+
+
+msgid "Check for an available WinApp update."
+msgstr "Sök efter en tillgänglig WinApp-uppdatering."
+
+
+msgid "Choose a ZIP archive to import its supported photographs."
+msgstr "Välj ett ZIP-arkiv för att importera bilder som stöds."
+
+
+msgid "Choose a folder for a manual import."
+msgstr "Välj en mapp för manuell import."
+
+
+msgid ""
+"Choose a gallery for Photos or explicitly select one for Watcher uploads."
+msgstr ""
+"Välj ett galleri för Foton eller välj uttryckligen mål för Watchers "
+"uppladdningar."
+
+
+msgid "Choose individual files for a manual import."
+msgstr "Välj enskilda filer för manuell import."
+
+
+msgid ""
+"Choose the Qt or Tk desktop interface backend; a restart applies the change."
+msgstr ""
+"Välj Qt- eller Tk-motor för skrivbordsgränssnittet; ändringen gäller efter "
+"omstart."
+
+
+msgid "Close WinApp. An active Watcher can continue after restart."
+msgstr "Stäng WinApp. En aktiv Watcher kan fortsätta efter omstart."
+
+
+msgid "Copy selected text in the focused editor."
+msgstr "Kopiera markerad text i det aktiva textfältet."
+
+
+msgid "Create a new local PDF revision from a saved stopped flight."
+msgstr "Skapa en ny lokal PDF-version från en sparad avslutad flygning."
+
+
+msgid "Cut the selected text in the focused editor."
+msgstr "Klipp ut markerad text i det aktiva textfältet."
+
+
+msgid "Finish Watcher"
+msgstr "Avsluta Watcher"
+
+
+
+msgid ""
+"Finish the active capture after recording its cutoff and settling accepted "
+"photographs."
+msgstr ""
+"Avsluta den aktiva insamlingen när slutpunkten har sparats och godkända "
+"foton har slutförts."
+
+
+msgid "Finish the current flight and create its configured PDF editions."
+msgstr ""
+"Avsluta den aktuella flygningen och skapa dess konfigurerade PDF-utgåvor."
+
+
+msgid "Open AI metadata tools and review available analysis work."
+msgstr ""
+"Öppna AI-verktygen för metadata och granska tillgängligt analysarbete."
+
+
+msgid "Open Watcher settings for its folder and upload behavior."
+msgstr "Öppna Watchers inställningar för mapp och uppladdningsbeteende."
+
+
+msgid "Open application Settings."
+msgstr "Öppna programmets inställningar."
+
+
+msgid "Open guidance for the current view."
+msgstr "Öppna hjälp för den aktuella vyn."
+
+
+msgid "Open local photo files…"
+msgstr "Öppna lokala fotofiler…"
+
+
+msgid "Open recent Activity and review local operation history."
+msgstr "Öppna Aktivitet och granska den lokala åtgärdshistoriken."
+
+
+msgid "Open support diagnostics and review local troubleshooting details."
+msgstr "Öppna supportdiagnostik och granska lokal felsökningsinformation."
+
+
+msgid "Open the Import view to prepare a manual upload."
+msgstr "Öppna Importera för att förbereda en manuell uppladdning."
+
+
+msgid "Open the Photos view and browse a gallery."
+msgstr "Öppna Foton och bläddra i ett galleri."
+
+
+msgid "Open the Watcher view to review capture and upload status."
+msgstr "Öppna Watcher och granska insamlings- och uppladdningsstatus."
+
+
+msgid "Open the folder currently watched for new photographs."
+msgstr "Öppna mappen som bevakas efter nya foton."
+
+
+msgid "Open the local API-key connection controls."
+msgstr "Öppna kontrollerna för den lokala API-nyckelanslutningen."
+
+
+msgid "Open the local application log folder."
+msgstr "Öppna programmets lokala loggmapp."
+
+
+msgid "Open the selected existing PDF with the system PDF viewer."
+msgstr "Öppna den valda befintliga PDF-filen med systemets PDF-läsare."
+
+
+msgid "Open upload queue"
+msgstr "Öppna uppladdningskön"
+
+
+msgid "Paste clipboard text into the focused editor."
+msgstr "Klistra in text från urklipp i det aktiva textfältet."
+
+
+msgid "Pause import"
+msgstr "Pausa import"
+
+
+msgid "Pause the active Import after its current safe work settles."
+msgstr ""
+"Pausa den aktiva importen när det pågående säkra arbetet har slutförts."
+
+
+msgid "Read the user guide for common WinApp workflows."
+msgstr "Läs användarhandboken om vanliga arbetsflöden i WinApp."
+
+
+msgid ""
+"Reconcile the current or retained capture queue and recover safe processing."
+msgstr ""
+"Stäm av den aktuella eller sparade insamlingskön och återuppta säker "
+"bearbetning."
+
+
+msgid "Resume a paused Import using its saved destination and queue."
+msgstr "Återuppta en pausad import med dess sparade mål och kö."
+
+
+msgid "Resume import"
+msgstr "Återuppta import"
+
+
+msgid "Review available keyboard shortcuts."
+msgstr "Granska tillgängliga kortkommandon."
+
+
+msgid "Review saved website and gallery connections."
+msgstr "Granska sparade webbplats- och gallerikopplingar."
+
+
+msgid "Search commands and local help by task, label or menu location."
+msgstr "Sök kommandon och lokal hjälp efter uppgift, namn eller menyplats."
+
+
+msgid "Select all text in the focused editor."
+msgstr "Markera all text i det aktiva textfältet."
+
+
+msgid "Shortcut: {shortcut}"
+msgstr "Kortkommando: {shortcut}"
+
+
+msgid "Show WinApp version and project information."
+msgstr "Visa WinApps version och projektinformation."
+
+
+msgid "Unavailable in the current state."
+msgstr "Inte tillgängligt i det aktuella läget."

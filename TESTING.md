@@ -14,6 +14,20 @@ critical fixes, regressions or changed shared contracts that affect its
 adapter. Record deferred Tk parity and physical or manual limits alongside
 the exact candidate's results.
 
+Command Help uses `test_help_search.py` for offline ranking, current metadata,
+context, shortcut search and locale cases. `test_command_help_gui.py` exercises
+the real Qt and Tk menu owners, navigation-only selection and search dismissal.
+The central WinApp suite discovers both. Hosted BASIC provides source feedback.
+Acquire native keyboard focus before sending keystrokes to a fixture and check
+where focus returns after dismissal. The Qt hover fixture delivers pointer
+motion through the window handle so the native event loop receives it on hosted
+desktops. Use the **WinApp diagnostics** UI
+regression profile for broad core Windows and Linux coverage. The `command-help`
+profile runs the shared and native Help cases with Qt and Tk on Windows and macOS.
+Use the gallery profile with an immutable visual baseline for broad Windows Qt
+coverage and the frozen build. Record display mode and native menu behavior.
+[WinApp command help](docs/WINAPP_COMMAND_HELP.md)
+
 The Qt Manage link regressions use native controls and blocked provider reads to
 check the event-loop heartbeat, the captured issuer and scope, and the original
 credential owner. Close and changed-authority cases assert zero browser or vault
@@ -1867,7 +1881,7 @@ migration ledger, administrator password verification, fresh layout defaults,
 lock release, and HTTP 403 after completion. The disposable workflow wrapper
 requires its PASS; an ordinary audit without that fixture reports explicit SKIP.
 
-This guide applies to PHP Gallery Version 1.9.3. Release verification uses the
+This guide applies to PHP Gallery Version 1.9.4. Release verification uses the
 central audit runner's `release` profile as the single authoritative automated
 qualification pass, plus any material environment-dependent/manual coverage
 reported by that profile and the retained Version 0.97 coverage: recoverable
@@ -2128,6 +2142,7 @@ commit. Each profile has a separate concurrency group per branch.
 | --- | --- |
 | `gallery` (default) | Windows gallery partitions. Set `native_only` for the viewer, `visual_baseline` for Qt screenshots, or `installed_updates` for upgrade tests. |
 | `ui-regression` | Complete WinApp partitions with native Tk on Linux/Xvfb and Windows. Set `source_policy` to include the Python import policy and PHP regression fixtures on Linux. |
+| `command-help` | The central `winapp-command-help` suite on native Windows and macOS. Reports require every selected search, locale, Tk and Qt case to pass. |
 | `watcher-recovery` | Shared source contracts and complete WinApp partitions on Linux and Windows, with native recovery evidence on Windows. |
 | `browser-diagnostics` | The central Chromium `browser-map` suite and its reports and screenshots. |
 | `source-contracts` | Read-only shared whole-tree source-contract audit on Linux with optional candidate and comparison-base SHA inputs. |
