@@ -1,5 +1,45 @@
 # Patch notes
 
+## Version 1.9.4
+
+PHP Gallery 1.9.4 includes WinApp 2.1.0, with task-oriented menus and offline
+contextual help for photos, uploads, settings, and saved flights.
+
+### Highlights
+
+#### WinApp menus and Help
+
+- Grouped everyday commands under Photos, Uploads, Flight, and Settings.
+  Flight now offers a direct route to saved flights, where users can create
+  a local PDF or open an existing PDF.
+  [Issue #472](https://github.com/klusik/PHP_gallery/issues/472)
+  [PR #473](https://github.com/klusik/PHP_gallery/pull/473)
+- Added search by task, command name, or shortcut from the Help menu. F1
+  opens guidance for the active view. Results show the current menu path
+  and explain any prerequisite for an unavailable action.
+
+### Technical Details
+
+#### Windows companion
+
+- Shared offline search and 13 localized help topics across Qt and Tk.
+  Both frontends get labels, shortcuts, menu paths, and availability from
+  their live commands.
+- Added native menu highlighting for Qt in-window menus. Tk and the macOS
+  system menu provide the current path when the desktop owns menu tracking.
+- Added native Help regression coverage for Qt and Tk on Windows and macOS.
+  Updated the English, Czech, German, and Swedish manuals.
+
+### User Impact
+
+#### For WinApp users
+
+This release's user-facing feature changes apply to the Windows companion.
+
+- Users can find the right control by describing the task, such as pausing an
+  upload or exporting a saved flight. Choosing a search result shows where
+  the action lives. Activating that menu item invokes the original command.
+
 ## Version 1.9.3
 
 PHP Gallery 1.9.3 stabilizes browser qualification for the Gallery, the
