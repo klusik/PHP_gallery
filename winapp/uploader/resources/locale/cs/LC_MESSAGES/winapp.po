@@ -1689,9 +1689,6 @@ msgstr "Čas"
 msgid "Tkinter is not available in this Python installation."
 msgstr "V této instalaci Pythonu není Tkinter dostupný."
 
-msgid "Tools"
-msgstr "Nástroje"
-
 msgid "Transformers caption model"
 msgstr "Model popisu fotek Transformers"
 
@@ -2690,3 +2687,300 @@ msgstr "WinApp čeká, až galerie potvrdí předchozí úlohu AI. Za chvíli ji
 
 msgid "The gallery is unavailable for AI processing. WinApp will check again."
 msgstr "Galerie je pro zpracování pomocí AI dočasně nedostupná. WinApp to zkusí znovu."
+
+msgid "Menu items"
+msgstr "Položky nabídky"
+
+msgid "Help topics"
+msgstr "Témata nápovědy"
+
+msgid "Search commands and help…"
+msgstr "Hledat příkazy a nápovědu…"
+
+msgid "Show in menu"
+msgstr "Zobrazit v nabídce"
+
+msgid "No matching commands or help topics."
+msgstr "Žádné odpovídající příkazy ani témata nápovědy."
+
+msgid "Open this path in the menu: {path}"
+msgstr "Otevřít tuto cestu v nabídce: {path}"
+
+msgid "Keyboard shortcuts"
+msgstr "Klávesové zkratky"
+
+msgid "Contextual help"
+msgstr "Kontextová nápověda"
+
+msgid "User guide"
+msgstr "Uživatelská příručka"
+
+msgid "Uploads"
+msgstr "Nahrávání"
+
+msgid "Flight"
+msgstr "Let"
+
+msgid "Lightbox"
+msgstr "Lightbox"
+
+msgid "AI metadata"
+msgstr "Metadata AI"
+
+msgid "1. Open Photos to browse, or Import to upload files, a folder or a ZIP.\n2. Use Watcher for ongoing capture and review Activity for recent results.\n3. Open Settings for connections and preferences.\n4. Help search works offline; select a result to see its current menu location."
+msgstr "1. Otevřete Fotky a prohlížejte galerii nebo v Importu nahrajte soubory, složku či ZIP.\n2. Sledování slouží k průběžnému zachytávání; poslední výsledky najdete v Aktivitě.\n3. Připojení a předvolby upravíte v Nastavení.\n4. Nápověda funguje offline. Výsledek ukáže jeho aktuální umístění v nabídce."
+
+msgid "1. Open a gallery and browse its albums.\n2. Select a photograph to inspect it; open the Lightbox for a larger view and photo actions.\n3. Choosing a gallery for Photos does not silently change the Watcher destination. Use the explicit Watcher choice when you intend to change uploads."
+msgstr "1. Otevřete galerii a procházejte alba.\n2. Vyberte fotografii pro podrobnosti; Lightbox ji zobrazí větší a nabídne akce pro fotografii.\n3. Výběr galerie ve Fotkách sám o sobě nemění cíl Sledování. Cíl nahrávání změňte výslovnou volbou pro Sledování."
+
+msgid "Open a photo from Photos to view it larger. Use the available photo controls to inspect or prepare that selected image. Escape returns to the gallery. The Lightbox does not change the Watcher queue or upload destination."
+msgstr "Otevřete fotografii z Fotek a zobrazte ji větší. Dostupné ovládací prvky slouží k prohlížení nebo přípravě vybrané fotografie. Klávesou Escape se vrátíte do galerie. Lightbox nemění frontu Sledování ani cíl nahrávání."
+
+msgid "1. Choose the Watcher destination and watched folder.\n2. Start Watcher to capture new files; files already present at startup are excluded.\n3. Review the queue and Activity. Refresh queue reconciles safe work without clearing retry waits.\n4. Finish records a cutoff and settles accepted files. An interrupted capture can be reviewed after restart."
+msgstr "1. Vyberte cíl Sledování a sledovanou složku.\n2. Spusťte Sledování pro zachytávání nových souborů; soubory přítomné při spuštění se vynechají.\n3. Kontrolujte frontu a Aktivitu. Obnovení fronty znovu prověří bezpečné zpracování, ale nemaže čekání na opakování.\n4. Dokončení uloží mezní okamžik a dokončí přijaté soubory. Přerušené zachytávání lze po restartu zkontrolovat."
+
+msgid "1. Choose files, a folder or a ZIP archive.\n2. Review the prepared items and destination before starting.\n3. Pause when needed; Resume continues the saved queue and destination.\n4. Imported sources are retained locally for verification."
+msgstr "1. Vyberte soubory, složku nebo archiv ZIP.\n2. Před spuštěním zkontrolujte připravené položky a cíl.\n3. Import můžete pozastavit; Pokračovat naváže na uloženou frontu a cíl.\n4. Zdroje importu zůstávají místně uložené pro kontrolu."
+
+msgid "Open Activity to review recent local operation results. Use the full history when you need older entries. Activity helps explain what happened; it does not retry or change an upload by itself."
+msgstr "Otevřete Aktivitu a zkontrolujte nedávné výsledky operací. Starší záznamy najdete v úplné historii. Aktivita pomáhá vysvětlit, co se stalo; sama nic neopakuje ani nemění nahrávání."
+
+msgid "Finish flight records the ending state and can create configured report editions. To render a new PDF later, select a stopped saved flight and create a local PDF revision. To read a PDF that already exists, open that saved file; this does not create a new report."
+msgstr "Dokončení letu uloží jeho závěrečný stav a může vytvořit nastavená vydání zprávy. Chcete-li později vytvořit nové PDF, vyberte zastavený uložený let a vytvořte místní revizi PDF. Již existující PDF otevřete z uložených souborů; tím se nová zpráva nevytvoří."
+
+msgid "Open AI to review metadata analysis work. AI availability depends on the configured connection and current server access. Reviewing this view does not start a new upload."
+msgstr "Otevřete AI a zkontrolujte úlohy analýzy metadat. Dostupnost AI závisí na nastaveném připojení a přístupu k serveru. Pouhé zobrazení této části nespustí nové nahrávání."
+
+msgid "Open Support diagnostics to inspect local status and troubleshooting details. Logs remain on this computer. Review the report before sharing it because it can contain operational information."
+msgstr "Otevřete Diagnostiku podpory a prohlédněte si místní stav a podrobnosti k řešení potíží. Protokoly zůstávají v tomto počítači. Před sdílením zprávu zkontrolujte, může obsahovat provozní informace."
+
+msgid "This command is currently unavailable."
+msgstr "Tento příkaz momentálně není dostupný."
+
+msgid "Open photos"
+msgstr "Otevřít Fotky"
+
+msgid "Open Watcher"
+msgstr "Otevřít Sledování"
+
+msgid "Search results"
+msgstr "Výsledky hledání"
+
+msgid "Start Watcher first."
+msgstr "Nejdřív spusťte Sledování."
+
+msgid "Ctrl+O opens file import. Ctrl+, opens Settings. Ctrl+Shift+P opens command and help search. F1 opens contextual help. Ctrl+Shift+D opens support diagnostics. Use standard Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+A in text fields. On macOS, use Command in place of Ctrl where the application provides the platform equivalent, including Command+Shift+P for search."
+msgstr "Ctrl+O otevře výběr souborů pro import. Ctrl+, otevře Nastavení. Ctrl+Shift+P otevře hledání příkazů a nápovědy. F1 zobrazí kontextovou nápovědu. Ctrl+Shift+D otevře diagnostiku podpory. V textových polích používejte běžné zkratky Ctrl+C, Ctrl+X, Ctrl+V a Ctrl+A. Na macOS použijte Command tam, kde aplikace nabízí odpovídající zkratku, včetně Command+Shift+P pro hledání."
+
+msgid "1. Open Watcher and use Refresh upload queue to reconcile eligible retained work.\n2. After an interrupted capture, review the saved session and its first pending file before continuing.\n3. For a paused manual import, open Import and choose Resume; it uses the saved destination and queue.\n4. If the destination or retained evidence cannot be verified, use Support diagnostics and follow the displayed review guidance."
+msgstr "1. Otevřete Sledování a zvolte Obnovit frontu nahrávání, aby se znovu prověřily uložené úlohy.\n2. Po přerušení zachytávání zkontrolujte uloženou relaci a první čekající soubor.\n3. U pozastaveného ručního importu otevřete Import a zvolte Pokračovat; použije se uložený cíl a fronta.\n4. Pokud nelze ověřit cíl nebo uložené podklady, otevřete Diagnostiku podpory a postupujte podle pokynů."
+
+msgid "Sync UTC time is an opt-in Watcher preference and is off by default. Turn it on in Watcher settings, then start watching. UTC synchronization runs while Watcher is active independently of flight recording; enabling it does not start recording. Turning it off stops UTC correction while photo watching can continue. The choice is remembered."
+msgstr "Synchronizace UTC je volitelné nastavení Sledování a ve výchozím stavu je vypnutá. Zapněte ji v nastavení Sledování a poté Sledování spusťte. Synchronizace UTC běží po dobu aktivního Sledování nezávisle na záznamu letu; její zapnutí záznam nespustí. Vypnutím se zastaví oprava času UTC, zatímco sledování fotografií může pokračovat. Volba se ukládá."
+
+
+msgid "Related actions"
+msgstr "Související akce"
+
+msgid "Pause is available while an import is running."
+msgstr "Pozastavení je dostupné, když import probíhá."
+
+msgid "Resume is available when an import is paused."
+msgstr "Pokračování je dostupné, když je import pozastavený."
+
+msgid "Recover interrupted uploads"
+msgstr "Obnovit přerušená nahrávání"
+
+msgid "Sync UTC time while watching"
+msgstr "Synchronizovat UTC při sledování"
+
+msgid "Open Settings to review the interface, backend and saved connections. WinApp uses its built-in dark appearance; it does not offer a light/dark toggle. A backend change takes effect after restart. Connection changes can affect which gallery is available to uploads; verify the destination before starting work."
+msgstr "V Nastavení zkontrolujte rozhraní, jeho backend a uložená připojení. WinApp používá pevně daný tmavý vzhled; přepínání světlého a tmavého vzhledu nenabízí. Změna backendu se projeví po restartu. Změna připojení může ovlivnit dostupné galerie; před spuštěním práce ověřte cíl."
+
+msgid "Application menu"
+msgstr "Nabídka aplikace"
+
+
+msgid "Browse saved flights and their locally retained PDF reports."
+msgstr "Procházejte uložené lety a jejich místně uchované zprávy PDF."
+
+
+msgid "Check for an available WinApp update."
+msgstr "Zkontrolovat dostupnou aktualizaci WinApp."
+
+
+msgid "Choose a ZIP archive to import its supported photographs."
+msgstr "Vyberte archiv ZIP pro import podporovaných fotografií."
+
+
+msgid "Choose a folder for a manual import."
+msgstr "Vyberte složku pro ruční import."
+
+
+msgid ""
+"Choose a gallery for Photos or explicitly select one for Watcher uploads."
+msgstr ""
+"Vyberte galerii pro Fotky nebo výslovně zvolte cíl nahrávání pro Sledování."
+
+
+msgid "Choose individual files for a manual import."
+msgstr "Vyberte jednotlivé soubory pro ruční import."
+
+
+msgid ""
+"Choose the Qt or Tk desktop interface backend; a restart applies the change."
+msgstr "Vyberte backend rozhraní Qt nebo Tk; změna se projeví po restartu."
+
+
+msgid "Close WinApp. An active Watcher can continue after restart."
+msgstr "Zavřít WinApp. Aktivní Sledování může po restartu pokračovat."
+
+
+msgid "Copy selected text in the focused editor."
+msgstr "Kopírovat vybraný text v aktivním editoru."
+
+
+msgid "Create a new local PDF revision from a saved stopped flight."
+msgstr "Vytvořit novou místní revizi PDF z uloženého zastaveného letu."
+
+
+msgid "Cut the selected text in the focused editor."
+msgstr "Vyjmout vybraný text v aktivním editoru."
+
+
+msgid "Finish Watcher"
+msgstr "Dokončit Sledování"
+
+
+
+msgid ""
+"Finish the active capture after recording its cutoff and settling accepted "
+"photographs."
+msgstr ""
+"Ukončit aktivní zachytávání po uložení mezního času a dokončení přijatých "
+"fotografií."
+
+
+msgid "Finish the current flight and create its configured PDF editions."
+msgstr "Dokončit aktuální let a vytvořit nastavená vydání PDF."
+
+
+msgid "Open AI metadata tools and review available analysis work."
+msgstr "Otevřít nástroje metadat AI a zkontrolovat dostupnou analýzu."
+
+
+msgid "Open Watcher settings for its folder and upload behavior."
+msgstr "Otevřít nastavení Sledování pro složku a chování nahrávání."
+
+
+msgid "Open application Settings."
+msgstr "Otevřít nastavení aplikace."
+
+
+msgid "Open guidance for the current view."
+msgstr "Otevřít nápovědu pro aktuální zobrazení."
+
+
+msgid "Open local photo files…"
+msgstr "Otevřít místní soubory fotografií…"
+
+
+msgid "Open recent Activity and review local operation history."
+msgstr "Otevřít poslední Aktivitu a zkontrolovat místní historii operací."
+
+
+msgid "Open support diagnostics and review local troubleshooting details."
+msgstr ""
+"Otevřít diagnostiku podpory a zobrazit místní podrobnosti řešení potíží."
+
+
+msgid "Open the Import view to prepare a manual upload."
+msgstr "Otevřít Import a připravit ruční nahrávání."
+
+
+msgid "Open the Photos view and browse a gallery."
+msgstr "Otevřít Fotky a procházet galerii."
+
+
+msgid "Open the Watcher view to review capture and upload status."
+msgstr "Otevřít Sledování a zkontrolovat stav zachytávání a nahrávání."
+
+
+msgid "Open the folder currently watched for new photographs."
+msgstr "Otevřít složku, ve které se právě hledají nové fotografie."
+
+
+msgid "Open the local API-key connection controls."
+msgstr "Otevřít ovládání místního připojení pomocí klíče API."
+
+
+msgid "Open the local application log folder."
+msgstr "Otevřít místní složku protokolů aplikace."
+
+
+msgid "Open the selected existing PDF with the system PDF viewer."
+msgstr "Otevřít vybraný existující soubor PDF v systémovém prohlížeči."
+
+
+msgid "Open upload queue"
+msgstr "Otevřít frontu nahrávání"
+
+
+msgid "Paste clipboard text into the focused editor."
+msgstr "Vložit text ze schránky do aktivního editoru."
+
+
+msgid "Pause import"
+msgstr "Pozastavit import"
+
+
+msgid "Pause the active Import after its current safe work settles."
+msgstr ""
+"Pozastavit aktivní Import po dokončení právě probíhající bezpečné operace."
+
+
+msgid "Read the user guide for common WinApp workflows."
+msgstr "Přečíst si příručku k běžným postupům ve WinApp."
+
+
+msgid ""
+"Reconcile the current or retained capture queue and recover safe processing."
+msgstr ""
+"Znovu prověřit aktuální nebo uloženou frontu a obnovit bezpečné zpracování."
+
+
+msgid "Resume a paused Import using its saved destination and queue."
+msgstr "Pokračovat v pozastaveném Importu s uloženým cílem a frontou."
+
+
+msgid "Resume import"
+msgstr "Pokračovat v importu"
+
+
+msgid "Review available keyboard shortcuts."
+msgstr "Zobrazit dostupné klávesové zkratky."
+
+
+msgid "Review saved website and gallery connections."
+msgstr "Zkontrolovat uložená připojení k webu a galeriím."
+
+
+msgid "Search commands and local help by task, label or menu location."
+msgstr ""
+"Hledat příkazy a místní nápovědu podle úkolu, názvu nebo umístění v nabídce."
+
+
+msgid "Select all text in the focused editor."
+msgstr "Vybrat veškerý text v aktivním editoru."
+
+
+msgid "Shortcut: {shortcut}"
+msgstr "Zkratka: {shortcut}"
+
+
+msgid "Show WinApp version and project information."
+msgstr "Zobrazit verzi WinApp a informace o projektu."
+
+
+msgid "Unavailable in the current state."
+msgstr "V aktuálním stavu není dostupné."

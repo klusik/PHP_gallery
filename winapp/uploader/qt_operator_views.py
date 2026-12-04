@@ -20,7 +20,7 @@ from typing import Callable
 from PySide6.QtCore import (
     QAbstractTableModel, QModelIndex, QSignalBlocker, QSortFilterProxyModel, Qt, QUrl,
 )
-from PySide6.QtGui import QDesktopServices, QResizeEvent, QShowEvent
+from PySide6.QtGui import QAction, QDesktopServices, QResizeEvent, QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QFrame, QHBoxLayout,
     QHeaderView, QLabel, QMenu, QPlainTextEdit, QScrollArea, QTableView,
@@ -823,6 +823,7 @@ class QtOperatorViews:
         self._report_target: Callable[[], tuple[str, str] | None] | None = None
         self._report_busy: Callable[[], bool] | None = None
         self._saved_flight_load_dispatch: Callable[[Path], None] | None = None
+        self._refresh_report_create_action: Callable[[], None] | None = None
         self._report_catalog_identity: str | None = None
         self._flight_page_offset = 0
         self._flight_page_total = 0
@@ -884,8 +885,17 @@ class QtOperatorViews:
         )
         self.saved_flight_simbrief_button.setObjectName('savedFlightLoadSimBrief')
         self.saved_flight_simbrief_button.hide()
-        self._saved_report_menu = QMenu(self.flights)
-        self._saved_report_menu.addAction(gettext('Open saved PDF'), self.open_pdf)
+        self._saved_report_menu = QMenu(
+            tr(current_language(), 'report_more_actions'), self.flights,
+        )
+        self._open_pdf_action = self._saved_report_menu.addAction(
+            gettext('Open saved PDF'), self.open_pdf,
+        )
+        self._open_pdf_action.setProperty('help_entry_id', 'flight.open_pdf')
+        self._open_pdf_action.setProperty(
+            'help_unavailable', gettext('Select a saved flight.'),
+        )
+        self._open_pdf_action.setEnabled(False)
         self._saved_upload_action = self._saved_report_menu.addAction(
             tr(current_language(), 'upload_saved_pdf'),
         )
@@ -910,6 +920,7 @@ class QtOperatorViews:
         self._finish_report_action = self._saved_report_menu.addAction(
             tr(current_language(), 'finish_pdf'),
         )
+        self._finish_report_action.setProperty('help_entry_id', 'flight.finish')
         self._finish_report_action.setVisible(False)
         more_reports = ActionButton(
             tr(current_language(), 'report_more_actions'), lambda: None,
@@ -1004,6 +1015,26 @@ class QtOperatorViews:
             self._show_report_folder, self._report_folder_finished, parent,
         )
         self.refresh_flight_target()
+
+    def saved_report_menu(
+        self, create_action: QAction, refresh_create: Callable[[], None],
+    ) -> QMenu:
+        """Expose the same saved-report menu in the dialog's menu bar.
+
+        Args:
+            create_action (QAction): Existing local PDF creation command from
+                the saved reports owner.
+            refresh_create (Callable[[], None]): Refresh readiness from the
+                current selection and report controls without admitting work.
+        Returns:
+            QMenu: The real More report actions menu, also used by the toolbar.
+        """
+        menu = self._saved_report_menu
+        if create_action not in menu.actions():
+            menu.insertAction(self._open_pdf_action, create_action)
+        self._refresh_report_create_action = refresh_create
+        refresh_create()
+        return menu
 
     def configure_saved_report_actions(
         self, *, upload: Callable[[], None] | None,
@@ -1147,6 +1178,9 @@ class QtOperatorViews:
                 detail += '\n' + row.detail
         self.flight_detail.setText(detail)
         self.flight_folder_button.setEnabled(row is not None)
+        self._open_pdf_action.setEnabled(row is not None)
+        if self._refresh_report_create_action is not None:
+            self._refresh_report_create_action()
         self._sync_saved_flight_simbrief_action()
 
     def _sync_saved_flight_simbrief_action(self) -> None:

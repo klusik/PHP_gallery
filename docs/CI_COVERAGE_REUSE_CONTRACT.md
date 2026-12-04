@@ -102,6 +102,11 @@ callers. The split does not change visual assertions, per-test limits, or the
 ordinary suite's coverage; reports bind the nonvisual and delegated sets into
 one exact, disjoint canonical identity union.
 
+The optional `command-help` diagnostic runs the exact centrally selected Help
+cases on Windows and macOS with both toolkits required. The selected outcomes
+bind to the feature SHA and its `origin/main` merge-base. The complete ordinary
+inventory still discovers the same cases for integration qualification.
+
 For issue 445 visual opt-ins and prepared candidates, macOS runs the ordinary
 suite first on the existing matrix runner and uploads its exact-SHA audit
 artifact. A separate fresh `macos-15` runner downloads that artifact and runs

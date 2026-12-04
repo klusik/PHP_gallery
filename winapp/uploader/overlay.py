@@ -59,6 +59,7 @@ class OverlayPanel(RaisedDialogSurface):
     def __init__(
         self, owner: tk.Misc, title: str, *,
         width: int = OVERLAY_WIDTH_PX, height: int = OVERLAY_HEIGHT_PX,
+        host: tk.Misc | None = None,
     ) -> None:
         """Build a title, flexible body and persistent action footer.
 
@@ -67,11 +68,14 @@ class OverlayPanel(RaisedDialogSurface):
             title (str): Localized title with a close action.
             width (int): Preferred width clamped to the host's visible width.
             height (int): Preferred height clamped to the host's visible height.
+            host (tk.Misc | None): Existing in-window panel that owns placement
+                and the current grab, or None to use the main toplevel.
         Returns:
             None: Creates a hidden panel with no native toplevel or size grip.
         """
         self.owner = owner.winfo_toplevel()
-        super().__init__(self.owner)
+        self.host = self.owner if host is None else host
+        super().__init__(self.host)
         self._preferred = (width, height)
         self._visible = False
         self._close: Callable[[], None] = self.withdraw
@@ -91,7 +95,7 @@ class OverlayPanel(RaisedDialogSurface):
         self.body.grid(row=1, column=0, sticky='nsew')
         self.footer = ttk.Frame(self, padding=(16, 4))
         self.footer.grid(row=2, column=0, sticky='ew')
-        self._configure_binding = self.owner.bind('<Configure>', self._resize, add='+')
+        self._configure_binding = self.host.bind('<Configure>', self._resize, add='+')
         self._escape_binding = self.owner.bind('<Escape>', self._escape, add='+')
 
     def title(self, value: str) -> None:
@@ -124,7 +128,7 @@ class OverlayPanel(RaisedDialogSurface):
         Returns:
             None: Fits a visible panel without a recursive geometry negotiation.
         """
-        if event.widget is self.owner and self._visible:
+        if event.widget is self.host and self._visible:
             self.fit()
 
     def fit(self) -> None:
@@ -136,8 +140,8 @@ class OverlayPanel(RaisedDialogSurface):
         width, height = self._preferred
         self.place(
             relx=0.5, rely=0.5, anchor='center',
-            width=max(1, min(width, self.owner.winfo_width() - 2 * OVERLAY_MARGIN_PX)),
-            height=max(1, min(height, self.owner.winfo_height() - 2 * OVERLAY_MARGIN_PX)),
+            width=max(1, min(width, self.host.winfo_width() - 2 * OVERLAY_MARGIN_PX)),
+            height=max(1, min(height, self.host.winfo_height() - 2 * OVERLAY_MARGIN_PX)),
         )
 
     def deiconify(self) -> None:
@@ -171,7 +175,7 @@ class OverlayPanel(RaisedDialogSurface):
         Returns:
             str | None: Break for the top visible overlay; None for other contexts.
         """
-        panels = [child for child in self.owner.winfo_children()
+        panels = [child for child in self.host.winfo_children()
                   if isinstance(child, OverlayPanel) and child._visible]
         if self._visible and panels and panels[-1] is self:
             self._close()
@@ -184,7 +188,7 @@ class OverlayPanel(RaisedDialogSurface):
         Returns:
             None: Leaves host close/resize/key ownership intact.
         """
-        self.owner.unbind('<Configure>', self._configure_binding)
+        self.host.unbind('<Configure>', self._configure_binding)
         self.owner.unbind('<Escape>', self._escape_binding)
         self.withdraw()
         super().destroy()

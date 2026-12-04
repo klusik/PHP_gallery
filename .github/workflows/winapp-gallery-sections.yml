@@ -24,6 +24,7 @@ on:
         options:
           - gallery
           - ui-regression
+          - command-help
           - watcher-recovery
           - browser-diagnostics
           - browser-linking-diagnostics
@@ -82,6 +83,67 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  command-help:
+    name: Native WinApp command help (${{ matrix.os }})
+    if: inputs.profile == 'command-help'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    # Purpose: Bound provisioning and the selected native desktop cases.
+    # Type: int. Units: minutes. Scope: one command help desktop job.
+    # Consumers: Actions scheduler. Rationale: Eight minutes covers dependency
+    # setup and the unchanged 150-second limit of the focused central suite.
+    timeout-minutes: 8
+    env:
+      PHP_GALLERY_REQUIRE_QT: '1'
+      PHP_GALLERY_REQUIRE_LOCALIZATION_TK: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Bind the source and immutable comparison base
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          source_base="$(git merge-base HEAD origin/main)"
+          [[ "$source_base" =~ ^[0-9a-f]{40}$ ]]
+          echo "PHP_GALLERY_SOURCE_BASE=$source_base" >> "$GITHUB_ENV"
+          if [[ "$RUNNER_OS" == 'macOS' ]]; then
+            # Use a physical path so flight workspace guards accept fixtures.
+            echo "TMPDIR=$(cd "$RUNNER_TEMP" && pwd -P)" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/setup-python@v6
+        id: python
+        with:
+          python-version: '3.14.10'
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          coverage: none
+      - name: Install declared WinApp dependencies
+        shell: bash
+        run: |
+          set -eu
+          python -m pip install --disable-pip-version-check -r winapp/requirements.txt
+          python -m pip check
+      - name: Run the focused central command help suite
+        env:
+          PHP_GALLERY_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: php scripts/audit.php --suite=winapp-command-help
+      - name: Retain the selected case outcomes and source identity
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: winapp-command-help-${{ runner.os }}-${{ github.sha }}
+          path: cache/test-audit/
+          if-no-files-found: error
+
   winapp:
     name: WinApp gallery verification
     if: inputs.profile == 'gallery' && !inputs.visual_baseline && !inputs.installed_updates

@@ -16,6 +16,7 @@ from threading import Event
 from typing import Callable
 
 from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QAbstractItemView, QDialog, QHBoxLayout, QLabel,
     QProgressBar, QTableWidget, QTableWidgetItem, QTreeWidget,
@@ -115,6 +116,9 @@ class QtFlightReports(QWidget):
         self.create_button = ActionButton(
             tr(self._language, 'report_generate_only'), self.create,
         )
+        self.create_action = QAction(self.create_button.text(), self)
+        self.create_action.setProperty('help_entry_id', 'flight.create_pdf')
+        self.create_action.triggered.connect(self.create)
         self.send_button = ActionButton(
             tr(self._language, 'report_send_only'), self._send_selected, primary=True,
         )
@@ -257,12 +261,29 @@ class QtFlightReports(QWidget):
         """
         busy = self.busy()
         self.create_button.setEnabled(not busy and not self._capturing)
+        self.refresh_create_action()
         self.send_button.setEnabled(
             self._upload_selection is not None and not busy,
         )
         self.create_upload_button.setEnabled(
             not busy and self._capturing,
         )
+
+    def refresh_create_action(self) -> None:
+        """Project the saved-flight selection into the existing PDF command.
+
+        Returns:
+            None: Keeps the menu action and its explanation current without
+                reading flight files or admitting report work.
+        """
+        if self._selected() is None:
+            reason = tr(self._language, 'select_saved_flight')
+        elif not self.create_button.isEnabled():
+            reason = gettext('Wait for the current operation to finish.')
+        else:
+            reason = ''
+        self.create_action.setEnabled(not reason)
+        self.create_action.setProperty('help_unavailable', reason)
 
     def create_and_upload(self) -> None:
         """Render a new revision and deliver it to the currently captured gallery.

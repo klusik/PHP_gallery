@@ -31,7 +31,7 @@ if str(WINAPP_DIR) not in sys.path:
 from uploader.watcher.ui import shell as watcher_ui_shell
 from uploader import support_report as support_report_owner
 from uploader.watcher import state as watcher_state
-from uploader.ui_shell import EmbeddedWindow, initialize_shell
+from uploader.ui_shell import initialize_shell
 from uploader.app_header import CompactAppHeader
 from uploader.ui_theme import Button, configure_theme
 from test_ui_shell import SHELL_VISUAL_DIR, SHELL_VISUAL_SIZES
@@ -137,6 +137,9 @@ class ApplicationShellTests(unittest.TestCase):
         self.app.exiting = False
         self.app.updates = SimpleNamespace(check=mock.Mock())
         self.app.select_tab = mock.Mock()
+        self.app.flights = SimpleNamespace(
+            session_state=lambda: "stopped", show_reports=mock.Mock(),
+        )
         self.app.support_report = mock.Mock(return_value="Synthetic report\nphase=ready")
         self.app._capture_support_report_inputs = mock.Mock(return_value=(
             "safe in-memory state", {}, {}, (),
@@ -167,25 +170,52 @@ class ApplicationShellTests(unittest.TestCase):
         app.exiting = False
         return app
 
-    def test_menu_routes_to_existing_view_owner(self) -> None:
-        """Expose the conventional menu labels and preserve navigation ownership.
+    def test_menu_routes_commands_to_their_task_menus(self) -> None:
+        """Expose task-oriented menus and preserve existing command ownership.
 
         Returns:
-            None: Selecting Settings calls the existing tab command exactly once.
+            None: Commands reach their owners and Help returns keyboard focus.
         """
         self.app.build_menu()
         menu = self.app.menu_bar
+        aqua = self.root.tk.call('tk', 'windowingsystem') == 'aqua'
+        order = ['File', 'Edit', 'View', 'Photos', 'Uploads', 'Flight', 'Settings', 'Help']
+        if aqua:
+            order.insert(0, 'Application menu')
         self.assertEqual(
             [menu.entrycget(index, "label") for index in range(menu.index("end") + 1)],
-            ["File", "Edit", "View", "Tools", "Help"],
+            order,
         )
-        view = self.root.nametowidget(menu.entrycget("View", "menu"))
-        view.invoke("Settings")
+        settings_host = 'Application menu' if aqua else 'Settings'
+        settings = self.root.nametowidget(menu.entrycget(settings_host, "menu"))
+        settings.invoke("Settings…")
         self.app.select_tab.assert_called_once_with("settings")
-        panel = EmbeddedWindow(self.root)
-        view.invoke("Photos")
-        self.app.select_tab.assert_called_once_with("settings")
-        panel.destroy()
+        photos = self.root.nametowidget(menu.entrycget("Photos", "menu"))
+        photos.invoke("Open photos")
+        self.app.select_tab.assert_has_calls((
+            mock.call("settings"), mock.call("photos"),
+        ))
+        # A newly mapped test window may be in the background on Windows.
+        self.root.focus_force()
+        self.root.update()
+        self.assertIs(self.root.focus_get(), self.root)
+        help_menu = self.root.nametowidget(menu.entrycget("Help", "menu"))
+        help_ui = self.app.command_help
+        help_menu.invoke("Search commands and help…")
+        self.root.update()
+        self.assertTrue(help_ui.panel.winfo_viewable())
+        self.assertIs(self.root.focus_get(), help_ui.entry)
+        help_ui.entry.event_generate("<Escape>")
+        self.root.update()
+        self.assertFalse(help_ui.panel.winfo_viewable())
+        self.assertIs(self.root.focus_get(), self.root)
+        self.root.event_generate("<F1>")
+        self.root.update()
+        self.assertTrue(help_ui.panel.winfo_viewable())
+        self.assertIs(self.root.focus_get(), help_ui.entry)
+        help_ui.entry.event_generate("<Escape>")
+        self.root.update()
+        self.assertFalse(help_ui.panel.winfo_viewable())
 
     def test_switching_keeps_retained_navigation(self) -> None:
         """Drive real notebook switching with a populated, retained scroll page.

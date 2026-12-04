@@ -220,7 +220,7 @@ const AUDIT_WINAPP_PARTITIONED_TIMEOUT_SECONDS = 480;
  * a functional failure or accepting an incomplete structured result.
  * @var int
  * Units: seconds. Scope: one focused native WinApp diagnostic child.
- * Consumers: audit_run_winapp() for the native viewer and SimBrief preview.
+ * Consumers: audit_run_winapp() for native viewer and exact diagnostic cases.
  * Rationale: 114 mounted native tests previously passed in 61.91, 80.07 and
  * 86.32 seconds, then exceeded the 90-second budget on a later Windows
  * runner. 150 seconds gives finite scheduling headroom; failures, partial
@@ -258,6 +258,7 @@ if ($options['help']) {
       php scripts/audit.php --suite=winapp-simbrief-preview
       php scripts/audit.php --suite=winapp-watcher-liveness
       php scripts/audit.php --suite=winapp-watcher-capacity
+      php scripts/audit.php --suite=winapp-command-help
       php scripts/audit.php --suite=gallery-request
       php scripts/audit.php --suite=thumbnail-batch-viewer
       php scripts/audit.php --suite=issue-362-c1-tree-http
@@ -296,6 +297,7 @@ if ($options['help']) {
       winapp-simbrief-preview  Exact Qt Photos before-and-after SimBrief preview.
       winapp-watcher-liveness  Exact Tk/Qt Watcher liveness and admission regressions.
       winapp-watcher-capacity  Opt-in hosted Watcher journal scaling benchmark.
+      winapp-command-help  Exact Tk/Qt command discovery and offline Help regressions.
       thumbnail-batch-viewer  Owned exact-SHA Windows Tk thumbnail benchmark.
       issue-362-c1-tree-http Current-SHA disposable gallery tree diagnostics.
       issue-362-c1-photos-workspace Current-SHA Windows PhotosWorkspace diagnostics.
@@ -382,6 +384,7 @@ $knownSuites = [
     'winapp-simbrief-preview',
     'winapp-watcher-liveness',
     'winapp-watcher-capacity',
+    'winapp-command-help',
     'winapp-native',
     'mutation-contracts',
     'version-audit',
@@ -1745,8 +1748,8 @@ function audit_run_node_suite(
  * Run the selected Windows companion suite and validate its named outcome report.
  *
  * @param list<string>|null $python Python executable and option prefix, or null when no usable interpreter is configured.
- * @param 'winapp'|'winapp-native'|'winapp-simbrief-preview'|'winapp-watcher-liveness'|'winapp-watcher-capacity' $taskId Full discovery, native viewer diagnostic, exact SimBrief preview, or exact Watcher liveness selection.
- * @return array{id:'winapp'|'winapp-native'|'winapp-simbrief-preview'|'winapp-watcher-liveness'|'winapp-watcher-capacity',label:string,status:'PASS'|'FAIL'|'BLOCKED'|'SKIP',duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array{}|array{problems:list<string>}|array{report_file:?string,report_schema_valid:bool,successful:?bool,runtime:array{python_version:string,python_implementation:string,platform:string,executable:string,suite_settings:array{start_directory:string,pattern:string,runner:string,verbosity:int}}|null,tests:list<array{id:string,status:string,reason:?string,duration_seconds:float,subtests:list<array{id:string,status:string,reason:string}>}>,fixture_errors:list<array{phase:string,id:string,reason:string}>,fixture_skips:list<array{phase:string,id:string,reason:string}>,gaps:list<string>,process:array{exit_code:?int,timed_out:bool,duration_seconds:float},result_reason:?string,problems:list<string>}} Normalized task result with explicit missing prerequisites or the validated test report and process outcome.
+ * @param 'winapp'|'winapp-native'|'winapp-simbrief-preview'|'winapp-watcher-liveness'|'winapp-watcher-capacity'|'winapp-command-help' $taskId Full discovery, native viewer diagnostic, or an exact SimBrief, Watcher or command Help selection.
+ * @return array{id:'winapp'|'winapp-native'|'winapp-simbrief-preview'|'winapp-watcher-liveness'|'winapp-watcher-capacity'|'winapp-command-help',label:string,status:'PASS'|'FAIL'|'BLOCKED'|'SKIP',duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array{}|array{problems:list<string>}|array{report_file:?string,report_schema_valid:bool,successful:?bool,runtime:array{python_version:string,python_implementation:string,platform:string,executable:string,suite_settings:array{start_directory:string,pattern:string,runner:string,verbosity:int}}|null,tests:list<array{id:string,status:string,reason:?string,duration_seconds:float,subtests:list<array{id:string,status:string,reason:string}>}>,fixture_errors:list<array{phase:string,id:string,reason:string}>,fixture_skips:list<array{phase:string,id:string,reason:string}>,gaps:list<string>,process:array{exit_code:?int,timed_out:bool,duration_seconds:float},result_reason:?string,problems:list<string>}} Normalized task result with explicit missing prerequisites or the validated test report and process outcome.
  */
 function audit_run_winapp(?array $python, string $taskId = 'winapp'): array
 {
@@ -1763,6 +1766,8 @@ function audit_run_winapp(?array $python, string $taskId = 'winapp'): array
             \PhpGallery\Audit\AUDIT_WINAPP_WATCHER_LIVENESS_TEST_IDS,
         'winapp-watcher-capacity' =>
             \PhpGallery\Audit\AUDIT_WINAPP_WATCHER_CAPACITY_TEST_IDS,
+        'winapp-command-help' =>
+            \PhpGallery\Audit\AUDIT_WINAPP_COMMAND_HELP_TEST_IDS,
         default => null,
     };
     $livenessPartition = getenv('PHP_GALLERY_WATCH_LIVENESS_PARTITION');
@@ -4090,6 +4095,7 @@ function audit_suite_console_label(string $suiteId): string
         'winapp-simbrief-preview' => 'WinApp SimBrief Photos preview',
         'winapp-watcher-liveness' => 'WinApp Watcher liveness regressions',
         'winapp-watcher-capacity' => 'WinApp Watcher journal capacity benchmark',
+        'winapp-command-help' => 'WinApp native command help regressions',
         'winapp-native' => 'WinApp native viewer diagnostic',
         'mutation-contracts' => 'Admin mutation contracts',
         'version-audit' => 'Runtime hardening audit',
@@ -4284,7 +4290,7 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
         'winapp-partitioned-no-visual' => audit_run_winapp_partitioned($python, true),
         'winapp-visual-parity' => audit_run_winapp_visual_parity($python),
         'winapp-simbrief-preview', 'winapp-watcher-liveness',
-        'winapp-watcher-capacity', 'winapp-native' =>
+        'winapp-watcher-capacity', 'winapp-command-help', 'winapp-native' =>
             audit_run_winapp($python, $suiteId),
         'mutation-contracts' => audit_run_php_command(
             'mutation-contracts',

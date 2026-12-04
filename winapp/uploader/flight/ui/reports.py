@@ -77,11 +77,30 @@ class ReportsMixin:
             menu.add_command(label=self.text(label), command=command)
         menu.add_separator()
         menu.add_command(label=self.text("finish_pdf"), command=self.finish_report)
+        menu.add_separator()
+        help_actions: dict[str, int] = {}
+        for action_id, label, command in (
+            ('flight.create_pdf', self.text('create_local_pdf'), self.create_local_pdf),
+            ('flight.open_pdf', gettext('Open saved PDF'), self.open_selected_pdf),
+        ):
+            menu.add_command(label=label, command=command, state='disabled')
+            index = menu.index('end')
+            if index is not None:
+                help_actions[action_id] = index
+        self._report_help_menu_indices = help_actions
         more = icon_button(
             tools, "…", lambda: self.show_report_menu(menu, more),
             self.text("report_more_actions"),
         )
         more.grid(row=0, column=2)
+        help_panel = getattr(self.host, 'command_help', None)
+        if help_panel is not None:
+            help_panel.register_popup(
+                menu, more, lambda: (
+                    self.text('saved_reports'), self.text('report_more_actions'),
+                ), help_actions, self._report_help_unavailable,
+                context='saved_flights',
+            )
         viewport = ttk.Frame(panel)
         viewport.grid(row=1, column=0, sticky='nsew')
         viewport.columnconfigure(0, weight=1)
@@ -541,6 +560,36 @@ class ReportsMixin:
         menu_state = "normal" if ready and target is not None and row.report_count else "disabled"
         if str(self.report_menu.entrycget(0, "state")) != menu_state:
             self.report_menu.entryconfigure(0, state=menu_state)
+        report_tree = self.report_tree
+        enabled = {
+            'flight.create_pdf': ready,
+            'flight.open_pdf': report_tree is not None and any(
+                identity in self.report_files for identity in report_tree.selection()
+            ),
+        }
+        for action_id, index in getattr(self, '_report_help_menu_indices', {}).items():
+            state = 'normal' if enabled[action_id] else 'disabled'
+            if self.report_menu.entrycget(index, 'state') != state:
+                self.report_menu.entryconfigure(index, state=state)
+
+    def _report_help_unavailable(self, action_id: str) -> str:
+        """Explain a disabled menu item for the current saved reports panel.
+
+        Args:
+            action_id (str): Stable identifier of the local PDF menu command.
+        Returns:
+            str: Localized next step based on the cached selection and controls.
+        """
+        if action_id == 'flight.open_pdf':
+            return self.text('report_open_hint')
+        row = self.selected_saved_flight()
+        if row is None:
+            return self.text('select_saved_flight')
+        if not row.recording_ended:
+            return self.text('finish_recording_first')
+        if self.load_error or self.lease is None:
+            return gettext('Flight workspace unavailable.')
+        return gettext('Wait for the current operation to finish.')
 
     def create_and_upload_pdf(self) -> None:
         """Generate a fresh revision and send it to the active Watcher's gallery.
