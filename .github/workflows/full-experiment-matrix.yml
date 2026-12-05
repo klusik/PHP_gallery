@@ -527,9 +527,11 @@ jobs:
           set -euo pipefail
           first=$(( (GROUP_INDEX - 1) * GROUP_SIZE + 1 ))
           last=$(( first + GROUP_SIZE - 1 ))
+          database_slug='${{ matrix.database }}'
+          database_slug="${database_slug//:/-}"
           failed=0
           for shard in $(seq "$first" "$last"); do
-            evidence="${EVIDENCE_ROOT}/database-${{ matrix.database }}/shard-${shard}"
+            evidence="${EVIDENCE_ROOT}/database-${database_slug}/shard-${shard}"
             mkdir -p "$evidence"
             browser_version='disabled'
             if [[ "$BROWSER_PATH" != 'disabled' ]]; then
@@ -933,7 +935,8 @@ jobs:
             for (let shard = 1; shard <= 4; shard += 1) {
               shardTests.push(verifyShard(
                 'database',
-                path.join(process.env.DB_EVIDENCE_ROOT, `database-${database}`, `shard-${shard}`),
+                path.join(process.env.DB_EVIDENCE_ROOT,
+                  `database-${database.replace(':', '-')}`, `shard-${shard}`),
                 {shard, database, owner: `real-database-browser/${database}/shard-${shard}`},
               ));
             }
