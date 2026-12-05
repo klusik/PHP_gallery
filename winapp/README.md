@@ -598,6 +598,13 @@ recorder ready without opening SimConnect. Accepted photographs keep uploading.
 If a fresh flight recorder cannot start, its warning is shown and photo capture
 continues; without telemetry, no flight PDF is generated.
 Previously captured data remains available for the selected report policy.
+
+In Qt, a Watcher started from Photos recognizes a flight when it detects MSFS
+at startup or saves valid SimConnect telemetry during that same run. Finish
+uses the saved telemetry even after the simulator disconnects. When automatic
+reports are enabled, it creates PDFs in the selected languages for the
+original gallery.
+
 The simulator provider records aircraft telemetry, while per-photo camera
 coordinates remain
 owned by the existing location feature. Unavailable signals are labelled and

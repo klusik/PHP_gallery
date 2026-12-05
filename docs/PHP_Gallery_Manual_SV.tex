@@ -66,8 +66,8 @@
 
 % Utgåvemetadata finns här så att en utgåveuppdatering kräver en enda
 % versionsändring.
-\newcommand{\version}{1.9.4}
-\newcommand{\manualdate}{4~december~2026}
+\newcommand{\version}{1.9.5}
+\newcommand{\manualdate}{5~december~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -2014,6 +2014,12 @@ inom sin tidsgräns. Diagnostiken
 skiljer insamlingssessionen från worker-kön.
 Om en ny flyginspelare inte kan starta fortsätter fotograferingen med en varning;
 utan telemetri skapas ingen flyg-PDF.
+
+I Qt känner Watcher som startas från Foton igen en flygning om MSFS upptäcks
+vid starten eller om giltig SimConnect-telemetri sparas under samma session.
+När sessionen avslutas används sparad telemetri även efter att simulatorn har
+kopplats från. Om automatiska rapporter är aktiverade skapas PDF-filer på valda
+språk för det ursprungliga galleriet.
 
 Ett osäkert huvud visar \ui{Åtgärd krävs}. \ui{Återuppta} i Watcher kan öppna
 en valfri bevisgranskning för exakt sparad källa och mål.

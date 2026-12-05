@@ -345,6 +345,9 @@ class FlightRecorder(threading.Thread):
         self._last_utc: datetime | None = None
         self._elapsed_offset = 0.0
         self._checkpoint_lock = threading.Lock()
+        self._sample_admission_lock = threading.Lock()
+        self._admitted_sample_batches = 0
+        self._stopped_with_admitted_samples = False
         self._pending_discontinuity: str | None = None
         self._activity_candidate: str | None = None
         self._activity_candidate_count = 0
@@ -579,9 +582,28 @@ class FlightRecorder(threading.Thread):
         """Request graceful stop and wake the cadence wait.
 
         Returns:
-            None: The worker flushes final metadata before exiting.
+            None: Prevents later telemetry batches from being admitted, then
+                wakes the worker to flush final metadata before exiting.
         """
-        self.stop_event.set()
+        with self._sample_admission_lock:
+            if self._admitted_sample_batches:
+                self._stopped_with_admitted_samples = True
+            self.stop_event.set()
+
+    def has_report_samples(self) -> bool:
+        """Report whether this session has or is admitting telemetry evidence.
+
+        Returns:
+            bool: True after a flushed sample, during an admitted telemetry
+                batch, or when stop captured an admitted batch. The admission
+                lock makes the result stable against new work after stop.
+        """
+        with self._sample_admission_lock:
+            return (
+                self._sample_count > 0
+                or self._admitted_sample_batches > 0
+                or self._stopped_with_admitted_samples
+            )
 
     def pause(self) -> None:
         """Pause acquisition while preserving the current session.
@@ -893,13 +915,15 @@ class FlightRecorder(threading.Thread):
             stream.write(record)
             stream.flush()
         self._global_remaining_bytes -= encoded_size
-        self._sample_count += 1
-        self._last_sample = sample
-        self._last_simulator_elapsed = sample.simulator_elapsed_seconds
-        self._last_utc = datetime.fromisoformat(sample.recorded_utc)
-        if self._sample_count % CHECKPOINT_SAMPLE_INTERVAL == 0:
+        with self._sample_admission_lock:
+            self._sample_count += 1
+            sample_count = self._sample_count
+            self._last_sample = sample
+            self._last_simulator_elapsed = sample.simulator_elapsed_seconds
+            self._last_utc = datetime.fromisoformat(sample.recorded_utc)
+        if sample_count % CHECKPOINT_SAMPLE_INTERVAL == 0:
             self._checkpoint()
-        if self._sample_count == 1:
+        if sample_count == 1:
             self.emit("info", "Flight recording: first telemetry sample saved.")
         return True
 
@@ -960,57 +984,67 @@ class FlightRecorder(threading.Thread):
                                 retry_delay * 2.0,
                             )
                     else:
-                        failure_count = 0
-                        retry_delay = FLIGHT_RECONNECT_INITIAL_SECONDS
-                        sample, identity = observation
-                        self._latest_sample = (
-                            sample if not self.pause_event.is_set()
-                            and not self.stop_event.is_set()
-                            and client.running is not False
-                            and client.pause_flags in (None, 0) else None
-                        )
-                        self._latest_sample_received = time.monotonic()
-                        sample.session_elapsed_seconds = max(
-                            self._elapsed_offset
-                            + time.monotonic() - self.started_monotonic,
-                            self._elapsed_offset,
-                        )
-                        self.simulator = identity.get("simulator") or self.simulator
-                        self.simulator_build = (
-                            identity.get("simulator_build")
-                            or self.simulator_build
-                        )
-                        self.aircraft = identity.get("aircraft") or self.aircraft
-                        if identity.get("discontinuity"):
-                            sample.discontinuity_before = identity["discontinuity"]
-                        retained = persistence.samples_to_persist(sample)
-                        mode = "rollout" if persistence.rollout_capture_active else (
-                            "final approach" if persistence.final_approach else (
-                                "approach" if persistence.high_resolution else "normal"
+                        with self._sample_admission_lock:
+                            admitted = not self.stop_event.is_set()
+                            if admitted:
+                                self._admitted_sample_batches += 1
+                        if not admitted:
+                            break
+                        try:
+                            failure_count = 0
+                            retry_delay = FLIGHT_RECONNECT_INITIAL_SECONDS
+                            sample, identity = observation
+                            self._latest_sample = (
+                                sample if not self.pause_event.is_set()
+                                and not self.stop_event.is_set()
+                                and client.running is not False
+                                and client.pause_flags in (None, 0) else None
                             )
-                        )
-                        if mode != self._capture_mode:
-                            self.emit("info", f"Flight capture: {mode}; " + (
-                                "target=20 Hz; every acquired frame is retained."
-                                if mode != "normal" else
-                                "normal 1 Hz storage after sustained taxi or climb away."
-                            ))
-                            self._capture_mode = mode
-                        for persisted_sample in retained:
-                            previous = self._last_sample
-                            if self._write_sample(persisted_sample):
-                                if persistence.high_resolution:
-                                    self._detail_sample_count += 1
-                                    if previous is not None:
-                                        self._detail_max_gap_seconds = max(
-                                            self._detail_max_gap_seconds,
-                                            persisted_sample.session_elapsed_seconds
-                                            - previous.session_elapsed_seconds,
-                                        )
-                                self._emit_phase_change(persisted_sample)
-                            else:
-                                self.stop_event.set()
-                                break
+                            self._latest_sample_received = time.monotonic()
+                            sample.session_elapsed_seconds = max(
+                                self._elapsed_offset
+                                + time.monotonic() - self.started_monotonic,
+                                self._elapsed_offset,
+                            )
+                            self.simulator = identity.get("simulator") or self.simulator
+                            self.simulator_build = (
+                                identity.get("simulator_build")
+                                or self.simulator_build
+                            )
+                            self.aircraft = identity.get("aircraft") or self.aircraft
+                            if identity.get("discontinuity"):
+                                sample.discontinuity_before = identity["discontinuity"]
+                            retained = persistence.samples_to_persist(sample)
+                            mode = "rollout" if persistence.rollout_capture_active else (
+                                "final approach" if persistence.final_approach else (
+                                    "approach" if persistence.high_resolution else "normal"
+                                )
+                            )
+                            if mode != self._capture_mode:
+                                self.emit("info", f"Flight capture: {mode}; " + (
+                                    "target=20 Hz; every acquired frame is retained."
+                                    if mode != "normal" else
+                                    "normal 1 Hz storage after sustained taxi or climb away."
+                                ))
+                                self._capture_mode = mode
+                            for persisted_sample in retained:
+                                previous = self._last_sample
+                                if self._write_sample(persisted_sample):
+                                    if persistence.high_resolution:
+                                        self._detail_sample_count += 1
+                                        if previous is not None:
+                                            self._detail_max_gap_seconds = max(
+                                                self._detail_max_gap_seconds,
+                                                persisted_sample.session_elapsed_seconds
+                                                - previous.session_elapsed_seconds,
+                                            )
+                                    self._emit_phase_change(persisted_sample)
+                                else:
+                                    self.stop()
+                                    break
+                        finally:
+                            with self._sample_admission_lock:
+                                self._admitted_sample_batches -= 1
                 except Exception as exc:
                     failure_count += 1
                     retry_delay = min(

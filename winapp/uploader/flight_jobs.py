@@ -214,6 +214,8 @@ class SessionPlan:
     abandoned: bool = False
     receipts: dict[str, str] = field(default_factory=dict)
     error: str = ""
+    # A contextual Qt capture can acquire flight telemetry after startup.
+    reports_require_telemetry: bool = False
 
     @property
     def session_id(self) -> str:
@@ -252,6 +254,7 @@ class SessionPlan:
             "binding": self.binding,
             "languages": list(self.languages),
             "reports_enabled": self.reports_enabled,
+            "reports_require_telemetry": self.reports_require_telemetry,
             "completed": self.completed,
             "local_only": self.local_only,
             "abandoned": self.abandoned,
@@ -334,12 +337,14 @@ class SessionPlan:
         binding = row.get("binding")
         languages = row.get("languages")
         receipts = row.get("receipts", {})
+        reports_require_telemetry = row.get("reports_require_telemetry", False)
         if (
             not isinstance(binding, str)
             or re.fullmatch(r"[0-9a-f]{64}", binding) is None
             or not isinstance(languages, list)
             or any(code not in REPORT_LANGUAGES for code in languages)
             or (row.get("reports_enabled") is True and not languages)
+            or not isinstance(reports_require_telemetry, bool)
             or not isinstance(receipts, dict)
             or any(
                 code not in REPORT_LANGUAGES or not isinstance(value, str)
@@ -369,6 +374,7 @@ class SessionPlan:
             abandoned=row["abandoned"],
             receipts=dict(receipts),
             error=str(row.get("error", "")),
+            reports_require_telemetry=reports_require_telemetry,
         )
 
 

@@ -65,8 +65,8 @@
 
 % Metadata vydání jsou zde, takže aktualizace vydání vyžaduje jedinou úpravu
 % verze.
-\newcommand{\version}{1.9.4}
-\newcommand{\manualdate}{4.~prosince~2026}
+\newcommand{\version}{1.9.5}
+\newcommand{\manualdate}{5.~prosince~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -1929,6 +1929,11 @@ a~neopakuje prázdné automatické dokončování. Diagnostika rozlišuje
 relaci capture od~fronty pracovníka.
 Pokud se nový letový záznamník nespustí, pořizování fotografií pokračuje s~upozorněním;
 bez telemetrie se letové PDF nevytvoří.
+
+V~Qt rozpozná Watcher spuštěný z~Fotografií let, když zjistí MSFS při spuštění
+nebo uloží platnou telemetrii ze~SimConnectu v~téže relaci. Při dokončení
+použije uložená data i~po odpojení simulátoru. Jsou-li automatické reporty
+zapnuté, vytvoří PDF ve vybraných jazycích pro původní galerii.
 
 Nejistá hlava ukazuje \ui{Vyžaduje pozornost}. \ui{Pokračovat} ve Watcheru
 může otevřít dobrovolnou kontrolu dokladů konkrétní zachované generace a~cíle.

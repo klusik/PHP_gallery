@@ -65,8 +65,8 @@
 \definecolor{GalleryRed}{HTML}{8A2F2F}
 
 % Edition metadata lives here so a release update requires one version edit.
-\newcommand{\version}{1.9.4}
-\newcommand{\manualdate}{4 December 2026}
+\newcommand{\version}{1.9.5}
+\newcommand{\manualdate}{5 December 2026}
 
 \hypersetup{
   colorlinks=true,
@@ -2000,6 +2000,12 @@ or create an~empty automatic Finish loop. Diagnostics identify the~capture
 and~worker separately.
 If~a~fresh flight recorder cannot start, photo capture continues with a~warning;
 without telemetry, no flight PDF is generated.
+
+In~Qt, a~Watcher started from Photos recognizes a~flight when it detects MSFS
+at~startup or saves valid SimConnect telemetry during that same run. Finish
+uses the~saved telemetry even after the~simulator disconnects. When automatic
+reports are~enabled, it creates PDFs in~the selected languages for the~original
+gallery.
 
 Inventory/upload no~longer share 60 requests per IP per 300~s.
 Upload grant budgets count requests; account/IP/global storage budgets charge

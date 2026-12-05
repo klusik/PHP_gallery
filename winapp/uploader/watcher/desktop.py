@@ -116,6 +116,7 @@ from uploader.watcher.capture_session import (
     persist_retained_capture_closure,
     prepare_capture_recording,
     start_capture_recorder,
+    suppress_empty_capture_reports,
     verify_unfrozen_capture,
     watcher_interrupt_available,
 )
@@ -633,7 +634,9 @@ class DesktopCapture:
                     target.issuer + ' #' + str(target.gallery_id)
                     if target is not None else normalize_upload_url(config.gallery_url)
                 ), config.simconnect_dll_path, self.emit, dispatch=self.dispatch, factory=FlightRecorder,
-                photos_only=target is not None and target.watch_key is not None and not msfs_running(),
+                reports_require_telemetry=(
+                    target is not None and target.watch_key is not None and not msfs_running()
+                ),
             )
             try:
                 worker.configure_drain(
@@ -1003,6 +1006,7 @@ class DesktopCapture:
         self.utc.stop()
         if self.recorder is not None:
             self.recorder.stop()
+        suppress_empty_capture_reports(plans, self.recorder)
         self.capture_closed = False
         remote = any(item.reports_enabled and not item.local_only and not item.abandoned for item in plans)
         url = normalize_upload_url(config.gallery_url) if (remote or revoke) and target is None else ''

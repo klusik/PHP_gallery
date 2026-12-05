@@ -1,5 +1,36 @@
 # Patch notes
 
+## Version 1.9.5
+
+PHP Gallery 1.9.5 includes WinApp 2.1.1 and improves automatic flight reports
+for Watcher sessions started from Photos.
+
+### Highlights
+
+#### WinApp flight reports
+
+- Made a Qt Watcher session started from Photos eligible for automatic flight
+  reports when MSFS is detected at startup or when the session later saves
+  valid SimConnect telemetry.
+
+### Technical Details
+
+#### Windows companion
+
+- Stored the telemetry requirement in the flight session plan and coordinated
+  Finish with admission of the first telemetry sample.
+- Added regression coverage for late simulator startup and for finishing
+  while the first sample is being recorded. Documented the workflow in the
+  WinApp README and all four manuals.
+
+### User Impact
+
+#### For WinApp users
+
+- Users can start the Watcher before MSFS and finish after the simulator
+  disconnects. Automatic PDF creation uses the saved recording and report
+  settings to deliver the selected languages to the original gallery.
+
 ## Version 1.9.4
 
 PHP Gallery 1.9.4 includes WinApp 2.1.0, with task-oriented menus and offline

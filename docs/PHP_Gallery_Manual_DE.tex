@@ -68,8 +68,8 @@
 
 % Ausgabenmetadaten stehen hier, damit eine Versionsaktualisierung nur eine
 % Versionsänderung benötigt.
-\newcommand{\version}{1.9.4}
-\newcommand{\manualdate}{4.~Dezember~2026}
+\newcommand{\version}{1.9.5}
+\newcommand{\manualdate}{5.~Dezember~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -2166,6 +2166,12 @@ wiederhergestellte Warteschlange zu. Nach dem Speichern der Entscheidung
 kann derselbe Abschluss innerhalb seiner Wartefrist weiterlaufen.
 Kann ein neuer Flugrekorder nicht starten, wird die Fotoaufnahme mit einem Hinweis
 fortgesetzt; ohne Telemetrie wird kein Flug-PDF erstellt.
+
+In Qt erkennt ein aus Fotos gestarteter Watcher einen Flug, wenn er MSFS beim
+Start erkennt oder in derselben Sitzung gültige SimConnect-Telemetrie speichert.
+Beim Abschluss verwendet er die gespeicherten Daten auch nach dem Trennen des
+Simulators. Bei aktivierten automatischen Berichten erstellt er PDFs in den
+gewählten Sprachen für die ursprüngliche Galerie.
 
 Ein ungewisser Kopf zeigt \ui{Aktion erforderlich}. \ui{Fortsetzen} im
 Watcher kann eine optionale Belegprüfung für die exakte gespeicherte Quelle
