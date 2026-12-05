@@ -6,6 +6,7 @@
 # Responsibilities:
 #   - Provision disposable services and execute the central audit with required runtime capabilities.
 #   - Run portable WinApp coverage with its declared image and PDF dependencies.
+#   - Offer an explicitly non-FULL, exact-A/P portable partition diagnostic for issue 476.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 # Runtime lifecycle policy: docs/RUNTIME_SUPPORT.md.
@@ -17,7 +18,7 @@
 # A separate advisory_macos dispatch runs only macOS packaging and cannot
 # publish the required aggregate or block the caller's integration.
 name: Isolated gallery workflows
-run-name: ${{ inputs.advisory_macos && format('Advisory macOS package {0}', inputs.checkout_ref) || 'Isolated gallery workflows' }}
+run-name: ${{ inputs.portable_experiment && format('Issue 476 portable {0} A={1} P={2} W={3} sample={4}', inputs.portable_variant, inputs.checkout_ref, inputs.source_base, github.sha, inputs.experiment_sample_id) || inputs.advisory_macos && format('Advisory macOS package {0}', inputs.checkout_ref) || 'Isolated gallery workflows' }}
 
 # Entry points and typed inputs: these select when this workflow can run.
 on:
@@ -42,6 +43,33 @@ on:
       # Freeze the ancestor delta; unavailable history must block the audit.
       source_base:
         description: Immutable comparison base of that prepared candidate.
+        required: false
+        type: string
+        default: ''
+
+      # Diagnostic path: exercise portable owners without starting the FULL matrix.
+      portable_experiment:
+        description: Run only the portable WinApp experiment and its isolated diagnostic gate.
+        required: false
+        type: boolean
+        default: false
+
+      # Select the existing monolithic portable owner or its complete partitioned equivalent.
+      portable_variant:
+        description: Portable WinApp execution shape used only by the diagnostic path.
+        required: false
+        type: choice
+        options:
+          - monolithic
+          - partitioned
+        default: monolithic
+
+      # Purpose: Bound the label used to isolate one diagnostic sample from repeats.
+      # Type: string. Units: 1–48 characters. Scope: one issue 476 diagnostic sample.
+      # Consumers: sample validation and retained report metadata.
+      # Rationale: a short caller-supplied label distinguishes repeated measurements of identical A/P/W.
+      experiment_sample_id:
+        description: Unique short label for one issue 476 experiment sample.
         required: false
         type: string
         default: ''
@@ -81,8 +109,10 @@ permissions:
 # Separate required qualification from advisory macOS concurrency so
 # an advisory dispatch cannot cancel the caller's required matrix.
 concurrency:
-  group: gallery-qualification-${{ github.workflow }}-${{ github.ref }}-${{ inputs.advisory_macos && 'macos-advisory' || 'required' }}
-  cancel-in-progress: true
+  # Ordinary runs retain their existing cancellation group. All Issue 476
+  # samples for one exact A serialize and never cancel a running experiment.
+  group: ${{ inputs.portable_experiment && format('issue-476-portable-{0}-{1}', github.ref, inputs.checkout_ref) || format('gallery-qualification-{0}-{1}-{2}', github.workflow, github.ref, inputs.advisory_macos && 'macos-advisory' || 'required') }}
+  cancel-in-progress: ${{ !inputs.portable_experiment }}
 
 # The helper actions use Node 24; node-version below selects the separate test runtime.
 
@@ -100,7 +130,7 @@ jobs:
   # Cheap read-only safety gate: confirm the exact checkout and canonical
   # generated-state freshness before expensive dependent coverage starts.
   preflight:
-    if: ${{ !inputs.advisory_macos }}
+    if: ${{ !inputs.advisory_macos || inputs.portable_experiment }}
     name: Read-only generated-state and source preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -145,6 +175,33 @@ jobs:
             exit 1
           fi
           echo "Qualifying candidate ${actual}"
+
+      # Admit only the feature-selected, read-only portable comparison path.
+      - name: Verify portable experiment pins and scope
+        if: ${{ inputs.portable_experiment }}
+        shell: bash
+        env:
+          EXPECTED_CANDIDATE: ${{ inputs.checkout_ref }}
+          EXPECTED_BASE: ${{ inputs.source_base }}
+          EXPECTED_WORKFLOW: ${{ github.sha }}
+          SELECTED_VARIANT: ${{ inputs.portable_variant }}
+          PORTABLE_EXPERIMENT: ${{ inputs.portable_experiment }}
+          SAMPLE_ID: ${{ inputs.experiment_sample_id }}
+        run: |
+          set -euo pipefail
+          [[ "${GITHUB_EVENT_NAME}" == 'workflow_dispatch' ]]
+          [[ "${GITHUB_REPOSITORY}" == 'klusik/PHP_gallery' ]]
+          [[ "${GITHUB_REF_TYPE}" == 'branch' && "${GITHUB_REF_NAME}" == feature/* ]]
+          [[ "${EXPECTED_CANDIDATE}" =~ ^[a-f0-9]{40}$ ]]
+          [[ "${EXPECTED_BASE}" =~ ^[a-f0-9]{40}$ ]]
+          [[ "${EXPECTED_WORKFLOW}" =~ ^[a-f0-9]{40}$ ]]
+          [[ "${PORTABLE_EXPERIMENT}" == 'true' ]]
+          [[ "${SELECTED_VARIANT}" == monolithic || "${SELECTED_VARIANT}" == partitioned ]]
+          [[ "${SAMPLE_ID}" =~ ^[A-Za-z0-9._-]{1,48}$ ]]
+          [[ "${{ inputs.advisory_macos }}" != 'true' ]]
+          test "$(git rev-parse HEAD)" = "${EXPECTED_CANDIDATE}"
+          test "$(git rev-parse HEAD^)" = "${EXPECTED_BASE}"
+          test -z "$(git status --porcelain --untracked-files=all)"
 
       # Refuse stale runtime/inventory/manifest and workflow/source contracts.
       # Qualification checks prepared inputs; it does not regenerate them.
@@ -191,7 +248,7 @@ jobs:
   # Whole-tree source policy has its own native owner. It can start without
   # waiting for generated-state preflight because it inspects source contracts.
   source-contracts:
-    if: ${{ !inputs.advisory_macos }}
+    if: ${{ !inputs.advisory_macos && !inputs.portable_experiment }}
     # Static contracts read the exact candidate independently of generated data.
     name: Shared source contracts
     runs-on: ubuntu-24.04
@@ -243,7 +300,7 @@ jobs:
   # Run registered portable Node and WinApp fixtures once for this candidate.
   # Declared image/PDF dependencies make missing capabilities fail visibly.
   portable:
-    if: ${{ !inputs.advisory_macos }}
+    if: ${{ !inputs.advisory_macos && !inputs.portable_experiment }}
     # Portable fixtures need no disposable DB or generated-state result; start
     # beside preflight so they cannot queue behind the twenty PHP shard jobs.
     name: Portable Node and WinApp
@@ -311,10 +368,99 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Issue 476 compares two central portable shapes after exact A/P preflight.
+  portable-experiment:
+    name: Issue 476 portable WinApp experiment
+    if: ${{ inputs.portable_experiment && !inputs.advisory_macos && github.event_name == 'workflow_dispatch' && github.repository == 'klusik/PHP_gallery' && github.ref_type == 'branch' && startsWith(github.ref, 'refs/heads/feature/') }}
+    needs: preflight
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    # Purpose: Bound one portable diagnostic after runner acquisition.
+    # Type: integer. Units: minutes. Scope: one Issue 476 portable sample.
+    # Consumers: GitHub Actions job timeout.
+    # Rationale: the partitioned suite retains its existing eight-minute coordinator cap plus setup and reporting margin.
+    timeout-minutes: 15
+    env:
+      PHP_GALLERY_AUDIT_CANDIDATE: ${{ inputs.checkout_ref }}
+      PHP_GALLERY_SOURCE_BASE: ${{ inputs.source_base }}
+      PHP_GALLERY_PORTABLE_OWNER: portable-node-winapp
+      PHP_GALLERY_BROWSER: disabled
+      GALLERY_WORKFLOW_BROWSER: disabled
+      PHP_GALLERY_REQUIRE_PILLOW: '1'
+      PHP_GALLERY_FLIGHT_REPORT_QA_DIR: cache/test-audit/flight-report-samples
+    steps:
+
+      # The application and central audit checkout remain immutable candidate A.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.checkout_ref }}
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Workflow and experiment helper source come from the selected exact W.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: experiment-tools
+          persist-credentials: false
+
+      # Provision the same PHP/runtime capabilities as the ordinary portable owner.
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: pdo_sqlite, curl, gd, zip, dom, mbstring, intl
+          coverage: none
+
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      - name: Select portable WinApp Python
+        id: python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.14.10'
+
+      # Use the same constrained core dependencies as the normal portable owner.
+      - name: Install declared WinApp core test dependencies
+        working-directory: candidate
+        run: |
+          python -m pip install --disable-pip-version-check -r winapp/requirements-core.txt
+          python -m pip check
+
+      - name: Run exact-candidate portable comparison
+        env:
+          PHP_GALLERY_PYTHON: ${{ steps.python.outputs.python-path }}
+          PHP_GALLERY_EXPERIMENT_VARIANT: ${{ inputs.portable_variant }}
+          PHP_GALLERY_EXPERIMENT_CANDIDATE: ${{ inputs.checkout_ref }}
+          PHP_GALLERY_EXPERIMENT_BASE: ${{ inputs.source_base }}
+          PHP_GALLERY_EXPERIMENT_WORKFLOW: ${{ github.sha }}
+          PHP_GALLERY_EXPERIMENT_WORKFLOW_REF: ${{ github.workflow_ref }}
+          PHP_GALLERY_EXPERIMENT_CANDIDATE_DIR: ${{ github.workspace }}/candidate
+          PHP_GALLERY_EXPERIMENT_TOOLS_DIR: ${{ github.workspace }}/experiment-tools
+          PHP_GALLERY_EXPERIMENT_SAMPLE_ID: ${{ inputs.experiment_sample_id }}
+        run: node experiment-tools/.github/scripts/issue-476-portable-experiment.mjs
+
+      # Preserve complete central reports and W-owned identity/timing metadata on every outcome.
+      - name: Retain portable experiment evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: issue-476-portable-${{ inputs.portable_variant }}-${{ inputs.experiment_sample_id }}
+          path: |
+            candidate/cache/test-audit/**/*
+            experiment-tools/issue-476-*.json
+          if-no-files-found: ignore
+          retention-days: 7
+
   # Required real package-builder checks on Linux and Windows. Each matrix
   # entry is a separate runner/job with its own integrity evidence.
   production-package:
     needs: preflight
+    if: ${{ !inputs.portable_experiment }}
     name: Positive production package (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
@@ -364,7 +510,7 @@ jobs:
   # suite on macOS, retaining its actual result outside the required matrix.
   macos-advisory:
     # Independent dispatch only: this job is never a required FULL dependency.
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.advisory_macos }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.advisory_macos && !inputs.portable_experiment }}
     name: Advisory macOS production package
     runs-on: macos-latest
     # Bound the independent package check's execution after a runner is acquired.
@@ -421,6 +567,7 @@ jobs:
   # shards also execute their assigned real-application browser journeys.
   real-database-browser:
     needs: preflight
+    if: ${{ !inputs.portable_experiment }}
     name: PHP ${{ matrix.php }} workflows (${{ matrix.database }}, Unicode, shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -564,7 +711,7 @@ jobs:
   release-audit:
     needs: preflight
     name: Authoritative release audit
-    if: ${{ inputs.audit_profile == 'release' }}
+    if: ${{ inputs.audit_profile == 'release' && !inputs.portable_experiment }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -623,6 +770,7 @@ jobs:
   # ASCII path with intl explicitly disabled.
   runtime-compatibility:
     needs: preflight
+    if: ${{ !inputs.portable_experiment }}
     name: PHP ${{ matrix.php }} source (${{ matrix.normalization }}, shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -709,7 +857,7 @@ jobs:
   # release-audit is additionally mandatory for the release profile.
   ci-gate:
     name: ${{ inputs.advisory_macos && 'Advisory macOS matrix gate (unused)' || 'Complete required CI matrix' }}
-    if: ${{ always() && !inputs.advisory_macos }}
+    if: ${{ always() && !inputs.advisory_macos && !inputs.portable_experiment }}
     needs: [preflight, source-contracts, portable, production-package, real-database-browser, runtime-compatibility, browser-tests, release-audit]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -743,6 +891,7 @@ jobs:
   # UI code. Real database/application journeys remain in their DB owners.
   browser-tests:
     needs: preflight
+    if: ${{ !inputs.portable_experiment }}
     name: Required Chromium fixtures
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -813,3 +962,36 @@ jobs:
             cache/test-audit/**/browser-map.log
           if-no-files-found: ignore
           retention-days: 7
+
+  # A separate diagnostic aggregate makes the scope limitation visible and fails closed on skipped evidence.
+  portable-experiment-gate:
+    name: Issue 476 portable diagnostic result
+    if: ${{ always() && inputs.portable_experiment }}
+    needs: [preflight, portable-experiment]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+
+      # Require both exact-candidate preflight and the selected portable owner.
+      - name: Require portable evidence and label its qualification scope
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          CANDIDATE_SHA: ${{ inputs.checkout_ref }}
+          SOURCE_BASE: ${{ inputs.source_base }}
+          WORKFLOW_SHA: ${{ github.sha }}
+          VARIANT: ${{ inputs.portable_variant }}
+          SAMPLE_ID: ${{ inputs.experiment_sample_id }}
+        run: |
+          node --input-type=module <<'NODE'
+          import {appendFileSync} from 'node:fs';
+          const results=JSON.parse(process.env.RESULTS);
+          const owners=['preflight','portable-experiment'];
+          const bad=owners.filter(owner=>results[owner]?.result!=='success');
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+            '## Issue 476 portable diagnostic result\n\n'
+            +'- FULL qualification: not performed\n'
+            +`- Variant: ${process.env.VARIANT}\n- Sample: ${process.env.SAMPLE_ID}\n`
+            +`- A: ${process.env.CANDIDATE_SHA}\n- P: ${process.env.SOURCE_BASE}\n- W: ${process.env.WORKFLOW_SHA}\n`
+            +owners.map(owner=>`- ${owner}: ${results[owner]?.result ?? 'MISSING'}`).join('\n')+'\n');
+          if (bad.length) throw new Error('BLOCKED portable diagnostic evidence: '+bad.join(', '));
+          NODE

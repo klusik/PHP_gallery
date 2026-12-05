@@ -50,6 +50,13 @@ Chromium
 and the aggregate. All 27 actual native owners must pass. Failed, missing,
 duplicated, cancelled or skipped mandatory owners are not successful evidence.
 
+The feature-selectable `Isolated gallery workflows` workflow also has an
+Issue #476 portable diagnostic mode. It requires exact A/P pins and a selected
+feature workflow W, then runs only candidate preflight and the portable owner.
+Its monolithic or partitioned WinApp result is explicitly diagnostic and never
+creates required FULL evidence, an execution seal or publication authority.
+The normal workflow path and its 27 required native owners remain unchanged.
+
 The shared source owner validates both complete analyzer inventories for A
 against the same admitted file set. Every reliable source-contract finding
 fails this owner, including a finding in a historical file outside the diff.

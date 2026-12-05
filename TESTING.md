@@ -2809,6 +2809,40 @@ failed record upload must never reach deletion. Cleanup failure leaves the
 completed develop integration and retained evidence intact. BASIC alone does
 not execute this final cleanup step.
 
+### Issue #476 portable WinApp diagnostic
+
+The registered **Isolated gallery workflows** workflow has an opt-in
+`portable_experiment` path for comparing the current monolithic portable owner
+with the existing `winapp-partitioned` suite. Select the feature branch that
+contains the experiment workflow as W, supply immutable candidate A and its
+direct parent P, select a unique sample label, then run each variant serially.
+The workflow admits only a feature-ref `workflow_dispatch`, requires A's sole
+parent to equal P, and checks out A separately from the workflow/helper tree W.
+
+`monolithic` runs A's existing `--profile=portable`, which owns Node and WinApp.
+`partitioned` runs the same central `node-full` suite and the central
+`winapp-partitioned` suite. Node remains required in both variants. The latter
+must report a complete canonical ID set, exact disjoint union, and successful
+child reports with no timeout or missing result. Both variants use Ubuntu
+24.04, PHP 8.5, Node 22, Python 3.14.10 and the declared WinApp core
+requirements. The W-owned report records A/P/W, run/attempt, tool versions,
+cache observations, command timings and report digests; uploaded central audit
+files retain individual test IDs, skip reasons and child evidence.
+
+WinApp identity and allowed skips are pinned to successful integration run
+#607 attempt 1 on this exact A/P pair (portable artifact 15949338607). The
+inventory must match all 2,230 test IDs and the 447 observed environment-skip
+ID/reason pairs; any added, removed or changed skip blocks the comparison.
+The partition change does not alter application/UI behavior or remove legacy Tk
+compatibility tests; it provides no evidence for a Qt migration.
+
+This path runs candidate preflight and the portable owner only. Its separate
+diagnostic gate labels the run **not FULL qualification**; no required FULL
+matrix aggregate, seal or protected publication is created. A missing or
+invalid report, failed test, timeout, skipped owner or incomplete partition
+blocks the diagnostic result. Use the ordinary integration workflow for
+qualification.
+
 ### Agent execution rule
 
 **GitHub Actions is the default and authoritative agent test environment.** The
