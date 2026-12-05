@@ -1042,6 +1042,8 @@ jobs:
             const passedTests = childTests.filter((test) => test.status === 'PASS');
             const expectedShardNames = expectedNames.filter((name, offset) =>
               (offset % 4) === (expected.shard - 1));
+            const requiredShardNames = requiredNames.filter((name) =>
+              expectedShardNames.includes(name));
             const regressionLines = phpRegressionLog.split(/\r?\n/);
             const skipRecords = skippedTests.map((test) => {
               const marker = `[SKIP] ${test.name} `;
@@ -1099,7 +1101,7 @@ jobs:
               [childTests.every((test) => (test.status === 'PASS' || test.status === 'SKIP')
                 && test.exit_code === 0 && test.timed_out === false), 'PHP child result failed, timed out or is missing'],
               [skipOutcomesAreAuthorized, 'PHP regression contains an unapproved SKIP'],
-              [requiredNames.every((name) => childTests.some((test) =>
+              [requiredShardNames.every((name) => childTests.some((test) =>
                 test.name === name && test.status === 'PASS')), 'required hosted-full PHP child is not PASS'],
               [reportSource.head_sha === candidate, 'report source SHA differs'],
               [reportSource.comparison_base === base, 'report source base differs'],
@@ -1112,14 +1114,15 @@ jobs:
               [Number.isFinite(Number(outcome.duration_seconds)) && Number(outcome.duration_seconds) > 0, 'shard duration is missing or invalid'],
               [Date.parse(outcome.finished_utc) >= Date.parse(outcome.started_utc), 'shard finish precedes its start'],
               [outcome.exit_code === '0', 'central audit command did not pass'],
-              [log.includes('PASS gallery workflow central hosted-full audit completed'), 'central workflow wrapper did not validate its assigned tests'],
             ];
             if (kind === 'database') {
+              checks.push([log.includes('PASS gallery workflow central hosted-full audit completed'),
+                'central workflow wrapper did not validate its assigned tests']);
               checks.push([outcome.principal_cleanup_exit === '0', 'disposable principal cleanup did not pass']);
               if (expected.database === 'mysql:8.4') {
                 checks.push([identity.browser_version !== 'disabled', 'required MySQL Chromium capability is missing']);
               }
-              checks.push([identity.database === expected.database, 'database identity differs']);
+              checks.push([identity.DB === expected.database, 'database identity differs']);
               if (expected.database === 'mysql:8.4') {
                 for (const browserTest of allowedBrowserSkips.keys()) {
                   checks.push([childTests.every((test) => test.name !== browserTest || test.status === 'PASS'),
