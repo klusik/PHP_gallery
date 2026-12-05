@@ -40,7 +40,7 @@ on:
       # Rationale: Keep the central four-way selector fixed while measuring the
       # setup reuse from groups of two or four shards.
       db_grouping:
-        description: Shards per runner: two or four, for both PHP matrix families.
+        description: 'Shards per runner: two or four, for both PHP matrix families.'
         required: true
         type: string
       experiment_sample_id:
