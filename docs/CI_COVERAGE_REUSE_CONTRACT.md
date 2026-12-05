@@ -57,6 +57,14 @@ Its monolithic or partitioned WinApp result is explicitly diagnostic and never
 creates required FULL evidence, an execution seal or publication authority.
 The normal workflow path and its 27 required native owners remain unchanged.
 
+The same feature workflow can run the Issue #476 grouped matrix diagnostic.
+It retains all 27 logical outcomes and the canonical four-way PHP test
+partition while placing two or four original shard invocations on each runner.
+Its separate read-only aggregate is diagnostic evidence only and cannot
+qualify protected FULL. See the
+[grouped experiment contract](CI_ISSUE_476_EXPERIMENT.md) for admission,
+coverage, isolation, artifacts and comparison rules.
+
 The shared source owner validates both complete analyzer inventories for A
 against the same admitted file set. Every reliable source-contract finding
 fails this owner, including a finding in a historical file outside the diff.

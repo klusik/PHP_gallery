@@ -1,0 +1,1060 @@
+# Project: PHP Gallery
+# Repository: https://github.com/klusik/PHP_gallery
+# File: .github/workflows/full-experiment-matrix.yml
+# Module Type: Continuous Integration Workflow
+# Purpose: Run a read-only Issue 476 FULL matrix with grouped PHP shards.
+# Responsibilities:
+#   - Preserve required FULL owners while varying PHP and database job grouping.
+#   - Retain exact A/P/W identities and per-shard diagnostic artifacts.
+# Author: Rudolf Klusal
+# License: MIT License (see LICENSE file in repository)
+# Runtime lifecycle policy: docs/RUNTIME_SUPPORT.md.
+
+# Reading path: a registered feature workflow supplies exact candidate A,
+# comparison base P, workflow revision W, grouping and a sample identifier.
+# This diagnostic has read-only repository access and cannot publish CI status.
+# Experiment procedure and fail-closed coverage: docs/CI_ISSUE_476_EXPERIMENT.md.
+name: Issue 476 grouped FULL experiment
+run-name: ${{ format('Issue 476 {0} A={1} W={2}', inputs.experiment_sample_id, inputs.candidate_sha, inputs.workflow_sha) }}
+
+on:
+  workflow_call:
+    inputs:
+      candidate_sha:
+        description: Exact immutable application candidate A.
+        required: true
+        type: string
+      base_sha:
+        description: Exact immutable develop base P of candidate A.
+        required: true
+        type: string
+      workflow_sha:
+        description: Exact selected workflow revision W.
+        required: true
+        type: string
+      # Purpose: Compare repeated PHP setup against longer serial shard batches.
+      # Type: string choice supplied by the registered feature caller.
+      # Units: Registered hosted-full PHP shards per private runner.
+      # Scope: Three database engines and two PHP runtime environments.
+      # Consumers: Grouped database and runtime matrix jobs.
+      # Rationale: Keep the central four-way selector fixed while measuring the
+      # setup reuse from groups of two or four shards.
+      db_grouping:
+        description: Shards per runner: two or four, for both PHP matrix families.
+        required: true
+        type: string
+      experiment_sample_id:
+        description: ASCII slug retained in summaries, artifacts and run name.
+        required: true
+        type: string
+
+# Default GITHUB_TOKEN scope. A job-level permissions block replaces this
+# default; permissions omitted from that block receive no access.
+permissions:
+  contents: read
+
+# Later pushes replace obsolete runs; codegen checks always inspect the checkout,
+# never repair or commit files inside the authoritative qualification runner.
+
+# Isolate samples by W and selected experiment shape.
+concurrency:
+  group: gallery-experiment-${{ inputs.workflow_sha }}-${{ inputs.experiment_sample_id }}-${{ inputs.db_grouping }}
+  cancel-in-progress: true
+
+# The helper actions use Node 24; node-version below selects the separate test runtime.
+
+# Workflow-wide environment inherited by jobs. A job/step may override
+# individual values; expressions are resolved by Actions before execution.
+env:
+  PHP_GALLERY_SOURCE_BASE: ${{ inputs.base_sha }}
+
+# Jobs form a dependency graph: needs orders jobs and exposes their outputs.
+# Steps inside one job run sequentially on that job's runner.
+jobs:
+
+  # Cheap read-only safety gate: confirm the exact checkout and canonical
+  # generated-state freshness before expensive dependent coverage starts.
+  preflight:
+    outputs:
+      hosted_full_test_names_json: ${{ steps.test-inventory.outputs.names_json }}
+      hosted_full_required_names_json: ${{ steps.test-inventory.outputs.required_names_json }}
+    name: Read-only generated-state and source preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      PHP_GALLERY_BROWSER: disabled
+      GALLERY_WORKFLOW_BROWSER: disabled
+    steps:
+
+      # Check out the selected snapshot; with.ref pins source identity where set.
+      # with: controls checkout depth and whether Git credentials remain available.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.candidate_sha }}
+          fetch-depth: 0
+
+      # Provision the PHP runtime/extensions used by the following central helper.
+      # coverage: none avoids collecting code-coverage instrumentation here.
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: zip, mbstring
+          coverage: none
+
+      # Select the Node runtime for repository MJS helpers/fixtures.
+      # Package-manager caching is disabled for this framework-free source checkout.
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      # Compare actual HEAD with the caller's immutable candidate before running
+      # source or generated-state checks on the runner.
+      - name: Verify exact candidate checkout
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ inputs.candidate_sha }}
+          EXPECTED_BASE: ${{ inputs.base_sha }}
+          EXPECTED_WORKFLOW_SHA: ${{ inputs.workflow_sha }}
+          EXPECTED_SAMPLE: ${{ inputs.experiment_sample_id }}
+          EXPECTED_GROUPING: ${{ inputs.db_grouping }}
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          if [[ "${actual}" != "${EXPECTED_SHA}" ]]; then
+            echo "::error::Candidate checkout changed: expected ${EXPECTED_SHA}, got ${actual}." >&2
+            exit 1
+          fi
+          if [[ ! "${EXPECTED_BASE}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'BLOCKED base must be an immutable 40-character SHA.' >&2
+            exit 1
+          fi
+          if [[ ! "${EXPECTED_SHA}" =~ ^[0-9a-f]{40}$ \
+            || ! "${EXPECTED_WORKFLOW_SHA}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'BLOCKED candidate and workflow identities must be full SHAs.' >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "${EXPECTED_BASE}" "${actual}"; then
+            echo 'BLOCKED candidate is not a descendant of the supplied base.' >&2
+            exit 1
+          fi
+          mapfile -t commit_fields < <(git rev-list --parents -n 1 "${actual}")
+          if [[ "${#commit_fields[@]}" -ne 1 ]]; then
+            echo 'BLOCKED candidate commit metadata is unavailable.' >&2
+            exit 1
+          fi
+          read -r -a commit_fields <<< "${commit_fields[0]}"
+          if [[ "${#commit_fields[@]}" -ne 2 || "${commit_fields[1]}" != "${EXPECTED_BASE}" ]]; then
+            echo 'BLOCKED candidate A must have exactly one parent, the supplied base P.' >&2
+            exit 1
+          fi
+          if [[ -n "$(git status --porcelain --untracked-files=all)" ]]; then
+            echo 'BLOCKED candidate checkout is not clean.' >&2
+            exit 1
+          fi
+          if [[ "${GITHUB_SHA}" != "${EXPECTED_WORKFLOW_SHA}" ]]; then
+            echo 'BLOCKED workflow source SHA differs from the caller-supplied W.' >&2
+            exit 1
+          fi
+          if [[ "${EXPECTED_GROUPING}" != 'two' \
+            && "${EXPECTED_GROUPING}" != 'four' ]]; then
+            echo 'BLOCKED db_grouping must be two or four.' >&2
+            exit 1
+          fi
+          if [[ ! "${EXPECTED_SAMPLE}" =~ ^[A-Za-z0-9._-]{1,48}$ ]]; then
+            echo 'BLOCKED sample identifier must be a short ASCII slug.' >&2
+            exit 1
+          fi
+          {
+            echo "Candidate A: ${actual}"
+            echo "Base P: ${EXPECTED_BASE}"
+            echo "Workflow W: ${EXPECTED_WORKFLOW_SHA}"
+            echo "Sample: ${EXPECTED_SAMPLE}"
+            echo "DB grouping: ${EXPECTED_GROUPING}"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      # Export the exact candidate-owned PHP shard inventory for the diagnostic
+      # aggregate; selection remains sourced from the canonical PHP registry.
+      - name: Record canonical hosted-full PHP test inventory
+        id: test-inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          php -r '$registry = require "scripts/audit_registry.php"; $names = array_map("basename", glob("tests/*_test.php") ?: []); $names = array_values(array_diff($names, $registry["packaging_tests"])); sort($names, SORT_STRING); echo "names_json=" . json_encode($names, JSON_THROW_ON_ERROR) . PHP_EOL; echo "required_names_json=" . json_encode($registry["hosted_full_required_php_tests"], JSON_THROW_ON_ERROR) . PHP_EOL;' \
+            >> "${GITHUB_OUTPUT}"
+
+      # Refuse stale runtime/inventory/manifest and workflow/source contracts.
+      # Qualification checks prepared inputs; it does not regenerate them.
+      - name: Central candidate preflight (read only)
+        run: php scripts/audit.php --profile=candidate-preflight
+
+      # Print only the compact central failure report; detailed child evidence
+      # remains available in the following artifact.
+      - name: Show actionable failure summary
+        if: failure()
+        shell: bash
+        run: |
+          if [[ -f cache/test-audit/latest.md ]]; then
+            sed -n '1,150p' cache/test-audit/latest.md
+          fi
+
+      # Keep reports even on failure so a blocked candidate has actionable
+      # evidence rather than only an exit code.
+      - name: Upload preflight diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: candidate-preflight
+          path: |
+            cache/test-audit/latest.json
+            cache/test-audit/latest.md
+            cache/test-audit/**/manifest.log
+            cache/test-audit/**/source-documentation-changed.json
+            cache/test-audit/**/source-policy-changed.json
+            cache/test-audit/**/source-failures.md
+            cache/test-audit/**/ci-workflow-contract.log
+            cache/test-audit/**/source-documentation-changed.log
+            cache/test-audit/**/source-policy-changed.log
+            cache/test-audit/**/source-contract-inventory.log
+            cache/test-audit/**/python-import-policy.log
+            cache/test-audit/**/source-documentation.json
+            cache/test-audit/**/source-policy.json
+            cache/test-audit/**/source-debt-ratchet.json
+            cache/test-audit/**/python-import-policy.json
+            cache/test-audit/**/mvc-architecture.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Whole-tree source policy has its own native owner. It can start without
+  # waiting for generated-state preflight because it inspects source contracts.
+  source-contracts:
+    # Static contracts read the exact candidate independently of generated data.
+    name: Shared source contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      PHP_GALLERY_AUDIT_CANDIDATE: ${{ inputs.candidate_sha }}
+      PHP_GALLERY_SOURCE_OWNER: shared-source-contracts
+      PHP_GALLERY_BROWSER: disabled
+      GALLERY_WORKFLOW_BROWSER: disabled
+    steps:
+
+      # Check out the selected snapshot; with.ref pins source identity where set.
+      # with: controls checkout depth and whether Git credentials remain available.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.candidate_sha }}
+          fetch-depth: 0
+
+      # Provision the PHP runtime/extensions used by the following central helper.
+      # coverage: none avoids collecting code-coverage instrumentation here.
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: pdo_sqlite, curl, gd, zip, dom, mbstring, intl
+          coverage: none
+
+      # Select the Node runtime for repository MJS helpers/fixtures.
+      # Package-manager caching is disabled for this framework-free source checkout.
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      # Run the shared whole-tree syntax, declaration, policy and architecture
+      # owners once, preserving the central registry and existing debt budgets.
+      - name: Central whole-tree source contracts
+        run: php scripts/audit.php --profile=source-contracts
+
+      # Upload complete central source evidence whether the owner passes or fails.
+      - name: Retain complete source diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: shared-source-contracts
+          path: cache/test-audit/**/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # Run registered portable Node and WinApp fixtures once for this candidate.
+  # Declared image/PDF dependencies make missing capabilities fail visibly.
+  portable:
+    # Portable fixtures need no disposable DB or generated-state result; start
+    # beside preflight so they cannot queue behind the twenty PHP shard jobs.
+    name: Portable Node and WinApp
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      PHP_GALLERY_AUDIT_CANDIDATE: ${{ inputs.candidate_sha }}
+      PHP_GALLERY_PORTABLE_OWNER: portable-node-winapp
+      PHP_GALLERY_BROWSER: disabled
+      GALLERY_WORKFLOW_BROWSER: disabled
+      PHP_GALLERY_REQUIRE_PILLOW: '1'
+      PHP_GALLERY_FLIGHT_REPORT_QA_DIR: cache/test-audit/flight-report-samples
+    steps:
+
+      # Check out the selected snapshot; with.ref pins source identity where set.
+      # with: controls checkout depth and whether Git credentials remain available.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.candidate_sha }}
+          fetch-depth: 0
+
+      # Provision the PHP runtime/extensions used by the following central helper.
+      # coverage: none avoids collecting code-coverage instrumentation here.
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: pdo_sqlite, curl, gd, zip, dom, mbstring, intl
+          coverage: none
+
+      # Select the Node runtime for repository MJS helpers/fixtures.
+      # Package-manager caching is disabled for this framework-free source checkout.
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      # Provide the Python runtime used by portable companion fixtures; its
+      # resolved executable is passed explicitly to the central audit.
+      - name: Select Python for portable WinApp coverage
+        id: python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.14.10'
+
+      # Use the constrained core profile without adding Qt to this portable owner.
+      - name: Install declared WinApp core test dependencies
+        run: |
+          python -m pip install --disable-pip-version-check -r winapp/requirements-core.txt
+          python -m pip check
+
+      # Delegate every registered portable fixture to the central profile and
+      # provide the exact setup-python executable for its child processes.
+      - name: Central portable Node and WinApp coverage
+        env:
+          PHP_GALLERY_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: php scripts/audit.php --profile=portable
+
+      # Retain portable outcomes and diagnostics independently of PHP shard logs.
+      - name: Retain exact-candidate portable evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: portable-node-winapp
+          path: cache/test-audit/**/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # Required real package-builder checks on Linux and Windows. Each matrix
+  # entry is a separate runner/job with its own integrity evidence.
+  production-package:
+    needs: preflight
+    name: Positive production package (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      # Let all OS owners finish so one failure does not cancel other evidence.
+      fail-fast: false
+      matrix:
+        # Mandatory package owners cover the PHP floor on Linux and newest
+        # runtime on Windows. Independent advisory macOS uses the same suite.
+        include:
+          - os: ubuntu-24.04
+            php: '8.1'
+          - os: windows-2025
+            php: '8.5'
+    steps:
+
+      # Check out the selected snapshot; with.ref pins source identity where set.
+      # with: controls checkout depth and whether Git credentials remain available.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.candidate_sha }}
+
+      # Provision the PHP runtime/extensions used by the following central helper.
+      # coverage: none avoids collecting code-coverage instrumentation here.
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: zip, mbstring
+          coverage: none
+
+      # Exercise the real production builder and negative membership/integrity
+      # cases through its central suite on each mandatory OS.
+      - name: Central mandatory package policy, smoke and complete folder/ZIP integrity
+        run: php scripts/audit.php --suite=production-package
+
+      # Keep each OS result in a distinct artifact for exact-owner verification.
+      - name: Upload exact-candidate packaging evidence and timings
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: production-package-${{ runner.os }}
+          path: cache/test-audit/**/*
+          if-no-files-found: error
+          retention-days: 7
+
+  # Group the four registered PHP shards while preserving their logical ids.
+  # Every invocation owns a fresh database and copied application; MySQL
+  # shards retain their assigned real-application browser journeys.
+  real-database-browser:
+    needs: preflight
+    name: PHP ${{ matrix.php }} workflows (${{ matrix.database }}, group ${{ matrix.group }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        # Group two runs shards [1,2]/[3,4]; group four runs [1,2,3,4].
+        database: ['mysql:8.4', 'mariadb:10.11', 'mariadb:11.4']
+        group: ${{ inputs.db_grouping == 'two' && fromJSON('[1,2]') || fromJSON('[1]') }}
+        include:
+          - php: '8.5'
+            database: 'mysql:8.4'
+            real_browser: true
+          - php: '8.5'
+            database: 'mariadb:10.11'
+            real_browser: false
+          - php: '8.5'
+            database: 'mariadb:11.4'
+            real_browser: false
+    services:
+      database:
+        image: ${{ matrix.database }}
+        # Ephemeral service only: no host data mount, no installation config, no production secrets.
+        env:
+          MYSQL_ROOT_PASSWORD: gallery-workflow-disposable-ci-only
+          MYSQL_ROOT_HOST: '%'
+        ports:
+          # Disposable runner port -> service container's native MySQL port.
+          - 13316:3306
+        options: --hostname gallery-workflow-ci
+    env:
+      # Each grouped job owns a service; invocations create fresh schemas.
+      PHP_GALLERY_AUDIT_WORKERS: '4'
+      PHP_GALLERY_AUDIT_SHARD_TOTAL: '4'
+      PHP_GALLERY_AUDIT_CANDIDATE: ${{ inputs.candidate_sha }}
+      PHP_GALLERY_AUDIT_OWNER: hosted-full
+      PHP_GALLERY_SOURCE_OWNER: shared-source-contracts
+      PHP_GALLERY_PORTABLE_OWNER: portable-node-winapp
+      # One MySQL variant adds the real-app Chromium journey; the other DB variants do not repeat it.
+      PHP_GALLERY_PACKAGING_OWNER: production-package
+      PHP_GALLERY_PACKAGING_CANDIDATE: ${{ inputs.candidate_sha }}
+      PHP_GALLERY_BROWSER: disabled
+      GALLERY_WORKFLOW_BROWSER: disabled
+      GALLERY_WORKFLOW_ENABLE: disposable-only
+      GALLERY_WORKFLOW_DB_HOST: 127.0.0.1
+      GALLERY_WORKFLOW_DB_PORT: '13316'
+      GALLERY_WORKFLOW_DB_USER: gallery_workflow_runner
+      GALLERY_WORKFLOW_REQUIRED: '1'
+      GALLERY_WORKFLOW_CI_ROOT_PASSWORD: gallery-workflow-disposable-ci-only
+      GALLERY_RUNTIME_NORMALIZATION: unicode
+      GALLERY_SESSION_REQUIRED: '1'
+    steps:
+
+      # Check out the selected snapshot; with.ref pins source identity where set.
+      # with: controls checkout depth and whether Git credentials remain available.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.candidate_sha }}
+          # Preserve history for the event's comparison SHA, including multi-commit pushes.
+          fetch-depth: 0
+
+      # Provision the PHP runtime/extensions used by the following central helper.
+      # coverage: none avoids collecting code-coverage instrumentation here.
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: pdo_mysql, pdo_sqlite, curl, gd, zip, dom, mbstring, intl
+          ini-values: error_reporting=E_ALL, display_errors=On
+          coverage: none
+
+      # Select the Node runtime for repository MJS helpers/fixtures.
+      # Package-manager caching is disabled for this framework-free source checkout.
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '22'
+          # This source checkout has no npm install or package-manager cache to restore.
+          package-manager-cache: false
+
+      # Find an executable browser only for assigned MySQL journeys. Missing
+      # required capability fails instead of silently skipping those cases.
+      - name: Discover Chromium for the real application workflow
+        id: workflow-browser
+        if: matrix.real_browser
+        shell: bash
+        run: |
+          set -euo pipefail
+          browser_path=''
+          for candidate in google-chrome google-chrome-stable chromium chromium-browser; do
+            if browser_path="$(command -v "$candidate")"; then
+              break
+            fi
+          done
+          if [[ -z "$browser_path" || ! -x "$browser_path" ]]; then
+            echo 'BLOCKED required Chromium executable was not found on the runner.' >&2
+            exit 1
+          fi
+          "$browser_path" --version
+          printf 'browser_path=%s\n' "$browser_path" >> "$GITHUB_OUTPUT"
+
+      # Retain CPU/memory observations to interpret timings and concurrency
+      # without treating parallel jobs as processes on one shared runner.
+      - name: Record actual runner resources
+        shell: bash
+        run: |
+          getconf _NPROCESSORS_ONLN
+          free --mebi
+          php --version
+          node --version
+
+      # Run every registered shard in this group serially. The wrapper provisions
+      # and drops a unique database/application copy for each invocation.
+      - name: Central audit for grouped logical shards
+        shell: bash
+        env:
+          BROWSER_PATH: ${{ steps.workflow-browser.outputs.browser_path || 'disabled' }}
+          BROWSER_REQUIRED: ${{ matrix.real_browser && '1' || '0' }}
+          GROUP_INDEX: ${{ matrix.group }}
+          GROUP_SIZE: ${{ inputs.db_grouping == 'two' && '2' || '4' }}
+          EVIDENCE_ROOT: ${{ runner.temp }}/issue476-db-evidence
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          BASE_SHA: ${{ inputs.base_sha }}
+          WORKFLOW_SHA: ${{ inputs.workflow_sha }}
+          SAMPLE_ID: ${{ inputs.experiment_sample_id }}
+        run: |
+          set -euo pipefail
+          first=$(( (GROUP_INDEX - 1) * GROUP_SIZE + 1 ))
+          last=$(( first + GROUP_SIZE - 1 ))
+          failed=0
+          for shard in $(seq "$first" "$last"); do
+            evidence="${EVIDENCE_ROOT}/database-${{ matrix.database }}/shard-${shard}"
+            mkdir -p "$evidence"
+            browser_version='disabled'
+            if [[ "$BROWSER_PATH" != 'disabled' ]]; then
+              browser_version="$("$BROWSER_PATH" --version)"
+            fi
+            printf 'A=%s\nP=%s\nW=%s\nsample=%s\nDB=%s\nshard=%s/4\nrunner=ubuntu-24.04\nphp_version=%s\nnode_version=%s\ncache=not-configured\nbrowser_version=%s\n' \
+              "$CANDIDATE_SHA" "$BASE_SHA" "$WORKFLOW_SHA" "$SAMPLE_ID" \
+              "${{ matrix.database }}" "$shard" \
+              "$(php -r 'echo PHP_VERSION;')" "$(node --version)" \
+              "$browser_version" > "$evidence/identity.txt"
+            rm -rf cache/test-audit
+            mkdir -p cache/test-audit
+            started_epoch="$(date +%s)"
+            started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            set +e
+            PHP_GALLERY_AUDIT_SHARD_INDEX="$shard" \
+              GALLERY_WORKFLOW_BROWSER="$BROWSER_PATH" \
+              GALLERY_WORKFLOW_BROWSER_REQUIRED="$BROWSER_REQUIRED" \
+              php scripts/gallery_workflow_ci.php \
+              > "$evidence/runner.log" 2>&1
+            status=$?
+            set -e
+            cleanup_status=0
+            php -r '$pdo = new PDO("mysql:host=127.0.0.1;port=13316", "root", getenv("GALLERY_WORKFLOW_CI_ROOT_PASSWORD"), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]); if ($pdo->query("SELECT @@hostname")->fetchColumn() !== "gallery-workflow-ci") { throw new RuntimeException("Disposable DB identity mismatch."); } $users = $pdo->query("SELECT User, Host FROM mysql.user WHERE User = '\''gallery_workflow_runner'\''")->fetchAll(PDO::FETCH_ASSOC); if (count($users) !== 1 || $users[0]["Host"] !== "%") { throw new RuntimeException("Expected exactly one disposable fixture principal."); } $pdo->exec("DROP USER '\''gallery_workflow_runner'\''@'\''%'\''");' \
+              > "$evidence/principal-cleanup.log" 2>&1 || cleanup_status=$?
+            finished_epoch="$(date +%s)"
+            finished="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            elapsed=$((finished_epoch - started_epoch))
+            printf 'started_utc=%s\nfinished_utc=%s\nduration_seconds=%s\nexit_code=%s\nprincipal_cleanup_exit=%s\n' \
+              "$started" "$finished" "$elapsed" "$status" "$cleanup_status" \
+              > "$evidence/outcome.txt"
+            if [[ -f cache/test-audit/latest.json \
+              && -f cache/test-audit/latest.md ]]; then
+              mkdir -p "$evidence/audit"
+              cp -a cache/test-audit "$evidence/audit"
+            else
+              echo 'BLOCKED central audit did not produce compact JSON and Markdown.' \
+                | tee -a "$evidence/runner.log"
+              failed=1
+            fi
+            if [[ "$status" -ne 0 || "$cleanup_status" -ne 0 ]]; then
+              failed=1
+              break
+            fi
+          done
+          exit "$failed"
+
+      # Retain each logical shard under its stable database/shard path.
+      - name: Upload audit reports and process diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: gallery-workflows-group-${{ strategy.job-index }}
+          path: |
+            ${{ runner.temp }}/issue476-db-evidence/**/*
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Group the supported PHP source shards while preserving their logical ids.
+  # PHP 8.1 exercises Unicode/intl; PHP 8.5 verifies ASCII without intl.
+  runtime-compatibility:
+    needs: preflight
+    name: PHP ${{ matrix.php }} source (${{ matrix.normalization }}, group ${{ matrix.group }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        # Two groups of two shards, or one group of all four.
+        php: ['8.1', '8.5']
+        group: ${{ inputs.db_grouping == 'two' && fromJSON('[1,2]') || fromJSON('[1]') }}
+        include:
+          - php: '8.1'
+            normalization: unicode
+            extensions: 'pdo_mysql, pdo_sqlite, curl, gd, zip, dom, mbstring, intl'
+          - php: '8.5'
+            normalization: ascii
+            extensions: 'pdo_mysql, pdo_sqlite, curl, gd, zip, dom, mbstring, :intl'
+    env:
+      PHP_GALLERY_AUDIT_WORKERS: '4'
+      PHP_GALLERY_AUDIT_SHARD_TOTAL: '4'
+      PHP_GALLERY_AUDIT_CANDIDATE: ${{ inputs.candidate_sha }}
+      PHP_GALLERY_AUDIT_OWNER: hosted-full
+      PHP_GALLERY_SOURCE_OWNER: shared-source-contracts
+      PHP_GALLERY_PORTABLE_OWNER: portable-node-winapp
+      PHP_GALLERY_PACKAGING_OWNER: production-package
+      PHP_GALLERY_PACKAGING_CANDIDATE: ${{ inputs.candidate_sha }}
+      PHP_GALLERY_BROWSER: disabled
+      GALLERY_WORKFLOW_BROWSER: disabled
+      GALLERY_RUNTIME_NORMALIZATION: ${{ matrix.normalization }}
+      GALLERY_SESSION_REQUIRED: '1'
+    steps:
+
+      # Check out the selected snapshot; with.ref pins source identity where set.
+      # with: controls checkout depth and whether Git credentials remain available.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.candidate_sha }}
+          # Preserve history for the event's comparison SHA, including multi-commit pushes.
+          fetch-depth: 0
+
+      # Provision the PHP runtime/extensions used by the following central helper.
+      # coverage: none avoids collecting code-coverage instrumentation here.
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: ${{ matrix.extensions }}
+          ini-values: error_reporting=E_ALL, display_errors=On
+          coverage: none
+
+      # Select the Node runtime for repository MJS helpers/fixtures.
+      # Package-manager caching is disabled for this framework-free source checkout.
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '22'
+          # This source checkout has no npm install or package-manager cache to restore.
+          package-manager-cache: false
+
+      # Record the same runner resource and executable metadata as DB jobs.
+      - name: Record runtime runner resources
+        shell: bash
+        run: |
+          getconf _NPROCESSORS_ONLN
+          free --mebi
+          php --version
+          node --version
+
+      # Run each assigned registered shard serially through audit.php.
+      - name: Central source audit for grouped logical shards
+        shell: bash
+        env:
+          GROUP_INDEX: ${{ matrix.group }}
+          GROUP_SIZE: ${{ inputs.db_grouping == 'two' && '2' || '4' }}
+          EVIDENCE_ROOT: ${{ runner.temp }}/issue476-runtime-evidence
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          BASE_SHA: ${{ inputs.base_sha }}
+          WORKFLOW_SHA: ${{ inputs.workflow_sha }}
+          SAMPLE_ID: ${{ inputs.experiment_sample_id }}
+        run: |
+          set -euo pipefail
+          first=$(( (GROUP_INDEX - 1) * GROUP_SIZE + 1 ))
+          last=$(( first + GROUP_SIZE - 1 ))
+          failed=0
+          for shard in $(seq "$first" "$last"); do
+            evidence="${EVIDENCE_ROOT}/php-${{ matrix.php }}-${{ matrix.normalization }}/shard-${shard}"
+            mkdir -p "$evidence"
+            printf 'A=%s\nP=%s\nW=%s\nsample=%s\nPHP=%s\nnormalization=%s\nshard=%s/4\nrunner=ubuntu-24.04\nphp_version=%s\nnode_version=%s\ncache=not-configured\n' \
+              "$CANDIDATE_SHA" "$BASE_SHA" "$WORKFLOW_SHA" "$SAMPLE_ID" \
+              "${{ matrix.php }}" "${{ matrix.normalization }}" "$shard" \
+              "$(php -r 'echo PHP_VERSION;')" "$(node --version)" \
+              > "$evidence/identity.txt"
+            rm -rf cache/test-audit
+            mkdir -p cache/test-audit
+            started_epoch="$(date +%s)"
+            started="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            set +e
+            PHP_GALLERY_AUDIT_SHARD_INDEX="$shard" \
+              php scripts/audit.php --profile=hosted-full \
+              > "$evidence/runner.log" 2>&1
+            status=$?
+            set -e
+            finished_epoch="$(date +%s)"
+            finished="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            elapsed=$((finished_epoch - started_epoch))
+            printf 'started_utc=%s\nfinished_utc=%s\nduration_seconds=%s\nexit_code=%s\n' \
+              "$started" "$finished" "$elapsed" "$status" \
+              > "$evidence/outcome.txt"
+            if [[ -f cache/test-audit/latest.json \
+              && -f cache/test-audit/latest.md ]]; then
+              mkdir -p "$evidence/audit"
+              cp -a cache/test-audit "$evidence/audit"
+            else
+              echo 'BLOCKED central audit did not produce compact JSON and Markdown.' \
+                | tee -a "$evidence/runner.log"
+              failed=1
+            fi
+            if [[ "$status" -ne 0 ]]; then failed=1; fi
+          done
+          exit "$failed"
+
+      # Retain each logical shard under its stable PHP/environment/shard path.
+      - name: Upload audit reports and process diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: runtime-source-php-${{ matrix.php }}-group-${{ matrix.group }}
+          path: |
+            ${{ runner.temp }}/issue476-runtime-evidence/**/*
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Diagnostic aggregate verifies every retained logical shard outcome.
+  ci-gate:
+    name: Issue 476 diagnostic aggregate
+    if: ${{ always() }}
+    needs: [preflight, source-contracts, portable, production-package, real-database-browser, runtime-compatibility, browser-tests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+
+      # Download each grouped owner's per-shard evidence. Missing groups block.
+      - name: Download grouped database shard evidence
+        uses: actions/download-artifact@v8.0.1
+        with:
+          pattern: gallery-workflows-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/issue476-all-db-evidence
+
+      - name: Download grouped runtime shard evidence
+        uses: actions/download-artifact@v8.0.1
+        with:
+          pattern: runtime-source-php-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/issue476-all-runtime-evidence
+
+      # Verify exact report identity and complete 4-way shard coverage from A.
+      - name: Verify the full logical owner inventory
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          SOURCE_BASE: ${{ inputs.base_sha }}
+          WORKFLOW_SHA: ${{ inputs.workflow_sha }}
+          SAMPLE_ID: ${{ inputs.experiment_sample_id }}
+          HOSTED_FULL_TEST_NAMES_JSON: ${{ needs.preflight.outputs.hosted_full_test_names_json }}
+          HOSTED_FULL_REQUIRED_NAMES_JSON: ${{ needs.preflight.outputs.hosted_full_required_names_json }}
+          DB_EVIDENCE_ROOT: ${{ runner.temp }}/issue476-all-db-evidence
+          RUNTIME_EVIDENCE_ROOT: ${{ runner.temp }}/issue476-all-runtime-evidence
+        run: |
+          node --input-type=module <<'NODE'
+          import {appendFileSync, readFileSync} from 'node:fs';
+          import path from 'node:path';
+
+          const needs = JSON.parse(process.env.RESULTS);
+          const candidate = process.env.CANDIDATE_SHA;
+          const base = process.env.SOURCE_BASE;
+          const workflow = process.env.WORKFLOW_SHA;
+          const expectedNames = JSON.parse(process.env.HOSTED_FULL_TEST_NAMES_JSON);
+          const requiredNames = JSON.parse(process.env.HOSTED_FULL_REQUIRED_NAMES_JSON);
+          const summary = [];
+          const errors = [];
+          const allowedBrowserSkips = new Map([
+            ['gallery_workflow_browser_test.php',
+              'SKIP gallery workflow Chromium explicitly disabled by GALLERY_WORKFLOW_BROWSER'],
+            ['public_widget_persistence_browser_test.php',
+              'SKIP public widget persistence browser explicitly disabled by GALLERY_WORKFLOW_BROWSER'],
+          ]);
+          if (new Set(expectedNames).size !== expectedNames.length) {
+            errors.push('candidate PHP test inventory contains duplicate identities');
+          }
+          const requiredJobs = [
+            'preflight', 'source-contracts', 'portable', 'browser-tests',
+          ];
+          for (const id of requiredJobs) {
+            const result = needs[id]?.result ?? 'MISSING';
+            summary.push(`- ${id}: ${result}`);
+            if (result !== 'success') errors.push(`${id}=${result}`);
+          }
+          for (const platform of ['Linux', 'Windows']) {
+            const result = needs['production-package']?.result ?? 'MISSING';
+            summary.push(`- production-package/${platform}: ${result}`);
+            if (result !== 'success') errors.push(`production-package/${platform}=${result}`);
+          }
+          for (const id of ['real-database-browser', 'runtime-compatibility']) {
+            const result = needs[id]?.result ?? 'MISSING';
+            if (result !== 'success') errors.push(`${id}=${result}`);
+          }
+
+          function readText(file) {
+            return readFileSync(file, 'utf8');
+          }
+
+          function fields(file) {
+            return Object.fromEntries(readText(file).trim().split(/\r?\n/)
+              .map((line) => {
+                const separator = line.indexOf('=');
+                if (separator < 1) throw new Error(`Malformed identity line in ${file}`);
+                return [line.slice(0, separator), line.slice(separator + 1)];
+              }));
+          }
+
+          function verifyShard(kind, directory, expected) {
+            const identityPath = path.join(directory, 'identity.txt');
+            const outcomePath = path.join(directory, 'outcome.txt');
+            const reportPath = path.join(directory, 'audit', 'test-audit', 'latest.json');
+            const markdownPath = path.join(directory, 'audit', 'test-audit', 'latest.md');
+            const logPath = path.join(directory, 'runner.log');
+            const identity = fields(identityPath);
+            const outcome = fields(outcomePath);
+            const report = JSON.parse(readText(reportPath));
+            readText(markdownPath);
+            const log = readText(logPath);
+            const owner = report.parallel_owner ?? {};
+            const reportSource = report.source ?? {};
+            const regressionTasks = (report.tasks ?? []).filter((task) => task.id === 'php-regression');
+            const regression = regressionTasks.length === 1 ? regressionTasks[0] : {};
+            const phpRegressionLogPath = regression.log;
+            if (typeof phpRegressionLogPath !== 'string'
+              || !phpRegressionLogPath.startsWith('cache/test-audit/')) {
+              throw new Error(`${expected.owner}: PHP regression log path is missing or unsafe`);
+            }
+            const phpRegressionLog = readText(path.join(directory, 'audit', 'test-audit',
+              phpRegressionLogPath.slice('cache/test-audit/'.length)));
+            const shardProof = regression.details?.shard ?? {};
+            const childTests = regression.details?.tests ?? [];
+            const childNames = childTests.map((test) => test.name);
+            const childCounts = regression.counts ?? {};
+            const skippedTests = childTests.filter((test) => test.status === 'SKIP');
+            const passedTests = childTests.filter((test) => test.status === 'PASS');
+            const expectedShardNames = expectedNames.filter((name, offset) =>
+              (offset % 4) === (expected.shard - 1));
+            const allowedSkipContext = kind === 'runtime'
+              || (kind === 'database' && expected.database !== 'mysql:8.4');
+            const skipOutcomesAreAuthorized = skippedTests.every((test) => {
+              const reason = allowedBrowserSkips.get(test.name);
+              return allowedSkipContext && reason !== undefined
+                && phpRegressionLog.includes(reason)
+                && test.exit_code === 0 && test.timed_out === false;
+            });
+            const checks = [
+              [identity.A === candidate, 'artifact A differs'],
+              [identity.P === base, 'artifact P differs'],
+              [identity.W === workflow, 'artifact W differs'],
+              [identity.sample === process.env.SAMPLE_ID, 'artifact sample differs'],
+              [identity.shard === `${expected.shard}/4`, 'artifact shard coordinates differ'],
+              [report.status === 'PASS', 'central audit report is not PASS'],
+              [report.profile === 'hosted-full', 'unexpected central audit profile'],
+              [owner.owner === 'hosted-full', 'report owner differs'],
+              [owner.profile === 'hosted-full', 'report owner profile differs'],
+              [owner.candidate === candidate, 'report candidate differs'],
+              [owner.comparison_base === base, 'report comparison base differs'],
+              [owner.shard_index === expected.shard, 'report shard index differs'],
+              [owner.shard_total === 4, 'report shard total differs'],
+              [shardProof.index === expected.shard, 'PHP regression shard index differs'],
+              [shardProof.total === 4, 'PHP regression shard total differs'],
+              [shardProof.selected_tests === childTests.length, 'selected PHP test count differs from child results'],
+              [JSON.stringify(childNames) === JSON.stringify(expectedShardNames),
+                'shard test names do not match the canonical A partition'],
+              [regressionTasks.length === 1 && regression.status === 'PASS', 'exactly one PHP regression task must pass'],
+              [childNames.length === new Set(childNames).size, 'PHP child test identities repeat within a shard'],
+              [childNames.every((name) => expectedNames.includes(name)), 'shard contains a test outside the A registry'],
+              [childCounts.total === childTests.length, 'PHP regression total differs from child results'],
+              [childCounts.passed === passedTests.length, 'PHP regression PASS count differs from child results'],
+              [childCounts.skipped === skippedTests.length, 'PHP regression SKIP count differs from child results'],
+              [childCounts.failed === 0 && childCounts.blocked === 0, 'PHP regression has a failed or blocked child'],
+              [childTests.every((test) => (test.status === 'PASS' || test.status === 'SKIP')
+                && test.exit_code === 0 && test.timed_out === false), 'PHP child result failed, timed out or is missing'],
+              [skipOutcomesAreAuthorized, 'PHP regression contains an unapproved SKIP'],
+              [requiredNames.every((name) => childTests.some((test) =>
+                test.name === name && test.status === 'PASS')), 'required hosted-full PHP child is not PASS'],
+              [reportSource.head_sha === candidate, 'report source SHA differs'],
+              [reportSource.comparison_base === base, 'report source base differs'],
+              [reportSource.worktree_dirty === false, 'source checkout is not proven clean'],
+              [Array.isArray(report.tasks) && report.tasks.length > 0, 'report has no task outcomes'],
+              [Array.isArray(report.tasks) && report.tasks.every((task) => task.status === 'PASS'), 'report has non-PASS task outcomes'],
+              [Number.isFinite(report.duration_seconds) && report.duration_seconds > 0, 'report duration is missing or invalid'],
+              [Number.isFinite(Date.parse(outcome.started_utc)), 'shard start time is missing or invalid'],
+              [Number.isFinite(Date.parse(outcome.finished_utc)), 'shard finish time is missing or invalid'],
+              [Number.isFinite(Number(outcome.duration_seconds)) && Number(outcome.duration_seconds) > 0, 'shard duration is missing or invalid'],
+              [Date.parse(outcome.finished_utc) >= Date.parse(outcome.started_utc), 'shard finish precedes its start'],
+              [outcome.exit_code === '0', 'central audit command did not pass'],
+              [log.includes('PASS gallery workflow central hosted-full audit completed'), 'central workflow wrapper did not validate its assigned tests'],
+            ];
+            if (kind === 'database') {
+              checks.push([outcome.principal_cleanup_exit === '0', 'disposable principal cleanup did not pass']);
+              if (expected.database === 'mysql:8.4') {
+                checks.push([identity.browser_version !== 'disabled', 'required MySQL Chromium capability is missing']);
+              }
+              checks.push([identity.database === expected.database, 'database identity differs']);
+              if (expected.database === 'mysql:8.4') {
+                for (const browserTest of allowedBrowserSkips.keys()) {
+                  checks.push([childTests.every((test) => test.name !== browserTest || test.status === 'PASS'),
+                    `${browserTest} must PASS on MySQL`]);
+                }
+              }
+            } else {
+              checks.push([identity.PHP === expected.php, 'PHP runtime identity differs']);
+              checks.push([identity.normalization === expected.normalization, 'normalization identity differs']);
+            }
+            for (const [passed, reason] of checks) {
+              if (!passed) errors.push(`${expected.owner}: ${reason}`);
+            }
+            const skipLabel = skippedTests.length === 0 ? ''
+              : ` (allowed SKIP: ${skippedTests.map((test) => test.name).join(', ')})`;
+            summary.push(`- ${expected.owner}: ${checks.every(([passed]) => passed) ? 'success' : 'BLOCKED'}${skipLabel}`);
+            return childNames;
+          }
+
+          function verifyCompleteDisjointUnion(owner, shards) {
+            const observed = shards.flat();
+            const unique = new Set(observed);
+            const complete = observed.length === expectedNames.length
+              && unique.size === expectedNames.length
+              && expectedNames.every((name) => unique.has(name));
+            if (!complete) errors.push(`${owner}: four shard test identities are not a complete disjoint union`);
+            summary.push(`- ${owner} PHP tests: ${complete ? 'complete, disjoint A inventory' : 'BLOCKED coverage union'}`);
+          }
+
+          const databases = ['mysql:8.4', 'mariadb:10.11', 'mariadb:11.4'];
+          for (const database of databases) {
+            const shardTests = [];
+            for (let shard = 1; shard <= 4; shard += 1) {
+              shardTests.push(verifyShard(
+                'database',
+                path.join(process.env.DB_EVIDENCE_ROOT, `database-${database}`, `shard-${shard}`),
+                {shard, database, owner: `real-database-browser/${database}/shard-${shard}`},
+              ));
+            }
+            verifyCompleteDisjointUnion(`real-database-browser/${database}`, shardTests);
+          }
+
+          const runtimes = [
+            {php: '8.1', normalization: 'unicode'},
+            {php: '8.5', normalization: 'ascii'},
+          ];
+          for (const runtime of runtimes) {
+            const shardTests = [];
+            for (let shard = 1; shard <= 4; shard += 1) {
+              shardTests.push(verifyShard(
+                'runtime',
+                path.join(process.env.RUNTIME_EVIDENCE_ROOT,
+                  `php-${runtime.php}-${runtime.normalization}`, `shard-${shard}`),
+                {shard, php: runtime.php, normalization: runtime.normalization,
+                  owner: `runtime-compatibility/PHP-${runtime.php}/${runtime.normalization}/shard-${shard}`},
+              ));
+            }
+            verifyCompleteDisjointUnion(`runtime-compatibility/PHP-${runtime.php}`, shardTests);
+          }
+
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+            `Issue 476 diagnostic evidence\nA: ${candidate}\nP: ${base}\nW: ${workflow}\n` +
+            `Expected logical owners: 27 including this diagnostic aggregate.\n` +
+            `Logical shard outcomes: 20 expected (12 DB/browser + 8 PHP runtime).\n` +
+            summary.join('\n') + '\n');
+          if (errors.length) {
+            throw new Error(`BLOCKED diagnostic owners: ${errors.join('; ')}`);
+          }
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+            '- Issue 476 diagnostic aggregate: success; no protected status was published.\n');
+          NODE
+
+      # Recheck required native owner job results, including the two packaging OS entries.
+      - name: Refuse failed, blocked, missing or skipped native owners
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          node --input-type=module <<'NODE'
+          import {appendFileSync} from 'node:fs';
+          const results = JSON.parse(process.env.RESULTS);
+          const required = ['preflight','source-contracts','portable','production-package','real-database-browser','runtime-compatibility','browser-tests'];
+          const bad = required.filter(owner => results[owner]?.result !== 'success');
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+            `Native owner aggregate:\n${required.map(owner => `- ${owner}: ${results[owner]?.result ?? 'MISSING'}`).join('\n')}\n`);
+          if (bad.length) throw new Error('BLOCKED required CI owners: ' + bad.join(', '));
+          NODE
+  # Dedicated required Chromium fixtures use loopback assets and production
+  # UI code. Real database/application journeys remain in their DB owners.
+  browser-tests:
+    needs: preflight
+    name: Required Chromium fixtures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PHP_GALLERY_BROWSER_REQUIRED: '1'
+      # The disposable database journey belongs to the database jobs; these fixtures use loopback assets.
+      GALLERY_WORKFLOW_BROWSER: disabled
+    steps:
+
+      # Check out the selected snapshot; with.ref pins source identity where set.
+      # with: controls checkout depth and whether Git credentials remain available.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.candidate_sha }}
+          fetch-depth: 0
+
+      # Provision the PHP runtime/extensions used by the following central helper.
+      # coverage: none avoids collecting code-coverage instrumentation here.
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: pdo_mysql, pdo_sqlite, curl, gd, zip, dom, mbstring, intl
+          ini-values: error_reporting=E_ALL, display_errors=On
+          coverage: none
+
+      # Select the Node runtime for repository MJS helpers/fixtures.
+      # Package-manager caching is disabled for this framework-free source checkout.
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+
+      # Find and execute the installed Chromium binary, exporting its path
+      # through GITHUB_ENV for later steps. Absence is a mandatory failure.
+      - name: Discover and verify required Chromium
+        shell: bash
+        run: |
+          set -euo pipefail
+          browser_path=''
+          for candidate in google-chrome google-chrome-stable chromium chromium-browser; do
+            if browser_path="$(command -v "$candidate")"; then
+              break
+            fi
+          done
+          if [[ -z "$browser_path" || ! -x "$browser_path" ]]; then
+            echo 'BLOCKED required Chromium executable was not found on the runner.' >&2
+            exit 1
+          fi
+          "$browser_path" --version
+          printf 'PHP_GALLERY_BROWSER=%s\n' "$browser_path" >> "$GITHUB_ENV"
+
+      # The browser-map suite owns fixture discovery and pass/fail policy;
+      # YAML does not maintain another list of browser tests.
+      - name: Central required browser audit
+        run: php scripts/audit.php --suite=browser-map
+
+      # Keep the central browser log and per-fixture diagnostics on every outcome.
+      - name: Upload compact browser audit reports
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: required-chromium
+          # Keep the central browser fixture log in the uploaded artifact on failure.
+          path: |
+            cache/test-audit/**/*
+            cache/test-audit/latest.json
+            cache/test-audit/latest.md
+            cache/test-audit/**/browser-map.log
+          if-no-files-found: ignore
+          retention-days: 7

@@ -3034,6 +3034,13 @@ runner cost separately; avoid inferring savings from a static ownership map.
 Optional local diagnostics remain usable offline but never promote stale,
 dirty-tree or incomplete hosted results to qualified status.
 
+Issue #476 also provides an opt-in grouped FULL diagnostic for measuring runner
+setup reuse. It keeps A and P fixed and groups the existing four PHP shard
+indices in pairs or as one four-shard batch per environment. This variant
+retains per-shard reports and a diagnostic-only aggregate; it does not produce
+the protected FULL check. See [the Issue #476 experiment contract](docs/CI_ISSUE_476_EXPERIMENT.md)
+for A/P/W admission, coverage proof, skip policy and artifact details.
+
 After preparation, integration dispatches `Advisory macOS production package`
 through the existing reusable workflow's separate manual-dispatch mode,
 selecting

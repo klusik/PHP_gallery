@@ -18,7 +18,7 @@
 # A separate advisory_macos dispatch runs only macOS packaging and cannot
 # publish the required aggregate or block the caller's integration.
 name: Isolated gallery workflows
-run-name: ${{ inputs.portable_experiment && format('Issue 476 portable {0} A={1} P={2} W={3} sample={4}', inputs.portable_variant, inputs.checkout_ref, inputs.source_base, github.sha, inputs.experiment_sample_id) || inputs.advisory_macos && format('Advisory macOS package {0}', inputs.checkout_ref) || 'Isolated gallery workflows' }}
+run-name: ${{ inputs.full_experiment && format('Issue 476 grouped FULL {0} A={1} P={2} W={3} sample={4}', inputs.db_grouping, inputs.checkout_ref, inputs.source_base, github.sha, inputs.experiment_sample_id) || inputs.portable_experiment && format('Issue 476 portable {0} A={1} P={2} W={3} sample={4}', inputs.portable_variant, inputs.checkout_ref, inputs.source_base, github.sha, inputs.experiment_sample_id) || inputs.advisory_macos && format('Advisory macOS package {0}', inputs.checkout_ref) || 'Isolated gallery workflows' }}
 
 # Entry points and typed inputs: these select when this workflow can run.
 on:
@@ -53,6 +53,26 @@ on:
         required: false
         type: boolean
         default: false
+
+      # Diagnostic path: run the complete grouped matrix without qualification authority.
+      full_experiment:
+        description: Run the read-only Issue 476 grouped FULL matrix experiment.
+        required: false
+        type: boolean
+        default: false
+
+      # Purpose: Compare shard setup reuse across grouped PHP runner jobs.
+      # Type: choice. Units: registered shards per runner. Scope: DB and PHP runtime matrices.
+      # Consumers: full-experiment-matrix.yml only.
+      # Rationale: compare two-shard groups with one four-shard group while retaining the central 4-way partition.
+      db_grouping:
+        description: Grouped FULL experiment shard count per runner.
+        required: false
+        type: choice
+        options:
+          - two
+          - four
+        default: two
 
       # Select the existing monolithic portable owner or its complete partitioned equivalent.
       portable_variant:
@@ -111,8 +131,8 @@ permissions:
 concurrency:
   # Ordinary runs retain their existing cancellation group. All Issue 476
   # samples for one exact A serialize and never cancel a running experiment.
-  group: ${{ inputs.portable_experiment && format('issue-476-portable-{0}-{1}', github.ref, inputs.checkout_ref) || format('gallery-qualification-{0}-{1}-{2}', github.workflow, github.ref, inputs.advisory_macos && 'macos-advisory' || 'required') }}
-  cancel-in-progress: ${{ !inputs.portable_experiment }}
+  group: ${{ inputs.full_experiment && format('issue-476-full-{0}-{1}', github.ref, inputs.checkout_ref) || inputs.portable_experiment && format('issue-476-portable-{0}-{1}', github.ref, inputs.checkout_ref) || format('gallery-qualification-{0}-{1}-{2}', github.workflow, github.ref, inputs.advisory_macos && 'macos-advisory' || 'required') }}
+  cancel-in-progress: ${{ !inputs.portable_experiment && !inputs.full_experiment }}
 
 # The helper actions use Node 24; node-version below selects the separate test runtime.
 
@@ -176,9 +196,22 @@ jobs:
           fi
           echo "Qualifying candidate ${actual}"
 
+      # Invalid diagnostic combinations must fail instead of skipping both owners.
+      - name: Require exactly one diagnostic mode
+        if: ${{ inputs.portable_experiment || inputs.full_experiment }}
+        shell: bash
+        env:
+          PORTABLE_EXPERIMENT: ${{ inputs.portable_experiment }}
+          FULL_EXPERIMENT: ${{ inputs.full_experiment }}
+          ADVISORY_MACOS: ${{ inputs.advisory_macos }}
+        run: |
+          set -euo pipefail
+          [[ "${PORTABLE_EXPERIMENT}" != "${FULL_EXPERIMENT}" ]]
+          [[ "${ADVISORY_MACOS}" != 'true' ]]
+
       # Admit only the feature-selected, read-only portable comparison path.
       - name: Verify portable experiment pins and scope
-        if: ${{ inputs.portable_experiment }}
+        if: ${{ inputs.portable_experiment && !inputs.full_experiment }}
         shell: bash
         env:
           EXPECTED_CANDIDATE: ${{ inputs.checkout_ref }}
@@ -186,6 +219,8 @@ jobs:
           EXPECTED_WORKFLOW: ${{ github.sha }}
           SELECTED_VARIANT: ${{ inputs.portable_variant }}
           PORTABLE_EXPERIMENT: ${{ inputs.portable_experiment }}
+          FULL_EXPERIMENT: ${{ inputs.full_experiment }}
+          ADVISORY_MACOS: ${{ inputs.advisory_macos }}
           SAMPLE_ID: ${{ inputs.experiment_sample_id }}
         run: |
           set -euo pipefail
@@ -198,7 +233,39 @@ jobs:
           [[ "${PORTABLE_EXPERIMENT}" == 'true' ]]
           [[ "${SELECTED_VARIANT}" == monolithic || "${SELECTED_VARIANT}" == partitioned ]]
           [[ "${SAMPLE_ID}" =~ ^[A-Za-z0-9._-]{1,48}$ ]]
-          [[ "${{ inputs.advisory_macos }}" != 'true' ]]
+          [[ "${ADVISORY_MACOS}" != 'true' ]]
+          [[ "${FULL_EXPERIMENT}" != 'true' ]]
+          test "$(git rev-parse HEAD)" = "${EXPECTED_CANDIDATE}"
+          test "$(git rev-parse HEAD^)" = "${EXPECTED_BASE}"
+          test -z "$(git status --porcelain --untracked-files=all)"
+
+      # Admit only the feature-selected, read-only grouped FULL experiment.
+      - name: Verify grouped FULL experiment pins and scope
+        if: ${{ inputs.full_experiment && !inputs.portable_experiment }}
+        shell: bash
+        env:
+          EXPECTED_CANDIDATE: ${{ inputs.checkout_ref }}
+          EXPECTED_BASE: ${{ inputs.source_base }}
+          EXPECTED_WORKFLOW: ${{ github.sha }}
+          SELECTED_GROUPING: ${{ inputs.db_grouping }}
+          PORTABLE_EXPERIMENT: ${{ inputs.portable_experiment }}
+          FULL_EXPERIMENT: ${{ inputs.full_experiment }}
+          ADVISORY_MACOS: ${{ inputs.advisory_macos }}
+          SAMPLE_ID: ${{ inputs.experiment_sample_id }}
+        run: |
+          set -euo pipefail
+          [[ "${GITHUB_EVENT_NAME}" == 'workflow_dispatch' ]]
+          [[ "${GITHUB_REPOSITORY}" == 'klusik/PHP_gallery' ]]
+          [[ "${GITHUB_REF_TYPE}" == 'branch' && "${GITHUB_REF_NAME}" == feature/* ]]
+          [[ "${EXPECTED_CANDIDATE}" =~ ^[a-f0-9]{40}$ ]]
+          [[ "${EXPECTED_BASE}" =~ ^[a-f0-9]{40}$ ]]
+          [[ "${EXPECTED_WORKFLOW}" =~ ^[a-f0-9]{40}$ ]]
+          [[ "${GITHUB_SHA}" == "${EXPECTED_WORKFLOW}" ]]
+          [[ "${FULL_EXPERIMENT}" == 'true' ]]
+          [[ "${PORTABLE_EXPERIMENT}" != 'true' ]]
+          [[ "${ADVISORY_MACOS}" != 'true' ]]
+          [[ "${SELECTED_GROUPING}" == two || "${SELECTED_GROUPING}" == four ]]
+          [[ "${SAMPLE_ID}" =~ ^[A-Za-z0-9._-]{1,48}$ ]]
           test "$(git rev-parse HEAD)" = "${EXPECTED_CANDIDATE}"
           test "$(git rev-parse HEAD^)" = "${EXPECTED_BASE}"
           test -z "$(git status --porcelain --untracked-files=all)"
@@ -248,7 +315,7 @@ jobs:
   # Whole-tree source policy has its own native owner. It can start without
   # waiting for generated-state preflight because it inspects source contracts.
   source-contracts:
-    if: ${{ !inputs.advisory_macos && !inputs.portable_experiment }}
+    if: ${{ !inputs.advisory_macos && !inputs.portable_experiment && !inputs.full_experiment }}
     # Static contracts read the exact candidate independently of generated data.
     name: Shared source contracts
     runs-on: ubuntu-24.04
@@ -300,7 +367,7 @@ jobs:
   # Run registered portable Node and WinApp fixtures once for this candidate.
   # Declared image/PDF dependencies make missing capabilities fail visibly.
   portable:
-    if: ${{ !inputs.advisory_macos && !inputs.portable_experiment }}
+    if: ${{ !inputs.advisory_macos && !inputs.portable_experiment && !inputs.full_experiment }}
     # Portable fixtures need no disposable DB or generated-state result; start
     # beside preflight so they cannot queue behind the twenty PHP shard jobs.
     name: Portable Node and WinApp
@@ -371,7 +438,7 @@ jobs:
   # Issue 476 compares two central portable shapes after exact A/P preflight.
   portable-experiment:
     name: Issue 476 portable WinApp experiment
-    if: ${{ inputs.portable_experiment && !inputs.advisory_macos && github.event_name == 'workflow_dispatch' && github.repository == 'klusik/PHP_gallery' && github.ref_type == 'branch' && startsWith(github.ref, 'refs/heads/feature/') }}
+    if: ${{ inputs.portable_experiment && !inputs.full_experiment && !inputs.advisory_macos && github.event_name == 'workflow_dispatch' && github.repository == 'klusik/PHP_gallery' && github.ref_type == 'branch' && startsWith(github.ref, 'refs/heads/feature/') }}
     needs: preflight
     permissions:
       contents: read
@@ -456,11 +523,26 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # Issue 476 grouped matrix experiment; its child aggregate remains diagnostic-only.
+  grouped-full-experiment:
+    name: Issue 476 grouped FULL diagnostic
+    if: ${{ inputs.full_experiment && !inputs.portable_experiment && !inputs.advisory_macos && github.event_name == 'workflow_dispatch' && github.repository == 'klusik/PHP_gallery' && github.ref_type == 'branch' && startsWith(github.ref, 'refs/heads/feature/') }}
+    needs: preflight
+    permissions:
+      contents: read
+    uses: ./.github/workflows/full-experiment-matrix.yml
+    with:
+      candidate_sha: ${{ inputs.checkout_ref }}
+      base_sha: ${{ inputs.source_base }}
+      workflow_sha: ${{ github.sha }}
+      db_grouping: ${{ inputs.db_grouping }}
+      experiment_sample_id: ${{ inputs.experiment_sample_id }}
+
   # Required real package-builder checks on Linux and Windows. Each matrix
   # entry is a separate runner/job with its own integrity evidence.
   production-package:
     needs: preflight
-    if: ${{ !inputs.portable_experiment }}
+    if: ${{ !inputs.portable_experiment && !inputs.full_experiment }}
     name: Positive production package (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
@@ -510,7 +592,7 @@ jobs:
   # suite on macOS, retaining its actual result outside the required matrix.
   macos-advisory:
     # Independent dispatch only: this job is never a required FULL dependency.
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.advisory_macos && !inputs.portable_experiment }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.advisory_macos && !inputs.portable_experiment && !inputs.full_experiment }}
     name: Advisory macOS production package
     runs-on: macos-latest
     # Bound the independent package check's execution after a runner is acquired.
@@ -567,7 +649,7 @@ jobs:
   # shards also execute their assigned real-application browser journeys.
   real-database-browser:
     needs: preflight
-    if: ${{ !inputs.portable_experiment }}
+    if: ${{ !inputs.portable_experiment && !inputs.full_experiment }}
     name: PHP ${{ matrix.php }} workflows (${{ matrix.database }}, Unicode, shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -711,7 +793,7 @@ jobs:
   release-audit:
     needs: preflight
     name: Authoritative release audit
-    if: ${{ inputs.audit_profile == 'release' && !inputs.portable_experiment }}
+    if: ${{ inputs.audit_profile == 'release' && !inputs.portable_experiment && !inputs.full_experiment }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -770,7 +852,7 @@ jobs:
   # ASCII path with intl explicitly disabled.
   runtime-compatibility:
     needs: preflight
-    if: ${{ !inputs.portable_experiment }}
+    if: ${{ !inputs.portable_experiment && !inputs.full_experiment }}
     name: PHP ${{ matrix.php }} source (${{ matrix.normalization }}, shard ${{ matrix.shard }}/4)
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -857,7 +939,7 @@ jobs:
   # release-audit is additionally mandatory for the release profile.
   ci-gate:
     name: ${{ inputs.advisory_macos && 'Advisory macOS matrix gate (unused)' || 'Complete required CI matrix' }}
-    if: ${{ always() && !inputs.advisory_macos && !inputs.portable_experiment }}
+    if: ${{ always() && !inputs.advisory_macos && !inputs.portable_experiment && !inputs.full_experiment }}
     needs: [preflight, source-contracts, portable, production-package, real-database-browser, runtime-compatibility, browser-tests, release-audit]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -891,7 +973,7 @@ jobs:
   # UI code. Real database/application journeys remain in their DB owners.
   browser-tests:
     needs: preflight
-    if: ${{ !inputs.portable_experiment }}
+    if: ${{ !inputs.portable_experiment && !inputs.full_experiment }}
     name: Required Chromium fixtures
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -966,7 +1048,7 @@ jobs:
   # A separate diagnostic aggregate makes the scope limitation visible and fails closed on skipped evidence.
   portable-experiment-gate:
     name: Issue 476 portable diagnostic result
-    if: ${{ always() && inputs.portable_experiment }}
+    if: ${{ always() && inputs.portable_experiment && !inputs.full_experiment }}
     needs: [preflight, portable-experiment]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -994,4 +1076,38 @@ jobs:
             +`- A: ${process.env.CANDIDATE_SHA}\n- P: ${process.env.SOURCE_BASE}\n- W: ${process.env.WORKFLOW_SHA}\n`
             +owners.map(owner=>`- ${owner}: ${results[owner]?.result ?? 'MISSING'}`).join('\n')+'\n');
           if (bad.length) throw new Error('BLOCKED portable diagnostic evidence: '+bad.join(', '));
+          NODE
+
+  # This is a diagnostic handoff and never establishes protected FULL status.
+  grouped-full-experiment-gate:
+    name: Issue 476 grouped diagnostic result
+    if: ${{ always() && inputs.full_experiment && !inputs.portable_experiment }}
+    needs: [preflight, grouped-full-experiment]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+
+      # Require the admitted A/P and complete diagnostic workflow call.
+      - name: Require grouped evidence and label its qualification scope
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          CANDIDATE_SHA: ${{ inputs.checkout_ref }}
+          SOURCE_BASE: ${{ inputs.source_base }}
+          WORKFLOW_SHA: ${{ github.sha }}
+          GROUPING: ${{ inputs.db_grouping }}
+          SAMPLE_ID: ${{ inputs.experiment_sample_id }}
+        run: |
+          node --input-type=module <<'NODE'
+          import {appendFileSync} from 'node:fs';
+          const results=JSON.parse(process.env.RESULTS);
+          const owners=['preflight','grouped-full-experiment'];
+          const bad=owners.filter(owner=>results[owner]?.result!=='success');
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+            '## Issue 476 grouped diagnostic result\n\n'
+            +'- Protected FULL qualification: not performed\n'
+            +`- Shards per runner: ${process.env.GROUPING}\n`
+            +`- Sample: ${process.env.SAMPLE_ID}\n`
+            +`- A: ${process.env.CANDIDATE_SHA}\n- P: ${process.env.SOURCE_BASE}\n- W: ${process.env.WORKFLOW_SHA}\n`
+            +owners.map(owner=>`- ${owner}: ${results[owner]?.result ?? 'MISSING'}`).join('\n')+'\n');
+          if (bad.length) throw new Error('BLOCKED grouped diagnostic evidence: '+bad.join(', '));
           NODE
