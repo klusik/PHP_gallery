@@ -2001,6 +2001,12 @@ and~worker separately.
 If~a~fresh flight recorder cannot start, photo capture continues with a~warning;
 without telemetry, no flight PDF is generated.
 
+In~Qt, a~Watcher started from Photos recognizes a~flight when it detects MSFS
+at~startup or saves valid SimConnect telemetry during that same run. Finish
+uses the~saved telemetry even after the~simulator disconnects. When automatic
+reports are~enabled, it creates PDFs in~the selected languages for the~original
+gallery.
+
 Inventory/upload no~longer share 60 requests per IP per 300~s.
 Upload grant budgets count requests; account/IP/global storage budgets charge
 every original atomically, including existing multi-original multipart requests.

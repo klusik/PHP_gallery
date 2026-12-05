@@ -178,6 +178,139 @@ def write_session(
 class FlightAnalysisReplayTests(unittest.TestCase):
     """Verify full-resolution event extraction independently from chart sampling."""
 
+    def test_stop_serializes_first_telemetry_admission(self) -> None:
+        """Reject late telemetry and retain an admitted first sample on stop.
+
+        Returns:
+            None: A sample returned after Stop stays absent, while a sample
+                already admitted during a held disk write remains report
+                evidence and appears in the verified terminal checkpoint.
+        """
+        sample = FlightSample(
+            session_elapsed_seconds=0.0,
+            recorded_utc="2026-10-18T10:00:00+00:00",
+            simulator_elapsed_seconds=0.0,
+            altitude_m=100.0,
+            agl_m=50.0,
+            vertical_speed_mps=-1.0,
+            on_ground=False,
+        )
+
+        for hold_sample in (True, False):
+            with self.subTest(hold_sample=hold_sample):
+                held = threading.Event()
+                release = threading.Event()
+
+                class OneObservationClient:
+                    """Return one controlled valid telemetry observation."""
+
+                    def __init__(self) -> None:
+                        """Prepare the connected fake client state.
+
+                        Returns:
+                            None: Exposes the fields read by FlightRecorder.
+                        """
+                        self.handle = ctypes.c_void_p(1)
+                        self.running: bool | None = None
+                        self.pause_flags: int | None = None
+                        self.last_error = ""
+
+                    def sample(self) -> tuple[
+                        FlightSample, dict[str, str | None],
+                    ]:
+                        """Return one frame, optionally after Stop is requested.
+
+                        Returns:
+                            tuple[FlightSample, dict[str, str | None]]: One
+                                telemetry frame and its simulator identity.
+                        Raises:
+                            TimeoutError: The test did not release its barrier.
+                        """
+                        if hold_sample:
+                            held.set()
+                            if not release.wait(FLIGHT_CLOSE_RETRY_FIXTURE_WAIT_SECONDS):
+                                raise TimeoutError("Observation was not released.")
+                        return sample, {
+                            "simulator": "Microsoft Flight Simulator 2024",
+                            "simulator_build": None,
+                            "aircraft": None,
+                            "discontinuity": None,
+                        }
+
+                    def stop(self) -> None:
+                        """Close the fake native client without side effects.
+
+                        Returns:
+                            None: The worker may publish its final checkpoint.
+                        """
+
+                with tempfile.TemporaryDirectory() as temporary:
+                    recorder = FlightRecorder(
+                        Path(temporary), "gallery #12", "",
+                        lambda _level, _message: None,
+                    )
+                    original_write_sample = recorder._write_sample
+
+                    def hold_sample_write(current: FlightSample) -> bool:
+                        """Hold an admitted append until Stop observes it.
+
+                        Args:
+                            current (FlightSample): Admitted sample to persist.
+                        Returns:
+                            bool: The real recorder append result after release.
+                        Raises:
+                            TimeoutError: The test did not release the write.
+                        """
+                        if not hold_sample:
+                            held.set()
+                            if not release.wait(FLIGHT_CLOSE_RETRY_FIXTURE_WAIT_SECONDS):
+                                raise TimeoutError("Sample write was not released.")
+                        return original_write_sample(current)
+
+                    with (
+                        patch.object(
+                            recorder_module, "SimConnectFlightClient",
+                            return_value=OneObservationClient(),
+                        ),
+                        patch.object(
+                            recorder_module, "msfs_running", return_value=True,
+                        ),
+                        patch.object(
+                            recorder, "_write_sample", side_effect=hold_sample_write,
+                        ),
+                    ):
+                        recorder.start()
+                        try:
+                            self.assertTrue(held.wait(
+                                FLIGHT_CLOSE_RETRY_FIXTURE_WAIT_SECONDS,
+                            ))
+                            recorder.stop()
+                            self.assertEqual(not hold_sample, recorder.has_report_samples())
+                        finally:
+                            recorder.stop()
+                            release.set()
+                            recorder.join(FLIGHT_CLOSE_RETRY_FIXTURE_WAIT_SECONDS)
+
+                    self.assertFalse(recorder.is_alive())
+                    self.assertTrue(recorder.verify_terminal_checkpoint())
+                    metadata = json.loads(
+                        (recorder.directory / "session.json")
+                        .read_text(encoding="utf-8"),
+                    )
+                    if hold_sample:
+                        self.assertFalse(recorder.has_report_samples())
+                        self.assertEqual(0, metadata["sample_count"])
+                        sample_path = recorder.directory / "samples.jsonl"
+                        self.assertFalse(sample_path.exists())
+                    else:
+                        self.assertTrue(recorder.has_report_samples())
+                        self.assertEqual(1, metadata["sample_count"])
+                        self.assertEqual(
+                            1,
+                            len((recorder.directory / "samples.jsonl")
+                                .read_text(encoding="utf-8").splitlines()),
+                        )
+
     def test_quit_close_hold_reopens_inside_one_recorder(self) -> None:
         """Hold a QUIT close and reopen through the same recorder owner.
 

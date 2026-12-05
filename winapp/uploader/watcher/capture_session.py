@@ -510,6 +510,7 @@ def inspect_pending_finish_capture(
         languages=tuple(plan.languages), reports_enabled=plan.reports_enabled,
         completed=plan.completed, local_only=plan.local_only,
         abandoned=plan.abandoned, receipts=dict(plan.receipts), error=plan.error,
+        reports_require_telemetry=plan.reports_require_telemetry,
     )
     return PendingFinishCaptureWitness(captured_plan, active_capture)
 
@@ -1083,9 +1084,10 @@ def prepare_capture_recording(
     workspace: Path, preferences: FlightPreferences, binding: str,
     gallery: str, dll_path: str, emit: Callable[[str, str], None], *,
     dispatch: DispatchPlan | None = None, photos_only: bool = False,
+    reports_require_telemetry: bool = False,
     factory: Callable[[Path, str, str, Callable[[str, str], None]], FlightRecorder] = FlightRecorder,
 ) -> tuple[FlightRecorder, SessionPlan]:
-    """Prepare the same recorder and durable session plan for each desktop.
+    """Prepare a recorder and preserve report preferences until Finish.
 
     Args:
         workspace (Path): Flight workspace already leased by the caller.
@@ -1095,7 +1097,9 @@ def prepare_capture_recording(
         dll_path (str): User-selected SimConnect DLL or empty for normal resolution.
         emit (Callable[[str, str], None]): Thread-safe status sink.
         dispatch (DispatchPlan | None): Current explicitly loaded SimBrief plan.
-        photos_only (bool): Suppress reports for this capture.
+        photos_only (bool): Suppress automatic reports for this capture.
+        reports_require_telemetry (bool): Require samples from this run when
+            startup could not classify the capture as a flight.
         factory (Callable[[Path, str, str, Callable[[str, str], None]], FlightRecorder]):
             Recorder accepting the workspace, gallery, DLL and event sink.
     Returns:
@@ -1113,9 +1117,32 @@ def prepare_capture_recording(
         directory=directory, binding=binding, languages=preferences.languages,
         reports_enabled=not photos_only and preferences.reports and preferences.recording,
         local_only=False,
+        reports_require_telemetry=reports_require_telemetry,
     )
     plan.save()
     return recorder, plan
+
+
+def suppress_empty_capture_reports(
+    plans: list[SessionPlan], recorder: FlightRecorder | None,
+) -> None:
+    """Close a deferred flight plan as photos only when no samples were admitted.
+
+    Args:
+        plans (list[SessionPlan]): In-memory plans for this Finish operation.
+        recorder (FlightRecorder | None): The current recorder after its stop
+            request, or None when finishing a retained session from disk.
+    Returns:
+        None: Clears the report requirement on the matching empty plan. The
+            finalizer persists the decision after the photo queue drains.
+    """
+    if recorder is None or not recorder.stop_event.is_set():
+        return
+    for plan in plans:
+        if (plan.reports_require_telemetry and plan.reports_enabled
+                and plan.directory == recorder.directory
+                and not plan.receipts and not recorder.has_report_samples()):
+            plan.reports_enabled = False
 
 
 def start_capture_recorder(

@@ -35,8 +35,9 @@ from uploader.flight_workflow import FinalizationWorker
 from uploader import flight_recorder as flight_recorder_module
 from uploader import flight_workflow
 from uploader.flight_recorder import FlightRecorder
+from uploader.flight_data import FlightSample
 from uploader.flight_jobs import (
-    SessionPlan, WorkspaceLease, connection_binding, pending_sessions,
+    FlightPreferences, SessionPlan, WorkspaceLease, connection_binding, pending_sessions,
     read_document,
 )
 from uploader.linked_upload import LinkedUploadTarget
@@ -54,6 +55,7 @@ from uploader.watcher import queue as watcher_queue
 from uploader.watcher.queue import WatchQueueStore, observe_watch_source
 from uploader.watcher.capture_session import (
     CaptureEvent, CaptureEvents, start_capture_recorder,
+    suppress_empty_capture_reports,
 )
 from uploader.watcher.profile import (
     WATCHER_PREFERENCE_TYPES, WatcherProfile,
@@ -1811,6 +1813,9 @@ class WatchDrainTests(unittest.TestCase):
             client = HeldCloseClient()
             binding = connection_binding('https://gallery.example.test', 'fixture-key')
             plan = SessionPlan(recorder.directory, binding, ("en",), True)
+            self.assertTrue(plan.reports_enabled)
+            self.assertEqual(binding, plan.binding)
+            self.assertEqual(recorder.directory, plan.directory)
             capture = SimpleNamespace(recorder=recorder)
             drain_waiting = threading.Event()
 
@@ -1853,7 +1858,8 @@ class WatchDrainTests(unittest.TestCase):
                     return_value=client,
                 ),
                 mock.patch.object(
-                    flight_recorder_module, "msfs_running", return_value=True,
+                    flight_recorder_module, "msfs_running",
+                    return_value=True,
                 ),
                 mock.patch.object(operation.cancel, 'wait', side_effect=observe_drain_wait),
                 analyze as analyze_session,
@@ -1896,6 +1902,229 @@ class WatchDrainTests(unittest.TestCase):
             final = operation.snapshot()
             self.assertEqual("completed", final.phase, final.detail)
             analyze_session.assert_called_once_with(recorder.directory)
+
+    def test_contextual_start_keeps_late_telemetry_report_eligible(self) -> None:
+        """Keep contextual reports open until this recorder admits telemetry.
+
+        Returns:
+            None: A Photos start owns a temporary key and real recorder without
+                blocking the photo worker; late samples remain eligible after
+                simulator exit, and initial simulator detection keeps its
+                existing report path.
+        """
+        for initially_running in (False, True):
+            with self.subTest(initially_running=initially_running):
+                with tempfile.TemporaryDirectory() as temporary:
+                    root = Path(temporary)
+                    profile_root = root / 'profile'
+                    (profile_root / 'flights').mkdir(parents=True)
+                    folder = root / 'watch'
+                    folder.mkdir()
+                    simulator_running = threading.Event()
+                    sample_admitted = threading.Event()
+                    sample_saved = threading.Event()
+                    startup_checked = threading.Event()
+                    if initially_running:
+                        simulator_running.set()
+
+                    class DelayedTelemetryClient:
+                        """Return one real sample after the fixture admits it."""
+
+                        def __init__(self) -> None:
+                            """Initialize the simulated connection state.
+
+                            Returns:
+                                None: The client starts connected only when the
+                                    simulator process was initially present.
+                            """
+                            self.handle = SimpleNamespace(
+                                value=object() if initially_running else None,
+                            )
+                            self.last_error = ''
+                            self.running = True
+                            self.pause_flags = 0
+                            self.sent = False
+
+                        def sample(self) -> tuple[FlightSample, dict[str, str]] | None:
+                            """Return valid airborne data after explicit release.
+
+                            Returns:
+                                tuple[FlightSample, dict[str, str]] | None: One
+                                    admitted telemetry observation or no data.
+                            """
+                            if not simulator_running.is_set():
+                                self.handle.value = None
+                                return None
+                            self.handle.value = object()
+                            if not sample_admitted.is_set() or self.sent:
+                                return None
+                            self.sent = True
+                            return (
+                                FlightSample(
+                                    session_elapsed_seconds=1.0,
+                                    recorded_utc='2025-01-01T00:00:00+00:00',
+                                    agl_m=50.0, vertical_speed_mps=-1.0,
+                                    on_ground=False,
+                                ),
+                                {
+                                    'simulator': 'Microsoft Flight Simulator',
+                                    'simulator_build': 'fixture',
+                                    'aircraft': 'Fixture Aircraft',
+                                },
+                            )
+
+                        def stop(self) -> None:
+                            """Release the test client's simulated handle.
+
+                            Returns:
+                                None: The recorder can publish terminal state.
+                            """
+                            self.handle.value = None
+
+                    linked_session = mock.Mock()
+                    linked_session.can_upload.return_value = True
+                    linked_session.matches_issuer.return_value = True
+                    linked_session.approved_scope.return_value = 'watcher:write'
+                    target = LinkedUploadTarget(
+                        linked_session, 'https://gallery.example.test', 7, 9,
+                        'Original Photos gallery', 'temporary contextual key',
+                    )
+                    config = watcher_state.WatcherConfig(
+                        gallery_url=target.issuer, api_key='fixture-key',
+                        watched_folder=str(folder), watch_recursive=False,
+                    )
+                    owner = mock.MagicMock()
+                    owner.view.return_value = ModeView('linked_active', None)
+                    photo_worker = mock.MagicMock()
+                    port = object()
+
+                    def simulator_status() -> bool:
+                        """Expose process detection to startup and recorder.
+
+                        Returns:
+                            bool: Whether MSFS is currently running.
+                        """
+                        startup_checked.set()
+                        return simulator_running.is_set()
+
+                    capture: watcher_desktop.DesktopCapture | None = None
+                    try:
+                        with (
+                            mock.patch.object(watcher_state, 'CONFIG_DIR', profile_root),
+                            mock.patch.object(
+                                watcher_state, 'STATE_PATH',
+                                profile_root / 'upload_state.json',
+                            ),
+                            mock.patch.object(
+                                watcher_desktop, 'msfs_running',
+                                side_effect=simulator_status,
+                            ),
+                            mock.patch.object(
+                                flight_recorder_module, 'msfs_running',
+                                side_effect=simulator_status,
+                            ),
+                            mock.patch.object(
+                                flight_recorder_module, 'SimConnectFlightClient',
+                                return_value=DelayedTelemetryClient(),
+                            ),
+                            mock.patch.object(
+                                watcher_desktop, 'WatcherThread',
+                                return_value=photo_worker,
+                            ) as worker_factory,
+                        ):
+                            capture = watcher_desktop.DesktopCapture(
+                                mock.Mock(), lambda: config, owner, lambda: target,
+                                utc_preference=mock.Mock(enabled=False),
+                            )
+                            capture._connection = mock.Mock(return_value=(
+                                config, port, target, target.binding(),
+                            ))
+
+                            def emit(level: str, message: str) -> None:
+                                """Observe recorder persistence without replacing it.
+
+                                Args:
+                                    level (str): Recorder event severity.
+                                    message (str): Recorder event text.
+                                Returns:
+                                    None: Signals after the first row is flushed.
+                                """
+                                if 'first telemetry sample saved' in message:
+                                    sample_saved.set()
+                                capture.events.put((level, message))
+
+                            capture.emit = emit
+                            capture.start_contextual(
+                                lambda _cancelled: target, threading.Event(),
+                            )
+                            recorder = capture.recorder
+                            worker = capture.worker
+                            self.assertIsNotNone(recorder)
+                            self.assertIs(photo_worker, worker)
+                            self.assertIs(target, capture.contextual_target)
+                            worker_factory.assert_called_once_with(
+                                config, capture.events, target,
+                                gui_admission=(owner, port),
+                            )
+                            worker.start.assert_called_once_with()
+                            worker.configure_drain.assert_called_once_with(
+                                recorder.directory, None, fresh_start=True,
+                            )
+                            plan = next(
+                                plan for plan in pending_sessions(
+                                    capture.root, target.binding(),
+                                ) if plan.directory == recorder.directory
+                            )
+                            self.assertTrue(plan.reports_enabled)
+                            self.assertEqual(target.binding(), plan.binding)
+                            self.assertEqual(
+                                'https://gallery.example.test #9',
+                                recorder.gallery_identity,
+                            )
+                            self.assertTrue(
+                                startup_checked.wait(PREPARATION_WAIT_SECONDS),
+                            )
+                            self.assertFalse(recorder.has_report_samples())
+                            self.assertEqual(
+                                not initially_running,
+                                plan.reports_require_telemetry,
+                            )
+                            simulator_running.set()
+                            sample_admitted.set()
+                            self.assertTrue(sample_saved.wait(PREPARATION_WAIT_SECONDS))
+                            simulator_running.clear()
+                            self.assertTrue(recorder.has_report_samples())
+                            recorder.stop()
+                            recorder.join(PREPARATION_WAIT_SECONDS)
+                            self.assertFalse(recorder.is_alive())
+                            suppress_empty_capture_reports([plan], recorder)
+                            self.assertTrue(plan.reports_enabled)
+                            self.assertTrue(recorder.verify_terminal_checkpoint())
+                    finally:
+                        if capture is not None:
+                            if capture.recorder is not None and capture.recorder.is_alive():
+                                capture.recorder.stop()
+                                capture.recorder.join(PREPARATION_WAIT_SECONDS)
+                            if capture.lease is not None:
+                                capture.lease.release()
+
+        with tempfile.TemporaryDirectory() as temporary:
+            recorder, opted_out = watcher_desktop.prepare_capture_recording(
+                Path(temporary), FlightPreferences(reports=False), 'a' * 64,
+                'Photos-only gallery', '', lambda _level, _message: None,
+                reports_require_telemetry=True,
+            )
+            self.assertFalse(opted_out.reports_enabled)
+            recorder, empty = watcher_desktop.prepare_capture_recording(
+                Path(temporary), FlightPreferences(), 'a' * 64,
+                'Photos-only gallery', '', lambda _level, _message: None,
+                reports_require_telemetry=True,
+            )
+            self.assertTrue(empty.reports_enabled)
+            recorder.stop()
+            suppress_empty_capture_reports([empty], recorder)
+            self.assertFalse(empty.reports_enabled)
+            self.assertTrue(SessionPlan.load(empty.directory).reports_enabled)
 
     def test_update_continuation_rejects_changed_or_frozen_boundary(self) -> None:
         """Require the exact original folder, recursion and open cutoff state.
