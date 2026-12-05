@@ -15,7 +15,7 @@
 # This diagnostic has read-only repository access and cannot publish CI status.
 # Experiment procedure and fail-closed coverage: docs/CI_ISSUE_476_EXPERIMENT.md.
 name: Issue 476 grouped FULL experiment
-run-name: ${{ format('Issue 476 {0} A={1} W={2}', inputs.experiment_sample_id, inputs.candidate_sha, inputs.workflow_sha) }}
+run-name: ${{ format('Issue 476 {0}/{1} A={2} W={3}', inputs.db_grouping, inputs.portable_variant, inputs.candidate_sha, inputs.workflow_sha) }}
 
 on:
   workflow_call:
@@ -47,6 +47,10 @@ on:
         description: ASCII slug retained in summaries, artifacts and run name.
         required: true
         type: string
+      portable_variant:
+        description: Existing portable owner shape; partitioned mode has the same IDs and skip proof.
+        required: true
+        type: string
 
 # Default GITHUB_TOKEN scope. A job-level permissions block replaces this
 # default; permissions omitted from that block receive no access.
@@ -58,7 +62,7 @@ permissions:
 
 # Isolate samples by W and selected experiment shape.
 concurrency:
-  group: gallery-experiment-${{ inputs.workflow_sha }}-${{ inputs.experiment_sample_id }}-${{ inputs.db_grouping }}
+  group: gallery-experiment-${{ inputs.workflow_sha }}-${{ inputs.experiment_sample_id }}-${{ inputs.db_grouping }}-${{ inputs.portable_variant }}
   cancel-in-progress: true
 
 # The helper actions use Node 24; node-version below selects the separate test runtime.
@@ -67,6 +71,9 @@ concurrency:
 # individual values; expressions are resolved by Actions before execution.
 env:
   PHP_GALLERY_SOURCE_BASE: ${{ inputs.base_sha }}
+  ISSUE_476_CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+  ISSUE_476_WORKFLOW_SHA: ${{ inputs.workflow_sha }}
+  ISSUE_476_SAMPLE_ID: ${{ inputs.experiment_sample_id }}
 
 # Jobs form a dependency graph: needs orders jobs and exposes their outputs.
 # Steps inside one job run sequentially on that job's runner.
@@ -118,6 +125,7 @@ jobs:
           EXPECTED_WORKFLOW_SHA: ${{ inputs.workflow_sha }}
           EXPECTED_SAMPLE: ${{ inputs.experiment_sample_id }}
           EXPECTED_GROUPING: ${{ inputs.db_grouping }}
+          EXPECTED_PORTABLE_VARIANT: ${{ inputs.portable_variant }}
         run: |
           set -euo pipefail
           actual="$(git rev-parse HEAD)"
@@ -161,6 +169,11 @@ jobs:
             echo 'BLOCKED db_grouping must be two or four.' >&2
             exit 1
           fi
+          if [[ "${EXPECTED_PORTABLE_VARIANT}" != 'monolithic' \
+            && "${EXPECTED_PORTABLE_VARIANT}" != 'partitioned' ]]; then
+            echo 'BLOCKED portable_variant must be monolithic or partitioned.' >&2
+            exit 1
+          fi
           if [[ ! "${EXPECTED_SAMPLE}" =~ ^[A-Za-z0-9._-]{1,48}$ ]]; then
             echo 'BLOCKED sample identifier must be a short ASCII slug.' >&2
             exit 1
@@ -198,14 +211,26 @@ jobs:
             sed -n '1,150p' cache/test-audit/latest.md
           fi
 
+      - name: Record report provenance
+        if: always()
+        shell: bash
+        env:
+          OWNER_ID: grouped-candidate-preflight
+          BASE_SHA: ${{ inputs.base_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p cache/test-audit
+          php -r '$identity = ["schema" => "issue-476-provenance-v1", "owner" => getenv("OWNER_ID"), "A" => getenv("ISSUE_476_CANDIDATE_SHA"), "P" => getenv("BASE_SHA"), "W" => getenv("ISSUE_476_WORKFLOW_SHA"), "sample" => getenv("ISSUE_476_SAMPLE_ID")]; $json = json_encode($identity, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . PHP_EOL; if (file_put_contents("cache/test-audit/issue-476-provenance.json", $json) === false) { throw new RuntimeException("Could not write experiment provenance."); }'
+
       # Keep reports even on failure so a blocked candidate has actionable
       # evidence rather than only an exit code.
       - name: Upload preflight diagnostics
         if: always()
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: candidate-preflight
+          name: issue-476-candidate-preflight
           path: |
+            cache/test-audit/issue-476-provenance.json
             cache/test-audit/latest.json
             cache/test-audit/latest.md
             cache/test-audit/**/manifest.log
@@ -266,13 +291,26 @@ jobs:
       - name: Central whole-tree source contracts
         run: php scripts/audit.php --profile=source-contracts
 
+      - name: Record report provenance
+        if: always()
+        shell: bash
+        env:
+          OWNER_ID: shared-source-contracts
+          BASE_SHA: ${{ inputs.base_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p cache/test-audit
+          php -r '$identity = ["schema" => "issue-476-provenance-v1", "owner" => getenv("OWNER_ID"), "A" => getenv("ISSUE_476_CANDIDATE_SHA"), "P" => getenv("BASE_SHA"), "W" => getenv("ISSUE_476_WORKFLOW_SHA"), "sample" => getenv("ISSUE_476_SAMPLE_ID")]; $json = json_encode($identity, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . PHP_EOL; if (file_put_contents("cache/test-audit/issue-476-provenance.json", $json) === false) { throw new RuntimeException("Could not write experiment provenance."); }'
+
       # Upload complete central source evidence whether the owner passes or fails.
       - name: Retain complete source diagnostics
         if: always()
         uses: actions/upload-artifact@v7.0.1
         with:
           name: shared-source-contracts
-          path: cache/test-audit/**/*
+          path: |
+            cache/test-audit/**/*
+            cache/test-audit/issue-476-provenance.json
           if-no-files-found: error
           retention-days: 7
 
@@ -281,7 +319,7 @@ jobs:
   portable:
     # Portable fixtures need no disposable DB or generated-state result; start
     # beside preflight so they cannot queue behind the twenty PHP shard jobs.
-    name: Portable Node and WinApp
+    name: Portable Node and WinApp (${{ inputs.portable_variant }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -291,6 +329,14 @@ jobs:
       GALLERY_WORKFLOW_BROWSER: disabled
       PHP_GALLERY_REQUIRE_PILLOW: '1'
       PHP_GALLERY_FLIGHT_REPORT_QA_DIR: cache/test-audit/flight-report-samples
+      PHP_GALLERY_EXPERIMENT_VARIANT: ${{ inputs.portable_variant }}
+      PHP_GALLERY_EXPERIMENT_CANDIDATE: ${{ inputs.candidate_sha }}
+      PHP_GALLERY_EXPERIMENT_BASE: ${{ inputs.base_sha }}
+      PHP_GALLERY_EXPERIMENT_WORKFLOW: ${{ inputs.workflow_sha }}
+      PHP_GALLERY_EXPERIMENT_WORKFLOW_REF: ${{ github.workflow_ref }}
+      PHP_GALLERY_EXPERIMENT_CANDIDATE_DIR: ${{ github.workspace }}/candidate
+      PHP_GALLERY_EXPERIMENT_TOOLS_DIR: ${{ github.workspace }}/experiment-tools
+      PHP_GALLERY_EXPERIMENT_SAMPLE_ID: ${{ inputs.experiment_sample_id }}
     steps:
 
       # Check out the selected snapshot; with.ref pins source identity where set.
@@ -298,7 +344,15 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ inputs.candidate_sha }}
+          path: candidate
           fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.workflow_sha }}
+          path: experiment-tools
+          persist-credentials: false
 
       # Provision the PHP runtime/extensions used by the following central helper.
       # coverage: none avoids collecting code-coverage instrumentation here.
@@ -325,25 +379,39 @@ jobs:
 
       # Use the constrained core profile without adding Qt to this portable owner.
       - name: Install declared WinApp core test dependencies
+        working-directory: candidate
         run: |
           python -m pip install --disable-pip-version-check -r winapp/requirements-core.txt
           python -m pip check
 
-      # Delegate every registered portable fixture to the central profile and
-      # provide the exact setup-python executable for its child processes.
-      - name: Central portable Node and WinApp coverage
+      # Use the verified W helper to preserve exact identity, skips and partition proof.
+      - name: Run exact-candidate portable owner
         env:
           PHP_GALLERY_PYTHON: ${{ steps.python.outputs.python-path }}
-        run: php scripts/audit.php --profile=portable
+        run: node experiment-tools/.github/scripts/issue-476-portable-experiment.mjs
+
+      - name: Record report provenance
+        if: always()
+        shell: bash
+        env:
+          OWNER_ID: portable-node-winapp
+          BASE_SHA: ${{ inputs.base_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p candidate/cache/test-audit
+          php -r '$identity = ["schema" => "issue-476-provenance-v1", "owner" => getenv("OWNER_ID"), "A" => getenv("ISSUE_476_CANDIDATE_SHA"), "P" => getenv("BASE_SHA"), "W" => getenv("ISSUE_476_WORKFLOW_SHA"), "sample" => getenv("ISSUE_476_SAMPLE_ID")]; $json = json_encode($identity, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . PHP_EOL; if (file_put_contents("candidate/cache/test-audit/issue-476-provenance.json", $json) === false) { throw new RuntimeException("Could not write experiment provenance."); }'
 
       # Retain portable outcomes and diagnostics independently of PHP shard logs.
       - name: Retain exact-candidate portable evidence
         if: always()
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: portable-node-winapp
-          path: cache/test-audit/**/*
-          if-no-files-found: error
+          name: issue-476-full-portable-${{ inputs.portable_variant }}-${{ inputs.experiment_sample_id }}
+          path: |
+            candidate/cache/test-audit/**/*
+            candidate/cache/test-audit/issue-476-provenance.json
+            experiment-tools/issue-476-*.json
+          if-no-files-found: ignore
           retention-days: 7
 
   # Required real package-builder checks on Linux and Windows. Each matrix
@@ -385,13 +453,26 @@ jobs:
       - name: Central mandatory package policy, smoke and complete folder/ZIP integrity
         run: php scripts/audit.php --suite=production-package
 
+      - name: Record report provenance
+        if: always()
+        shell: bash
+        env:
+          OWNER_ID: production-package-${{ runner.os }}
+          BASE_SHA: ${{ inputs.base_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p cache/test-audit
+          php -r '$identity = ["schema" => "issue-476-provenance-v1", "owner" => getenv("OWNER_ID"), "A" => getenv("ISSUE_476_CANDIDATE_SHA"), "P" => getenv("BASE_SHA"), "W" => getenv("ISSUE_476_WORKFLOW_SHA"), "sample" => getenv("ISSUE_476_SAMPLE_ID")]; $json = json_encode($identity, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . PHP_EOL; if (file_put_contents("cache/test-audit/issue-476-provenance.json", $json) === false) { throw new RuntimeException("Could not write experiment provenance."); }'
+
       # Keep each OS result in a distinct artifact for exact-owner verification.
       - name: Upload exact-candidate packaging evidence and timings
         if: always()
         uses: actions/upload-artifact@v7.0.1
         with:
           name: production-package-${{ runner.os }}
-          path: cache/test-audit/**/*
+          path: |
+            cache/test-audit/**/*
+            cache/test-audit/issue-476-provenance.json
           if-no-files-found: error
           retention-days: 7
 
@@ -747,8 +828,45 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/issue476-all-runtime-evidence
 
+      - name: Download non-shard owner provenance
+        uses: actions/download-artifact@v8.0.1
+        with:
+          name: issue-476-candidate-preflight
+          path: ${{ runner.temp }}/issue476-owner-evidence/preflight
+
+      - name: Download source-contract owner provenance
+        uses: actions/download-artifact@v8.0.1
+        with:
+          name: shared-source-contracts
+          path: ${{ runner.temp }}/issue476-owner-evidence/source
+
+      - name: Download portable owner provenance
+        uses: actions/download-artifact@v8.0.1
+        with:
+          name: issue-476-full-portable-${{ inputs.portable_variant }}-${{ inputs.experiment_sample_id }}
+          path: ${{ runner.temp }}/issue476-owner-evidence/portable
+
+      - name: Download Linux package owner provenance
+        uses: actions/download-artifact@v8.0.1
+        with:
+          name: production-package-Linux
+          path: ${{ runner.temp }}/issue476-owner-evidence/package-linux
+
+      - name: Download Windows package owner provenance
+        uses: actions/download-artifact@v8.0.1
+        with:
+          name: production-package-Windows
+          path: ${{ runner.temp }}/issue476-owner-evidence/package-windows
+
+      - name: Download browser owner provenance
+        uses: actions/download-artifact@v8.0.1
+        with:
+          name: required-chromium
+          path: ${{ runner.temp }}/issue476-owner-evidence/browser
+
       # Verify exact report identity and complete 4-way shard coverage from A.
       - name: Verify the full logical owner inventory
+        id: logical-owner-inventory
         env:
           RESULTS: ${{ toJSON(needs) }}
           CANDIDATE_SHA: ${{ inputs.candidate_sha }}
@@ -759,9 +877,12 @@ jobs:
           HOSTED_FULL_REQUIRED_NAMES_JSON: ${{ needs.preflight.outputs.hosted_full_required_names_json }}
           DB_EVIDENCE_ROOT: ${{ runner.temp }}/issue476-all-db-evidence
           RUNTIME_EVIDENCE_ROOT: ${{ runner.temp }}/issue476-all-runtime-evidence
+          OWNER_EVIDENCE_ROOT: ${{ runner.temp }}/issue476-owner-evidence
+          PORTABLE_VARIANT: ${{ inputs.portable_variant }}
         run: |
           node --input-type=module <<'NODE'
           import {appendFileSync, readFileSync} from 'node:fs';
+          import {createHash} from 'node:crypto';
           import path from 'node:path';
 
           const needs = JSON.parse(process.env.RESULTS);
@@ -778,9 +899,88 @@ jobs:
             ['public_widget_persistence_browser_test.php',
               'SKIP public widget persistence browser explicitly disabled by GALLERY_WORKFLOW_BROWSER'],
           ]);
+          // Frozen A/P run #607 skip fingerprints. Canonical input is the sorted
+          // compact JSON array of {id,status,reason}; php-regression.log supplies
+          // the reason because the structured child rows omit it.
+          const baselineSkipFingerprints = {
+            database: {
+              mysql: {
+                1: '05eb0f7772d53f0ba0a962eea9347ea4121ddc7651c8105942be65a862f258fd',
+              },
+              mariadb: {
+                1: 'f8071c131a14f9a6d668c2d35a17ce881891150de09aadda311fa3d9fb5192d2',
+              },
+              empty: '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945',
+            },
+            runtime: {
+              1: '158db4e5a66160e82566eb2734f2a69e582c128e57caaaa71c833c5bf0799fdb',
+              2: 'ba92b12545a6861105ea0d056b710db77044617778102074393919f81a3c0d89',
+              3: '32864972646ea8aa6f75ebf37ba83dd171da3d8d0def7d210654963743d03f5e',
+              4: 'ea38fcbc44a0bf2b7db3e32429d66989f8407a03ea958940fa7a3366b44e4fe7',
+            },
+          };
           if (new Set(expectedNames).size !== expectedNames.length) {
             errors.push('candidate PHP test inventory contains duplicate identities');
           }
+          const ownerReports = [
+            ['grouped-candidate-preflight', 'issue-476-candidate-preflight', 'preflight'],
+            ['shared-source-contracts', 'shared-source-contracts', 'source'],
+            ['portable-node-winapp',
+              `issue-476-full-portable-${process.env.PORTABLE_VARIANT}-${process.env.SAMPLE_ID}`,
+              'portable', 'candidate/cache/test-audit/issue-476-provenance.json'],
+            ['production-package-Linux', 'production-package-Linux', 'package-linux'],
+            ['production-package-Windows', 'production-package-Windows', 'package-windows'],
+            ['required-chromium', 'required-chromium', 'browser'],
+          ];
+          for (const [owner, artifact, directory, provenancePath] of ownerReports) {
+            const evidenceRoot = path.join(process.env.OWNER_EVIDENCE_ROOT, directory);
+            const provenance = JSON.parse(readFileSync(
+              path.join(evidenceRoot, provenancePath ?? 'issue-476-provenance.json'), 'utf8'));
+            const checks = [
+              [provenance.schema === 'issue-476-provenance-v1', 'provenance schema differs'],
+              [provenance.owner === owner, 'provenance owner differs'],
+              [provenance.A === candidate, 'provenance A differs'],
+              [provenance.P === base, 'provenance P differs'],
+              [provenance.W === workflow, 'provenance W differs'],
+              [provenance.sample === process.env.SAMPLE_ID, 'provenance sample differs'],
+            ];
+            for (const [passed, reason] of checks) {
+              if (!passed) errors.push(`${artifact}: ${reason}`);
+            }
+            summary.push(`- ${artifact} report provenance: ${checks.every(([passed]) => passed) ? 'verified' : 'BLOCKED'}`);
+          }
+          const portableMetadata = JSON.parse(readFileSync(path.join(
+            process.env.OWNER_EVIDENCE_ROOT, 'portable', 'experiment-tools',
+            'issue-476-portable-experiment.json'), 'utf8'));
+          const portableTasks = portableMetadata.outcomes.flatMap(outcome =>
+            outcome.report?.tasks ?? []);
+          const requiredPortableIds = process.env.PORTABLE_VARIANT === 'partitioned'
+            ? ['node-full', 'winapp-partitioned']
+            : ['node-full', 'winapp'];
+          const portableChecks = [
+            [portableMetadata.candidate_sha === candidate, 'portable metadata A differs'],
+            [portableMetadata.source_base === base, 'portable metadata P differs'],
+            [portableMetadata.workflow_sha === workflow, 'portable metadata W differs'],
+            [portableMetadata.sample_id === process.env.SAMPLE_ID, 'portable metadata sample differs'],
+            [portableMetadata.variant === process.env.PORTABLE_VARIANT, 'portable variant differs'],
+            [portableMetadata.node_tests_required === true, 'Node tests are not required'],
+            [portableMetadata.outcomes.length > 0
+              && portableMetadata.outcomes.every(outcome => outcome.status === 0
+                && outcome.report?.status === 'PASS'), 'portable audit command failed'],
+            [requiredPortableIds.every(id => portableTasks.some(task =>
+              task.id === id && task.status === 'PASS')), 'required portable task report is missing'],
+            [portableMetadata.verified_coverage?.node_test_count > 0
+              && portableMetadata.verified_coverage?.winapp_test_count === 2230
+              && portableMetadata.verified_coverage?.winapp_skip_count === 447,
+              'portable inventory/skip proof is missing'],
+            [process.env.PORTABLE_VARIANT !== 'partitioned'
+              || portableMetadata.verified_coverage?.partition_count > 0,
+              'portable partition proof is missing'],
+          ];
+          for (const [passed, reason] of portableChecks) {
+            if (!passed) errors.push(`portable evidence: ${reason}`);
+          }
+          summary.push(`- portable ID/skip proof (${process.env.PORTABLE_VARIANT}): ${portableChecks.every(([passed]) => passed) ? 'verified' : 'BLOCKED'}`);
           const requiredJobs = [
             'preflight', 'source-contracts', 'portable', 'browser-tests',
           ];
@@ -842,14 +1042,34 @@ jobs:
             const passedTests = childTests.filter((test) => test.status === 'PASS');
             const expectedShardNames = expectedNames.filter((name, offset) =>
               (offset % 4) === (expected.shard - 1));
-            const allowedSkipContext = kind === 'runtime'
-              || (kind === 'database' && expected.database !== 'mysql:8.4');
-            const skipOutcomesAreAuthorized = skippedTests.every((test) => {
-              const reason = allowedBrowserSkips.get(test.name);
-              return allowedSkipContext && reason !== undefined
-                && phpRegressionLog.includes(reason)
-                && test.exit_code === 0 && test.timed_out === false;
-            });
+            const regressionLines = phpRegressionLog.split(/\r?\n/);
+            const skipRecords = skippedTests.map((test) => {
+              const marker = `[SKIP] ${test.name} `;
+              const markerIndex = regressionLines.findIndex((line) => line.startsWith(marker));
+              const continuation = markerIndex >= 0 ? regressionLines[markerIndex + 1] ?? '' : '';
+              const colonSkip = continuation.lastIndexOf('SKIP: ');
+              const plainSkip = continuation.lastIndexOf('SKIP ');
+              const reasonIndex = Math.max(colonSkip, plainSkip);
+              if (markerIndex < 0 || reasonIndex < 0) {
+                throw new Error(`${expected.owner}: skipped test lacks its exact log continuation`);
+              }
+              return {
+                id: test.name,
+                status: test.status,
+                reason: continuation.slice(reasonIndex + (reasonIndex === colonSkip ? 6 : 5)).trim(),
+              };
+            }).sort((left, right) => left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+            const skipFingerprint = createHash('sha256')
+              .update(JSON.stringify(skipRecords), 'utf8').digest('hex');
+            let expectedSkipFingerprint = baselineSkipFingerprints.database.empty;
+            if (kind === 'database' && expected.shard === 1) {
+              const databaseFamily = expected.database.startsWith('mysql:') ? 'mysql' : 'mariadb';
+              expectedSkipFingerprint = baselineSkipFingerprints.database[databaseFamily][1];
+            } else if (kind === 'runtime') {
+              expectedSkipFingerprint = baselineSkipFingerprints.runtime[expected.shard];
+            }
+            const skipOutcomesAreAuthorized = skipFingerprint === expectedSkipFingerprint
+              && skippedTests.every((test) => test.exit_code === 0 && test.timed_out === false);
             const checks = [
               [identity.A === candidate, 'artifact A differs'],
               [identity.P === base, 'artifact P differs'],
@@ -975,6 +1195,7 @@ jobs:
 
       # Recheck required native owner job results, including the two packaging OS entries.
       - name: Refuse failed, blocked, missing or skipped native owners
+        id: native-owner-aggregate
         env:
           RESULTS: ${{ toJSON(needs) }}
         run: |
@@ -987,6 +1208,95 @@ jobs:
             `Native owner aggregate:\n${required.map(owner => `- ${owner}: ${results[owner]?.result ?? 'MISSING'}`).join('\n')}\n`);
           if (bad.length) throw new Error('BLOCKED required CI owners: ' + bad.join(', '));
           NODE
+
+      - name: Retain structured grouped diagnostic aggregate
+        if: always()
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          CANDIDATE_SHA: ${{ inputs.candidate_sha }}
+          SOURCE_BASE: ${{ inputs.base_sha }}
+          WORKFLOW_SHA: ${{ inputs.workflow_sha }}
+          SAMPLE_ID: ${{ inputs.experiment_sample_id }}
+          GROUPING: ${{ inputs.db_grouping }}
+          PORTABLE_VARIANT: ${{ inputs.portable_variant }}
+          INVENTORY_RESULT: ${{ steps.logical-owner-inventory.outcome }}
+          NATIVE_AGGREGATE_RESULT: ${{ steps.native-owner-aggregate.outcome }}
+          AGGREGATE_ROOT: ${{ runner.temp }}/issue476-aggregate
+        run: |
+          node --input-type=module <<'NODE'
+          import {mkdirSync, writeFileSync} from 'node:fs';
+          import path from 'node:path';
+
+          const needs = JSON.parse(process.env.RESULTS);
+          const owners = [
+            {id: 'candidate-preflight', result: needs.preflight?.result ?? 'MISSING'},
+            {id: 'shared-source-contracts', result: needs['source-contracts']?.result ?? 'MISSING'},
+            {id: 'portable-node-winapp', result: needs.portable?.result ?? 'MISSING'},
+            {id: 'production-package/Linux', result: needs['production-package']?.result ?? 'MISSING'},
+            {id: 'production-package/Windows', result: needs['production-package']?.result ?? 'MISSING'},
+            {id: 'required-chromium', result: needs['browser-tests']?.result ?? 'MISSING'},
+          ];
+          const shardJobs = [
+            {family: 'real-database-browser', database: 'mysql:8.4'},
+            {family: 'real-database-browser', database: 'mariadb:10.11'},
+            {family: 'real-database-browser', database: 'mariadb:11.4'},
+          ];
+          const logicalShards = [];
+          for (const group of shardJobs) {
+            for (let shard = 1; shard <= 4; shard += 1) {
+              logicalShards.push({
+                id: `${group.family}/${group.database}/shard-${shard}`,
+                grouped_job_result: needs[group.family]?.result ?? 'MISSING',
+                evidence_result: process.env.INVENTORY_RESULT === 'success' ? 'verified' : 'BLOCKED',
+              });
+            }
+          }
+          for (const runtime of [
+            {php: '8.1', normalization: 'unicode'},
+            {php: '8.5', normalization: 'ascii'},
+          ]) {
+            for (let shard = 1; shard <= 4; shard += 1) {
+              logicalShards.push({
+                id: `runtime-compatibility/PHP-${runtime.php}/${runtime.normalization}/shard-${shard}`,
+                grouped_job_result: needs['runtime-compatibility']?.result ?? 'MISSING',
+                evidence_result: process.env.INVENTORY_RESULT === 'success' ? 'verified' : 'BLOCKED',
+              });
+            }
+          }
+          const aggregateResult = process.env.INVENTORY_RESULT === 'success'
+            && process.env.NATIVE_AGGREGATE_RESULT === 'success'
+            ? 'success' : 'BLOCKED';
+          const report = {
+            schema: 'issue-476-grouped-diagnostic-v1',
+            qualification: 'diagnostic-only; protected FULL not performed',
+            identity: {
+              A: process.env.CANDIDATE_SHA,
+              P: process.env.SOURCE_BASE,
+              W: process.env.WORKFLOW_SHA,
+              sample: process.env.SAMPLE_ID,
+              db_grouping: process.env.GROUPING,
+              portable_variant: process.env.PORTABLE_VARIANT,
+            },
+            native_owners: owners,
+            logical_shards: logicalShards,
+            logical_shard_count: logicalShards.length,
+            inventory_verification: process.env.INVENTORY_RESULT || 'MISSING',
+            native_aggregate_verification: process.env.NATIVE_AGGREGATE_RESULT || 'MISSING',
+            aggregate_result: aggregateResult,
+          };
+          mkdirSync(process.env.AGGREGATE_ROOT, {recursive: true});
+          writeFileSync(path.join(process.env.AGGREGATE_ROOT,
+            'issue-476-diagnostic-aggregate.json'), JSON.stringify(report, null, 2) + '\n');
+          NODE
+
+      - name: Upload structured grouped diagnostic aggregate
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: issue-476-diagnostic-aggregate-${{ inputs.experiment_sample_id }}
+          path: ${{ runner.temp }}/issue476-aggregate/issue-476-diagnostic-aggregate.json
+          if-no-files-found: error
+          retention-days: 7
   # Dedicated required Chromium fixtures use loopback assets and production
   # UI code. Real database/application journeys remain in their DB owners.
   browser-tests:
@@ -1047,6 +1357,17 @@ jobs:
       - name: Central required browser audit
         run: php scripts/audit.php --suite=browser-map
 
+      - name: Record report provenance
+        if: always()
+        shell: bash
+        env:
+          OWNER_ID: required-chromium
+          BASE_SHA: ${{ inputs.base_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p cache/test-audit
+          php -r '$identity = ["schema" => "issue-476-provenance-v1", "owner" => getenv("OWNER_ID"), "A" => getenv("ISSUE_476_CANDIDATE_SHA"), "P" => getenv("BASE_SHA"), "W" => getenv("ISSUE_476_WORKFLOW_SHA"), "sample" => getenv("ISSUE_476_SAMPLE_ID")]; $json = json_encode($identity, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR) . PHP_EOL; if (file_put_contents("cache/test-audit/issue-476-provenance.json", $json) === false) { throw new RuntimeException("Could not write experiment provenance."); }'
+
       # Keep the central browser log and per-fixture diagnostics on every outcome.
       - name: Upload compact browser audit reports
         if: always()
@@ -1056,6 +1377,7 @@ jobs:
           # Keep the central browser fixture log in the uploaded artifact on failure.
           path: |
             cache/test-audit/**/*
+            cache/test-audit/issue-476-provenance.json
             cache/test-audit/latest.json
             cache/test-audit/latest.md
             cache/test-audit/**/browser-map.log

@@ -18,7 +18,7 @@
 # A separate advisory_macos dispatch runs only macOS packaging and cannot
 # publish the required aggregate or block the caller's integration.
 name: Isolated gallery workflows
-run-name: ${{ inputs.full_experiment && format('Issue 476 grouped FULL {0} A={1} P={2} W={3} sample={4}', inputs.db_grouping, inputs.checkout_ref, inputs.source_base, github.sha, inputs.experiment_sample_id) || inputs.portable_experiment && format('Issue 476 portable {0} A={1} P={2} W={3} sample={4}', inputs.portable_variant, inputs.checkout_ref, inputs.source_base, github.sha, inputs.experiment_sample_id) || inputs.advisory_macos && format('Advisory macOS package {0}', inputs.checkout_ref) || 'Isolated gallery workflows' }}
+run-name: ${{ inputs.full_experiment && format('Issue 476 grouped FULL {0}/{1} A={2} P={3} W={4} sample={5}', inputs.db_grouping, inputs.portable_variant, inputs.checkout_ref, inputs.source_base, github.sha, inputs.experiment_sample_id) || inputs.portable_experiment && format('Issue 476 portable {0} A={1} P={2} W={3} sample={4}', inputs.portable_variant, inputs.checkout_ref, inputs.source_base, github.sha, inputs.experiment_sample_id) || inputs.advisory_macos && format('Advisory macOS package {0}', inputs.checkout_ref) || 'Isolated gallery workflows' }}
 
 # Entry points and typed inputs: these select when this workflow can run.
 on:
@@ -169,6 +169,7 @@ jobs:
       # Provision the PHP runtime/extensions used by the following central helper.
       # coverage: none avoids collecting code-coverage instrumentation here.
       - uses: shivammathur/setup-php@v2
+        if: ${{ !inputs.full_experiment }}
         with:
           php-version: '8.5'
           extensions: zip, mbstring
@@ -177,6 +178,7 @@ jobs:
       # Select the Node runtime for repository MJS helpers/fixtures.
       # Package-manager caching is disabled for this framework-free source checkout.
       - uses: actions/setup-node@v7.0.0
+        if: ${{ !inputs.full_experiment }}
         with:
           node-version: '22'
           package-manager-cache: false
@@ -273,6 +275,7 @@ jobs:
       # Refuse stale runtime/inventory/manifest and workflow/source contracts.
       # Qualification checks prepared inputs; it does not regenerate them.
       - name: Central candidate preflight (read only)
+        if: ${{ !inputs.full_experiment }}
         run: php scripts/audit.php --profile=candidate-preflight
 
       # Print only the compact central failure report; detailed child evidence
@@ -288,7 +291,7 @@ jobs:
       # Keep reports even on failure so a blocked candidate has actionable
       # evidence rather than only an exit code.
       - name: Upload preflight diagnostics
-        if: always()
+        if: ${{ always() && !inputs.full_experiment }}
         uses: actions/upload-artifact@v7.0.1
         with:
           name: candidate-preflight
@@ -537,6 +540,7 @@ jobs:
       workflow_sha: ${{ github.sha }}
       db_grouping: ${{ inputs.db_grouping }}
       experiment_sample_id: ${{ inputs.experiment_sample_id }}
+      portable_variant: ${{ inputs.portable_variant }}
 
   # Required real package-builder checks on Linux and Windows. Each matrix
   # entry is a separate runner/job with its own integrity evidence.
@@ -1095,6 +1099,7 @@ jobs:
           SOURCE_BASE: ${{ inputs.source_base }}
           WORKFLOW_SHA: ${{ github.sha }}
           GROUPING: ${{ inputs.db_grouping }}
+          PORTABLE_VARIANT: ${{ inputs.portable_variant }}
           SAMPLE_ID: ${{ inputs.experiment_sample_id }}
         run: |
           node --input-type=module <<'NODE'
@@ -1106,6 +1111,7 @@ jobs:
             '## Issue 476 grouped diagnostic result\n\n'
             +'- Protected FULL qualification: not performed\n'
             +`- Shards per runner: ${process.env.GROUPING}\n`
+            +`- Portable variant: ${process.env.PORTABLE_VARIANT}\n`
             +`- Sample: ${process.env.SAMPLE_ID}\n`
             +`- A: ${process.env.CANDIDATE_SHA}\n- P: ${process.env.SOURCE_BASE}\n- W: ${process.env.WORKFLOW_SHA}\n`
             +owners.map(owner=>`- ${owner}: ${results[owner]?.result ?? 'MISSING'}`).join('\n')+'\n');
