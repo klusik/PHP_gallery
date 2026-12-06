@@ -42,6 +42,7 @@ def apply_watcher_translation_extensions(translations: dict[str, dict[str, str]]
             'edit_description': 'Edit description',
             'edit_confirm': '✓ Save',
             'edit_online': 'This change is saved to the online gallery.',
+            'edit_saving': 'Saving the change to the online gallery…',
             'edit_requires_approval': 'Editing needs a current server and '
                                       'separate gallery-edit approval.',
             'approve_edit': 'Approve gallery editing…',
@@ -65,6 +66,7 @@ def apply_watcher_translation_extensions(translations: dict[str, dict[str, str]]
             'edit_description': 'Upravit popis',
             'edit_confirm': '✓ Uložit',
             'edit_online': 'Tato změna se uloží i do online galerie.',
+            'edit_saving': 'Ukládám změnu do online galerie…',
             'edit_requires_approval': 'Úpravy vyžadují aktuální server a '
                                       'samostatné schválení úprav galerie.',
             'approve_edit': 'Schválit úpravy galerie…',
@@ -89,6 +91,7 @@ def apply_watcher_translation_extensions(translations: dict[str, dict[str, str]]
             'edit_confirm': '✓ Speichern',
             'edit_online': 'Diese Änderung wird in der Online-Galerie '
                            'gespeichert.',
+            'edit_saving': 'Änderung wird in der Online-Galerie gespeichert…',
             'edit_requires_approval': 'Bearbeitung erfordert einen aktuellen '
                                       'Server und eine eigene Freigabe für '
                                       'Galerieänderungen.',
@@ -114,6 +117,7 @@ def apply_watcher_translation_extensions(translations: dict[str, dict[str, str]]
             'edit_description': 'Redigera beskrivning',
             'edit_confirm': '✓ Spara',
             'edit_online': 'Ändringen sparas i onlinegalleriet.',
+            'edit_saving': 'Sparar ändringen i onlinegalleriet…',
             'edit_requires_approval': 'Redigering kräver en aktuell server och '
                                       'separat godkännande för galleriändringar.',
             'approve_edit': 'Godkänn galleriredigering…',

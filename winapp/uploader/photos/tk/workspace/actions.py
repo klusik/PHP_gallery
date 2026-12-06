@@ -561,7 +561,7 @@ class PhotosWorkspaceActionsMixin:
         gallery_id = self._selected_gallery_id
         if session is not None and gallery_id is not None:
             anchor = self._context_event(self._gallery_title_label)
-            card = self._open_context(anchor)
+            card = self._open_context(anchor, style='GalleryContext.TFrame')
             self._begin_gallery_edit(card, session, gallery_id, 'title')
         return 'break'
     def _begin_gallery_edit(
@@ -736,6 +736,12 @@ class PhotosWorkspaceActionsMixin:
         self._run_context(
             card, write, lambda: self._show_gallery_editor(
                 card, session, snapshot, field, draft=value, failure='edit_uncertain',
+            ),
+            pending=(
+                lambda active_card: self._context_pending(
+                    active_card, self._text('edit_saving'),
+                )
+                if field == 'title' else None
             ),
         )
     def _save_gallery_switch(
@@ -1355,6 +1361,9 @@ class PhotosWorkspaceActionsMixin:
                     card,
                     lambda: self._change_gallery(session, detail, choice, cancel, card),
                     lambda: self._visibility_done(card, detail.gallery_id, False),
+                    pending=lambda active_card: self._context_pending(
+                        active_card, self._text('visibility_saving'),
+                    ),
                 ),
             )
         self._place_context(card)
@@ -1405,6 +1414,9 @@ class PhotosWorkspaceActionsMixin:
 
         self._run_context(
             card, write, lambda: self._visibility_done(card, gallery_id, False),
+            pending=lambda active_card: self._context_pending(
+                active_card, self._text('photo_visibility_saving'),
+            ),
         )
     def _visibility_done(self, card: GlassCard, gallery_id: int, saved: bool) -> None:
         """Refresh authoritative media after either a confirmed or uncertain edit.
@@ -1587,6 +1599,9 @@ class PhotosWorkspaceActionsMixin:
             card, create,
             lambda: self._finish_photos_create_recovery(
                 card, dispatch, session, parent_id, title,
+            ),
+            pending=lambda active_card: self._context_pending(
+                active_card, self._text('create_saving'),
             ),
         )
     def _finish_photos_create_dispatch(self, dispatch: CreateDispatch) -> None:

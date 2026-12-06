@@ -239,6 +239,12 @@ _MODAL_SCRIM_ALPHA = 104
 # inner layer use 22/34 alpha to define the edge without a hard outline.
 _RAISED_SHADOW_LAYERS = ((6, 3, 22), (3, 2, 34))
 
+# Purpose: Keep raised Photos contexts distinct from dark gallery imagery.
+# Type: int. Units: Tk border pixels. Scope: one gallery-related context card.
+# Consumers: GalleryContext.TFrame. Rationale: A one-pixel theme-line edge
+# remains subtle while separating the card from dark gallery thumbnails.
+_GALLERY_CONTEXT_BORDER_WIDTH = 1
+
 # Purpose: Make inline progress secondary to the task it describes.
 # Type: int. Units: Tk pixels. Scope: compact gallery and updater tracks.
 # Consumers: configure_theme. Rationale: 5 px differentiates the progress
@@ -1131,6 +1137,11 @@ def configure_theme(root: tk.Misc) -> None:
                     foreground=colors["ink"])
     style.configure("Card.TFrame", background=colors["card_surface"],
                     relief="flat", borderwidth=0, padding=0)
+    style.configure(
+        "GalleryContext.TFrame", background=colors["card_surface"],
+        bordercolor=colors["line"], relief="solid",
+        borderwidth=_GALLERY_CONTEXT_BORDER_WIDTH, padding=0,
+    )
     style.configure("Shadow.TFrame", background=colors["scrim"],
                     relief="flat", borderwidth=0, padding=0)
     style.configure("RaisedFallback.TFrame", background=colors["card_surface"],
