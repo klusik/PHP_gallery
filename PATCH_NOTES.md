@@ -1,5 +1,41 @@
 # Patch notes
 
+## Version 1.10.0
+
+PHP Gallery 1.10.0 updates the hosted database regression workflow while
+preserving visitor and administrator behavior. The full PHP regression suite
+runs once on a freshly seeded fixture for each of the three supported MySQL
+and MariaDB environments, with each logical test outcome retained.
+
+### Highlights
+
+#### Database regression coverage
+
+- Ran the complete PHP suite on each database fixture instead of splitting it
+  across four database shard jobs, while preserving all logical result evidence.
+
+### Technical Details
+
+#### CI and tests
+
+- Ran runtime probes first, followed by the full PHP regression suite, for
+  MySQL 8.4, MariaDB 10.11 and MariaDB 11.4.
+- Reduced required native FULL owners from 27 to 18; the aggregate still checks
+  27 logical test records with candidate and owner provenance.
+- Retained PHP source shards, portable Node/WinApp checks, required Chromium,
+  and Linux and Windows package owners.
+
+### User Impact
+
+#### For visitors and administrators
+
+- No visitor-facing behavior or administrator workflow changed.
+
+#### For maintainers
+
+- Reduced the number of required database jobs while preserving full per-test
+  results in the integration evidence.
+
 ## Version 1.9.5
 
 PHP Gallery 1.9.5 includes WinApp 2.1.1 and improves automatic flight reports

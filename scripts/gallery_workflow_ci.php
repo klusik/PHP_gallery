@@ -8,6 +8,7 @@
  * Responsibilities:
  *   - Apply isolation guards before invoking the central audit workflow.
  *   - Keep the separate PHP-only diagnostic owner browser-free.
+ *   - Offer the production shared-fixture database owner through one central profile.
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
@@ -48,10 +49,30 @@ const GALLERY_WORKFLOW_CI_DATABASE_RETRY_DELAY_MICROSECONDS = 500000;
 try {
     $arguments = array_slice($argv, 1);
     check($arguments === [] || $arguments === ['--php-regression']
-        || $arguments === ['--gallery-request'],
-        'Select full, isolated PHP regression, or focused gallery request coverage.');
+        || $arguments === ['--gallery-request']
+        || $arguments === ['--shared-full'],
+        'Select full, shared full, isolated PHP regression, or focused gallery request coverage.');
     $galleryRequest = $arguments === ['--gallery-request'];
+    $sharedFull = $arguments === ['--shared-full'];
     $phpOnly = $arguments === ['--php-regression'] || $galleryRequest;
+    if ($sharedFull) {
+        $database = getenv('GALLERY_WORKFLOW_CI_DATABASE');
+        $browserRequired = getenv('GALLERY_WORKFLOW_BROWSER_REQUIRED');
+        $browser = getenv('GALLERY_WORKFLOW_BROWSER');
+        check(getenv('PHP_GALLERY_AUDIT_OWNER') === 'hosted-full-db'
+            && in_array($database,
+                ['mysql:8.4', 'mariadb:10.11', 'mariadb:11.4'], true),
+            'Shared full coverage requires one registered database owner identity.');
+        check($database === 'mysql:8.4'
+                ? $browserRequired === '1' && is_string($browser)
+                    && $browser !== 'disabled' && is_executable($browser)
+                : $browserRequired === '0' && $browser === 'disabled',
+            'Real-app browser capability does not match the database owner.');
+    } else {
+        check(getenv('PHP_GALLERY_AUDIT_OWNER') !== 'hosted-full-db'
+            && getenv('GALLERY_WORKFLOW_CI_DATABASE') === false,
+            'Shared full database owner must use its dedicated invocation.');
+    }
     if ($phpOnly) {
         check(getenv('PHP_GALLERY_BROWSER') === 'disabled'
             && getenv('GALLERY_WORKFLOW_BROWSER') === 'disabled'

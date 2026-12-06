@@ -13,7 +13,7 @@ import {createHash} from 'node:crypto';
 
 /**
  * Build one complete synthetic workflow matrix for an immutable owner-contract fixture.
- * @param {1|2|3|4} version Historical matrices 1–3 or current sharded coverage with advisory macOS.
+ * @param {1|2|3|4|5} version Historical matrices 1–4 or contract 5 shared database coverage.
  * @returns {string} Workflow source whose matrix and labels identify exactly the requested reviewed contract.
  */
 function ownerWorkflowSource(version) {
@@ -27,9 +27,11 @@ function ownerWorkflowSource(version) {
     const runtimeRows=[
         "          - php: '8.1'\n            normalization: unicode",
         "          - php: '8.5'\n            normalization: ascii"].join('\n');
-    const databaseMatrix=version>=3
-        ? "        database: ['mysql:8.4', 'mariadb:10.11', 'mariadb:11.4']\n        shard: [1, 2, 3, 4]\n        include:\n"+databaseRows
-        : "        include:\n"+databaseRows;
+    const databaseMatrix=version===5
+        ? "        database: ['mysql:8.4', 'mariadb:10.11', 'mariadb:11.4']\n        include:\n"+databaseRows
+        : version>=3
+            ? "        database: ['mysql:8.4', 'mariadb:10.11', 'mariadb:11.4']\n        shard: [1, 2, 3, 4]\n        include:\n"+databaseRows
+            : "        include:\n"+databaseRows;
     const runtimeMatrix=version>=3
         ? "        php: ['8.1', '8.5']\n        shard: [1, 2, 3, 4]\n        include:\n"+runtimeRows
         : "        include:\n"+runtimeRows;
@@ -37,8 +39,10 @@ function ownerWorkflowSource(version) {
     const matrixDatabase='$'+'{{ matrix.database }}';
     const matrixNormalization='$'+'{{ matrix.normalization }}';
     const matrixShard='$'+'{{ matrix.shard }}';
-    const databaseName=version>=3
-        ? 'PHP '+matrixPhp+' workflows ('+matrixDatabase+', Unicode, shard '+matrixShard+'/4)'
+    const databaseName=version===5
+        ? 'PHP '+matrixPhp+' workflows ('+matrixDatabase+', Unicode, shared fixture)'
+        : version>=3
+            ? 'PHP '+matrixPhp+' workflows ('+matrixDatabase+', Unicode, shard '+matrixShard+'/4)'
         : 'PHP '+matrixPhp+' workflows ('+matrixDatabase+', Unicode)';
     const runtimeName=version>=3
         ? 'PHP '+matrixPhp+' source ('+matrixNormalization+', shard '+matrixShard+'/4)'
@@ -53,7 +57,7 @@ function ownerWorkflowSource(version) {
         "          - os: windows-2025\n            php: '8.5'",
         ...(version<4 ? ["          - os: macos-latest\n            php: '8.5'"] : []),
     ];
-    if (version===4) packageJobs.push(
+    if (version>=4) packageJobs.push(
         '  macos-advisory:',
         "    if: ${{ github.event_name == 'workflow_dispatch' && inputs.advisory_macos }}",
         '    name: Advisory macOS production package',
@@ -64,11 +68,27 @@ function ownerWorkflowSource(version) {
         "    name: ${{ inputs.advisory_macos && 'Advisory macOS matrix gate (unused)' || 'Complete required CI matrix' }}",
         '    if: ${{ always() && !inputs.advisory_macos }}',
     );
+    const sharedDatabaseEnvironment=version===5
+        ? ['    env:','      PHP_GALLERY_AUDIT_OWNER: hosted-full-db',
+            '      GALLERY_WORKFLOW_CI_DATABASE: ${{ matrix.database }}']
+        : [];
+    const sharedDatabaseSteps=version===5
+        ? ['      - run: php scripts/gallery_workflow_ci.php --shared-full']
+        : [];
+    const sharedDatabaseService=version===5
+        ? ['    services:','      database:',
+            '        image: ${{ matrix.database }}','        ports:',
+            '          - 13316:3306',
+            '        options: --hostname gallery-workflow-ci']
+        : [];
     return [
         'name: Synthetic owner contract','jobs:',
         '  real-database-browser:','    name: '+databaseName,'    strategy:',
         '      matrix:',databaseMatrix,
-        '    steps:','      - uses: shivammathur/setup-php@v2','        with:',
+        ...sharedDatabaseService,
+        ...sharedDatabaseEnvironment,
+        '    steps:',...sharedDatabaseSteps,
+        '      - uses: shivammathur/setup-php@v2','        with:',
         '          php-version: '+matrixPhp,
         '          extensions: pdo_mysql, pdo_sqlite, curl, gd, zip, dom, mbstring, intl',
         '  runtime-compatibility:','    name: '+runtimeName,'    strategy:',
@@ -80,10 +100,10 @@ function ownerWorkflowSource(version) {
 /**
  * Produce a complete Contents response for one reviewed immutable workflow fixture request.
  * @param {string} request Literal API request path.
- * @param {1|2|3|4} [version=4] Historical or current owner/BASIC invocation contract.
+ * @param {1|2|3|4|5} [version=5] Historical or current owner/BASIC invocation contract.
  * @returns {{type:string,path:string,sha:string,encoding:string,size:number,content:string}|null} Complete Git-hashed source response, or null for an unrelated endpoint.
  */
-export function ciOwnerWorkflowResponse(request,version=4) {
+export function ciOwnerWorkflowResponse(request,version=5) {
     const match=/\/contents\/(\.github\/workflows\/(?:gallery-workflows|candidate-preparation)\.yml)\?ref=[a-f0-9]{40}$/.exec(request);
     if (!match) return null;
     const path=match[1];

@@ -33,7 +33,7 @@
  *   - The source test tree is intentionally absent from normal production deployment packages.
  *   - CI-first agents qualify the prepared SHA through hosted GitHub Actions; local profiles are exceptional diagnostics.
  *
- * @phpstan-type AuditPhpRegistry array{packaging_tests:list<string>,php_fast_tests:list<string>,thumbnail_batch_tests:list<string>,gallery_request_tests:list<string>,php_test_requirements:array<string,array{extensions?:list<string>,reason?:string,timeout?:int,serial?:bool,serial_reason?:string,missing_status?:string}>,hosted_full_required_php_tests:list<string>,hosted_full_php_shard_count:int}
+ * @phpstan-type AuditPhpRegistry array{packaging_tests:list<string>,php_fast_tests:list<string>,thumbnail_batch_tests:list<string>,gallery_request_tests:list<string>,php_test_requirements:array<string,array{extensions?:list<string>,reason?:string,timeout?:int,serial?:bool,serial_reason?:string,missing_status?:string}>,hosted_full_required_php_tests:list<string>,hosted_full_php_shard_count:int,hosted_full_database_allowed_skips:array<string,array<string,string>>}
  * @phpstan-type AuditPhpChild array{name:string,status:string,exit_code:?int,timed_out:bool,duration_seconds:float,serial:bool,metrics?:array<string,int|float>,metrics_error?:string}
  * @phpstan-type AuditPhpTask array{id:string,label:string,status:string,duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array{problems?:list<string>,gaps?:list<string>,workers?:int,serial_tests?:int,tests?:list<AuditPhpChild>,shard?:array{index:int,total:int,selected_tests:int}}}
  * @phpstan-type AuditBuilderReport array{schema_version:int,file_count:int,directory:?string,zip:?string,archive_sha256:?string,timestamp:int,timings:array{source_validation_seconds:float,copy_seconds:float,zip_seconds:float,verification_seconds:float,total_seconds:float}}
@@ -250,7 +250,7 @@ if ($options['help']) {
     PHP Gallery central audit
 
     Usage:
-      php scripts/audit.php [--profile basic|quick|thumbnail-batch|full|release|release-preflight|release-stage-b|candidate-preflight|source-contracts|portable|hosted-full]
+      php scripts/audit.php [--profile basic|quick|thumbnail-batch|full|release|release-preflight|release-stage-b|candidate-preflight|source-contracts|portable|hosted-full|hosted-full-db]
       php scripts/audit.php --suite <suite-id>
       php scripts/audit.php --suite=winapp-partitioned
       php scripts/audit.php --suite=winapp-partitioned-no-visual
@@ -304,6 +304,7 @@ if ($options['help']) {
       watcher-tk-performance Opt-in issue 361 Tk performance benchmark.
       winapp-frozen-installer Opt-in real Windows frozen executable and installer build.
       hosted-full  One exact-candidate PHP/runtime shard (hosted shard environment required).
+      hosted-full-db  Complete exact-candidate PHP regression/runtime owner on one disposable database fixture.
       basic --changed  Lint the immutable PHP_GALLERY_SOURCE_BASE delta; evaluator/config changes expand to full tree, missing base blocks.
     TEXT);
     exit(0);
@@ -342,7 +343,7 @@ if (
     $options['changed']
     && !in_array(
         $profileLabel,
-        ['full', 'release', 'source-contracts', 'portable', 'hosted-full'],
+        ['full', 'release', 'source-contracts', 'portable', 'hosted-full', 'hosted-full-db'],
         true,
     )
 ) {
@@ -458,7 +459,7 @@ if (
 $phpShard = null;
 if (in_array(
     $profileLabel,
-    ['source-contracts', 'portable', 'hosted-full'],
+    ['source-contracts', 'portable', 'hosted-full', 'hosted-full-db'],
     true,
 )) {
     $phpShardCount = (int) ($registry['hosted_full_php_shard_count'] ?? 0);
@@ -513,7 +514,7 @@ $packagingOwnership = \PhpGallery\Audit\audit_hosted_packaging_ownership(
 $suiteIds = $packagingOwnership['suites'];
 $delegatedToPackaging = $packagingOwnership['delegated_to_packaging'];
 $delegatedToParallelOwners = [];
-if ($profileLabel === 'hosted-full') {
+if (in_array($profileLabel, ['hosted-full', 'hosted-full-db'], true)) {
     foreach ([
         'candidate-preflight',
         'source-contracts',
@@ -4197,7 +4198,7 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
             AUDIT_C1_TREE_HTTP_TIMEOUT_SECONDS,
         ),
         'issue-362-c1-photos-workspace' => audit_run_issue_362_c1_photos_workspace($python),
-        'php-regression' => audit_run_php_regression(
+    'php-regression' => audit_run_php_regression(
             $registry,
             'php-regression',
             $profileLabel === 'hosted-full' ? $phpShard : null,
@@ -4285,7 +4286,12 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
             ['--quiet'],
             30,
         ),
-        'winapp' => audit_run_winapp($python),
+        'winapp' => $profileLabel === 'portable'
+            ? array_replace(
+                audit_run_winapp_partitioned($python),
+                ['id' => 'winapp'],
+            )
+            : audit_run_winapp($python),
         'winapp-partitioned' => audit_run_winapp_partitioned($python),
         'winapp-partitioned-no-visual' => audit_run_winapp_partitioned($python, true),
         'winapp-visual-parity' => audit_run_winapp_visual_parity($python),
@@ -4537,6 +4543,7 @@ $report = [
             'owner' => $phpShard['owner'],
             'candidate' => $phpShard['candidate'],
             'comparison_base' => $sourceIdentity['comparison_base'],
+            'database' => $phpShard['database'],
             'shard_index' => $phpShard['index'],
             'shard_total' => $phpShard['total'],
         ],
@@ -4552,6 +4559,14 @@ $report = [
         'run_directory' => relative_path($runDirectory, $root),
     ],
 ];
+
+if ($profileLabel === 'hosted-full-db') {
+    $database = (string) getenv('GALLERY_WORKFLOW_CI_DATABASE');
+    $report['database_owner_policy'] = [
+        'database' => $database,
+        'allowed_skips' => $registry['hosted_full_database_allowed_skips'][$database] ?? null,
+    ];
+}
 
 if ($profileLabel === 'release') {
     $report['source_fingerprint_before'] =

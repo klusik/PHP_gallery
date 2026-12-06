@@ -81,6 +81,7 @@ use function PhpGallery\Audit\run_file_checks;
 use function PhpGallery\Audit\worker_count;
 use function PhpGallery\Audit\node_failure_detail;
 use function PhpGallery\Audit\missing_required_php_test_passes;
+use function PhpGallery\Audit\audit_database_skip_gaps_match;
 use function PhpGallery\Audit\audit_hosted_full_suite_ownership;
 use function PhpGallery\Audit\audit_hosted_parallel_owner;
 use function PhpGallery\Audit\audit_partition_php_tests;
@@ -172,10 +173,15 @@ $parallelHostedFullProfile = [
     'runtime-performance',
     'php-lint',
 ];
+$parallelHostedFullDatabaseProfile = [
+    'runtime-performance',
+    'php-regression',
+];
 $hasParallelProfileKeys =
     array_key_exists('source-contracts', $profiles)
     || array_key_exists('portable', $profiles)
     || array_key_exists('hosted-full', $profiles)
+    || array_key_exists('hosted-full-db', $profiles)
     || array_key_exists('hosted_full_php_shard_count', $registry);
 $parallelImplementationPresent =
     function_exists('PhpGallery\\Audit\\audit_hosted_parallel_owner')
@@ -184,12 +190,17 @@ $parallelImplementationPresent =
         $runnerSource,
         "\$profileLabel === 'hosted-full' ? \$phpShard : null",
     )
+    && php_source_contains(
+        $runnerSource,
+        "\$profileLabel === 'hosted-full-db'",
+    )
     && php_source_contains($auditLibrarySource, 'function audit_partition_php_tests(');
 $parallelProfileFingerprint =
     ($profiles['candidate-preflight'] ?? null) === $parallelCandidatePreflight
     && ($profiles['source-contracts'] ?? null) === $parallelSourceProfile
     && ($profiles['portable'] ?? null) === ['node-full', 'winapp']
     && ($profiles['hosted-full'] ?? null) === $parallelHostedFullProfile
+    && ($profiles['hosted-full-db'] ?? null) === $parallelHostedFullDatabaseProfile
     && ($registry['hosted_full_php_shard_count'] ?? null) === 4;
 $legacyProfileFingerprint =
     ($profiles['candidate-preflight'] ?? null) === $legacyCandidatePreflight
@@ -209,6 +220,45 @@ $isLegacyAuditContract =
 audit_test_assert(
     $isParallelAuditContract !== $isLegacyAuditContract,
     'Audit runner fixture must recognize exactly the complete installed legacy contract or the complete parallel contract; partial or mixed ownership is unsupported.',
+);
+$databaseSkipReason = 'SKIP: Required disposable fixture is unavailable.';
+$databaseSkipPrefix = 'Public HTTP opportunities without Admin, cron, JavaScript or response detachment: '
+    . 'PASS Built-in-server checks passed: PASS ';
+$databaseSkipGap = 'cli_http_boundary_test.php: ' . $databaseSkipPrefix
+    . $databaseSkipReason;
+audit_test_assert(
+    audit_database_skip_gaps_match(
+        [$databaseSkipGap],
+        ['cli_http_boundary_test.php' => $databaseSkipReason],
+    ),
+    'An approved final SKIP marker may follow successful child output.',
+);
+audit_test_assert(
+    !audit_database_skip_gaps_match(
+        [str_replace($databaseSkipReason, 'SKIP: Changed reason.', $databaseSkipGap)],
+        ['cli_http_boundary_test.php' => $databaseSkipReason],
+    )
+        && !audit_database_skip_gaps_match(
+            [
+                'cli_http_boundary_test.php: SKIP: Extra marker. PASS '
+                    . $databaseSkipReason,
+            ],
+            ['cli_http_boundary_test.php' => $databaseSkipReason],
+        )
+        && !audit_database_skip_gaps_match(
+            [
+                'cli_http_boundary_test.php: '
+                    . 'Public HTTP opportunities without Admin, cron, JavaScript or response detachment: '
+                    . 'PASS earlier check: FAIL invalid check: PASS '
+                    . $databaseSkipReason,
+            ],
+            ['cli_http_boundary_test.php' => $databaseSkipReason],
+        )
+        && !audit_database_skip_gaps_match(
+            [$databaseSkipGap, $databaseSkipGap],
+            ['cli_http_boundary_test.php' => $databaseSkipReason],
+        ),
+    'Changed, repeated or conflicting SKIP markers must remain blocked.',
 );
 audit_test_assert(
     ($profiles['basic'] ?? null) === [
@@ -281,6 +331,8 @@ if ($isParallelAuditContract) {
                 === $parallelSourceProfile
             && ($profiles['portable'] ?? null) === ['node-full', 'winapp']
             && ($profiles['hosted-full'] ?? null) === $parallelHostedFullProfile
+            && ($profiles['hosted-full-db'] ?? null)
+                === $parallelHostedFullDatabaseProfile
             && ($registry['hosted_full_php_shard_count'] ?? null) === 4,
         'Parallel candidate-preflight, source, portable and PHP shard profiles must match their exact contract.',
     );
@@ -290,6 +342,18 @@ if ($isParallelAuditContract) {
             "\$phpShard['index'] !== 1 || PHP_VERSION_ID >= 80500",
         ),
         'PHP 8.1 syntax coverage must remain on shard one while the shared source owner lints on PHP 8.5.',
+    );
+    audit_test_assert(
+        php_source_contains(
+            $runnerSource,
+            "'winapp' => \$profileLabel === 'portable'",
+        )
+            && php_source_contains(
+                $runnerSource,
+                "array_replace(\n                audit_run_winapp_partitioned(\$python),\n                ['id' => 'winapp'],",
+            )
+            && ($profiles['portable'] ?? null) === ['node-full', 'winapp'],
+        'Portable keeps the canonical WinApp task identity and complete partitioned evidence beside Node coverage.',
     );
 } else {
     audit_test_assert(
@@ -373,7 +437,7 @@ if ($isParallelAuditContract) {
     audit_test_assert(
         php_source_contains(
             $runnerSource,
-            "!in_array(\$profileLabel, ['full', 'release', 'source-contracts', 'portable', 'hosted-full'], true)",
+            "!in_array(\$profileLabel, ['full', 'release', 'source-contracts', 'portable', 'hosted-full', 'hosted-full-db'], true)",
         ),
         'Parallel profiles must preserve full-tree lint selection instead of converting it to changed-only checks.',
     );
@@ -450,6 +514,50 @@ if ($isParallelAuditContract) {
             && $validShard['total'] === 4,
         'Hosted PHP shard coordinates must be one-based and bound to the exact checked-out candidate.',
     );
+    $sharedDatabaseEnvironment = array_replace($parallelBaseEnvironment, [
+        'PHP_GALLERY_AUDIT_OWNER' => 'hosted-full-db',
+        'PHP_GALLERY_SOURCE_OWNER' => 'shared-source-contracts',
+        'PHP_GALLERY_PORTABLE_OWNER' => 'portable-node-winapp',
+        'GALLERY_WORKFLOW_CI_DATABASE' => 'mysql:8.4',
+    ]);
+    $validSharedDatabase = audit_hosted_parallel_owner(
+        $sharedDatabaseEnvironment,
+        'hosted-full-db',
+        $parallelCandidate,
+        $parallelBase,
+        4,
+    );
+    audit_test_assert(
+        $validSharedDatabase['valid']
+            && $validSharedDatabase['owner'] === 'hosted-full-db'
+            && $validSharedDatabase['database'] === 'mysql:8.4'
+            && $validSharedDatabase['index'] === null
+            && $validSharedDatabase['total'] === null,
+        'Shared database FULL must bind one registered engine without shard coordinates.',
+    );
+    $invalidSharedDatabase = audit_hosted_parallel_owner(
+        array_replace($sharedDatabaseEnvironment, [
+            'GALLERY_WORKFLOW_CI_DATABASE' => 'mysql:latest',
+        ]),
+        'hosted-full-db',
+        $parallelCandidate,
+        $parallelBase,
+        4,
+    );
+    $shardedSharedDatabase = audit_hosted_parallel_owner(
+        array_replace($sharedDatabaseEnvironment, [
+            'PHP_GALLERY_AUDIT_SHARD_INDEX' => '1',
+            'PHP_GALLERY_AUDIT_SHARD_TOTAL' => '4',
+        ]),
+        'hosted-full-db',
+        $parallelCandidate,
+        $parallelBase,
+        4,
+    );
+    audit_test_assert(
+        !$invalidSharedDatabase['valid'] && !$shardedSharedDatabase['valid'],
+        'Shared database FULL must reject unknown engines and accidental shard coordinates.',
+    );
     $sameBaseOwner = audit_hosted_parallel_owner(
         $shardEnvironment,
         'hosted-full',
@@ -460,6 +568,36 @@ if ($isParallelAuditContract) {
     audit_test_assert(
         !$sameBaseOwner['valid'],
         'Hosted split owners must reject a missing-delta base equal to the candidate HEAD.',
+    );
+    $databaseMarkdown = render_markdown_report([
+        'status' => 'PASS',
+        'profile' => 'hosted-full-db',
+        'started_at' => '2026-10-15T00:00:00+00:00',
+        'duration_seconds' => 1.0,
+        'source' => [
+            'head_sha' => $parallelCandidate,
+            'comparison_base' => $parallelBase,
+            'worktree_dirty' => false,
+        ],
+        'parallel_owner' => [
+            'owner' => 'hosted-full-db',
+            'candidate' => $parallelCandidate,
+            'comparison_base' => $parallelBase,
+            'shard_index' => null,
+            'shard_total' => null,
+            'database' => 'mysql:8.4',
+        ],
+        'environment' => [],
+        'tasks' => [],
+        'slowest' => [],
+        'report_files' => [
+            'json' => 'cache/test-audit/report.json',
+            'run_directory' => 'cache/test-audit/run',
+        ],
+    ]);
+    audit_test_assert(
+        str_contains($databaseMarkdown, '- Database engine: `mysql:8.4`'),
+        'Shared database reports must identify the registered service engine.',
     );
     $ownerMarkdown = render_markdown_report([
         'status' => 'PASS',
@@ -477,6 +615,7 @@ if ($isParallelAuditContract) {
             'comparison_base' => $parallelBase,
             'shard_index' => 2,
             'shard_total' => 4,
+            'database' => null,
         ],
         'delegated_to_parallel_owners' => [[
             'owner' => 'portable-node-winapp',
@@ -805,12 +944,18 @@ $overallInvocation = $sourcePatternOffset(
     $centralRunner,
     '/\$status\s*=\s*overall_status\s*\(\s*\$tasks\s*\)/',
 );
+$suiteExecutionLoop = $sourcePatternOffset(
+    $centralRunner,
+    '/foreach\s*\(\s*\$suiteIds\s+as\s+\$suiteIndex\s*=>\s*\$suiteId\s*\)/',
+);
 audit_test_assert(
     $integrityInvocation !== false
         && $overallInvocation !== false
+        && $suiteExecutionLoop !== false
+        && $suiteExecutionLoop < $integrityInvocation
         && $integrityInvocation < $overallInvocation
         && php_source_contains($centralRunner, 'if ($delegatedToPreflight !== [])'),
-    'Only delegated central audits may evaluate the mandatory post-test checkout guard before overall qualification.',
+    'Central suites execute before the mandatory post-test checkout guard and overall qualification.',
 );
 
 audit_test_assert(

@@ -1186,10 +1186,82 @@ function missing_required_php_test_passes(
 }
 
 /**
- * Delegate only the repeated generated-artifact freshness suite in an identified
+ * Match exact allowed skip markers in normalized PHP child gaps.
+ *
+ * A SKIP child may print successful checks before its final skip marker. Keep
+ * that captured output while requiring one exact registered marker and reason.
+ *
+ * @param list<string> $actualGaps Normalized `<test name>: <child output>` gaps.
+ * @param array<string,string> $allowedSkips Map of exact child basename to its registered final SKIP marker and reason.
+ * @return bool True only when each allowed child appears once with one exact trailing reason and no other gaps.
+ */
+function audit_database_skip_gaps_match(
+    array $actualGaps,
+    array $allowedSkips,
+): bool {
+    if (count($actualGaps) !== count($allowedSkips)) {
+        return false;
+    }
+
+    $matchedNames = [];
+    foreach ($actualGaps as $gap) {
+        if (!is_string($gap)) {
+            return false;
+        }
+
+        $matchedName = null;
+        foreach ($allowedSkips as $name => $reason) {
+            if (
+                !is_string($name)
+                || basename($name) !== $name
+                || !is_string($reason)
+                || $reason === ''
+                || !str_starts_with($gap, $name . ': ')
+            ) {
+                continue;
+            }
+            if ($matchedName !== null) {
+                return false;
+            }
+            $matchedName = $name;
+        }
+
+        if (
+            $matchedName === null
+            || isset($matchedNames[$matchedName])
+            || !str_ends_with($gap, $allowedSkips[$matchedName])
+            || preg_match_all('/\\bSKIP(?::|\\s)/i', $gap) !== 1
+        ) {
+            return false;
+        }
+        $reason = $allowedSkips[$matchedName];
+        $prefix = substr(
+            $gap,
+            strlen($matchedName) + 2,
+            strlen($gap) - strlen($matchedName) - 2 - strlen($reason),
+        );
+        if ($prefix !== '' && (
+            $matchedName !== 'cli_http_boundary_test.php'
+            || !str_starts_with(
+                $prefix,
+                'Public HTTP opportunities without Admin, cron, JavaScript or response detachment: PASS ',
+            )
+            || preg_match('/\\b(?:FAIL|BLOCKED|ERROR|TIMEOUT|TIMED OUT)\\b/i', $prefix) === 1
+            || preg_match('/\\bPASS\\s*$/i', rtrim($prefix)) !== 1
+        )) {
+            return false;
+        }
+        $matchedNames[$matchedName] = true;
+    }
+
+    return count($matchedNames) === count($allowedSkips);
+}
+
+/**
+ * Delegate the repeated generated-artifact freshness suite only in an identified
  * hosted disposable database audit. The preflight is an existing required native
- * job on the same prepared candidate SHA, and full PHP 8.1/8.5 and release audits
- * continue to run the suite. Delegation is not a local PASS.
+ * job on the same prepared candidate SHA. Shared database profiles retain their
+ * own registered full PHP and runtime suites; delegation is not a local PASS.
  *
  * @param array<string,list<string>> $profiles Central audit profile definitions.
  * @param string $profile Selected audit profile.
@@ -1238,17 +1310,17 @@ function audit_hosted_full_suite_ownership(
 }
 
 /**
- * Validate a hosted parallel FULL owner against the checked-out candidate identity.
+ * Validate a hosted source, portable, sharded-PHP or shared-database FULL owner.
  *
- * The profile owner and workflow candidate are explicit inputs so a shard cannot
- * claim qualification for another checkout or run outside the intended workflow.
+ * The owner and workflow candidate are explicit inputs so an owner cannot claim
+ * qualification for another checkout or run outside the intended workflow.
  *
  * @param array<string,string> $environment Current process environment.
  * @param string $profile Selected central profile name.
  * @param ?string $actualHead Immutable checked-out Git HEAD SHA, or null when unavailable.
  * @param ?string $comparisonBase Resolved immutable comparison-base SHA, or null when unavailable.
  * @param int $shardCount Centrally registered PHP shard count.
- * @return array{valid:bool,index:?int,total:?int,owner:?string,candidate:?string,error:?string} Validated one-based shard coordinates and owner binding, or a diagnostic.
+ * @return array{valid:bool,index:?int,total:?int,owner:?string,candidate:?string,database:?string,error:?string} Validated owner binding, optional database identity and shard coordinates, or a diagnostic.
  */
 function audit_hosted_parallel_owner(
     array $environment,
@@ -1270,6 +1342,10 @@ function audit_hosted_parallel_owner(
             'variable' => 'PHP_GALLERY_AUDIT_OWNER',
             'value' => 'hosted-full',
         ],
+        'hosted-full-db' => [
+            'variable' => 'PHP_GALLERY_AUDIT_OWNER',
+            'value' => 'hosted-full-db',
+        ],
     ];
     $ownerDefinition = $owners[$profile] ?? null;
     if (!is_array($ownerDefinition)) {
@@ -1279,11 +1355,13 @@ function audit_hosted_parallel_owner(
             'total' => null,
             'owner' => null,
             'candidate' => null,
+            'database' => null,
             'error' => 'Profile is not a hosted parallel owner.',
         ];
     }
     $candidate = $environment['PHP_GALLERY_AUDIT_CANDIDATE'] ?? '';
     $owner = $environment[$ownerDefinition['variable']] ?? '';
+    $database = null;
     if (
         ($environment['GITHUB_ACTIONS'] ?? '') !== 'true'
         || ($environment['GITHUB_REPOSITORY'] ?? '') !== 'klusik/PHP_gallery'
@@ -1307,8 +1385,12 @@ function audit_hosted_parallel_owner(
             . ' must equal '
             . $ownerDefinition['value']
             . '.';
+    } elseif ($profile === 'hosted-full-db'
+        && !in_array($environment['GALLERY_WORKFLOW_CI_DATABASE'] ?? '',
+            ['mysql:8.4', 'mariadb:10.11', 'mariadb:11.4'], true)) {
+        $error = 'Shared full database owner must identify one registered database engine.';
     } elseif (
-        $profile === 'hosted-full'
+        in_array($profile, ['hosted-full', 'hosted-full-db'], true)
         && (
             ($environment['PHP_GALLERY_SOURCE_OWNER'] ?? '')
             !== 'shared-source-contracts'
@@ -1319,6 +1401,9 @@ function audit_hosted_parallel_owner(
         $error = 'Hosted FULL shards must bind the required shared source and portable owners.';
     } else {
         $error = null;
+        if ($profile === 'hosted-full-db') {
+            $database = $environment['GALLERY_WORKFLOW_CI_DATABASE'];
+        }
     }
     $index = null;
     $total = null;
@@ -1349,6 +1434,7 @@ function audit_hosted_parallel_owner(
         'total' => $total,
         'owner' => $owner,
         'candidate' => $candidate,
+        'database' => $database,
         'error' => $error,
     ];
 }
@@ -1550,7 +1636,7 @@ function write_text_file(string $path, string $contents): void
 /**
  * Return a compact Markdown report with exact source and parallel owner bindings.
  *
- * @param array{status:string,profile:string,started_at:string,duration_seconds:int|float,source?:array{head_sha:?string,comparison_base:?string,requested_base:string,worktree_dirty:?bool},parallel_owner?:array{profile:string,owner:?string,candidate:?string,comparison_base:?string,shard_index:?int,shard_total:?int},delegated_to_parallel_owners?:list<array{owner:string,profile:?string,candidate:?string,comparison_base:?string,suites:list<string>}>,environment:list<array{component:string,status:string,value:string}>,tasks:list<array{id:string,label:string,status:string,duration_seconds:int|float,summary:string,log?:?string,counts?:array<string,int>,details?:array{problems?:list<string>,gaps?:list<string>,metrics?:list<array{probe:string,included_php_files:int,peak_memory_bytes:int,wall_ms?:int,bootstrap_wall_ms?:int,limits:array{max_included_php_files:int,max_peak_memory_bytes:int}}>}}>,slowest?:list<array{name:string,duration_seconds:int|float}>,manual_review_summary?:string,source_fingerprint_before?:?string,source_fingerprint_after?:?string,report_files:array{json:string,run_directory:string}} $report Structured audit outcomes, exact source identity, and optional same-candidate parallel owner records.
+ * @param array{status:string,profile:string,started_at:string,duration_seconds:int|float,source?:array{head_sha:?string,comparison_base:?string,requested_base:string,worktree_dirty:?bool},parallel_owner?:array{profile:string,owner:?string,candidate:?string,comparison_base:?string,database:?string,shard_index:?int,shard_total:?int},database_owner_policy?:array{database:string,allowed_skips:array<string,string>|null},delegated_to_parallel_owners?:list<array{owner:string,profile:?string,candidate:?string,comparison_base:?string,suites:list<string>}>,environment:list<array{component:string,status:string,value:string}>,tasks:list<array{id:string,label:string,status:string,duration_seconds:int|float,summary:string,log?:?string,counts?:array<string,int>,details?:array{problems?:list<string>,gaps?:list<string>,metrics?:list<array{probe:string,included_php_files:int,peak_memory_bytes:int,wall_ms?:int,bootstrap_wall_ms?:int,limits:array{max_included_php_files:int,max_peak_memory_bytes:int}}>}}>,slowest?:list<array{name:string,duration_seconds:int|float}>,manual_review_summary?:string,source_fingerprint_before?:?string,source_fingerprint_after?:?string,report_files:array{json:string,run_directory:string}} $report Structured audit outcomes, exact source identity, and optional same-candidate parallel owner records.
  * @return string Markdown document.
  */
 function render_markdown_report(array $report): string
@@ -1604,6 +1690,9 @@ function render_markdown_report(array $report): string
             '- Owner comparison base: `'
             . ($owner['comparison_base'] ?? 'unavailable')
             . '`';
+        if (is_string($owner['database'] ?? null)) {
+            $lines[] = '- Database engine: `' . $owner['database'] . '`';
+        }
         if (
             is_int($owner['shard_index'] ?? null)
             && is_int($owner['shard_total'] ?? null)

@@ -3,7 +3,7 @@
  * Repository: https://github.com/klusik/PHP_gallery
  * File: .github/scripts/ci-owner-contract.mjs
  * Module Type: Authenticated CI Owner Contract
- * Purpose: Keep current sharded PHP 8.1/8.5 owners strict while reading immutable historical qualification.
+ * Purpose: Keep current shared-database and sharded runtime owners strict while reading historical qualification.
  * Responsibilities: Bind current and historical FULL owner mappings to exact reviewed workflow bytes.
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
@@ -11,20 +11,37 @@
 import {createHash} from 'node:crypto';
 
 /**
+ * Number of logical PHP test groups derived from each contract-5 database owner.
+ * Value: 4.
+ * Purpose: retain the existing complete database test partition in derived evidence.
+ * Type: integer.
+ * Units: logical database shard assignments.
+ * Scope: v5 shared-database aggregate evidence.
+ * Consumers: fullMatrixLogicalOwners() and full-ci-logical-proof.mjs.
+ * Rationale: preserve the reviewed four-way test identity while one runner
+ * executes the full central regression inventory on one database fixture.
+ */
+export const FULL_CI_DATABASE_LOGICAL_SHARD_COUNT=4;
+
+/**
  * Return one complete native FULL owner contract without consulting candidate-authored metadata.
- * @param {1|2|3|4} [version=4] Historical contracts 1–3 retain mandatory macOS; contract 4 keeps the sharded matrix with mandatory Linux/Windows packaging and independent advisory macOS.
+ * @param {1|2|3|4|5} [version=5] Contracts 1–4 remain immutable historical mappings; contract 5 uses complete shared-fixture database owners and sharded runtime owners.
  * @returns {string[]} Exact required owner labels, including unchanged databases, runtimes and aggregate gate.
  */
-export function fullMatrixOwners(version=4) {
-    if (![1,2,3,4].includes(version)) throw new Error('BLOCKED unknown CI owner contract version.');
+export function fullMatrixOwners(version=5) {
+    if (![1,2,3,4,5].includes(version)) throw new Error('BLOCKED unknown CI owner contract version.');
     const owners=['Read-only generated-state and source preflight',
         'Positive production package (ubuntu-24.04)','Positive production package (windows-2025)'];
     if (version<4) owners.push('Positive production package (macos-latest)');
     if (version>=3) {
         owners.push('Shared source contracts','Portable Node and WinApp');
         for (const database of ['mysql:8.4','mariadb:10.11','mariadb:11.4']) {
-            for (let shard=1;shard<=4;shard++) {
-                owners.push(`PHP 8.5 workflows (${database}, Unicode, shard ${shard}/4)`);
+            if (version===5) {
+                owners.push(`PHP 8.5 workflows (${database}, Unicode, shared fixture)`);
+            } else {
+                for (let shard=1;shard<=4;shard++) {
+                    owners.push(`PHP 8.5 workflows (${database}, Unicode, shard ${shard}/4)`);
+                }
             }
         }
         for (let shard=1;shard<=4;shard++) owners.push(`PHP 8.1 source (unicode, shard ${shard}/4)`);
@@ -38,6 +55,23 @@ export function fullMatrixOwners(version=4) {
     }
     owners.push('Required Chromium fixtures','Complete required CI matrix');
     return owners;
+}
+
+/**
+ * Return the logical coverage rows represented by the native FULL owner contract.
+ * @param {1|2|3|4|5} [version=5] Reviewed current or historical owner contract.
+ * @returns {string[]} Logical outcome labels; contract 5 expands each full DB report into four derived shard rows.
+ */
+export function fullMatrixLogicalOwners(version=5) {
+    const physical=fullMatrixOwners(version);
+    if (version!==5) return physical;
+    return physical.flatMap(name=>{
+        const shared=/^PHP 8\.5 workflows \((mysql:8\.4|mariadb:10\.11|mariadb:11\.4), Unicode, shared fixture\)$/.exec(name);
+        return shared
+            ? Array.from({length:FULL_CI_DATABASE_LOGICAL_SHARD_COUNT},(_,offset)=>offset+1)
+                .map(shard=>`PHP 8.5 workflows (${shared[1]}, Unicode, shard ${shard}/${FULL_CI_DATABASE_LOGICAL_SHARD_COUNT})`)
+            : [name];
+    });
 }
 
 /**
@@ -101,9 +135,9 @@ export function requireIntegrationBasicProfile(profile,repository,workflowSha,ca
 }
 
 /**
- * Recognize only the reviewed historical or four-shard native database/runtime matrices.
+ * Recognize only reviewed historical, sharded, or shared-database native owner matrices.
  * @param {string} source Verified workflow source text.
- * @returns {1|2|3|4} Reviewed required-platform contract; unknown, partial or mixed matrices always throw.
+ * @returns {1|2|3|4|5} Reviewed required-platform contract; unknown, partial or mixed matrices always throw.
  */
 export function workflowOwnerVersion(source) {
     const block=name=>new RegExp('^  '+name+':\\n([\\s\\S]*?)(?=^  [a-z][a-z0-9-]*:|$(?![\\s\\S]))','m').exec(source)?.[1] || '';
@@ -127,6 +161,45 @@ export function workflowOwnerVersion(source) {
     const runtimeAxisKeys=readAxisKeys(runtimeMatrix);
     const expectedRuntimes=[['8.1','unicode'],['8.5','ascii']];
     const expectedDatabases=[['8.5','mysql:8.4','true'],['8.5','mariadb:10.11','false'],['8.5','mariadb:11.4','false']];
+    if (databaseShards.length===0
+        && JSON.stringify(databaseAxis)===JSON.stringify(["'mysql:8.4', 'mariadb:10.11', 'mariadb:11.4'"])) {
+        if (JSON.stringify(runtimeShards)!==JSON.stringify(['1, 2, 3, 4'])
+            || JSON.stringify(phpAxis)!==JSON.stringify(["'8.1', '8.5'"])
+            || JSON.stringify([...databaseAxisKeys].sort())!==JSON.stringify(['database'])
+            || JSON.stringify([...runtimeAxisKeys].sort())!==JSON.stringify(['php','shard'])
+            || JSON.stringify(databases)!==JSON.stringify(expectedDatabases)
+            || JSON.stringify(runtimes)!==JSON.stringify(expectedRuntimes)
+            || !databaseBlock.includes('name: PHP ${{ matrix.php }} workflows (${{ matrix.database }}, Unicode, shared fixture)')
+            || !databaseBlock.includes('services:\n      database:\n        image: ${{ matrix.database }}')
+            || !/^        ports:\n(?:[ \t]*#[^\n]*\n)*          - 13316:3306$/m.test(databaseBlock)
+            || !databaseBlock.includes('options: --hostname gallery-workflow-ci')
+            || !databaseBlock.includes('PHP_GALLERY_AUDIT_OWNER: hosted-full-db')
+            || !databaseBlock.includes('GALLERY_WORKFLOW_CI_DATABASE: ${{ matrix.database }}')
+            || !databaseBlock.includes('run: php scripts/gallery_workflow_ci.php --shared-full')
+            || databaseBlock.includes('PHP_GALLERY_AUDIT_SHARD_INDEX')
+            || databaseBlock.includes('PHP_GALLERY_AUDIT_SHARD_TOTAL')) {
+            throw new Error('BLOCKED shared-database workflow W owner matrix is unsupported or incomplete.');
+        }
+        const packageBlock=block('production-package');
+        const packageRows=[...matrix(packageBlock).matchAll(/^          - os: ([a-z0-9.-]+)\n            php: ['"](8\.[0-9]+)['"]$/gm)]
+            .map(match=>[match[1],match[2]]);
+        if (readAxisKeys(matrix(packageBlock)).length!==0
+            || JSON.stringify(packageRows)!==JSON.stringify([['ubuntu-24.04','8.1'],['windows-2025','8.5']])) {
+            throw new Error('BLOCKED shared-database contract lacks required Linux and Windows packaging.');
+        }
+        const advisory=block('macos-advisory');
+        if (!advisory.includes("if: ${{ github.event_name == 'workflow_dispatch' && inputs.advisory_macos }}")
+            || !advisory.includes('name: Advisory macOS production package')
+            || !advisory.includes('runs-on: macos-latest')
+            || !advisory.includes('php-version: \'8.5\'')
+            || !advisory.includes('php scripts/audit.php --suite=production-package')
+            || !block('ci-gate').includes("inputs.advisory_macos && 'Advisory macOS matrix gate (unused)' || 'Complete required CI matrix'")
+            || !block('ci-gate').includes('always() && !inputs.advisory_macos')
+            || /needs:[^\n]*macos-advisory/.test(source)) {
+            throw new Error('BLOCKED advisory macOS is missing or coupled to required qualification.');
+        }
+        return 5;
+    }
     if (databaseShards.length+runtimeShards.length+databaseAxis.length+phpAxis.length>0) {
         if (JSON.stringify(databaseShards)!==JSON.stringify(['1, 2, 3, 4'])
             || JSON.stringify(runtimeShards)!==JSON.stringify(['1, 2, 3, 4'])
@@ -183,20 +256,21 @@ export function workflowOwnerVersion(source) {
  * @param {string} repository Exact owner/repository identity.
  * @param {string} workflowSha Previously authenticated protected workflow commit W.
  * @param {function(string):unknown} call Independent immutable GitHub source reader.
- * @param {2|3|4} [expectedVersion=4] Exact current contract, or an explicitly authenticated retained historical matrix.
+ * @param {2|3|4|5} [expectedVersion=5] Exact current contract, or an explicitly authenticated retained historical matrix.
  * @returns {void} Returns only for the exact reviewed installed owner matrix; altered or historical definitions throw.
  */
-export function requireCurrentWorkflowOwners(repository,workflowSha,call,expectedVersion=4) {
+export function requireCurrentWorkflowOwners(repository,workflowSha,call,expectedVersion=5) {
     const source=workflowSource(call,repository,workflowSha).text;
     const version=workflowOwnerVersion(source);
-    if (![2,3,4].includes(expectedVersion) || version!==expectedVersion) {
+    if (![2,3,4,5].includes(expectedVersion) || version!==expectedVersion) {
         throw new Error('BLOCKED protected workflow does not define the exact requested owner matrix.');
     }
     const php='$'+'{{ matrix.php }}';
     const database='$'+'{{ matrix.database }}';
     const normalization='$'+'{{ matrix.normalization }}';
     const shard='$'+'{{ matrix.shard }}';
-    const databaseLabel='name: PHP '+php+' workflows ('+database+', Unicode'+(version>=3?', shard '+shard+'/4':'')+')';
+    const databaseLabel='name: PHP '+php+' workflows ('+database+', Unicode'
+        +(version===5?', shared fixture':(version>=3?', shard '+shard+'/4':''))+')';
     const runtimeLabel='name: PHP '+php+' source ('+normalization+(version>=3?', shard '+shard+'/4':'')+')';
     if (!source.includes('php-version: '+php)
         || !source.includes(databaseLabel) || !source.includes(runtimeLabel)
@@ -209,9 +283,9 @@ export function requireCurrentWorkflowOwners(repository,workflowSha,call,expecte
 /**
  * Authenticate current or historical owner requirements against immutable workflow proof.
  *
- * Fresh publishers use contract 4. Contract 3 retains its original required
- * macOS owner through verified W. Contracts 1 and 2 additionally require W to
- * match authenticated common-main history. Existing records remain intact.
+ * Fresh publishers use contract 5. Contracts 1–4 retain their exact historical
+ * owner mappings; contracts 1 and 2 also require W to match authenticated
+ * common-main history. Existing records remain intact.
  *
  * @param {Array<{name:string}>} jobs Actual retained native job/evidence rows.
  * @param {string} repository Exact owner/repository.
@@ -223,16 +297,10 @@ export function requireCurrentWorkflowOwners(repository,workflowSha,call,expecte
 export function evidenceMatrixOwners(jobs,repository,workflowSha,call,complete=true) {
     const observed=jobs.map(job=>job.name.split(' / ').at(-1));
     const rows=observed.filter(name=>/^PHP \d+\.\d+ (workflows|source) \(/.test(name));
-    const hasShardedRows=rows.some(name=>/shard \d+\/4\)$/.test(name));
-    const hasLegacyPhp83=rows.some(name=>name.startsWith('PHP 8.3 '));
-    if (hasShardedRows && hasLegacyPhp83) throw new Error('BLOCKED mixed historical and sharded native owner rows.');
-    let version=hasShardedRows ? 3 : (hasLegacyPhp83 ? 1 : 2);
-    if (rows.length===0 && !complete) {
-        if (typeof call!=='function' || typeof workflowSha!=='string') {
-            throw new Error('BLOCKED partial native owner evidence has no immutable workflow source.');
-        }
-        version=workflowOwnerVersion(workflowSource(call,repository,workflowSha).text);
+    if (typeof call!=='function' || typeof workflowSha!=='string') {
+        throw new Error('BLOCKED native owner evidence has no immutable workflow source.');
     }
+    const version=workflowOwnerVersion(workflowSource(call,repository,workflowSha).text);
     if (version===1 || version===2) {
         if (typeof call!=='function') throw new Error('BLOCKED historical workflow W reader is unavailable.');
         const workflow=workflowSource(call,repository,workflowSha);
@@ -249,11 +317,9 @@ export function evidenceMatrixOwners(jobs,repository,workflowSha,call,complete=t
             throw new Error('BLOCKED legacy PHP owner names do not match workflow W inherited from main history.');
         }
     } else {
-        if (typeof workflowSha!=='string' || typeof call!=='function') {
-            throw new Error('BLOCKED sharded native owner rows lack their immutable workflow W reader.');
+        if (![3,4,5].includes(version)) {
+            throw new Error('BLOCKED current workflow W has a historical unsharded matrix.');
         }
-        version=workflowOwnerVersion(workflowSource(call,repository,workflowSha).text);
-        if (![3,4].includes(version)) throw new Error('BLOCKED sharded workflow W has a historical unsharded matrix.');
         requireCurrentWorkflowOwners(repository,workflowSha,call,version);
     }
     const owners=fullMatrixOwners(version);

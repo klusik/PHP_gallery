@@ -1881,7 +1881,7 @@ migration ledger, administrator password verification, fresh layout defaults,
 lock release, and HTTP 403 after completion. The disposable workflow wrapper
 requires its PASS; an ordinary audit without that fixture reports explicit SKIP.
 
-This guide applies to PHP Gallery Version 1.9.5. Release verification uses the
+This guide applies to PHP Gallery Version 1.10.0. Release verification uses the
 central audit runner's `release` profile as the single authoritative automated
 qualification pass, plus any material environment-dependent/manual coverage
 reported by that profile and the retained Version 0.97 coverage: recoverable
@@ -2979,15 +2979,26 @@ a recursive bot-triggered push. A source-only PASS is feedback, not handoff.
 | `candidate-preparation:prepare` | Central `release-preflight`, authored dependency/inventory generation, complete-file manifest and branch-head lease | A source-policy or preparation failure prevents qualification; generated files are committed only on the working branch |
 | `gallery-workflows:preflight` | Read-only central `candidate-preflight`: workflow integrity and canonical generated-state freshness | Stale/unprepared source cannot enter expensive jobs |
 | `source-contracts` | Central `source-contracts`: whole-tree PHP 8.5/JS syntax, documentation/policy inventories and unchanged debt budgets, strict changed-source gates, Python imports, MVC, mutation and version contracts | Required same-candidate owner; starts beside safety preflight because it does not consume generated artifacts |
-| `portable` | Central `portable`: every registered non-browser Node fixture, including ZIP64, and structured WinApp unittest outcomes | Required once for the candidate, starts beside preflight; never reported as execution inside a PHP shard |
+| `portable` | Central `portable`: every registered non-browser Node fixture, including ZIP64, and the complete canonical WinApp inventory through the existing partitioned coordinator; the report retains task identity `winapp` | Required once for the candidate, starts beside preflight; the adapter preserves child limits, exact inventory, and fail-closed outcomes |
 | `runtime-compatibility` | Four central `hosted-full` PHP shards in each PHP 8.1 Unicode/intl and PHP 8.5 ASCII/no-intl environment; runtime probes remain per shard; floor shard 1 also owns whole-tree PHP 8.1 syntax | All eight native jobs required; no environment compatibility case removed |
-| `real-database-browser` | Four central `hosted-full` PHP shards for each PHP 8.5/MySQL 8.4, MariaDB 10.11 and MariaDB 11.4 environment. Each runner provisions a private database and application. The MySQL shards that own the two real-browser fixtures must execute them | All twelve native jobs required, with individual required DB/HTTP/race/browser PASS evidence in each owning shard |
+| `real-database-browser` | One central `hosted-full-db` complete PHP regression/runtime audit per PHP 8.5/MySQL 8.4, MariaDB 10.11 and MariaDB 11.4 environment. Each runner provisions one private database and application fixture. MySQL must execute both real-browser fixtures with required Chromium; MariaDB browser skips use only the registered policy | All three native jobs required. Aggregate checks each raw report's exact inventory and each test's modulo 4 assignment; it retains 12 derived database shard rows. The complete matrix has 18 native outcomes |
 | `browser-tests` | Required Chromium `browser-map` fixtures via `scripts/audit.php --suite=browser-map` | Missing browser or fixture failures block the matrix |
 | `production-package` | Compact real-builder negative scenarios and complete production folder/ZIP membership and raw-byte integrity on Ubuntu and Windows | Both OS jobs required with zero missing mandatory package cases |
 | `gallery-workflows:ci-gate` and `candidate-preparation:gate` | Aggregate required jobs, exact prepared SHA, immutable source base and current remote branch HEAD | FAIL, BLOCKED, missing, skipped, cancelled, superseded or stale required evidence refuses green handoff |
 | `release-audit` (release only) | Central `release` profile and mandatory sibling matrix after final hosted manual PDFs/metadata/manifest | Full release qualification of the exact prepared release candidate |
 
-This table describes source contract 4, with 27 required native owners. Its
+Each shared database owner runs `runtime-performance` immediately after the
+fixture is seeded and before `php-regression` children can mutate it. The audit
+executes profiles sequentially in registry order, then appends the required
+checkout-integrity task after both suites. This preserves the route-memory
+baseline and retains the complete PHP tree on the same disposable fixture. No
+TeX manual impact: this is an internal CI execution-order correction without a
+user-facing or administrative behavior change.
+
+This table describes source contract 5, with 18 required native owners and 27
+logical result rows. The database logical shard rows are derived from complete
+central reports; they are not native jobs. Contracts 1–4 retain their
+authenticated historical owner mappings. Its
 protected installation remains separate from feature maintenance qualification;
 see `docs/CI_COVERAGE_REUSE_CONTRACT.md`. The five PHP/environment combinations
 retain their complete regression trees, partitioned deterministically rather
