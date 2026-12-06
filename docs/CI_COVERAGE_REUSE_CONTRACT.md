@@ -44,11 +44,20 @@ A separate authority checkout scans clean A with BASIC; candidate execution has
 read-only permissions and no persisted write credentials.
 
 FULL runs the complete required matrix on A: shared source contracts, portable
-Node/WinApp, required Linux/Windows packaging, four shards for each of three
-databases, four shards for each PHP 8.1/8.5 source environment, required
-Chromium
-and the aggregate. All 27 actual native owners must pass. Failed, missing,
-duplicated, cancelled or skipped mandatory owners are not successful evidence.
+Node/WinApp, required Linux/Windows packaging, one complete shared-fixture
+central PHP regression/runtime report for each of MySQL 8.4, MariaDB 10.11 and
+MariaDB 11.4, four shards for each PHP 8.1/8.5 source environment, required
+Chromium and the aggregate. Each database profile runs route/runtime probes
+first on the freshly seeded fixture, then the complete PHP regression suite;
+the central audit executes that registry order sequentially and appends its
+checkout-integrity task last. Contract 5 has 18 actual native owners and 27
+logical result rows. The aggregate derives each database's four modulo 4
+assignments from its complete raw central report and retains each child outcome;
+these derived rows are not native Actions jobs. Contracts 1–4 retain their
+authenticated historical owner mappings. Failed, missing, duplicated,
+cancelled or unapproved skipped mandatory outcomes are not successful evidence.
+No TeX manual impact: this changes maintainer CI scheduling and evidence
+contracts without changing user-facing behavior or release instructions.
 
 The shared source owner validates both complete analyzer inventories for A
 against the same admitted file set. Every reliable source-contract finding
@@ -134,6 +143,10 @@ The portable owner uses Python 3.14.10 and installs the constrained WinApp
 core manifest. Its workflow contract verifies the exact manifest invocation,
 the dependency check, and direct constrained Pillow, ReportLab, pypdf and
 polib coverage. Qt and frozen builder packages remain in their dedicated owners.
+Within the portable profile, the central audit runs the existing complete
+partitioned WinApp coordinator but retains the required `winapp` task identity.
+This keeps the full canonical test inventory and existing child and whole-run
+limits while avoiding the observed full-discovery timeout; no tests are skipped.
 
 Contract 4 dispatches macOS packaging independently from the selected feature
 workflow after preparation, with the same exact candidate A and immutable base

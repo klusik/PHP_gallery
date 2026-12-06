@@ -156,6 +156,38 @@ check(
         && !php_source_contains($runnerSource, "'--quick' => 'quick'"),
     'Release mode must select release without a preceding full audit.',
 );
+$sharedDatabaseBlock = strpos(
+    $runnerSource,
+    "if (\$profile === 'hosted-full-db') {",
+);
+$sharedDatabaseRegistry = $sharedDatabaseBlock === false
+    ? false
+    : strpos(
+        $runnerSource,
+        "\$registry = require __DIR__ . '/audit_registry.php';",
+        $sharedDatabaseBlock,
+    );
+$sharedDatabasePolicy = $sharedDatabaseBlock === false
+    ? false
+    : strpos(
+        $runnerSource,
+        "\$registry['hosted_full_database_allowed_skips']",
+        $sharedDatabaseBlock,
+    );
+check(
+    $sharedDatabaseBlock !== false
+        && $sharedDatabaseRegistry !== false
+        && $sharedDatabasePolicy !== false
+        && $sharedDatabaseRegistry < $sharedDatabasePolicy,
+    'The shared database wrapper must load the central skip policy before reading it.',
+);
+check(
+    php_source_contains(
+        $runnerSource,
+        'audit_database_skip_gaps_match(',
+    ),
+    'Shared database skip gaps must use the exact registered terminal-marker verifier.',
+);
 check(
     php_source_contains($runnerSource, "'--profile=' . \$profile"),
     'Selected profile must flow to the authoritative audit.',

@@ -25,7 +25,7 @@ import {integrateDevelop,recoverDevelop,publishPreparedCandidate,selectDevelopIn
 import {bindTrustedBasicRoot,bindTrustedBasicReport} from '../.github/scripts/trusted-basic.mjs';
 import {verifyIntegrationEvidence} from '../.github/scripts/release-promotion.mjs';
 import {ciOwnerWorkflowResponse} from './support/ci_owner_fixture.mjs';
-import {fullMatrixOwners,requireCurrentWorkflowOwners} from '../.github/scripts/ci-owner-contract.mjs';
+import {fullMatrixLogicalOwners,fullMatrixOwners,requireCurrentWorkflowOwners} from '../.github/scripts/ci-owner-contract.mjs';
 
 /** Complete recursive-tree leaf used by version admission fixtures.
  * @typedef {{path:string,mode:string,type:string,sha:string}} WinappTreeRow
@@ -257,7 +257,7 @@ const context={repository,workflowPath:'.github/workflows/develop-integration.ym
     ref:'refs/heads/main',runId:901,runAttempt:2,headSha:workflowSha};
 const request={branch,sourceSha,candidateSha,expectedDevelopSha:developSha,sourceBase:developSha,
     basicRunId:801,basicRunAttempt:3};
-requireCurrentWorkflowOwners(repository,workflowSha,path=>ciOwnerWorkflowResponse(path,4));
+requireCurrentWorkflowOwners(repository,workflowSha,path=>ciOwnerWorkflowResponse(path,5));
 requireCurrentWorkflowOwners(repository,workflowSha,path=>ciOwnerWorkflowResponse(path,3),3);
 assert.throws(()=>requireCurrentWorkflowOwners(repository,workflowSha,path=>ciOwnerWorkflowResponse(path,3)),/BLOCKED/,
     'historical mandatory macOS does not silently become the current advisory contract');
@@ -270,12 +270,16 @@ assert.deepEqual(ownerNames,[
     'Read-only generated-state and source preflight',
     'Positive production package (ubuntu-24.04)','Positive production package (windows-2025)',
     'Shared source contracts','Portable Node and WinApp',
-    ...['mysql:8.4','mariadb:10.11','mariadb:11.4'].flatMap(database=>
-        [1,2,3,4].map(shard=>`PHP 8.5 workflows (${database}, Unicode, shard ${shard}/4)`)),
+    ...['mysql:8.4','mariadb:10.11','mariadb:11.4'].map(database=>
+        `PHP 8.5 workflows (${database}, Unicode, shared fixture)`),
     ...[1,2,3,4].map(shard=>`PHP 8.1 source (unicode, shard ${shard}/4)`),
     ...[1,2,3,4].map(shard=>`PHP 8.5 source (ascii, shard ${shard}/4)`),
     'Required Chromium fixtures','Complete required CI matrix',
-],'fresh integration evidence must preserve all exact current native owner labels and shard identities');
+],'fresh integration evidence must preserve every exact current native owner label');
+assert.equal(fullMatrixOwners().length,18,
+    'Contract 5 records the real number of native FULL owner results.');
+assert.equal(fullMatrixLogicalOwners().length,27,
+    'Contract 5 separately retains every logical result row.');
 
 {
     const advisoryRequest={repository,branch:'feature/advisory',candidateSha,expectedDevelopSha:developSha};
@@ -636,7 +640,8 @@ for (const [label,patch] of [
     const f=fixture();
     const checked=validateDevelopIntegration(request,context,repository,f.call);
     assert.deepEqual(checked.plan,{branch:'develop',oldSha:developSha,newSha:candidateSha});
-    assert.equal(checked.record.native_owners.length,27);
+    assert.equal(checked.record.native_owners.length,18,
+        'Persist only the 18 actual native owner results.');
     assert.equal(checked.record.source_sha,sourceSha);
     assert.equal(checked.record.candidate_sha,candidateSha);
 }
@@ -1108,7 +1113,8 @@ const recoveryRequest={...request,candidateSha:sourceSha};
     assert.equal(recovered.record.schema_version,1,'retain the artifact protocol accepted by existing release origins');
     assert.equal(recovered.record.recovery_mode,'existing-develop');
     assert.equal(recovered.record.ref_write,false);
-    assert.equal(recovered.record.native_owners.length,27,'fresh actual main-run owners, never old job IDs');
+    assert.equal(recovered.record.native_owners.length,18,
+        'fresh actual native owner results, never logical rows or old job IDs');
     assert.equal(recovered.record.expected_develop_sha,developSha,'retain true historical source parent');
     assert.equal(f.state.updates.length,0,'recovery must never write any Git ref');
     assert.equal(f.state.develop,sourceSha);

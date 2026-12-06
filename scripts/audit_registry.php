@@ -91,11 +91,17 @@ $registry = [
             'node-full',
             'winapp',
         ],
-        // Each hosted FULL PHP owner runs the same centrally partitioned PHP regression tree.
+        // Runtime compatibility owners retain the centrally partitioned PHP regression tree.
         'hosted-full' => [
             'php-regression',
             'runtime-performance',
             'php-lint',
+        ],
+        // Database owners run the complete regression tree and runtime probes once on one fixture.
+        // Run route-memory probes before regression children can mutate fixture state.
+        'hosted-full-db' => [
+            'runtime-performance',
+            'php-regression',
         ],
         'quick' => [
             'php-fast',
@@ -154,6 +160,24 @@ $registry = [
     // These are coverage requirements, not an alternate selector or extra execution.
     'hosted_full_required_php_tests' => [
         'runtime_module_plan_test.php',
+    ],
+
+    // Expected database-lane skips retain their exact test output and reason.
+    // MySQL must execute both real Chromium children; MariaDB disables only those browser children.
+    'hosted_full_database_allowed_skips' => [
+        'mysql:8.4' => [
+            'cli_http_boundary_test.php' => 'SKIP: Built-in-server CLI SAPI and query-string checks passed; Apache protected-tree behavior requires the configured Apache fixture.',
+        ],
+        'mariadb:10.11' => [
+            'cli_http_boundary_test.php' => 'SKIP: Built-in-server CLI SAPI and query-string checks passed; Apache protected-tree behavior requires the configured Apache fixture.',
+            'gallery_workflow_browser_test.php' => 'SKIP gallery workflow Chromium explicitly disabled by GALLERY_WORKFLOW_BROWSER',
+            'public_widget_persistence_browser_test.php' => 'SKIP public widget persistence browser explicitly disabled by GALLERY_WORKFLOW_BROWSER',
+        ],
+        'mariadb:11.4' => [
+            'cli_http_boundary_test.php' => 'SKIP: Built-in-server CLI SAPI and query-string checks passed; Apache protected-tree behavior requires the configured Apache fixture.',
+            'gallery_workflow_browser_test.php' => 'SKIP gallery workflow Chromium explicitly disabled by GALLERY_WORKFLOW_BROWSER',
+            'public_widget_persistence_browser_test.php' => 'SKIP public widget persistence browser explicitly disabled by GALLERY_WORKFLOW_BROWSER',
+        ],
     ],
 
     // Database-independent policy and real small-package proofs have one central

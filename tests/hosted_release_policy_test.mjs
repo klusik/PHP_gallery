@@ -24,14 +24,22 @@ import {verifyPredecessor} from '../.github/scripts/release-origin.mjs';
 import {startNewRelease} from '../.github/scripts/start-new-release.mjs';
 import {coverageFixtureZip} from './support/coverage_artifact_fixture.mjs';
 import {ciOwnerWorkflowResponse} from './support/ci_owner_fixture.mjs';
-import {evidenceMatrixOwners,fullMatrixOwners,requireCurrentWorkflowOwners,requireIntegrationBasicProfile,workflowOwnerVersion} from '../.github/scripts/ci-owner-contract.mjs';
+import {evidenceMatrixOwners,fullMatrixLogicalOwners,fullMatrixOwners,requireCurrentWorkflowOwners,requireIntegrationBasicProfile,workflowOwnerVersion} from '../.github/scripts/ci-owner-contract.mjs';
+import {createFullOwnerLogicalProof} from '../.github/scripts/full-ci-logical-proof.mjs';
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 {
     const workflow=read('.github/workflows/gallery-workflows.yml');
-    assert.equal(workflowOwnerVersion(workflow),4,
-        'Actual workflow bytes define required Linux/Windows and independent advisory macOS.');
+    assert.equal(workflowOwnerVersion(workflow),5,
+        'Actual workflow bytes define shared database owners with required Linux/Windows and advisory macOS.');
+    assert.equal(fullMatrixOwners().length,18,
+        'Contract 5 records the actual required native job outcomes.');
+    assert.equal(fullMatrixLogicalOwners().length,27,
+        'Contract 5 retains all 27 logical result rows separately from native job count.');
+    assert.equal(fullMatrixOwners(4).length,27,
+        'Historical contract 4 keeps its original 27 native owner rows.');
     for (const [before,after] of [
         ["          - os: windows-2025\n            php: '8.5'",''],
+        ['image: ${{ matrix.database }}','image: mysql:8.4'],
         ['  macos-advisory:','  removed-macos:'],
         ['Advisory macOS matrix gate (unused)','Complete required CI matrix'],
         ['always() && !inputs.advisory_macos','always()'],
@@ -42,6 +50,112 @@ const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
         assert.throws(()=>workflowOwnerVersion(workflow.replace(before,after)),/BLOCKED/,
             'Missing mandatory platforms, missing advisory coverage and coupled aggregate contexts are rejected.');
     }
+
+    const candidate='a'.repeat(40),base='b'.repeat(40),workflowSha='c'.repeat(40);
+    const previousHeadSha=process.env.RUN_HEAD_SHA;
+    process.env.RUN_HEAD_SHA=workflowSha;
+    const testNames=['case_01_test.php','case_02_test.php','case_03_test.php','case_04_test.php',
+        'case_05_test.php','case_06_test.php','case_07_test.php','case_08_test.php',
+        'cli_http_boundary_test.php','gallery_workflow_browser_test.php',
+        'public_widget_persistence_browser_test.php'].sort();
+    const runtimeNames=['include_probe','route_probe'];
+    const cliSkip='SKIP: Built-in-server CLI SAPI and query-string checks passed; Apache protected-tree behavior requires the configured Apache fixture.';
+    const gallerySkip='SKIP gallery workflow Chromium explicitly disabled by GALLERY_WORKFLOW_BROWSER';
+    const widgetSkip='SKIP public widget persistence browser explicitly disabled by GALLERY_WORKFLOW_BROWSER';
+    const databaseEvidence=['mysql:8.4','mariadb:10.11','mariadb:11.4'].map(database=>{
+        const allowedSkips=database==='mysql:8.4'
+            ? {'cli_http_boundary_test.php':cliSkip}
+            : {'cli_http_boundary_test.php':cliSkip,
+                'gallery_workflow_browser_test.php':gallerySkip,
+                'public_widget_persistence_browser_test.php':widgetSkip};
+        const tests=testNames.map(name=>({name,
+            status:Object.hasOwn(allowedSkips,name)?'SKIP':'PASS',exit_code:0,timed_out:false}));
+        const gaps=Object.entries(allowedSkips).map(([name,reason])=>name+': '
+            +(name==='cli_http_boundary_test.php'
+                ? 'Public HTTP opportunities without Admin, cron, JavaScript or response detachment: '
+                    +'PASS built-in-server checks passed: PASS '+reason:reason));
+        const report={status:'PASS',profile:'hosted-full-db',
+            source:{head_sha:candidate,comparison_base:base,worktree_dirty:false},
+            parallel_owner:{profile:'hosted-full-db',owner:'hosted-full-db',database,
+                candidate,comparison_base:base,shard_index:null,shard_total:null},
+            database_owner_policy:{database,allowed_skips:allowedSkips},
+            tasks:[
+                {id:'parallel-owner-checkout-integrity',status:'PASS'},
+                {id:'php-regression',status:'PASS',counts:{total:tests.length,
+                    passed:tests.filter(test=>test.status==='PASS').length,
+                    skipped:tests.filter(test=>test.status==='SKIP').length,
+                    failed:0,blocked:0},details:{tests,gaps}},
+                {id:'runtime-performance',status:'PASS',counts:{total:runtimeNames.length,
+                    passed:runtimeNames.length,skipped:0},
+                    details:{metrics:runtimeNames.map(probe=>({probe}))}},
+            ]};
+        const reportBytes=Buffer.from(JSON.stringify(report));
+        const logicalShards=Array.from({length:4},(_,offset)=>{
+            const shard=offset+1;
+            const assigned=tests.filter((test,index)=>index%4===offset);
+            return {owner:`PHP 8.5 workflows (${database}, Unicode, shard ${shard}/4)`,
+                result:'success',shard_index:shard,shard_total:4,
+                selected_tests:assigned.length,tests:assigned};
+        });
+        return {report,reportBytes,proof:{schema:'hosted-full-database-logical-proof-v1',
+            A:candidate,P:base,W:workflowSha,database,
+            physical_owner:`PHP 8.5 workflows (${database}, Unicode, shared fixture)`,
+            allowed_skips:allowedSkips,raw_report_sha256:createHash('sha256').update(reportBytes).digest('hex'),
+            php_test_names:testNames,runtime_probes:{result:'success',names:runtimeNames},
+            logical_shards:logicalShards}};
+    });
+    const ownerResults={preflight:{result:'success'},'source-contracts':{result:'success'},
+        portable:{result:'success'},'production-package':{result:'success'},
+        'real-database-browser':{result:'success'},'runtime-compatibility':{result:'success'},
+        'browser-tests':{result:'success'}};
+    const proofInput={results:ownerResults,databaseEvidence,candidate,base,
+        workflow:workflowSha,profile:'full'};
+    const logicalProof=createFullOwnerLogicalProof(proofInput);
+    assert.equal(logicalProof.logical_owners.length,27,
+        'Logical aggregate retains 27 outcomes from 18 native owners.');
+    const firstDerivedShard=logicalProof.logical_owners.find(row=>
+        row.owner==='PHP 8.5 workflows (mysql:8.4, Unicode, shard 1/4)');
+    assert.deepEqual(firstDerivedShard.tests.map(test=>test.name),
+        ['case_01_test.php','case_05_test.php','cli_http_boundary_test.php'],
+        'Derived logical rows retain actual per-test outcome evidence.');
+    const swappedEvidence=structuredClone(databaseEvidence);
+    const first=swappedEvidence[0].proof.logical_shards[0].tests[0];
+    const second=swappedEvidence[0].proof.logical_shards[1].tests[0];
+    swappedEvidence[0].proof.logical_shards[0].tests[0]=second;
+    swappedEvidence[0].proof.logical_shards[1].tests[0]=first;
+    assert.throws(()=>createFullOwnerLogicalProof({...proofInput,databaseEvidence:swappedEvidence}),
+        /derived shard membership differs/,
+        'A complete union with tests assigned to the wrong modulo shard is rejected.');
+    const refreshReportDigest=evidence=>{
+        evidence.reportBytes=Buffer.from(JSON.stringify(evidence.report));
+        evidence.proof.raw_report_sha256=createHash('sha256')
+            .update(evidence.reportBytes).digest('hex');
+    };
+    const changedSkipReason=structuredClone(databaseEvidence);
+    changedSkipReason[0].report.tasks.find(task=>task.id==='php-regression')
+        .details.gaps[0]='cli_http_boundary_test.php: PASS built-in-server checks passed SKIP: changed reason';
+    refreshReportDigest(changedSkipReason[0]);
+    assert.throws(()=>createFullOwnerLogicalProof({...proofInput,databaseEvidence:changedSkipReason}),
+        /registered policy/,'A changed terminal reason blocks the logical aggregate.');
+    const repeatedSkipMarker=structuredClone(databaseEvidence);
+    repeatedSkipMarker[0].report.tasks.find(task=>task.id==='php-regression')
+        .details.gaps[0]='cli_http_boundary_test.php: SKIP: extra SKIP: marker '+cliSkip;
+    refreshReportDigest(repeatedSkipMarker[0]);
+    assert.throws(()=>createFullOwnerLogicalProof({...proofInput,databaseEvidence:repeatedSkipMarker}),
+        /registered policy/,'Extra or conflicting SKIP markers block the logical aggregate.');
+    const failedSkipPrelude=structuredClone(databaseEvidence);
+    failedSkipPrelude[0].report.tasks.find(task=>task.id==='php-regression')
+        .details.gaps[0]='cli_http_boundary_test.php: Public HTTP opportunities without Admin, cron, JavaScript or response detachment: PASS earlier check: FAIL invalid outcome: PASS '+cliSkip;
+    refreshReportDigest(failedSkipPrelude[0]);
+    assert.throws(()=>createFullOwnerLogicalProof({...proofInput,databaseEvidence:failedSkipPrelude}),
+        /registered policy/,'A failure before an otherwise allowed SKIP blocks the logical aggregate.');
+    assert.throws(()=>createFullOwnerLogicalProof({...proofInput,databaseEvidence:databaseEvidence.slice(0,2)}),
+        /artifact count/,'A missing physical database owner blocks the logical aggregate.');
+    process.env.RUN_HEAD_SHA='d'.repeat(40);
+    assert.throws(()=>createFullOwnerLogicalProof(proofInput),/workflow W differs/,
+        'Aggregate W must equal the trusted workflow run head.');
+    if (previousHeadSha===undefined) delete process.env.RUN_HEAD_SHA;
+    else process.env.RUN_HEAD_SHA=previousHeadSha;
 }
 /** Supply immutable synthetic workflow sources by retained lifecycle version to every release verification call.
  * @param {string} path Exact read-only source endpoint.
@@ -68,6 +182,7 @@ const releaseWorkflowFixture=(path,version,workflowSha)=>{
 const verifyQualification=(request,run,jobs,record,repository,currentHead,adapters={})=>{
     const observed=new Set(jobs.map(job=>job.name?.split(' / ').at(-1)));
     const ownerVersion=record.lifecycle_schema===1?1:(record.lifecycle_schema===2?2:
+        [...observed].some(name=>name.endsWith(', Unicode, shared fixture)'))?5:
         observed.has('Shared source contracts') || [...observed].some(name=>/shard \d+\/4\)$/.test(name))
             ? (observed.has('Positive production package (macos-latest)')?3:4):
             ([...observed].some(name=>name.startsWith('PHP 8.3 '))?1:2));
@@ -87,9 +202,9 @@ const verifyQualification=(request,run,jobs,record,repository,currentHead,adapte
         if (path.endsWith(`/compare/${workflowSha}...${mainSha}`)) return {merge_base_commit:{sha:workflowSha}};
         assert.fail('Unexpected owner-contract fixture GET '+path);
     };
-    assert.deepEqual(evidenceMatrixOwners(current,repository,workflowSha,path=>provider(path,4)),
+    assert.deepEqual(evidenceMatrixOwners(current,repository,workflowSha,path=>provider(path,5)),
         fullMatrixOwners());
-    requireCurrentWorkflowOwners(repository,workflowSha,path=>provider(path,4));
+    requireCurrentWorkflowOwners(repository,workflowSha,path=>provider(path,5));
     requireCurrentWorkflowOwners(repository,workflowSha,path=>provider(path,3),3);
     const historicalV3=fullMatrixOwners(3).map(name=>({name}));
     assert.deepEqual(evidenceMatrixOwners(historicalV3,repository,workflowSha,path=>provider(path,3)),
@@ -98,26 +213,26 @@ const verifyQualification=(request,run,jobs,record,repository,currentHead,adapte
         'Historical W cannot waive its missing macOS owner.');
     requireCurrentWorkflowOwners(repository,workflowSha,path=>provider(path,2),2);
     assert.throws(()=>requireCurrentWorkflowOwners(repository,workflowSha,path=>provider(path,2)),/exact requested owner matrix/,
-        'A retained v2 source cannot silently satisfy the default live v4 owner contract.');
+        'A retained v2 source cannot silently satisfy the default live v5 owner contract.');
     assert.throws(()=>requireCurrentWorkflowOwners(repository,workflowSha,path=>provider(path,1),2),/exact requested owner matrix/);
     assert.deepEqual(evidenceMatrixOwners(historicalV1,repository,workflowSha,provider),fullMatrixOwners(1),
         'Historical PHP 8.3 owners remain valid only with complete Git-hashed W inherited from main.');
     assert.deepEqual(evidenceMatrixOwners(historicalV2,repository,workflowSha,path=>provider(path,2)),fullMatrixOwners(2),
         'Historical unsharded PHP 8.5 owners remain valid only with complete Git-hashed W inherited from main.');
     for (const rows of [
-        current.filter(job=>job.name!=='PHP 8.5 workflows (mysql:8.4, Unicode, shard 2/4)'),
+        current.filter(job=>job.name!=='PHP 8.5 workflows (mysql:8.4, Unicode, shared fixture)'),
         current.filter(job=>job.name!=='Shared source contracts'),
         current.filter(job=>job.name!=='Portable Node and WinApp'),
         [...current,current[4]],
         current.map((job,index)=>index===8?historicalV2[4]:job)]) {
-        assert.throws(()=>evidenceMatrixOwners(rows,repository,workflowSha,path=>provider(path,4)),/BLOCKED/,
-            'Missing, duplicated and mixed shard/source/portable owner contracts never pass.');
+        assert.throws(()=>evidenceMatrixOwners(rows,repository,workflowSha,path=>provider(path,5)),/BLOCKED/,
+            'Missing, duplicated and mixed shared-database/source/portable owner contracts never pass.');
     }
-    assert.throws(()=>evidenceMatrixOwners(historicalV1,repository,workflowSha,path=>provider(path,3)),/workflow W/,
-        'Current v3 W cannot authenticate historical v1 job names.');
-    assert.throws(()=>evidenceMatrixOwners(historicalV2,repository,workflowSha,path=>provider(path,3)),/workflow W/,
-        'Current v3 W cannot authenticate historical v2 job names.');
-    assert.throws(()=>evidenceMatrixOwners(historicalV2,repository,undefined,path=>provider(path,2)),/workflow W/);
+    assert.throws(()=>evidenceMatrixOwners(historicalV1,repository,workflowSha,path=>provider(path,3)),/BLOCKED/,
+        'Current v3 W cannot certify historical v1 job names.');
+    assert.throws(()=>evidenceMatrixOwners(historicalV2,repository,workflowSha,path=>provider(path,3)),/BLOCKED/,
+        'Current v3 W cannot certify historical v2 job names.');
+    assert.throws(()=>evidenceMatrixOwners(historicalV2,repository,undefined,path=>provider(path,2)),/immutable workflow source/);
     assert.throws(()=>evidenceMatrixOwners(historicalV2,repository,workflowSha,path=>{
         const value=provider(path,2);
         return path.includes('/contents/')?{...value,content:Buffer.from('truncated').toString('base64')}:value;
@@ -193,7 +308,7 @@ assert.deepEqual(verifyQualification(request,run,jobs,record,record.repository,c
         const ownerVersion=lifecycle_schema===1?1:2;
         const workflowSha=(ownerVersion===1?'5':'6').repeat(40);
         const historicalOwners=fullMatrixOwners(ownerVersion);
-        const currentOwnerSet=new Set([1,2,3].flatMap(version=>fullMatrixOwners(version)));
+        const currentOwnerSet=new Set([1,2,3,4,5].flatMap(version=>fullMatrixOwners(version)));
         const historicalJobs=[...jobs.filter(job=>!currentOwnerSet.has(job.name)),
             ...historicalOwners.map(name=>({name,status:'completed',conclusion:'success',
                 html_url:'https://github.com/owner/gallery/actions/runs/123'}))];
@@ -270,8 +385,8 @@ const schema3Record={...record,lifecycle_schema:3,coverage_schema:1,winapp_chang
         artifact_id:501,artifact_sha256:'sha256:'+'a'.repeat(64)},
     delta:{base_sha:releaseA,candidate_sha:candidate,profile:'basic',artifact_id:502,
         artifact_sha256:'sha256:'+'b'.repeat(64)}};
-const fullOwnerNames=fullMatrixOwners();
-const allMatrixOwnerNames=new Set([1,2,3].flatMap(version=>fullMatrixOwners(version)));
+const fullOwnerNames=fullMatrixOwners(4);
+const allMatrixOwnerNames=new Set([1,2,3,4,5].flatMap(version=>fullMatrixOwners(version)));
 const integrationOwnerRows=(version,idStart)=>fullMatrixOwners(version).map((name,index)=>({
     id:idStart+index,name:'Develop integration / '+name,status:'completed',conclusion:'success'}));
 const replaceIntegrationOwnerRows=(jobs,version,idStart)=>{
@@ -309,7 +424,7 @@ const integrationBinding=`integration:456:1:${releaseA}`;
 const integrationChecks=['Develop integration qualification','Complete required CI matrix'].map((name,index)=>({
     id:index===0?401:402,name,external_id:integrationBinding,app:{id:15368},head_sha:releaseA,status:'completed',conclusion:'success'}));
 const schema3Call=path=>{
-    const workflow=ciOwnerWorkflowResponse(path);
+    const workflow=ciOwnerWorkflowResponse(path,4);
     if (workflow) return workflow;
     if (path.endsWith('/actions/runs/456/attempts/1')) return {id:456,run_attempt:1,name:'Integrate into develop',
         path:'.github/workflows/develop-integration.yml',event:'workflow_dispatch',head_branch:'main',
@@ -411,8 +526,8 @@ for (const label of [
         assert.deepEqual(verifyQualification(request,historicalRun,basicJobs,historicalRecord,record.repository,candidate,historical),[],
             'Schema 3 consumes authenticated historical FULL contract '+version+' without rewriting owner IDs or the source record.');
         assert.throws(()=>verifyQualification(request,historicalRun,basicJobs,historicalRecord,record.repository,candidate,
-            {...historical,api:currentWorkflowApi}),/workflow W/,
-            'Current v3 workflow bytes cannot authenticate historical FULL contract '+version+'.');
+            {...historical,api:currentWorkflowApi}),/BLOCKED/,
+            'Current v5 workflow bytes cannot authenticate historical FULL contract '+version+'.');
     }
 }
 // A protected-develop authority update terminates at one authentic original main-owned FULL archive.

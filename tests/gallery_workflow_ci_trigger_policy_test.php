@@ -432,6 +432,9 @@ namespace {
     $sourceContractsOwner = $jobBlocks['source-contracts'] ?? '';
     $portableOwner = $jobBlocks['portable'] ?? '';
     $nativeGate = $jobBlocks['ci-gate'] ?? '';
+    $fullProof = (string) file_get_contents(
+        dirname(__DIR__) . '/.github/scripts/full-ci-logical-proof.mjs',
+    );
     check(
         str_contains($preflightOwner, 'Verify exact candidate checkout')
             && str_contains($preflightOwner, 'git rev-parse HEAD')
@@ -496,7 +499,11 @@ namespace {
             )
             && str_contains(
                 $nativeGate,
-                "const required = ['preflight','source-contracts','portable'",
+                'needs: [preflight, source-contracts, portable, production-package, real-database-browser, runtime-compatibility, browser-tests, release-audit]',
+            )
+            && str_contains(
+                $nativeGate,
+                'node .github/scripts/full-ci-logical-proof.mjs database-owner-artifacts',
             ),
         'Manifest delegation requires same-candidate preflight, shared source and portable owners, and the native aggregate gate.',
     );
@@ -572,9 +579,11 @@ namespace {
         );
     }
     check(
-        str_contains($nativeGate, "'production-package'")
-            && str_contains($nativeGate, "result !== 'success'"),
-        'Missing, cancelled, failed or skipped package matrix owners must block the required gate.',
+        str_contains($fullProof, "const requiredGroups=['preflight','source-contracts','portable','production-package'")
+            && str_contains($fullProof, "requiredGroups.every(group=>results[group]?.result==='success')")
+            && str_contains($nativeGate, 'WORKFLOW_SHA: ${{ github.workflow_sha }}')
+            && str_contains($nativeGate, 'RUN_HEAD_SHA: ${{ github.sha }}'),
+        'The gate must bind W to its workflow source and run head, and the proof helper must block missing or failed native owners.',
     );
     foreach (['real-database-browser', 'runtime-compatibility'] as $jobName) {
         $job = $jobBlocks[$jobName] ?? '';
@@ -599,7 +608,7 @@ namespace {
                 $realDatabaseJob,
                 "database: ['mysql:8.4', 'mariadb:10.11', 'mariadb:11.4']",
             )
-            && str_contains($realDatabaseJob, 'shard: [1, 2, 3, 4]')
+            && !str_contains($realDatabaseJob, 'shard: [1, 2, 3, 4]')
             && str_contains(
                 $realDatabaseJob,
                 "php: '8.5'\n            database: 'mysql:8.4'\n            real_browser: true",
@@ -614,7 +623,7 @@ namespace {
             )
             && str_contains(
                 $realDatabaseJob,
-                'PHP_GALLERY_AUDIT_OWNER: hosted-full',
+                'PHP_GALLERY_AUDIT_OWNER: hosted-full-db',
             )
             && str_contains(
                 $realDatabaseJob,
@@ -622,12 +631,10 @@ namespace {
             )
             && str_contains(
                 $realDatabaseJob,
-                'PHP_GALLERY_AUDIT_SHARD_INDEX: ${{ matrix.shard }}',
+                'GALLERY_WORKFLOW_CI_DATABASE: ${{ matrix.database }}',
             )
-            && str_contains(
-                $realDatabaseJob,
-                "PHP_GALLERY_AUDIT_SHARD_TOTAL: '4'",
-            )
+            && !str_contains($realDatabaseJob, 'PHP_GALLERY_AUDIT_SHARD_INDEX')
+            && !str_contains($realDatabaseJob, 'PHP_GALLERY_AUDIT_SHARD_TOTAL')
             && str_contains(
                 $realDatabaseJob,
                 'PHP_GALLERY_SOURCE_OWNER: shared-source-contracts',
@@ -638,13 +645,21 @@ namespace {
             )
             && str_contains(
                 $realDatabaseJob,
-                'run: php scripts/gallery_workflow_ci.php',
+                'run: php scripts/gallery_workflow_ci.php --shared-full',
             )
             && str_contains(
                 $realDatabaseJob,
-                'name: PHP ${{ matrix.php }} workflows (${{ matrix.database }}, Unicode, shard ${{ matrix.shard }}/4)',
+                'name: PHP ${{ matrix.php }} workflows (${{ matrix.database }}, Unicode, shared fixture)',
+            )
+            && str_contains(
+                $realDatabaseJob,
+                'image: ${{ matrix.database }}',
+            )
+            && str_contains(
+                $realDatabaseJob,
+                'options: --hostname gallery-workflow-ci',
             ),
-        'All database variants must run four exact-candidate shards and retain one stable real-app Chromium owner.',
+        'Each database engine must execute one complete exact-candidate fixture owner with engine-matched service and required browser scope.',
     );
     check(
         str_contains($realDatabaseJob, 'if: matrix.real_browser')
@@ -744,10 +759,8 @@ namespace {
                 $workflow,
                 'php scripts/audit.php --profile=hosted-full',
             )
-            && php_source_contains(
-                $runner,
-                "getenv('PHP_GALLERY_AUDIT_OWNER') === 'hosted-full' ? 'hosted-full' : 'full'",
-            )
+            && str_contains($runner, "'hosted-full' => 'hosted-full'")
+            && str_contains($runner, "'hosted-full-db' => 'hosted-full-db'")
             && !str_contains($browserJob, '--no-sandbox')
             && !str_contains($browserJob, 'npm install'),
         'Browser CI must preserve full database/source coverage, sandboxing and the existing dependency-free fixtures.',

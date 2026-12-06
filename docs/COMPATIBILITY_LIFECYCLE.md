@@ -3728,10 +3728,13 @@ qualification remain separate evidence.
 
 ## Owner-selected feature qualification and protected-develop releases (#235)
 
-Current native owner contract 4 retains all functional shards and mandatory
-Linux/Windows packaging among 27 required jobs. Integration dispatches macOS
-packaging separately from the selected feature revision for the exact prepared
-candidate/base. Its genuine result remains advisory even when a runner is
+Current native owner contract 5 requires 18 native job outcomes and preserves
+27 logical results: three complete shared-fixture database reports are
+expanded by the aggregate into their exact four-way logical test assignments.
+Required Linux/Windows packaging and all existing source and runtime shards
+remain required. Integration dispatches macOS packaging separately from the
+selected feature revision for the exact prepared candidate/base. Its genuine
+result remains advisory even when a runner is
 unavailable, times out or fails. Owner: `.github/scripts/ci-owner-contract.mjs`
 and the integration/reusable workflows. On 2026-10-28, integration runs
 `40725313291` and `40729700051` could not acquire a macOS runner and ended with
@@ -3740,8 +3743,9 @@ passed all functional owners. This observed capacity failure motivates the
 independent boundary; it establishes no production macOS adoption.
 
 Historical contracts 1–3 preserve mandatory macOS and their original owner
-counts. Readers authenticate complete Git-hashed workflow bytes before choosing
-the owner contract; missing native jobs never select a newer contract. Keep
+counts; contract 4 retains its historical 27 native rows. Readers authenticate
+complete Git-hashed workflow bytes before choosing the owner contract; missing
+native jobs never select a newer contract. Keep
 these readers until supported retained integration/release consumers are proven
 absent; their current usage is unknown. Regression fixtures reject missing
 Linux/Windows and historical macOS owners, preserve real adverse advisory
@@ -3765,6 +3769,8 @@ native owners, changed inputs, corrupt archives, release assembly failures and
 Git/tag identity preservation. Live acceptance is pending hosted qualification
 and human-reviewed installation; no production publication is part of this
 batch.
+No TeX manual impact: this documents internal CI owner mapping and execution
+reuse, without changing application behavior or user-facing release steps.
 
 Protected publication retains Checks IDs and an optional `matrix_status_id` from
 the same verified FULL. Commit Statuses cover GitHub's dispatch-suite rollup

@@ -109,7 +109,8 @@ function featureFixture() {
         assert.throws(()=>loadFeatureExecution(g.repository,'100',g.expected,g),/BLOCKED/);
     }
     const ownerRows=f.record.native_owners;
-    assert.equal(verifyFeatureOwners(f.repository,f.record.feature_qualification.execution,ownerRows,f.api).length,28);
+    assert.equal(verifyFeatureOwners(f.repository,f.record.feature_qualification.execution,ownerRows,f.api).length,19,
+        'The v5 execution retains 18 native matrix owners and the seal control job.');
     for (const outcome of ['failure','timed_out','cancelled','skipped',null]) {
         const advisory=featureFixture();
         advisory.jobs.push({id:1200,name:'Develop integration / Advisory macOS production package',
@@ -180,7 +181,8 @@ process.stdout.write('PASS owner-selected feature FULL, sealed publication recov
         if (path.endsWith('/commits/'+env.CANDIDATE_SHA)) return {sha:env.CANDIDATE_SHA,parents:[{sha:env.SOURCE_BASE}],commit:{tree:{sha:f.expected.tree}}};
         throw new Error('Unexpected CI installation fixture: '+path);
     };
-    assert.equal(qualifyCiInstallation(env,call).native_owners.length,28,'CI main installation retains required FULL plus release audit');
+    assert.equal(qualifyCiInstallation(env,call).native_owners.length,19,
+        'CI main installation retains 18 native FULL owners plus release audit');
     jobs.at(-1).conclusion='failure';
     assert.throws(()=>qualifyCiInstallation(env,call),/BLOCKED/,'a failed release audit prevents any PR qualification');
     jobs.at(-1).conclusion='success';

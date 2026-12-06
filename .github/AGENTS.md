@@ -103,15 +103,21 @@ final one-commit candidate that integration will fast-forward.
   adverse direct dependencies. Require published SHA = selected one-commit
   source
   before FULL; generated children go through the squash checkpoint.
-- Current contract 4 requires Linux/Windows packaging among all 27 FULL owners.
+- Current contract 5 requires Linux/Windows packaging among 18 native FULL
+  owners. Three shared-fixture database jobs each retain one complete central
+  regression/runtime report; the aggregate proves their exact four-way logical
+  test assignment, preserving 27 logical result rows without relabeling them
+  as native jobs. Contract 4 and earlier retain their historical owner maps.
   Dispatch advisory macOS from the selected feature workflow on the exact
   prepared SHA/base in a separate run. Preserve its real result; runner waits,
   failure, timeout or dispatch refusal cannot block integration or share the
   protected aggregate context/concurrency. Historical contracts 1–3 retain
   mandatory macOS through authenticated immutable workflow bytes.
 - Bind delegated suites and every PHP shard to the same exact candidate. Require
-  all native owners in aggregates and authenticated readers. Prove a complete,
-  disjoint partition, preserving exclusive barriers and private resources.
+  all native owners in aggregates and authenticated readers. For contract 5,
+  authenticate the database service image against its engine axis and prove
+  each derived row matches the exact modulo-four assignment from its complete
+  raw report. Preserve exclusive barriers and private resources.
   Distinguish separate runner jobs from processes sharing one runner.
 - Inspect compact summaries first, `source-failures.md` once for a failed batch,
   linked JSON for full evidence, and raw logs only for FAIL/BLOCKED/material

@@ -35,6 +35,7 @@ require_once __DIR__ . '/audit_lib.php';
 use GalleryWorkflow\Fixture;
 use function GalleryWorkflow\check;
 use function PhpGallery\Audit\missing_required_php_test_passes;
+use function PhpGallery\Audit\audit_database_skip_gaps_match;
 
 /**
  * Bound a central audit child using the existing disposable workflow budget.
@@ -180,9 +181,11 @@ try {
         $profile = match ($mode) {
             '--audit-quick' => 'quick',
             '--release' => 'release',
-            default => getenv('PHP_GALLERY_AUDIT_OWNER') === 'hosted-full'
-                ? 'hosted-full'
-                : 'full',
+            default => match (getenv('PHP_GALLERY_AUDIT_OWNER')) {
+                'hosted-full' => 'hosted-full',
+                'hosted-full-db' => 'hosted-full-db',
+                default => 'full',
+            },
         };
         $workflowBrowserRequired =
             getenv('GALLERY_WORKFLOW_BROWSER_REQUIRED') === '1';
@@ -290,6 +293,166 @@ try {
             'Mandatory integration regression did not produce an unambiguous PASS: '
                 . implode(', ', $missingRequired),
         );
+        if ($profile === 'hosted-full-db') {
+            $registry = require __DIR__ . '/audit_registry.php';
+            $database = (string) getenv('GALLERY_WORKFLOW_CI_DATABASE');
+            $databaseSkipPolicy = $registry['hosted_full_database_allowed_skips'][$database]
+                ?? null;
+            $source = $report['source'] ?? [];
+            $owner = $report['parallel_owner'] ?? [];
+            $databasePolicy = $report['database_owner_policy'] ?? [];
+            $taskIds = array_map(static fn(array $task): string =>
+                (string) ($task['id'] ?? ''), $report['tasks'] ?? []);
+            sort($taskIds, SORT_STRING);
+            check($databaseSkipPolicy !== null
+                && ($report['status'] ?? '') === 'PASS'
+                && ($report['profile'] ?? '') === 'hosted-full-db'
+                && $taskIds === [
+                    'parallel-owner-checkout-integrity',
+                    'php-regression',
+                    'runtime-performance',
+                ]
+                && ($source['head_sha'] ?? '') === getenv('PHP_GALLERY_AUDIT_CANDIDATE')
+                && ($source['worktree_dirty'] ?? null) === false
+                && ($owner['profile'] ?? '') === 'hosted-full-db'
+                && ($owner['owner'] ?? '') === 'hosted-full-db'
+                && ($owner['database'] ?? '') === $database
+                && ($owner['candidate'] ?? '') === ($source['head_sha'] ?? null)
+                && ($owner['comparison_base'] ?? '') === ($source['comparison_base'] ?? null)
+                && ($databasePolicy['database'] ?? '') === $database
+                && ($databasePolicy['allowed_skips'] ?? null) === $databaseSkipPolicy
+                && array_key_exists('shard_index', $owner)
+                && $owner['shard_index'] === null
+                && array_key_exists('shard_total', $owner)
+                && $owner['shard_total'] === null,
+                'Shared database audit report is not bound to the exact full-suite owner.');
+
+            $registry = require __DIR__ . '/audit_registry.php';
+            $logicalShardCount = (int) ($registry['hosted_full_php_shard_count'] ?? 0);
+            check($logicalShardCount > 0,
+                'Shared database logical assignment count is unavailable in the A registry.');
+            $expectedNames = array_map('basename',
+                glob(dirname(__DIR__) . '/tests/*_test.php') ?: []);
+            $expectedNames = array_values(array_diff(
+                $expectedNames,
+                $registry['packaging_tests'] ?? [],
+            ));
+            sort($expectedNames, SORT_STRING);
+            $children = $regression['details']['tests'] ?? [];
+            $observedNames = array_map(static fn(array $test): string =>
+                (string) ($test['name'] ?? ''), $children);
+            $sortedNames = $observedNames;
+            sort($sortedNames, SORT_STRING);
+            check($observedNames === $sortedNames
+                && $observedNames === $expectedNames
+                && count($observedNames) === count(array_unique($observedNames))
+                && array_reduce($children, static fn(bool $valid, array $test): bool =>
+                    $valid && in_array($test['status'] ?? '', ['PASS', 'SKIP'], true)
+                        && ($test['exit_code'] ?? null) === 0
+                        && ($test['timed_out'] ?? null) === false, true),
+                'Shared database regression report does not prove every unique A child outcome.');
+            $childCounts = array_count_values(array_map(
+                static fn(array $test): string => (string) ($test['status'] ?? ''),
+                $children,
+            ));
+            $regressionCounts = $regression['counts'] ?? [];
+            check(($regressionCounts['total'] ?? null) === count($children)
+                && ($regressionCounts['passed'] ?? null) === ($childCounts['PASS'] ?? 0)
+                && ($regressionCounts['skipped'] ?? null) === ($childCounts['SKIP'] ?? 0)
+                && ($regressionCounts['failed'] ?? null) === 0
+                && ($regressionCounts['blocked'] ?? null) === 0,
+                'Shared database regression counts differ from the complete child outcomes.');
+            $actualSkipNames = array_map(static fn(array $test): string =>
+                (string) ($test['name'] ?? ''), array_values(array_filter(
+                    $children,
+                    static fn(array $test): bool => ($test['status'] ?? '') === 'SKIP',
+                )));
+            $expectedSkipNames = array_keys($databaseSkipPolicy);
+            sort($actualSkipNames, SORT_STRING);
+            sort($expectedSkipNames, SORT_STRING);
+            $actualGaps = $regression['details']['gaps'] ?? [];
+            check($actualSkipNames === $expectedSkipNames
+                && is_array($actualGaps)
+                && audit_database_skip_gaps_match(
+                    $actualGaps,
+                    $databaseSkipPolicy,
+                ),
+                'Shared database regression has missing, new or changed skip evidence.');
+
+            $registry = require __DIR__ . '/audit_registry.php';
+            $expectedProbeNames = array_merge(
+                array_keys($registry['performance_probes'] ?? []),
+                array_keys($registry['route_performance_probes'] ?? []),
+            );
+            $observedProbeNames = array_map(static fn(array $metric): string =>
+                (string) ($metric['probe'] ?? ''), $runtime['details']['metrics'] ?? []);
+            sort($expectedProbeNames, SORT_STRING);
+            sort($observedProbeNames, SORT_STRING);
+            check($observedProbeNames === $expectedProbeNames
+                && count($observedProbeNames) === count(array_unique($observedProbeNames))
+                && ($runtime['counts']['total'] ?? null) === count($expectedProbeNames)
+                && ($runtime['counts']['passed'] ?? null) === count($expectedProbeNames)
+                && ($runtime['counts']['skipped'] ?? null) === 0,
+                'Shared database runtime probes differ from the complete A registry.');
+
+            $testsByName = [];
+            foreach ($children as $test) {
+                $testsByName[$test['name']] = $test;
+            }
+            $logicalShards = [];
+            for ($shard = 1; $shard <= $logicalShardCount; $shard++) {
+                $assignedNames = \PhpGallery\Audit\audit_partition_php_tests(
+                    $expectedNames,
+                    $shard,
+                    $logicalShardCount,
+                );
+                $assignedTests = array_map(static fn(string $name): array => [
+                    'name' => $name,
+                    'status' => $testsByName[$name]['status'],
+                    'exit_code' => $testsByName[$name]['exit_code'],
+                    'timed_out' => $testsByName[$name]['timed_out'],
+                ], $assignedNames);
+                $logicalShards[] = [
+                    'owner' => 'PHP 8.5 workflows (' . $database
+                        . ', Unicode, shard ' . $shard . '/'
+                        . $logicalShardCount . ')',
+                    'result' => 'success',
+                    'shard_index' => $shard,
+                    'shard_total' => $logicalShardCount,
+                    'selected_tests' => count($assignedTests),
+                    'tests' => $assignedTests,
+                ];
+            }
+            $reportBytes = file_get_contents(
+                dirname(__DIR__) . '/cache/test-audit/latest.json',
+            );
+            check(is_string($reportBytes), 'Shared database central report bytes are unavailable.');
+            $proofPath = dirname(__DIR__)
+                . '/cache/test-audit/hosted-full-db-logical-outcomes.json';
+            $proof = [
+                'schema' => 'hosted-full-database-logical-proof-v1',
+                'A' => $source['head_sha'],
+                'P' => $source['comparison_base'],
+                'W' => (string) getenv('GITHUB_SHA'),
+                'database' => $database,
+                'physical_owner' => 'PHP 8.5 workflows (' . $database
+                    . ', Unicode, shared fixture)',
+                'allowed_skips' => $databaseSkipPolicy,
+                'raw_report_sha256' => hash('sha256', $reportBytes),
+                'php_test_names' => $expectedNames,
+                'logical_shards' => $logicalShards,
+                'runtime_probes' => [
+                    'result' => 'success',
+                    'names' => $observedProbeNames,
+                ],
+            ];
+            $encodedProof = json_encode(
+                $proof,
+                JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR,
+            ) . "\n";
+            check(file_put_contents($proofPath, $encodedProof) === strlen($encodedProof),
+                'Shared database logical owner proof could not be retained.');
+        }
         if ($profile === 'quick') {
             echo
                 "PASS gallery workflow central quick audit completed with all nine route lifecycles and database engine contracts\n";
