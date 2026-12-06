@@ -1,5 +1,53 @@
 # Patch notes
 
+## Version 1.10.1
+
+This patch improves clarity and save feedback in the Windows companion gallery,
+with WinApp updated to version 2.1.2.
+
+### Highlights
+
+#### Windows gallery contexts
+
+- Added a subtle theme-line edge to gallery, photo, Watcher and tree context
+  cards while retaining the existing raised-card shadow.
+- Added action-specific progress feedback while gallery title or visibility
+  changes are saved and while galleries are created.
+
+### Technical Details
+
+#### Windows companion
+
+- Added an indeterminate, non-focusable progress bar with localized status
+  text for gallery title saves, gallery and photo visibility changes, and
+  gallery creation.
+- Added the new pending messages in English, Czech, German and Swedish.
+- Updated `winapp/VERSION` from `2.1.1` to `2.1.2`.
+
+#### Tests
+
+- Extended `winapp/tests/test_native_gallery_viewer.py` to check the context
+  card style and border and the title-save progress state.
+- Added translation checks for all four supported languages in
+  `winapp/tests/test_localization.py`. Portable Node and WinApp coverage passed
+  in the integration workflow.
+
+#### Backend and database
+
+- No PHP backend or database behavior changed.
+
+### User Impact
+
+#### For Windows companion users
+
+- Gallery menus are easier to distinguish from dark thumbnails, and pending
+  saves and gallery creation show a clear, animated status.
+
+#### For visitors and administrators
+
+- The website's visitor-facing behavior and administrator workflows did not
+  change.
+
 ## Version 1.10.0
 
 PHP Gallery 1.10.0 updates the hosted database regression workflow while
