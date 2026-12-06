@@ -5083,6 +5083,15 @@ class NativeGalleryViewerTests(unittest.TestCase):
         self.assertEqual('newest', workspace._photo_order_overrides[TEST_GALLERY_ID])
         workspace._open_title_editor()
         self._wait_until(lambda: bool(controls('TEntry')), 'The synchronized title editor did not open.')
+        self.assertEqual(
+            'GalleryContext.TFrame',
+            workspace._context_card.cget('style'),
+        )
+        self.assertEqual(
+            1, int(ttk.Style(self.root).lookup(
+                'GalleryContext.TFrame', 'borderwidth',
+            )),
+        )
         entry = controls('TEntry')[0]
         self.assertEqual(snapshot.title, entry.get())
         self.assertEqual(snapshot.title, workspace._gallery_title.get())
@@ -5240,6 +5249,13 @@ class NativeGalleryViewerTests(unittest.TestCase):
         writes = session.save_gallery_edit.call_count
         entry.event_generate('<Return>')
         self._wait_until(entered.is_set, 'The held rename did not reach its worker.')
+        self.assertEqual(
+            ['Saving the change to the online gallery…'],
+            [str(label.cget('text')) for label in controls('TLabel')],
+        )
+        progress = controls('TProgressbar')
+        self.assertEqual(1, len(progress))
+        self.assertEqual('indeterminate', progress[0].cget('mode'))
         heartbeat: list[bool] = []
         try:
             self.root.after_idle(lambda: heartbeat.append(True))
@@ -5453,6 +5469,7 @@ class NativeGalleryViewerTests(unittest.TestCase):
         event.x_root = workspace.tree.winfo_rootx() + 20
         event.y_root = workspace.tree.winfo_rooty() + 20
         card = workspace._open_context(event)
+        self.assertEqual('GalleryContext.TFrame', card.cget('style'))
         return workspace, session, card
 
     def _watcher_action_button(
@@ -5477,6 +5494,7 @@ class NativeGalleryViewerTests(unittest.TestCase):
         card = workspace._context_card
         self.assertIsNotNone(card)
         assert card is not None
+        self.assertEqual('GalleryContext.TFrame', card.cget('style'))
         return next(
             child for child in card.winfo_children()
             if isinstance(child, ttk.Button)
@@ -7484,6 +7502,9 @@ class NativeGalleryViewerTests(unittest.TestCase):
         event.x_root = workspace.tree.winfo_rootx() + 20
         event.y_root = workspace.tree.winfo_rooty() + 20
         workspace._gallery_context(TEST_GALLERY_ID, event)
+        self.assertEqual(
+            'GalleryContext.TFrame', workspace._context_card.cget('style'),
+        )
         editor = next(
             widget for widget in workspace._context_card.winfo_children()
             if widget.winfo_class() == 'TButton'
@@ -7497,6 +7518,9 @@ class NativeGalleryViewerTests(unittest.TestCase):
         workspace._gallery_context(
             TEST_GALLERY_ID, event, creation_only=True,
         )
+        self.assertEqual(
+            'GalleryContext.TFrame', workspace._context_card.cget('style'),
+        )
         self.assertFalse(any(
             widget.winfo_class() == 'TButton'
             and widget.cget('text') == tr(
@@ -7504,6 +7528,13 @@ class NativeGalleryViewerTests(unittest.TestCase):
             )
             for widget in workspace._context_card.winfo_children()
         ))
+        row = workspace.tree.bbox(str(TEST_GALLERY_ID))
+        self.assertTrue(row)
+        event.y = row[1] + 4
+        workspace._tree_context(event)
+        self.assertEqual(
+            'GalleryContext.TFrame', workspace._context_card.cget('style'),
+        )
         workspace.destroy()
 
     def test_earlier_completed_create_does_not_require_continue(self) -> None:
@@ -9393,6 +9424,9 @@ class NativeGalleryViewerTests(unittest.TestCase):
         workspace._dismiss_context(restore=False)
         workspace._viewer_context(
             TEST_GALLERY_ID, page.photos[0], event,
+        )
+        self.assertEqual(
+            'GalleryContext.TFrame', workspace._context_card.cget('style'),
         )
         self.assertEqual(0, session.media_photo_info.call_count)
         information = next(

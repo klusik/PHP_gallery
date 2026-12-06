@@ -939,7 +939,7 @@ class PhotosWorkspaceLayoutMixin:
                 and gallery_id not in self._fresh_catalogue_ids):
             return
         event = self._context_event(widget)
-        card = self._open_context(event)
+        card = self._open_context(event, style='GalleryContext.TFrame')
         if self._session.can_create_gallery() and self._manager is not None:
             self._creation_form(card, self._session, gallery_id)
             return

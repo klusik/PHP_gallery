@@ -80,6 +80,39 @@ class WatcherRestartFixture(SimpleNamespace):
 class CatalogTests(unittest.TestCase):
     """Validate all application gettext calls and translations from source."""
 
+    def test_photos_context_pending_messages_are_localized(self) -> None:
+        """Keep every new contextual operation status translated.
+
+        Returns:
+            None: All supported Photos UI languages describe pending work.
+        """
+        keys = (
+            'photos_workspace_visibility_saving',
+            'photos_workspace_photo_visibility_saving',
+            'photos_workspace_create_saving',
+        )
+        expected = {
+            'en': (
+                'Saving gallery visibility…', 'Saving photo visibility…',
+                'Creating gallery…',
+            ),
+            'cs': (
+                'Ukládám změnu viditelnosti galerie…',
+                'Ukládám změnu viditelnosti fotky…', 'Vytvářím galerii…',
+            ),
+            'de': (
+                'Galeriesichtbarkeit wird gespeichert…',
+                'Fotosichtbarkeit wird gespeichert…', 'Galerie wird erstellt…',
+            ),
+            'sv': (
+                'Sparar galleriets synlighet…', 'Sparar fotots synlighet…',
+                'Skapar galleriet…',
+            ),
+        }
+        for language, messages in expected.items():
+            with self.subTest(language=language):
+                self.assertEqual(messages, tuple(tr(language, key) for key in keys))
+
     def test_catalogs_cover_literals_and_keep_format_fields(self) -> None:
         """Verify exact key coverage, parsing and formatting in each GNU catalog.
 

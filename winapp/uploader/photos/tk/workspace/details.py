@@ -133,6 +133,7 @@ class PhotosWorkspaceDetailsMixin:
             self._dismiss_context(restore=False)
     def _open_context(
         self, event: tk.Event, *, surface: tk.Misc | None = None,
+        style: str = 'Card.TFrame',
     ) -> RaisedDialogSurface:
         """Anchor a compact context to its trigger on the visible owner.
 
@@ -140,13 +141,16 @@ class PhotosWorkspaceDetailsMixin:
             event (tk.Event): Trigger widget and screen coordinates.
             surface (tk.Misc | None): Optional visible parent for a global
                 trigger, or None to place the card inside Photos.
+            style (str): Registered ttk surface style for this context.
 
         Returns:
             RaisedDialogSurface: Current contextual card above the gallery.
         """
         self._dismiss_context(restore=False)
         parent = surface if surface is not None else self
-        card = RaisedDialogSurface(parent, padding=8, takefocus=True)
+        card = RaisedDialogSurface(
+            parent, padding=8, takefocus=True, style=style,
+        )
         self._context_card, self._context_origin = card, event.widget
         self._context_surface = parent
         self._context_xy = (
@@ -251,6 +255,22 @@ class PhotosWorkspaceDetailsMixin:
             wraplength=min(PHOTOS_TREE_WIDTH, self.winfo_width()),
         ).pack(fill="x")
         self._tag_context_widget(card.winfo_children()[-1])
+    def _context_pending(self, card: GlassCard, message: str) -> None:
+        """Show a localized status and animated progress in the active context.
+
+        Args:
+            card (GlassCard): Context surface that owns the pending operation.
+            message (str): Localized status describing the pending work.
+        Returns:
+            None: Replaces stale controls with visible, animated progress.
+        """
+        self._context_content(card, message)
+        progress = ttk.Progressbar(
+            card, mode='indeterminate', takefocus=False,
+        )
+        progress.pack(fill='x', pady=(6, 0))
+        self._tag_context_widget(progress)
+        progress.start()
     def _context_action(
         self, card: GlassCard, text: str, command: Callable[[], None], *,
         destructive: bool = False,
@@ -279,6 +299,7 @@ class PhotosWorkspaceDetailsMixin:
     def _run_context(
         self, card: GlassCard, operation: Callable[[], Callable[[], None]],
         failure: Callable[[], None], *, survive_view_change: bool = False,
+        pending: Callable[[GlassCard], None] | None = None,
     ) -> None:
         """Run one Photos context operation asynchronously on its exact session.
 
@@ -289,6 +310,8 @@ class PhotosWorkspaceDetailsMixin:
             failure (Callable[[], None]): Tk callback for an unavailable result.
             survive_view_change (bool): Keep terminal reconciliation bound to the
                 captured session when another gallery is selected meanwhile.
+            pending (Callable[[GlassCard], None] | None): Optional operation-
+                specific visible state; None shows the standard working label.
 
         Returns:
             None: Admits at most one concurrent context operation and keeps
@@ -296,7 +319,10 @@ class PhotosWorkspaceDetailsMixin:
         """
         if self._context_busy or self._session_provider() is not self._session:
             return
-        self._context_content(card, self._text("working"))
+        if pending is None:
+            self._context_content(card, self._text("working"))
+        else:
+            pending(card)
         self._place_context(card)
         self._context_busy = True
         generation = None if survive_view_change else self._generation
@@ -509,7 +535,7 @@ class PhotosWorkspaceDetailsMixin:
         selected_ids = (
             controller.selected_photo_ids() if controller is not None else ()
         )
-        card = self._open_context(event)
+        card = self._open_context(event, style='GalleryContext.TFrame')
         can_create = self._manager is not None and session.can_create_gallery()
         self._context_content(card, self._text("photo_menu"))
         if controller is not None:
@@ -589,7 +615,7 @@ class PhotosWorkspaceDetailsMixin:
         if session is None:
             return None
         can_create = self._manager is not None and session.can_create_gallery()
-        card = self._open_context(event)
+        card = self._open_context(event, style='GalleryContext.TFrame')
         title = (
             "root_menu" if gallery_id is None
             else "subgallery_menu" if creation_only else "gallery_menu"
@@ -704,7 +730,7 @@ class PhotosWorkspaceDetailsMixin:
         if current is None or not current[0].can_upload():
             return None
         session, gallery = current
-        card = self._open_context(event)
+        card = self._open_context(event, style='GalleryContext.TFrame')
         self._context_content(card, self._text("watcher_menu"))
         if self._start_watcher is not None:
             self._context_action(
