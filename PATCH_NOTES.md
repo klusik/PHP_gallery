@@ -1,5 +1,37 @@
 # Patch notes
 
+## Version 1.11.1
+
+Updated the WinApp Photos gallery title editor so Windows shows the photos around a compact, softly shadowed panel.
+
+### Highlights
+
+#### Windows companion
+
+- Added a subtle, compact shadow around the gallery title editor. The Photos thumbnails remain visible in the transparent margin instead of being covered by a black rectangle.
+
+### Technical Details
+
+#### Qt and Windows
+
+- Set `WA_TranslucentBackground` on the frameless title editor before it is shown, allowing the Windows compositor to reveal the Photos workspace around the card.
+- Scoped the smaller shadow settings to `QtGalleryEditor`; other raised surfaces keep their existing theme defaults.
+- Updated `winapp/VERSION` from `2.2.0` to `2.2.1`.
+
+#### Tests
+
+- Added a native Windows QScreen regression capture of the Photos workspace before and after opening the editor. Patterned thumbnails are checked in the popup margin while the existing rename and save behavior is exercised.
+
+### User Impact
+
+#### For Windows companion users
+
+- The gallery rename panel keeps its existing labels and save behavior while showing a compact shadow and the underlying thumbnails around its edges.
+
+#### For visitors and administrators
+
+- Public gallery pages and administrator workflows did not change.
+
 ## Version 1.11.0
 
 PHP Gallery 1.11.0 ships WinApp 2.2.0 with Qt / PySide6 as its only desktop runtime. The release removes the legacy Tk/Tcl frontend and restores saved Photos browsing automatically when its verified Watcher capture target becomes available after startup.
