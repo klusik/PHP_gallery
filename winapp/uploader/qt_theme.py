@@ -238,23 +238,31 @@ class ToggleSwitch(QCheckBox):
 class RaisedSurface(QFrame):
     """Provide the shared bordered card and soft elevation for overlays."""
 
-    def __init__(self, parent: QWidget, object_name: str) -> None:
+    def __init__(
+        self, parent: QWidget, object_name: str, *,
+        shadow_blur: int = RAISED_SURFACE_SHADOW_BLUR,
+        shadow_drop: int = RAISED_SURFACE_SHADOW_DROP,
+        shadow_alpha: int = RAISED_SURFACE_SHADOW_ALPHA,
+    ) -> None:
         """Create a shared raised card using the active Qt theme tokens.
 
         Args:
             parent (QWidget): Window or panel that clips and owns this surface.
             object_name (str): Stable Qt name used for diagnostics and styling.
+            shadow_blur (int): Device-independent blur radius for this surface.
+            shadow_drop (int): Vertical shadow offset for this surface.
+            shadow_alpha (int): Alpha byte for the theme's shadow color.
         Returns:
-            None: The surface owns its decorative shadow and no task state.
+            None: The surface owns its configured decorative shadow and no task state.
         """
         super().__init__(parent)
         self.setObjectName(object_name)
         self.setProperty("raisedSurface", True)
         effect = QGraphicsDropShadowEffect(self)
-        effect.setBlurRadius(RAISED_SURFACE_SHADOW_BLUR)
-        effect.setOffset(0, RAISED_SURFACE_SHADOW_DROP)
+        effect.setBlurRadius(shadow_blur)
+        effect.setOffset(0, shadow_drop)
         color = QColor(PALETTE["scrim"])
-        color.setAlpha(RAISED_SURFACE_SHADOW_ALPHA)
+        color.setAlpha(shadow_alpha)
         effect.setColor(color)
         self.setGraphicsEffect(effect)
 

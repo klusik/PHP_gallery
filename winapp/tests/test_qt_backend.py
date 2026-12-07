@@ -292,10 +292,11 @@ class FakeTimeDLL(FakeSimConnectDLL):
 QT_LOAD_ERROR: ImportError | OSError | None = None
 try:
     from PySide6.QtCore import (
-        QEvent, QEventLoop, QModelIndex, QObject, QPoint, QPointF, QSize, Qt, QTimer,
+        QEvent, QEventLoop, QModelIndex, QObject, QPoint, QPointF, QRect, QSize, Qt, QTimer,
     )
     from PySide6.QtGui import (
-        QAccessible, QColor, QContextMenuEvent, QHelpEvent, QIcon, QImage, QWheelEvent,
+        QAccessible, QColor, QContextMenuEvent, QHelpEvent, QIcon, QImage, QPainter,
+        QWheelEvent,
     )
     from PySide6.QtQml import QQmlError
     from PySide6.QtTest import QSignalSpy, QTest
@@ -6963,9 +6964,24 @@ class QtBackendTests(_NativeQtAppFixture):
             session = mock.create_autospec(LinkingSession, instance=True, spec_set=True)
             session.available.return_value = True
             session.can_edit_gallery_metadata.return_value = True
-            session.can_read_media.return_value = False
+            session.can_read_media.return_value = True
             parent = LinkedGallery(2, None, 'Hidden parent')
             child = LinkedGallery(1, 2, 'Short tree caption')
+            photo_rows = tuple(
+                PhotoRow(index, f'Compositor proof photo {index}', LinkedPhoto(index, str(index)))
+                for index in range(91, 103)
+            )
+            patterned_photo = QImage(QSize(256, 160), QImage.Format.Format_RGB32)
+            patterned_photo.fill(QColor('#d82e3f'))
+            painter = QPainter(patterned_photo)
+            colors = ('#16a085', '#f1c40f', '#2874a6', '#d82e3f')
+            for row_index in range(4):
+                for column_index in range(4):
+                    painter.fillRect(
+                        QRect(column_index * 64, row_index * 40, 64, 40),
+                        QColor(colors[(row_index + column_index) % len(colors)]),
+                    )
+            painter.end()
             session.read_gallery_edit.return_value = LinkedGalleryEditSnapshot(
                 1, 'Complete server title', '', '1', 'unpublished', False, False,
             )
@@ -6999,19 +7015,49 @@ class QtBackendTests(_NativeQtAppFixture):
             session.apply_gallery_edit.side_effect = save
             window = QtWindow(profile, MAIN.APP_VERSION, '', 500, False, capture=commands)
             photos = window.photos
+            def publish_patterned_thumbnails(
+                rows: tuple[PhotoRow, ...], _session: LinkingSession | None,
+                _gallery: int | None, cancelled: Event,
+                publish: Callable[[PhotoFrame | ThumbnailActivity | ThumbnailGroup], None],
+            ) -> None:
+                """Feed synthetic tiles into the real Photos Quick scene.
+
+                Args:
+                    rows (tuple[PhotoRow, ...]): Current native gallery rows.
+                    _session (LinkingSession | None): Captured grant, unused by the fixture.
+                    _gallery (int | None): Captured gallery ID, unused by the fixture.
+                    cancelled (Event): Current thumbnail generation fence.
+                    publish (Callable[[PhotoFrame | ThumbnailActivity | ThumbnailGroup], None]):
+                        Native thumbnail lane receiver.
+                Returns:
+                    None: Publishes patterned rasters and healthy completion.
+                """
+                for row in rows:
+                    if cancelled.is_set():
+                        return
+                    publish(PhotoFrame(row, patterned_photo, patterned_photo.size()))
+                publish(ThumbnailGroup(True))
+
             with (
-                mock.patch('uploader.photos.qt.media.read_gallery_photos', return_value=()),
+                mock.patch('uploader.photos.qt.media.read_gallery_photos', return_value=photo_rows),
                 mock.patch('uploader.photos.qt.media.read_gallery_tree',
                            return_value=(parent, replace(child, title='New title'))),
+                mock.patch('uploader.photos.qt.media.stream_thumbnails',
+                           side_effect=publish_patterned_thumbnails),
             ):
                 try:
                     window.show()
+                    window.show_page('photos')
                     photos._receive_catalogue(LinkedPhotos(
                         session, issuer, 1, (parent, child),
                         load_photos_tree_preferences(tree),
                     ))
                     photos._open_folder(child.gallery_id)
                     self.wait_for(lambda: not photos._load.busy())
+                    self.wait_for(lambda: photos._photos_active)
+                    photos.viewport(0, min(len(photo_rows), len(photos.model.rows)))
+                    visible_photo_id = photos.model.rows[0].identity
+                    self.wait_for(lambda: visible_photo_id in photos.model.texture_urls)
                     self.assertEqual(child.gallery_id, photos._gallery_id)
                     commands.snapshot.return_value = replace(watching, can_checkpoint=False)
                     photos._edit_title_button.click()
@@ -7022,10 +7068,96 @@ class QtBackendTests(_NativeQtAppFixture):
                     self.assertIsNone(photos._gallery_editor)
                     self.assertFalse(photos._can_disconnect())
                     session.read_gallery_edit.assert_not_called()
+                    native_screen = (
+                        sys.platform == 'win32'
+                        and self.application.platformName() == 'windows'
+                    )
+                    before_desktop = None
+                    screen = self.application.primaryScreen() if native_screen else None
+                    artifact_root = os.environ.get('PHP_GALLERY_QT_ARTIFACT_DIR')
+                    if native_screen:
+                        self.assertIsNotNone(screen)
+                        self.application.processEvents()
+                        QTest.qWait(OBSERVATION_MS)
+                        assert screen is not None
+                        before_desktop = screen.grabWindow(0).toImage()
+                        self.assertFalse(before_desktop.isNull())
+                        if artifact_root:
+                            artifacts = Path(artifact_root)
+                            artifacts.mkdir(parents=True, exist_ok=True)
+                            self.assertTrue(before_desktop.save(str(
+                                artifacts / 'gallery-editor-patterned-backdrop.png',
+                            )))
                     photos._edit_title_button.click()
                     editor = photos._gallery_editor
                     self.assertIsNotNone(editor)
                     self.wait_for(editor.save_button.isEnabled)
+                    self.assertTrue(
+                        editor.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground),
+                        'The frameless gallery editor must expose a native alpha surface.',
+                    )
+                    shadow = editor._surface.graphicsEffect()
+                    self.assertIsNotNone(shadow)
+                    self.assertLessEqual(shadow.blurRadius(), 8)
+                    self.assertEqual(2.0, shadow.offset().y())
+                    if native_screen:
+                        self.application.processEvents()
+                        QTest.qWait(OBSERVATION_MS)
+                        after_desktop = screen.grabWindow(0).toImage()
+                        self.assertFalse(after_desktop.isNull())
+                        if artifact_root:
+                            artifacts = Path(artifact_root)
+                            artifacts.mkdir(parents=True, exist_ok=True)
+                            self.assertTrue(after_desktop.save(str(
+                                artifacts / 'gallery-editor-translucent-native.png',
+                            )))
+                        dialog_rect = QRect(editor.mapToGlobal(QPoint(0, 0)), editor.size())
+                        surface_rect = QRect(
+                            editor._surface.mapToGlobal(QPoint(0, 0)),
+                            editor._surface.size(),
+                        )
+                        quick_rect = QRect(
+                            photos.quick.mapToGlobal(QPoint(0, 0)), photos.quick.size(),
+                        )
+                        sample_points = [
+                            QPoint(x, y)
+                            for y in range(max(dialog_rect.top(), quick_rect.top()),
+                                           min(dialog_rect.bottom(), quick_rect.bottom()) + 1, 2)
+                            for x in range(max(dialog_rect.left(), quick_rect.left()),
+                                           min(dialog_rect.right(), quick_rect.right()) + 1, 2)
+                            if not surface_rect.contains(QPoint(x, y))
+                        ]
+                        ratio = after_desktop.devicePixelRatio()
+                        screen_origin = screen.geometry().topLeft()
+
+                        def sampled_colors(image: QImage) -> set[str]:
+                            """Read composed native pixels around the actual editor card.
+
+                            Args:
+                                image (QImage): Full-screen native Windows capture.
+                            Returns:
+                                set[str]: RGB samples from the popup margin over Photos.
+                            """
+                            colors: set[str] = set()
+                            for point in sample_points:
+                                x = round((point.x() - screen_origin.x()) * ratio)
+                                y = round((point.y() - screen_origin.y()) * ratio)
+                                if 0 <= x < image.width() and 0 <= y < image.height():
+                                    colors.add(image.pixelColor(x, y).name())
+                            return colors
+
+                        self.assertGreaterEqual(
+                            len(sample_points), 4,
+                            'No visible gallery margin pixels overlap the editor.',
+                        )
+                        self.assertGreaterEqual(
+                            len(sampled_colors(before_desktop)), 4,
+                            'The native photo backdrop is not visible behind the editor area.',
+                        )
+                        self.assertGreaterEqual(
+                            len(sampled_colors(after_desktop)), 4,
+                            'The popup margin obscured the gallery pixels instead of compositing them.',
+                        )
                     self.assertIsInstance(editor.entry, QLineEdit)
                     self.assertEqual('Complete server title', editor.entry.text())
                     session.apply_gallery_edit.assert_not_called()

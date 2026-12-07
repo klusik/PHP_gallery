@@ -26,8 +26,8 @@ from .flight_report_translations import tr
 from .localization import gettext
 from .qt_read_lane import QtReadLane
 from .qt_theme import (
-    ActionButton, PENDING_FEEDBACK_INTERVAL_MS, RAISED_SURFACE_SHADOW_BLUR,
-    RAISED_SURFACE_SHADOW_DROP, PENDING_INDICATOR_HEIGHT, RaisedSurface, ToggleSwitch,
+    ActionButton, PENDING_FEEDBACK_INTERVAL_MS, PENDING_INDICATOR_HEIGHT,
+    RaisedSurface, ToggleSwitch,
 )
 from .ui_palette import PALETTE
 
@@ -39,6 +39,22 @@ EDITOR_WIDTH = 360
 # Type: int. Units: logical pixels. Scope: one Photos metadata form.
 # Consumers: QtGalleryEditor. Rationale: Keeps the shared card spacing.
 EDITOR_CONTENT_INSET = 12
+# Purpose: Keep the editor's transparent canvas compact around its card.
+# Type: int. Units: logical pixels. Scope: one Photos gallery editor popup.
+# Consumers: QtGalleryEditor.__init__. Rationale: 9 pixels leaves room for the
+#   restrained local shadow without covering an unnecessarily wide thumbnail strip.
+EDITOR_SHADOW_MARGIN = 9
+# Purpose: Keep the title editor's elevation subtle over gallery thumbnails.
+# Type: int. Units: logical pixels. Scope: one Photos gallery editor popup.
+# Consumers: QtGalleryEditor.__init__ and RaisedSurface. Rationale: 8-pixel blur
+#   and 2-pixel drop remain legible with the thin edge and translucent canvas.
+EDITOR_SHADOW_BLUR = 8
+EDITOR_SHADOW_DROP = 2
+# Purpose: Keep editor shadow pixels visible without a dark rectangular halo.
+# Type: int. Units: alpha byte. Scope: one Photos gallery editor popup.
+# Consumers: QtGalleryEditor.__init__ and RaisedSurface. Rationale: 104 retains
+#   soft elevation over patterned thumbnails while keeping the photo visible.
+EDITOR_SHADOW_ALPHA = 104
 
 
 @dataclass(frozen=True)
@@ -74,6 +90,7 @@ class QtGalleryEditor(QDialog):
             None: Nothing is read or written until the owner shows the form.
         """
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setObjectName('photosGalleryEditor')
         self.setWindowTitle(caption)
         self.setProperty('shellCard', False)
@@ -105,13 +122,18 @@ class QtGalleryEditor(QDialog):
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(
-            RAISED_SURFACE_SHADOW_BLUR,
-            RAISED_SURFACE_SHADOW_BLUR,
-            RAISED_SURFACE_SHADOW_BLUR,
-            RAISED_SURFACE_SHADOW_BLUR + RAISED_SURFACE_SHADOW_DROP,
+            EDITOR_SHADOW_MARGIN,
+            EDITOR_SHADOW_MARGIN,
+            EDITOR_SHADOW_MARGIN,
+            EDITOR_SHADOW_MARGIN + EDITOR_SHADOW_DROP,
         )
         layout.setSpacing(0)
-        self._surface = RaisedSurface(self, 'photosGalleryEditorSurface')
+        self._surface = RaisedSurface(
+            self, 'photosGalleryEditorSurface',
+            shadow_blur=EDITOR_SHADOW_BLUR,
+            shadow_drop=EDITOR_SHADOW_DROP,
+            shadow_alpha=EDITOR_SHADOW_ALPHA,
+        )
         layout.addWidget(self._surface)
         form = QVBoxLayout(self._surface)
         form.setContentsMargins(
