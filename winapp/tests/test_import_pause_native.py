@@ -4,7 +4,7 @@
 # Module Type: Hosted native Import regression
 # Purpose: Verify an accepted Import survives an explicit pause and real restart.
 # Responsibilities: Compare original bytes, job identity and FIFO attempts
-#   across isolated Tk and Qt processes with no unattended dispatch.
+#   across isolated Qt processes with no unattended dispatch.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 """Exercise durable Import pause across two real native GUI lifetimes."""
@@ -26,8 +26,8 @@ from uploader.models import ImportItem, ImportJob, JsonValue
 from uploader.state_store import JobStateStore
 from uploader.watcher import state as watcher_state
 
-# Purpose: Bound each real Tk or Qt process through startup and shutdown.
-# Type: int. Units: seconds. Scope: one isolated stage from bootstrap to exit.
+# Purpose: Bound each real Qt process through startup and shutdown.
+# Type: int. Units: seconds. Scope: one isolated Qt stage from bootstrap to exit.
 # Consumers: ImportPauseNativeTests.run_stage. Rationale: 24 seconds allows
 # cold dependencies, the controlled response and native cleanup under CI.
 IMPORT_PAUSE_CHILD_SECONDS = 24
@@ -38,27 +38,27 @@ IMPORT_PAUSE_CHILD_SECONDS = 24
 IMPORT_PAUSE_CHILD_ERROR_CHARS = 3600
 # Purpose: Count writes from the native test's one preference activation.
 # Type: int. Units: attempts. Scope: one isolated resumed window.
-# Consumers: ImportPauseNativeTests.qualify_toolkit. Rationale: Two simulated
+# Consumers: ImportPauseNativeTests.qualify_qt. Rationale: Two simulated
 # sharing refusals are followed by one verified publication.
 IMPORT_EXPECTED_PREFERENCE_ATTEMPTS = 3
 # Purpose: Keep the resumed native resource sampling assertion exact.
-# Type: int. Units: page-navigation cycles. Scope: one toolkit child process.
-# Consumers: ImportPauseNativeTests.qualify_toolkit. Rationale: The child
+# Type: int. Units: page-navigation cycles. Scope: one Qt child process.
+# Consumers: ImportPauseNativeTests.qualify_qt. Rationale: The child
 # compares six completed Settings/Photos/Activity cycles after a warm baseline.
 IMPORT_EXPECTED_ENDURANCE_CYCLES = 6
 # Purpose: Bind the native dual-hold Support samples to two virtual days.
 # Type: tuple[int, int]. Units: seconds. Scope: Qt resume child observations.
-# Consumers: ImportPauseNativeTests.qualify_toolkit. Rationale: Sample the
+# Consumers: ImportPauseNativeTests.qualify_qt. Rationale: Sample the
 # same aged active Import while each independent page remains usable.
 IMPORT_EXPECTED_HELD_VIRTUAL_AGES = (86_400, 172_800)
 # Purpose: Require both safe third-head inventory retries in the Qt composition.
 # Type: int. Units: failed requests. Scope: one resumed Qt native Import.
-# Consumers: ImportPauseNativeTests.qualify_toolkit. Rationale: Two failures
+# Consumers: ImportPauseNativeTests.qualify_qt. Rationale: Two failures
 # prove repeated pre-send recovery before one exact successful request.
 IMPORT_EXPECTED_INVENTORY_FAILURES = 2
 # Purpose: Count the two failed inventory calls and the final successful retry.
 # Type: int. Units: requests. Scope: one resumed Qt native Import.
-# Consumers: ImportPauseNativeTests.qualify_toolkit. Rationale: The same exact
+# Consumers: ImportPauseNativeTests.qualify_qt. Rationale: The same exact
 # third source must be queried once after each failure and dispatched once.
 IMPORT_EXPECTED_INVENTORY_REQUESTS = 3
 
@@ -80,13 +80,12 @@ QT_ENDURANCE_SECONDS_PER_DAY = 24 * 60 * 60
 
 
 class ImportPauseNativeTests(unittest.TestCase):
-    """Prove explicit pause and FIFO continuation through both native backends."""
+    """Prove explicit pause and FIFO continuation through the Qt desktop."""
 
-    def run_stage(self, toolkit: str, phase: str, profile: Path) -> dict[str, JsonValue]:
+    def run_stage(self, phase: str, profile: Path) -> dict[str, JsonValue]:
         """Run one fresh native process and retrieve its complete observations.
 
         Args:
-            toolkit (str): Native Tk or Qt driver name.
             phase (str): Active pause, restarted resume, or single-window endurance.
             profile (Path): Isolated profile for the selected native scenario.
         Returns:
@@ -96,14 +95,14 @@ class ImportPauseNativeTests(unittest.TestCase):
         """
         tests = Path(__file__).resolve().parent
         winapp = tests.parent
-        evidence = profile / f'{toolkit}-{phase}.json'
+        evidence = profile / f'qt-{phase}.json'
         environment = dict(os.environ)
         environment['PYTHONPATH'] = os.pathsep.join(map(str, (winapp, winapp.parent, tests)))
         environment['QT_QUICK_BACKEND'] = 'software'
         try:
             process = subprocess.run(
                 [sys.executable, str(tests / 'import_pause_native_child.py'),
-                 toolkit, phase, str(profile), str(evidence)],
+                 'qt', phase, str(profile), str(evidence)],
                 cwd=winapp.parent, env=environment, capture_output=True, text=True,
                 encoding='utf-8', errors='replace', timeout=IMPORT_PAUSE_CHILD_SECONDS,
                 check=False,
@@ -112,35 +111,30 @@ class ImportPauseNativeTests(unittest.TestCase):
             diagnostic = failure.stderr or ''
             if isinstance(diagnostic, bytes):
                 diagnostic = diagnostic.decode('utf-8', errors='replace')
-            self.fail(f'{toolkit} {phase} timed out\n{diagnostic[-IMPORT_PAUSE_CHILD_ERROR_CHARS:]}')
+            self.fail(f'qt {phase} timed out\n{diagnostic[-IMPORT_PAUSE_CHILD_ERROR_CHARS:]}')
         self.assertEqual(
             0, process.returncode,
-            f'{toolkit} {phase} failed\n{process.stderr[-IMPORT_PAUSE_CHILD_ERROR_CHARS:]}',
+            f'qt {phase} failed\n{process.stderr[-IMPORT_PAUSE_CHILD_ERROR_CHARS:]}',
         )
         observed = json.loads(evidence.read_text(encoding='utf-8'))
         self.assertIsInstance(observed, dict)
         return observed
 
-    def require_toolkit(self, toolkit: str) -> None:
-        """Require the real toolkit on its supported qualification runner.
+    def require_qt(self) -> None:
+        """Require PySide6 on its supported qualification runner.
 
-        Args:
-            toolkit (str): Native Tk or Qt backend selected by this scenario.
         Returns:
-            None: The selected native toolkit is available on Windows.
+            None: Qt is available on Windows.
         Raises:
-            AssertionError: A mandatory hosted toolkit is missing.
-            unittest.SkipTest: The current environment does not require the toolkit.
+            AssertionError: The hosted Qt runtime is missing.
+            unittest.SkipTest: The current environment does not require Qt.
         """
         if sys.platform != 'win32':
             self.skipTest('Isolated native Import qualification requires Windows.')
-        module = 'PySide6' if toolkit == 'qt' else 'tkinter'
-        if importlib.util.find_spec(module) is None:
-            required = ('PHP_GALLERY_REQUIRE_QT' if toolkit == 'qt'
-                        else 'PHP_GALLERY_REQUIRE_WATCH_RECOVERY_TK')
-            if os.environ.get(required) == '1':
-                self.fail(f'Hosted native Import qualification requires {module}.')
-            self.skipTest(f'Optional {module} runtime is unavailable.')
+        if importlib.util.find_spec('PySide6') is None:
+            if os.environ.get('PHP_GALLERY_REQUIRE_QT') == '1':
+                self.fail('Hosted native Import qualification requires PySide6.')
+            self.skipTest('Optional PySide6 runtime is unavailable.')
 
     def seed_profile(
         self, profile: Path, selection: tuple[tuple[str, str], ...],
@@ -182,15 +176,13 @@ class ImportPauseNativeTests(unittest.TestCase):
         JobStateStore(profile / 'upload_state.json').save_job(job)
         return job, originals
 
-    def qualify_toolkit(self, toolkit: str) -> None:
+    def qualify_qt(self) -> None:
         """Pause with a real head admitted, restart, then issue one Resume action.
 
-        Args:
-            toolkit (str): Native Tk or Qt backend to qualify separately.
         Returns:
             None: One accepted job completes in order with the same original bytes.
         """
-        self.require_toolkit(toolkit)
+        self.require_qt()
         with tempfile.TemporaryDirectory(prefix='winapp-import-pause-') as folder:
             profile = Path(folder).resolve()
             sources = profile / 'sources'
@@ -200,8 +192,8 @@ class ImportPauseNativeTests(unittest.TestCase):
                 ('03-last.png', '#478544'),
             ))
 
-            paused = self.run_stage(toolkit, 'pause', profile)
-            resumed = self.run_stage(toolkit, 'resume', profile)
+            paused = self.run_stage('pause', profile)
+            resumed = self.run_stage('resume', profile)
             self.assertNotEqual(paused['process_id'], resumed['process_id'])
             self.assertIs(paused['restart_requested'], True)
             self.assertIs(resumed['restart_requested'], False)
@@ -223,61 +215,60 @@ class ImportPauseNativeTests(unittest.TestCase):
             self.assertIs(paused['held_import_support'], True)
             self.assertIs(resumed['held_layout_close_responsive'], True)
             self.assertEqual(IMPORT_EXPECTED_PREFERENCE_ATTEMPTS, resumed['batch_preference_attempts'])
-            if toolkit == 'qt':
-                held_preference = resumed['held_preference_checkpoint']
-                self.assertEqual(['photos', 'activity'], held_preference['pages'])
-                self.assertEqual(2, held_preference['serviced_heartbeats'])
-                self.assertIs(held_preference['same_writer'], True)
-                self.assertIs(held_preference['old_value_preserved_until_release'], True)
-                self.assertIs(held_preference['normal_retry_committed'], True)
-                self.assertIs(held_preference['verified_before_import_release'], True)
-                samples = held_preference['samples']
-                self.assertEqual(2, len(samples))
-                ages = [sample['minimum_age_since_writer_observed_seconds'] for sample in samples]
-                self.assertEqual(sorted(ages), ages)
-                self.assertEqual(
-                    IMPORT_EXPECTED_HELD_VIRTUAL_AGES,
-                    tuple(sample['virtual_import_phase_age_seconds'] for sample in samples),
-                )
-                self.assertEqual(1, len({sample['held_fifo_sha256'] for sample in samples}))
-                self.assertTrue(all(
-                    sample['preference_writer_running'] is True
-                    and sample['same_live_import_worker'] is True
-                    and sample['preference_writer_size'] == held_preference['writer_size']
-                    and sample['minimum_age_since_writer_observed_seconds'] >= 0
-                    and sample['import_dispatches_while_held'] == 1
-                    and sample['pending_fifo_count'] > 0
-                    and isinstance(sample['owned_state_bytes'], int)
-                    and isinstance(sample['owned_state_files'], list)
-                    and isinstance(sample['native_widget_count'], int)
-                    and isinstance(sample['active_native_timer_count'], int)
-                    for sample in samples
-                ))
-                network = resumed['network_retry_checkpoint']
-                self.assertEqual('03-last.png', network['source'])
-                self.assertEqual(IMPORT_EXPECTED_INVENTORY_FAILURES, network['failures'])
-                self.assertEqual(IMPORT_EXPECTED_INVENTORY_REQUESTS, network['requests_after_recovery'])
-                self.assertEqual(['settings', 'photos'], network['pages'])
-                self.assertEqual([1, 2], [
-                    sample['queue_retry_attempts']
-                    for sample in network['failure_observations']
-                ])
-                self.assertEqual([0, 0], [
-                    sample['job_upload_attempts']
-                    for sample in network['failure_observations']
-                ])
-                self.assertEqual([1, 1], [
-                    sample['dispatches']
-                    for sample in network['failure_observations']
-                ])
-                self.assertTrue(all(
-                    sample['heartbeat'] and sample['same_import_worker']
-                    and sample['pending'] == [job.items[-1].path]
-                    and sample['fifo_order'] == [item.id for item in job.items]
-                    for sample in network['failure_observations']
-                ))
-                self.assertEqual([1, 1, 1], network['final_job_attempts'])
-                self.assertEqual([], network['final_pending'])
+            held_preference = resumed['held_preference_checkpoint']
+            self.assertEqual(['photos', 'activity'], held_preference['pages'])
+            self.assertEqual(2, held_preference['serviced_heartbeats'])
+            self.assertIs(held_preference['same_writer'], True)
+            self.assertIs(held_preference['old_value_preserved_until_release'], True)
+            self.assertIs(held_preference['normal_retry_committed'], True)
+            self.assertIs(held_preference['verified_before_import_release'], True)
+            samples = held_preference['samples']
+            self.assertEqual(2, len(samples))
+            ages = [sample['minimum_age_since_writer_observed_seconds'] for sample in samples]
+            self.assertEqual(sorted(ages), ages)
+            self.assertEqual(
+                IMPORT_EXPECTED_HELD_VIRTUAL_AGES,
+                tuple(sample['virtual_import_phase_age_seconds'] for sample in samples),
+            )
+            self.assertEqual(1, len({sample['held_fifo_sha256'] for sample in samples}))
+            self.assertTrue(all(
+                sample['preference_writer_running'] is True
+                and sample['same_live_import_worker'] is True
+                and sample['preference_writer_size'] == held_preference['writer_size']
+                and sample['minimum_age_since_writer_observed_seconds'] >= 0
+                and sample['import_dispatches_while_held'] == 1
+                and sample['pending_fifo_count'] > 0
+                and isinstance(sample['owned_state_bytes'], int)
+                and isinstance(sample['owned_state_files'], list)
+                and isinstance(sample['native_widget_count'], int)
+                and isinstance(sample['active_native_timer_count'], int)
+                for sample in samples
+            ))
+            network = resumed['network_retry_checkpoint']
+            self.assertEqual('03-last.png', network['source'])
+            self.assertEqual(IMPORT_EXPECTED_INVENTORY_FAILURES, network['failures'])
+            self.assertEqual(IMPORT_EXPECTED_INVENTORY_REQUESTS, network['requests_after_recovery'])
+            self.assertEqual(['settings', 'photos'], network['pages'])
+            self.assertEqual([1, 2], [
+                sample['queue_retry_attempts']
+                for sample in network['failure_observations']
+            ])
+            self.assertEqual([0, 0], [
+                sample['job_upload_attempts']
+                for sample in network['failure_observations']
+            ])
+            self.assertEqual([1, 1], [
+                sample['dispatches']
+                for sample in network['failure_observations']
+            ])
+            self.assertTrue(all(
+                sample['heartbeat'] and sample['same_import_worker']
+                and sample['pending'] == [job.items[-1].path]
+                and sample['fifo_order'] == [item.id for item in job.items]
+                for sample in network['failure_observations']
+            ))
+            self.assertEqual([1, 1, 1], network['final_job_attempts'])
+            self.assertEqual([], network['final_pending'])
             endurance = resumed['navigation_endurance']
             self.assertEqual(IMPORT_EXPECTED_ENDURANCE_CYCLES, endurance['cycles'])
             self.assertIs(endurance['zero_growth'], True)
@@ -310,7 +301,7 @@ class ImportPauseNativeTests(unittest.TestCase):
                 directory = Path(artifacts)
                 directory.mkdir(parents=True, exist_ok=True)
                 artifact: dict[str, JsonValue] = {
-                    'toolkit': toolkit, 'job_id': job.id,
+                    'toolkit': 'qt', 'job_id': job.id,
                     'phase_pids': [paused['process_id'], resumed['process_id']],
                     'separate_processes': True, 'same_job_and_binding': True,
                     'actions': paused['actions'] + resumed['actions'],
@@ -324,14 +315,13 @@ class ImportPauseNativeTests(unittest.TestCase):
                     'one_attempt_per_source': executed,
                     'event_turns_before_resume': resumed['responsive_turns'],
                 }
-                if toolkit == 'qt':
-                    artifact['held_qt_preference_checkpoint'] = (
-                        resumed['held_preference_checkpoint']
-                    )
-                    artifact['qt_inventory_retry_checkpoint'] = (
-                        resumed['network_retry_checkpoint']
-                    )
-                (directory / f'import-pause-restart-{toolkit}.json').write_text(
+                artifact['held_qt_preference_checkpoint'] = (
+                    resumed['held_preference_checkpoint']
+                )
+                artifact['qt_inventory_retry_checkpoint'] = (
+                    resumed['network_retry_checkpoint']
+                )
+                (directory / 'import-pause-restart-qt.json').write_text(
                     json.dumps(artifact, indent=2), encoding='utf-8',
                 )
 
@@ -342,12 +332,12 @@ class ImportPauseNativeTests(unittest.TestCase):
             None: One real Start survives six safe faults with exact receipts,
                 no more upload actions, bounded queues and retired owners.
         """
-        self.require_toolkit('qt')
+        self.require_qt()
         with tempfile.TemporaryDirectory(prefix='winapp-qt-import-endurance-') as folder:
             profile = Path(folder).resolve()
             job, originals = self.seed_profile(profile, QT_ENDURANCE_SOURCES)
             accepted = list(originals)
-            observed = self.run_stage('qt', 'endurance', profile)
+            observed = self.run_stage('endurance', profile)
             self.assertEqual('initial_import', observed['workload_kind'])
             self.assertEqual(job.id, observed['job_id'])
             self.assertEqual(accepted, observed['accepted_sources'])
@@ -469,12 +459,4 @@ class ImportPauseNativeTests(unittest.TestCase):
         Returns:
             None: The original job resumes only after one deliberate Qt Resume.
         """
-        self.qualify_toolkit('qt')
-
-    def test_tk_pause_survives_restart_until_explicit_resume(self) -> None:
-        """Prove the real Tk window keeps the accepted paused FIFO untouched.
-
-        Returns:
-            None: The original job resumes only after one deliberate Tk Resume.
-        """
-        self.qualify_toolkit('tk')
+        self.qualify_qt()

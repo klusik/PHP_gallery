@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from uuid import uuid4
 
@@ -32,13 +33,59 @@ except ImportError:
 
 from uploader.app_linking import ROLLING_UPLOAD_SCOPE
 from uploader.config import APP_PROFILE_NAME
+from uploader.diagnostics import redact_text
 from uploader.flight_jobs import SessionPlan
-from uploader.gui_backend import (
-    GUI_BACKEND_FILE, GUI_CHILD_OPTION, GUI_STARTUP_DIRECTORY, GUI_STARTUP_POLL_SECONDS,
-    GUI_STARTUP_RESPONSE, GuiBackend, load_gui_backend,
+from uploader.qt_startup import (
+    QT_CHILD_OPTION, QT_STARTUP_DIRECTORY, QT_STARTUP_POLL_SECONDS,
+    QT_STARTUP_RESPONSE,
 )
 from uploader.state_store import atomic_write_json, linked_upload_state_path
 from uploader.watcher.queue import WatchQueueStore, observe_watch_source
+
+# The published 2.1.2 predecessor used these names to supervise its Qt child.
+# Keep them only in this qualification adapter; current product startup stays
+# on the Qt-only protocol below.
+# Purpose: Select the Qt child option understood by the published predecessor.
+# Type: str. Scope: one authenticated 2.1.2 installed-process observation.
+# Consumers: qualify_installer_updates.qualify_updates().
+PREDECESSOR_QT_CHILD_OPTION = "--gui-child"
+# Purpose: Identify the predecessor's private Qt readiness handshake variable.
+# Type: str. Scope: one isolated 2.1.2 installed-process observation.
+# Consumers: observe_qt_start().
+PREDECESSOR_QT_STARTUP_DIRECTORY = "_PHP_GALLERY_GUI_STARTUP_DIRECTORY"
+
+# Purpose: Bound one diagnostic excerpt captured during an installed Qt launch.
+# Type: int. Units: bytes. Scope: child output and the disposable profile log.
+# Consumers: observe_qt_start(). Rationale: 16 KiB retains startup context while
+# keeping uploaded evidence small and preventing an unbounded child stream.
+STARTUP_DIAGNOSTIC_TEXT_MAX_BYTES = 16 * 1024
+# Purpose: Bound one serialized native startup diagnostic artifact.
+# Type: int. Units: bytes. Scope: one observed installed child launch.
+# Consumers: observe_qt_start(). Rationale: leaves room for escaped bounded
+# output/log excerpts plus fixed process and response fields.
+STARTUP_DIAGNOSTIC_MAX_BYTES = 256 * 1024
+# Purpose: Preserve the predecessor's Qt-only saved interface selection.
+# Type: str. Scope: disposable 2.1.2 upgrade-qualification profile.
+# Consumers: seed_predecessor_qt_profile().
+PREDECESSOR_QT_BACKEND_FILE = "ui-backend.json"
+
+
+def seed_predecessor_qt_profile(profile: Path) -> Path:
+    """Select Qt in the pinned dual-UI predecessor's isolated profile.
+
+    Args:
+        profile (Path): Isolated roaming profile root for predecessor startup.
+    Returns:
+        Path: Exact legacy profile preference written for the fixture.
+    Raises:
+        OSError: The isolated predecessor preference could not be written.
+    """
+    preference = profile / PREDECESSOR_QT_BACKEND_FILE
+    preference.write_text(
+        json.dumps({"backend": "pyside6"}, separators=(",", ":")) + "\n",
+        encoding="utf-8",
+    )
+    return preference
 
 # Purpose: Bound cold installed process startup and normal shutdown.
 # Type: int. Units: seconds. Scope: one hosted smoke lifecycle.
@@ -86,9 +133,9 @@ INPUT_SETTLE_SECONDS = 0.15
 # Win32 virtual key codes and INPUT ABI flags for the Settings fixture.
 _VK_RETURN, _VK_SHIFT, _VK_CONTROL = 0x0D, 0x10, 0x11
 _VK_UP, _VK_DOWN, _VK_B = 0x26, 0x28, 0x42
-# Purpose: Navigate to the explicit last item in the native Tk backend popup.
+# Purpose: Navigate to the explicit last item in the native Qt controls.
 # Type: int. Units: Win32 virtual key. Scope: installed Settings fixture.
-# Consumers: send_installed_keys, choose_installed_backend.
+# Consumers: send_installed_keys and Qt installer qualification.
 # Rationale: Dedicated End is stable across current-row and scroll positions.
 _VK_END = 0x23
 _INPUT_KEYBOARD, _KEYEVENTF_EXTENDEDKEY, _KEYEVENTF_KEYUP = 1, 0x0001, 0x0002
@@ -299,107 +346,6 @@ def send_installed_keys(pid: int, keys: tuple[int, ...]) -> None:
     time.sleep(INPUT_SETTLE_SECONDS)
 
 
-def wait_installed_backend(log: Path, backend: GuiBackend, previous: int | None) -> int:
-    """Observe a new visible backend process with its actual readiness log.
-
-    Args:
-        log (Path): Owned profile log for this exact installation.
-        backend (GuiBackend): Expected effective toolkit after the restart.
-        previous (int | None): Earlier toolkit process that must have closed.
-    Returns:
-        int: Process ID owning the current visible window.
-    Raises:
-        RuntimeError: Effective toolkit or orderly previous exit is absent.
-    """
-    deadline = time.monotonic() + INSTALLED_SMOKE_SECONDS
-    contents = ''
-    while time.monotonic() < deadline:
-        try:
-            contents = log.read_text(encoding='utf-8', errors='replace')
-        except FileNotFoundError:
-            contents = ''
-        owners = re.findall(rf'Desktop backend ready: {backend}; pid=(\d+)', contents)
-        if owners:
-            pid = int(owners[-1])
-            previous_closed = previous is None or f'phase=mainloop_returned; pid={previous}' in contents
-            if previous_closed and pid != previous and installed_window(pid) is not None:
-                return pid
-        time.sleep(GUI_STARTUP_POLL_SECONDS)
-    for line in contents.splitlines():
-        if ('[watcher-process]' in line or 'Desktop backend ready:' in line
-                or 'Qt startup fallback:' in line or 'Shutdown wait expired for' in line
-                or 'Desktop restart confirmation ready;' in line
-                or 'Desktop restart accepted;' in line or 'Desktop restart deferred;' in line):
-            print(line, flush=True)
-    raise RuntimeError('The installed app did not reach Settings readiness for ' + backend + '.')
-
-
-def choose_installed_backend(pid: int, profile: Path, backend: GuiBackend, log: Path) -> None:
-    """Choose the real Settings backend control and accept its restart prompt.
-
-    Args:
-        pid (int): Current owned installed desktop process.
-        profile (Path): Shared preference directory of this fixture.
-        backend (GuiBackend): Toolkit selected for the next process.
-        log (Path): Isolated app's native readiness and lifecycle log.
-    Returns:
-        None: The actual Settings control persisted the choice and accepted restart.
-    Raises:
-        RuntimeError: The actual Tk picker never took focus, or the selected
-            backend and its restart prompt were not durably observed.
-    """
-    prior_backend = 'tkinter' if backend == 'pyside6' else 'pyside6'
-    prompt = 'Desktop restart confirmation ready; backend=' + prior_backend
-    contents = log.read_text(encoding='utf-8', errors='replace')
-    previous_prompts = contents.count(prompt)
-    focus_ready = re.compile(
-        rf'Desktop backend picker focus ready; pid={pid}$', re.MULTILINE,
-    )
-    previous_focus = len(focus_ready.findall(contents))
-    deadline = time.monotonic() + INSTALLED_SMOKE_SECONDS
-    send_installed_keys(pid, (_VK_CONTROL, _VK_SHIFT, _VK_B))
-    if backend == 'pyside6':
-        # The shortcut schedules scrolling and focus through Tk's idle queue.
-        # Wait for the owned window to confirm the actual control focus before
-        # sending selection keys, rather than assuming input settling proves it.
-        while time.monotonic() < deadline:
-            contents = log.read_text(encoding='utf-8', errors='replace')
-            if len(focus_ready.findall(contents)) > previous_focus:
-                break
-            time.sleep(GUI_STARTUP_POLL_SECONDS)
-        else:
-            raise RuntimeError('The installed Tk Settings picker did not receive focus.')
-        # Down opens the native ttk listbox. Ctrl+End selects the Qt item at
-        # the end of GUI_BACKENDS even when the highlighted row has moved.
-        # Return still commits through the actual combobox and prompts once.
-        send_installed_keys(pid, (_VK_DOWN,))
-        send_installed_keys(pid, (_VK_CONTROL, _VK_END))
-        send_installed_keys(pid, (_VK_RETURN,))
-    else:
-        # QComboBox activates the previous item on Up when the list is closed.
-        send_installed_keys(pid, (_VK_UP,))
-    while time.monotonic() < deadline:
-        if ((profile / GUI_BACKEND_FILE).is_file() and load_gui_backend(profile) == backend
-                and log.read_text(encoding='utf-8', errors='replace').count(prompt) > previous_prompts):
-            # The real prompt leaves Later as its default. Ctrl+Enter invokes
-            # the affirmative Restart now button regardless of tab order.
-            send_installed_keys(pid, (_VK_CONTROL, _VK_RETURN))
-            return
-        time.sleep(GUI_STARTUP_POLL_SECONDS)
-    observed = load_gui_backend(profile)
-    contents = log.read_text(encoding='utf-8', errors='replace')
-    print(
-        'Backend selection evidence: '
-        f'current={observed}; focus_observed={len(focus_ready.findall(contents)) > previous_focus}; '
-        f'prompt_observed={contents.count(prompt) > previous_prompts}',
-        flush=True,
-    )
-    visible = installed_error_dialog(pid)
-    if visible:
-        print('Active Settings window: ' + visible, flush=True)
-    raise RuntimeError(f'The installed Settings picker or restart prompt for {backend} is missing. Saved: {observed}.')
-
-
 def wait_for_desktop_exit(pid: int) -> None:
     """Wait for the exact hosted GUI to unload its application runtime.
 
@@ -431,123 +377,12 @@ def wait_for_desktop_exit(pid: int) -> None:
         kernel.CloseHandle(handle)
 
 
-def verify_installed_switches(
-    executable: Path, profile_root: Path, environment: dict[str, str], version: str,
-    evidence: Path | None = None,
-) -> None:
-    """Start Qt by default and switch both ways with retained profile history.
-
-    Args:
-        executable (Path): The single installed application executable.
-        profile_root (Path): New disposable user-data root.
-        environment (dict[str, str]): System-only process search path.
-        version (str): Current version used to suppress unrelated update traffic.
-        evidence (Path | None): Hosted artifact directory for an owned failure window.
-    Returns:
-        None: The unconfigured profile starts Qt. The Settings round trip and
-            shutdown preserve an old linked outcome and the closed flight's
-            retained queue and original photograph.
-    Raises:
-        RuntimeError: The owned Settings journey or exact profile proof failed.
-    """
-    profile = profile_root / APP_PROFILE_NAME
-    profile.mkdir(parents=True)
-    original_source = profile_root / 'synthetic-upload.jpg'
-    prior_target = hashlib.sha256(b'prior synthetic linked destination').hexdigest()
-    original_digest = hashlib.sha256(b'unavailable synthetic original').hexdigest()
-    history = linked_upload_state_path(profile, prior_target)
-    atomic_write_json(history, {
-        # Schema 2 is the existing linked upload journal format.
-        'schema_version': 2, 'uploaded_paths': {}, 'uploaded_hashes': {},
-        'jobs': {}, 'recent_events': [], 'reviewed_upload_attempts': [],
-        'failures': {str(original_source.resolve()): {
-            'sha256': original_digest, 'uncertain': True,
-            'last_error': 'Synthetic prior upload outcome remains uncertain.',
-            'last_failed_at': time.time(),
-        }},
-    })
-    archived_flight = profile / 'flights' / uuid4().hex
-    archived_flight.mkdir(parents=True)
-    SessionPlan(
-        archived_flight, prior_target, (), False,
-        completed=True, local_only=True, abandoned=True,
-    ).save()
-    metadata = archived_flight / 'session.json'
-    atomic_write_json(metadata, {'recording_ended': True})
-    photo = (profile_root / 'archived-capture.jpg').resolve()
-    photo.write_bytes(b'Synthetic retained flight photograph.')
-    journal = archived_flight / 'watch-drain.json'
-    queue = WatchQueueStore(journal, prior_target, photo.parent, False, scope=ROLLING_UPLOAD_SCOPE)
-    queue.initialize([])
-    queue.reconcile([observe_watch_source(photo, time.time())])
-    queue.finish(time.time())
-    legacy = WatchQueueStore.read_journal(journal)
-    if legacy['pending'] != [str(photo)]:
-        raise RuntimeError('The archived Settings fixture did not retain its queued photograph.')
-    # Use the existing schema-2 shape from before local force-finish journals.
-    for key in ('force_finished', 'force_finished_at', 'retained_stop'):
-        legacy.pop(key)
-    atomic_write_json(journal, legacy)
-    retained = {
-        path: path.read_bytes() for path in (
-            history, photo, metadata, journal, archived_flight / 'completion.json',
-        )
-    }
-    config = profile_root / 'fixture.json'
-    config.write_text(json.dumps({'close_to_tray': False, 'start_with_windows': False}), encoding='utf-8')
-    local = profile_root / 'local'
-    updates = local / APP_PROFILE_NAME / 'updates'
-    updates.mkdir(parents=True)
-    (updates / 'state.json').write_text(json.dumps({
-        'last_check': time.time(), 'version': version, 'available': None,
-    }), encoding='utf-8')
-    log = profile / 'watcher.log'
-    launcher = subprocess.Popen(
-        [str(executable), '--config', str(config)], cwd=executable.parent,
-        env={**environment, 'APPDATA': str(profile_root), 'LOCALAPPDATA': str(local)},
-    )
-    pid: int | None = None
-    try:
-        pid = wait_installed_backend(log, 'pyside6', None)
-        if (profile / GUI_BACKEND_FILE).exists():
-            raise RuntimeError('Default Qt startup unexpectedly wrote a backend preference.')
-        for backend in ('tkinter', 'pyside6'):
-            started = time.monotonic()
-            choose_installed_backend(pid, profile, backend, log)
-            pid = wait_installed_backend(log, backend, pid)
-            if original_source.exists() or any(path.read_bytes() != saved for path, saved in retained.items()):
-                raise RuntimeError('The Settings restart changed retained upload or flight history.')
-            print(f'Installed Settings switched to {backend} in {time.monotonic() - started:.2f}s.', flush=True)
-        if not request_window_close(pid):
-            raise RuntimeError('The Settings round trip did not close normally.')
-        deadline = time.monotonic() + INSTALLED_SMOKE_SECONDS
-        while time.monotonic() < deadline:
-            if f'phase=mainloop_returned; pid={pid}' in log.read_text(encoding='utf-8', errors='replace'):
-                wait_for_desktop_exit(pid)
-                if original_source.exists() or any(path.read_bytes() != saved for path, saved in retained.items()):
-                    raise RuntimeError('The final shutdown changed retained upload or flight history.')
-                print('Both installed backends retained exact linked and closed flight history.', flush=True)
-                return
-            time.sleep(GUI_STARTUP_POLL_SECONDS)
-        raise RuntimeError('The final installed Qt process did not finish shutdown.')
-    except (RuntimeError, OSError):
-        window = installed_window(pid) if pid is not None else None
-        if evidence is not None and window is not None and ImageGrab is not None:
-            try:
-                ImageGrab.grab(window=window).save(evidence / 'settings-restart-failure.png')
-            except OSError as error:
-                print('Unable to capture the owned installer test window: ' + type(error).__name__, flush=True)
-        raise
-    finally:
-        if pid is not None:
-            request_window_close(pid)
-        if launcher.poll() is None:
-            launcher.terminate()
-            launcher.wait(timeout=INSTALLED_SMOKE_SECONDS)
-
-
 def observe_qt_start(
-    executable: Path, profile: Path, environment: dict[str, str],
+    executable: Path, profile: Path, environment: dict[str, str], *,
+    version: str, diagnostic_directory: Path | None = None,
+    local_profile: Path | None = None,
+    child_option: str = QT_CHILD_OPTION,
+    startup_directory_variable: str = QT_STARTUP_DIRECTORY,
 ) -> float:
     """Exercise first rendered readiness and ordinary close after setup.
 
@@ -555,126 +390,234 @@ def observe_qt_start(
         executable (Path): Installed application providing the requested Qt frontend.
         profile (Path): Unrelated fixture profile root for this exact attempt.
         environment (dict[str, str]): Isolated builder subprocess environment.
+        version (str): Expected version read from this installed executable.
+        diagnostic_directory (Path | None): Optional retained artifact directory.
+        local_profile (Path | None): Optional isolated LOCALAPPDATA root.
+        child_option (str): Versioned Qt-child option expected by the binary.
+        startup_directory_variable (str): Versioned private handshake variable.
     Returns:
         float: Elapsed seconds to readiness.
     Raises:
         RuntimeError: Incorrect readiness, premature exit or unclean shutdown.
     """
-    handshake = profile / 'handshake'
-    handshake.mkdir(parents=True)
+    attempt_id = uuid4().hex
+    # Each installed launch gets a fresh control directory, matching the
+    # production supervisor's one-directory-per-child lifetime. This keeps
+    # prior responses as evidence while preventing stale nonce reuse.
+    handshake = profile / 'handshake' / attempt_id
+    handshake.mkdir(parents=True, exist_ok=True)
+    response = handshake / QT_STARTUP_RESPONSE
     config = profile / 'fixture.json'
     # The real default hides ordinary window close in the tray. This fixture
     # chooses the visible ordinary-exit behavior to test worker teardown.
     config.write_text(json.dumps({'close_to_tray': False, 'start_with_windows': False}), encoding='utf-8')
     nonce = uuid4().hex
     child_environment = {
-        **environment, GUI_STARTUP_DIRECTORY: str(handshake),
-        'APPDATA': str(profile), 'LOCALAPPDATA': str(profile / 'local'),
+        **environment, startup_directory_variable: str(handshake),
+        'APPDATA': str(profile),
+        'LOCALAPPDATA': str(local_profile or profile / 'local'),
         'PYINSTALLER_RESET_ENVIRONMENT': '1',
     }
-    started = time.monotonic()
-    child = subprocess.Popen(
-        [str(executable), '--config', str(config), GUI_CHILD_OPTION, nonce],
-        cwd=executable.parent, env=child_environment,
-    )
-    response = handshake / GUI_STARTUP_RESPONSE
+    log_path = profile / APP_PROFILE_NAME / 'watcher.log'
     try:
+        startup_log_start = log_path.stat().st_size
+    except OSError:
+        startup_log_start = 0
+    started = time.monotonic()
+    diagnostic: dict[str, object] = {
+        'schema_version': 1,
+        'attempt_id': attempt_id,
+        'executable': str(executable.resolve()),
+        'version': version,
+        'child_option': child_option,
+        'startup_directory_variable': startup_directory_variable,
+        'startup_directory': str(handshake.resolve()),
+        'response_path': str(response.resolve()),
+        'pid': None,
+        'poll_count': 0,
+        'elapsed_seconds': 0.0,
+        'response_present': False,
+        'response_nonce_matches': None,
+        'response_state': None,
+        'response_reason': None,
+        'process_returncode': None,
+        'close_requested': False,
+        'result': 'starting',
+        'error_type': None,
+        'error': None,
+        'child_output_tail': '',
+        'startup_log_tail': '',
+    }
+    child: subprocess.Popen[bytes] | None = None
+    output_tail = bytearray()
+    output_thread: threading.Thread | None = None
+    output_lock = threading.Lock()
+    secret_values = tuple(
+        value for key, value in child_environment.items()
+        if re.search(r'token|secret|password|api[_-]?key', key, flags=re.IGNORECASE)
+        and value
+    )
+
+    def retain_child_output() -> None:
+        """Drain the native child's pipe while retaining only a bounded tail.
+
+        Returns:
+            None: Prevents a full pipe from stalling startup and bounds evidence.
+        """
+        if child is None or child.stdout is None:
+            return
+        while True:
+            chunk = child.stdout.read(4096)
+            if not chunk:
+                return
+            with output_lock:
+                output_tail.extend(chunk)
+                overflow = len(output_tail) - STARTUP_DIAGNOSTIC_TEXT_MAX_BYTES
+                if overflow > 0:
+                    del output_tail[:overflow]
+
+    def capture_response() -> tuple[bool, bool | None, str | None, str | None]:
+        """Read only bounded, allowlisted fields from this attempt's response.
+
+        Returns:
+            tuple[bool, bool | None, str | None, str | None]: Presence, nonce
+                match, allowlisted state and allowlisted refusal reason.
+        """
+        if not response.is_file():
+            return False, None, None, None
+        try:
+            with response.open('rb') as source:
+                raw_response = source.read(4097)
+            if len(raw_response) > 4096:
+                return True, False, 'invalid', None
+            document = json.loads(raw_response.decode('utf-8'))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            return True, False, 'invalid', None
+        if not isinstance(document, dict):
+            return True, False, 'invalid', None
+        nonce_matches = document.get('nonce') == nonce
+        state_value = document.get('state')
+        state = state_value if state_value in ('ready', 'activated', 'refused') else 'invalid'
+        reason_value = document.get('reason')
+        reason = reason_value if reason_value in ('startup_failed', 'dependency_missing') else None
+        return True, nonce_matches, state, reason
+
+    def retain_diagnostic() -> None:
+        """Write bounded, credential-redacted evidence for this exact launch.
+
+        Returns:
+            None: Retains one JSON file in the supplied audit artifact directory.
+        Raises:
+            OSError: The hosted audit cannot preserve its startup evidence.
+            RuntimeError: The bounded diagnostic exceeded its fixed report ceiling.
+        """
+        diagnostic['elapsed_seconds'] = max(0.0, time.monotonic() - started)
+        if child is not None:
+            diagnostic['process_returncode'] = child.poll()
+            if output_thread is not None:
+                output_thread.join(timeout=INSTALLED_SMOKE_SECONDS)
+            if child.stdout is not None:
+                child.stdout.close()
+                if output_thread is not None and output_thread.is_alive():
+                    output_thread.join(timeout=1.0)
+        with output_lock:
+            child_text = bytes(output_tail).decode('utf-8', errors='replace')
+        diagnostic['child_output_tail'] = redact_text(
+            child_text, secrets=secret_values, redact_paths=True,
+        )
+        try:
+            current_log_size = log_path.stat().st_size
+            log_floor = startup_log_start if current_log_size >= startup_log_start else 0
+            first_byte = max(log_floor, current_log_size - STARTUP_DIAGNOSTIC_TEXT_MAX_BYTES)
+            with log_path.open('rb') as source:
+                source.seek(first_byte)
+                raw_log = source.read(STARTUP_DIAGNOSTIC_TEXT_MAX_BYTES)
+        except OSError:
+            raw_log = b''
+        log_text = raw_log.decode('utf-8', errors='replace')
+        diagnostic['startup_log_tail'] = redact_text(
+            log_text, secrets=secret_values, redact_paths=True,
+        )
+        target = diagnostic_directory or profile / 'startup-diagnostics'
+        target.mkdir(parents=True, exist_ok=True)
+        suffix = re.sub(r'[^A-Za-z0-9._-]', '_', version)
+        diagnostic_path = target / f'startup-attempt-{suffix}-{attempt_id}.json'
+        encoded = (json.dumps(diagnostic, sort_keys=True, indent=2) + '\n').encode('utf-8')
+        if len(encoded) > STARTUP_DIAGNOSTIC_MAX_BYTES:
+            raise RuntimeError('Qt startup diagnostic exceeded its size limit.')
+        summary = {
+            key: diagnostic[key] for key in (
+                'version', 'pid', 'poll_count', 'elapsed_seconds',
+                'response_present', 'response_nonce_matches', 'response_state',
+                'response_reason', 'process_returncode', 'result', 'error_type',
+            )
+        }
+        print('Qt startup outcome: ' + json.dumps(summary, sort_keys=True), flush=True)
+        diagnostic_path.write_bytes(encoded)
+        print(f'Qt startup diagnostic retained: {diagnostic_path}', flush=True)
+
+    try:
+        child = subprocess.Popen(
+            [str(executable), '--config', str(config), child_option, nonce],
+            cwd=executable.parent, env=child_environment,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
+        diagnostic['pid'] = child.pid
+        output_thread = threading.Thread(target=retain_child_output, daemon=True)
+        output_thread.start()
         while time.monotonic() - started < INSTALLED_SMOKE_SECONDS:
-            if response.is_file():
-                document = json.loads(response.read_text(encoding='utf-8'))
-                if document.get('nonce') != nonce:
-                    raise RuntimeError('Frozen Qt smoke received a foreign startup response.')
-                if document.get('state') == 'ready':
-                    elapsed = time.monotonic() - started
-                    print(f'Frozen Qt rendered its first scene in {elapsed:.2f}s.', flush=True)
-                    if not request_window_close(child.pid):
-                        raise RuntimeError('The installed Qt window could not be closed.')
-                    if child.wait(timeout=INSTALLED_SMOKE_SECONDS) != 0:
-                        raise RuntimeError('The installed Qt window did not close normally.')
-                    return elapsed
+            diagnostic['poll_count'] = int(diagnostic['poll_count']) + 1
+            present, nonce_matches, state, reason = capture_response()
+            diagnostic['response_present'] = present
+            diagnostic['response_nonce_matches'] = nonce_matches
+            diagnostic['response_state'] = state
+            diagnostic['response_reason'] = reason
+            if present and nonce_matches is not True:
+                message = (
+                    'Frozen Qt smoke received an invalid startup response.'
+                    if state == 'invalid'
+                    else 'Frozen Qt smoke received a foreign startup response.'
+                )
+                raise RuntimeError(message)
+            if nonce_matches and state in ('activated', 'refused'):
+                raise RuntimeError(
+                    'The installed Qt process reported non-ready startup state: '
+                    + str(state) + (':' + str(reason) if reason else '') + '.',
+                )
+            if nonce_matches and state == 'ready':
+                elapsed = time.monotonic() - started
+                print(f'Frozen Qt rendered its first scene in {elapsed:.2f}s.', flush=True)
+                if not request_window_close(child.pid):
+                    raise RuntimeError('The installed Qt window could not be closed.')
+                diagnostic['close_requested'] = True
+                if child.wait(timeout=INSTALLED_SMOKE_SECONDS) != 0:
+                    raise RuntimeError('The installed Qt window did not close normally.')
+                diagnostic['result'] = 'ready_closed'
+                return elapsed
             if child.poll() is not None:
+                diagnostic['result'] = 'exited_before_ready'
                 raise RuntimeError(f'The installed Qt process exited before readiness ({child.returncode}).')
-            time.sleep(GUI_STARTUP_POLL_SECONDS)
+            time.sleep(QT_STARTUP_POLL_SECONDS)
+        diagnostic['result'] = 'startup_timeout'
         raise RuntimeError('The installed Qt process did not complete startup within the hosted budget.')
+    except Exception as error:
+        if diagnostic['result'] == 'starting':
+            diagnostic['result'] = 'failure'
+        diagnostic['error_type'] = type(error).__name__
+        diagnostic['error'] = redact_text(
+            str(error), secrets=secret_values, redact_paths=True,
+        )
+        raise
     finally:
-        if child.poll() is None:
+        if child is not None and child.poll() is None:
             child.kill()
             child.wait(timeout=INSTALLED_SMOKE_SECONDS)
-
-
-def observe_installed_tk(
-    executable: Path, profile: Path, environment: dict[str, str], version: str,
-    *, require_qt_fallback: bool = False, require_clean_imports: bool = False,
-) -> float:
-    """Exercise the installed public launcher's stable graphical entry point.
-
-    Args:
-        executable (Path): Installed public stable executable.
-        profile (Path): Fresh hosted profile for the exact launch.
-        environment (dict[str, str]): Isolated fixture subprocess environment.
-        version (str): Exact package version for the fixture's update cache.
-        require_qt_fallback (bool): Use the unconfigured Qt default and require its
-            failed start before Legacy Tk. Other common installs select Legacy Tk
-            explicitly, while the published onefile build uses its original CLI.
-        require_clean_imports (bool): Require the stable startup import record
-            from the new common packaging.
-    Returns:
-        float: Seconds to the first visible Tk window followed by normal quit.
-    Raises:
-        RuntimeError: The required startup or shutdown cannot be verified.
-    """
-    profile.mkdir()
-    config = profile / 'fixture.json'
-    config.write_text(json.dumps({'close_to_tray': False, 'start_with_windows': False}), encoding='utf-8')
-    updates = profile / 'local' / APP_PROFILE_NAME / 'updates'
-    updates.mkdir(parents=True)
-    (updates / 'state.json').write_text(json.dumps({
-        'last_check': time.time(), 'version': version, 'available': None,
-    }), encoding='utf-8')
-    started = time.monotonic()
-    command = [str(executable), '--config', str(config)]
-    if not require_qt_fallback and (executable.parent / '_internal').is_dir():
-        command.extend(('--gui-backend', 'tkinter'))
-    child = subprocess.Popen(
-        command,
-        env={**environment, 'APPDATA': str(profile), 'LOCALAPPDATA': str(profile / 'local')},
-        cwd=executable.parent,
-    )
-    log = profile / APP_PROFILE_NAME / 'watcher.log'
-    first_window: float | None = None
-    try:
-        while time.monotonic() - started < INSTALLED_SMOKE_SECONDS:
-            try:
-                output = log.read_text(encoding='utf-8', errors='replace')
-            except FileNotFoundError:
-                output = ''
-            starts = re.findall(r'phase=start; reason=manual; pid=(\d+); version=', output)
-            if starts and (not require_qt_fallback or 'Qt startup fallback:' in output):
-                pid = int(starts[-1])
-                if f'phase=mainloop_returned; pid={pid}' in output:
-                    if child.wait(timeout=INSTALLED_SMOKE_SECONDS) != 0 or first_window is None:
-                        raise RuntimeError('The installed Tk window did not close normally.')
-                    if require_clean_imports and 'Frozen Tk startup imported Qt: no' not in output:
-                        raise RuntimeError('Stable Tk startup loaded a PySide6 module.')
-                    if pid != child.pid:
-                        wait_for_desktop_exit(pid)
-                    return first_window
-                # The first close dismisses the fallback notice. A subsequent
-                # close reaches the visible stable window with tray disabled.
-                if request_window_close(pid) and first_window is None:
-                    first_window = time.monotonic() - started
-            if child.poll() not in (None, 0):
-                raise RuntimeError('The public Tk launcher failed before verification.')
-            time.sleep(GUI_STARTUP_POLL_SECONDS)
-        raise RuntimeError('The installed launcher did not complete the Tk window lifecycle.')
-    finally:
-        if child.poll() is None:
-            child.kill()
-            child.wait(timeout=INSTALLED_SMOKE_SECONDS)
+        retain_diagnostic()
 
 
 def verify_qt_replacement(
-    executable: Path, work: Path, environment: dict[str, str],
+    executable: Path, work: Path, environment: dict[str, str], *, version: str,
+    diagnostic_directory: Path | None = None,
 ) -> None:
     """Start the installed application with a byte-distinct ABI-compatible library.
 
@@ -682,6 +625,8 @@ def verify_qt_replacement(
         executable (Path): Common application executable under the owned fixture.
         work (Path): Builder staging directory for the original DLL and profile.
         environment (dict[str, str]): Isolated builder subprocess environment.
+        version (str): Installed version read from this exact executable.
+        diagnostic_directory (Path | None): Retained startup trace directory.
     Returns:
         None: The replacement is loaded through a first frame and normal close.
     Raises:
@@ -709,7 +654,10 @@ def verify_qt_replacement(
         # changes the bytes without changing any code, export or ABI.
         with library.open('ab') as modified:
             modified.write(b'PHP Gallery hosted ABI replacement fixture')
-        observe_qt_start(executable, work / 'qt-replacement-profile', environment)
+        observe_qt_start(
+            executable, work / 'qt-replacement-profile', environment,
+            version=version, diagnostic_directory=diagnostic_directory,
+        )
         print('Installed Qt license texts and ABI-compatible DLL replacement verified.', flush=True)
     finally:
         backup.replace(library)
@@ -727,7 +675,9 @@ def install_setup(setup: Path, installed: Path, work: Path, environment: dict[st
         None: The silent setup exits successfully.
     Raises:
         subprocess.SubprocessError: Setup failed or exceeded the hosted budget.
+        OSError: The private installer staging directory could not be created.
     """
+    work.mkdir(parents=True, exist_ok=True)
     log = work / 'desktop-setup.log'
     log.unlink(missing_ok=True)
     try:
@@ -764,7 +714,7 @@ def verify_installation(
     setup: Path, work: Path, environment: dict[str, str], *, version: str,
     evidence: Path | None = None,
 ) -> None:
-    """Verify both installed frontends from one app-local runtime in the hosted VM.
+    """Verify installed Qt startup and replaceable bundle integrity in hosted Windows.
 
     Args:
         setup (Path): Candidate setup EXE built in the current audit.
@@ -773,7 +723,7 @@ def verify_installation(
         version (str): Setup version reused by the owned GUI smoke profiles.
         evidence (Path | None): Hosted artifact directory for UI diagnostics.
     Returns:
-        None: Records real install, both backends, library replacement and fallback.
+        None: Records native Qt startup, normal close, and replaceable bundle integrity.
     """
     runtime_env = system_only_environment(environment)
     installed = work / 'installed-desktop-smoke'
@@ -781,34 +731,25 @@ def verify_installation(
     application = installed / 'PHPGalleryUploader.exe'
     if tuple(installed.rglob(application.name)) != (application,):
         raise RuntimeError('Setup must install exactly one application executable.')
-    stable = observe_installed_tk(
-        application, work / 'tk-profile', runtime_env, version, require_clean_imports=True,
+    diagnostics = evidence / 'startup-attempts' if evidence is not None else None
+    observed = observe_qt_start(
+        application, work / 'qt-profile', runtime_env,
+        version=version, diagnostic_directory=diagnostics,
     )
-    print(f'Installed Tk visible window and normal close verified in {stable:.2f}s.', flush=True)
-    observed = observe_qt_start(application, work / 'qt-profile', runtime_env)
     print(f'Installed Qt first scene and normal close verified in {observed:.2f}s.', flush=True)
-    verify_qt_replacement(application, work, runtime_env)
-    for filename, fault in (
-        ('qwindows.dll', 'missing'), ('Qt6Core.dll', 'missing'), ('Qt6Core.dll', 'invalid'),
-    ):
-        files = tuple((installed / '_internal').rglob(filename))
-        if len(files) != 1:
-            raise RuntimeError('Expected one installed Qt dependency: ' + filename)
-        library = files[0]
-        backup = work / f'{fault}-{filename}'
-        library.replace(backup)
-        if fault == 'invalid':
-            library.write_bytes(b'Invalid native image used by the hosted installer fixture')
-        observe_installed_tk(
-            application, work / f'profile-{fault}-{filename}', runtime_env,
-            version, require_qt_fallback=True, require_clean_imports=True,
-        )
-        install_setup(setup, installed, work, runtime_env)
-        if (not library.is_file() or library.read_bytes() != backup.read_bytes()
-                or (installed / '_internal.winapp-previous').exists()):
-            raise RuntimeError('The standard setup did not repair its app-local dependency: ' + filename)
-        print(f'Installed Tk fallback and standard setup repair verified for {fault} {filename}.', flush=True)
-    verify_installed_switches(application, work / 'settings-round-trip', runtime_env, version, evidence)
+    verify_qt_replacement(
+        application, work, runtime_env, version=version,
+        diagnostic_directory=diagnostics,
+    )
+    runtime_paths = tuple((installed / '_internal').rglob('*'))
+    forbidden = tuple(path for path in runtime_paths if any(
+        part.lower().startswith(('tkinter', '_tkinter', 'tcl', 'tk8'))
+        for part in path.parts
+    ))
+    if forbidden:
+        raise RuntimeError('The installed Qt runtime contains retired Tcl/Tk files: '
+                           + ', '.join(str(path.relative_to(installed)) for path in forbidden[:8]))
+    print('Installed Qt runtime has no Tcl/Tk payload and its replaceable Qt bundle is healthy.', flush=True)
 
 
 def main() -> int:

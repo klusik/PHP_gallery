@@ -3,14 +3,14 @@
 # File: winapp/requirements-core.txt
 # Module Type: Shared source runtime requirements
 # Purpose: Install GUI-independent WinApp application dependencies.
-# Responsibilities: Keep the Tk and CLI runtime independent of Qt packages.
+# Responsibilities: Keep headless CLI work independent of desktop packages.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 
 -c constraints.txt
 # Purpose: Preserve the qualified source-compatibility floors.
 # Type: package requirement. Units: semantic version. Scope: shared core runtime.
-# Consumers: Tk, CLI, image, PDF and localization features.
+# Consumers: CLI image, PDF and localization features.
 # Rationale: constraints.txt supplies the exact versions used by qualification.
 Pillow>=10.0
 pystray>=0.19.5

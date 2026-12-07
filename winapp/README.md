@@ -10,16 +10,16 @@ The application keeps the existing `gallery_watch_upload.pyw` launcher,
 the application runtime. Source launches use Python and the
 [corresponding requirements](#dependency-installation).
 
-Linked-gallery transport and session code live under `uploader/linking/`; its
-`ui/` package owns the Tk linking dialog and picker. `app_linking.py` and
-`app_linking_ui.py` remain compatibility import facades. Flight report
+Linked-gallery transport and session code live under `uploader/linking/`; Qt
+Photos and linking views provide the desktop dialog and picker. `app_linking.py`
+remains the compatibility import facade. Flight report
 translations are grouped by locale and interface domain in
 `uploader/translation_catalog/`; `flight_report_translations.py` retains the
 lookup interface.
 
 The stable `gallery_watch_upload.pyw` entry handles early launch flags before
-desktop imports; `uploader/launcher.py` assembles CLI and backend startup.
-Watcher state, queue, recovery, capture, workers and Tk event presentation are
+desktop imports; `uploader/launcher.py` owns CLI and supervised Qt startup.
+Watcher state, queue, recovery, capture and workers are
 grouped under `uploader/watcher/`. Manual Import and AI code live under
 `uploader/imports/` and `uploader/ai/`.
 
@@ -153,7 +153,7 @@ In a short window, scroll the evidence while the decision and close controls
 remain visible at the bottom.
 After a worker restart, **Continue** also releases safe pending
 work in that same session; an unresolved dispatched head still needs review.
-When Tk or Qt has already resumed the exact saved Finish, use **Review pending
+When Qt has already resumed the exact saved Finish, use **Review pending
 uploads…** for that head. A durable decision lets the same Finish continue
 within its existing drain deadline.
 
@@ -167,8 +167,8 @@ The worker keeps ownership until the retained cutoff has been saved and read
 back. A failed save leaves processing paused under the same owner.
 Explicit recovery after that failure restarts reconciliation and the required
 final scan while preserving the session cutoff.
-The Tk status stays compact; hover it or open Review for the full localized
-health details. Tk and Qt report the blocking subsystem and current owner,
+The Qt status stays compact; hover it or open Review for the full localized
+health details. Qt reports the blocking subsystem and current owner,
 blocker age separately from time without forward progress, physical transport
 as active, verified idle, unknown or not applicable, and receipt as confirmed,
 absent, unknown or not applicable. Details include a known retry deadline and safe actions for
@@ -190,7 +190,7 @@ remaining process work; it does not establish the server-side outcome.
 If queue capacity refuses a source, the original stays outside the accepted
 FIFO and the scan does not claim a complete final result. A persistent compact
 profile record preserves the old capture boundary across queue retirement and
-target changes. Legacy Tk uses it to check overlapping starts. Finish or review
+target changes. Qt uses it to check overlapping starts. Finish or review
 the exact old session and preserve all accepted or uncertain originals. To
 continue with files verified never
 admitted, start Watcher on a separate empty folder, wait until its initial
@@ -211,7 +211,7 @@ The folder-status display and **Open watched folder** action also keep directory
 checks off the UI thread; changing the selected folder makes an older open result
 stale. In Qt, **Cancel Watcher preparation** is available during read-only
 checks; once durable session publication begins, its owner stays supervised and
-the Qt cancellation window is closed. Tk can still cancel after its durable
+the Qt cancellation window is closed. Cancellation is available before its durable
 preparation receipt and before starting the physical worker. Manual and
 recoverable Import pass reviewed source paths to their worker, which revalidates
 each original before processing it.
@@ -235,26 +235,16 @@ refresh or reconcile the queue.
 
 ## Interface and local feature settings
 
-Qt/PySide6 is the primary frontend for new features and reliability work.
-Legacy Tk remains supported for critical fixes and compatibility. Both use the
-same shared upload, recovery and authorization contracts.
-[Backend support policy](../docs/WINAPP_GUI_BACKENDS.md#development-and-support-policy).
+WinApp uses Qt / PySide6 as its only desktop frontend. Gallery, Photos,
+Watcher, Flight, Settings and update flows share the existing upload, recovery
+and authorization contracts. The Windows setup contains the Qt runtime and
+starts the Qt application directly through its supervised launcher. A failed
+Qt startup shows a native Windows repair message; no alternate desktop toolkit
+is shipped or started. Existing profile data, upload history and credentials
+remain in their existing locations across upgrades.
 
-**Settings > Interface > GUI backend** selects the desktop frontend for the
-next launch. WinApp starts **Qt / PySide6** when the profile has no readable,
-valid saved choice. The standard Windows setup includes Qt and **Legacy Tk**.
-The startup supervisor falls back to Legacy Tk if Qt cannot start. The setting
-is independent of the upload configuration and the Tk Canvas choice.
-Both frontends show the active
-backend, offer restart or a later retry, and can cancel a pending selection.
-Qt saves next-launch backend and language choices in the background. Temporary
-file locks are retried automatically. The saved choice changes after
-verification, and the running backend or language changes when WinApp restarts.
-In Legacy Tk, Photos displays a warning above the gallery. **Switch to Qt and
-restart** saves Qt as the selected interface and uses the same coordinated
-restart as Settings.
-The icon rail, compact connection header and latest Activity strip use the
-same shell structure in both frontends. Flight is part of Watcher in both.
+The icon rail, compact connection header and latest Activity strip share one
+Qt shell. Flight is part of Watcher.
 
 The Qt Photos inspector opens with a short slide and a small overshoot. It
 reserves its final width while the card moves, honors reduced motion where
@@ -273,7 +263,7 @@ a verified API-key or linked connection,
 it can preflight files, folders and ZIPs, run manual imports with live progress,
 and pause, resume, cancel or retry an import through the shared worker. Startup
 can open a verified unfinished Import for review. After an explicit Pause is
-saved, restarting either Tk or Qt keeps the same Import paused. Choose
+saved, restarting Qt keeps the same Import paused. Choose
 **Resume** to continue its saved queue. When Qt recovers a previously running
 Import after interruption, it uses the original saved gallery and queue and
 continues with files it can prove were never sent. A verified receipt can
@@ -301,7 +291,7 @@ and gallery details, cache preload and retention. With Admin permission, it
 can create and edit galleries, change photo visibility, and confirm deletion
 of one photo or a selected batch. Settings
 edits the shared Watcher, connection, Import and AI fields and can read or
-change the common thumbnail cache limit. In Tk and Qt, a thumbnail batch size
+change the common thumbnail cache limit. In Qt, a thumbnail batch size
 change saves in the background. The previous size stays in use until the new
 value is verified. If saving stops, the selected size remains available in
 Settings. The Lightbox can prepare the selected photo while the grid's
@@ -332,28 +322,20 @@ verified. Explicit Watcher Start and factory reset have their own workspace and
 connection checks. A saved Import preview with no upload binding, dispatch
 evidence, or queue leaves both controls available. If retained Import work cannot be verified,
 the Watcher and Import pages identify the local block.
-Legacy Tk remains available as an explicit recovery choice.
-An idle Windows update restarts the selected interface.
-Flights explicitly closed by older versions remain available as local history.
-The selected backend opens with the verified archived queues and their original
-photographs still available in the saved flights.
-If Qt fails before a first scene frame, the same WinApp executable
-reopens with Tkinter and shows the startup outcome. Launch with
-`--gui-backend tkinter` for a one-time stable override. The standard
+An idle Windows update restarts the Qt application. Flights explicitly
+closed by older versions remain available as local history, and verified
+archived queues retain their original photographs. The standard
 `PHPGalleryUploader-<version>-Setup.exe` installs one executable and the
-app-local Python, Tcl/Tk, Qt and SimConnect runtime. Choose the backend
-in Settings and restart. Qt notices are under `licenses` and its libraries
-can be replaced with ABI-compatible versions under `_internal`.
+app-local Python, Qt and SimConnect runtime. Qt notices are under `licenses`
+and its libraries can be replaced with ABI-compatible versions under
+`_internal`.
 
-Both backends use the same update asset, descriptor and profile. The
-standard update installs the common runtime into the registered 1.7.1
-location and keeps the profile and shortcuts. Onedir updates stage an
-isolated copy of the existing application and its runtime in the user's
-update session. The helper starts setup only after the installed process
-exits and passes the same checkpoint ticket through the normal Watcher
-continuation. To repair a damaged Qt runtime, open Tkinter and run the
-same standard update or Setup after the application has closed.
-See [GUI backend ownership and qualification](../docs/WINAPP_GUI_BACKENDS.md).
+Standard updates install the common runtime in the registered location and
+keep the user profile and shortcuts. Onedir updates stage an isolated copy of
+the existing application and runtime in the user's update session. The helper
+starts setup only after the installed process exits and passes the same
+checkpoint ticket through the normal Watcher continuation. To repair a
+damaged Qt runtime, close WinApp and run the standard Setup again.
 
 Choose **Settings → Language** to set WinApp to English, Czech, German or
 Swedish. WinApp saves the choice immediately and offers to restart. Select
@@ -400,19 +382,19 @@ only while the pointer is over their trigger, including after window or screen
 changes; keyboard focus alone does not open them. Boolean
 preferences use sliding switches, including
 keyboard focus, Space activation and disabled states. Glass is composited into
-opaque RGB artwork for reliable Windows Tk rendering; it does not change window
+opaque RGB artwork for reliable Windows rendering; it does not change window
 opacity. Source mode without Pillow retains usable native controls for repair.
 Import, Activity, AI and Settings share the same card spacing, continuous
 toolbar surfaces and flat table headings as the Watcher view.
 
 Windows prefers the installed Segoe UI Variable Text or Segoe UI Variable
-family, followed by Segoe UI or the native Tk font. Shared fonts cover labels,
+family, followed by Segoe UI or the native system font. Shared fonts cover labels,
 tables, inputs, menus and secondary windows; fixed-width diagnostics keep their
 monospaced font. Native text respects Windows font smoothing/ClearType.
 Known control, cache, pin and recording icons use supersampled artwork rather
 than small emoji or font-substitution glyphs. Pillow-free source mode keeps
 readable native glyphs. No font download or system preference change is needed.
-Before creating Tk windows, an unaware Windows process requests system
+Before creating the application window, an unaware Windows process requests system
 DPI awareness; an existing manifest/host context is preserved. This avoids
 startup bitmap scaling, but does not add per-monitor layout reflow. Restart on
 the destination display when moving between displays with different scaling.
@@ -500,7 +482,7 @@ thumbnails keep precedence. The indicator disappears as soon as the first
 usable viewport is resolved, while remaining reads continue in the background.
 Canvas and native gallery rendering use this progress behavior. Cancellation
 and session-generation checks prevent stale work from publishing into a newer
-view. Tk updates remain on its GUI thread. See [WinApp patch notes](PATCH_NOTES.md).
+view. Qt updates remain on its GUI thread. See [WinApp patch notes](PATCH_NOTES.md).
 
 Qt retries a temporary connection failure while reading the current album.
 Its inline status shows the next retry or the wait for the preceding read.
@@ -534,7 +516,7 @@ saved job or queue, keeping the original destination and order.
 An active Watcher can continue after a normal **Quit** and restart: Exit waits
 for accepted writers, verifies its original queue/session and closes the old
 temporary Watcher key before saving a separate credential-free restart intent.
-Tk prepares and verifies this checkpoint on its background worker. Capture
+Qt prepares and verifies this checkpoint on its background worker. Capture
 admission stays closed while a quit or restart is being prepared.
 Within the existing 24-hour checkpoint lifetime, startup restores the exact
 saved gallery/account, rechecks permissions and obtains fresh contextual access
@@ -848,7 +830,7 @@ copied across several unrelated pending flights. Partial recordings also render
 with their incomplete/unknown evidence; no takeoff or landing is fabricated.
 
 Select a stopped session and choose **Generate PDFs only** in Qt or
-**Create local PDF** in Tk. This reads saved raw data independently of its
+**Create local PDF** in Qt. This reads saved raw data independently of its
 former gallery connection. It
 does not stop another active flight or upload/revoke anything. Each action
 automatically uses an already loaded OFP and creates four fresh numbered
@@ -897,7 +879,7 @@ To send existing reports in Qt, select a stopped flight and choose **Send
 PDFs only…**. The picker confirms the selected editions and the upload
 gallery. A connected upload gallery also works with Watcher stopped. The
 **… → Upload saved PDFs…** menu opens the same picker in Qt and is also
-available in Tk with a live Watcher. The picker shows each revision, its date
+available in Qt with a live Watcher. The picker shows each revision, its date
 and available languages.
 Select one revision or use Ctrl/Shift to select several. In the catalog, Ctrl/Shift
 also selects complete revision groups or individual PDF files of one flight.
@@ -1024,9 +1006,9 @@ capture, the action belongs to the watched gallery. Once the plan loads, its
 airport pair appears next to the button.
 
 The Flight settings action switches from **Load from SimBrief** to
-**Unload SimBrief**, with the accepted airport pair below. In Legacy Tk, the
-identity sheet uses the same dark controls as the main app, with inline
-validation, Enter to load and Escape to cancel.
+**Unload SimBrief**, with the accepted airport pair below. Qt uses the same dark
+controls as the main app, with inline validation, Enter to load and Escape to
+cancel.
 Unload clears the staged/current plan, removes the current session's OFP
 snapshot and hides its route, allowing recording and new reports without
 SimBrief. It preserves older sessions and existing PDFs. While loading or
@@ -1203,7 +1185,7 @@ endpoint role, trusted host, result and elapsed time. Failures retain HTTP
 status, typed transport causes and available numeric platform/TLS codes;
 transfer and verification records include known byte counts. Checkpoint,
 helper handoff and cleanup have separate stages. A cleanup failure keeps the
-original update failure available for diagnosis. The Tk updater reports a
+original update failure available for diagnosis. The Qt update helper reports a
 `worker_start` failure separately from the operation itself. If no worker was
 admitted, the normal error/completion path retains the verified offer and
 requests recovery of any prepared continuation. A refused start also fences
@@ -1265,9 +1247,9 @@ without digest metadata may therefore require a manual installer download.
 The nonmodal notice offers **Update** and **Later**. One click on Update downloads with
 actual byte progress and **Cancel download**, verifies the installer, and
 prepares a safe Watcher checkpoint before launching the external helper.
-During installation preparation, Tk and Qt animate the existing progress
+During installation preparation, Qt animates the existing progress
 indicator while WinApp verifies the handoff.
-In Tk the install gate closes before the worker starts checkpoint verification
+In Qt the install gate closes before the worker starts checkpoint verification
 and publication. A failed preparation reopens admission and retains the installer.
 An active Watcher stops dispatching new files after the current upload response and
 its acknowledgement/source handling finish. The recorder flushes the same
@@ -1286,7 +1268,7 @@ elevation prompt. The installed version must be able to save that checkpoint
 before the update starts.
 Screenshots created during installation remain eligible. Telemetry appends to
 the original history with an explicit gap. The first resumed photo dispatch
-waits until Tk durably consumes the checkpoint; a rejected checkpoint cannot
+waits until Qt durably consumes the checkpoint; a rejected checkpoint cannot
 send a photograph. Explicit Stop or Quit cancels continuation.
 
 Linked continuation requires the same restored account, issuer, gallery and
@@ -1364,9 +1346,9 @@ This admission runs before FULL and is rechecked before protected publication;
 release itself keeps trusting qualified develop.
 
 Setup installs one `PHPGalleryUploader.exe` with the shared Python runtime,
-Tcl/Tk, Qt libraries and plugins, SimConnect, and other dependencies under
+Qt libraries and plugins, SimConnect, and other dependencies under
 `_internal`. The `licenses` directory holds redistribution notices and texts.
-Setup provides the runtime and both GUI backends. Installation requests
+Setup provides the Qt runtime. Installation requests
 administrator rights and defaults to
 `Program Files\PHP Gallery Uploader`, with a Start Menu shortcut, an optional
 desktop shortcut for all users, and a normal Windows uninstaller. Existing
@@ -1380,7 +1362,7 @@ it to release its runtime before replacing files. The process check applies
 to interactive and silent installs. The final launch checkbox controls
 relaunch for a directly launched installer.
 
-To build on Windows, install x64 CPython 3.14.x with Tkinter and Inno Setup 6.3+
+To build on Windows, install x64 CPython 3.14.x and Inno Setup 6.3+
 (including Inno Setup 7), then run from the repository root:
 
 ```bat
@@ -1564,12 +1546,11 @@ Repeated refreshes cancel and ignore older responses through the same
 single catalogue worker. Until fresh confirmation, retained rows remain
 navigation hints and upload/create actions wait.
 Maintainers can run **WinApp diagnostics** in GitHub Actions on a selected
-branch. In the `gallery` profile, `native_only` runs the central `winapp-native`
-suite on Windows and records its focused viewer scope. Select `ui-regression`
-for complete `winapp-partitioned` discovery on Ubuntu 24.04 with Xvfb and
-Windows Server 2025. This profile retains exact-commit runtime evidence for
-the integrated shell and support report. Integration qualification uses its
-own FULL matrix.
+branch. The `gallery` profile runs the complete `winapp-partitioned` suite on
+Windows. Select `ui-regression` for complete discovery on Ubuntu 24.04 with
+Xvfb and Windows Server 2025. This profile retains exact-commit runtime
+evidence for the integrated shell and support report. Integration qualification
+uses its own FULL matrix.
 Loaded galleries remain usable while the loading status above the tree and a
 small smooth spinning ring beside it indicate more work. The indicator covers
 initial reads and paced continuation, then stops on completion, error or
@@ -1578,7 +1559,7 @@ The optional local snapshot contains only gallery IDs, parent IDs, titles and
 revision, separated by verified installation, account and approved scope.
 Windows protects it with user-scoped DPAPI in a local profile; unsafe storage
 or a corrupt file is a cache miss. File reads and serialized atomic writes run
-off the Tk thread. This metadata cache provides no offline photo permission.
+off the Qt thread. This metadata cache provides no offline photo permission.
 An error stops continuation and offers an explicit retry; normal browsing needs
 no **Load more** click. Choose the upload target in
 Watcher or Import using **Use for uploads**. A logon `--startup` launch stays
@@ -1627,7 +1608,7 @@ without defining another skin. Capture progress retains its nonmodal
 **Copy**, and **Save** actions. The report includes allowlisted settings and
 runtime facts, the current diagnostic snapshot, and up to the last 64 KiB of
 the existing application log. Qt runtime messages go to that same rotating
-log with their category and severity. Tk and Qt show and copy the live owner
+log with their category and severity. Qt shows and copies the live owner
 snapshot immediately from worker-cached fields. Preview can add the optional
 log excerpt when its independent read returns. Missing or unreadable log
 sections are labeled. A truncated tail and any dropped partial first line are
@@ -1657,7 +1638,7 @@ Pillow adds an ambient cool gradient and opaque glass-inspired card, footer, and
 pill-button artwork. This composited treatment simulates frosted glass without
 true alpha transparency or operating-system backdrop blur; text and input/table
 surfaces stay solid, high-contrast, and sharp. It uses no whole-window opacity
-and adds no runtime dependencies. Without Pillow, readable flat ttk surfaces
+and adds no runtime dependencies. Without Pillow, readable flat Qt surfaces
 remain, and native controls and source-mode operation, including `--once`, stay
 supported.
 
@@ -1670,9 +1651,9 @@ by default. The app header keeps the connection and watcher states visible.
 
 ### GUI event processing
 
-Completion and log events retain FIFO order. The Tk queue keeps one pending
+Completion and log events retain FIFO order. The Qt queue keeps one pending
 projection of the exact current Watcher, replacing it as newer snapshots arrive.
-The Tk owner processes
+The Qt owner processes
 at most 64 messages or eight milliseconds of work between complete event
 handlers, then yields and continues after 16 ms. An empty queue retains its
 200 ms idle poll. A slow individual handler can exceed that cooperative budget;
@@ -1803,7 +1784,7 @@ Approving Admin Photos access checks and saves the chosen link in the
 background. The existing upload gallery is preserved during a scope upgrade.
 
 Open the list icon labeled **Choose gallery…** beside the linked address
-and type in **Search galleries**. In Tkinter, the picker and **Manage link…**
+and type in **Search galleries**. In Qt, the picker and **Manage link…**
 both open inside the main application window. Suggestions favor names, then
 descriptions, then gallery tags.
 Names also match a nearby spelling, for example `cyberpnuk` or `cyberpuk`
@@ -1917,7 +1898,7 @@ lead background refresh and adjacent lightbox preparation leads grid thumbnails.
 Closing a completed, cancelled, partial or failed preload result with **×**
 acknowledges that operation. Polling, gallery navigation and view changes keep
 it closed; an explicitly started new preload shows its own progress normally.
-Legacy Tk repeats a preload start once when the first worker never entered.
+The Qt gallery repeats a preload start once when the first worker never entered.
 If the worker stops without reporting a result, its status shows an error and
 already prepared files remain available.
 Closing the message preserves cached files, retention choices and final cache
@@ -1933,7 +1914,7 @@ session/transport admission gives queued viewport and Watcher work a turn,
 retaining one active media GET. An admitted bounded request may finish. The original
 **Preload gallery** still prepares both renditions. Both modes respect the
 server's HTTP 429 and Retry-After limits; thumbnail-only is not a bulk endpoint.
-In Photos, Tk and Qt keep already displayed thumbnails and retry missing
+In Photos, Qt keeps already displayed thumbnails and retry missing
 ones automatically after a temporary read failure. The gallery waits for the
 previous physical request and honors a validated Retry-After. A persistent
 temporary fault spaces retries farther apart while the gallery is visible.
@@ -2030,7 +2011,7 @@ Escape exits fullscreen before closing the lightbox. Closing the lightbox or
 pressing Escape restores the tree and grid, including after an image error.
 Use the mouse wheel or two-finger scrolling to move through the photo grid.
 Repeated scroll/layout signals share one scheduled viewport update. Visible
-thumbnails load first, with a bounded adjacent-row buffer that keeps nearby Tk
+thumbnails load first, with a bounded adjacent-row buffer that keeps nearby Qt
 images ready for a small scroll reversal. Scrolling requests thumbnails only.
 The same live session, cache admission and cancellation rules still apply.
 The single thumbnail worker passes each completed result to a small bounded
@@ -2053,7 +2034,7 @@ using conservative four-bytes-per-pixel accounting. This is a decoded-image
 cache limit, not an RSS cap. Visible entries take eviction priority; when full,
 speculative overscan is refused rather than displacing recent history.
 Expired session/proof data and changed validators cannot authorize a warm hit.
-Tk images remain limited to the visible and adjacent-row band. Releasing an
+Qt images remain limited to the visible and adjacent-row band. Releasing an
 image restores the placeholder; that feedback change is not a speed claim.
 Sequential media GETs may reuse one HTTP/1.1 connection and one verifying
 SSLContext per session. Both transport serialization gates remain in force.
@@ -2063,10 +2044,10 @@ socket. One stale borrowed socket may reconnect before a response arrives,
 within the same deadline; response/body failures and mutations are not replayed.
 The initial idle retention is 15 seconds, not a measured hosting optimum.
 Copied Photos diagnostics include viewport signals versus applied updates,
-Tk image creations/releases, cache hits, retained image counts and the longest
+Qt image creations/releases, cache hits, retained image counts and the longest
 viewport callback. They also separate verified disk hits, received/revalidated
 bytes, disk lookup/publication, session-gate wait, credential renewal, media
-transport, decoding, queue wait and Tk application. Transport time includes its
+transport, decoding, queue wait and Qt presentation. Transport time includes its
 own admission, transfer and validation; it is not server response time alone.
 Request attempts, new TCP connections, attempted TLS handshakes and socket
 reuse are separate counts. SSLContext, DNS, TCP, TLS, request/header wait and
@@ -2131,7 +2112,7 @@ newest-first open without a complete current-session snapshot still needs the
 full ascending API read: the server has no reverse cursor and the disk tree
 cache lacks photo IDs/titles. The cold-open delay is not claimed fixed. For a timeout while awaiting response headers on the read with phase `media` and route `app_linking_media`, with no HTTP status, the validated prefix and cursor are retained. One full refresh invocation permits at most one automatic retry, and only when the prior physical completion event is absent or set. If it is unset, the refresh returns the existing error without waiting or scheduling another attempt, preserving the safe cursor for manual Retry. The retry uses the existing per-request timeout; neither that limit nor metadata freshness is extended. Cancellation, authorization failure, or a malformed response discards partial state. HTTP 429 continues through its existing quota/Retry-After path. A cold open still requires the complete ordered scan.
 
-Both Legacy Tk gallery-menu triggers share compact Information & access,
+The Qt gallery-menu triggers share compact Information & access,
 Local cache, Edit & tools and Create categories. **Gallery information** keeps inventory,
 dates and thumbnail-quality summaries read-only. Its visibility action reuses
 the existing fresh-revision Public / Private / Unpublished selector. NSFW Guard
@@ -2204,8 +2185,8 @@ The lightbox updates a preview during a window resize and
 refines it after the resize settles. On macOS 15 or later, WinApp can display
 HDR detail and fullscreen photos when the selected image retains HDR data,
 the display supports extended dynamic range, and the Python environment has
-PyObjC and a Tk build with the AppKit window bridge. Tk 9 was exercised.
-Pillow/Tk provides 8-bit SDR on other configurations, including Windows.
+PyObjC and the Qt macOS window integration. The current Qt bridge supports HDR.
+Pillow provides 8-bit SDR on other configurations, including Windows.
 Thumbnails use SDR.
 
 JPEG/MPO details larger than the display bound request a reduced decoder
@@ -2219,7 +2200,7 @@ uses the current media endpoint on older webs too; failed authorization,
 cancellation, throttling or corrupt content do not use that fallback. The
 original photo is unchanged, and a remaining refusal includes a safe cause.
 These paths are shared by Windows and macOS. A green preload indicator means
-verified encoded files, not a gallery of decoded images or Tk textures. Returning
+verified encoded files, not a gallery of decoded images or Qt textures. Returning
 to an album still obtains current authorized metadata, then reuses the bounded
 thumbnail memory/disk paths. Detail display still decodes cached bodies;
 stale or missing Admin reuse proof follows the normal server path. Fullscreen HDR
@@ -2267,7 +2248,7 @@ the right edge of the visible main-window client area. Resizing the window or
 changing the displayed values repositions the whole panel and its final values
 inside that area, independently of the Photos workspace's requested width.
 The widget refreshes
-coalesced snapshots off Tk, including other-process writes,
+coalesced snapshots off the Qt UI thread, including other-process writes,
 pin/unpin and recovery. The main thumbnail count and bytes include ordinary
 and typed retained thumbnail files, with matching scope. The anchored detail
 separates ordinary used/limit, which includes only ordinary files and headers.
@@ -2278,7 +2259,7 @@ Browsing/cache events and preload progress request a fresh observation through
 the same single worker. Ordinary indexed totals can appear before retained/RAM
 accounting finishes; partial observations preserve already known retained data.
 An unchanged ordinary number does not imply that kept galleries are missing.
-Retained accounting initially scans bounded safe metadata off Tk, then reuses
+Retained accounting initially scans bounded safe metadata off the Qt UI thread, then reuses
 per-gallery totals until directory generations change. It never reads or hashes
 bodies for the widget and never holds image-read locks during a walk.
 Used/limit uses KiB/MiB/GiB. Loading/unavailable never means measured zero or
@@ -2330,25 +2311,10 @@ the parent on App/Card backgrounds and after resize, alongside region/fallback
 checks. No transparent image pixels or operating-system appearance changes
 are required.
 
-All action buttons use `ui_theme.Button`; `SmoothIconButton` derives from it.
-Both buttons and cards inherit `_RoundedSurface`, which owns clipping, resize
-tracking and GDI cleanup once. Native child dialogs use `Dialog`; in-window
-dialogs use `OverlayPanel` or `EmbeddedWindow -> DialogSurface -> GlassCard`.
-Ranges use `Slider`
-and the central `TScale` styles. Selected and placeholder gallery tiles inherit
-`LinkedPhoto.TButton`, overriding only state or placeholder typography.
-Every ttk style definition lives in `ui_theme.py`. Consumers choose registered
-semantic variants and supply behavior/layout. Unknown button skins and custom
-slider skins are rejected. The portable library guard refuses raw constructors,
-raw derived components and external style mutations; native tests verify actual
-inheritance, enabled/disabled behavior, fallback and corner pixels on both
-surfaces. Operating-system file/message dialogs keep native appearance.
-Unboxed actions and sliders derive their backing from the actual parent surface,
-even when a caller supplies an App icon role on a Card. Ranges use a thin line
-and round thumb while retaining native input. `MetricCard` shares padding and a
-compact Stop action between the equally short Watcher and cache badges.
-Icon size inherits a central style token rather than a component-name test;
-Watcher and cache share the same metric artwork dimensions.
+`qt_theme.py` owns the native Qt action-button roles, raised surfaces, menu
+styling, icons and keyboard focus. Consumers provide behavior and layout while
+the theme keeps contrast and control states consistent. The Qt suite checks
+menus, raised surfaces, gallery actions and state changes in the active shell.
 Gallery tiles on the exact Card matte use their existing opaque material without
 reshaping every thumbnail HWND; other parent surfaces still receive clipping.
 Both compositions are covered by corner pixels in the native component catalog.
@@ -2718,7 +2684,7 @@ and evidence check. These local leases coordinate cooperating WinApp processes
 using the same profile; they do not prove ownership on another computer.
 
 Unsaved URL/API-key edits must be saved or reverted before revocation. The
-request runs off the Tkinter UI thread. Revoke clears the local API key only
+request runs off the Qt UI thread. Revoke clears the local API key only
 after
 the gallery confirms server-side revocation; if the request fails, the key is
 retained for retry. Closing is blocked while the server response is pending, so
@@ -2959,12 +2925,12 @@ saved deletion setting are also in the Watcher gear sheet, where
 The sheet does not permit edits while watching; it requires a stop first. Saved
 changes apply on the next start, while **Cancel**, Escape, and closing the sheet
 restore the opening folder and preference values.
-Explicit Settings saves in Tk and Qt use their background configuration owner.
+Explicit Settings saves in Qt use their background configuration owner.
 The Watcher sheet closes after verified readback. A refused save leaves the draft available
 for correction or retry, and Save and Test waits for the saved generation.
-The Tk header's API-key editor uses the same save owner. Save & Test uses the
+The Qt header's API-key editor uses the same save owner. Save & Test uses the
 verified saved credentials, and a failed save keeps the editor draft available.
-Tk and Qt keep an explicit Exit or Restart while a Settings save or connection
+Qt keeps an explicit Exit or Restart while a Settings save or connection
 test is the only blocker. The original command rechecks the current owners
 before continuing. If Watcher startup is the only blocker, WinApp requests
 cancellation and keeps the original Exit or Restart until that startup settles.
@@ -2975,12 +2941,12 @@ If the gallery used temporary access, WinApp stays open until it confirms that
 the access was closed. The existing recovery action remains available while
 the result is uncertain.
 New conflicting work or a newly selected close action takes precedence.
-During final shutdown in Legacy Tk, the window stays responsive while required
+During final shutdown in Qt, the window stays responsive while required
 workers close. WinApp continues the original exit or restart as soon as they
 release. A slow shutdown records the remaining owner in the log.
 With close-to-tray enabled, closing the window while an ordinary Exit is
 waiting withdraws that Exit. WinApp and its available update stay in the tray.
-Tk and Qt retry a temporarily unreadable saved Finish for the same gallery. A
+Qt retries a temporarily unreadable saved Finish for the same gallery. A
 uniquely verified session continues under the existing Finish intent. If the
 saved queue is still unavailable when WinApp opens, Photos and local history
 stay usable while the original request is checked in the background. After the
@@ -3034,8 +3000,8 @@ retain their existing synchronous ownership and durability checks.
 
 ## Sync UTC time while watching
 
-**Sync UTC time**, beside the Watch folder actions, is off by default. Tk and Qt
-share a local preference that can be changed while Watcher and flight recording
+**Sync UTC time**, beside the Watch folder actions, is off by default. Qt uses
+a shared local preference that can be changed while Watcher and flight recording
 are active. Turning it off immediately blocks new UTC writes. An already
 admitted SimConnect call may still finish. The status shows stopping until the
 worker exits. The app keeps the chosen state and retries a failed save in the
@@ -3324,24 +3290,16 @@ different installed app or virtual environment does not supply its dependencies.
 Missing ReportLab blocks only new PDF rendering. Missing pypdf does not hide
 retained PDFs: page count is shown as unknown until that component is restored.
 
-`install.bat` prepares both backends in the source interpreter and verifies the
-Tk and Qt components. From the repository root, choose the manifest for a
-CPython 3.14 environment with Tkinter installed:
+`install.bat` prepares the Qt desktop runtime in the source interpreter. From
+the repository root, install the complete source dependencies in CPython 3.14:
 
 ```bash
 # Complete source environment
 python -m pip install -r winapp/requirements.txt
-# Tk-only or headless environment
+# Headless CLI environment
 python -m pip install -r winapp/requirements-core.txt
 # Windows builder environment
 python -m pip install -r winapp/requirements-build.txt
-```
-
-Select either backend directly from source:
-
-```bash
-python winapp/gallery_watch_upload.pyw --gui-backend tkinter
-python winapp/gallery_watch_upload.pyw --gui-backend pyside6
 ```
 
 The core manifest includes Pillow, pystray, ReportLab, pypdf, polib and the
@@ -3352,9 +3310,9 @@ manifests that require them. `requirements-benchmark.txt` adds the process
 sampler only to measurement jobs. Constraints specify versions without
 locking wheel hashes or all platform combinations.
 
-Source repair applies the core or full requirements for the saved backend to
-the active interpreter. The frozen EXE uses its bundled runtime for either
-backend and gets repaired by the standard setup.
+Source repair installs the complete Qt requirements into the active
+interpreter. The frozen EXE uses its bundled Qt runtime and is repaired by the
+standard setup.
 
 If Pillow is unavailable:
 
@@ -3362,96 +3320,18 @@ If Pillow is unavailable:
 - manual imports still work with server-created thumbnails;
 - local preview/thumbnail capability is reported accurately.
 
-The complete source environment defaults to Qt on supported desktop hosts.
-On a source installation with only the core dependencies, use Legacy Tk with
-`--gui-backend tkinter`. The Windows tray uses pystray when available.
+The complete source environment uses Qt on supported desktop hosts. The
+headless core dependencies support command-line and service workflows only.
+The Windows tray uses pystray when available.
 
 ## UI rendering
 
-The Watcher compares its computed captions, widget options and visibility
-against the last values published to the current widgets. The monitor keeps
-one Canvas oval and updates its color on a state transition. Activity
-continues to record and submit every event in order. One drain batch
-publishes its latest footer text, and the Activity table synchronizes
-the retained history when its panel becomes visible.
-The inline Activity log batches its recent lines while visible and keeps a
-bounded tail while hidden. Open log file accesses the existing rotating log.
-Flight telemetry and dispatch controls publish when their readouts change.
-
-Import and Activity tables update changed rows while keeping surviving row
-selection, keyboard focus and scroll state. Their visible limits remain 1,000
-items per item view, 200 durable jobs and 100 filtered recent events. Refreshing
-the tables preserves the existing item fields, event filters and explicit job
-selection/recovery actions.
-
-During an active Import, the worker saves each required state transition and
-verifies the durable readback before publishing a numbered presentation
-snapshot. The active job's counters and changed visible rows reach the
-selected pane in batches. A background reader prepares the newest history
-rows and explicit history selections. Switching panes brings the bounded
-detail tables up to date. Retry still checks saved job and destination
-evidence before dispatch.
-
-A Photos metadata refresh with the same ordered photo IDs retains its tile
-widgets. Changed descriptors still use the existing image invalidation and
-fresh-proof rules; membership or order changes retain full reconciliation.
-The Lightbox prepares the cropped viewport on a single bounded worker.
-It shows BILINEAR previews during interaction and publishes the settled image
-with LANCZOS. Tk owns the attached image and retained Canvas items. Fullscreen
-exit resolves control geometry before the settled repaint. Switching galleries
-or withdrawing access retires the previous source and pending work.
-A slideshow interval begins when the current photo or its error is visible.
-
-The [performance protocol](../docs/performance/issue_361_tk_canvas.md) records
-baseline evidence, frozen workloads and the required paired comparison.
-The [Phase 2 protocol](../docs/performance/issue_434_tk_responsiveness.md)
-extends hosted measurement to Watcher polling, durable Import progress and
-Lightbox interaction while tracking the Photos renderer in mixed workloads.
-
-### Experimental retained Canvas gallery
-
-Issue #399 provides an experimental Canvas renderer. The persisted setting is
-resolved at application startup before any photo viewer is created; the
-`PHP_GALLERY_CANVAS_GRID` environment override takes precedence. It keeps a recycled
-Canvas item pool for the current admitted viewport; catalogue metadata does
-not create one Tk widget or Tcl variable per photo. The existing viewer still
-owns media authorization, caches, workers, cancellation and image publication.
-The experimental Tk Canvas renderer requires hosted functional and paired performance
-qualification. Hover help uses one shared tooltip anchored to the current photo.
-Physical display smoothness, installed acceptance and screen-reader parity are
-unverified.
-
-The persisted setting `experimental_canvas_gallery_renderer` defaults to Canvas
-for new profiles and legacy profiles missing the key; explicit saved False
-continues to select native widgets. It is resolved once at startup. The
-`PHP_GALLERY_CANVAS_GRID` override takes precedence: absent follows the saved
-choice, exact `1` forces Canvas, and exact `0` or any other present value
-forces native widgets. The 2026-11-17 owner decision followed a positive desktop
-scrolling experience; it does not claim a statistical PASS or general
-accessibility qualification. Native widgets remain the explicit fallback. Its
-exact label is “Experimental Canvas gallery renderer”; the help is “Use
-experimental virtualized Canvas rendering for photo galleries. Requires
-application restart.” WinApp saves the choice in the background and shows the
-restart hint in the status area after verification. The `PHP_GALLERY_CANVAS_GRID`
-override takes precedence: if absent, the saved setting applies; exact `1`
-forces Canvas, exact `0` forces native widgets, and any other present value
-forces native widgets.
-
-The candidate decoded-PIL LRU is lazy and shared once within the live Photos
-session, with a 256 MiB / 4,096-entry limit. The limit is not per viewer or an
-RSS cap: conservative four-bytes-per-pixel accounting excludes allocator, Tk and
-widget overhead. PhotoImages can be recreated when bounded Tk slots re-admit
-viewport items; an eligible shared-PIL hit avoids decode work only. Session
-entries survive gallery switches and clear at workspace/session teardown; a
-standalone viewer-owned cache clears on close. Disk cache, photo-detail quotas,
-validation and TTL are separate and unchanged. A paired capacity experiment is
-planned to compare this with 16 MiB / 256 entries; it has not been selected or
-run, and no capacity results exist. It does not change the historical G4 NO-GO or provide any capacity
-result. Canvas is now default-on for new profiles and missing legacy settings by
-the 2026-11-17 owner decision; saved False and the native environment override
-remain available. This does not constitute a statistical PASS. See [the issue
-399 record](../docs/performance/issue_399_virtualized_canvas.md).
-
+WinApp's desktop UI is implemented with Qt / PySide6. Qt Widgets provides
+native form, menu and table controls. Qt Quick provides the retained scene
+graph used by the photo gallery and Lightbox. Shared domain workers publish
+bounded, generation-checked updates to their Qt presentation owners. Installer
+and source-mode checks qualify the same Qt runtime; the desktop build contains
+no Tcl/Tk interpreter, resources or fallback UI.
 
 ## Source organization
 
@@ -3474,14 +3354,14 @@ winapp/uploader/
   self_update.py
   state_store.py
   update_helper.py
-  update_ui.py
+  qt_update.py
 ```
 
 This keeps versioned persistence, ZIP safety, media capability detection, job
-models, and diagnostic redaction independent from Tkinter. `self_update.py` owns
+models, and diagnostic redaction independent from Qt widgets. `self_update.py` owns
 release discovery, verified downloads and download-session storage;
-`update_helper.py` owns external installer handoff; `update_ui.py` coordinates
-the nonmodal notice and immediate process-exit handoff. The installed update
+`update_helper.py` owns external installer handoff; `qt_update.py` coordinates
+the Qt update notice and process-exit handoff. The installed update
 audit is `qualify_installer_updates.py`; hosted qualification and retained
 evidence are described in the repository's `../TESTING.md`.
 
@@ -3489,9 +3369,9 @@ Watcher configuration policy lives in `uploader/watcher/configuration.py`.
 The preferences, update and shutdown settings modules are owned under
 `uploader/watcher/ui/settings/`. Flight report implementations are in
 `uploader/flight/reports/`, while `uploader/flight_report.py` remains a legacy
-navigation/import facade. `uploader/flight_ui.py` retains the `FlightUI`
-composition/import entry; its dispatch, report actions, lifecycle, progress and
-port behavior lives under `uploader/flight/ui/`.
+navigation/import facade. Qt Flight reports and operations are composed by `qt_flight_reports.py` and
+`qt_operator_views.py`; shared recording, dispatch and report behavior remains
+in the `flight/` domain owners.
 
 ## Verification
 
@@ -3515,8 +3395,8 @@ Direct Python commands are reserved for an authorized focused diagnosis of a
 specific failure. They are not a separate routine test registry. For example:
 
 ```bat
-python -m py_compile winapp\uploader\update_ui.py
-python -m unittest discover -s winapp\tests -p test_update_ui.py -v
+python -m py_compile winapp\uploader\qt_update.py
+python -m unittest discover -s winapp\tests -p test_update_helper.py -v
 ```
 
 The tests do not require a live gallery. They cover configuration/state
@@ -3528,7 +3408,7 @@ readiness.
 
 For uncertain Watcher recovery, select `watcher-recovery` in **WinApp
 diagnostics**. It runs the complete WinApp partitions on hosted Linux and
-Windows, alongside source contracts. Windows requires the real Tk fixture and
+Windows, alongside source contracts. Windows exercises the real Qt fixture and
 retains desktop/narrow screenshots. The fixtures include the 81-item uncertain
 head and a never-sent new head blocked by older target history. See
 `docs/UPLOADER_QUEUE.md` and the recovery section in `TESTING.md` for decision

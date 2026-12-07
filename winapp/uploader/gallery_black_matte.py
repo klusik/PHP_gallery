@@ -2,7 +2,7 @@
 # Repository: https://github.com/klusik/PHP_gallery
 # File: winapp/uploader/gallery_black_matte.py
 # Module Type: Shared gallery image geometry
-# Purpose: Detect confirmed black matte bounds for Tk and Qt photo viewers.
+# Purpose: Detect confirmed black matte bounds for Qt photo viewer.
 # Responsibilities:
 #   - Inspect a bounded RGB sample without modifying the source raster.
 #   - Return source-relative bounds only when opposed mattes are confirmed.

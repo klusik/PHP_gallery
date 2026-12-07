@@ -29,7 +29,7 @@ from .queue import (WatchQueueItem, WatchQueueStore,
 # Purpose: Bound image bytes admitted by the recovery preview readers.
 # Type: int. Units: bytes. Scope: one exact local or remote recovery preview.
 # Consumers: read_recovery_preview and the desktop image decoders.
-# Rationale: forty MiB preserves the existing Tk limit for captured sources.
+# Rationale: forty MiB preserves the existing source-size limit for captured sources.
 PREVIEW_MAX_BYTES = 40 * 1024 * 1024
 
 # Purpose: Bound untrusted filenames and target labels in both interfaces.
@@ -39,7 +39,7 @@ PREVIEW_MAX_BYTES = 40 * 1024 * 1024
 DISPLAY_TEXT_MAX_CHARS = 160
 # Purpose: Show a recognizable digest prefix without widening the evidence row.
 # Type: int. Units: hexadecimal characters. Scope: desktop recovery display.
-# Consumers: Legacy Tk and Qt metadata. Rationale: 16 characters suffice for
+# Consumers: Qt metadata. Rationale: 16 characters suffice for
 # recognizing the displayed item; decision checks retain the complete digest.
 RECOVERY_DIGEST_PREFIX_CHARS = 16
 

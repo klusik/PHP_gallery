@@ -22,7 +22,7 @@ from watcher_restart_fixture import (
     SOURCE_NAMES, RestartScene, capture_before_restart, child_owners, held_restart_faults,
 )
 
-# Each stage imports only its own toolkit. The original owner is headless.
+# Each native Qt stage imports Qt only in its child process.
 if sys.argv[1:2] == ['qt'] and importlib.util.find_spec('PySide6') is not None:
     from watcher_restart_qt_fixture import run_qt_restart
 else:
@@ -33,11 +33,6 @@ if sys.argv[1:2] == ['qt-late'] and importlib.util.find_spec('PySide6') is not N
 else:
     run_qt_late_restart = None
 
-if (sys.argv[1:2] in (['tk'], ['tk-exit'], ['tk-late'])
-        and importlib.util.find_spec('tkinter') is not None):
-    from watcher_restart_tk_fixture import run_tk_restart
-else:
-    run_tk_restart = None
 
 
 def stored_candidate_observation(scene: RestartScene) -> bool:
@@ -70,15 +65,15 @@ def main(argv: list[str]) -> int:
         RuntimeError: The requested native toolkit is unavailable.
     """
     stage, profile, issuer, case, report_path = argv
-    if (stage not in ('capture', 'tk', 'tk-exit', 'tk-late', 'qt', 'qt-late')
+    if (stage not in ('capture', 'qt', 'qt-late')
             or case not in ('lost', 'retry')):
         raise ValueError('Unknown hosted restart fixture case.')
-    if stage in ('qt-late', 'tk-late') and case != 'retry':
+    if stage in ('qt-late',) and case != 'retry':
         raise ValueError('Late startup recovery requires the unattended retry case.')
     scene = RestartScene.load(Path(profile), issuer, expect_review=case == 'lost')
     with child_owners(scene), held_restart_faults(
         scene, restarted=stage != 'capture',
-        damage_retry_projection=stage not in ('qt-late', 'tk-late'),
+        damage_retry_projection=stage not in ('qt-late',),
     ) as faults:
         if stage == 'capture':
             evidence = capture_before_restart(scene)
@@ -93,12 +88,9 @@ def main(argv: list[str]) -> int:
                     raise RuntimeError('Required native Qt late-recovery driver is unavailable.')
                 evidence = run_qt_late_restart(scene)
             else:
-                if run_tk_restart is None:
-                    raise RuntimeError('Required native Tk restart driver is unavailable.')
-                evidence = run_tk_restart(
-                    scene, tray_exit_while_held=stage == 'tk-exit',
-                    late_recovery=stage == 'tk-late',
-                )
+                if run_qt_restart is None:
+                    raise RuntimeError('Required native Qt restart driver is unavailable.')
+                evidence = run_qt_restart(scene)
             evidence['observed_stored_hash'] = observed
     result: dict[str, JsonValue] = {
         **evidence, 'faults': faults, 'process_id': os.getpid(),

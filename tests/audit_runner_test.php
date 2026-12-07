@@ -68,6 +68,8 @@ use function PhpGallery\Audit\output_is_skip;
 use function PhpGallery\Audit\parse_python_unittest_summary;
 use function PhpGallery\Audit\audit_validate_winapp_report;
 use function PhpGallery\Audit\audit_evaluate_winapp_report;
+use function PhpGallery\Audit\audit_winapp_split_canonical_test_ids;
+use function PhpGallery\Audit\audit_winapp_validate_retirement_inventory;
 use function PhpGallery\Audit\parse_options;
 use function PhpGallery\Audit\performance_metric_problems;
 use function PhpGallery\Audit\python_command_is_usable;
@@ -1917,6 +1919,185 @@ audit_test_assert(
         && count($partitionedWinappSuccess['partition_processes']) === 14,
     'Only exact, disjoint and successful fourteen-way partitions may qualify full discovery.',
 );
+$portableWholeClassReport = $partitionedWinappReport;
+$portableIndependentId = 'suite.PortableIndependent.PortableIndependentTests.test_second';
+$portableExtraId = 'suite.PortableExtra.PortableExtraTests.test_extra';
+$portableCanonicalIds = $partitionedIds;
+$portableCanonicalIds[1] = $portableIndependentId;
+$portableWholeClassReport['plan_mode'] = 'portable-whole-class-v1';
+$portableWholeClassReport['canonical_test_ids'] = array_merge(
+    $portableCanonicalIds,
+    [$portableExtraId],
+);
+$portableWholeClassReport['tests'][1]['id'] = $portableIndependentId;
+$portableWholeClassReport['partition_processes'][1]['expected_test_ids'] = [
+    $portableIndependentId,
+];
+$portableWholeClassReport['partition_processes'][1]['observed_test_ids'] = [
+    $portableIndependentId,
+];
+$portableWholeClassReport['tests'][] = array_replace(
+    $winappReport['tests'][0],
+    ['id' => $portableExtraId],
+);
+$portableWholeClassReport['counts']['total'] = 15;
+$portableWholeClassReport['counts']['passed'] = 15;
+$portableWholeClassReport['partition_processes'][10]['expected_test_ids'] = [
+    $portableCanonicalIds[10], $portableCanonicalIds[11],
+];
+$portableWholeClassReport['partition_processes'][10]['observed_test_ids'] = [
+    $portableCanonicalIds[10], $portableCanonicalIds[11],
+];
+$portableWholeClassReport['partition_processes'][10]['test_count'] = 2;
+$portableWholeClassReport['partition_processes'][11]['expected_test_ids'] = [
+    $portableExtraId,
+];
+$portableWholeClassReport['partition_processes'][11]['observed_test_ids'] = [
+    $portableExtraId,
+];
+$portableWholeClassReport['partition_proof']['expected_test_ids'] =
+    $portableWholeClassReport['canonical_test_ids'];
+$portableWholeClassReport['partition_proof']['observed_test_ids'] =
+    $portableWholeClassReport['canonical_test_ids'];
+$portableWholeClassSuccess = audit_evaluate_winapp_report(
+    json_encode($portableWholeClassReport),
+    ['exit_code' => 0, 'timed_out' => false, 'duration_seconds' => 1.4],
+    false,
+    true,
+);
+audit_test_assert(
+    $portableWholeClassSuccess['status'] === 'PASS',
+    'The explicitly marked portable plan must prove its complete canonical inventory while keeping restart class ownership whole.',
+);
+$portableMissingCanonicalId = $portableWholeClassReport;
+array_pop($portableMissingCanonicalId['canonical_test_ids']);
+$portableSplitRestart = $portableWholeClassReport;
+$portableSplitRestart['partition_processes'][10]['expected_test_ids'] = [$partitionedIds[10]];
+$portableSplitRestart['partition_processes'][10]['observed_test_ids'] = [$partitionedIds[10]];
+$portableSplitRestart['partition_processes'][10]['test_count'] = 1;
+$portableSplitRestart['partition_processes'][11]['expected_test_ids'] = [
+    $partitionedIds[11], $portableExtraId,
+];
+$portableSplitRestart['partition_processes'][11]['observed_test_ids'] = [
+    $partitionedIds[11], $portableExtraId,
+];
+$portableSplitRestart['partition_processes'][11]['test_count'] = 2;
+$portableSplitLegacyViewer = $portableWholeClassReport;
+$portableSplitLegacyViewerId = 'test_native_gallery_viewer.NativeGalleryViewerTests.test_three';
+$portableSplitLegacyViewer['canonical_test_ids'][14] = $portableSplitLegacyViewerId;
+$portableSplitLegacyViewer['tests'][14]['id'] = $portableSplitLegacyViewerId;
+$portableSplitLegacyViewer['partition_processes'][11]['expected_test_ids'] = [
+    $portableSplitLegacyViewerId,
+];
+$portableSplitLegacyViewer['partition_processes'][11]['observed_test_ids'] = [
+    $portableSplitLegacyViewerId,
+];
+$portableSplitLegacyViewer['partition_proof']['expected_test_ids'] =
+    $portableSplitLegacyViewer['canonical_test_ids'];
+$portableSplitLegacyViewer['partition_proof']['observed_test_ids'] =
+    $portableSplitLegacyViewer['canonical_test_ids'];
+foreach ([$portableMissingCanonicalId, $portableSplitRestart, $portableSplitLegacyViewer] as $invalidPortableFixture) {
+    $portableInvalid = audit_evaluate_winapp_report(
+        json_encode($invalidPortableFixture),
+        ['exit_code' => 0, 'timed_out' => false, 'duration_seconds' => 1.4],
+        false,
+        true,
+    );
+    audit_test_assert(
+        $portableInvalid['status'] !== 'PASS',
+        'The portable whole-class proof must reject missing canonical IDs and splits of active or legacy classes.',
+    );
+}
+$splitFixtureIds = array_map(
+    static fn(int $index): string => sprintf(
+        'test_qt_backend.QtBackendTests.test_split_fixture_%02d',
+        $index,
+    ),
+    range(0, 16),
+);
+$qtFixtureChunks = audit_winapp_split_canonical_test_ids($splitFixtureIds, 8);
+audit_test_assert(
+    $qtFixtureChunks !== null
+        && array_map('count', $qtFixtureChunks) === [3, 2, 2, 2, 2, 2, 2, 2]
+        && array_merge(...$qtFixtureChunks) === $splitFixtureIds,
+    'The Qt native split must balance eight contiguous chunks and retain every exact ID.',
+);
+audit_test_assert(
+    audit_winapp_split_canonical_test_ids($splitFixtureIds, 18) === null,
+    'The Qt native split must reject impossible non-empty chunk counts.',
+);
+$inventoryFixtureIds = [
+    'test_inventory_fixture.InventoryFixtureTests.test_first',
+    'test_inventory_fixture.InventoryFixtureTests.test_second',
+];
+$inventoryFixtureSource = getenv('ISSUE_445_SHA')
+    ?: getenv('PHP_GALLERY_ISSUE_445_CANDIDATE')
+    ?: getenv('GITHUB_SHA');
+if (!is_string($inventoryFixtureSource)
+    || preg_match('/^[a-f0-9]{40}$/D', $inventoryFixtureSource) !== 1) {
+    $inventoryFixtureSource = str_repeat('a', 40);
+}
+$noRetirementInventory = [
+    'status' => 'PASS',
+    'source_sha' => $inventoryFixtureSource,
+    'baseline_sha' => str_repeat('b', 40),
+    'baseline_test_ids' => $inventoryFixtureIds,
+    'current_test_ids' => $inventoryFixtureIds,
+    'retired_test_ids' => [],
+    'missing_test_ids' => [],
+    'manifest_sha256' => null,
+];
+$validatedNoRetirement = audit_winapp_validate_retirement_inventory(
+    $noRetirementInventory,
+    $inventoryFixtureIds,
+    $inventoryFixtureSource,
+);
+audit_test_assert(
+    $validatedNoRetirement['valid'],
+    'An unrelated baseline retains strict zero-removal inventory validation.',
+);
+$missingActiveInventory = $noRetirementInventory;
+$missingActiveInventory['current_test_ids'] = [$inventoryFixtureIds[0]];
+audit_test_assert(
+    !audit_winapp_validate_retirement_inventory(
+        $missingActiveInventory,
+        $inventoryFixtureIds,
+        $inventoryFixtureSource,
+    )['valid'],
+    'The baseline inventory proof must reject a missing active current ID.',
+);
+$unexpectedRetirementInventory = $noRetirementInventory;
+$unexpectedRetirementInventory['retired_test_ids'] = [
+    'test_inventory_fixture.InventoryFixtureTests.test_stale',
+];
+audit_test_assert(
+    !audit_winapp_validate_retirement_inventory(
+        $unexpectedRetirementInventory,
+        $inventoryFixtureIds,
+        $inventoryFixtureSource,
+    )['valid'],
+    'An unmanifested stale retirement ID must not widen the zero-removal path.',
+);
+$unexpectedManifestInventory = $noRetirementInventory;
+$unexpectedManifestInventory['manifest_sha256'] = str_repeat('d', 64);
+audit_test_assert(
+    !audit_winapp_validate_retirement_inventory(
+        $unexpectedManifestInventory,
+        $inventoryFixtureIds,
+        $inventoryFixtureSource,
+    )['valid'],
+    'A manifest digest for an unrelated baseline must be rejected.',
+);
+$mismatchedInventoryProvenance = $noRetirementInventory;
+$mismatchedInventoryProvenance['source_sha'] = str_repeat('c', 40);
+audit_test_assert(
+    !audit_winapp_validate_retirement_inventory(
+        $mismatchedInventoryProvenance,
+        $inventoryFixtureIds,
+        $inventoryFixtureSource,
+    )['valid'],
+    'A baseline inventory proof must match its enclosing source provenance.',
+);
 $firstSegmentCount = \PhpGallery\Audit\AUDIT_WINAPP_WINDOWS_FIRST_SEGMENT_PARTITION_COUNT;
 $firstSegmentIds = array_slice($partitionedIds, 0, $firstSegmentCount);
 $firstSegmentProcesses = array_slice(
@@ -2157,7 +2338,7 @@ sort($livenessUnion, SORT_STRING);
 sort($livenessSortedIds, SORT_STRING);
 audit_test_assert(
     array_keys($livenessPartitions) === [
-        'core', 'qt-first', 'qt-second', 'restart-qt', 'restart-tk',
+        'core', 'qt-first', 'qt-second', 'restart-qt',
     ]
         && !in_array([], $livenessPartitions, true)
         && $livenessSortedIds === $livenessIds
@@ -2552,8 +2733,10 @@ foreach ([
 $winappRunner = (string) file_get_contents(
     dirname(__DIR__) . '/scripts/audit.php',
 );
-$winappRunnerBody = gallery_writer_functions($winappRunner)[
-    'audit_run_winapp'
+$winappRunnerFunctions = gallery_writer_functions($winappRunner);
+$winappRunnerBody = $winappRunnerFunctions['audit_run_winapp']['body'] ?? '';
+$winappPartitionedRunnerBody = $winappRunnerFunctions[
+    'audit_run_winapp_partitioned'
 ]['body'] ?? '';
 audit_test_assert(
     php_source_contains($winappRunnerBody, "'scripts.audit_winapp_report'")
@@ -2576,7 +2759,7 @@ audit_test_assert(
         )
         && php_source_contains(
             $winappRunnerBody,
-            '$timeoutSeconds = $nativeOnly',
+            '$timeoutSeconds = $selectedTestIds !== null',
         )
         && php_source_contains(
             $winappRunnerBody,
@@ -2589,9 +2772,29 @@ audit_test_assert(
         && php_source_contains(
             $winappRunnerBody,
             'run_process($command, $root, $timeoutSeconds)',
+        )
+        && php_source_contains(
+            $winappPartitionedRunnerBody,
+            "'-m', 'scripts.audit_winapp_partitioned'",
+        )
+        && php_source_contains(
+            $winappPartitionedRunnerBody,
+            '(string) \\PhpGallery\\Audit\\AUDIT_WINAPP_PARTITION_COUNT',
+        )
+        && php_source_contains(
+            $winappPartitionedRunnerBody,
+            '(string) AUDIT_WINAPP_TIMEOUT_SECONDS',
+        )
+        && php_source_contains(
+            $winappPartitionedRunnerBody,
+            'AUDIT_WINAPP_PARTITIONED_TIMEOUT_SECONDS',
+        )
+        && php_source_contains(
+            $winappPartitionedRunnerBody,
+            'audit_evaluate_winapp_report(',
         ),
-    'Complete WinApp discovery must retain 90 seconds, with a separately '
-        . 'bounded 150-second native Tk diagnostic and mandatory structured evidence.',
+    'WinApp discovery must retain 90-second children, separately bounded '
+        . '150-second Qt diagnostics, partitioned coordination and structured evidence.',
 );
 
 $python3Runner = static fn(array $command): array => [

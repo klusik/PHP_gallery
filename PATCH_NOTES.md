@@ -1,5 +1,41 @@
 # Patch notes
 
+## Version 1.11.0
+
+PHP Gallery 1.11.0 ships WinApp 2.2.0 with Qt / PySide6 as its only desktop runtime. The release removes the legacy Tk/Tcl frontend and restores saved Photos browsing automatically when its verified Watcher capture target becomes available after startup.
+
+### Highlights
+
+#### Windows companion
+
+- Made Qt / PySide6 the only WinApp desktop frontend, removing the Tk/Tcl runtime, backend selector and fallback.
+- Retained the existing gallery, Photos, Watcher and Flight workflows on the Qt path.
+- Retried saved Photos browsing after startup once the Watcher capture target is available, avoiding a manual reconnect for that startup-order delay.
+
+### Technical Details
+
+#### Windows companion and upgrades
+
+- Updated `winapp/VERSION` from `2.1.2` to `2.2.0`.
+- Removed Tk-only application modules, packaging dependencies, test suites and performance workflows.
+- Qualified an in-place upgrade from WinApp 2.1.2 to 2.2.0. It preserved the user profile, saved credentials, gallery data, upload history and retained work.
+
+#### Tests
+
+- Kept Qt gallery, Watcher, update and recovery coverage in the supported WinApp suite, including startup restoration after capture-target arrival.
+- Passed the complete protected integration matrix for the source integrated into `develop`.
+
+### User Impact
+
+#### For Windows companion users
+
+- WinApp now starts through its supported Qt desktop experience. Existing profile data, credentials, history and queued work remain available after an in-place upgrade.
+- When the saved Photos grant is valid and the Watcher capture target arrives after startup, WinApp retries the saved gallery automatically.
+
+#### For visitors and administrators
+
+- The website's visitor-facing behavior and administrator workflows did not change.
+
 ## Version 1.10.1
 
 This patch improves clarity and save feedback in the Windows companion gallery,

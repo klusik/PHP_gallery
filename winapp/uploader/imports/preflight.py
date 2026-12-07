@@ -107,7 +107,7 @@ class ImportPreflightThread(threading.Thread):
         self.stop_event.set()
 
     def emit(self, kind: str, payload: Dict[str, Any]) -> None:
-        """Send one structured preflight event to the Tkinter thread.
+        """Send one structured preflight event to the Qt owner.
 
         Args:
             kind (str): Preflight event name identifying the payload variant.

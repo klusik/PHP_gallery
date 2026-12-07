@@ -1,5 +1,30 @@
 # PHP Gallery Uploader Patch Notes
 
+## Version 2.2.0
+
+WinApp now ships Qt / PySide6 as its only desktop runtime. Upgrades preserve
+existing profiles, credentials, galleries, upload history and retained work.
+The gallery menus and title editor use clearer surfaces, and save actions show
+immediate progress. Watcher restoration reconnects to a verified saved Photos
+gallery when authorization becomes available.
+
+### Highlights
+
+- Retired the Tk/Tcl UI, startup selector and fallback. The launcher supervises
+the Qt app and gives native Windows repair guidance if startup fails.
+- Preserved the existing Qt gallery, Photos, Watcher and Flight workflows while
+removing obsolete toolkit-specific UI and test fixtures.
+- On startup, the saved Photos gallery restoration retries after its exact
+capture target becomes available.
+
+### Technical Details
+
+- The installer replaces the owned old runtime directories without deleting
+user profile data, credentials, history or retained queue journals.
+- Native Qt reconnect, update handoff and progress dialog behavior are covered
+by focused regression tests.
+
+
 ## Version 2.1.0
 
 WinApp Help can locate commands and explain workflows offline in Qt and

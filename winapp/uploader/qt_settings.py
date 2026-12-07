@@ -15,7 +15,7 @@ import logging
 from pathlib import Path
 from threading import Event, Lock
 import time
-from typing import Callable, Literal, cast
+from typing import Callable, Literal
 
 from PySide6.QtCore import QLocale, QThread, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QFontMetrics, QKeySequence
@@ -37,8 +37,6 @@ from .desktop_connection import (
 from .flight_report_translations import tr
 from .gallery_information import format_gallery_bytes
 from .gallery_media_cache import GalleryMediaCache, MEDIA_CACHE_MAX_BYTES
-from .gui_backend import GUI_BACKENDS, GuiBackend, load_gui_backend, save_gui_backend
-from .gui_backend_labels import backend_label, backend_status
 from .localization import LANGUAGE_NAMES, current_language, gettext, gettext_noop
 from .qt_read_lane import QtReadLane
 from .qt_theme import ActionButton, ToggleSwitch
@@ -51,10 +49,10 @@ from .windows_startup import startup_supported
 
 ARCHIVE_BYTE_FIELDS = frozenset(('archive_max_uncompressed_bytes', 'archive_max_file_bytes'))
 ConnectionCheckResult = ConnectionTestResult | Literal['linked']
-LocalPreferenceKind = Literal['backend', 'language']
+LocalPreferenceKind = Literal['language']
 
 # Purpose: Bound retry for one still-current next-launch preference write.
-# Type: int. Units: save attempts. Scope: one Qt backend or language choice.
+# Type: int. Units: save attempts. Scope: one Qt language choice.
 # Consumers: _LocalPreferenceThread.run. Rationale: Two transient retries cover
 #   brief sharing refusals without retaining the Settings owner indefinitely.
 LOCAL_PREFERENCE_SAVE_ATTEMPTS = 3
@@ -64,21 +62,21 @@ LOCAL_PREFERENCE_SAVE_ATTEMPTS = 3
 # shared local-preference cadence while bounding physical ownership.
 LOCAL_PREFERENCE_SAVE_BACKOFF_SECONDS = (0.1, 0.2)
 
-# Purpose: Match the Tk settings card's quiet content inset.
+# Purpose: Keep consistent content inset for Qt Settings cards.
 # Type: tuple[int, int, int, int]. Units: logical pixels, left/top/right/bottom.
 # Scope: Qt Settings cards. Consumers: QtSettings section forms.
 # Rationale: 14/10 px keeps headings and fields compact inside the card border.
 SETTINGS_CARD_INSETS = (14, 10, 14, 10)
-# Purpose: Align Settings editors to the reference Tk label column.
+# Purpose: Keep a consistent label column in Settings forms.
 # Type: int. Units: logical pixels. Scope: paired Settings labels and editors.
 # Consumers: QtSettings._add_runtime_forms. Rationale: 127 px reserves the
 # shared column for short setting labels without stretching input controls.
 SETTINGS_LABEL_MIN_WIDTH_PX = 127
-# Purpose: Preserve the field separation used by the Tk Settings section.
+# Purpose: Preserve the field separation between Settings labels and editors.
 # Type: int. Units: logical pixels. Scope: Qt Settings integration fields.
-# Consumers: QtSettings._integration_form. Rationale: Tk uses an 8 px field inset.
+# Consumers: QtSettings._integration_form. Rationale: 8 px keeps fields distinct.
 SETTINGS_EDITOR_GAP_PX = 8
-# Purpose: Bound pickers that are compact in the stable Tk settings card.
+# Purpose: Bound the compact language picker width.
 # Type: int. Units: logical pixels. Scope: language selector.
 # Consumers: QtSettings.__init__. Rationale: 175 px fits localized language names.
 SETTINGS_LANGUAGE_WIDTH_PX = 175
@@ -91,12 +89,12 @@ SETTINGS_BATCH_WIDTH_PX = 96
 # Consumers: QtSettings._add_runtime_forms. Rationale: 180 px matches the
 # reference entry width while leaving space for field labels and helper text.
 SETTINGS_NUMERIC_FIELD_WIDTH_PX = 180
-# Purpose: Give explicit primary Settings saves the same substantial target as Tk.
+# Purpose: Give explicit primary Settings saves a substantial target.
 # Type: tuple[int, int]. Units: logical pixels. Scope: Save & Test and Save.
-# Consumers: QtSettings._add_runtime_forms. Rationale: 128×42 matches the
-# compact primary action in the hosted Tk Settings reference.
+# Consumers: QtSettings._add_runtime_forms. Rationale: 128×42 keeps primary
+# actions clear while preserving the compact Settings layout.
 SETTINGS_PRIMARY_MINIMUM = (128, 42)
-# Purpose: Match the compact row rhythm in the Tk connection card.
+# Purpose: Keep compact row rhythm in the Qt connection card.
 # Type: int. Units: logical pixels. Scope: Qt Gallery Connection form rows.
 # Consumers: QtSettings._add_runtime_forms. Rationale: 7 px aligns the spaced
 # connection rows after removing the empty group-box legend's unused inset.
@@ -444,7 +442,6 @@ class QtSettings(QScrollArea):
         self._retired_local_preference_threads: list[_LocalPreferenceThread] = []
         self._local_preference_running = False
         self._local_preference_failures: dict[LocalPreferenceKind, str] = {}
-        self._backend_draft: GuiBackend | None = None
         self._language_draft: str | None = None
         self._runtime_save_thread: _RuntimeSaveThread | None = None
         self._retired_runtime_save_threads: list[_RuntimeSaveThread] = []
@@ -460,7 +457,6 @@ class QtSettings(QScrollArea):
         self._watcher_status: QLabel | None = None
         self.manage_links_button: ActionButton | None = None
         self._runtime_forms_attached = runtime is not None
-        self.requested = load_gui_backend(profile)
         self.saved_language = load_ui_language(profile)
         self.batch = load_thumbnail_batch_size(profile)
         body = QWidget()
@@ -471,32 +467,27 @@ class QtSettings(QScrollArea):
         card.setProperty('settingsCard', True)
         card_layout = QVBoxLayout(card)
         card_layout.setContentsMargins(*SETTINGS_CARD_INSETS)
-        self._add_section_heading(card_layout, gettext('Interface'))
+        self._add_section_heading(card_layout, gettext('Language'))
         form = QFormLayout()
         card_layout.addLayout(form)
         form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
-        self.backend = QComboBox()
-        self.backend.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
-        for candidate in GUI_BACKENDS:
-            self.backend.addItem(backend_label(candidate), candidate)
-        # Reserve the width of the longest localized backend name.
-        self.backend.setFixedWidth(self.backend.sizeHint().width())
-        self.backend.setAccessibleName(gettext("GUI backend"))
-        self.backend.activated.connect(self.choose_backend)
-        form.addRow(self._settings_field_label('GUI backend'), self.backend)
         self.status = QLabel()
         self.status.setWordWrap(True)
         self.status.setObjectName("status")
         form.addRow(self.status)
+        self.language = QComboBox()
+        for code, language in LANGUAGE_NAMES.items():
+            self.language.addItem(language, code)
+        self.language.setAccessibleName(gettext("Language"))
+        self.language.setFixedWidth(SETTINGS_LANGUAGE_WIDTH_PX)
+        self.language.setCurrentIndex(self.language.findData(self.saved_language))
+        self.language.activated.connect(self.choose_language)
+        form.addRow(self._settings_field_label('Language'), self.language)
         controls = QWidget()
         row = QHBoxLayout(controls)
         row.setContentsMargins(0, 0, 0, 0)
         self.restart_button = ActionButton(gettext("Restart WinApp"), restart, primary=True)
-        self.cancel_button = ActionButton(
-            gettext("Cancel pending change"), lambda: self.save_backend("pyside6"),
-        )
         row.addWidget(self.restart_button)
-        row.addWidget(self.cancel_button)
         row.addStretch()
         form.addRow(controls)
         integrations = QFrame()
@@ -512,17 +503,6 @@ class QtSettings(QScrollArea):
         self._integration_label_width = max(
             SETTINGS_LABEL_MIN_WIDTH_PX,
             QFontMetrics(self.font()).horizontalAdvance(gettext('Server thumbnails per request')),
-        )
-        self.language = QComboBox()
-        for code, language in LANGUAGE_NAMES.items():
-            self.language.addItem(language, code)
-        self.language.setAccessibleName(gettext("Language"))
-        self.language.setFixedWidth(SETTINGS_LANGUAGE_WIDTH_PX)
-        self.language.setCurrentIndex(self.language.findData(self.saved_language))
-        self.language.activated.connect(self.choose_language)
-        self._integration_form.addRow(
-            self._settings_field_label('Language', self._integration_label_width),
-            self.language,
         )
         self.batch_size = QComboBox()
         for option in THUMBNAIL_BATCH_CHOICES:
@@ -555,8 +535,8 @@ class QtSettings(QScrollArea):
         if runtime is not None:
             self._add_runtime_forms(layout, integrations, card)
         else:
-            layout.addWidget(integrations)
             layout.addWidget(card)
+            layout.addWidget(integrations)
         self._add_storage_form(layout)
         layout.addStretch()
         self.setWidget(body)
@@ -586,7 +566,7 @@ class QtSettings(QScrollArea):
             caption (str): Localized field caption from the existing form.
             minimum_width (int): Logical-pixel minimum for this section's label column.
         Returns:
-            QLabel: A minimum-width label aligned with the Tk editor column.
+            QLabel: A minimum-width label aligned with other Qt form labels.
         """
         label = QLabel(gettext(caption))
         label.setMinimumWidth(minimum_width)
@@ -872,7 +852,7 @@ class QtSettings(QScrollArea):
         Args:
             layout (QVBoxLayout): Scrollable Settings content layout.
             integrations (QFrame): Settings card holding language and thumbnail batches.
-            interface (QFrame): Independent GUI backend chooser and pending restart.
+            interface (QFrame): Language preference and restart status card.
             runtime_values (RuntimeValues | None): Background-loaded values for
                 late attachment, or None to retain constructor loading behavior.
         Returns:
@@ -1102,7 +1082,7 @@ class QtSettings(QScrollArea):
         layout = self._runtime_form_layout
         integrations = self._integrations_card
         interface = self._interface_card
-        # Keep the existing interface/cache controls and their drafts. The
+        # Keep the existing language/cache controls and their drafts. The
         # runtime groups are reinserted around these same widget instances.
         layout.removeWidget(integrations)
         layout.removeWidget(interface)
@@ -1183,7 +1163,7 @@ class QtSettings(QScrollArea):
         self.fields['watched_folder'].setFocus()
 
     def _build_watcher_dialog(self) -> QDialog:
-        """Build the same focused Watcher preferences and explicit footer as Tk.
+        """Build focused Watcher preferences and an explicit footer.
 
         Returns:
             QDialog: One scrollable sheet under the current desktop window.
@@ -1815,10 +1795,7 @@ class QtSettings(QScrollArea):
             card.setEnabled(enabled)
         for button in self._runtime_action_buttons:
             button.setEnabled(enabled)
-        for control in (
-            self.backend, self.cancel_button, self.language, self.batch_size,
-            self.restart_button,
-        ):
+        for control in (self.language, self.batch_size, self.restart_button):
             control.setEnabled(enabled)
 
     def _set_runtime_save_controls(self, enabled: bool) -> None:
@@ -1833,10 +1810,7 @@ class QtSettings(QScrollArea):
             card.setEnabled(enabled)
         for button in self._runtime_action_buttons:
             button.setEnabled(enabled)
-        for control in (
-            self.backend, self.cancel_button, self.language, self.batch_size,
-            self.restart_button,
-        ):
+        for control in (self.language, self.batch_size, self.restart_button):
             control.setEnabled(enabled)
         if self._watcher_dialog is not None:
             self._watcher_dialog.setEnabled(enabled)
@@ -2161,60 +2135,28 @@ class QtSettings(QScrollArea):
         )
 
     def refresh(self) -> None:
-        """Synchronize the saved values and available restart actions.
+        """Synchronize the saved language, thumbnail limit and restart action.
 
         Returns:
-            None: Updates the effective toolkit status and pending language.
+            None: Updates saved preference controls and pending language status.
         """
-        backend_value = self._backend_draft or self.requested
         language_value = self._language_draft or self.saved_language
-        self.backend.setCurrentIndex(self.backend.findData(backend_value))
         self.language.setCurrentIndex(self.language.findData(language_value))
         self.batch_size.setCurrentIndex(self.batch_size.findData(self.batch))
-        pending_backend = self.requested != "pyside6"
         pending_language = self.saved_language != current_language()
-        label = backend_status("pyside6", self.requested)
-        if pending_language:
-            label += "\n" + gettext("Restart to apply the selected language.")
         if self._local_preference_running:
             self.status.setText(gettext('Saving settings…'))
-        elif 'backend' in self._local_preference_failures:
-            self.status.setText(gettext('Could not save the GUI backend.'))
         elif 'language' in self._local_preference_failures:
             self.status.setText(gettext('Could not save the interface language.'))
         else:
-            self.status.setText(label)
-        self.restart_button.setVisible(pending_backend or pending_language)
-        self.cancel_button.setVisible(pending_backend)
+            self.status.setText(
+                gettext("Restart to apply the selected language.") if pending_language else "",
+            )
+        self.restart_button.setVisible(pending_language)
         self._refresh_connection_status()
 
-    def focus_backend_picker(self) -> None:
-        """Scroll the saved GUI backend choice into view and focus it.
-
-        Returns:
-            None: Leaves selection and restart confirmation to the real picker.
-        """
-        self.ensureWidgetVisible(self.backend)
-        self.backend.setFocus(Qt.FocusReason.ShortcutFocusReason)
-
-    def save_backend(self, backend: GuiBackend) -> bool:
-        """Submit one exact toolkit draft to the shared preference writer.
-
-        Args:
-            backend (GuiBackend): Supported next-launch choice or Cancel target.
-        Returns:
-            bool: True if the exact backend write was admitted for verification.
-        """
-        if backend not in GUI_BACKENDS:
-            return False
-        profile = self.profile
-        return self._submit_local_preference(LocalPreferenceRequest(
-            'backend', backend,
-            lambda: save_gui_backend(profile, backend),
-        ))
-
     def _submit_local_preference(self, request: LocalPreferenceRequest) -> bool:
-        """Admit one backend or language draft to the shared local writer.
+        """Admit one language draft to the shared local writer.
 
         Args:
             request (LocalPreferenceRequest): Exact preference kind, value and
@@ -2229,18 +2171,11 @@ class QtSettings(QScrollArea):
                 or self.interface_preference_blocked()):
             self.status.setText(gettext('Wait for the current operation to finish.'))
             return False
-        if request.kind == 'backend':
-            if request.value not in GUI_BACKENDS:
-                return False
-            if request.value == self.requested and self._backend_draft is None:
-                return False
-            self._backend_draft = cast(GuiBackend, request.value)
-        else:
-            if request.value not in LANGUAGE_NAMES:
-                return False
-            if request.value == self.saved_language and self._language_draft is None:
-                return False
-            self._language_draft = request.value
+        if request.kind != 'language' or request.value not in LANGUAGE_NAMES:
+            return False
+        if request.value == self.saved_language and self._language_draft is None:
+            return False
+        self._language_draft = request.value
         self._begin_close_work()
         self._local_preference_failures.pop(request.kind, None)
         try:
@@ -2292,10 +2227,7 @@ class QtSettings(QScrollArea):
             return
         outcome = worker.outcome
         request = worker.request
-        if request.kind == 'backend':
-            draft_is_current = self._backend_draft == request.value
-        else:
-            draft_is_current = self._language_draft == request.value
+        draft_is_current = self._language_draft == request.value
         current_generation = (
             worker.generation == self._close_work_generation
             and draft_is_current
@@ -2317,36 +2249,13 @@ class QtSettings(QScrollArea):
             return
         self._local_preference_failures.pop(request.kind, None)
         self._close_work_failed = False
-        if request.kind == 'backend':
-            self.requested = cast(GuiBackend, request.value)
-            self._backend_draft = None
-        else:
-            self.saved_language = request.value
-            self._language_draft = None
+        self.saved_language = request.value
+        self._language_draft = None
         self.refresh()
-        restart_required = (
-            request.kind == 'backend' and request.value != 'pyside6'
-            or request.kind == 'language' and request.value != current_language()
-        )
+        restart_required = request.value != current_language()
         if restart_required and not self.interface_preference_blocked():
-            message = (
-                gettext('The GUI backend was saved. Restart WinApp now to apply it?')
-                if request.kind == 'backend'
-                else gettext('The language was saved. Restart WinApp now to apply it?')
-            )
+            message = gettext('The language was saved. Restart WinApp now to apply it?')
             self.offer_restart(message)
-
-    def choose_backend(self, index: int) -> None:
-        """Offer Restart now or Later after a new toolkit selection.
-
-        Args:
-            index (int): Activated item in the GUI backend picker.
-        Returns:
-            None: Leaves a cancellable pending choice if restart is deferred.
-        """
-        backend = self.backend.itemData(index)
-        if backend in GUI_BACKENDS:
-            self.save_backend(backend)
 
     def choose_language(self, index: int) -> None:
         """Submit one locale draft to the shared next-launch preference writer.

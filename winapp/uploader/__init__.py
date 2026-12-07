@@ -2,7 +2,7 @@
 # Module Type: Windows Tooling
 # Purpose: Expose testable support modules for the Windows uploader.
 # Responsibilities:
-#   - Keep deterministic persistence, discovery, media and job helpers separate from the Tkinter launcher.
+#   - Keep deterministic persistence, discovery, media and job helpers separate from the Qt launcher.
 # Repository: https://github.com/klusik/PHP_gallery
 #
 # File: winapp/uploader/__init__.py
@@ -20,7 +20,7 @@ Support package for the PHP Gallery Windows uploader.
 
 The public launcher remains ``gallery_watch_upload.pyw``.  Modules in this
 package contain deterministic persistence, import-discovery, media-capability,
-and job-model helpers so they can be tested without starting Tkinter.
+and job-model helpers so they can be tested without starting the desktop UI.
 """
 
 from .models import ActivityEvent, ImportItem, ImportJob, ImportPlan

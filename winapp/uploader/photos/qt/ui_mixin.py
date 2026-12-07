@@ -54,6 +54,7 @@ from .support import (
     QShowEvent,
     QSignalBlocker,
     QSize,
+    QTimer,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -79,6 +80,7 @@ from .support import (
     tr,
     webbrowser,
 )
+from ...qt_theme import style_photos_context_menu
 
 class QtPhotosUiMixin:
     """Own one cohesive set of Qt Photos widget behaviors."""
@@ -130,7 +132,7 @@ class QtPhotosUiMixin:
             button.sizeHint().height(),
             button.iconSize().height() + button.fontMetrics().height() + PHOTO_FORMAT_VERTICAL_INSET,
         ))
-        button.clicked.connect(lambda _checked=False: select(ratio))
+        button.clicked.connect(lambda *_args: select(ratio))
         return button
     def prepare_graphics_readiness(self) -> None:
         """Expose the real Quick scene for the launcher's first-frame proof.
@@ -300,6 +302,11 @@ class QtPhotosUiMixin:
             self._capture_pulse = True
             self._sync_capture_markers()
             self._sync_simbrief_grid_action()
+            if target is not None and self._session is None:
+                if self._load.busy():
+                    self._resume_browse_after_capture = True
+                else:
+                    self.resume_saved_browse()
     def _refresh_tree_marker(self, gallery_id: int) -> None:
         """Compose observed cache, pin, and active Watcher states for one row.
 
@@ -841,6 +848,7 @@ class QtPhotosUiMixin:
         """
         if self._detail_menu is not None:
             self._detail_menu.close()
+        style_photos_context_menu(menu)
         self._detail_menu = menu
         self._lightbox_controls_timer.stop()
         menu.aboutToHide.connect(self._detail_menu_closed)

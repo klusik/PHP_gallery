@@ -21,7 +21,7 @@ try:
 except ImportError:
     winreg = None
 
-from .gui_backend import public_executable
+from .qt_startup import public_executable
 from .windows_file_identity import WindowsDirectoryAnchor
 
 

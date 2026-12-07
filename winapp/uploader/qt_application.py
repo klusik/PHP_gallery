@@ -1577,13 +1577,6 @@ class QtWindow(QMainWindow):
         settings_action.setShortcut(QKeySequence("Ctrl+,"))
         settings_action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
         settings_action.setMenuRole(QAction.MenuRole.PreferencesRole)
-        backend_action = QAction(gettext("GUI backend settings…"), self)
-        backend_action.setShortcut(QKeySequence("Ctrl+Shift+B"))
-        backend_action.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
-        backend_action.setProperty("help_entry_id", "settings.backend")
-        backend_action.triggered.connect(self.focus_backend_picker)
-        self.addAction(backend_action)
-        settings_menu.addAction(backend_action)
         settings_menu.addAction(gettext("Watcher settings…"), self._open_watcher_settings).setProperty(
             "help_entry_id", "watch.settings",
         )
@@ -1722,16 +1715,6 @@ class QtWindow(QMainWindow):
         """
         self.show_page('settings')
         self.settings.open_connection_editor()
-
-    def focus_backend_picker(self) -> None:
-        """Show Settings and focus the existing GUI backend combobox.
-
-        Returns:
-            None: Offers only navigation; the real chooser owns persistence.
-        """
-        self.restore_window()
-        self.tabs.setCurrentWidget(self.settings)
-        self.settings.focus_backend_picker()
 
     def _make_tray(self, icon: QIcon) -> None:
         """Keep the dispatchable window visible when a native tray is absent.
@@ -2498,7 +2481,6 @@ class QtWindow(QMainWindow):
         }
         return '\n'.join((
             f'WinApp: {self.version}',
-            f'GUI backend: effective=pyside6 requested={self.settings.requested}',
             f'Qt: {qVersion()} ({QApplication.platformName()})',
             f'Qt Quick API: {self.graphics_api()}',
             format_live_support_snapshot(states, health),

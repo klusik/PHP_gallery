@@ -2,13 +2,13 @@
 # Repository: https://github.com/klusik/PHP_gallery
 # File: winapp/tests/test_watcher_restart_native.py
 # Module Type: Native Watcher restart regression
-# Purpose: Qualify real linked HTTP and restart behavior in Tk and Qt.
+# Purpose: Qualify real linked HTTP and restart behavior in Qt.
 # Responsibilities:
 #   - Verify ambiguity and unattended recovery of a damaged projection.
 #   - Retain exact process, original, queue and operator-action evidence.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
-"""Exercise durable Watcher restart through both native backends."""
+"""Exercise durable Watcher restart through the Qt desktop."""
 
 import hashlib
 import importlib.util
@@ -55,7 +55,7 @@ class WatcherRestartNativeTests(unittest.TestCase):
         """Run one child and read its completed redacted evidence.
 
         Args:
-            stage (str): Capture predecessor, Tk or Qt restart process.
+            stage (str): Capture predecessor or Qt restart process.
             profile (Path): Temporary profile shared only by this scenario.
             issuer (str): Exact parent-owned loopback Gallery issuer.
             expect_review (bool): Whether first upload leaves unresolved work.
@@ -96,68 +96,6 @@ class WatcherRestartNativeTests(unittest.TestCase):
         self.assertIsInstance(report, dict)
         return report
 
-    def run_held_tray_exit_stage(
-        self, profile: Path, issuer: str, server: LoopbackGallery,
-    ) -> dict[str, JsonValue]:
-        """Release one exact upload only after native tray-exit evidence.
-
-        Args:
-            profile (Path): Temporary profile shared with the native child.
-            issuer (str): Exact parent-owned loopback Gallery issuer.
-            server (LoopbackGallery): Parent-owned upload gate and ledger.
-        Returns:
-            dict[str, JsonValue]: Child report after held-owner retirement.
-        Raises:
-            AssertionError: The child missed the held request or failed to exit.
-        """
-        test_directory = Path(__file__).resolve().parent
-        winapp = test_directory.parent
-        report_path = profile / 'tk-exit-evidence.json'
-        environment = dict(os.environ)
-        environment['PYTHONPATH'] = os.pathsep.join(map(str, (
-            winapp, winapp.parent, test_directory,
-        )))
-        child = subprocess.Popen(
-            [
-                sys.executable, str(test_directory / 'watcher_restart_native_child.py'),
-                'tk-exit', str(profile), issuer, 'retry', str(report_path),
-            ],
-            env=environment, cwd=winapp.parent, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace',
-        )
-        observed = profile.parent / 'tray-exit-observed'
-        deadline = time.monotonic() + RESTART_CHILD_SECONDS
-        try:
-            while (not observed.is_file() and child.poll() is None
-                   and time.monotonic() < deadline):
-                time.sleep(0.01)
-            gate_observed = (
-                observed.is_file() and server.held_upload_entered.is_set()
-            )
-        finally:
-            server.release_held_upload.set()
-        try:
-            stdout, stderr = child.communicate(timeout=RESTART_CHILD_SECONDS)
-        except subprocess.TimeoutExpired:
-            child.kill()
-            stdout, stderr = child.communicate()
-            self.fail(
-                'Tk tray-exit child timed out\n'
-                f'{stderr[-CHILD_DIAGNOSTIC_LIMIT:]}',
-            )
-        self.assertEqual(
-            0, child.returncode,
-            f'Tk tray-exit child failed\n{stderr[-CHILD_DIAGNOSTIC_LIMIT:]}',
-        )
-        self.assertTrue(
-            gate_observed,
-            'Tk did not prove responsive tray Exit while the exact upload was held.',
-        )
-        self.assertTrue(report_path.is_file(), f'Tk report is missing. {stdout[-200:]}')
-        report = json.loads(report_path.read_text(encoding='utf-8'))
-        self.assertIsInstance(report, dict)
-        return report
-
     def damage_pending_order(self, scene: RestartScene) -> tuple[str, str]:
         """Reorder two saved pending paths after the predecessor has exited.
 
@@ -186,10 +124,10 @@ class WatcherRestartNativeTests(unittest.TestCase):
     def verify_scenario(
         self, toolkit: str, expect_review: bool, *, late_recovery: bool = False,
     ) -> None:
-        """Complete the named Tk or Qt journey and compare all queue identities.
+        """Complete the named Qt journey and compare all queue identities.
 
         Args:
-            toolkit (str): Native Tk or Qt backend selected by this test.
+            toolkit (str): Qt restart stage selected by this test.
             expect_review (bool): Lost reply requiring the scoped Skip decision.
             late_recovery (bool): Whether the native window must browse while
                 the exact primary journal is moved aside before automatic repair.
@@ -202,10 +140,6 @@ class WatcherRestartNativeTests(unittest.TestCase):
             if os.environ.get('PHP_GALLERY_REQUIRE_QT') == '1':
                 self.fail('The focused audit requires the native Qt restart driver.')
             self.skipTest('Optional Qt source dependencies are absent.')
-        if toolkit == 'tk-late' and importlib.util.find_spec('tkinter') is None:
-            if os.environ.get('PHP_GALLERY_REQUIRE_WATCH_RECOVERY_TK') == '1':
-                self.fail('The focused audit requires the native Tk late-recovery driver.')
-            self.skipTest('Optional Tk source dependencies are absent.')
 
         with tempfile.TemporaryDirectory(prefix='watcher-native-restart-') as temporary:
             # A resolved temporary root gives both processes the same owner path.
@@ -222,7 +156,7 @@ class WatcherRestartNativeTests(unittest.TestCase):
                 originals[name] = body.getvalue()
             with LoopbackGallery(
                 remote, originals, expect_review,
-                held_upload_name=(FOLLOWING_SOURCE if toolkit == 'tk-exit' else None),
+                held_upload_name=None,
             ) as server:
                 issuer = f'http://localhost:{server.server_port}/Galerie'
                 scene = prepare_scene(profile, issuer, expect_review)
@@ -265,17 +199,7 @@ class WatcherRestartNativeTests(unittest.TestCase):
                             original_digest, damaged_digest = self.damage_pending_order(scene)
                     self.assertFalse((remote / SOURCE_NAMES[1]).exists())
 
-                    restarted = (
-                        self.run_held_tray_exit_stage(profile, issuer, server)
-                        if toolkit == 'tk-exit'
-                        else self.run_stage(toolkit, profile, issuer, expect_review)
-                    )
-                    if toolkit == 'tk-exit':
-                        self.assertEqual(['tray_exit'], restarted['actions'])
-                        self.assertIs(restarted['tray_exit_while_held'], True)
-                        self.assertIs(restarted['tray_exit_responsive'], True)
-                        self.assertIs(restarted['held_owner_alive'], True)
-                        self.assertIs(restarted['held_owner_retired'], True)
+                    restarted = self.run_stage(toolkit, profile, issuer, expect_review)
                     final = scene.read_queue()
                     self.assertNotEqual(prior['process_id'], restarted['process_id'])
                     self.assertEqual(prior['binding'], final['binding'])
@@ -345,23 +269,7 @@ class WatcherRestartNativeTests(unittest.TestCase):
                         self.assertIs(
                             restarted['restored_from_gui_after_responsive_pages'], True,
                         )
-                        if toolkit == 'tk-late':
-                            self.assertIs(restarted['shell_visible_while_missing'], True)
-                            self.assertIs(
-                                restarted['initial_window_expired_while_missing'], True,
-                            )
-                            self.assertIs(
-                                restarted['no_finish_while_journal_absent'], True,
-                            )
-                            restored_at = restarted['journal_restored_monotonic']
-                            self.assertIsInstance(restored_at, float)
-                            wire_times = [
-                                at for _, _, at, _ in server.attempts[len(early_attempts):]
-                            ] + [at for _, at in server.following_inventory]
-                            self.assertTrue(wire_times)
-                            self.assertGreaterEqual(min(wire_times), restored_at)
-                        else:
-                            self.assertIs(restarted['restricted_shell_observed'], True)
+                        self.assertIs(restarted['restricted_shell_observed'], True)
                         self.assertIs(restarted['photos_responsive'], True)
                         self.assertIs(restarted['activity_responsive'], True)
                         self.assertGreaterEqual(restarted['photos_probe_count'], 2)
@@ -387,18 +295,9 @@ class WatcherRestartNativeTests(unittest.TestCase):
                                 'same_page_after_recovery', 'same_window',
                             )
                         }}
-                        if toolkit == 'tk-late':
-                            projection['late_recovery']['initial_window_expired_while_missing'] = (
-                                restarted['initial_window_expired_while_missing']
-                            )
-                            projection['late_recovery']['no_finish_while_journal_absent'] = (
-                                restarted['no_finish_while_journal_absent']
-                            )
-                            projection['late_recovery']['wire_requests_before_return'] = 0
-                        else:
-                            projection['late_recovery']['restricted_shell_observed'] = True
+                        projection['late_recovery']['restricted_shell_observed'] = True
                     else:
-                        expected_actions = ['tray_exit'] if toolkit == 'tk-exit' else []
+                        expected_actions = []
                         self.assertEqual(expected_actions, actions)
                         self.assertEqual(0, restarted['prompt_count'])
                         repaired = restarted['faults']
@@ -428,12 +327,6 @@ class WatcherRestartNativeTests(unittest.TestCase):
                             'activity_held_at_repair': repaired['activity_held_at_repair'],
                             'following_inventory_outcomes': inventory_outcomes,
                         }
-                        if toolkit == 'tk-exit':
-                            projection['tray_exit'] = {
-                                'responsive_while_held': restarted['tray_exit_responsive'],
-                                'original_owner_alive': restarted['held_owner_alive'],
-                                'original_owner_retired': restarted['held_owner_retired'],
-                            }
                     faults = restarted['faults'] if expect_review else prior['faults']
                     for label in ('activity_held', 'activity_released',
                                   'retry_readback_failed', 'retry_readback_recovered'):
@@ -507,36 +400,3 @@ class WatcherRestartNativeTests(unittest.TestCase):
                 original journal is restored and completed without a prompt.
         """
         self.verify_scenario('qt-late', expect_review=False, late_recovery=True)
-
-    def test_tk_late_saved_finish_recovers_inside_responsive_shell(self) -> None:
-        """Restore an armed Tk Finish journal after the initial window expires.
-
-        Returns:
-            None: Real Photos and Activity turns remain available until exact
-                original journal bytes return and startup Finish completes.
-        """
-        self.verify_scenario('tk-late', expect_review=False, late_recovery=True)
-
-    def test_tk_lost_reply_retains_exact_head_after_restart(self) -> None:
-        """Exercise the real Tk Review decision and continuation after loss.
-
-        Returns:
-            None: One necessary decision advances only the later exact FIFO item.
-        """
-        self.verify_scenario('tk', expect_review=True)
-
-    def test_tk_saved_retry_finishes_with_zero_interaction(self) -> None:
-        """Exercise passive Tk startup with a damaged pending projection.
-
-        Returns:
-            None: Exact repair, safe transport retry and Finish need no actions.
-        """
-        self.verify_scenario('tk', expect_review=False)
-
-    def test_tk_tray_exit_waits_for_exact_active_upload(self) -> None:
-        """Keep Tk responsive and the accepted owner live through tray Exit.
-
-        Returns:
-            None: One held exact upload settles before physical owner teardown.
-        """
-        self.verify_scenario('tk-exit', expect_review=False)

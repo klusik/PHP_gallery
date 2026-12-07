@@ -15,35 +15,29 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-msgid " · progress "
-msgstr " · förlopp "
+msgid ""
+"{app_display_name} {app_version}\n"
+"Author: Rudolf Klusal\n"
+"MIT License\n"
+"https://github.com/klusik/PHP_gallery"
+msgstr ""
+"{app_display_name} {app_version}\n"
+"Skapad av Rudolf Klusal\n"
+"MIT-licens\n"
+"https://github.com/klusik/PHP_gallery"
 
-msgid " at {rate}/s, ETA {seconds}s"
-msgstr " med {rate}/s, {seconds} s kvar"
-
-msgid ". The saved API key remains unchanged."
-msgstr ". Den sparade API-nyckeln förblir oförändrad."
-
-msgid "{app_display_name} {app_version}\nAuthor: Rudolf Klusal\nMIT License\nhttps://github.com/klusik/PHP_gallery"
-msgstr "{app_display_name} {app_version}\nSkapad av Rudolf Klusal\nMIT-licens\nhttps://github.com/klusik/PHP_gallery"
-
-msgid "{complete}/{total} terminal | {sent} / {size} | {rate} | {eta}"
-msgstr "{complete}/{total} klara | {sent} / {size} | {rate} | {eta}"
-
-msgid "{kind}: {source} | target {gallery} | confirmed {confirmed}, duplicates {duplicates}, failed {failed}, cancelled {cancelled}, active {active} | {progress}"
-msgstr "{kind}: {source} | målgalleri {gallery} | bekräftade {confirmed}, dubbletter {duplicates}, misslyckade {failed}, avbrutna {cancelled}, aktiva {active} | {progress}"
-
-msgid "{uncertain} upload(s) have an uncertain result. Review the gallery manually; they were not retried."
-msgstr "Uppladdningar med osäkert resultat: {uncertain}. Kontrollera galleriet manuellt. Uppladdningarna upprepades inte."
+msgid ""
+"{uncertain} upload(s) have an uncertain result. Review the gallery manually;"
+" they were not retried."
+msgstr ""
+"Uppladdningar med osäkert resultat: {uncertain}. Kontrollera galleriet "
+"manuellt. Uppladdningarna upprepades inte."
 
 msgid "▶  Start AI worker"
 msgstr "▶  Starta AI-analys"
 
 msgid "▶  Start import"
 msgstr "▶  Starta import"
-
-msgid "▶  Start Watcher"
-msgstr "▶  Starta mappbevakning"
 
 msgid "● REC"
 msgstr "● REC"
@@ -54,23 +48,11 @@ msgstr "✓  Spara och testa"
 msgid "✓  Save settings"
 msgstr "✓  Spara inställningar"
 
-msgid "A gallery request is already in progress."
-msgstr "En galleribegäran pågår redan."
-
-msgid "A key is currently stored locally."
-msgstr "En nyckel finns sparad på den här datorn."
-
 msgid "A saved connection is required."
 msgstr "En sparad anslutning krävs."
 
 msgid "About PHP Gallery"
 msgstr "Om PHP Gallery"
-
-msgid "Acknowledging the saved creation receipt…"
-msgstr "Bekräftar det sparade kvittot för det skapade galleriet…"
-
-msgid "active"
-msgstr "aktivt"
 
 msgid "Activity"
 msgstr "Aktivitet"
@@ -78,17 +60,8 @@ msgstr "Aktivitet"
 msgid "Advanced AI settings"
 msgstr "Avancerade AI-inställningar"
 
-msgid "Advanced import and archive settings"
-msgstr "Avancerade import- och arkivinställningar"
-
 msgid "After confirmed upload. Existing and changed files are kept."
 msgstr "Efter bekräftad uppladdning. Befintliga och ändrade filer behålls."
-
-msgid "ai"
-msgstr "AI"
-
-msgid "Ai"
-msgstr "AI"
 
 msgid "AI METADATA"
 msgstr "AI-METADATA"
@@ -99,23 +72,14 @@ msgstr "AI-analys av metadata"
 msgid "AI metadata worker idle"
 msgstr "AI-analysen av metadata väntar"
 
-msgid "AI metadata worker is running"
-msgstr "AI-analysen av metadata pågår"
-
 msgid "AI metadata worker running"
 msgstr "AI-analysen av metadata pågår"
-
-msgid "AI metadata worker started."
-msgstr "AI-analysen av metadata har startat."
 
 msgid "AI metadata worker stopped"
 msgstr "AI-analysen av metadata har stoppats"
 
 msgid "AI metadata worker stopping"
 msgstr "AI-analysen av metadata stoppas"
-
-msgid "all"
-msgstr "alla"
 
 msgid "All files"
 msgstr "Alla filer"
@@ -129,68 +93,32 @@ msgstr "Tillåt uppladdning till gallerier"
 msgid "Allow listing galleries"
 msgstr "Tillåt listning av gallerier"
 
-msgid "An older version left unfinished Watcher work. Resume Watcher continues the original session."
-msgstr "En tidigare version lämnade ett pågående bevakningsjobb. Välj Fortsätt bevaka för att återuppta den ursprungliga sessionen."
-
-msgid "An unfinished import from {value} contains {value2} recoverable item(s). Open it for review and resume/retry?"
-msgstr "Den oavslutade importen från {value} har {value2} objekt som kan återställas. Vill du öppna den för att granska och återuppta importen?"
-
-msgid "An update operation is still in progress."
-msgstr "En uppdatering pågår redan."
-
 msgid "API key"
 msgstr "API-nyckel"
-
-msgid "API key changed. Save and test the connection before starting work."
-msgstr "API-nyckeln har ändrats. Spara och testa anslutningen innan du börjar."
-
-msgid "API key configured"
-msgstr "API-nyckeln är konfigurerad"
-
-msgid "API key entered but not saved"
-msgstr "API-nyckeln har angetts och väntar på att sparas"
 
 msgid "API key not configured"
 msgstr "API-nyckeln är inte konfigurerad"
 
 msgid "API key revoked and removed from local configuration."
-msgstr "API-nyckeln har återkallats och tagits bort från de lokala inställningarna."
+msgstr ""
+"API-nyckeln har återkallats och tagits bort från de lokala inställningarna."
 
 msgid "API-key connection…"
 msgstr "Anslutning med API-nyckel…"
 
-msgid "API-key revocation failed: {detail}"
-msgstr "API-nyckeln kunde inte återkallas: {detail}"
-
 msgid "APP & INTEGRATIONS"
 msgstr "APP OCH INTEGRATIONER"
 
-msgid "Application startup"
-msgstr "Appstart"
-
 msgid "Apply the saved per-user Windows startup preference without a UI."
-msgstr "Tillämpa användarens sparade Windows-startinställning utan att öppna något gränssnitt."
-
-msgid "Attach simulator location"
-msgstr "Bifoga simulatorposition"
-
-msgid "Authenticated endpoint available: {endpoint}"
-msgstr "Autentiserad slutpunkt tillgänglig: {endpoint}"
-
-msgid "Authentication error"
-msgstr "Autentiseringsfel"
+msgstr ""
+"Tillämpa användarens sparade Windows-startinställning utan att öppna något "
+"gränssnitt."
 
 msgid "Auto"
 msgstr "Automatiskt"
 
 msgid "Backend"
 msgstr "Bearbetningsmotor"
-
-msgid "Background activity is running."
-msgstr "Arbete pågår i bakgrunden."
-
-msgid "Background work is still stopping"
-msgstr "Bakgrundsarbetet håller på att avslutas"
 
 msgid "Cancel"
 msgstr "Avbryt"
@@ -207,9 +135,6 @@ msgstr "avbruten"
 msgid "Cancelling after in-flight requests"
 msgstr "Avbryts när pågående begäranden är klara"
 
-msgid "Check create status"
-msgstr "Kontrollera om galleriet skapades"
-
 msgid "Check for updates"
 msgstr "Sök efter uppdateringar"
 
@@ -222,20 +147,8 @@ msgstr "Sök efter uppdateringar…"
 msgid "Check uncertain upload"
 msgstr "Kontrollera osäker uppladdning"
 
-msgid "Checking endpoint and API-key authorization without uploading media..."
-msgstr "Kontrollerar slutpunkt och API-nyckelns behörighet utan att ladda upp medier…"
-
-msgid "Checking for updates..."
-msgstr "Söker efter uppdateringar…"
-
-msgid "Checking gallery creation…"
-msgstr "Kontrollerar om galleriet har skapats…"
-
 msgid "Checking the approved identity…"
 msgstr "Kontrollerar det godkända kontot…"
-
-msgid "Checking the saved gallery connection…"
-msgstr "Kontrollerar den sparade gallerianslutningen…"
 
 msgid "Checking the gallery connection…"
 msgstr "Kontrollerar gallerianslutningen…"
@@ -252,29 +165,18 @@ msgstr "Gör en engångskontroll av den osäkra uppladdningen…"
 msgid "Choose"
 msgstr "Välj"
 
-msgid "Choose a different visibility."
-msgstr "Välj en annan synlighet."
-
-msgid "Choose a folder"
-msgstr "Välj en mapp"
-
-msgid "Choose a folder and connect a gallery. Start watching ignores files already present, then uploads new supported images after they finish copying. Files stay on this PC unless confirmed deletion is explicitly enabled."
-msgstr "Välj en mapp och anslut ett galleri. När bevakningen startar hoppas befintliga filer över. Nya bilder som stöds laddas upp när de har kopierats klart. Filerna ligger kvar på datorn om du inte uttryckligen aktiverar radering efter bekräftad uppladdning."
-
-msgid "Choose a folder in Watcher or add files in Import."
-msgstr "Välj en mapp i Mappbevakning eller lägg till filer i Import."
+msgid ""
+"Choose a folder and connect a gallery. Start watching ignores files already "
+"present, then uploads new supported images after they finish copying. Files "
+"stay on this PC unless confirmed deletion is explicitly enabled."
+msgstr ""
+"Välj en mapp och anslut ett galleri. När bevakningen startar hoppas "
+"befintliga filer över. Nya bilder som stöds laddas upp när de har kopierats "
+"klart. Filerna ligger kvar på datorn om du inte uttryckligen aktiverar "
+"radering efter bekräftad uppladdning."
 
 msgid "Choose a folder to watch before starting."
 msgstr "Välj en mapp att bevaka innan du startar."
-
-msgid "Choose a source and complete preflight first."
-msgstr "Välj en källa och slutför förkontrollen först."
-
-msgid "Choose a ZIP archive"
-msgstr "Välj ett ZIP-arkiv"
-
-msgid "Choose an existing folder first."
-msgstr "Välj en befintlig mapp först."
 
 msgid "Choose files to import"
 msgstr "Välj filer att importera"
@@ -291,14 +193,16 @@ msgstr "Välj mapp…"
 msgid "Choose gallery…"
 msgstr "Välj galleri…"
 
-msgid "Choose image files"
-msgstr "Välj bildfiler"
-
-msgid "Choose Interrupt in the progress panel to pause uploads."
-msgstr "Välj Avbryt i förloppspanelen för att pausa uppladdningarna."
-
-msgid "Choose permissions for this connection. Optional secure storage requires separate browser consent and permits renewal for up to 30 days, with a seven-day inactivity limit. The saved API key remains available; server grants may remain until revoked."
-msgstr "Välj behörigheter för anslutningen. Valfri säker lagring kräver ett separat godkännande i webbläsaren och tillåter förnyelse i upp till 30 dagar, med en inaktivitetsgräns på sju dagar. Den sparade API-nyckeln finns kvar. Serverbehörigheterna kan gälla tills de återkallas."
+msgid ""
+"Choose permissions for this connection. Optional secure storage requires "
+"separate browser consent and permits renewal for up to 30 days, with a "
+"seven-day inactivity limit. The saved API key remains available; server "
+"grants may remain until revoked."
+msgstr ""
+"Välj behörigheter för anslutningen. Valfri säker lagring kräver ett separat "
+"godkännande i webbläsaren och tillåter förnyelse i upp till 30 dagar, med en"
+" inaktivitetsgräns på sju dagar. Den sparade API-nyckeln finns kvar. "
+"Serverbehörigheterna kan gälla tills de återkallas."
 
 msgid "CHOOSE SOURCE"
 msgstr "VÄLJ KÄLLA"
@@ -315,44 +219,11 @@ msgstr "Rensa den valda källan"
 msgid "Close"
 msgstr "Stäng"
 
-msgid "Close unresolved creation"
-msgstr "Stäng det olösta galleriskapandet"
-
-msgid "Closing after the update operation stops..."
-msgstr "Appen stängs när uppdateringen har stoppats…"
-
-msgid "Closing previous Watcher access. Try again after it finishes."
-msgstr "Stänger den föregående bevakningsåtkomsten. Försök igen när det är klart."
-
-msgid "Closing previous Watcher access. Try again when it finishes."
-msgstr "Stänger den föregående bevakningsåtkomsten. Försök igen när det är klart."
-
-msgid "Complete the app update before resetting Watcher."
-msgstr "Slutför appuppdateringen innan du återställer mappbevakningen."
-
-msgid "Configuration"
-msgstr "Konfiguration"
-
-msgid "Configuration changed; run preflight again. Sources were retained."
-msgstr "Inställningarna har ändrats. Kör förkontrollen igen. Källorna har behållits."
-
-msgid "Configuration draft is invalid."
-msgstr "Utkastet till inställningarna är ogiltigt."
-
 msgid "Configuration error"
 msgstr "Konfigurationsfel"
 
 msgid "confirmed"
 msgstr "bekräftad"
-
-msgid "Connect a gallery, choose a Watcher folder, then explicitly start capture. Finish drains accepted photographs before completing.\n\nUse File to choose an import source. Review preflight before starting an import. View switches between Photos, Watcher, Import, Activity, AI and Settings.\n\nHelp → Support diagnostics builds a local report you can review, copy or save for support. Review it before sharing; nothing is sent automatically."
-msgstr "Anslut ett galleri, välj en mapp att bevaka och starta insamlingen. Slutför laddar upp godkända foton innan sessionen avslutas.\n\nVälj en importkälla under Arkiv. Granska förkontrollen innan du startar importen. Under Visa kan du växla mellan Foton, Mappbevakning, Import, Aktivitet, AI och Inställningar.\n\nUnder Hjälp → Supportdiagnostik skapar du en lokal rapport som du kan granska, kopiera eller spara. Granska den innan du delar den. Appen skickar den inte automatiskt."
-
-msgid "Connect Watcher"
-msgstr "Anslut mappbevakningen"
-
-msgid "Connected"
-msgstr "Ansluten"
 
 msgid "Connection"
 msgstr "Anslutning"
@@ -360,41 +231,17 @@ msgstr "Anslutning"
 msgid "Connection / API key..."
 msgstr "Anslutning / API-nyckel…"
 
-msgid "Connection failed"
-msgstr "Anslutningen misslyckades"
-
-msgid "Connection saved. Test authentication before starting work."
-msgstr "Anslutningen har sparats. Testa autentiseringen innan du börjar."
-
-msgid "Connection saved. Testing authentication..."
-msgstr "Anslutningen har sparats. Testar autentiseringen…"
-
 msgid "Connection test failed: {detail}"
 msgstr "Anslutningstestet misslyckades: {detail}"
-
-msgid "connection test is running"
-msgstr "anslutningstestet pågår"
 
 msgid "Connection test succeeded for gallery {gallery}."
 msgstr "Anslutningstestet för galleriet {gallery} lyckades."
 
-msgid "Connection warning"
-msgstr "Anslutningsvarning"
-
-msgid "Copy"
-msgstr "Kopiera"
-
 msgid "Copy report"
 msgstr "Kopiera rapport"
 
-msgid "Could not acknowledge the creation receipt."
-msgstr "Det gick inte att bekräfta mottagandet av skapandebeskedet."
-
 msgid "Could not connect to the gallery service."
 msgstr "Det gick inte att ansluta till galleritjänsten."
-
-msgid "Could not create the gallery. Check the connection or try another name. Using the same name resumes its saved request."
-msgstr "Det gick inte att skapa galleriet. Kontrollera anslutningen eller prova ett annat namn. Samma namn återupptar den sparade begäran."
 
 msgid "Could not establish secure HTTPS to the gallery."
 msgstr "Det gick inte att upprätta en säker HTTPS-anslutning till galleriet."
@@ -402,23 +249,11 @@ msgstr "Det gick inte att upprätta en säker HTTPS-anslutning till galleriet."
 msgid "Could not load galleries."
 msgstr "Det gick inte att läsa in gallerierna."
 
-msgid "Could not load the current gallery list. Access may have expired or been revoked; refresh after reconnecting."
-msgstr "Det gick inte att läsa in den aktuella gallerilistan. Åtkomsten kan ha löpt ut eller återkallats. Anslut på nytt och uppdatera listan."
-
 msgid "Could not open the browser. Try connecting again."
 msgstr "Det gick inte att öppna webbläsaren. Försök ansluta igen."
 
 msgid "Could not open the gallery in your browser."
 msgstr "Det gick inte att öppna galleriet i webbläsaren."
-
-msgid "Could not prepare the Watcher connection. Try again."
-msgstr "Det gick inte att förbereda mappbevakningens anslutning. Försök igen."
-
-msgid "Could not reach the saved gallery renewal service. Try again when it is available."
-msgstr "Förnyelsetjänsten för den sparade gallerianslutningen gick inte att nå. Försök igen när tjänsten är tillgänglig."
-
-msgid "Could not read the original creation request."
-msgstr "Det gick inte att läsa den ursprungliga begäran om att skapa galleriet."
 
 msgid "Could not resolve the gallery address (DNS)."
 msgstr "Galleriets adress kunde inte slås upp via DNS."
@@ -429,86 +264,22 @@ msgstr "Det gick inte att spara rapporten: "
 msgid "Could not save the interface language."
 msgstr "Det gick inte att spara gränssnittsspråket."
 
-msgid "Could not start a secure linking attempt."
-msgstr "Det gick inte att starta säker länkning."
-
-msgid "Could not start gallery creation."
-msgstr "Det gick inte att börja skapa galleriet."
-
-msgid "Could not start gallery verification."
-msgstr "Det gick inte att påbörja kontrollen av galleriet."
-
-msgid "Could not start local removal."
-msgstr "Det gick inte att påbörja den lokala borttagningen."
-
-msgid "Could not start secure unlink cleanup."
-msgstr "Det gick inte att påbörja säker rensning efter frånkopplingen."
-
-msgid "Could not start the gallery detail request."
-msgstr "Det gick inte att begära galleriuppgifterna."
-
-msgid "Could not start the gallery request."
-msgstr "Det gick inte att starta galleribegäran."
-
-msgid "Could not start the linked Watcher. Check the Watcher settings and try again."
-msgstr "Det gick inte att starta den länkade mappbevakningen. Kontrollera bevakningsinställningarna och försök igen."
-
-msgid "Could not start the secure reconnect."
-msgstr "Det gick inte att påbörja en säker återanslutning."
-
-msgid "Could not start the upload observation."
-msgstr "Det gick inte att påbörja kontrollen av uppladdningen."
-
-msgid "Could not start the visibility request; read details again."
-msgstr "Det gick inte att begära ändrad synlighet. Läs in uppgifterna igen."
-
-msgid "Could not verify the created gallery."
-msgstr "Det gick inte att verifiera det skapade galleriet."
-
-msgid "Could not verify the gallery or prepare Watcher access. Check the connection and try again."
-msgstr "Det gick inte att verifiera galleriet eller förbereda åtkomst för mappbevakningen. Kontrollera anslutningen och försök igen."
-
 msgid "Could not verify the saved link. Try again."
 msgstr "Det gick inte att verifiera den sparade länken. Försök igen."
 
 msgid "Could not verify the uncertain upload. It remains unresolved."
-msgstr "Det gick inte att verifiera den osäkra uppladdningen. Den är fortfarande olöst."
+msgstr ""
+"Det gick inte att verifiera den osäkra uppladdningen. Den är fortfarande "
+"olöst."
 
 msgid "Create gallery"
 msgstr "Skapa galleri"
 
-msgid "Create inside {gallery}? Choose No to create at the root."
-msgstr "Skapa i {gallery}? Välj Nej för att skapa galleriet på översta nivån."
-
 msgid "Created"
 msgstr "Skapad"
 
-msgid "Created "
-msgstr "Skapat: "
-
-msgid "Creation acknowledged. You may create another gallery."
-msgstr "Skapandet har bekräftats. Du kan skapa ett till galleri."
-
-msgid "Creation is unconfirmed. Do not create it again. Reconnect to the same account and check status. Explicitly Resume original creation, or review the gallery and storage and use Close unresolved creation."
-msgstr "Skapandet har inte bekräftats. Skapa inte galleriet igen. Anslut med samma konto och kontrollera status. Återuppta det ursprungliga skapandet, eller granska galleriet och lagringen och stäng det olösta galleriskapandet."
-
 msgid "Current import"
 msgstr "Aktuell import"
-
-msgid "Cut"
-msgstr "Klipp ut"
-
-msgid "Default 0.18. Lower sees more objects but may add noise."
-msgstr "Standardvärdet är 0,18. Ett lägre värde hittar fler objekt men kan ge fler felträffar."
-
-msgid "Default 60. Larger values keep the server quieter."
-msgstr "Standardvärdet är 60. Högre värden minskar belastningen på servern."
-
-msgid "Default 600. Heartbeats extend the lease while analysis runs."
-msgstr "Standardvärdet är 600. Regelbundna livstecken förlänger jobbets reservation under analysen."
-
-msgid "Delete uploaded photos from this PC"
-msgstr "Radera uppladdade foton från den här datorn"
 
 msgid "Dependency repair"
 msgstr "Reparation av beroenden"
@@ -519,17 +290,8 @@ msgstr "Det gick inte att reparera beroendena"
 msgid "Detail"
 msgstr "Detaljer"
 
-msgid "Detector threshold"
-msgstr "Detekteringströskel"
-
 msgid "discovered"
 msgstr "upptäckt"
-
-msgid "Dismiss"
-msgstr "Dölj"
-
-msgid "Dismiss result"
-msgstr "Dölj resultatet"
 
 msgid "Displayed report copied to clipboard."
 msgstr "Den visade rapporten kopierades till urklipp."
@@ -537,17 +299,15 @@ msgstr "Den visade rapporten kopierades till urklipp."
 msgid "Displayed report saved locally. Nothing was sent."
 msgstr "Den visade rapporten sparades lokalt. Inget har skickats."
 
-msgid "DLL files"
-msgstr "DLL-filer"
-
 msgid "Downloading installer: {done:,} / {total:,} bytes"
 msgstr "Laddar ned installationsprogrammet: {done:,} / {total:,} byte"
 
-msgid "Downloading installer..."
-msgstr "Laddar ned installationsprogrammet…"
-
-msgid "Earlier duplicate results need a new preflight. Original sources were retained."
-msgstr "Tidigare dubblettresultat kräver en ny förkontroll. Originalkällorna har behållits."
+msgid ""
+"Earlier duplicate results need a new preflight. Original sources were "
+"retained."
+msgstr ""
+"Tidigare dubblettresultat kräver en ny förkontroll. Originalkällorna har "
+"behållits."
 
 msgid "Edit"
 msgstr "Redigera"
@@ -558,53 +318,25 @@ msgstr "Aktivera AI-analys av metadata på den här datorn"
 msgid "Enable the AI metadata worker before starting it."
 msgstr "Aktivera AI-analysen av metadata innan du startar den."
 
-msgid "Enter a valid gallery address first."
-msgstr "Ange först en giltig galleriadress."
+msgid ""
+"Enter the original file size in bytes. No local file is opened. A match only"
+" reports observed bytes and does not confirm an upload."
+msgstr ""
+"Ange filens ursprungliga storlek i byte. Ingen lokal fil öppnas. En träff "
+"innebär bara samma antal byte och bekräftar ingen uppladdning."
 
-msgid "Enter a valid HTTP or HTTPS Gallery URL/endpoint."
-msgstr "Ange en giltig HTTP- eller HTTPS-adress till galleriet eller dess API-slutpunkt."
-
-msgid "Enter a valid HTTP(S) Gallery URL or upload endpoint."
-msgstr "Ange en giltig HTTP(S)-adress till galleriet eller uppladdningsslutpunkten."
-
-msgid "Enter a valid number within the allowed range."
-msgstr "Ange ett giltigt tal inom det tillåtna intervallet."
-
-msgid "Enter an API key before testing the connection."
-msgstr "Ange en API-nyckel innan du testar anslutningen."
-
-msgid "Enter the address of your gallery."
-msgstr "Ange adressen till ditt galleri."
-
-msgid "Enter the original file size in bytes. No local file is opened. A match only reports observed bytes and does not confirm an upload."
-msgstr "Ange filens ursprungliga storlek i byte. Ingen lokal fil öppnas. En träff innebär bara samma antal byte och bekräftar ingen uppladdning."
-
-msgid "error"
-msgstr "fel"
-
-msgid "Estimated accepted bytes: {size}  |  Unsupported skipped: {unsupported}  |  Unsafe ZIP entries rejected: {rejected}"
-msgstr "Uppskattad storlek för godkända filer: {size}  |  Filer utan stöd överhoppade: {unsupported}  |  Osäkra ZIP-poster avvisade: {rejected}"
-
-msgid "ETA {seconds}s"
-msgstr "{seconds} s kvar"
-
-msgid "ETA pending"
-msgstr "Beräknar återstående tid"
+msgid ""
+"Estimated accepted bytes: {size}  |  Unsupported skipped: {unsupported}  |  "
+"Unsafe ZIP entries rejected: {rejected}"
+msgstr ""
+"Uppskattad storlek för godkända filer: {size}  |  Filer utan stöd "
+"överhoppade: {unsupported}  |  Osäkra ZIP-poster avvisade: {rejected}"
 
 msgid "Event"
 msgstr "Händelse"
 
-msgid "Examples: llava:latest or llama3.2-vision:latest."
-msgstr "Använd exempelvis llava:latest eller llama3.2-vision:latest."
-
 msgid "Exit"
 msgstr "Avsluta"
-
-msgid "Experimental Canvas gallery renderer"
-msgstr "Experimentell Canvas-visning av galleriet"
-
-msgid "External analyzer command"
-msgstr "Kommando för externt analysprogram"
 
 msgid "External command"
 msgstr "Externt kommando"
@@ -621,86 +353,29 @@ msgstr "misslyckat, kan försökas igen"
 msgid "File"
 msgstr "Fil"
 
-msgid "File stable for"
-msgstr "Filen ska vara oförändrad i"
-
 msgid "Files"
 msgstr "Filer"
 
-msgid "Files already present at startup are ignored. New files wait until their size and modified time remain unchanged. Subfolders are excluded unless enabled in Watcher settings."
-msgstr "Filer som redan finns när bevakningen startar hoppas över. Nya filer behandlas först när storlek och ändringstid är oförändrade. Undermappar bevakas bara om det aktiveras i inställningarna för mappbevakning."
-
-msgid "Files: {manual_path_count} selected"
-msgstr "Valda filer: {manual_path_count}"
-
-msgid "Finish or explicitly resolve current work before replacing its gallery connection."
-msgstr "Slutför eller hantera pågående arbete innan du ersätter dess gallerianslutning."
-
-msgid "Finish or resolve existing upload work and verify the original creation receipt before changing target."
-msgstr "Slutför eller hantera återstående uppladdningar och verifiera det ursprungliga skapandekvittot innan du byter mål."
-
-msgid "Finish the active update before changing this setting."
-msgstr "Slutför den pågående uppdateringen innan du ändrar inställningen."
-
-msgid "Finish the current Watcher session before starting an import."
-msgstr "Slutför den aktuella bevakningssessionen innan du startar en import."
-
-msgid "Finish was not started because queue recovery failed. Review the retained session and retry explicitly."
-msgstr "Slutförandet startade inte eftersom kön inte kunde återställas. Granska den bevarade sessionen och starta slutförandet igen."
-
-msgid "Finishing current uploads and saving Watcher state…"
-msgstr "Slutför uppladdningar och sparar mappbevakningens tillstånd…"
-
-msgid "Finishing current work"
-msgstr "Det pågående arbetet slutförs"
+msgid ""
+"Files already present at startup are ignored. New files wait until their "
+"size and modified time remain unchanged. Subfolders are excluded unless "
+"enabled in Watcher settings."
+msgstr ""
+"Filer som redan finns när bevakningen startar hoppas över. Nya filer "
+"behandlas först när storlek och ändringstid är oförändrade. Undermappar "
+"bevakas bara om det aktiveras i inställningarna för mappbevakning."
 
 msgid "Finishing setup…"
 msgstr "Slutför installationen…"
 
-msgid "First use may download model files locally."
-msgstr "Modellfiler kan laddas ned till datorn första gången funktionen används."
-
-msgid "Flight workspace unavailable."
-msgstr "Arbetsytan för flygningar är inte tillgänglig."
-
 msgid "Folder"
 msgstr "Mapp"
-
-msgid "Folder does not exist or cannot be accessed."
-msgstr "Mappen finns inte eller går inte att komma åt."
-
-msgid "Folder: "
-msgstr "Mapp: "
 
 msgid "Forget saved link"
 msgstr "Glöm sparad länk"
 
-msgid "Gallery #{number}: {title} · Revision {revision}. Saved visibility: {visibility}; access: {access}; listing: {listing}. Inherited access is not shown."
-msgstr "Galleri nr {number}: {title} · Revision {revision}. Sparad synlighet: {visibility}. Åtkomst: {access}. Listning: {listing}. Ärvd åtkomst visas inte."
-
-msgid "Gallery access is unavailable or another connection operation is running. Try again."
-msgstr "Galleriåtkomsten är inte tillgänglig eller så pågår ett annat anslutningsarbete. Försök igen."
-
-msgid "Gallery API key revoked."
-msgstr "Galleriets API-nyckel har återkallats."
-
-msgid "GALLERY CONNECTION"
-msgstr "GALLERIANSLUTNING"
-
-msgid "Gallery connection and API key"
-msgstr "Gallerianslutning och API-nyckel"
-
-msgid "Gallery connection changed. Run import preflight again."
-msgstr "Gallerianslutningen har ändrats. Kör importens förkontroll igen."
-
 msgid "Gallery connections…"
 msgstr "Gallerianslutningar…"
-
-msgid "Gallery detail is unsupported or unavailable. Existing connections and saved API-key upload remain unchanged."
-msgstr "Galleriuppgifterna stöds inte eller är otillgängliga. Befintliga anslutningar och uppladdning med sparad API-nyckel påverkas inte."
-
-msgid "Gallery link expired."
-msgstr "Gallerilänken har löpt ut."
 
 msgid "Gallery linking cancelled."
 msgstr "Gallerilänkningen avbröts."
@@ -714,35 +389,11 @@ msgstr "Galleriet har kopplats från."
 msgid "Gallery URL"
 msgstr "Galleriets URL"
 
-msgid "Gallery URL and API key are required before retrying."
-msgstr "Ange galleriets URL och API-nyckel innan du försöker igen."
-
-msgid "Gallery URL and API key are required before starting an import."
-msgstr "Ange galleriets URL och API-nyckel innan du startar importen."
-
-msgid "Gallery URL and API key are required before starting the AI worker."
-msgstr "Ange galleriets URL och API-nyckel innan du startar AI-analysen."
-
-msgid "Gallery URL and API key are required before starting the watcher."
-msgstr "Ange galleriets URL och API-nyckel innan du startar mappbevakningen."
-
-msgid "GiB"
-msgstr "GiB"
-
-msgid "Go"
-msgstr "Gå"
-
 msgid "hashing"
 msgstr "beräknar hashvärde"
 
 msgid "Help"
 msgstr "Hjälp"
-
-msgid "Help: {title}"
-msgstr "Hjälp: {title}"
-
-msgid "Home"
-msgstr "Hem"
 
 msgid "Ignored at startup: -"
 msgstr "Överhoppade vid start: –"
@@ -750,17 +401,8 @@ msgstr "Överhoppade vid start: –"
 msgid "Ignored at startup: {value}"
 msgstr "Överhoppade vid start: {value}"
 
-msgid "Ignored at startup: checking existing files…"
-msgstr "Överhoppade vid start: kontrollerar befintliga filer…"
-
-msgid "Ignored at startup: not scanned yet"
-msgstr "Överhoppade vid start: ännu inte kontrollerade"
-
 msgid "Image files"
 msgstr "Bildfiler"
-
-msgid "import"
-msgstr "import"
 
 msgid "Import"
 msgstr "Import"
@@ -792,18 +434,6 @@ msgstr "Importen är pausad"
 msgid "Import preflight completed and is awaiting explicit Start import."
 msgstr "Förkontrollen är klar. Importen väntar på att du startar den."
 
-msgid "Import preflight failed: {detail}"
-msgstr "Förkontrollen för importen misslyckades: {detail}"
-
-msgid "import preflight is running"
-msgstr "förkontrollen för importen pågår"
-
-msgid "Import recovery"
-msgstr "Återställ import"
-
-msgid "Import review"
-msgstr "Granskning av importen"
-
 msgid "Import running"
 msgstr "Importen pågår"
 
@@ -813,50 +443,45 @@ msgstr "Importera ZIP-arkiv…"
 msgid "Include subfolders"
 msgstr "Inkludera undermappar"
 
-msgid "info"
-msgstr "information"
-
-msgid "Inspecting {current}/{total}: {filename}"
-msgstr "Kontrollerar {current}/{total}: {filename}"
-
-msgid "Inspecting source, hashing files, checking media capabilities, and comparing remote inventory..."
-msgstr "Granskar källan, beräknar filernas hashvärden, kontrollerar formatstöd och jämför med galleriets innehåll…"
-
 msgid "Install local AI module"
 msgstr "Installera lokal AI-modul"
 
-msgid "Optional local AI module dependency installation finished successfully. Restart the app before running the Transformers backend for the first time."
-msgstr "Beroendena för den valfria lokala AI-modulen har installerats. Starta om appen innan du använder Transformers-backenden första gången."
+msgid ""
+"Optional local AI module dependency installation finished successfully. "
+"Restart the app before running the Transformers backend for the first time."
+msgstr ""
+"Beroendena för den valfria lokala AI-modulen har installerats. Starta om "
+"appen innan du använder Transformers-backenden första gången."
 
 msgid "Installed Windows app only. This switch saves immediately."
 msgstr "Bara för den installerade Windows-appen. Inställningen sparas direkt."
 
-msgid "Installer verified.\nUpdate closes, installs and restarts the app."
-msgstr "Installationsprogrammet har verifierats.\nUppdateringen stänger appen, installerar den nya versionen och startar om den."
+msgid ""
+"Installer verified.\n"
+"Update closes, installs and restarts the app."
+msgstr ""
+"Installationsprogrammet har verifierats.\n"
+"Uppdateringen stänger appen, installerar den nya versionen och startar om den."
 
-msgid "Installer verified.\nUpdate closes, installs and restarts the app.\nWindows may request administrator approval."
-msgstr "Installationsprogrammet har verifierats.\nUppdateringen stänger appen, installerar den nya versionen och startar om den.\nWindows kan begära administratörsgodkännande."
-
-msgid "Installer verified. Open installer starts manual installation; this source application and source folder remain open and intact."
-msgstr "Installationsprogrammet har verifierats. Välj Öppna installationsprogrammet för manuell installation. Appen som körs från källkoden och dess mapp förblir öppna och oförändrade."
-
-msgid "Installer verified. Open installer starts manual installation; this source application remains open."
-msgstr "Installationsprogrammet har verifierats. Välj Öppna installationsprogrammet för manuell installation. Appen som körs från källkoden förblir öppen."
+msgid ""
+"Installer verified. Open installer starts manual installation; this source "
+"application remains open."
+msgstr ""
+"Installationsprogrammet har verifierats. Välj Öppna installationsprogrammet "
+"för manuell installation. Appen som körs från källkoden förblir öppen."
 
 msgid "Installing…"
 msgstr "Installerar…"
 
-msgid "Invalid settings"
-msgstr "Ogiltiga inställningar"
-
 msgid "Job history"
 msgstr "Jobbhistorik"
 
-msgid "Keep working in the system tray when the window closes"
-msgstr "Fortsätt arbeta i meddelandefältet när fönstret stängs"
-
-msgid "Keeps Flight Simulator in sync with real-world UTC while the watcher runs. Off by default. Your choice is remembered."
-msgstr "Synkroniserar tiden i Flight Simulator med verklig UTC medan mappbevakningen pågår. Av som standard. Ditt val sparas."
+msgid ""
+"Keeps Flight Simulator in sync with real-world UTC while the watcher runs. "
+"Off by default. Your choice is remembered."
+msgstr ""
+"Synkroniserar tiden i Flight Simulator med verklig UTC medan mappbevakningen"
+" pågår. Av som standard. Ditt val sparas."
 
 msgid "Language"
 msgstr "Språk"
@@ -867,62 +492,24 @@ msgstr "Senaste kontroll: "
 msgid "Last scan: -"
 msgstr "Senaste kontroll: –"
 
-msgid "Last scan: preparing"
-msgstr "Senaste kontroll: förbereder"
-
-msgid "Last successful scan: "
-msgstr "Senaste lyckade kontroll: "
-
 msgid "Later"
 msgstr "Senare"
 
 msgid "LATEST"
 msgstr "SENASTE"
 
-msgid "Lease seconds per job"
-msgstr "Jobbreservation i sekunder"
-
-msgid "Link the gallery to load its gallery list."
-msgstr "Länka galleriet för att läsa in dess gallerilista."
-
-msgid "Linked gallery upload does not grant AI access. Switch explicitly to the saved API-key connection to use this worker."
-msgstr "Länkad uppladdning till galleriet ger ingen åtkomst till AI. Byt till den sparade anslutningen med API-nyckel om du vill använda AI-analysen."
-
-msgid "Linked upload mode cannot be verified."
-msgstr "Det gick inte att verifiera läget för länkad uppladdning."
-
-msgid "Linked upload mode is unconfirmed. Reconnect and verify the saved mode before attempting any upload."
-msgstr "Läget för länkad uppladdning är obekräftat. Anslut igen och verifiera det sparade läget innan du laddar upp."
-
-msgid "Linked upload permission changed; reconnect and verify the saved mode before uploading."
-msgstr "Behörigheten för länkad uppladdning har ändrats. Anslut igen och verifiera det sparade läget innan du laddar upp."
-
-msgid "Linked upload selection is temporarily unavailable. The current connection remains selected."
-msgstr "Valet av länkat uppladdningsgalleri är tillfälligt otillgängligt. Den aktuella anslutningen förblir vald."
-
-msgid "Linked upload target: "
-msgstr "Länkat uppladdningsgalleri: "
-
-msgid "linking"
-msgstr "länkning"
-
-msgid "Linking"
-msgstr "Länkning"
-
-msgid "Linking could not be verified; an older server may not support it. Saved API-key upload remains available. A server grant may exist; review gallery links."
-msgstr "Länken kunde inte verifieras. En äldre server kanske saknar stöd för länkning. Uppladdning med sparad API-nyckel är fortfarande tillgänglig. Serverbehörigheten kan redan finnas. Granska gallerilänkarna."
-
-msgid "Listing truncated; enter a full path to select other items."
-msgstr "Listan är förkortad. Ange en fullständig sökväg för att välja andra objekt."
+msgid ""
+"Linked gallery upload does not grant AI access. Switch explicitly to the "
+"saved API-key connection to use this worker."
+msgstr ""
+"Länkad uppladdning till galleriet ger ingen åtkomst till AI. Byt till den "
+"sparade anslutningen med API-nyckel om du vill använda AI-analysen."
 
 msgid "Live diagnostics log"
 msgstr "Diagnostiklogg i realtid"
 
 msgid "Loading galleries…"
 msgstr "Laddar gallerier…"
-
-msgid "Loading the current gallery page…"
-msgstr "Läser in den aktuella sidan i gallerilistan…"
 
 msgid "Loading…"
 msgstr "Läser in…"
@@ -939,80 +526,28 @@ msgstr "lokal avkodare finns"
 msgid "Local HEIC/DNG capability: "
 msgstr "Lokalt stöd för HEIC/DNG: "
 
-msgid "Local Ollama URL"
-msgstr "URL till lokal Ollama"
-
-msgid "Local thumbnail processes"
-msgstr "Lokala processer för miniatyrer"
-
 msgid "Manage gallery links"
 msgstr "Hantera gallerilänkar"
 
 msgid "Manage link…"
 msgstr "Hantera länk…"
 
-msgid "Manual import cancellation requested."
-msgstr "Avbrott av den manuella importen begärdes."
-
-msgid "manual import is running"
-msgstr "manuell import pågår"
-
-msgid "Manual import started with {count} file(s)."
-msgstr "Den manuella importen har startat. Antal filer: {count}."
-
 msgid "Media"
 msgstr "Medier"
-
-msgid "Model or analyzer name"
-msgstr "Namn på modell eller analysprogram"
 
 msgid "Model version"
 msgstr "Modellversion"
 
-msgid "No"
-msgstr "Nej"
-
 msgid "No active import"
 msgstr "Ingen pågående import"
 
-msgid "No API key is configured."
-msgstr "Ingen API-nyckel är konfigurerad."
-
-msgid "No API key is currently stored."
-msgstr "Ingen API-nyckel är sparad."
-
-msgid "No background worker is active."
-msgstr "Inget arbete pågår i bakgrunden."
-
 msgid "No failed or recoverable local files are available for retry."
-msgstr "Det finns inga misslyckade eller återställbara lokala filer att försöka med igen."
-
-msgid "No folder selected"
-msgstr "Ingen mapp vald"
+msgstr ""
+"Det finns inga misslyckade eller återställbara lokala filer att försöka med "
+"igen."
 
 msgid "No import job selected"
 msgstr "Inget importjobb valt"
-
-msgid "No newer Windows uploader installer is available."
-msgstr "Det finns inget nyare installationsprogram för Windows."
-
-msgid "No unresolved creation is available for this account. Check the creation status before continuing."
-msgstr "Det finns inget olöst galleriskapande för det här kontot. Kontrollera status innan du fortsätter."
-
-msgid "Not configured"
-msgstr "Inte konfigurerad"
-
-msgid "Not tested"
-msgstr "Inte testad"
-
-msgid "Object labels"
-msgstr "Objektetiketter"
-
-msgid "OK"
-msgstr "OK"
-
-msgid "Ollama vision model"
-msgstr "Bildmodell för Ollama"
 
 msgid "Open"
 msgstr "Öppna"
@@ -1038,9 +573,6 @@ msgstr "Öppna loggfilen"
 msgid "Open log folder"
 msgstr "Öppna loggmappen"
 
-msgid "Open Manage link to change the approved access."
-msgstr "Öppna Hantera länk för att ändra den godkända åtkomsten."
-
 msgid "Open protected credential editor"
 msgstr "Öppna den skyddade redigeraren för autentiseringsuppgifter"
 
@@ -1050,26 +582,23 @@ msgstr "Öppna uppdateringen"
 msgid "Open watched folder"
 msgstr "Öppna den bevakade mappen"
 
-msgid "Optional fallback when you intentionally run Ollama."
-msgstr "Valfritt reservalternativ om du kör Ollama avsiktligt."
-
 msgid "Optional, server-assigned image analysis."
 msgstr "Valfri bildanalys för jobb från servern."
 
-msgid "Optional. Use {image_path}, {filename}, and {job_id}. External analyzer output is treated as untrusted JSON and validated before use. Leave blank unless you use your own local analyzer."
-msgstr "Valfritt. Använd {image_path}, {filename} och {job_id}. Det externa analysprogrammets JSON-utdata valideras före användning. Lämna tomt om du inte använder ett eget lokalt analysprogram."
+msgid ""
+"Optional. Use {image_path}, {filename}, and {job_id}. External analyzer "
+"output is treated as untrusted JSON and validated before use. Leave blank "
+"unless you use your own local analyzer."
+msgstr ""
+"Valfritt. Använd {image_path}, {filename} och {job_id}. Det externa "
+"analysprogrammets JSON-utdata valideras före användning. Lämna tomt om du "
+"inte använder ett eget lokalt analysprogram."
 
 msgid "Original ZIP is kept for manual verification."
 msgstr "Det ursprungliga ZIP-arkivet behålls för manuell kontroll."
 
-msgid "Paste"
-msgstr "Klistra in"
-
 msgid "Paste API key"
 msgstr "Klistra in API-nyckel"
-
-msgid "Paste the gallery-scoped API key before saving."
-msgstr "Klistra in API-nyckeln för det här galleriet innan du sparar."
 
 msgid "Path to a config JSON file."
 msgstr "Sökväg till en JSON-konfigurationsfil."
@@ -1083,20 +612,11 @@ msgstr "Pausa eller återuppta aktuell import"
 msgid "Pausing import…"
 msgstr "Pausar importen…"
 
-msgid "Preparing the paused import"
-msgstr "Förbereder återupptagning av importen"
-
 msgid "This import is paused. Use Resume to continue it."
 msgstr "Importen är pausad. Välj Fortsätt för att återuppta den."
 
-msgid "PDF unavailable; refresh the list."
-msgstr "PDF-filen är inte tillgänglig. Uppdatera listan."
-
 msgid "Photos"
 msgstr "Foton"
-
-msgid "PHP Gallery connection"
-msgstr "Anslutning till PHP Gallery"
 
 msgid "PHP Gallery Uploader update"
 msgstr "Uppdatering av PHP Gallery Uploader"
@@ -1107,20 +627,11 @@ msgstr "Uppdateringar för PHP Gallery Uploader"
 msgid "pip failed without output"
 msgstr "pip misslyckades utan utdata"
 
-msgid "Poll seconds when idle"
-msgstr "Kontrollintervall vid inaktivitet (s)"
-
 msgid "Preflight cancelled"
 msgstr "Förkontrollen avbröts"
 
 msgid "Preflight failed"
 msgstr "Förkontrollen misslyckades"
-
-msgid "Preflight failed: "
-msgstr "Förkontrollen misslyckades: "
-
-msgid "Preflight is still running. Review the result before starting the import."
-msgstr "Förkontrollen pågår fortfarande. Granska resultatet innan du startar importen."
 
 msgid "Preflight needs to be run again"
 msgstr "Förkontrollen behöver köras igen"
@@ -1128,50 +639,20 @@ msgstr "Förkontrollen behöver köras igen"
 msgid "Preflight running"
 msgstr "Förkontrollen pågår"
 
-msgid "Preparing installation: stopping new work and waiting for active operations..."
-msgstr "Förbereder installationen. Stoppar nya jobb och väntar på pågående arbete…"
-
 msgid "Preparing installation…"
 msgstr "Förbereder installationen…"
 
 msgid "Preparing setup…"
 msgstr "Förbereder installationsprogrammet…"
 
-msgid "Preparing the Watcher connection…"
-msgstr "Förbereder mappbevakningens anslutning…"
-
-msgid "Previous Watcher access is still being closed. Wait for confirmation, then resume Watcher."
-msgstr "Den tidigare bevakningsåtkomsten stängs fortfarande. Vänta på bekräftelsen och återuppta sedan bevakningen."
-
-msgid "private"
-msgstr "privat"
-
-msgid "public"
-msgstr "offentlig"
-
 msgid "queued"
 msgstr "i kö"
-
-msgid "rate pending"
-msgstr "beräknar hastighet"
 
 msgid "Read gallery details"
 msgstr "Läs galleriuppgifter"
 
-msgid "Read selected details"
-msgstr "Läs valda uppgifter"
-
-msgid "Reading the original creation request…"
-msgstr "Läser den ursprungliga begäran om att skapa galleriet…"
-
-msgid "Reading the selected gallery details…"
-msgstr "Läser uppgifter om det valda galleriet…"
-
 msgid "Ready for review"
 msgstr "Klar för granskning"
-
-msgid "Ready for uploads"
-msgstr "Klar för uppladdning"
 
 msgid "Ready when you are"
 msgstr "Redo"
@@ -1182,29 +663,14 @@ msgstr "Godkänn sparad länk igen"
 msgid "Recent events"
 msgstr "Senaste händelser"
 
-msgid "Reconnect and verify the created gallery first."
-msgstr "Anslut igen och verifiera först det skapade galleriet."
-
 msgid "Resume Watcher"
 msgstr "Återuppta Watcher"
 
 msgid "Reconnect saved link"
 msgstr "Återanslut sparad länk"
 
-msgid "Reconnect the selected linked gallery."
-msgstr "Återanslut till det valda länkade galleriet."
-
-msgid "Reconnect to upload"
-msgstr "Återanslut för uppladdning"
-
 msgid "Recover unfinished import"
 msgstr "Återställ oavslutad import"
-
-msgid "Recoverable import remains saved for later review."
-msgstr "Importen som kan återställas finns kvar för senare granskning."
-
-msgid "Recovered import: "
-msgstr "Återställd import: "
 
 msgid "Refresh report"
 msgstr "Uppdatera rapport"
@@ -1218,29 +684,17 @@ msgstr "Avvisade arkivposter: "
 msgid "Remember securely"
 msgstr "Spara säkert"
 
-msgid "Remote inventory reconnect seconds"
-msgstr "Väntetid före återanslutning för serverns fillista (s)"
-
-msgid "Remote preflight unavailable"
-msgstr "Serverns förkontroll är inte tillgänglig"
-
-msgid "Remove the saved local credential? The current session remains active. This does not revoke the server grant. Manage gallery links to review or revoke it."
-msgstr "Vill du ta bort de sparade lokala autentiseringsuppgifterna? Den aktuella sessionen förblir aktiv. Serverbehörigheten återkallas inte. Du kan granska eller återkalla den under Hantera gallerilänkar."
-
-msgid "Removing the saved connection…"
-msgstr "Tar bort den sparade anslutningen…"
-
-msgid "Removing the saved local link…"
-msgstr "Tar bort den lokalt sparade länken…"
+msgid ""
+"Remove the saved local credential? The current session remains active. This "
+"does not revoke the server grant. Manage gallery links to review or revoke "
+"it."
+msgstr ""
+"Vill du ta bort de sparade lokala autentiseringsuppgifterna? Den aktuella "
+"sessionen förblir aktiv. Serverbehörigheten återkallas inte. Du kan granska "
+"eller återkalla den under Hantera gallerilänkar."
 
 msgid "Repair dependencies"
 msgstr "Reparera beroenden"
-
-msgid "Replace file"
-msgstr "Ersätt fil"
-
-msgid "Replace the existing file?"
-msgstr "Vill du ersätta den befintliga filen?"
 
 msgid "Report collection failed: "
 msgstr "Det gick inte att sammanställa rapporten: "
@@ -1251,12 +705,6 @@ msgstr "Rapporten är klar · {report_count:,} tecken · skapad lokalt"
 msgid "Required dependencies are available for this Python runtime."
 msgstr "De nödvändiga beroendena finns i den här Python-miljön."
 
-msgid "Reset pending. Waiting for Watcher work to stop. You can exit and reopen WinApp to retry an interrupted reset."
-msgstr "Återställningen väntar på att mappbevakningen ska stanna. Du kan stänga och öppna WinApp igen för att återuppta en avbruten återställning."
-
-msgid "Resetting Watcher…"
-msgstr "Återställer mappbevakningen…"
-
 msgid "Restart now"
 msgstr "Starta om nu"
 
@@ -1266,20 +714,11 @@ msgstr "Starta om WinApp för att använda det valda språket."
 msgid "Restart WinApp"
 msgstr "Starta om WinApp"
 
-msgid "Restoring the approved Watcher connection…"
-msgstr "Mappbevakningens godkända anslutning återställs…"
-
-msgid "Restoring Watcher defaults…"
-msgstr "Mappbevakningens standardinställningar återställs…"
-
 msgid "Result"
 msgstr "Resultat"
 
 msgid "Result / error"
 msgstr "Resultat / fel"
-
-msgid "Resume original creation"
-msgstr "Fortsätt det ursprungliga skapandet"
 
 msgid "Resume the paused import"
 msgstr "Fortsätt den pausade importen"
@@ -1289,9 +728,6 @@ msgstr "Försök igen"
 
 msgid "Retry failed"
 msgstr "Försök igen med misslyckade objekt"
-
-msgid "Retry import"
-msgstr "Försök importera igen"
 
 msgid "Reveal"
 msgstr "Visa"
@@ -1305,17 +741,14 @@ msgstr "Granskning"
 msgid "REVIEW"
 msgstr "GRANSKA"
 
-msgid "Review this report before sharing. Credentials, local paths and URL query values are filtered. Files and photographs are not attached. Nothing is sent automatically."
-msgstr "Granska rapporten innan du delar den. Inloggningsuppgifter, lokala sökvägar och värden i URL-parametrar filtreras bort. Filer och foton bifogas inte. Inget skickas automatiskt."
-
-msgid "Revocation failed"
-msgstr "Återkallelsen misslyckades"
-
-msgid "Revoke API key"
-msgstr "Återkalla API-nyckeln"
-
-msgid "Revoke API key failed"
-msgstr "Det gick inte att återkalla API-nyckeln"
+msgid ""
+"Review this report before sharing. Credentials, local paths and URL query "
+"values are filtered. Files and photographs are not attached. Nothing is sent"
+" automatically."
+msgstr ""
+"Granska rapporten innan du delar den. Inloggningsuppgifter, lokala sökvägar "
+"och värden i URL-parametrar filtreras bort. Filer och foton bifogas inte. "
+"Inget skickas automatiskt."
 
 msgid "Revoke API key..."
 msgstr "Återkalla API-nyckeln…"
@@ -1323,23 +756,16 @@ msgstr "Återkalla API-nyckeln…"
 msgid "Revoke key…"
 msgstr "Återkalla nyckeln…"
 
-msgid "Revoke saved API key..."
-msgstr "Återkalla den sparade API-nyckeln…"
-
-msgid "Root"
-msgstr "Rot"
-
 msgid "Run one scan using saved configuration and exit."
 msgstr "Sök igenom mappen en gång med sparade inställningar och avsluta."
-
-msgid "Running"
-msgstr "Körs"
 
 msgid "Save"
 msgstr "Spara"
 
 msgid "Save or restore connection fields before revoking the saved key."
-msgstr "Spara eller återställ anslutningsfälten innan du återkallar den sparade nyckeln."
+msgstr ""
+"Spara eller återställ anslutningsfälten innan du återkallar den sparade "
+"nyckeln."
 
 msgid "Save or test the gallery connection in Settings."
 msgstr "Spara eller testa anslutningen till galleriet i Inställningar."
@@ -1356,59 +782,28 @@ msgstr "Spara inställningarna för mappbevakning"
 msgid "Saved API-key connection selected."
 msgstr "Den sparade anslutningen med API-nyckel har valts."
 
-msgid "saved flight PDF upload is running"
-msgstr "en sparad flyg-PDF laddas upp"
-
-msgid "Saved connection changed before the test could start."
-msgstr "Den sparade anslutningen ändrades innan testet kunde starta."
-
-msgid "Saved gallery access expired. Approve the link again."
-msgstr "Den sparade åtkomsten till galleriet har upphört. Godkänn länkningen igen."
-
-msgid "Saved local credential removed; the current session and server grant may still exist."
-msgstr "Den sparade inloggningsuppgiften har tagits bort från datorn. Den aktuella sessionen och serverbehörigheten kan fortfarande gälla."
-
-msgid "Saving the Watcher session before closing…"
-msgstr "Mappbevakningens session sparas innan appen stängs…"
-
-msgid "Scan folder every"
-msgstr "Sök igenom mappen var"
+msgid ""
+"Saved local credential removed; the current session and server grant may "
+"still exist."
+msgstr ""
+"Den sparade inloggningsuppgiften har tagits bort från datorn. Den aktuella "
+"sessionen och serverbehörigheten kan fortfarande gälla."
 
 msgid "seconds"
 msgstr "sekund"
 
-msgid "Select"
-msgstr "Välj"
-
 msgid "Select a job in Activity first."
 msgstr "Välj först ett jobb i Aktivitet."
 
-msgid "Select a source to build an import summary. Nothing uploads until you press Start import."
-msgstr "Välj en källa för att visa en importöversikt. Uppladdningen börjar när du trycker på Starta import."
-
-msgid "Select all"
-msgstr "Välj alla"
-
-msgid "Select an existing folder."
-msgstr "Välj en befintlig mapp."
-
-msgid "Select an item or enter a path."
-msgstr "Välj ett objekt eller ange en sökväg."
-
-msgid "Select existing files."
-msgstr "Välj befintliga filer."
-
-msgid "Select file"
-msgstr "Välj fil"
-
-msgid "Select folder"
-msgstr "Välj mapp"
+msgid ""
+"Select a source to build an import summary. Nothing uploads until you press "
+"Start import."
+msgstr ""
+"Välj en källa för att visa en importöversikt. Uppladdningen börjar när du "
+"trycker på Starta import."
 
 msgid "Select SimConnect.dll"
 msgstr "Välj SimConnect.dll"
-
-msgid "Semantic prompt"
-msgstr "Prompt för innehållsanalys"
 
 msgid "Server creates thumbnails"
 msgstr "Servern skapar miniatyrbilder"
@@ -1417,7 +812,9 @@ msgid "Server creates thumbnails."
 msgstr "Servern skapar miniatyrbilderna."
 
 msgid "Server revocation confirmed; local key cleanup needs review."
-msgstr "Servern bekräftade återkallelsen. Kontrollera att den lokala nyckeln har tagits bort."
+msgstr ""
+"Servern bekräftade återkallelsen. Kontrollera att den lokala nyckeln har "
+"tagits bort."
 
 msgid "server upload only on this PC"
 msgstr "ladda bara upp till servern på den här datorn"
@@ -1437,29 +834,14 @@ msgstr "Sparas direkt. Den första begäran om miniatyrer förblir liten."
 msgid "Could not save the thumbnail request size."
 msgstr "Det gick inte att spara antalet miniatyrer per begäran."
 
-msgid "Settings were saved, but Windows startup could not be updated. Save settings again to retry.\n\n"
-msgstr "Inställningarna sparades, men autostarten i Windows kunde inte uppdateras. Spara inställningarna igen för att göra ett nytt försök.\n\n"
-
 msgid "Settings…"
 msgstr "Inställningar…"
 
 msgid "Show"
 msgstr "Visa"
 
-msgid "simconnect"
-msgstr "SimConnect"
-
-msgid "Simconnect"
-msgstr "SimConnect"
-
-msgid "SimConnect DLL"
-msgstr "SimConnect DLL"
-
 msgid "Size"
 msgstr "Storlek"
-
-msgid "skipped"
-msgstr "hoppades över"
 
 msgid "skipped_duplicate"
 msgstr "hoppades över som dubblett"
@@ -1470,26 +852,25 @@ msgstr "fil som inte stöds hoppades över"
 msgid "Source"
 msgstr "Källa"
 
-msgid "Source deletion: Original files and ZIP archives are kept for manual verification."
-msgstr "Borttagning av källa: Originalfiler och ZIP-arkiv behålls för manuell granskning."
+msgid ""
+"Source deletion: Original files and ZIP archives are kept for manual "
+"verification."
+msgstr ""
+"Borttagning av källa: Originalfiler och ZIP-arkiv behålls för manuell "
+"granskning."
 
 msgid "staged"
 msgstr "förberedd för uppladdning"
-
-msgid "Staging cleanup age hours"
-msgstr "Rensa arbetskopior efter (tim)"
 
 msgid "Start AI metadata worker"
 msgstr "Starta AI-bearbetning av metadata"
 
 msgid "Start the installed app in the tray after Windows logon."
-msgstr "Starta den installerade appen i meddelandefältet när du loggar in i Windows."
+msgstr ""
+"Starta den installerade appen i meddelandefältet när du loggar in i Windows."
 
 msgid "Start watching"
 msgstr "Starta bevakning"
-
-msgid "Start with Windows (minimized to tray)"
-msgstr "Starta med Windows (minimerad i meddelandefältet)"
 
 msgid "Starting Watcher…"
 msgstr "Mappbevakningen startar…"
@@ -1503,29 +884,17 @@ msgstr "Status"
 msgid "Stop AI metadata worker"
 msgstr "Stoppa AI-bearbetning av metadata"
 
-msgid "Stop the watcher before changing its folder or upload policy. Changes apply when the next watcher starts."
-msgstr "Stoppa mappbevakningen innan du byter mapp eller uppladdningsregler. Ändringarna gäller nästa gång bevakningen startar."
-
-msgid "Stop Watcher and permanently forget its upload gallery, watched folder, queued work, and restart history? Watcher preferences will return to their defaults.\n\nYou will keep your screenshots, local reports, logs, and other tabs' settings. An upload already sent may still reach the gallery."
-msgstr "Vill du stoppa mappbevakningen och permanent glömma uppladdningsgalleriet, den bevakade mappen, kön och omstarthistoriken? Inställningarna för mappbevakningen återställs till standardvärdena.\n\nDina skärmbilder, lokala rapporter, loggar och inställningar på andra flikar finns kvar. En uppladdning som redan har skickats kan ändå nå galleriet."
-
-msgid "Stop Watcher before changing its folder."
-msgstr "Stoppa mappbevakningen innan du byter mapp."
+msgid ""
+"Stop Watcher and permanently forget its upload gallery, watched folder, queued work, and restart history? Watcher preferences will return to their defaults.\n"
+"\n"
+"You will keep your screenshots, local reports, logs, and other tabs' settings. An upload already sent may still reach the gallery."
+msgstr ""
+"Vill du stoppa mappbevakningen och permanent glömma uppladdningsgalleriet, den bevakade mappen, kön och omstarthistoriken? Inställningarna för mappbevakningen återställs till standardvärdena.\n"
+"\n"
+"Dina skärmbilder, lokala rapporter, loggar och inställningar på andra flikar finns kvar. En uppladdning som redan har skickats kan ändå nå galleriet."
 
 msgid "Stop watching"
 msgstr "Stoppa bevakning"
-
-msgid "Stopped"
-msgstr "Stoppad"
-
-msgid "Stopping Watcher for factory reset…"
-msgstr "Mappbevakningen stoppas så att inställningarna kan återställas…"
-
-msgid "succeeded"
-msgstr "slutfört"
-
-msgid "success"
-msgstr "lyckades"
 
 msgid "Support diagnostics"
 msgstr "Supportdiagnostik"
@@ -1533,26 +902,18 @@ msgstr "Supportdiagnostik"
 msgid "Support diagnostics…"
 msgstr "Supportdiagnostik…"
 
-msgid "Supported files found: {found}  |  Ready to upload: {ready}  |  Duplicate candidates: {duplicates}"
-msgstr "Filer som stöds: {found}  |  Klara för uppladdning: {ready}  |  Möjliga dubbletter: {duplicates}"
+msgid ""
+"Supported files found: {found}  |  Ready to upload: {ready}  |  Duplicate "
+"candidates: {duplicates}"
+msgstr ""
+"Filer som stöds: {found}  |  Klara för uppladdning: {ready}  |  Möjliga "
+"dubbletter: {duplicates}"
 
 msgid "Sync UTC time"
 msgstr "Synkronisera UTC-tid"
 
-msgid "system"
-msgstr "system"
-
-msgid "System"
-msgstr "System"
-
 msgid "Target"
 msgstr "Mål"
-
-msgid "Target gallery: "
-msgstr "Målgalleri: "
-
-msgid "Target gallery: unknown"
-msgstr "Målgalleri: okänt"
 
 msgid "Target: {gallery}"
 msgstr "Mål: {gallery}"
@@ -1563,53 +924,23 @@ msgstr "Testar"
 msgid "Text files"
 msgstr "Textfiler"
 
-msgid "The active Watcher could not be safely checkpointed. Its queue is retained; wait for recovery, then stop or retry."
-msgstr "Det gick inte att spara den aktiva mappbevakningens tillstånd på ett säkert sätt. Kön finns kvar. Vänta tills återställningen är klar och stoppa bevakningen eller försök igen."
-
-msgid "The active Watcher could not be safely prepared for restart. Keep the app open and finish or stop Watcher first."
-msgstr "Det gick inte att förbereda den aktiva mappbevakningen för omstart på ett säkert sätt. Låt appen vara öppen och slutför eller stoppa bevakningen först."
-
-msgid "The application cannot safely commit a linked upload mode."
-msgstr "Appen kan inte spara uppladdningsläget för det länkade galleriet på ett säkert sätt."
-
 msgid "The approved Photos connection could not be saved safely."
-msgstr "Det gick inte att spara den godkända anslutningen för Foton på ett säkert sätt."
+msgstr ""
+"Det gick inte att spara den godkända anslutningen för Foton på ett säkert "
+"sätt."
 
 msgid "The clipboard does not contain an API key."
 msgstr "Urklippet innehåller ingen API-nyckel."
 
-msgid "The clipboard does not contain text."
-msgstr "Urklippet innehåller ingen text."
-
-msgid "The created gallery is unavailable or its access could not be verified."
-msgstr "Det skapade galleriet är otillgängligt eller så gick det inte att verifiera åtkomsten."
-
-msgid "The created gallery verification is no longer current."
-msgstr "Verifieringen av det skapade galleriet är inte längre aktuell."
-
-msgid "The creation receipt could not be acknowledged safely."
-msgstr "Det gick inte att bekräfta skapandekvittot till servern på ett säkert sätt."
-
-msgid "The creation receipt was saved; reconnect and check its status."
-msgstr "Kvittot för skapandet sparades. Anslut igen och kontrollera statusen."
-
-msgid "The destination folder does not exist."
-msgstr "Målmappen finns inte."
-
-msgid "The gallery assigns one job at a time; this PC returns internal search metadata."
-msgstr "Galleriet tilldelar ett jobb i taget. Den här datorn skickar tillbaka metadata för intern sökning."
-
-msgid "The gallery did not approve this link."
-msgstr "Galleriet godkände inte länkningen."
+msgid ""
+"The gallery assigns one job at a time; this PC returns internal search "
+"metadata."
+msgstr ""
+"Galleriet tilldelar ett jobb i taget. Den här datorn skickar tillbaka "
+"metadata för intern sökning."
 
 msgid "The gallery request timed out."
 msgstr "Tidsgränsen för galleriförfrågan överskreds."
-
-msgid "The gallery selection changed during verification. The previous upload target remains unchanged."
-msgstr "Gallerivalet ändrades under verifieringen. Det tidigare uppladdningsmålet finns kvar."
-
-msgid "The installed application could not be verified. Open the downloaded installer manually to install this application."
-msgstr "Det gick inte att verifiera den installerade appen. Öppna det hämtade installationsprogrammet manuellt för att installera appen."
 
 msgid "The language was saved. Restart WinApp now to apply it?"
 msgstr "Språket sparades. Vill du starta om WinApp nu för att använda det?"
@@ -1617,59 +948,24 @@ msgstr "Språket sparades. Vill du starta om WinApp nu för att använda det?"
 msgid "The linking response could not be accepted."
 msgstr "Svaret på länkningen kunde inte tas emot."
 
-msgid "The original creation remains unresolved."
-msgstr "Det ursprungliga skapandet är fortfarande inte avgjort."
-
-msgid "The original gallery is temporarily unavailable. Retrying safely…"
-msgstr "Det ursprungliga galleriet är tillfälligt otillgängligt. Ett nytt säkert försök pågår…"
-
-msgid "The original key is closed. A gallery or files may already exist or old work may still be finishing. Verify it has stopped and inspect the gallery and storage before creating another."
-msgstr "Den ursprungliga nyckeln för åtgärden är stängd. Ett galleri eller filer kan redan finnas och tidigare arbete kan fortfarande pågå. Kontrollera att det har avslutats och granska galleriet och lagringen innan du skapar ett nytt."
-
-msgid "The previous preflight is stopping. Clear the selection again after it finishes."
-msgstr "Den tidigare förkontrollen håller på att stoppas. Rensa valet igen när den är klar."
-
-msgid "The previous preflight is stopping. Start preflight again when it has finished."
-msgstr "Den tidigare förkontrollen håller på att stoppas. Starta förkontrollen igen när den är klar."
-
-msgid "The saved secure reconnect could not be removed. The gallery remains connected."
-msgstr "Det gick inte att ta bort de sparade uppgifterna för säker återanslutning. Galleriet är fortfarande anslutet."
-
-msgid "The securely saved gallery connection is unavailable."
-msgstr "Den säkert sparade gallerianslutningen är inte tillgänglig."
-
-msgid "The selected gallery changed during approval."
-msgstr "Det valda galleriet ändrades under godkännandet."
-
-msgid "The selected gallery connection changed."
-msgstr "Den valda gallerianslutningen har ändrats."
-
-msgid "The selected gallery could not be verified. The previous upload target is unchanged."
-msgstr "Det gick inte att verifiera det valda galleriet. Det tidigare uppladdningsmålet finns kvar."
-
-msgid "The selected upload gallery needs a new link."
-msgstr "Det valda uppladdningsgalleriet behöver länkas på nytt."
-
-msgid "The setting was saved. Restart the application for the experimental Canvas gallery renderer to take effect."
-msgstr "Inställningen sparades. Starta om appen för att använda den experimentella Canvas-visningen av galleriet."
+msgid ""
+"The saved secure reconnect could not be removed. The gallery remains "
+"connected."
+msgstr ""
+"Det gick inte att ta bort de sparade uppgifterna för säker återanslutning. "
+"Galleriet är fortfarande anslutet."
 
 msgid "The upload observation is no longer current."
 msgstr "Den avlästa uppladdningsstatusen är inte längre aktuell."
 
-msgid "The Watcher connection could not be saved. Try again."
-msgstr "Det gick inte att spara mappbevakningens anslutning. Försök igen."
-
-msgid "These permissions include private and unpublished galleries."
-msgstr "De här behörigheterna omfattar privata och opublicerade gallerier."
-
-msgid "This installs large optional Python packages such as PyTorch and Transformers into the current Python runtime. Using those backends can later download large model files. Continue?"
-msgstr "Det här installerar stora valfria Python-paket som PyTorch och Transformers i den aktuella Python-miljön. När de används kan stora modellfiler senare hämtas. Vill du fortsätta?"
-
-msgid "This job has no queued or recoverable files to upload."
-msgstr "Det här jobbet har inga filer i kö eller filer vars uppladdning kan återupptas."
-
-msgid "This link does not include the gallery list."
-msgstr "Den här länkningen ger ingen åtkomst till gallerilistan."
+msgid ""
+"This installs large optional Python packages such as PyTorch and "
+"Transformers into the current Python runtime. Using those backends can later"
+" download large model files. Continue?"
+msgstr ""
+"Det här installerar stora valfria Python-paket som PyTorch och Transformers "
+"i den aktuella Python-miljön. När de används kan stora modellfiler senare "
+"hämtas. Vill du fortsätta?"
 
 msgid "This PC creates derivatives with server fallback."
 msgstr "Den här datorn skapar bildvarianter. Servern tar över vid behov."
@@ -1677,23 +973,18 @@ msgstr "Den här datorn skapar bildvarianter. Servern tar över vid behov."
 msgid "This PC creates thumbnails when supported"
 msgstr "Den här datorn skapar miniatyrbilder när det går"
 
-msgid "This tests the saved API key. Select the API-key connection explicitly before running this test."
-msgstr "Det här testar den sparade API-nyckeln. Välj uttryckligen anslutningen med API-nyckel innan du kör testet."
+msgid ""
+"This tests the saved API key. Select the API-key connection explicitly "
+"before running this test."
+msgstr ""
+"Det här testar den sparade API-nyckeln. Välj uttryckligen anslutningen med "
+"API-nyckel innan du kör testet."
 
 msgid "Thumbnail mode: {mode}"
 msgstr "Läge för miniatyrbilder: {mode}"
 
 msgid "Time"
 msgstr "Tid"
-
-msgid "Tkinter is not available in this Python installation."
-msgstr "Tkinter är inte tillgängligt i den här Python-installationen."
-
-msgid "Transformers caption model"
-msgstr "Modell för bildbeskrivning med Transformers"
-
-msgid "Transformers object detector"
-msgstr "Objektidentifiering med Transformers"
 
 msgid "Tries"
 msgstr "Försök"
@@ -1705,34 +996,18 @@ msgid "unknown"
 msgstr "okänd"
 
 msgid "Unlinked locally. Check Manage link to confirm server revocation."
-msgstr "Länkningen togs bort lokalt. Bekräfta återkallelsen på servern under Hantera länkning."
-
-msgid "Unlinked locally. Check Manage link to revoke access."
-msgstr "Länkningen togs bort lokalt. Återkalla åtkomsten under Hantera länkning."
-
-msgid "Unlinking gallery…"
-msgstr "Länkningen till galleriet tas bort…"
-
-msgid "unpublished"
-msgstr "opublicerad"
-
-msgid "Unsafe report directory."
-msgstr "Rapportmappen är inte säker."
+msgstr ""
+"Länkningen togs bort lokalt. Bekräfta återkallelsen på servern under Hantera"
+" länkning."
 
 msgid "Unsupported: {types}"
 msgstr "Stöds inte: {types}"
-
-msgid "Up"
-msgstr "Upp"
 
 msgid "Update"
 msgstr "Uppdatera"
 
 msgid "Update {update_available_version} available"
 msgstr "Uppdatering {update_available_version} är tillgänglig"
-
-msgid "Update {version}"
-msgstr "Uppdatering {version}"
 
 msgid "Update canceled before installation."
 msgstr "Uppdateringen avbröts före installationen."
@@ -1743,12 +1018,6 @@ msgstr "Det tog för lång tid att ladda ned installationsprogrammet."
 msgid "Changing gallery connection…"
 msgstr "Byter anslutning till galleriet…"
 
-msgid "Saved API-key mode could not be verified."
-msgstr "Anslutningen med den sparade API-nyckeln kunde inte verifieras."
-
-msgid "The saved connection changed before selection."
-msgstr "Den sparade anslutningen har ändrats under tiden."
-
 msgid "Update stopped: {detail}"
 msgstr "Uppdateringen stoppades: {detail}"
 
@@ -1758,17 +1027,18 @@ msgstr "Uppladdningsgalleri: "
 msgid "Upload gallery: not set"
 msgstr "Uppladdningsgalleri: inte valt"
 
-msgid "Upload mode was activated, but the display did not refresh. Reopen the connection view to verify the target."
-msgstr "Uppladdningsläget aktiverades, men vyn uppdaterades inte. Öppna anslutningsvyn igen för att kontrollera målet."
-
 msgid "Upload threads"
 msgstr "Uppladdningstrådar"
 
 msgid "Upload via API key"
 msgstr "Ladda upp med API-nyckel"
 
-msgid "uploaded {uploaded}, duplicate {duplicates}, failed {failed}, cancelled {cancelled}, active {active}"
-msgstr "uppladdade {uploaded}, dubbletter {duplicates}, misslyckade {failed}, avbrutna {cancelled}, aktiva {active}"
+msgid ""
+"uploaded {uploaded}, duplicate {duplicates}, failed {failed}, cancelled "
+"{cancelled}, active {active}"
+msgstr ""
+"uppladdade {uploaded}, dubbletter {duplicates}, misslyckade {failed}, "
+"avbrutna {cancelled}, aktiva {active}"
 
 msgid "Uploaded photos will be deleted from this PC."
 msgstr "Uppladdade foton tas bort från den här datorn."
@@ -1776,20 +1046,11 @@ msgstr "Uppladdade foton tas bort från den här datorn."
 msgid "uploading"
 msgstr "laddar upp"
 
-msgid "Use a gallery-scoped API key from Admin. Your password is not entered into this app."
-msgstr "Använd en API-nyckel från administrationen som är begränsad till ett galleri. Du anger inte ditt lösenord i den här appen."
-
-msgid "Use experimental virtualized Canvas rendering for photo galleries. Requires application restart."
-msgstr "Använd experimentell virtualiserad Canvas-visning för fotogallerier. Appen måste startas om."
-
 msgid "Use saved API key"
 msgstr "Använd sparad API-nyckel"
 
 msgid "Using PHP Gallery"
 msgstr "Använda PHP Gallery"
-
-msgid "UTC sync"
-msgstr "UTC-synkronisering"
 
 msgid "UTC sync stopped"
 msgstr "UTC-synkronisering stoppad"
@@ -1810,10 +1071,14 @@ msgid "AI completion was not confirmed. The claim is retained."
 msgstr "Slutförandet av AI-jobbet bekräftades inte. Övertagandet behålls."
 
 msgid "AI heartbeat authority could not be verified; job stopped."
-msgstr "AI-jobbets heartbeat-behörighet kunde inte verifieras; jobbet stoppades."
+msgstr ""
+"AI-jobbets heartbeat-behörighet kunde inte verifieras; jobbet stoppades."
 
-msgid "AI job claim was rejected or could not be verified; no result was reported."
-msgstr "AI-jobbets anspråk avvisades eller kunde inte verifieras; inget resultat rapporterades."
+msgid ""
+"AI job claim was rejected or could not be verified; no result was reported."
+msgstr ""
+"AI-jobbets anspråk avvisades eller kunde inte verifieras; inget resultat "
+"rapporterades."
 
 msgid "UTC sync is stopping"
 msgstr "UTC-synkroniseringen stoppas"
@@ -1830,95 +1095,49 @@ msgstr "validerar"
 msgid "Verifying installation…"
 msgstr "Installationen verifieras…"
 
-msgid "Verifying installer size and SHA-256..."
-msgstr "Installationsprogrammets storlek och SHA-256 verifieras…"
-
-msgid "Verifying the administrator and selected gallery…"
-msgstr "Administratören och det valda galleriet verifieras…"
-
-msgid "Verifying the created gallery before selection…"
-msgstr "Det skapade galleriet verifieras innan det väljs…"
-
-msgid "Version {version} is available (current: {current}). Update downloads and verifies Setup for manual installation; this source folder remains intact."
-msgstr "Version {version} är tillgänglig (nuvarande: {current}). Uppdateringen hämtar och verifierar installationsprogrammet för manuell installation. Den här källmappen lämnas intakt."
-
-msgid "Version {version} is available (installed: {current}). Update downloads and verifies Setup, closes this app and restarts it after installation. Windows may request administrator approval."
-msgstr "Version {version} är tillgänglig (installerad: {current}). Uppdateringen hämtar och verifierar installationsprogrammet, stänger appen och startar den igen efter installationen. Windows kan begära ett administratörsgodkännande."
-
 msgid "View"
 msgstr "Visa"
-
-msgid "Wait for API-key revocation to finish before changing connection credentials."
-msgstr "Vänta tills API-nyckeln har återkallats innan du ändrar anslutningens inloggningsuppgifter."
-
-msgid "Wait for API-key revocation to finish before changing credentials."
-msgstr "Vänta tills API-nyckeln har återkallats innan du ändrar inloggningsuppgifterna."
-
-msgid "Wait for API-key revocation to finish before changing this setting."
-msgstr "Vänta tills API-nyckeln har återkallats innan du ändrar den här inställningen."
-
-msgid "Wait for API-key revocation to finish before replacing the key."
-msgstr "Vänta tills API-nyckeln har återkallats innan du ersätter nyckeln."
-
-msgid "Wait for API-key revocation to finish before retrying an import."
-msgstr "Vänta tills API-nyckeln har återkallats innan du försöker importera igen."
-
-msgid "Wait for API-key revocation to finish before starting import preflight."
-msgstr "Vänta tills API-nyckeln har återkallats innan du startar importens förkontroll."
-
-msgid "Wait for API-key revocation to finish before starting manual import."
-msgstr "Vänta tills API-nyckeln har återkallats innan du startar manuell import."
-
-msgid "Wait for API-key revocation to finish before starting the AI metadata worker."
-msgstr "Vänta tills API-nyckeln har återkallats innan du startar AI-bearbetning av metadata."
-
-msgid "Wait for API-key revocation to finish before testing the connection."
-msgstr "Vänta tills API-nyckeln har återkallats innan du testar anslutningen."
-
-msgid "Wait for the current gallery request to finish."
-msgstr "Vänta tills den pågående galleriförfrågan är klar."
-
-msgid "Wait for the current import to stop before retrying failed items."
-msgstr "Vänta tills den pågående importen har stoppats innan du försöker igen med misslyckade objekt."
 
 msgid "Wait for the current operation to finish."
 msgstr "Vänta tills den pågående åtgärden är klar."
 
-msgid "An Import upload is active. Wait for it to finish before retrying this Watcher action."
-msgstr "En Import-uppladdning pågår. Vänta tills den är klar innan du försöker med den här Watcher-åtgärden igen."
+msgid ""
+"An Import upload is active. Wait for it to finish before retrying this "
+"Watcher action."
+msgstr ""
+"En Import-uppladdning pågår. Vänta tills den är klar innan du försöker med "
+"den här Watcher-åtgärden igen."
 
-msgid "Settings are saving changes. Wait for storage to finish before retrying this Watcher action."
-msgstr "Inställningarna sparas. Vänta tills sparandet är klart innan du försöker med den här Watcher-åtgärden igen."
+msgid ""
+"Settings are saving changes. Wait for storage to finish before retrying this"
+" Watcher action."
+msgstr ""
+"Inställningarna sparas. Vänta tills sparandet är klart innan du försöker med"
+" den här Watcher-åtgärden igen."
 
-msgid "A Flight report is being generated. Wait for it to finish before retrying this Watcher action."
-msgstr "En flygrapport skapas. Vänta tills den är klar innan du försöker med den här Watcher-åtgärden igen."
+msgid ""
+"A Flight report is being generated. Wait for it to finish before retrying "
+"this Watcher action."
+msgstr ""
+"En flygrapport skapas. Vänta tills den är klar innan du försöker med den här"
+" Watcher-åtgärden igen."
 
-msgid "A Photos operation is active. Wait for it to finish before retrying this Watcher action."
-msgstr "En Fotos-åtgärd pågår. Vänta tills den är klar innan du försöker med den här Watcher-åtgärden igen."
+msgid ""
+"A Photos operation is active. Wait for it to finish before retrying this "
+"Watcher action."
+msgstr ""
+"En Fotos-åtgärd pågår. Vänta tills den är klar innan du försöker med den här"
+" Watcher-åtgärden igen."
 
-msgid "An update is in progress. Wait for it to finish before retrying this Watcher action."
-msgstr "En uppdatering pågår. Vänta tills den är klar innan du försöker med den här Watcher-åtgärden igen."
-
-msgid "Import details are still loading. Wait for them to finish before starting the upload."
-msgstr "Importinformationen läses in. Vänta tills den är klar innan du startar uppladdningen."
-
-msgid "Wait for the previous gallery verification to finish."
-msgstr "Vänta tills den föregående galleriverifieringen är klar."
-
-msgid "Wait for the remaining work to finish before restarting."
-msgstr "Vänta tills det återstående arbetet är klart innan du startar om."
-
-msgid "Wait for the update operation to finish before restarting."
-msgstr "Vänta tills uppdateringen är klar innan du startar om."
+msgid ""
+"An update is in progress. Wait for it to finish before retrying this Watcher"
+" action."
+msgstr ""
+"En uppdatering pågår. Vänta tills den är klar innan du försöker med den här "
+"Watcher-åtgärden igen."
 
 msgid "Waiting for uploader to close…"
 msgstr "Väntar på att uppladdaren ska avslutas…"
-
-msgid "warning"
-msgstr "varning"
-
-msgid "warnings"
-msgstr "varningar"
 
 msgid "Warnings: {details}"
 msgstr "Varningar: {details}"
@@ -1929,20 +1148,11 @@ msgstr "Bevaka mapp"
 msgid "WATCH FOLDER"
 msgstr "BEVAKAD MAPP"
 
-msgid "watch-folder uploader is running"
-msgstr "uppladdning från den bevakade mappen pågår"
-
-msgid "watcher"
-msgstr "mappbevakning"
-
 msgid "Watcher"
 msgstr "Mappbevakning"
 
 msgid "Watcher access could not be closed. Retry."
 msgstr "Det gick inte att avsluta mappbevakningens åtkomst. Försök igen."
-
-msgid "Watcher access could not be closed. Review the saved session."
-msgstr "Det gick inte att avsluta mappbevakningens åtkomst. Granska den sparade sessionen."
 
 msgid "Watcher behavior"
 msgstr "Mappbevakningens beteende"
@@ -1962,35 +1172,15 @@ msgstr "Hjälp med mappbevakning"
 msgid "Watcher is still running"
 msgstr "Mappbevakningen pågår fortfarande"
 
-msgid "Watcher is still running after a startup error. Its current work is retained; check its status before retrying."
-msgstr "Mappbevakningen kör fortfarande efter ett startfel. Det aktuella arbetet behålls; kontrollera statusen innan du försöker igen."
-
-msgid "Watcher stopped after a startup error. Review its final status before retrying."
-msgstr "Mappbevakningen stoppades efter ett startfel. Granska slutstatusen innan du försöker igen."
-
-msgid "The previous Watcher target cleanup is incomplete. Review Watcher status before retrying."
-msgstr "Rensningen av det föregående mappbevakningsmålet är inte klar. Kontrollera statusen innan du försöker igen."
-
 msgid "WATCHER PREFERENCES"
 msgstr "INSTÄLLNINGAR FÖR MAPPBEVAKNING"
 
 msgid "Watcher preparation started."
 msgstr "Förberedelsen av mappbevakningen har startat."
 
-msgid "Watcher remains open"
-msgstr "Mappbevakningen är fortfarande öppen"
-
 msgid "Watcher reset complete. Choose a connection and folder to start."
-msgstr "Mappbevakningen återställdes. Välj en anslutning och en mapp för att börja."
-
-msgid "Watcher reset could not be saved. Retry factory reset."
-msgstr "Det gick inte att spara återställningen av mappbevakningen. Försök igen."
-
-msgid "Watcher reset could not finish. Retry factory reset or see Support diagnostics."
-msgstr "Det gick inte att slutföra återställningen av mappbevakningen. Försök igen eller öppna Supportdiagnostik."
-
-msgid "Watcher reset required"
-msgstr "Mappbevakningen behöver återställas"
+msgstr ""
+"Mappbevakningen återställdes. Välj en anslutning och en mapp för att börja."
 
 msgid "Watcher settings"
 msgstr "Inställningar för mappbevakning"
@@ -1998,26 +1188,15 @@ msgstr "Inställningar för mappbevakning"
 msgid "Watcher settings…"
 msgstr "Inställningar för mappbevakning…"
 
-msgid "Watcher state"
-msgstr "Mappbevakningens status"
-
 msgid "Watcher stopped"
 msgstr "Mappbevakningen har stoppats"
 
 msgid "Windows restart required. Restart Windows before opening the uploader."
-msgstr "Windows måste startas om. Starta om Windows innan du öppnar uppladdaren."
-
-msgid "Windows startup"
-msgstr "Autostart i Windows"
-
-msgid "Yes"
-msgstr "Ja"
+msgstr ""
+"Windows måste startas om. Starta om Windows innan du öppnar uppladdaren."
 
 msgid "Your gallery on autopilot"
 msgstr "Ditt galleri på autopilot"
-
-msgid "Zero-shot object labels such as person, bridge, guitar, house."
-msgstr "Objektidentifiering utan träningsexempel, till exempel person, bro, gitarr eller hus."
 
 msgid "ZIP"
 msgstr "ZIP"
@@ -2025,47 +1204,26 @@ msgstr "ZIP"
 msgid "ZIP archives"
 msgstr "ZIP-arkiv"
 
-msgid "ZIP max compression ratio"
-msgstr "Högsta kompressionsgrad för ZIP"
-
-msgid "ZIP max entries"
-msgstr "Högsta antal poster i ZIP"
-
-msgid "ZIP max single file GiB"
-msgstr "Högsta storlek på en fil i ZIP (GiB)"
-
-msgid "ZIP max total uncompressed GiB"
-msgstr "Högsta sammanlagda storlek efter uppackning av ZIP (GiB)"
-
-msgid "ZIP: "
-msgstr "ZIP: "
-
-msgid "Custom SimConnect.dll"
-msgstr "Egen SimConnect.dll"
-
 msgid "API key configured and saved"
 msgstr "API-nyckeln är konfigurerad och sparad"
 
 msgid "API key or gallery URL changed, not saved"
-msgstr "API-nyckeln eller galleriets URL har ändrats och har ännu inte sparats"
+msgstr ""
+"API-nyckeln eller galleriets URL har ändrats och har ännu inte sparats"
 
-msgid "Finishing accepted work. Open Flight progress for the current stage; the key is retained until required work is confirmed."
-msgstr "Godkända jobb slutförs. Öppna Flygförlopp för att se aktuellt steg. Nyckeln sparas tills alla obligatoriska jobb har bekräftats."
+msgid ""
+"Revocation unavailable because the connection fields contain unsaved "
+"changes. Save or restore the saved connection first."
+msgstr ""
+"Nyckeln kan inte återkallas eftersom anslutningsfälten har osparade "
+"ändringar. Spara ändringarna eller återställ den sparade anslutningen först."
 
-msgid "Revoke will stop and finish: {operations}."
-msgstr "Återkallelsen stoppar och slutför följande åtgärder: {operations}."
-
-msgid "Revocation unavailable because the connection fields contain unsaved changes. Save or restore the saved connection first."
-msgstr "Nyckeln kan inte återkallas eftersom anslutningsfälten har osparade ändringar. Spara ändringarna eller återställ den sparade anslutningen först."
-
-msgid "API key can be revoked now. Revocation is permanent for this key and removes it from the local configuration after server confirmation."
-msgstr "API-nyckeln kan nu återkallas permanent. När servern har bekräftat det tas nyckeln bort från de lokala inställningarna."
-
-msgid "Paste a gallery-scoped API key generated in PHP Gallery Admin before testing or uploading."
-msgstr "Klistra in en API-nyckel från administrationen i PHP Gallery som är begränsad till ett galleri innan du testar eller laddar upp."
-
-msgid "PHP Gallery uploader{update} | watch {watch} | import {importing} | AI {ai} | failures {failures}"
-msgstr "PHP Gallery{update} | bevakning {watch} | import {importing} | AI {ai} | fel {failures}"
+msgid ""
+"Paste a gallery-scoped API key generated in PHP Gallery Admin before testing"
+" or uploading."
+msgstr ""
+"Klistra in en API-nyckel från administrationen i PHP Gallery som är "
+"begränsad till ett galleri innan du testar eller laddar upp."
 
 msgid "UTC sync connected: {simulator}"
 msgstr "UTC-synkronisering ansluten: {simulator}"
@@ -2094,47 +1252,40 @@ msgstr "UTC-tiden stämmer"
 msgid "Could not close the UTC connection"
 msgstr "Det gick inte att stänga anslutningen för UTC-synkronisering"
 
-msgid "AI metadata worker is processing a job"
-msgstr "AI bearbetar metadata"
-
 msgid "Manage link"
 msgstr "Hantera länkning"
 
 msgid "Choose gallery"
 msgstr "Välj galleri"
 
-msgid "Standard access"
-msgstr "Standardåtkomst"
-
-msgid "Password protected"
-msgstr "Lösenordsskyddat"
-
 msgid "Listed"
 msgstr "Listat"
-
-msgid "Unlisted"
-msgstr "Olistat"
-
-msgid "The gallery returned HTTP {status} with an HTML response."
-msgstr "Galleriet returnerade HTTP {status} med ett HTML-svar."
-
-msgid "The gallery returned HTTP {status}."
-msgstr "Galleriet returnerade HTTP {status}."
 
 msgid "PHP Gallery uploader"
 msgstr "Uppladdning till PHP Gallery"
 
-msgid "Linked upload recovery requires manual review; database absence does not prove failure."
-msgstr "Återställningen av uppladdningen till det länkade galleriet behöver granskas manuellt. En saknad databaspost visar inte att uppladdningen misslyckades."
+msgid ""
+"Linked upload recovery requires manual review; database absence does not "
+"prove failure."
+msgstr ""
+"Återställningen av uppladdningen till det länkade galleriet behöver granskas"
+" manuellt. En saknad databaspost visar inte att uppladdningen misslyckades."
 
 msgid "Gallery authorization could not be verified; AI heartbeat stopped."
-msgstr "Det gick inte att verifiera galleribehörigheten. De regelbundna livstecknen för AI-jobbet har stoppats."
+msgstr ""
+"Det gick inte att verifiera galleribehörigheten. De regelbundna livstecknen "
+"för AI-jobbet har stoppats."
 
-msgid "AI heartbeat request is still active; worker and mode access remain held."
-msgstr "AI-begäran om livstecken pågår fortfarande; worker och åtkomst till läget är fortsatt spärrade."
+msgid ""
+"AI heartbeat request is still active; worker and mode access remain held."
+msgstr ""
+"AI-begäran om livstecken pågår fortfarande; worker och åtkomst till läget är"
+" fortsatt spärrade."
 
 msgid "Wait for the active Import upload to finish before starting capture."
-msgstr "Vänta tills den aktiva Import-uppladdningen är klar innan bevakningen startas."
+msgstr ""
+"Vänta tills den aktiva Import-uppladdningen är klar innan bevakningen "
+"startas."
 
 msgid "Wait for the update operation to finish before starting capture."
 msgstr "Vänta tills uppdateringen är klar innan bevakningen startas."
@@ -2149,13 +1300,16 @@ msgid "Watcher stop saved; pending uploads were retained."
 msgstr "Watcher-stoppet sparades; väntande uppladdningar behölls."
 
 msgid "Watcher stop saved; an in-flight upload is still finishing."
-msgstr "Watcher-stoppet sparades; en pågående uppladdning slutförs fortfarande."
+msgstr ""
+"Watcher-stoppet sparades; en pågående uppladdning slutförs fortfarande."
 
 msgid "Saving the Watcher stop; pending uploads remain protected."
 msgstr "Watcher-stoppet sparas; väntande uppladdningar är fortsatt skyddade."
 
 msgid "Gallery authorization could not be verified; AI worker stopped."
-msgstr "Det gick inte att verifiera galleribehörigheten. AI-bearbetningen av metadata har stoppats."
+msgstr ""
+"Det gick inte att verifiera galleribehörigheten. AI-bearbetningen av "
+"metadata har stoppats."
 
 msgid "AI metadata worker is disabled in configuration."
 msgstr "AI-bearbetning av metadata är avstängd i inställningarna."
@@ -2176,10 +1330,15 @@ msgid "Queue refresh merged with the pending request."
 msgstr "Begäran om att uppdatera kön slogs ihop med den väntande begäran."
 
 msgid "Queue refresh requested; FIFO and retry deadlines retained."
-msgstr "Köuppdatering begärdes. FIFO-ordningen och tiderna för nya försök finns kvar."
+msgstr ""
+"Köuppdatering begärdes. FIFO-ordningen och tiderna för nya försök finns "
+"kvar."
 
-msgid "Watcher session was explicitly force-finished; pending sources remain retained."
-msgstr "Mappbevakningens session tvångsavslutades. Väntande källfiler finns kvar."
+msgid ""
+"Watcher session was explicitly force-finished; pending sources remain "
+"retained."
+msgstr ""
+"Mappbevakningens session tvångsavslutades. Väntande källfiler finns kvar."
 
 msgid "Queue persistence needs recovery; sources retained."
 msgstr "Den sparade kön behöver återställas. Källfilerna finns kvar."
@@ -2188,133 +1347,62 @@ msgid "Watcher stopped; pending photographs are retained."
 msgstr "Mappbevakningen har stoppats. Väntande foton finns kvar."
 
 msgid "Confirmed upload retained; optional cleanup failed."
-msgstr "Den bekräftade uppladdningen finns kvar. Den valfria rensningen misslyckades."
+msgstr ""
+"Den bekräftade uppladdningen finns kvar. Den valfria rensningen "
+"misslyckades."
 
 msgid "Manual import paused. In-flight requests may still finish."
-msgstr "Den manuella importen har pausats. Pågående förfrågningar kan fortfarande slutföras."
+msgstr ""
+"Den manuella importen har pausats. Pågående förfrågningar kan fortfarande "
+"slutföras."
 
 msgid "Manual import paused after the current upload settled."
-msgstr "Den manuella importen pausades när den pågående uppladdningen avslutades."
+msgstr ""
+"Den manuella importen pausades när den pågående uppladdningen avslutades."
 
 msgid "Manual import resumed."
 msgstr "Den manuella importen har återupptagits."
 
-msgid "Import staging sources retained; safe automatic deletion requires server-bound operation receipts."
-msgstr "Importens källfiler finns kvar. Säker automatisk borttagning kräver åtgärdskvitton som är knutna till servern."
+msgid ""
+"Import staging sources retained; safe automatic deletion requires server-"
+"bound operation receipts."
+msgstr ""
+"Importens källfiler finns kvar. Säker automatisk borttagning kräver "
+"åtgärdskvitton som är knutna till servern."
 
-msgid "Legacy upload cannot verify the destination for ZIP cleanup; the source ZIP is retained."
-msgstr "Det äldre uppladdningsläget kan inte verifiera målet för ZIP-rensningen. ZIP-källfilen finns kvar."
+msgid ""
+"Legacy upload cannot verify the destination for ZIP cleanup; the source ZIP "
+"is retained."
+msgstr ""
+"Det äldre uppladdningsläget kan inte verifiera målet för ZIP-rensningen. "
+"ZIP-källfilen finns kvar."
 
 msgid "Linked import requires a durable item recovery record."
-msgstr "Import till ett länkat galleri kräver en beständig återställningspost för objektet."
+msgstr ""
+"Import till ett länkat galleri kräver en beständig återställningspost för "
+"objektet."
 
 msgid "No manual upload files were selected."
 msgstr "Inga filer valdes för manuell uppladdning."
 
-msgid "Linked inventory preload incomplete; individual files will be rechecked."
-msgstr "Filförteckningen för det länkade galleriet lästes inte in helt. Enskilda filer kontrolleras igen."
+msgid ""
+"Linked inventory preload incomplete; individual files will be rechecked."
+msgstr ""
+"Filförteckningen för det länkade galleriet lästes inte in helt. Enskilda "
+"filer kontrolleras igen."
 
-msgid "Local thumbnails are unavailable; falling back to server-side thumbnail generation."
+msgid ""
+"Local thumbnails are unavailable; falling back to server-side thumbnail "
+"generation."
 msgstr "Det går inte att skapa miniatyrbilder lokalt. Servern skapar dem."
 
 msgid "Linked recovery marker could not be refreshed."
-msgstr "Det gick inte att uppdatera återställningsmarkören för det länkade galleriet."
+msgstr ""
+"Det gick inte att uppdatera återställningsmarkören för det länkade "
+"galleriet."
 
 msgid "Linked gallery recovery state is unavailable."
 msgstr "Återställningsstatusen för det länkade galleriet är inte tillgänglig."
-
-msgid "Idle"
-msgstr "Vilande"
-
-msgid "Detected"
-msgstr "Upptäckt"
-
-msgid "Waiting for the file to settle"
-msgstr "Väntar på att filen ska sluta ändras"
-
-msgid "Preparing"
-msgstr "Förbereder"
-
-msgid "Checking the gallery inventory"
-msgstr "Kontrollerar filförteckningen i galleriet"
-
-msgid "Waiting to retry"
-msgstr "Väntar på ett nytt försök"
-
-msgid "Gallery access required"
-msgstr "Galleriåtkomst krävs"
-
-msgid "Upload outcome uncertain"
-msgstr "Uppladdningens resultat är osäkert"
-
-msgid "Blocked"
-msgstr "Blockerad"
-
-msgid "Confirmed"
-msgstr "Bekräftad"
-
-msgid "Unknown state"
-msgstr "Okänd status"
-
-msgid "Watching {folder}"
-msgstr "Bevakar mappen: {folder}"
-
-msgid "Already in the gallery: {filename}"
-msgstr "Finns redan i galleriet: {filename}"
-
-msgid "Manual import started. Files: {count}"
-msgstr "Manuell import startad. Filer: {count}"
-
-msgid "Manual import finished."
-msgstr "Den manuella importen har slutförts."
-
-msgid "Manual import stopped."
-msgstr "Den manuella importen har stoppats."
-
-msgid "Uploaded file: {filename}"
-msgstr "Uppladdad fil: {filename}"
-
-msgid "Upload in progress"
-msgstr "Uppladdning pågår"
-
-msgid "Enter a valid scan interval and file stability time."
-msgstr "Ange ett giltigt sökintervall och hur länge filen måste vara oförändrad."
-
-msgid "Timing, worker, archive-safety, and AI numeric settings must contain valid numbers."
-msgstr "Tidsvärden, antal arbetare, arkivgränser och numeriska AI-inställningar måste innehålla giltiga tal."
-
-msgid "Gallery URL must use HTTP or HTTPS and contain a valid host."
-msgstr "Galleriets URL måste använda HTTP eller HTTPS och innehålla ett giltigt värdnamn."
-
-msgid "Wait for the Watcher restart checkpoint to finish."
-msgstr "Vänta tills mappbevakningen har sparat sitt tillstånd inför omstarten."
-
-msgid "Finish the current Watcher capture before changing its gallery."
-msgstr "Slutför mappbevakningens pågående session innan du byter galleri."
-
-msgid "Wait for the current Watcher, import or flight work to stop."
-msgstr "Vänta tills pågående mappbevakning, import eller flygarbete har stoppats."
-
-msgid "Upload settings could not be verified. Restart WinApp and try again."
-msgstr "Det gick inte att verifiera uppladdningsinställningarna. Starta om WinApp och försök igen."
-
-msgid "Continue the current uploads in Watcher before changing the upload gallery."
-msgstr "Återuppta pågående uppladdningar i Mappbevakning innan du byter uppladdningsgalleri."
-
-msgid "Review unfinished imports in Activity before changing the upload target."
-msgstr "Granska oavslutade importer under Aktivitet innan du ändrar uppladdningsmålet."
-
-msgid "Local upload history exceeds the safe size limit. Review Activity."
-msgstr "Den lokala uppladdningshistoriken överskrider den säkra storleksgränsen. Granska Aktivitet."
-
-msgid "Local upload history could not be verified. Review Activity."
-msgstr "Det gick inte att verifiera den lokala uppladdningshistoriken. Granska Aktivitet."
-
-msgid "{confirmed} confirmed / {skipped} skipped"
-msgstr "{confirmed} bekräftade / {skipped} överhoppade"
-
-msgid "See Support diagnostics for details."
-msgstr "Mer information finns i Supportdiagnostik."
 
 msgid "Select a report language or disable reports."
 msgstr "Välj ett rapportspråk eller stäng av rapporterna."
@@ -2328,11 +1416,19 @@ msgstr "meddelandefältet är tillgängligt"
 msgid "tray unavailable"
 msgstr "meddelandefältet är inte tillgängligt"
 
-msgid "Client-side thumbnails available. Python {version}: {executable}. Pillow: {pillow_version}; {tray_status}."
-msgstr "Miniatyrbilder kan skapas lokalt. Python {version}: {executable}. Pillow: {pillow_version}, {tray_status}."
+msgid ""
+"Client-side thumbnails available. Python {version}: {executable}. Pillow: "
+"{pillow_version}; {tray_status}."
+msgstr ""
+"Miniatyrbilder kan skapas lokalt. Python {version}: {executable}. Pillow: "
+"{pillow_version}, {tray_status}."
 
-msgid "Client-side thumbnails unavailable for this Python runtime: {executable}. Python {version}; {tray_status}."
-msgstr "Den här Python-miljön kan inte skapa miniatyrbilder lokalt: {executable}. Python {version}, {tray_status}."
+msgid ""
+"Client-side thumbnails unavailable for this Python runtime: {executable}. "
+"Python {version}; {tray_status}."
+msgstr ""
+"Den här Python-miljön kan inte skapa miniatyrbilder lokalt: {executable}. "
+"Python {version}, {tray_status}."
 
 msgid "Required dependencies are bundled with this application."
 msgstr "De paket som behövs ingår i appen."
@@ -2340,8 +1436,13 @@ msgstr "De paket som behövs ingår i appen."
 msgid "Bundled dependencies are unavailable. Reinstall PHP Gallery Uploader."
 msgstr "Paketen som ingår i appen är inte tillgängliga. Installera om WinApp."
 
-msgid "The standalone installer cannot install Python packages. Use Ollama or an external analyzer, or run the Python source version to use Transformers."
-msgstr "Den fristående installationen kan inte installera Python-paket. Använd Ollama eller ett externt analysprogram. Kör appen från Python-källkoden om du vill använda Transformers."
+msgid ""
+"The standalone installer cannot install Python packages. Use Ollama or an "
+"external analyzer, or run the Python source version to use Transformers."
+msgstr ""
+"Den fristående installationen kan inte installera Python-paket. Använd "
+"Ollama eller ett externt analysprogram. Kör appen från Python-källkoden om "
+"du vill använda Transformers."
 
 msgid "Bundled dependencies"
 msgstr "Paket som ingår i appen"
@@ -2349,20 +1450,11 @@ msgstr "Paket som ingår i appen"
 msgid "AI"
 msgstr "AI"
 
-msgid "Active backend: {backend}"
-msgstr "Aktiv backend: {backend}"
-
-msgid "Cancel pending change"
-msgstr "Avbryt väntande ändring"
-
 msgid "Checking for updates…"
 msgstr "Söker efter uppdateringar…"
 
 msgid "Could not check for updates."
 msgstr "Det gick inte att söka efter uppdateringar."
-
-msgid "Could not save the GUI backend."
-msgstr "Det gick inte att spara GUI-backend."
 
 msgid "Diagnostics copied."
 msgstr "Diagnostiken har kopierats."
@@ -2370,20 +1462,11 @@ msgstr "Diagnostiken har kopierats."
 msgid "Disconnect"
 msgstr "Koppla från"
 
-msgid "GUI backend"
-msgstr "GUI-backend"
-
-msgid "GUI backend settings…"
-msgstr "Inställningar för GUI-backend…"
-
 msgid "Gallery"
 msgstr "Galleri"
 
 msgid "Gallery connection is unavailable."
 msgstr "Gallerianslutningen är inte tillgänglig."
-
-msgid "Interface"
-msgstr "Gränssnitt"
 
 msgid "Link a gallery or open local photos."
 msgstr "Anslut ett galleri eller öppna lokala foton."
@@ -2421,26 +1504,11 @@ msgstr "Fotot gick inte att läsa in."
 msgid "Photos loading progress"
 msgstr "Förlopp för fotoinläsning"
 
-msgid "Qt / PySide6"
-msgstr "Qt / PySide6"
-
-msgid "Qt dependencies could not load. WinApp opened with Legacy Tk. Install the optional Qt requirements for this Python and retry in Settings."
-msgstr "Qt-beroendena kunde inte läsas in. WinApp öppnades med Legacy Tk. Installera de valfria Qt-paketen för detta Python och försök igen i Inställningar."
-
-msgid "Qt did not become ready. WinApp opened with Legacy Tk. Review the WinApp log and retry or cancel the change in Settings."
-msgstr "Qt blev inte redo. WinApp öppnades med Legacy Tk. Granska WinApp-loggen och försök igen eller avbryt ändringen i Inställningar."
-
-msgid "Qt is available in the source launcher with the optional Qt requirements."
-msgstr "Qt är tillgängligt vid start från källkod med de valfria Qt-paketen."
-
 msgid "Refresh"
 msgstr "Uppdatera"
 
 msgid "Reports"
 msgstr "Rapporter"
-
-msgid "Restart required for {backend}."
-msgstr "Omstart krävs för {backend}."
 
 msgid "Saved history could not be read."
 msgstr "Den sparade historiken gick inte att läsa."
@@ -2499,13 +1567,6 @@ msgstr "Hämta uppdatering"
 msgid "Install update"
 msgstr "Installera uppdatering"
 
-
-msgid "The GUI backend was saved. Restart WinApp now to apply it?"
-msgstr "GUI-backend har sparats. Vill du starta om WinApp nu för att tillämpa det?"
-
-msgid "Legacy Tk"
-msgstr "Legacy Tk"
-
 msgid "Update available: {version}"
 msgstr "Uppdatering tillgänglig: {version}"
 
@@ -2523,12 +1584,6 @@ msgstr "WinApp avslutas när det pågående arbetet är klart."
 
 msgid "WinApp will restart when the current work is complete."
 msgstr "WinApp startas om när det pågående arbetet är klart."
-
-msgid "Finish the current work in Legacy Tk before switching to Qt."
-msgstr "Slutför pågående arbete i Legacy Tk innan du byter till Qt."
-
-msgid "Use a GUI backend for this launch only."
-msgstr "Använd en GUI-backend endast för den här starten."
 
 msgid "API key entered but not saved."
 msgstr "API-nyckeln har angetts men ännu inte sparats."
@@ -2551,8 +1606,11 @@ msgstr "Anslutningen med den sparade API-nyckeln har valts."
 msgid "Local photos"
 msgstr "Lokala foton"
 
-msgid "Enable the AI worker in Settings and verify the saved gallery connection."
-msgstr "Aktivera AI-arbetaren i Inställningar och verifiera den sparade gallerianslutningen."
+msgid ""
+"Enable the AI worker in Settings and verify the saved gallery connection."
+msgstr ""
+"Aktivera AI-arbetaren i Inställningar och verifiera den sparade "
+"gallerianslutningen."
 
 msgid "Select a gallery connection to start an import."
 msgstr "Välj en gallerianslutning för att starta en import."
@@ -2563,29 +1621,68 @@ msgstr "Ingen mapp har valts för bevakning."
 msgid "Continue"
 msgstr "Fortsätt"
 
-msgid "Capture history is nearing its safe capacity. Finish or review retained work."
-msgstr "Inspelningshistoriken närmar sig sin säkra kapacitet. Avsluta inspelningen eller granska sparat arbete."
+msgid ""
+"Capture history is nearing its safe capacity. Finish or review retained "
+"work."
+msgstr ""
+"Inspelningshistoriken närmar sig sin säkra kapacitet. Avsluta inspelningen "
+"eller granska sparat arbete."
 
-msgid "Earlier capture handoff could not be verified. Review retained capture history before starting another session."
-msgstr "Överlämningen från den tidigare inspelningen kunde inte verifieras. Granska sparad inspelningshistorik innan en ny session startas."
+msgid ""
+"Earlier capture handoff could not be verified. Review retained capture "
+"history before starting another session."
+msgstr ""
+"Överlämningen från den tidigare inspelningen kunde inte verifieras. Granska "
+"sparad inspelningshistorik innan en ny session startas."
 
-msgid "Watcher reached its safe capture capacity. Keep the original photos and review this exact session. Use ordinary Import only for photos confirmed absent from its accepted FIFO. To continue with Watcher, start in a separate empty folder, wait for the initial scan to finish, then add only those confirmed never-admitted originals."
-msgstr "Watcher har nått sin säkra inspelningskapacitet. Behåll originalfotona och granska exakt den här sessionen. Använd vanlig Import endast för foton som har bekräftats saknas i den accepterade kön. Om du vill fortsätta med Watcher startar du i en separat tom mapp, väntar tills den första genomsökningen är klar och lägger sedan endast till de bekräftat aldrig antagna originalen."
+msgid ""
+"Watcher reached its safe capture capacity. Keep the original photos and "
+"review this exact session. Use ordinary Import only for photos confirmed "
+"absent from its accepted FIFO. To continue with Watcher, start in a separate"
+" empty folder, wait for the initial scan to finish, then add only those "
+"confirmed never-admitted originals."
+msgstr ""
+"Watcher har nått sin säkra inspelningskapacitet. Behåll originalfotona och "
+"granska exakt den här sessionen. Använd vanlig Import endast för foton som "
+"har bekräftats saknas i den accepterade kön. Om du vill fortsätta med "
+"Watcher startar du i en separat tom mapp, väntar tills den första "
+"genomsökningen är klar och lägger sedan endast till de bekräftat aldrig "
+"antagna originalen."
 
-msgid "Both capacity handoff records failed. Keep this exact session open and its original photos for review; the durable active-folder protection still blocks overlapping Watcher starts. Use ordinary Import only for photos confirmed absent from this session’s accepted FIFO."
-msgstr "Båda överlämningsposterna för kapaciteten misslyckades. Behåll exakt den här sessionen öppen och originalfotona för granskning; det beständiga mappskyddet blockerar fortfarande överlappande Watcher-starter. Använd vanlig Import endast för foton som har bekräftats saknas i sessionens accepterade kö."
+msgid ""
+"Both capacity handoff records failed. Keep this exact session open and its "
+"original photos for review; the durable active-folder protection still "
+"blocks overlapping Watcher starts. Use ordinary Import only for photos "
+"confirmed absent from this session’s accepted FIFO."
+msgstr ""
+"Båda överlämningsposterna för kapaciteten misslyckades. Behåll exakt den här"
+" sessionen öppen och originalfotona för granskning; det beständiga "
+"mappskyddet blockerar fortfarande överlappande Watcher-starter. Använd "
+"vanlig Import endast för foton som har bekräftats saknas i sessionens "
+"accepterade kö."
 
-msgid "The profile capacity registry could not be saved, but this session’s safety record was retained. Keep this exact session open until registry confirmation. Use ordinary Import only for photos confirmed absent from its accepted FIFO."
-msgstr "Profilens kapacitetsregister kunde inte sparas, men sessionens säkerhetspost finns kvar. Behåll exakt den här sessionen öppen tills registret har bekräftats. Använd vanlig Import endast för foton som har bekräftats saknas i den accepterade kön."
+msgid ""
+"The profile capacity registry could not be saved, but this session’s safety "
+"record was retained. Keep this exact session open until registry "
+"confirmation. Use ordinary Import only for photos confirmed absent from its "
+"accepted FIFO."
+msgstr ""
+"Profilens kapacitetsregister kunde inte sparas, men sessionens säkerhetspost"
+" finns kvar. Behåll exakt den här sessionen öppen tills registret har "
+"bekräftats. Använd vanlig Import endast för foton som har bekräftats saknas "
+"i den accepterade kön."
 
-msgid "Import is waiting for its original upload transport to finish; writer ownership is retained."
-msgstr "Importen väntar på att den ursprungliga överföringen ska avslutas; skrivägarskapet behålls."
+msgid ""
+"Import is waiting for its original upload transport to finish; writer "
+"ownership is retained."
+msgstr ""
+"Importen väntar på att den ursprungliga överföringen ska avslutas; "
+"skrivägarskapet behålls."
 
-msgid "Cancellation requested. Waiting for the current local operation to finish."
-msgstr "Avbrytning begärd. Väntar på att den pågående lokala åtgärden ska slutföras."
-
-msgid "Watcher preparation cancelled."
-msgstr "Förberedelsen av Watcher avbröts."
+msgid ""
+"Cancellation requested. Waiting for the current local operation to finish."
+msgstr ""
+"Avbrytning begärd. Väntar på att den pågående lokala åtgärden ska slutföras."
 
 msgid "Cancel Watcher preparation"
 msgstr "Avbryt förberedelsen av Watcher"
@@ -2593,14 +1690,25 @@ msgstr "Avbryt förberedelsen av Watcher"
 msgid "Watcher startup cancelled before a session was prepared."
 msgstr "Watcher-starten avbröts innan en session förbereddes."
 
-msgid "Watcher startup is being published. Cancellation is too late; its owner remains active."
-msgstr "Watcher-starten sparas. Det är för sent att avbryta; ägaren är fortfarande aktiv."
+msgid ""
+"Watcher startup is being published. Cancellation is too late; its owner "
+"remains active."
+msgstr ""
+"Watcher-starten sparas. Det är för sent att avbryta; ägaren är fortfarande "
+"aktiv."
 
-msgid "This folder overlaps an earlier Watcher capture. Review that exact session first. Use ordinary Import only for photos confirmed absent from its accepted FIFO, or start Watcher in a separate empty folder, wait for its initial scan to finish, then add only those photos. Keep the original session and photos for review."
-msgstr "Den här mappen överlappar en tidigare Watcher-inspelning. Granska exakt den sessionen först. Använd vanlig Import endast för foton som har bekräftats saknas i den accepterade kön, eller starta Watcher i en separat tom mapp, vänta tills den första genomsökningen är klar och lägg sedan endast till de fotona. Behåll den ursprungliga sessionen och fotona för granskning."
-
-msgid "Watcher start cancelled. The prepared session remains available for review."
-msgstr "Starten av Watcher avbröts. Den förberedda sessionen finns kvar för granskning."
+msgid ""
+"This folder overlaps an earlier Watcher capture. Review that exact session "
+"first. Use ordinary Import only for photos confirmed absent from its "
+"accepted FIFO, or start Watcher in a separate empty folder, wait for its "
+"initial scan to finish, then add only those photos. Keep the original "
+"session and photos for review."
+msgstr ""
+"Den här mappen överlappar en tidigare Watcher-inspelning. Granska exakt den "
+"sessionen först. Använd vanlig Import endast för foton som har bekräftats "
+"saknas i den accepterade kön, eller starta Watcher i en separat tom mapp, "
+"vänta tills den första genomsökningen är klar och lägg sedan endast till de "
+"fotona. Behåll den ursprungliga sessionen och fotona för granskning."
 
 msgid "Watcher start cancelled."
 msgstr "Starten av Watcher avbröts."
@@ -2608,28 +1716,13 @@ msgstr "Starten av Watcher avbröts."
 msgid "Watcher could not start preparation."
 msgstr "Förberedelsen av Watcher kunde inte startas."
 
-msgid "Watcher configuration could not be verified."
-msgstr "Det gick inte att verifiera Watcher-konfigurationen."
-
-msgid "The upload connection could not be verified. Connect to a gallery or choose the saved API-key connection."
-msgstr "Det gick inte att verifiera uppladdningsanslutningen. Anslut ett galleri eller välj den sparade API-nyckelanslutningen."
-
-msgid "The upload connection changed while Watcher was preparing. Retry Start after reconnecting."
-msgstr "Uppladdningsanslutningen ändrades medan Watcher förbereddes. Återanslut och starta Watcher igen."
-
-msgid "Linked gallery access expired or changed. Reconnect before starting Watcher."
-msgstr "Åtkomsten till det länkade galleriet har upphört eller ändrats. Återanslut innan du startar Watcher."
-msgid "Settings are still saving"
-msgstr "Inställningarna sparas fortfarande"
-
-msgid "Wait for the current settings save to finish before closing."
-msgstr "Vänta tills inställningarna har sparats innan du stänger."
-
 msgid "Will retry reading the saved Finish request."
 msgstr "Ett nytt försök görs att läsa den sparade begäran om att slutföra."
 
 msgid "Pending Finish inspection could not verify retained work."
-msgstr "Det gick inte att verifiera sparat arbete när begäran om att slutföra kontrollerades."
+msgstr ""
+"Det gick inte att verifiera sparat arbete när begäran om att slutföra "
+"kontrollerades."
 
 msgid "Waiting for SimConnect to release the flight recorder."
 msgstr "Väntar på att SimConnect ska släppa färdskrivaren."
@@ -2637,11 +1730,18 @@ msgstr "Väntar på att SimConnect ska släppa färdskrivaren."
 msgid "The setting was saved. Windows startup could not be updated."
 msgstr "Inställningen sparades. Windows-autostarten kunde inte uppdateras."
 
-msgid "Could not verify upload access for the selected gallery. Reconnect the linked account and try again."
-msgstr "Det gick inte att verifiera uppladdningsåtkomsten för det valda galleriet. Återanslut det länkade kontot och försök igen."
+msgid ""
+"Could not verify upload access for the selected gallery. Reconnect the "
+"linked account and try again."
+msgstr ""
+"Det gick inte att verifiera uppladdningsåtkomsten för det valda galleriet. "
+"Återanslut det länkade kontot och försök igen."
 
-msgid "Watcher reset accepted. It will continue when the active operation finishes."
-msgstr "Återställningen av Watcher har godkänts. Den fortsätter när den aktiva åtgärden är klar."
+msgid ""
+"Watcher reset accepted. It will continue when the active operation finishes."
+msgstr ""
+"Återställningen av Watcher har godkänts. Den fortsätter när den aktiva "
+"åtgärden är klar."
 
 msgid "Watcher startup is already in progress."
 msgstr "Watcher-starten pågår redan."
@@ -2655,11 +1755,18 @@ msgstr "Det gick inte att stänga den tidigare tillfälliga galleriåtkomsten."
 msgid "Watcher is unavailable in this app session."
 msgstr "Watcher är inte tillgänglig i den här appsessionen."
 
-msgid "This linked gallery does not allow uploads. Reconnect with upload access."
-msgstr "Det här länkade galleriet tillåter inte uppladdningar. Återanslut med uppladdningsåtkomst."
+msgid ""
+"This linked gallery does not allow uploads. Reconnect with upload access."
+msgstr ""
+"Det här länkade galleriet tillåter inte uppladdningar. Återanslut med "
+"uppladdningsåtkomst."
 
-msgid "Watcher could not be queued while this Photos operation is active. Try again when it finishes."
-msgstr "Det gick inte att köa Watcher medan den här Photos-åtgärden pågår. Försök igen när den är klar."
+msgid ""
+"Watcher could not be queued while this Photos operation is active. Try again"
+" when it finishes."
+msgstr ""
+"Det gick inte att köa Watcher medan den här Photos-åtgärden pågår. Försök "
+"igen när den är klar."
 
 msgid "The current Watcher operation is finishing."
 msgstr "Den aktuella Watcher-åtgärden slutförs."
@@ -2675,17 +1782,25 @@ msgstr "Watcher-starten avbröts medan den tidigare uppladdningen slutfördes."
 
 msgid "Watcher reset is already queued."
 msgstr "Återställning av Watcher är redan köad."
-msgid "The photo renderer setting could not be saved."
-msgstr "Det gick inte att spara inställningen för fotovisningen."
 
-msgid "AI processing stopped because WinApp could not check the task with the gallery."
-msgstr "AI-bearbetningen stoppades eftersom WinApp inte kunde kontrollera uppgiften hos galleriet."
+msgid ""
+"AI processing stopped because WinApp could not check the task with the "
+"gallery."
+msgstr ""
+"AI-bearbetningen stoppades eftersom WinApp inte kunde kontrollera uppgiften "
+"hos galleriet."
 
-msgid "WinApp is waiting for the gallery to confirm the previous AI task. It will check again."
-msgstr "WinApp väntar på att galleriet bekräftar den föregående AI-uppgiften. Kontrollen görs igen."
+msgid ""
+"WinApp is waiting for the gallery to confirm the previous AI task. It will "
+"check again."
+msgstr ""
+"WinApp väntar på att galleriet bekräftar den föregående AI-uppgiften. "
+"Kontrollen görs igen."
 
 msgid "The gallery is unavailable for AI processing. WinApp will check again."
-msgstr "Galleriet är tillfälligt otillgängligt för AI-bearbetning. WinApp kontrollerar igen."
+msgstr ""
+"Galleriet är tillfälligt otillgängligt för AI-bearbetning. WinApp "
+"kontrollerar igen."
 
 msgid "Menu items"
 msgstr "Menyobjekt"
@@ -2726,35 +1841,95 @@ msgstr "Lightbox"
 msgid "AI metadata"
 msgstr "AI-metadata"
 
-msgid "1. Open Photos to browse, or Import to upload files, a folder or a ZIP.\n2. Use Watcher for ongoing capture and review Activity for recent results.\n3. Open Settings for connections and preferences.\n4. Help search works offline; select a result to see its current menu location."
-msgstr "1. Öppna Foton för att bläddra eller Importera för att ladda upp filer, en mapp eller en ZIP-fil.\n2. Watcher fångar nya filer löpande; se Aktivitet för de senaste resultaten.\n3. Öppna Inställningar för anslutningar och alternativ.\n4. Hjälpen fungerar offline. Ett sökresultat visar sin aktuella menyplats."
+msgid ""
+"1. Open Photos to browse, or Import to upload files, a folder or a ZIP.\n"
+"2. Use Watcher for ongoing capture and review Activity for recent results.\n"
+"3. Open Settings for connections and preferences.\n"
+"4. Help search works offline; select a result to see its current menu location."
+msgstr ""
+"1. Öppna Foton för att bläddra eller Importera för att ladda upp filer, en mapp eller en ZIP-fil.\n"
+"2. Watcher fångar nya filer löpande; se Aktivitet för de senaste resultaten.\n"
+"3. Öppna Inställningar för anslutningar och alternativ.\n"
+"4. Hjälpen fungerar offline. Ett sökresultat visar sin aktuella menyplats."
 
-msgid "1. Open a gallery and browse its albums.\n2. Select a photograph to inspect it; open the Lightbox for a larger view and photo actions.\n3. Choosing a gallery for Photos does not silently change the Watcher destination. Use the explicit Watcher choice when you intend to change uploads."
-msgstr "1. Öppna ett galleri och bläddra bland dess album.\n2. Välj ett foto för att granska det; Lightbox visar det större och erbjuder fotoåtgärder.\n3. Ett galleri som väljs i Foton ändrar inte Watchers mål automatiskt. Ändra uppladdningsmålet uttryckligen via Watcher."
+msgid ""
+"1. Open a gallery and browse its albums.\n"
+"2. Select a photograph to inspect it; open the Lightbox for a larger view and photo actions.\n"
+"3. Choosing a gallery for Photos does not silently change the Watcher destination. Use the explicit Watcher choice when you intend to change uploads."
+msgstr ""
+"1. Öppna ett galleri och bläddra bland dess album.\n"
+"2. Välj ett foto för att granska det; Lightbox visar det större och erbjuder fotoåtgärder.\n"
+"3. Ett galleri som väljs i Foton ändrar inte Watchers mål automatiskt. Ändra uppladdningsmålet uttryckligen via Watcher."
 
-msgid "Open a photo from Photos to view it larger. Use the available photo controls to inspect or prepare that selected image. Escape returns to the gallery. The Lightbox does not change the Watcher queue or upload destination."
-msgstr "Öppna ett foto från Foton för att visa det större. Använd tillgängliga fotokontroller för att granska eller förbereda den valda bilden. Escape går tillbaka till galleriet. Lightbox ändrar inte Watchers kö eller uppladdningsmål."
+msgid ""
+"Open a photo from Photos to view it larger. Use the available photo controls"
+" to inspect or prepare that selected image. Escape returns to the gallery. "
+"The Lightbox does not change the Watcher queue or upload destination."
+msgstr ""
+"Öppna ett foto från Foton för att visa det större. Använd tillgängliga "
+"fotokontroller för att granska eller förbereda den valda bilden. Escape går "
+"tillbaka till galleriet. Lightbox ändrar inte Watchers kö eller "
+"uppladdningsmål."
 
-msgid "1. Choose the Watcher destination and watched folder.\n2. Start Watcher to capture new files; files already present at startup are excluded.\n3. Review the queue and Activity. Refresh queue reconciles safe work without clearing retry waits.\n4. Finish records a cutoff and settles accepted files. An interrupted capture can be reviewed after restart."
-msgstr "1. Välj Watchers mål och den bevakade mappen.\n2. Starta Watcher för att fånga nya filer; filer som redan finns vid start hoppas över.\n3. Granska kön och Aktivitet. Uppdatera kön stämmer av säkert arbete utan att rensa väntetider för återförsök.\n4. Avsluta sparar en gränstid och slutför godkända filer. En avbruten inspelning kan granskas efter omstart."
+msgid ""
+"1. Choose the Watcher destination and watched folder.\n"
+"2. Start Watcher to capture new files; files already present at startup are excluded.\n"
+"3. Review the queue and Activity. Refresh queue reconciles safe work without clearing retry waits.\n"
+"4. Finish records a cutoff and settles accepted files. An interrupted capture can be reviewed after restart."
+msgstr ""
+"1. Välj Watchers mål och den bevakade mappen.\n"
+"2. Starta Watcher för att fånga nya filer; filer som redan finns vid start hoppas över.\n"
+"3. Granska kön och Aktivitet. Uppdatera kön stämmer av säkert arbete utan att rensa väntetider för återförsök.\n"
+"4. Avsluta sparar en gränstid och slutför godkända filer. En avbruten inspelning kan granskas efter omstart."
 
-msgid "1. Choose files, a folder or a ZIP archive.\n2. Review the prepared items and destination before starting.\n3. Pause when needed; Resume continues the saved queue and destination.\n4. Imported sources are retained locally for verification."
-msgstr "1. Välj filer, en mapp eller ett ZIP-arkiv.\n2. Granska förberedda objekt och mål innan du startar.\n3. Pausa vid behov; Återuppta fortsätter med den sparade kön och målet.\n4. Importkällor behålls lokalt för kontroll."
+msgid ""
+"1. Choose files, a folder or a ZIP archive.\n"
+"2. Review the prepared items and destination before starting.\n"
+"3. Pause when needed; Resume continues the saved queue and destination.\n"
+"4. Imported sources are retained locally for verification."
+msgstr ""
+"1. Välj filer, en mapp eller ett ZIP-arkiv.\n"
+"2. Granska förberedda objekt och mål innan du startar.\n"
+"3. Pausa vid behov; Återuppta fortsätter med den sparade kön och målet.\n"
+"4. Importkällor behålls lokalt för kontroll."
 
-msgid "Open Activity to review recent local operation results. Use the full history when you need older entries. Activity helps explain what happened; it does not retry or change an upload by itself."
-msgstr "Öppna Aktivitet för att granska de senaste lokala åtgärdsresultaten. Äldre poster finns i hela historiken. Aktivitet förklarar vad som hänt; den försöker inte ladda upp igen eller ändra en uppladdning."
+msgid ""
+"Open Activity to review recent local operation results. Use the full history"
+" when you need older entries. Activity helps explain what happened; it does "
+"not retry or change an upload by itself."
+msgstr ""
+"Öppna Aktivitet för att granska de senaste lokala åtgärdsresultaten. Äldre "
+"poster finns i hela historiken. Aktivitet förklarar vad som hänt; den "
+"försöker inte ladda upp igen eller ändra en uppladdning."
 
-msgid "Finish flight records the ending state and can create configured report editions. To render a new PDF later, select a stopped saved flight and create a local PDF revision. To read a PDF that already exists, open that saved file; this does not create a new report."
-msgstr "Avsluta flygning sparar sluttillståndet och kan skapa konfigurerade rapportutgåvor. Skapa ett nytt PDF senare genom att välja en stoppad sparad flygning och skapa en lokal PDF-version. Öppna en PDF som redan finns bland de sparade filerna; detta skapar ingen ny rapport."
+msgid ""
+"Finish flight records the ending state and can create configured report "
+"editions. To render a new PDF later, select a stopped saved flight and "
+"create a local PDF revision. To read a PDF that already exists, open that "
+"saved file; this does not create a new report."
+msgstr ""
+"Avsluta flygning sparar sluttillståndet och kan skapa konfigurerade "
+"rapportutgåvor. Skapa ett nytt PDF senare genom att välja en stoppad sparad "
+"flygning och skapa en lokal PDF-version. Öppna en PDF som redan finns bland "
+"de sparade filerna; detta skapar ingen ny rapport."
 
-msgid "Open AI to review metadata analysis work. AI availability depends on the configured connection and current server access. Reviewing this view does not start a new upload."
-msgstr "Öppna AI för att granska metadataanalys. AI beror på den konfigurerade anslutningen och aktuell serveråtkomst. Att visa vyn startar ingen ny uppladdning."
+msgid ""
+"Open AI to review metadata analysis work. AI availability depends on the "
+"configured connection and current server access. Reviewing this view does "
+"not start a new upload."
+msgstr ""
+"Öppna AI för att granska metadataanalys. AI beror på den konfigurerade "
+"anslutningen och aktuell serveråtkomst. Att visa vyn startar ingen ny "
+"uppladdning."
 
-msgid "Open Support diagnostics to inspect local status and troubleshooting details. Logs remain on this computer. Review the report before sharing it because it can contain operational information."
-msgstr "Öppna supportdiagnostik för att granska lokal status och felsökningsdetaljer. Loggarna stannar på datorn. Granska rapporten innan du delar den eftersom den kan innehålla driftinformation."
-
-msgid "This command is currently unavailable."
-msgstr "Det här kommandot är inte tillgängligt just nu."
+msgid ""
+"Open Support diagnostics to inspect local status and troubleshooting "
+"details. Logs remain on this computer. Review the report before sharing it "
+"because it can contain operational information."
+msgstr ""
+"Öppna supportdiagnostik för att granska lokal status och "
+"felsökningsdetaljer. Loggarna stannar på datorn. Granska rapporten innan du "
+"delar den eftersom den kan innehålla driftinformation."
 
 msgid "Open photos"
 msgstr "Öppna Foton"
@@ -2768,15 +1943,42 @@ msgstr "Sökresultat"
 msgid "Start Watcher first."
 msgstr "Starta Watcher först."
 
-msgid "Ctrl+O opens file import. Ctrl+, opens Settings. Ctrl+Shift+P opens command and help search. F1 opens contextual help. Ctrl+Shift+D opens support diagnostics. Use standard Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+A in text fields. On macOS, use Command in place of Ctrl where the application provides the platform equivalent, including Command+Shift+P for search."
-msgstr "Ctrl+O öppnar filvalet för import. Ctrl+, öppnar Inställningar. Ctrl+Shift+P öppnar sökningen efter kommandon och hjälp. F1 visar kontextuell hjälp. Ctrl+Shift+D öppnar supportdiagnostik. I textfält fungerar Ctrl+C, Ctrl+X, Ctrl+V och Ctrl+A som vanligt. På macOS används Command där appen tillhandahåller motsvarande genväg, inklusive Command+Shift+P för sökning."
+msgid ""
+"Ctrl+O opens file import. Ctrl+, opens Settings. Ctrl+Shift+P opens command "
+"and help search. F1 opens contextual help. Ctrl+Shift+D opens support "
+"diagnostics. Use standard Ctrl+C, Ctrl+X, Ctrl+V and Ctrl+A in text fields. "
+"On macOS, use Command in place of Ctrl where the application provides the "
+"platform equivalent, including Command+Shift+P for search."
+msgstr ""
+"Ctrl+O öppnar filvalet för import. Ctrl+, öppnar Inställningar. Ctrl+Shift+P"
+" öppnar sökningen efter kommandon och hjälp. F1 visar kontextuell hjälp. "
+"Ctrl+Shift+D öppnar supportdiagnostik. I textfält fungerar Ctrl+C, Ctrl+X, "
+"Ctrl+V och Ctrl+A som vanligt. På macOS används Command där appen "
+"tillhandahåller motsvarande genväg, inklusive Command+Shift+P för sökning."
 
-msgid "1. Open Watcher and use Refresh upload queue to reconcile eligible retained work.\n2. After an interrupted capture, review the saved session and its first pending file before continuing.\n3. For a paused manual import, open Import and choose Resume; it uses the saved destination and queue.\n4. If the destination or retained evidence cannot be verified, use Support diagnostics and follow the displayed review guidance."
-msgstr "1. Öppna Watcher och uppdatera uppladdningskön för att stämma av sparade jobb.\n2. Efter ett avbrott granskar du den sparade sessionen och den första väntande filen.\n3. För en pausad manuell import öppnar du Importera och väljer Återuppta; sparat mål och kö används.\n4. Om målet eller sparade underlag inte kan verifieras öppnar du supportdiagnostik och följer anvisningarna."
+msgid ""
+"1. Open Watcher and use Refresh upload queue to reconcile eligible retained work.\n"
+"2. After an interrupted capture, review the saved session and its first pending file before continuing.\n"
+"3. For a paused manual import, open Import and choose Resume; it uses the saved destination and queue.\n"
+"4. If the destination or retained evidence cannot be verified, use Support diagnostics and follow the displayed review guidance."
+msgstr ""
+"1. Öppna Watcher och uppdatera uppladdningskön för att stämma av sparade jobb.\n"
+"2. Efter ett avbrott granskar du den sparade sessionen och den första väntande filen.\n"
+"3. För en pausad manuell import öppnar du Importera och väljer Återuppta; sparat mål och kö används.\n"
+"4. Om målet eller sparade underlag inte kan verifieras öppnar du supportdiagnostik och följer anvisningarna."
 
-msgid "Sync UTC time is an opt-in Watcher preference and is off by default. Turn it on in Watcher settings, then start watching. UTC synchronization runs while Watcher is active independently of flight recording; enabling it does not start recording. Turning it off stops UTC correction while photo watching can continue. The choice is remembered."
-msgstr "UTC-synkronisering är ett valfritt Watcher-alternativ och är avstängt som standard. Slå på det i Watchers inställningar och starta sedan Watcher. UTC-synkroniseringen körs medan Watcher är aktiv oberoende av flyginspelning; den startar inte inspelning. När du stänger av den stoppas UTC-korrigeringen medan fotobevakningen kan fortsätta. Valet sparas."
-
+msgid ""
+"Sync UTC time is an opt-in Watcher preference and is off by default. Turn it"
+" on in Watcher settings, then start watching. UTC synchronization runs while"
+" Watcher is active independently of flight recording; enabling it does not "
+"start recording. Turning it off stops UTC correction while photo watching "
+"can continue. The choice is remembered."
+msgstr ""
+"UTC-synkronisering är ett valfritt Watcher-alternativ och är avstängt som "
+"standard. Slå på det i Watchers inställningar och starta sedan Watcher. UTC-"
+"synkroniseringen körs medan Watcher är aktiv oberoende av flyginspelning; "
+"den startar inte inspelning. När du stänger av den stoppas UTC-korrigeringen"
+" medan fotobevakningen kan fortsätta. Valet sparas."
 
 msgid "Related actions"
 msgstr "Relaterade åtgärder"
@@ -2793,29 +1995,21 @@ msgstr "Återställ avbrutna uppladdningar"
 msgid "Sync UTC time while watching"
 msgstr "Synkronisera UTC-tid under bevakning"
 
-msgid "Open Settings to review the interface, backend and saved connections. WinApp uses its built-in dark appearance; it does not offer a light/dark toggle. A backend change takes effect after restart. Connection changes can affect which gallery is available to uploads; verify the destination before starting work."
-msgstr "Granska gränssnitt, backend och sparade anslutningar i Inställningar. WinApp har ett fast mörkt utseende; det finns inget reglage för att växla mellan ljust och mörkt. En backendändring börjar gälla efter omstart. Anslutningsändringar kan påverka tillgängliga gallerier; kontrollera målet innan du startar arbetet."
-
 msgid "Application menu"
 msgstr "Programmeny"
-
 
 msgid "Browse saved flights and their locally retained PDF reports."
 msgstr ""
 "Bläddra bland sparade flygningar och deras lokalt bevarade PDF-rapporter."
 
-
 msgid "Check for an available WinApp update."
 msgstr "Sök efter en tillgänglig WinApp-uppdatering."
-
 
 msgid "Choose a ZIP archive to import its supported photographs."
 msgstr "Välj ett ZIP-arkiv för att importera bilder som stöds."
 
-
 msgid "Choose a folder for a manual import."
 msgstr "Välj en mapp för manuell import."
-
 
 msgid ""
 "Choose a gallery for Photos or explicitly select one for Watcher uploads."
@@ -2823,38 +2017,23 @@ msgstr ""
 "Välj ett galleri för Foton eller välj uttryckligen mål för Watchers "
 "uppladdningar."
 
-
 msgid "Choose individual files for a manual import."
 msgstr "Välj enskilda filer för manuell import."
-
-
-msgid ""
-"Choose the Qt or Tk desktop interface backend; a restart applies the change."
-msgstr ""
-"Välj Qt- eller Tk-motor för skrivbordsgränssnittet; ändringen gäller efter "
-"omstart."
-
 
 msgid "Close WinApp. An active Watcher can continue after restart."
 msgstr "Stäng WinApp. En aktiv Watcher kan fortsätta efter omstart."
 
-
 msgid "Copy selected text in the focused editor."
 msgstr "Kopiera markerad text i det aktiva textfältet."
-
 
 msgid "Create a new local PDF revision from a saved stopped flight."
 msgstr "Skapa en ny lokal PDF-version från en sparad avslutad flygning."
 
-
 msgid "Cut the selected text in the focused editor."
 msgstr "Klipp ut markerad text i det aktiva textfältet."
 
-
 msgid "Finish Watcher"
 msgstr "Avsluta Watcher"
-
-
 
 msgid ""
 "Finish the active capture after recording its cutoff and settling accepted "
@@ -2863,89 +2042,68 @@ msgstr ""
 "Avsluta den aktiva insamlingen när slutpunkten har sparats och godkända "
 "foton har slutförts."
 
-
 msgid "Finish the current flight and create its configured PDF editions."
 msgstr ""
 "Avsluta den aktuella flygningen och skapa dess konfigurerade PDF-utgåvor."
-
 
 msgid "Open AI metadata tools and review available analysis work."
 msgstr ""
 "Öppna AI-verktygen för metadata och granska tillgängligt analysarbete."
 
-
 msgid "Open Watcher settings for its folder and upload behavior."
 msgstr "Öppna Watchers inställningar för mapp och uppladdningsbeteende."
-
 
 msgid "Open application Settings."
 msgstr "Öppna programmets inställningar."
 
-
 msgid "Open guidance for the current view."
 msgstr "Öppna hjälp för den aktuella vyn."
-
 
 msgid "Open local photo files…"
 msgstr "Öppna lokala fotofiler…"
 
-
 msgid "Open recent Activity and review local operation history."
 msgstr "Öppna Aktivitet och granska den lokala åtgärdshistoriken."
-
 
 msgid "Open support diagnostics and review local troubleshooting details."
 msgstr "Öppna supportdiagnostik och granska lokal felsökningsinformation."
 
-
 msgid "Open the Import view to prepare a manual upload."
 msgstr "Öppna Importera för att förbereda en manuell uppladdning."
-
 
 msgid "Open the Photos view and browse a gallery."
 msgstr "Öppna Foton och bläddra i ett galleri."
 
-
 msgid "Open the Watcher view to review capture and upload status."
 msgstr "Öppna Watcher och granska insamlings- och uppladdningsstatus."
-
 
 msgid "Open the folder currently watched for new photographs."
 msgstr "Öppna mappen som bevakas efter nya foton."
 
-
 msgid "Open the local API-key connection controls."
 msgstr "Öppna kontrollerna för den lokala API-nyckelanslutningen."
-
 
 msgid "Open the local application log folder."
 msgstr "Öppna programmets lokala loggmapp."
 
-
 msgid "Open the selected existing PDF with the system PDF viewer."
 msgstr "Öppna den valda befintliga PDF-filen med systemets PDF-läsare."
-
 
 msgid "Open upload queue"
 msgstr "Öppna uppladdningskön"
 
-
 msgid "Paste clipboard text into the focused editor."
 msgstr "Klistra in text från urklipp i det aktiva textfältet."
 
-
 msgid "Pause import"
 msgstr "Pausa import"
-
 
 msgid "Pause the active Import after its current safe work settles."
 msgstr ""
 "Pausa den aktiva importen när det pågående säkra arbetet har slutförts."
 
-
 msgid "Read the user guide for common WinApp workflows."
 msgstr "Läs användarhandboken om vanliga arbetsflöden i WinApp."
-
 
 msgid ""
 "Reconcile the current or retained capture queue and recover safe processing."
@@ -2953,38 +2111,53 @@ msgstr ""
 "Stäm av den aktuella eller sparade insamlingskön och återuppta säker "
 "bearbetning."
 
-
 msgid "Resume a paused Import using its saved destination and queue."
 msgstr "Återuppta en pausad import med dess sparade mål och kö."
-
 
 msgid "Resume import"
 msgstr "Återuppta import"
 
-
 msgid "Review available keyboard shortcuts."
 msgstr "Granska tillgängliga kortkommandon."
-
 
 msgid "Review saved website and gallery connections."
 msgstr "Granska sparade webbplats- och gallerikopplingar."
 
-
 msgid "Search commands and local help by task, label or menu location."
 msgstr "Sök kommandon och lokal hjälp efter uppgift, namn eller menyplats."
-
 
 msgid "Select all text in the focused editor."
 msgstr "Markera all text i det aktiva textfältet."
 
-
 msgid "Shortcut: {shortcut}"
 msgstr "Kortkommando: {shortcut}"
-
 
 msgid "Show WinApp version and project information."
 msgstr "Visa WinApps version och projektinformation."
 
-
 msgid "Unavailable in the current state."
 msgstr "Inte tillgängligt i det aktuella läget."
+
+msgid "Application startup failed: "
+msgstr "Programmet kunde inte starta: "
+
+msgid ""
+"Open Settings to review the interface language and saved connections. WinApp"
+" uses its built-in dark appearance; it does not offer a light/dark toggle. "
+"Connection changes can affect which gallery is available to uploads; verify "
+"the destination before starting work."
+msgstr ""
+"Öppna Inställningar och kontrollera gränssnittsspråket och de sparade "
+"anslutningarna. WinApp använder sitt inbyggda mörka utseende och har inget "
+"val för ljust eller mörkt läge. Ändringar av anslutningar kan påverka vilket"
+" galleri som är tillgängligt för uppladdningar. Kontrollera målet innan "
+"arbetet börjar."
+
+msgid "PHP Gallery Uploader"
+msgstr "PHP Gallery Uploader"
+
+msgid ""
+"WinApp could not start. Repair or reinstall the application and try again."
+msgstr ""
+"WinApp kunde inte startas. Reparera eller installera om programmet och "
+"försök igen."

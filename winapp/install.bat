@@ -104,12 +104,12 @@ if exist "%REQUIREMENTS_FILE%" (
 
 echo Verifying Python dependencies in this runtime:
 echo   "%PYTHON_EXE%"
-"%PYTHON_EXE%" -c "import tkinter; import tkinter.ttk; import shiboken6; from PySide6 import QtCore, QtGui, QtQml, QtQuick, QtWidgets; from PIL import Image; import pystray; print('Tk/Tcl OK:', tkinter.Tcl().eval('info patchlevel')); print('Pillow OK:', Image.__version__); print('pystray OK:', pystray.__version__ if hasattr(pystray, '__version__') else 'installed'); print('Qt OK:', QtCore.__version__, 'Shiboken OK:', shiboken6.__version__)"
+"%PYTHON_EXE%" -c "import shiboken6; from PySide6 import QtCore, QtGui, QtQml, QtQuick, QtWidgets; from PIL import Image; import pystray; print('Pillow OK:', Image.__version__); print('pystray OK:', pystray.__version__ if hasattr(pystray, '__version__') else 'installed'); print('Qt OK:', QtCore.__version__, 'Shiboken OK:', shiboken6.__version__)"
 if errorlevel 1 (
-    echo WARNING: A required Tk, Pillow, tray or Qt component is unavailable in this runtime.
+    echo WARNING: A required Pillow, tray or Qt component is unavailable in this runtime.
     echo Open the uploader and use the Manual upload tab button named:
     echo   Install or repair dependencies
-    echo This repair uses core or full requirements for the saved backend.
+    echo This repair installs the supported Qt runtime and optional helpers.
 )
 
 if not exist "%START_MENU_DIR%" (

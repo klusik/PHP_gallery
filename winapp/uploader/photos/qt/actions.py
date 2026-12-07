@@ -10,6 +10,7 @@
 
 from ...gallery_preload import PHOTOS_PRELOAD_START_REFUSAL_RETRY_LIMIT
 from ...linking.core import LinkingGrantRejected
+from ...qt_theme import PENDING_FEEDBACK_INTERVAL_MS, style_photos_context_menu
 from ...watcher.capture_session import WatchFolderRequired
 
 from .support import (
@@ -458,6 +459,7 @@ class QtPhotosActionsMixin:
             None: Rebuilds the native menu before either mouse or keyboard use.
         """
         self._gallery_menu.clear()
+        style_photos_context_menu(self._gallery_menu)
         if self._live_sites_menu is not None:
             self._live_sites_menu.deleteLater()
             self._live_sites_menu = None
@@ -466,6 +468,7 @@ class QtPhotosActionsMixin:
             site_menu = QMenu(
                 tr(self.language, 'linking_live_addresses'), self._gallery_menu,
             )
+            style_photos_context_menu(site_menu)
             self._live_sites_menu = site_menu
             self._gallery_menu.addMenu(site_menu)
             duplicate_issuers = {
@@ -505,6 +508,7 @@ class QtPhotosActionsMixin:
         session = self._session
         if session is None or not self._owns_gallery(session, gallery):
             return
+        style_photos_context_menu(menu)
         self._active_gallery_menu = menu
         self._simbrief_menu_entry = None
         add_menu_section(menu, self._text('gallery_menu'))
@@ -789,6 +793,7 @@ class QtPhotosActionsMixin:
             self._folder_context_menu(int(item.data(0, Qt.ItemDataRole.UserRole)), anchor)
         elif self._session is not None and self._session.can_create_gallery():
             menu = QMenu(self._gallery_tree)
+            style_photos_context_menu(menu)
             menu.aboutToHide.connect(menu.deleteLater)
             menu.addAction(
                 qt_icon('add', tone='focus'), self._text('create_root'),
@@ -1744,13 +1749,79 @@ class QtPhotosActionsMixin:
         self._maintenance.submit(run)
         self._update_preload_priority()
         admitted = entered.is_set() or self._maintenance.busy()
+        if admitted:
+            if success == gettext_noop('Gallery created.'):
+                self._start_gallery_pending(self._text('create_saving'))
+            elif refresh_photos is not None and success == self._text('saved'):
+                self._start_gallery_pending(self._text('photo_visibility_saving'))
         if not admitted and self._maintenance_busy:
             self._maintenance_busy = False
+            self._stop_gallery_pending()
             if protects_link and self._link_write is not None:
                 self._link_write.settle()
             self._link_removal_pending = False
             self.work_changed.emit(False)
         return admitted
+    def _start_gallery_pending(self, caption: str) -> None:
+        """Show a translated, animated caption while a scoped write is active.
+
+        Args:
+            caption (str): Localized pending text for the admitted operation.
+        Returns:
+            None: Starts presentation feedback without changing the worker flow.
+        """
+        timer = getattr(self, '_visual_pending_timer', None)
+        if timer is None:
+            timer = QTimer(self)
+            timer.setInterval(PENDING_FEEDBACK_INTERVAL_MS)
+            timer.timeout.connect(self._animate_gallery_pending)
+            self._visual_pending_timer = timer
+        self._visual_pending_caption = caption
+        self._visual_pending_phase = 0
+        self._visual_pending_progress_shown = False
+        progress = getattr(self, 'progress', None)
+        if progress is not None and progress.isHidden():
+            progress.setProperty('photosPendingPreviousAccessibleName', progress.accessibleName())
+            progress.setProperty('photosPendingOwner', True)
+            progress.setRange(0, 0)
+            progress.setAccessibleName(caption)
+            progress.show()
+            self._visual_pending_progress_shown = True
+        self.status_message(caption)
+        timer.start()
+    def _animate_gallery_pending(self) -> None:
+        """Animate only the current maintenance caption without changing workflow.
+
+        Returns:
+            None: Updates the status while the current maintenance task is active.
+        """
+        if not self._maintenance_busy:
+            self._stop_gallery_pending()
+            return
+        caption = self._visual_pending_caption
+        self.status.setText(caption.removesuffix('…').rstrip()
+                            + '.' * self._visual_pending_phase)
+        self._visual_pending_phase = (self._visual_pending_phase + 1) % 4
+    def _stop_gallery_pending(self) -> None:
+        """Stop transient pending feedback when its existing operation settles.
+
+        Returns:
+            None: Stops the optional visual timer, if one has been created.
+        """
+        timer = getattr(self, '_visual_pending_timer', None)
+        if timer is not None:
+            timer.stop()
+        if getattr(self, '_visual_pending_progress_shown', False):
+            progress = getattr(self, 'progress', None)
+            if (progress is not None
+                    and progress.property('photosPendingOwner') is True):
+                progress.hide()
+                original_name = progress.property('photosPendingPreviousAccessibleName')
+                if isinstance(original_name, str):
+                    progress.setAccessibleName(original_name)
+                progress.setProperty('photosPendingOwner', False)
+                progress.setProperty('photosPendingPreviousAccessibleName', None)
+            self._visual_pending_progress_shown = False
     def _receive_maintenance(self, result: GalleryMaintenanceResult) -> None:
         """Present confirmed work and admit a newly verified tree member in place.
 
@@ -1856,6 +1927,7 @@ class QtPhotosActionsMixin:
             None: Refreshes current gallery rows when the mutation was confirmed.
         """
         self._maintenance_busy = False
+        self._stop_gallery_pending()
         if self._link_removal_pending and self._link_write is not None:
             self._link_write.settle()
         self._link_removal_pending = False

@@ -23,7 +23,7 @@ from types import SimpleNamespace
 from typing import Callable
 from unittest import mock
 
-from uploader import http_transport, ui_shell
+from uploader import http_transport
 from uploader import thumbnail_batch_preference
 from uploader.config import THUMBNAIL_BATCH_CHOICES, load_thumbnail_batch_size
 from uploader.flight_jobs import ImportBindings, connection_binding
@@ -40,9 +40,7 @@ from uploader.watcher import queue as watcher_queue
 from uploader.watcher.queue import WatchQueueItem, WatchQueueStore
 from uploader.watcher.workers import watcher as watcher_worker
 
-if sys.argv[1:2] == ['tk']:
-    from uploader.watcher.ui import app as watcher_app
-elif sys.argv[1:2] == ['qt']:
+if sys.argv[1:2] == ['qt']:
     from PySide6.QtCore import QEvent, QThreadPool, QTimer
     from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
     from uploader import support_report
@@ -68,13 +66,13 @@ IMPORT_PAUSE_POLL_SECONDS = 0.01
 # Consumers: ImportPauseScene.exercise. Rationale: Two turns distinguish real
 # event delivery from an immediate read of the startup label.
 IMPORT_PAUSE_IDLE_TURNS = 2
-# Purpose: Add a real changed layout for the final native close sample.
+# Purpose: Add a real changed layout for the final Qt close sample.
 # Type: tuple[int, int]. Units: client pixels. Scope: one isolated native window.
-# Consumers: run_tk and run_qt. Rationale: A 968 by 570 window fits the hosted
-# desktop and differs from the app's initial placement in both toolkits.
+# Consumers: run_qt. Rationale: A 968 by 570 window fits the hosted desktop
+# and differs from the app's initial placement.
 IMPORT_CLOSE_LAYOUT_SIZE = (968, 570)
 # Purpose: Keep two independent sharing refusals in one user's preference command.
-# Type: int. Units: failed writes. Scope: one isolated native Tk or Qt fixture.
+# Type: int. Units: failed writes. Scope: one isolated Qt fixture.
 # Consumers: ImportPauseScene.exercise_batch_preference.
 # Rationale: Two failures exercise the shared bounded backoff before exact save.
 IMPORT_BATCH_PREFERENCE_REFUSALS = 2
@@ -568,149 +566,6 @@ def owned_profile_state_bytes(profile: Path) -> dict[str, JsonValue]:
     }
 
 
-def run_tk(scene: ImportPauseScene, patches: ExitStack) -> dict[str, JsonValue]:
-    """Drive the real Tk Import controls after normal native startup.
-
-    Args:
-        scene (ImportPauseScene): Fresh imported job and held transfer boundary.
-        patches (ExitStack): Stage-bounded synthetic platform boundaries.
-    Returns:
-        dict[str, JsonValue]: Tk recovery and shutdown results.
-    """
-    for name in ('_initialize_gui_mode', 'start_tray_icon', 'configure_window_icon'):
-        patches.enter_context(mock.patch.object(watcher_app.WatcherApp, name))
-    patches.enter_context(mock.patch.object(watcher_app, 'GuiModeOwner', return_value=scene.mode))
-    patches.enter_context(mock.patch.object(watcher_app, 'synchronize_startup'))
-    patches.enter_context(mock.patch.object(watcher_app.GamePresence, 'start'))
-    patches.enter_context(mock.patch.object(watcher_app.UpdateController, 'automatic_check'))
-    for name in ('askyesno', 'askyesnocancel', 'showerror', 'showinfo', 'showwarning'):
-        patches.enter_context(mock.patch.object(
-            runtime.messagebox, name,
-            side_effect=lambda *args, _name=name, **_kwargs: (
-                scene.prompts.append(f'{_name} {args[:2]}')
-            ),
-        ))
-    app = watcher_app.WatcherApp(config_store=scene.config_store)
-    app._gui_mode_ready = True
-    destroyed = Event()
-
-    def observe_root_destroy(event: runtime.tk.Event) -> None:
-        """Record that the main window actually ended through ordinary close.
-
-        Args:
-            event (runtime.tk.Event): Native destroy notification for a widget.
-        Returns:
-            None: Signals only destruction of the app's original root.
-        """
-        if event.widget is app.root:
-            destroyed.set()
-
-    def choose_batch_size(size: int) -> None:
-        """Trigger the actual Tk picker bound to the Settings preference.
-
-        Args:
-            size (int): Supported request size selected once by the fixture.
-        Returns:
-            None: Uses Tk's native selection notification for the chosen value.
-        Raises:
-            AssertionError: The settings preference picker is absent.
-        """
-        descendants = list(app.root.winfo_children())
-        while descendants:
-            child = descendants.pop()
-            if (isinstance(child, runtime.ttk.Combobox)
-                    and str(child.cget('textvariable')) == str(app.thumbnail_batch_size_var)):
-                child.set(str(size))
-                child.event_generate('<<ComboboxSelected>>')
-                return
-            descendants.extend(child.winfo_children())
-        raise AssertionError('The native Tk thumbnail batch picker is missing.')
-
-    def sample_resources() -> dict[str, JsonValue]:
-        """Count settled Tk callbacks, Python threads and owned profile bytes.
-
-        Returns:
-            dict[str, JsonValue]: Observable native owner counts and a complete
-                relative file-size map excluding immutable source images.
-        """
-        callback_ids = app.root.tk.call('after', 'info')
-        callback_count = (
-            len(callback_ids) if isinstance(callback_ids, tuple)
-            else int(bool(callback_ids))
-        )
-        worker_handles = (
-            app.manual_worker, app.ai_worker,
-            getattr(app, '_settings_save_worker', None),
-            getattr(app, '_watch_start_thread', None),
-            getattr(app, '_thumbnail_batch_worker', None),
-        )
-        state = owned_profile_state_bytes(scene.profile)
-        return {
-            'pending_after_callbacks': callback_count,
-            'retained_worker_handle_count': sum(
-                worker is not None for worker in worker_handles
-            ),
-            'live_python_thread_count': len(enumerate_threads()),
-            'owned_state_bytes': state['total_bytes'],
-            'owned_state_files': state['files'],
-        }
-
-    try:
-        # The fixture admits a legacy mode without the real Windows vault.
-        # Verify the same capture-side profile fact the background startup
-        # owner normally publishes before the Import controls are available.
-        if app.flights.session_state(inspect=True) != 'idle':
-            raise AssertionError('The isolated Tk profile did not verify as idle.')
-        if scene.phase == 'pause':
-            app._preflight_approved = import_approval(
-                scene.job.id, app.config._snapshot_token, scene.binding,
-            )
-            app.launch_manual_job(scene.job, [Path(item.path) for item in scene.job.items], app.config)
-            if app.manual_worker is None:
-                raise AssertionError(f'Tk did not admit its initial Import. Prompts: {scene.prompts!r}')
-        evidence = scene.exercise(
-            app.root.update, app.root.after_idle,
-            lambda: bool(app.manual_worker and app.manual_worker.is_alive()),
-            app.manual_status_var.get, lambda: app.current_job.id if app.current_job else None,
-            lambda: app.resume_import_button.instate(['!disabled']),
-            app.pause_import_button.invoke, app.resume_import_button.invoke,
-            app.support_report,
-        )
-        app.root.bind('<Destroy>', observe_root_destroy, add='+')
-        if scene.phase == 'pause':
-            app.close(restart=True)
-            scene.observe(app.root.update, destroyed.is_set, 'ordinary Tk restart close')
-        else:
-            app.select_tab('settings')
-            evidence['batch_preference_attempts'] = scene.exercise_batch_preference(
-                choose_batch_size, lambda: app._thumbnail_batch_size,
-                app.root.update, app.root.after_idle,
-            )
-            evidence['navigation_endurance'] = scene.exercise_navigation_endurance(
-                app.select_tab, app.root.update, app.root.after_idle,
-                sample_resources,
-            )
-            width, height = IMPORT_CLOSE_LAYOUT_SIZE
-            scene.close_with_held_layout(
-                app._ui_layout_writer, lambda: app.root.geometry(f'{width}x{height}'),
-                app.close, destroyed.is_set, app.root.update, app.root.after_idle,
-            )
-            evidence['held_layout_close_responsive'] = True
-        evidence['restart_requested'] = getattr(app, '_restart_requested', False) is True
-        return evidence
-    finally:
-        scene.release.set()
-        worker = app.manual_worker
-        if worker is not None and worker.is_alive():
-            worker.stop()
-            worker.join(IMPORT_PAUSE_STAGE_SECONDS)
-        app.activity_writer.close(IMPORT_PAUSE_STAGE_SECONDS)
-        try:
-            app.root.destroy()
-        except runtime.tk.TclError:
-            pass
-
-
 def run_qt(scene: ImportPauseScene, patches: ExitStack) -> dict[str, JsonValue]:
     """Drive the real Qt Import controls and its startup selection path.
 
@@ -1095,7 +950,7 @@ def run_qt(scene: ImportPauseScene, patches: ExitStack) -> dict[str, JsonValue]:
 
 
 def main(argv: list[str]) -> int:
-    """Run one toolkit and phase in an independent GUI process.
+    """Run one Qt phase in an independent GUI process.
 
     Args:
         argv (list[str]): Exact toolkit, phase, isolated profile and report path.
@@ -1106,9 +961,7 @@ def main(argv: list[str]) -> int:
         AssertionError: The fixture displayed an unexpected modal prompt.
     """
     toolkit, phase, profile, output = argv
-    if (toolkit not in ('tk', 'qt')
-            or phase not in ('pause', 'resume', 'endurance')
-            or phase == 'endurance' and toolkit != 'qt'):
+    if toolkit != 'qt' or phase not in ('pause', 'resume', 'endurance'):
         raise ValueError('Unknown native Import pause fixture request.')
     logging.basicConfig(level=logging.INFO)
     scene = ImportPauseScene(Path(profile), phase)
@@ -1176,11 +1029,7 @@ def main(argv: list[str]) -> int:
                 http_transport.RemoteInventorySession, 'has_hash', return_value=False,
             ))
         patches.enter_context(mock.patch.object(http_transport, 'multipart_upload', side_effect=scene.transfer))
-        patches.enter_context(mock.patch.object(ui_shell, '_show_notice', side_effect=lambda *_a, **_kw: scene.prompts.append('notice')))
-        patches.enter_context(mock.patch.object(ui_shell, '_prompt', side_effect=lambda *_a, **_kw: scene.prompts.append('decision')))
-        if toolkit == 'tk':
-            evidence = run_tk(scene, patches)
-        elif phase == 'endurance':
+        if phase == 'endurance':
             evidence = run_qt_endurance(scene, patches, owned_profile_state_bytes)
         else:
             evidence = run_qt(scene, patches)

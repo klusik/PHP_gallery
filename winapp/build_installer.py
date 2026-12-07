@@ -214,9 +214,8 @@ def run_frozen_smoke(arguments: list[str], work: Path, environment: dict[str, st
 def installed_dependencies_code() -> str:
     """Check existing build packages without installing or changing anything.
 
-    Return subprocess source that enforces the exact qualified package versions,
-    imports Tk and Qt components, and creates a Tcl interpreter without opening
-    a window. Missing packages, unsupported versions,
+    Return subprocess source that enforces the exact qualified package versions
+    and imports Qt and build components. Missing packages, unsupported versions,
     or broken imports fail before PyInstaller starts. This probe never invokes
     pip, creates a venv, downloads packages, or alters installed dependencies.
 
@@ -258,14 +257,14 @@ def installed_dependencies_code() -> str:
     if any(value is None for value in expected.values()):
         raise RuntimeError("Build requirements are missing an exact qualified package pin.")
     return (
-        "import sys, tkinter, tkinter.ttk; from importlib.metadata import version; "
+        "import sys; from importlib.metadata import version; "
         f"expected = {expected!r}; "
         "actual = {name: version(name) for name in expected}; "
         "invalid = [name for name, value in expected.items() if actual[name] != value]; "
         "not invalid or sys.exit('Unsupported installed build dependencies: ' + ', '.join(invalid)); "
         "import PIL.Image, pystray, PyInstaller, reportlab, pypdf, polib, shiboken6; "
         "from PySide6 import QtCore, QtGui, QtQml, QtQuick, QtWidgets; "
-        "root = tkinter.Tcl(); print('Installed build dependencies OK')"
+        "print('Installed build dependencies OK')"
     )
 
 
@@ -339,6 +338,7 @@ def build_installer(
     use_installed_dependencies: bool = False,
     *,
     verify_installed: bool = False,
+    startup_diagnostic_directory: Path | None = None,
 ) -> Path:
     """Publish a complete installer and matching metadata in one version folder.
 
@@ -368,6 +368,8 @@ def build_installer(
         use_installed_dependencies (bool): Reuse checked packages without downloads.
         verify_installed (bool): Install and exercise the requested variant on
             a disposable Windows machine owned by the hosted audit.
+        startup_diagnostic_directory (Path | None): Optional retained evidence
+            directory outside the temporary build tree for startup diagnostics.
 
     Returns:
         Path: Published installer beside its matching update metadata.
@@ -402,14 +404,6 @@ def build_installer(
         # A developer's custom PYTHONPATH must not leak packages into the EXE.
         env.pop("PYTHONPATH", None)
         env.pop("PYTHONHOME", None)
-        # Some Windows venvs cannot locate the base interpreter's Tcl/Tk data.
-        # Pass the matching data directories explicitly; PyInstaller's Tk hook
-        # then collects them and supplies its own paths in the frozen process.
-        for variable, pattern in (("TCL_LIBRARY", "tcl*/init.tcl"), ("TK_LIBRARY", "tk*/tk.tcl")):
-            env.pop(variable, None)
-            libraries = sorted((Path(sys.base_prefix) / "tcl").glob(pattern))
-            if libraries:
-                env[variable] = str(libraries[-1].parent)
         (work / "temp").mkdir()
 
         def run(arguments: list[str | Path]) -> None:
@@ -502,7 +496,10 @@ def build_installer(
         if not installer.is_file() or installer.stat().st_size == 0:
             raise RuntimeError("Inno Setup did not produce the installer EXE.")
         if verify_installed:
-            verify_installation(installer, work, env, version=version)
+            verify_installation(
+                installer, work, env, version=version,
+                evidence=startup_diagnostic_directory,
+            )
         digest = hashlib.sha256()
         with installer.open("rb") as handle:
             while chunk := handle.read(1024 * 1024):
@@ -546,10 +543,16 @@ def main() -> int:
         help="Install and verify the requested setup on a disposable Windows runner",
     )
     parser.add_argument(
+        "--startup-diagnostic-directory", type=Path,
+        help="Retain bounded startup diagnostics in this audit artifact directory",
+    )
+    parser.add_argument(
         "--use-installed-dependencies", action="store_true",
         help="Use checked packages in the selected Python without installing dependencies",
     )
     args = parser.parse_args()
+    if args.startup_diagnostic_directory is not None and not args.verify_installed:
+        parser.error("--startup-diagnostic-directory requires --verify-installed")
     try:
         if sys.platform != "win32" or struct.calcsize("P") != 8 or platform.machine().lower() not in {"amd64", "x86_64"}:
             raise RuntimeError("Build with 64-bit x64 CPython 3.14 on Windows.")
@@ -558,6 +561,7 @@ def main() -> int:
         output = build_installer(
             find_iscc(args.iscc), use_installed_dependencies=args.use_installed_dependencies,
             verify_installed=args.verify_installed,
+            startup_diagnostic_directory=args.startup_diagnostic_directory,
         )
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
         print(f"Build failed: {exc}", file=sys.stderr)

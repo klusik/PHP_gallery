@@ -365,7 +365,7 @@ def _safe_exception_facts(
         )
         for frame in frames:
             filename = Path(frame.filename).name
-            if filename not in {'self_update.py', 'update_ui.py'}:
+            if filename not in {'self_update.py', 'qt_update.py'}:
                 continue
             function = frame.name
             if not function.isascii() or not function.isidentifier():
@@ -566,12 +566,12 @@ def _format_update_diagnostic(diagnostic: UpdateDiagnostic) -> str:
         'source': {
             'self_update._open', 'self_update._json',
             'self_update.verify_installer', 'self_update.download_update',
-            'update_ui.UpdateController.run_worker',
-            'update_ui.UpdateController.check',
-            'update_ui.UpdateController.download',
-            'update_ui.UpdateController.handoff',
-            'update_ui.UpdateController.install',
-            'update_ui.UpdateController.poll',
+            'qt_update.QtUpdater.check',
+            'qt_update.QtUpdater.check',
+            'qt_update.QtUpdater.download',
+            'qt_update.QtUpdater.install',
+            'qt_update.QtUpdater.install',
+            'qt_update.QtUpdater.present',
             'qt_update.QtUpdater.install',
         },
     }
@@ -631,7 +631,7 @@ def _format_update_diagnostic(diagnostic: UpdateDiagnostic) -> str:
     if isinstance(diagnostic.error_site, str):
         parts = diagnostic.error_site.rsplit(':', 2)
         if (len(parts) == 3
-                and parts[0] in {'self_update.py', 'update_ui.py'}
+                and parts[0] in {'self_update.py', 'qt_update.py'}
                 and parts[1].isascii() and parts[1].isidentifier()
                 and len(parts[1]) <= UPDATE_DIAGNOSTIC_TYPE_NAME_MAX_CHARS
                 and parts[2].isdigit()

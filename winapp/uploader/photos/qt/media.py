@@ -54,6 +54,7 @@ from .support import (
     QTreeWidgetItem,
     QUrl,
     Qt,
+    QTimer,
     SavedLinkRecovery,
     ThumbnailActivity,
     ThumbnailEvent,
@@ -648,6 +649,11 @@ class QtPhotosMediaMixin:
             None: Restores retry and connection affordances on failure.
         """
         restoring, self._startup_browse = self._startup_browse, False
+        retry_after_capture = (
+            restoring and bool(failure)
+            and bool(getattr(self, '_resume_browse_after_capture', False))
+        )
+        self._resume_browse_after_capture = False
         authorization_failure, self._authorization_failure = self._authorization_failure, ''
         self._scope_link_write = None
         if self._authorization_active:
@@ -682,6 +688,8 @@ class QtPhotosMediaMixin:
         elif self._session is not None and self._gallery_id is None:
             self.progress.hide()
         self._sync_connection_state()
+        if retry_after_capture:
+            QTimer.singleShot(0, self, self.resume_saved_browse)
     def _choose_gallery(self, item: QTreeWidgetItem | None, _prior: QTreeWidgetItem | None) -> None:
         """Switch to one physical gallery from the verified tree.
 
@@ -936,12 +944,26 @@ class QtPhotosMediaMixin:
         self._viewports.move_to_end(gallery)
         if len(self._viewports) > GALLERY_VIEWPORT_HISTORY:
             self._viewports.popitem(last=False)
+    def _relinquish_pending_progress(self) -> None:
+        """Return the shared progress strip to the next media operation.
+
+        Returns:
+            None: Removes only the transient gallery-action ownership marker.
+        """
+        if self.progress.property('photosPendingOwner') is not True:
+            return
+        original_name = self.progress.property('photosPendingPreviousAccessibleName')
+        if isinstance(original_name, str):
+            self.progress.setAccessibleName(original_name)
+        self.progress.setProperty('photosPendingOwner', False)
+        self.progress.setProperty('photosPendingPreviousAccessibleName', None)
     def _start_progress(self) -> None:
         """Show indeterminate progress while fetching catalogue metadata.
 
         Returns:
             None: Keeps photo controls usable while information is pending.
         """
+        self._relinquish_pending_progress()
         self.progress.setRange(0, 0)
         self.progress.show()
     def _renewed_detail_indices(
@@ -1395,6 +1417,7 @@ class QtPhotosMediaMixin:
             None: Updates the fixed progress strip without covering photos.
         """
         total = len(self._wanted)
+        self._relinquish_pending_progress()
         self.progress.setRange(0, total)
         # The viewport retires departed slots before launching another group.
         self.progress.setValue(len(self._tiles))

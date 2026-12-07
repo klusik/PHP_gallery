@@ -419,7 +419,7 @@ class _CoreImageStub:
             size=SimpleNamespace(width=self.width, height=self.height),
         )
 
-    def imageByApplyingTransform_(self, transform: tuple[float, float]) -> _CoreImageStub:
+    def imageByApplyingTransform_(self, transform: tuple[float, float]) -> "_CoreImageStub":
         """Apply the requested scalar while preserving the source aspect.
 
         Args:

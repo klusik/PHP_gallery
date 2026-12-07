@@ -14,22 +14,31 @@ from dataclasses import dataclass
 from threading import Event
 from typing import Callable
 
-from PySide6.QtCore import QPoint, Qt, Signal
+from PySide6.QtCore import QPoint, Qt, Signal, QTimer
 from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QVBoxLayout, QWidget,
+    QComboBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit,
+    QProgressBar, QVBoxLayout, QWidget,
 )
 
 from .linking import LinkingGalleryEditFailure, LinkingSession, gallery_edit_text_valid
 from .flight_report_translations import tr
 from .localization import gettext
 from .qt_read_lane import QtReadLane
-from .qt_theme import ActionButton, ToggleSwitch
+from .qt_theme import (
+    ActionButton, PENDING_FEEDBACK_INTERVAL_MS, RAISED_SURFACE_SHADOW_BLUR,
+    RAISED_SURFACE_SHADOW_DROP, PENDING_INDICATOR_HEIGHT, RaisedSurface, ToggleSwitch,
+)
+from .ui_palette import PALETTE
 
 # Purpose: Keep the anchored native editor readable while allowing localization.
 # Type: int. Units: logical pixels. Scope: one Photos metadata form.
 # Consumers: QtGalleryEditor.__init__. Rationale: 360 fits a title or short paragraph.
 EDITOR_WIDTH = 360
+# Purpose: Keep the metadata controls inset from the visible surface edge.
+# Type: int. Units: logical pixels. Scope: one Photos metadata form.
+# Consumers: QtGalleryEditor. Rationale: Keeps the shared card spacing.
+EDITOR_CONTENT_INSET = 12
 
 
 @dataclass(frozen=True)
@@ -67,20 +76,51 @@ class QtGalleryEditor(QDialog):
         super().__init__(parent, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
         self.setObjectName('photosGalleryEditor')
         self.setWindowTitle(caption)
-        self.setProperty('shellCard', True)
+        self.setProperty('shellCard', False)
+        self.setStyleSheet(
+            'QDialog#photosGalleryEditor { background: transparent; } '
+            'QFrame#photosGalleryEditorSurface { '
+            f'border: 1px solid {PALETTE["line"]}; '
+            f'background: {PALETTE["card_surface"]}; '
+            'border-radius: 10px; } '
+            'QLineEdit#photosGalleryEditorValue, QPlainTextEdit#photosGalleryEditorValue, '
+            'QComboBox#photosGalleryEditorValue { '
+            f'background: {PALETTE["surface"]}; '
+            f'border: 1px solid {PALETTE["focus"]}; '
+            'border-radius: 5px; padding: 6px; }'
+        )
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setWindowModality(Qt.WindowModality.WindowModal)
         self.setMinimumWidth(EDITOR_WIDTH)
         self.session, self.gallery, self.field = session, gallery, field
         self.language, self._current = language, current
         self._ready = self._writing = self._saved = False
+        self._pending_caption = ''
+        self._pending_phase = 0
+        self._pending_timer = QTimer(self)
+        self._pending_timer.setInterval(PENDING_FEEDBACK_INTERVAL_MS)
+        self._pending_timer.timeout.connect(self._animate_pending)
         self._lane = QtReadLane[GalleryEditResult](self._receive, self._settled, self)
         self.finished.connect(lambda _result: self._lane.close())
 
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(
+            RAISED_SURFACE_SHADOW_BLUR,
+            RAISED_SURFACE_SHADOW_BLUR,
+            RAISED_SURFACE_SHADOW_BLUR,
+            RAISED_SURFACE_SHADOW_BLUR + RAISED_SURFACE_SHADOW_DROP,
+        )
+        layout.setSpacing(0)
+        self._surface = RaisedSurface(self, 'photosGalleryEditorSurface')
+        layout.addWidget(self._surface)
+        form = QVBoxLayout(self._surface)
+        form.setContentsMargins(
+            EDITOR_CONTENT_INSET, EDITOR_CONTENT_INSET,
+            EDITOR_CONTENT_INSET, EDITOR_CONTENT_INSET,
+        )
         headline = QLabel(caption)
         headline.setObjectName('heading')
-        layout.addWidget(headline)
+        form.addWidget(headline)
         if field == 'title':
             self.entry: QLineEdit | QPlainTextEdit | ToggleSwitch | QComboBox = QLineEdit()
             self.entry.returnPressed.connect(self._save)
@@ -100,12 +140,19 @@ class QtGalleryEditor(QDialog):
         self.entry.setObjectName('photosGalleryEditorValue')
         self.entry.setAccessibleName(caption)
         self.entry.setEnabled(False)
-        layout.addWidget(self.entry)
+        form.addWidget(self.entry)
         self.status = QLabel(self._text('working'))
         self.status.setObjectName('status')
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setWordWrap(True)
-        layout.addWidget(self.status)
+        form.addWidget(self.status)
+        self.pending_progress = QProgressBar()
+        self.pending_progress.setObjectName('photosGalleryEditorPendingProgress')
+        self.pending_progress.setProperty('photosPendingProgress', True)
+        self.pending_progress.setTextVisible(False)
+        self.pending_progress.setFixedHeight(PENDING_INDICATOR_HEIGHT)
+        self.pending_progress.hide()
+        form.addWidget(self.pending_progress)
         actions = QHBoxLayout()
         actions.addStretch()
         self.save_button = ActionButton(gettext('Save'), self._save, primary=True)
@@ -113,7 +160,7 @@ class QtGalleryEditor(QDialog):
         self.cancel_button = ActionButton(self._text('cancel'), self.reject)
         actions.addWidget(self.cancel_button)
         actions.addWidget(self.save_button)
-        layout.addLayout(actions)
+        form.addLayout(actions)
 
     def _text(self, key: str) -> str:
         """Resolve a caption from the shared localized Photos catalogue.
@@ -199,6 +246,17 @@ class QtGalleryEditor(QDialog):
         self.save_button.setEnabled(False)
         self.cancel_button.setEnabled(False)
         self.status.setText(self._text('working'))
+        self._pending_caption = self._text(
+            'title_saving' if self.field == 'title'
+            else 'visibility_saving' if self.field == 'visibility'
+            else 'working'
+        )
+        self._pending_phase = 0
+        self.status.setText(self._pending_caption)
+        self.pending_progress.setRange(0, 0)
+        self.pending_progress.setAccessibleName(self._pending_caption)
+        self.pending_progress.show()
+        self._pending_timer.start()
         self.writing_changed.emit(True)
         self._lane.submit(lambda cancel, publish: self._write(value, cancel, publish))
 
@@ -259,6 +317,8 @@ class QtGalleryEditor(QDialog):
             None: Restores the editable draft or hands a confirmed refresh to Photos.
         """
         writing, self._writing = self._writing, False
+        self._pending_timer.stop()
+        self.pending_progress.hide()
         if writing:
             self.writing_changed.emit(False)
         if failure:
@@ -273,6 +333,19 @@ class QtGalleryEditor(QDialog):
         self.save_button.setEnabled(enabled)
         if enabled:
             self.entry.setFocus(Qt.FocusReason.OtherFocusReason)
+
+    def _animate_pending(self) -> None:
+        """Cycle a localized pending marker while the existing write is active.
+
+        Returns:
+            None: Updates the status only while this editor owns the write.
+        """
+        if not self._writing:
+            self._pending_timer.stop()
+            return
+        caption = self._pending_caption.removesuffix('…').rstrip()
+        self.status.setText(caption + '.' * self._pending_phase)
+        self._pending_phase = (self._pending_phase + 1) % 4
 
     def reject(self) -> None:
         """Ignore dismissal while a request still owns its mutation barrier.

@@ -137,23 +137,13 @@ const AUDIT_THUMBNAIL_BATCH_HTTP_TIMEOUT_SECONDS = 600;
 const AUDIT_C1_TREE_HTTP_TIMEOUT_SECONDS = 300;
 
 /**
- * Bound isolated Windows Tk viewer and PhotosWorkspace diagnostics.
- * Type: int. Units: seconds. Scope: one issue-scoped hosted audit child.
- * Consumers: audit_run_thumbnail_batch_viewer and
- * audit_run_issue_362_c1_photos_workspace. Rationale: 180 seconds permits
- * bounded Tk journeys and cleanup without changing regression deadlines.
- */
-const AUDIT_THUMBNAIL_BATCH_VIEWER_TIMEOUT_SECONDS = 180;
-
-/**
- * Bound the issue 361 Tk performance pilot including its subprocesses.
+ * Bound one exact-SHA Qt interaction benchmark child.
  * @var int
- * Units: seconds. Scope: one opt-in hosted issue 361 benchmark suite.
- * Consumers: audit_run_watcher_tk_performance() via run_process().
- * Rationale: the workflow allows 45 minutes and reserves five minutes for
- * setup, dependency installation, artifact upload and runner shutdown.
+ * Units: seconds. Scope: one hosted Windows Qt interaction scenario.
+ * Consumers: audit_run_winapp_qt_interactions() via run_process().
+ * Rationale: fifteen minutes includes the synthetic soak and report write.
  */
-const AUDIT_ISSUE_361_TK_PERFORMANCE_TIMEOUT_SECONDS = 2400;
+const AUDIT_WINAPP_QT_INTERACTIONS_TIMEOUT_SECONDS = 900;
 
 /**
  * Bound one isolated WinApp frozen executable and installer build.
@@ -198,7 +188,7 @@ const AUDIT_WINAPP_PACKAGING_METRICS_TIMEOUT_SECONDS = 1200;
  * Units: seconds. Scope: one complete WinApp regression child.
  * Consumers: audit_run_winapp() for full unittest discovery.
  * Rationale: preserve the existing 90-second complete-suite deadline;
- * the separate native-only diagnostic does not replace mandatory coverage.
+ * the separate selected-ID diagnostics do not replace mandatory coverage.
  */
 const AUDIT_WINAPP_TIMEOUT_SECONDS = 90;
 
@@ -216,15 +206,13 @@ const AUDIT_WINAPP_TIMEOUT_SECONDS = 90;
 const AUDIT_WINAPP_PARTITIONED_TIMEOUT_SECONDS = 480;
 
 /**
- * Bound hosted Windows Tk diagnostic discovery without treating runner lag as
+ * Bound hosted Windows Qt diagnostic discovery without treating runner lag as
  * a functional failure or accepting an incomplete structured result.
  * @var int
- * Units: seconds. Scope: one focused native WinApp diagnostic child.
- * Consumers: audit_run_winapp() for native viewer and exact diagnostic cases.
- * Rationale: 114 mounted native tests previously passed in 61.91, 80.07 and
- * 86.32 seconds, then exceeded the 90-second budget on a later Windows
- * runner. 150 seconds gives finite scheduling headroom; failures, partial
- * reports and a genuine timeout still fail without relaxing any assertion.
+ * Units: seconds. Scope: one focused selected-ID WinApp diagnostic child.
+ * Consumers: audit_run_winapp() for exact selected diagnostic cases.
+ * Rationale: selected Qt desktop diagnostics need a bounded native event-loop
+ * window; failures, partial reports and genuine timeouts remain failures.
  */
 const AUDIT_WINAPP_NATIVE_TIMEOUT_SECONDS = 150;
 
@@ -253,17 +241,13 @@ if ($options['help']) {
       php scripts/audit.php [--profile basic|quick|thumbnail-batch|full|release|release-preflight|release-stage-b|candidate-preflight|source-contracts|portable|hosted-full|hosted-full-db]
       php scripts/audit.php --suite <suite-id>
       php scripts/audit.php --suite=winapp-partitioned
-      php scripts/audit.php --suite=winapp-partitioned-no-visual
-      php scripts/audit.php --suite=winapp-visual-parity
       php scripts/audit.php --suite=winapp-simbrief-preview
       php scripts/audit.php --suite=winapp-watcher-liveness
       php scripts/audit.php --suite=winapp-watcher-capacity
       php scripts/audit.php --suite=winapp-command-help
       php scripts/audit.php --suite=gallery-request
-      php scripts/audit.php --suite=thumbnail-batch-viewer
       php scripts/audit.php --suite=issue-362-c1-tree-http
-      php scripts/audit.php --suite=issue-362-c1-photos-workspace
-      php scripts/audit.php --suite=watcher-tk-performance
+      php scripts/audit.php --suite=winapp-qt-interactions
       php scripts/audit.php --suite=winapp-frozen-installer
       php scripts/audit.php --profile basic --changed
 
@@ -292,16 +276,12 @@ if ($options['help']) {
       source-contracts  Shared whole-tree syntax, declaration, policy and architecture owners.
       portable  Shared full Node and WinApp owners.
       winapp-partitioned  Complete WinApp inventory in fourteen bounded child processes.
-      winapp-partitioned-no-visual  Hosted Qt ordinary inventory in thirteen processes.
-      winapp-visual-parity  Exact visual class delegated by the split inventory report.
       winapp-simbrief-preview  Exact Qt Photos before-and-after SimBrief preview.
-      winapp-watcher-liveness  Exact Tk/Qt Watcher liveness and admission regressions.
+      winapp-watcher-liveness  Exact Qt Watcher liveness and admission regressions.
       winapp-watcher-capacity  Opt-in hosted Watcher journal scaling benchmark.
-      winapp-command-help  Exact Tk/Qt command discovery and offline Help regressions.
-      thumbnail-batch-viewer  Owned exact-SHA Windows Tk thumbnail benchmark.
+      winapp-command-help  Exact Qt command discovery and offline Help regressions.
       issue-362-c1-tree-http Current-SHA disposable gallery tree diagnostics.
-      issue-362-c1-photos-workspace Current-SHA Windows PhotosWorkspace diagnostics.
-      watcher-tk-performance Opt-in issue 361 Tk performance benchmark.
+      winapp-qt-interactions Exact-SHA native Qt workspace and Photos benchmarks.
       winapp-frozen-installer Opt-in real Windows frozen executable and installer build.
       hosted-full  One exact-candidate PHP/runtime shard (hosted shard environment required).
       hosted-full-db  Complete exact-candidate PHP regression/runtime owner on one disposable database fixture.
@@ -358,11 +338,9 @@ if (
 }
 
 $knownSuites = [
-    'thumbnail-batch-viewer',
     'thumbnail-batch-http',
     'issue-362-c1-tree-http',
-    'issue-362-c1-photos-workspace',
-    'watcher-tk-performance',
+    'winapp-qt-interactions',
     'winapp-frozen-installer',
     'thumbnail-batch',
     'gallery-request',
@@ -380,13 +358,10 @@ $knownSuites = [
     'node-full',
     'winapp',
     'winapp-partitioned',
-    'winapp-partitioned-no-visual',
-    'winapp-visual-parity',
     'winapp-simbrief-preview',
     'winapp-watcher-liveness',
     'winapp-watcher-capacity',
     'winapp-command-help',
-    'winapp-native',
     'mutation-contracts',
     'version-audit',
     'php-lint',
@@ -1749,8 +1724,8 @@ function audit_run_node_suite(
  * Run the selected Windows companion suite and validate its named outcome report.
  *
  * @param list<string>|null $python Python executable and option prefix, or null when no usable interpreter is configured.
- * @param 'winapp'|'winapp-native'|'winapp-simbrief-preview'|'winapp-watcher-liveness'|'winapp-watcher-capacity'|'winapp-command-help' $taskId Full discovery, native viewer diagnostic, or an exact SimBrief, Watcher or command Help selection.
- * @return array{id:'winapp'|'winapp-native'|'winapp-simbrief-preview'|'winapp-watcher-liveness'|'winapp-watcher-capacity'|'winapp-command-help',label:string,status:'PASS'|'FAIL'|'BLOCKED'|'SKIP',duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array{}|array{problems:list<string>}|array{report_file:?string,report_schema_valid:bool,successful:?bool,runtime:array{python_version:string,python_implementation:string,platform:string,executable:string,suite_settings:array{start_directory:string,pattern:string,runner:string,verbosity:int}}|null,tests:list<array{id:string,status:string,reason:?string,duration_seconds:float,subtests:list<array{id:string,status:string,reason:string}>}>,fixture_errors:list<array{phase:string,id:string,reason:string}>,fixture_skips:list<array{phase:string,id:string,reason:string}>,gaps:list<string>,process:array{exit_code:?int,timed_out:bool,duration_seconds:float},result_reason:?string,problems:list<string>}} Normalized task result with explicit missing prerequisites or the validated test report and process outcome.
+ * @param 'winapp'|'winapp-simbrief-preview'|'winapp-watcher-liveness'|'winapp-watcher-capacity'|'winapp-command-help' $taskId Full discovery or an exact SimBrief, Watcher or command Help selection.
+ * @return array{id:'winapp'|'winapp-simbrief-preview'|'winapp-watcher-liveness'|'winapp-watcher-capacity'|'winapp-command-help',label:string,status:'PASS'|'FAIL'|'BLOCKED'|'SKIP',duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array{}|array{problems:list<string>}|array{report_file:?string,report_schema_valid:bool,successful:?bool,runtime:array{python_version:string,python_implementation:string,platform:string,executable:string,suite_settings:array{start_directory:string,pattern:string,runner:string,verbosity:int}}|null,tests:list<array{id:string,status:string,reason:?string,duration_seconds:float,subtests:list<array{id:string,status:string,reason:string}>}>,fixture_errors:list<array{phase:string,id:string,reason:string}>,fixture_skips:list<array{phase:string,id:string,reason:string}>,gaps:list<string>,process:array{exit_code:?int,timed_out:bool,duration_seconds:float},result_reason:?string,problems:list<string>}} Normalized task result with explicit missing prerequisites or the validated test report and process outcome.
  */
 function audit_run_winapp(?array $python, string $taskId = 'winapp'): array
 {
@@ -1758,7 +1733,6 @@ function audit_run_winapp(?array $python, string $taskId = 'winapp'): array
     $started = microtime(true);
     $testDirectory = $root . '/winapp/tests';
     $label = audit_suite_console_label($taskId);
-    $nativeOnly = $taskId === 'winapp-native';
     $selectedTestIds = match ($taskId) {
         'winapp-simbrief-preview' => [
             \PhpGallery\Audit\AUDIT_WINAPP_SIMBRIEF_PREVIEW_TEST_ID,
@@ -1817,9 +1791,6 @@ function audit_run_winapp(?array $python, string $taskId = 'winapp'): array
         'scripts.audit_winapp_report',
         $reportPath,
     ]);
-    if ($nativeOnly) {
-        $command[] = '--native-only';
-    }
     $idsPath = null;
     if ($selectedTestIds !== null) {
         $idsPath = $runDirectory . '/winapp-selected-ids.json';
@@ -1836,7 +1807,7 @@ function audit_run_winapp(?array $python, string $taskId = 'winapp'): array
         $command[] = '--test-ids-file=' . $idsPath;
     }
     $reportExistedBeforeRun = file_exists($reportPath);
-    $timeoutSeconds = $nativeOnly || $selectedTestIds !== null
+    $timeoutSeconds = $selectedTestIds !== null
         ? AUDIT_WINAPP_NATIVE_TIMEOUT_SECONDS
         : AUDIT_WINAPP_TIMEOUT_SECONDS;
     $process = run_process($command, $root, $timeoutSeconds);
@@ -1860,7 +1831,7 @@ function audit_run_winapp(?array $python, string $taskId = 'winapp'): array
             'timed_out' => (bool) ($process['timed_out'] ?? false),
             'duration_seconds' => (float) ($process['duration'] ?? 0.0),
         ],
-        $nativeOnly,
+        false,
         false,
         false,
         $selectedTestIds,
@@ -1933,26 +1904,18 @@ function audit_run_winapp(?array $python, string $taskId = 'winapp'): array
 /**
  * Run complete WinApp discovery or an explicitly scoped Windows segment.
  *
- * Standard mode uses fourteen processes. The issue 445 split mode uses thirteen
- * nonvisual processes and records the exact visual IDs for the companion suite.
+ * Standard mode uses fourteen weighted processes; QtBackendTests is split into
+ * eight exact selected-ID groups to stay within the native child budget.
  *
  * @param list<string>|null $python Python executable and option prefix, or null when unavailable.
- * @param bool $delegateVisual Assign the canonical visual class to its own hosted suite.
- * @return array{id:'winapp-partitioned'|'winapp-partitioned-no-visual',label:string,status:'PASS'|'FAIL'|'BLOCKED'|'SKIP',duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array{}|array{problems:list<string>}|array{report_file:?string,report_schema_valid:bool,successful:?bool,runtime:array{python_version:string,python_implementation:string,platform:string,executable:string,suite_settings:array{start_directory:string,pattern:string,runner:string,verbosity:int}}|null,tests:list<array{id:string,status:string,reason:?string,duration_seconds:float,subtests:list<array{id:string,status:string,reason:string}>}>,fixture_errors:list<array{phase:string,id:string,reason:string}>,fixture_skips:list<array{phase:string,id:string,reason:string}>,partition_processes:list<array{partition:int,test_count:int,exit_code:?int,timed_out:bool,duration_seconds:float,report_present:bool,report_valid:bool,report_successful:?bool,coverage_complete:bool,expected_test_ids:list<string>,observed_test_ids:list<string>}>,partition_proof:array{partition_count:int,complete:bool,exact_union:bool,expected_test_ids:list<string>,observed_test_ids:list<string>,total_duration_seconds:int|float,delegated_test_ids?:list<string>,canonical_test_ids?:list<string>,windows_segment?:'first'|'second'}|null,delegated_test_ids:list<string>,canonical_test_ids:list<string>,gaps:list<string>,process:array{exit_code:?int,timed_out:bool,duration_seconds:float},result_reason:?string,problems:list<string>}} Complete-suite or explicitly partial segment outcomes, with exact process and identity evidence.
+ * @return array{id:'winapp-partitioned',label:string,status:'PASS'|'FAIL'|'BLOCKED'|'SKIP',duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array{}|array{problems:list<string>}|array{report_file:?string,report_schema_valid:bool,successful:?bool,runtime:array{python_version:string,python_implementation:string,platform:string,executable:string,suite_settings:array{start_directory:string,pattern:string,runner:string,verbosity:int}}|null,tests:list<array{id:string,status:string,reason:?string,duration_seconds:float,subtests:list<array{id:string,status:string,reason:string}>}>,fixture_errors:list<array{phase:string,id:string,reason:string}>,fixture_skips:list<array{phase:string,id:string,reason:string}>,partition_processes:list<array{partition:int,test_count:int,exit_code:?int,timed_out:bool,duration_seconds:float,report_present:bool,report_valid:bool,report_successful:?bool,coverage_complete:bool,expected_test_ids:list<string>,observed_test_ids:list<string>}>,partition_proof:array{partition_count:int,complete:bool,exact_union:bool,expected_test_ids:list<string>,observed_test_ids:list<string>,total_duration_seconds:int|float,delegated_test_ids?:list<string>,canonical_test_ids?:list<string>,windows_segment?:'first'|'second'}|null,delegated_test_ids:list<string>,canonical_test_ids:list<string>,gaps:list<string>,process:array{exit_code:?int,timed_out:bool,duration_seconds:float},result_reason:?string,problems:list<string>}} Complete-suite or explicitly partial segment outcomes, with exact process and identity evidence.
  */
-function audit_run_winapp_partitioned(
-    ?array $python,
-    bool $delegateVisual = false,
-): array
+function audit_run_winapp_partitioned(?array $python): array
 {
     global $root, $runDirectory, $persistReports;
     $started = microtime(true);
-    $id = $delegateVisual
-        ? 'winapp-partitioned-no-visual'
-        : 'winapp-partitioned';
-    $label = $delegateVisual
-        ? 'WinApp ordinary regression (thirteen partitions; visual class delegated)'
-        : 'WinApp complete regression (fourteen bounded child partitions)';
+    $id = 'winapp-partitioned';
+    $label = 'WinApp complete Qt regression (fourteen bounded partitions)';
     $windowsMode = getenv('PHP_GALLERY_AUDIT_WINAPP_WINDOWS_MODE');
     if ($windowsMode === '') {
         $windowsMode = false;
@@ -1962,7 +1925,6 @@ function audit_run_winapp_partitioned(
         if (
             PHP_OS_FAMILY !== 'Windows'
             || getenv('GITHUB_ACTIONS') !== 'true'
-            || $delegateVisual
             || !in_array($windowsMode, $allowedWindowsModes, true)
         ) {
             return task_result(
@@ -2012,14 +1974,9 @@ function audit_run_winapp_partitioned(
     $reportPath = $runDirectory . '/' . $id . '-report.json';
     $command = array_merge($python, [
         '-m', 'scripts.audit_winapp_partitioned', $reportPath,
-        (string) ($delegateVisual
-            ? \PhpGallery\Audit\AUDIT_WINAPP_NONVISUAL_PARTITION_COUNT
-            : \PhpGallery\Audit\AUDIT_WINAPP_PARTITION_COUNT),
+        (string) \PhpGallery\Audit\AUDIT_WINAPP_PARTITION_COUNT,
         (string) AUDIT_WINAPP_TIMEOUT_SECONDS,
     ]);
-    if ($delegateVisual) {
-        $command[] = '--delegate-visual';
-    }
     if ($windowsMode !== false) {
         $command[] = match ($windowsMode) {
             'first' => '--windows-first',
@@ -2048,7 +2005,7 @@ function audit_run_winapp_partitioned(
         ],
         false,
         true,
-        $delegateVisual,
+        false,
         null,
         $windowsMode === 'first'
             ? \PhpGallery\Audit\AUDIT_WINAPP_WINDOWS_FIRST_SEGMENT_PARTITION_COUNT
@@ -2070,9 +2027,7 @@ function audit_run_winapp_partitioned(
         'first' => 'PARTIAL: canonical Windows partitions 1–6',
         'second' => 'PARTIAL: canonical Windows partitions 7–14',
         'collect' => 'all fourteen collected canonical partition children',
-        default => $delegateVisual
-            ? 'thirteen nonvisual partition children'
-            : 'fourteen partition children',
+        default => 'fourteen partition children',
     };
     $summary = $counts['total'] . ' tests across ' . $partitionLabel . ': '
         . $counts['passed'] . ' pass / ' . $counts['failed'] . ' fail / '
@@ -2118,412 +2073,78 @@ function audit_run_winapp_partitioned(
 
 
 /**
- * Run each exact visual test ID delegated by the ordinary partition suite in
- * its own bounded child process in the hosted Qt matrix.
- *
- * @param list<string>|null $python Python executable and option prefix, or null when unavailable.
- * @return array{id:'winapp-visual-parity',label:string,status:'PASS'|'FAIL'|'BLOCKED'|'SKIP',duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array{}|array{problems:list<string>}|array{report_file:?string,report_schema_valid:bool,successful:?bool,runtime:array{python_version:string,python_implementation:string,platform:string,executable:string,suite_settings:array{start_directory:string,pattern:string,runner:string,verbosity:int}}|null,tests:list<array{id:string,status:string,reason:?string,duration_seconds:float,subtests:list<array{id:string,status:string,reason:string}>}>,fixture_errors:list<array{phase:string,id:string,reason:string}>,fixture_skips:list<array{phase:string,id:string,reason:string}>,delegated_test_ids:list<string>,partition_report:string,process:array{exit_code:?int,timed_out:bool,duration_seconds:float},result_reason:?string,problems:list<string>}} Bound visual-class outcomes tied to the retained ordinary split report.
- */
-function audit_run_winapp_visual_parity(?array $python): array
-{
-    global $root, $runDirectory, $persistReports, $sourceIdentity;
-    $started = microtime(true);
-    $id = 'winapp-visual-parity';
-    $label = 'WinApp delegated paired visual regression';
-    if (!is_dir($root . '/winapp/tests')) {
-        return task_result(
-            $id, $label, STATUS_SKIP, 0.0, [],
-            'winapp/tests is not present in this source tree.',
-        );
-    }
-    if ($python === null) {
-        return task_result(
-            $id, $label, STATUS_BLOCKED, 0.0, [],
-            'Python executable was not found.', null,
-            ['problems' => ['Set PHP_GALLERY_PYTHON or install Python 3.']],
-        );
-    }
-
-    $auditValue = trim((string) getenv('PHP_GALLERY_WINAPP_ORDINARY_AUDIT'));
-    $ordinaryAuditPath = $auditValue === '' ? false : realpath($root . '/' . $auditValue);
-    $auditRoot = realpath($root . '/cache/test-audit');
-    if ($ordinaryAuditPath === false || $auditRoot === false
-        || !str_starts_with($ordinaryAuditPath, $auditRoot . DIRECTORY_SEPARATOR)
-        || !is_file($ordinaryAuditPath)) {
-        return task_result(
-            $id, $label, STATUS_BLOCKED, microtime(true) - $started, [],
-            'A retained split-inventory report is required to select visual IDs.',
-            null,
-            ['problems' => ['The visual audit was not bound to prior delegated IDs.']],
-        );
-    }
-
-    $ordinaryContents = file_get_contents($ordinaryAuditPath);
-    $ordinaryAudit = is_string($ordinaryContents)
-        ? json_decode($ordinaryContents, true) : null;
-    $ordinaryTasks = $ordinaryAudit['tasks'] ?? null;
-    $ordinaryTask = is_array($ordinaryTasks) ? ($ordinaryTasks[0] ?? null) : null;
-    $ordinarySource = $ordinaryAudit['source'] ?? null;
-    $reportValue = $ordinaryTask['details']['report_file'] ?? null;
-    $partitionPath = is_string($reportValue) ? realpath($root . '/' . $reportValue) : false;
-    if (!is_array($ordinaryAudit) || !is_array($ordinaryTask)
-        || count($ordinaryTasks) !== 1
-        || ($ordinaryTask['id'] ?? null) !== 'winapp-partitioned-no-visual'
-        || !is_array($ordinarySource) || ($ordinarySource['head_sha'] ?? null) === null
-        || $ordinarySource['head_sha'] !== ($sourceIdentity['head_sha'] ?? null)
-        || ($ordinarySource['worktree_dirty'] ?? null) !== false
-        || ($sourceIdentity['worktree_dirty'] ?? null) !== false
-        || $partitionPath === false
-        || !str_starts_with($partitionPath, $auditRoot . DIRECTORY_SEPARATOR)
-        || !is_file($partitionPath)) {
-        return task_result(
-            $id, $label, STATUS_BLOCKED, microtime(true) - $started, [],
-            'The ordinary WinApp audit must bind the delegated IDs to this exact clean checkout.',
-            null, ['problems' => ['The ordinary audit source or retained report changed.']],
-        );
-    }
-
-    $partitionContents = file_get_contents($partitionPath);
-    $partitionDecoded = is_string($partitionContents)
-        ? json_decode($partitionContents, true)
-        : null;
-    $partitionValidation = is_array($partitionDecoded)
-        ? audit_validate_winapp_report($partitionDecoded, false, true, true)
-        : audit_validate_winapp_report([], false, true, true);
-    if (!$partitionValidation['valid']
-        || !is_array($partitionValidation['partition_proof'] ?? null)) {
-        return task_result(
-            $id, $label, STATUS_BLOCKED, microtime(true) - $started, [],
-            'The prior split-inventory report is missing or invalid.', null,
-            ['problems' => ['The visual audit cannot trust delegated identities.']],
-        );
-    }
-    $delegatedIds = $partitionValidation['partition_proof']['delegated_test_ids'] ?? [];
-    if (!is_array($delegatedIds) || $delegatedIds === []) {
-        return task_result(
-            $id, $label, STATUS_BLOCKED, microtime(true) - $started, [],
-            'The split report has no delegated visual test identities.', null,
-            ['problems' => ['The visual audit cannot run an inferred or empty selection.']],
-        );
-    }
-
-    $partitionRuntime = $partitionValidation['runtime'];
-    $childReports = [];
-    $childProcesses = [];
-    $testResults = [];
-    $fixtureErrors = [];
-    $fixtureSkips = [];
-    $problems = [];
-    $counts = array_fill_keys([
-        'total', 'passed', 'failed', 'errors', 'skipped',
-        'expected_failures', 'unexpected_successes', 'subtest_failures',
-        'subtest_errors', 'subtest_skips', 'fixture_errors', 'fixture_skips',
-    ], 0);
-    $overallStatus = STATUS_PASS;
-    $allSuccessful = true;
-    $logs = [$label];
-    foreach ($delegatedIds as $index => $testId) {
-        $childName = sprintf('visual-child-%02d', $index + 1);
-        $idsPath = $runDirectory . '/winapp-visual-parity-' . $childName . '-ids.json';
-        $reportPath = $runDirectory . '/winapp-visual-parity-' . $childName . '-report.json';
-        if (file_put_contents($idsPath, json_encode([$testId])) === false) {
-            $overallStatus = STATUS_BLOCKED;
-            $allSuccessful = false;
-            $problems[] = $childName . ': exact selected test ID could not be retained.';
-            break;
-        }
-        $command = array_merge($python, [
-            '-m', 'scripts.audit_winapp_report', $reportPath,
-            '--test-ids-file=' . $idsPath,
-        ]);
-        $process = run_process($command, $root, AUDIT_WINAPP_TIMEOUT_SECONDS);
-        $logs[] = $childName . ' ' . $testId . "\n" . audit_process_output($process);
-        $reportContents = is_file($reportPath)
-            ? file_get_contents($reportPath)
-            : false;
-        $evaluated = audit_evaluate_winapp_report(
-            is_string($reportContents) ? $reportContents : null,
-            [
-                'exit_code' => is_int($process['exit_code'] ?? null)
-                    ? $process['exit_code'] : null,
-                'timed_out' => (bool) ($process['timed_out'] ?? false),
-                'duration_seconds' => (float) ($process['duration'] ?? 0.0),
-            ],
-            false,
-            false,
-            false,
-            [$testId],
-        );
-        $runtime = $evaluated['runtime'];
-        $sameRuntime = is_array($runtime) && is_array($partitionRuntime)
-            && $runtime['python_version'] === $partitionRuntime['python_version']
-            && $runtime['python_implementation'] === $partitionRuntime['python_implementation']
-            && $runtime['platform'] === $partitionRuntime['platform']
-            && $runtime['executable'] === $partitionRuntime['executable'];
-        if ($evaluated['valid'] && !$sameRuntime) {
-            $evaluated['valid'] = false;
-            $evaluated['reason'] = 'visual-runtime-differs-from-partition-runtime';
-            $evaluated['status'] = STATUS_FAIL;
-            $evaluated['problems'][] =
-                'Visual and ordinary tests used different Python runtimes or platforms.';
-        }
-        foreach ($counts as $key => $value) {
-            $counts[$key] += $evaluated['counts'][$key];
-        }
-        foreach ($evaluated['tests'] as $test) {
-            $testResults[] = $test;
-        }
-        foreach ($evaluated['fixture_errors'] as $fixture) {
-            $fixture['id'] = $childName . ': ' . $fixture['id'];
-            $fixtureErrors[] = $fixture;
-        }
-        foreach ($evaluated['fixture_skips'] as $fixture) {
-            $fixture['id'] = $childName . ': ' . $fixture['id'];
-            $fixtureSkips[] = $fixture;
-        }
-        $childStatus = $evaluated['status'];
-        if ($childStatus !== STATUS_PASS) {
-            $allSuccessful = false;
-            $overallStatus = $childStatus === STATUS_FAIL
-                ? STATUS_FAIL
-                : ($overallStatus === STATUS_PASS ? $childStatus : $overallStatus);
-            foreach ($evaluated['problems'] as $problem) {
-                $problems[] = $childName . ': ' . $problem;
-            }
-        }
-        $childReports[] = [
-            'test_id' => $testId,
-            'report_file' => $persistReports && is_file($reportPath)
-                ? relative_path($reportPath, $root) : null,
-            'valid' => $evaluated['valid'],
-            'successful' => $evaluated['successful'],
-            'status' => $childStatus,
-        ];
-        $childProcesses[] = [
-            'test_id' => $testId,
-            'exit_code' => is_int($process['exit_code'] ?? null)
-                ? $process['exit_code'] : null,
-            'timed_out' => (bool) ($process['timed_out'] ?? false),
-            'duration_seconds' => (float) ($process['duration'] ?? 0.0),
-            'report_present' => is_file($reportPath),
-            'report_valid' => $evaluated['valid'],
-            'report_successful' => $evaluated['successful'],
-            'observed_test_ids' => array_column($evaluated['tests'], 'id'),
-        ];
-        if (!$persistReports) {
-            @unlink($idsPath);
-            @unlink($reportPath);
-        }
-    }
-    $observedIds = array_column($testResults, 'id');
-    if ($observedIds !== $delegatedIds) {
-        $allSuccessful = false;
-        $overallStatus = STATUS_FAIL;
-        $problems[] = 'Visual child reports do not match the exact delegated identity order.';
-    }
-    if ($counts['fixture_errors'] > 0) {
-        $allSuccessful = false;
-        $overallStatus = STATUS_FAIL;
-    }
-    $logPath = audit_write_log($id, $logs);
-    $summary = $allSuccessful
-        ? count($delegatedIds) . ' exact delegated visual IDs in separate 90-second children: '
-            . $counts['passed'] . ' pass / ' . $counts['skipped'] . ' skip.'
-        : 'One or more bounded delegated visual test children failed or lacked exact evidence.';
-    return task_result(
-        $id, $label, $overallStatus, microtime(true) - $started,
-        $counts, $summary, $logPath,
-        [
-            'report_files' => array_column($childReports, 'report_file'),
-            'report_schema_valid' => $allSuccessful,
-            'successful' => $allSuccessful,
-            'runtime' => $partitionRuntime,
-            'tests' => $testResults,
-            'fixture_errors' => $fixtureErrors,
-            'fixture_skips' => $fixtureSkips,
-            'delegated_test_ids' => $delegatedIds,
-            'observed_test_ids' => $observedIds,
-            'child_reports' => $childReports,
-            'child_processes' => $childProcesses,
-            'partition_report' => relative_path($partitionPath, $root),
-            'problems' => $problems,
-        ],
-    );
-}
-
-/**
- * Run the selected opt-in desktop performance protocol through the audit runner.
+ * Run one exact-SHA native Qt interaction benchmark through the audit runner.
  *
  * @param list<string>|null $python Resolved Python command, or null if unavailable.
- * @return array{id:string,label:string,status:'PASS'|'FAIL'|'BLOCKED',duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array{problems:list<string>,report_file?:string,report_status?:'PASS'|'FAIL'|'BLOCKED'}} Normalized exact-input benchmark result with its retained report path.
+ * @return array{id:string,label:string,status:'PASS'|'FAIL'|'BLOCKED',duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array{problems:list<string>,report_file?:string,report_status?:'PASS'|'FAIL'|'BLOCKED'}} Normalized Qt interaction result.
  */
-function audit_run_watcher_tk_performance(?array $python): array
+function audit_run_winapp_qt_interactions(?array $python): array
 {
     global $root, $runDirectory, $sourceIdentity;
-    $id = 'watcher-tk-performance';
-    $protocol = getenv('PHP_GALLERY_TK_PERF_PROTOCOL');
-    $phaseTwo = $protocol === 'issue_434_tk_protocol.json';
-    $guiComparison = $protocol === 'issue_445_gui';
-    $qtInteraction = match ($protocol) {
-        'issue_445_qt_shell' => 'qt-shell-representative',
-        'issue_445_qt_photos_interactions' => 'qt-photos-interactions',
-        default => null,
-    };
-    $label = match (true) {
-        $guiComparison => 'Issue 445 paired Photos backend benchmark',
-        $qtInteraction !== null => 'Issue 445 native Qt interaction and soak benchmark',
-        $phaseTwo => 'Issue 434 Tk performance benchmark',
-        default => 'Issue 361 Tk performance benchmark',
-    };
+    $id = 'winapp-qt-interactions';
+    $protocol = trim((string) getenv('PHP_GALLERY_QT_PERF_PROTOCOL'));
+    $scenarios = [
+        'issue_445_qt_shell' => [
+            'issue_445_qt_shell_benchmark.py', 'qt-shell-representative',
+            'Workspace, Watcher and Import Qt interactions', 'issue-445-qt-shell',
+        ],
+        'issue_445_qt_photos_interactions' => [
+            'issue_445_qt_photos_interactions.py', 'qt-photos-interactions',
+            'Photos and Lightbox Qt interactions', 'issue-445-qt-photos-interactions',
+        ],
+    ];
+    $scenario = $scenarios[$protocol] ?? null;
+    $label = is_array($scenario) ? $scenario[2] : 'Native Qt interaction benchmark';
     if ($python === null) {
-        return task_result(
-            $id,
-            $label,
-            STATUS_BLOCKED,
-            0.0,
-            [],
-            'Python executable was not found.',
-            null,
-            ['problems' => ['Python is required for the Tk performance benchmark.']],
-        );
+        return task_result($id, $label, STATUS_BLOCKED, 0.0, [],
+            'Python executable was not found.', null,
+            ['problems' => ['Set PHP_GALLERY_PYTHON or install Python 3.']]);
     }
-
-    $stage = trim((string) getenv('PHP_GALLERY_TK_PERF_STAGE'));
-    if (!in_array($stage, ['pilot', 'baseline', 'compare'], true)) {
-        return task_result(
-            $id,
-            $label,
-            STATUS_BLOCKED,
-            0.0,
-            [],
-            'PHP_GALLERY_TK_PERF_STAGE must be pilot, baseline or compare.',
-            null,
-            ['problems' => ['Missing or invalid PHP_GALLERY_TK_PERF_STAGE.']],
-        );
+    $candidate = trim((string) (getenv('PHP_GALLERY_ISSUE_445_CANDIDATE') ?: getenv('GITHUB_SHA')));
+    if ($scenario === null || preg_match('/^[a-f0-9]{40}$/D', $candidate) !== 1
+        || $candidate !== ($sourceIdentity['head_sha'] ?? null)) {
+        return task_result($id, $label, STATUS_BLOCKED, 0.0, [],
+            'A supported Qt scenario and exact checked-out candidate SHA are required.', null,
+            ['problems' => ['The Qt interaction request does not match the hosted source.']]);
     }
-    $candidate = trim((string) getenv('PHP_GALLERY_TK_PERF_CANDIDATE'));
-    $preparedCandidate = ($guiComparison || $qtInteraction !== null)
-        ? getenv('PHP_GALLERY_ISSUE_445_CANDIDATE')
-        : false;
-    $expectedCandidate = trim((string) ($preparedCandidate ?: getenv('GITHUB_SHA')));
-    if (
-        preg_match('/^[a-f0-9]{40}$/D', $candidate) !== 1
-        || preg_match('/^[a-f0-9]{40}$/D', $expectedCandidate) !== 1
-        || $candidate !== $expectedCandidate
-        || $candidate !== ($sourceIdentity['head_sha'] ?? null)
-    ) {
-        return task_result(
-            $id,
-            $label,
-            STATUS_BLOCKED,
-            0.0,
-            [],
-            'Candidate SHA is missing or does not match the exact hosted checkout.',
-            null,
-            ['problems' => ['The event or prepared candidate must equal the checked out SHA.']],
-        );
-    }
-    $baseline = trim((string) getenv('PHP_GALLERY_TK_PERF_BASELINE'));
-    if (preg_match('/^[a-f0-9]{40}$/D', $baseline) !== 1) {
-        return task_result(
-            $id,
-            $label,
-            STATUS_BLOCKED,
-            0.0,
-            [],
-            'A valid baseline application SHA is required for every stage.',
-            null,
-            ['problems' => ['PHP_GALLERY_TK_PERF_BASELINE is missing or invalid.']],
-        );
-    }
-
-    $outputDirectory = $runDirectory . match (true) {
-        $guiComparison => '/issue-445',
-        $qtInteraction === 'qt-shell-representative' => '/issue-445-qt-shell',
-        $qtInteraction === 'qt-photos-interactions' => '/issue-445-qt-photos-interactions',
-        $phaseTwo => '/issue-434',
-        default => '/issue-361',
-    };
-    $driver = match (true) {
-        $guiComparison => 'issue_445_gui_benchmark.py',
-        $qtInteraction === 'qt-shell-representative' => 'issue_445_qt_shell_benchmark.py',
-        $qtInteraction === 'qt-photos-interactions' => 'issue_445_qt_photos_interactions.py',
-        $phaseTwo => 'issue_434_tk_benchmark.py',
-        default => 'issue_361_tk_benchmark.py',
-    };
-    $reportPath = $outputDirectory . '/report.json';
-    $arguments = $qtInteraction !== null
-        ? ['--output', $reportPath, '--source-sha', $candidate]
-        : ['--output', $outputDirectory];
+    [$driver, $expectedStage, $label, $outputDirectory] = $scenario;
+    $reportPath = $runDirectory . '/' . $outputDirectory . '/report.json';
     $process = run_process(array_merge($python, [
-        $root . '/tools/perf/' . $driver,
-    ], $arguments), $root, AUDIT_ISSUE_361_TK_PERFORMANCE_TIMEOUT_SECONDS);
+        $root . '/tools/perf/' . $driver, '--output', $reportPath,
+        '--source-sha', $candidate,
+    ]), $root, AUDIT_WINAPP_QT_INTERACTIONS_TIMEOUT_SECONDS);
     $report = is_file($reportPath)
-        ? json_decode((string) file_get_contents($reportPath), true)
-        : null;
+        ? json_decode((string) file_get_contents($reportPath), true) : null;
     $output = audit_process_output($process);
-    $log = audit_write_log($id, [
-        'Stage: ' . $stage,
-        'Candidate: ' . $candidate,
-        'Baseline: ' . ($baseline !== '' ? $baseline : '(not set)'),
-        $output,
-    ]);
-    $validReport = is_array($report)
+    $log = audit_write_log($id, ['Candidate: ' . $candidate, $output]);
+    $valid = is_array($report)
         && ($report['schema_version'] ?? null) === 1
         && in_array($report['status'] ?? null, ['PASS', 'FAIL', 'BLOCKED'], true)
-        && ($qtInteraction !== null
-            ? ($report['stage'] ?? null) === $qtInteraction
-                && ($report['source_sha'] ?? null) === $candidate
-            : ($report['stage'] ?? null) === $stage
-                && ($report['candidate_sha'] ?? null) === $candidate
-                && ($report['baseline_sha'] ?? null) === $baseline);
-    if (!$validReport) {
+        && ($report['stage'] ?? null) === $expectedStage
+        && ($report['source_sha'] ?? null) === $candidate;
+    if (!$valid) {
         $message = !is_file($reportPath)
-            ? 'Benchmark did not produce report.json.'
-            : 'Benchmark report is invalid, has unsupported fields, or does not match the requested inputs.';
-        return task_result(
-            $id,
-            $label,
-            STATUS_FAIL,
-            (float) $process['duration'],
-            [],
-            $message,
-            $log,
-            [
-                'problems' => [$message, $output],
-                'report_file' => relative_path($reportPath, $root),
-            ],
-        );
+            ? 'Qt interaction benchmark did not produce report.json.'
+            : 'Qt interaction report is invalid or does not match the exact candidate.';
+        return task_result($id, $label, STATUS_FAIL, (float) $process['duration'], [],
+            $message, $log, ['problems' => [$message, $output],
+                'report_file' => relative_path($reportPath, $root)]);
     }
-
     $reportStatus = $report['status'];
-    $status = $reportStatus === 'BLOCKED'
-        ? STATUS_BLOCKED
+    $status = $reportStatus === 'BLOCKED' ? STATUS_BLOCKED
         : ($reportStatus === 'PASS' ? STATUS_PASS : STATUS_FAIL);
     if (process_status($process) !== STATUS_PASS && $status === STATUS_PASS) {
         $status = STATUS_FAIL;
     }
-    $reason = trim((string) ($report['summary'] ?? $report['reason'] ?? $report['failure'] ?? ''));
+    $reason = trim((string) ($report['summary'] ?? $report['failure'] ?? ''));
     if ($reason === '') {
-        $reason = $reportStatus === 'PASS'
-            ? 'Benchmark report validated.'
-            : 'Benchmark reported ' . $reportStatus . '.';
+        $reason = $reportStatus === 'PASS' ? 'Qt interaction report validated.'
+            : 'Qt interaction report returned ' . $reportStatus . '.';
     }
-    $problems = $status === STATUS_PASS ? [] : [$reason, $output];
-    return task_result(
-        $id,
-        $label,
-        $status,
-        (float) $process['duration'],
-        [],
-        $reason,
-        $log,
-        [
-            'problems' => $problems,
+    return task_result($id, $label, $status, (float) $process['duration'], [],
+        $reason, $log, ['problems' => $status === STATUS_PASS ? [] : [$reason, $output],
             'report_file' => relative_path($reportPath, $root),
-            'report_status' => $reportStatus,
-        ],
-    );
+            'report_status' => $reportStatus]);
 }
 
 /**
@@ -2601,48 +2222,38 @@ function audit_run_winapp_update_qualification(
     ) {
         $status = STATUS_FAIL;
     }
-    $currentPredecessorVersion = '2.0.8';
+    $currentPredecessorVersion = '2.1.2';
     $requiresCurrentMigration = version_compare($targetVersion, $currentPredecessorVersion, '>');
     if ($status === STATUS_PASS) {
-        $migration = $evidence['current_onedir_migration'] ?? null;
-        $predecessor = is_array($migration) ? ($migration['predecessor'] ?? null) : null;
+        $predecessor = $evidence['predecessor'] ?? null;
         $scenarios = $evidence['scenarios'] ?? null;
-        $journeys = $requiresCurrentMigration
-            ? ['current-onedir-tk-update', 'current-onedir-qt-update']
+        $scenarioStatuses = is_array($scenarios)
+            ? array_column($scenarios, 'status', 'name')
             : [];
         if (
-            !is_array($migration)
+            !$requiresCurrentMigration
             || !is_array($predecessor)
             || !is_array($scenarios)
-            || ($migration['target_version'] ?? null) !== $targetVersion
-            || ($migration['journeys'] ?? null) !== $journeys
-            || ($migration['status'] ?? null) !== ($requiresCurrentMigration ? 'PASS' : 'NOT_APPLICABLE')
             || ($predecessor['version'] ?? null) !== $currentPredecessorVersion
-            || ($predecessor['authenticated'] ?? null) !== $requiresCurrentMigration
+            || ($predecessor['tag'] ?? null) !== 'v_1.10.1'
+            || ($predecessor['commit'] ?? null) !== '1888993de210d998c9ce11a31b3b2f2064b4df78'
+            || ($predecessor['asset'] ?? null) !== 'PHPGalleryUploader-2.1.2-Setup.exe'
+            || ($predecessor['authenticated'] ?? null) !== true
+            || !is_int($predecessor['size'] ?? null)
+            || ($predecessor['size'] ?? 0) <= 0
+            || !is_string($predecessor['sha256'] ?? null)
+            || preg_match('/^[a-f0-9]{64}$/D', $predecessor['sha256']) !== 1
+            || ($evidence['target_version'] ?? null) !== $targetVersion
+            || ($scenarioStatuses['public-qt-predecessor'] ?? null) !== 'PASS'
+            || ($scenarioStatuses['qt-baseline-lifecycle'] ?? null) !== 'PASS'
+            || ($scenarioStatuses['qt-in-place-upgrade'] ?? null) !== 'PASS'
         ) {
             $status = STATUS_FAIL;
-        } elseif ($requiresCurrentMigration) {
-            $scenarioStatuses = array_column($scenarios, 'status', 'name');
-            $size = $predecessor['size'] ?? null;
-            $sha256 = $predecessor['sha256'] ?? null;
-            if (
-                !is_int($size) || $size !== ($predecessor['expected_size'] ?? null)
-                || !is_string($sha256)
-                || $sha256 !== ($predecessor['expected_sha256'] ?? null)
-                || ($scenarioStatuses['public-current-onedir-release'] ?? null) !== 'PASS'
-                || ($scenarioStatuses['current-onedir-tk-update'] ?? null) !== 'PASS'
-                || ($scenarioStatuses['current-onedir-qt-update'] ?? null) !== 'PASS'
-            ) {
-                $status = STATUS_FAIL;
-            }
         }
     }
     $summary = $status === STATUS_PASS
-        ? ($requiresCurrentMigration
-            ? 'Authenticated published 1.7.1, 2.0.0 and 2.0.8 upgrades passed.'
-            : 'Authenticated published 1.7.1 and 2.0.0 upgrades passed. '
-                . 'A higher target is required for 2.0.8 migration.')
-        : 'Installed update qualification did not establish all required journeys.';
+        ? 'Authenticated published 2.1.2 to candidate Qt in-place upgrade passed.'
+        : 'Qt in-place update qualification did not establish all required evidence.';
     return task_result($id, $label, $status, (float) $process['duration'], [], $summary, $log, [
         'problems' => $status === STATUS_PASS ? [] : [$summary],
         'artifact_directory' => relative_path($artifactDirectory, $root),
@@ -3056,7 +2667,12 @@ function audit_run_winapp_frozen_installer(?array $python): array
         ]);
         $verifyDesktop = getenv('PHP_GALLERY_FROZEN_BUILD_ONLY') !== '1';
         if ($verifyDesktop) {
-            $buildCommand[] = '--verify-installed';
+            array_push(
+                $buildCommand,
+                '--verify-installed',
+                '--startup-diagnostic-directory',
+                $artifactDirectory,
+            );
         }
         $process = run_process(
             $buildCommand,
@@ -3147,7 +2763,7 @@ function audit_run_winapp_frozen_installer(?array $python): array
                 $status = STATUS_PASS;
                 $artifactRelativePath = relative_path($artifactDirectory, $root);
                 $summary = $verifyDesktop
-                    ? 'Common setup installed; the same application passed Tk, Qt and repair checks.'
+                    ? 'Common setup installed; the same application passed Qt and repair checks.'
                     : 'Exact candidate setup and metadata built for separate installed verification.';
             }
         }
@@ -3195,76 +2811,6 @@ function audit_run_winapp_frozen_installer(?array $python): array
             'artifact_directory' => $artifactRelativePath,
         ],
     );
-}
-
-/**
- * Run the owned Windows Tk benchmark and retain its exact-run artifact.
- *
- * @param list<string>|null $python Configured Python command, or null if unavailable.
- * @return array{id:string,label:string,status:'PASS'|'FAIL'|'BLOCKED',duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array{problems:list<string>}} Normalized benchmark task result.
- */
-function audit_run_thumbnail_batch_viewer(?array $python): array
-{
-    global $root, $runDirectory;
-    $id = 'thumbnail-batch-viewer';
-    $label = 'Windows Tk thumbnail batch benchmark';
-    if ($python === null) {
-        return task_result($id, $label, STATUS_BLOCKED, 0.0, [],
-            'Python executable was not found.', null,
-            ['problems' => ['Python is required for the native benchmark.']]);
-    }
-    $reportPath = $runDirectory . '/issue-362-b3-viewer.json';
-    $process = run_process(array_merge($python, [
-        $root . '/tools/perf/issue_362_b3_tk.py', $reportPath,
-    ]), $root, AUDIT_THUMBNAIL_BATCH_VIEWER_TIMEOUT_SECONDS);
-    $log = audit_write_log($id, [$label, audit_process_output($process)]);
-    $report = is_file($reportPath)
-        ? json_decode((string) file_get_contents($reportPath), true) : null;
-    $valid = is_array($report) && ($report['schema_version'] ?? null) === 1
-        && ($report['status'] ?? null) === 'PASS'
-        && ($report['commit_sha'] ?? null) === getenv('GITHUB_SHA')
-        && ($report['github_run_id'] ?? null) === getenv('GITHUB_RUN_ID');
-    $passed = process_status($process) === STATUS_PASS && $valid;
-    return task_result($id, $label, $passed ? STATUS_PASS : STATUS_FAIL,
-        (float) $process['duration'], [],
-        $passed ? 'Complete native viewer observations retained.'
-            : 'Native viewer observations incomplete.',
-        $log, ['problems' => $passed ? [] : ['Benchmark or report validation failed.']]);
-}
-
-/**
- * Run the real PhotosWorkspace 10,000-row Tk diagnostic on hosted Windows.
- *
- * @param list<string>|null $python Configured Python command, or null if unavailable.
- * @return array{id:string,label:string,status:'PASS'|'FAIL'|'BLOCKED',duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array{problems:list<string>}} Normalized exact-run PhotosWorkspace diagnostic result.
- */
-function audit_run_issue_362_c1_photos_workspace(?array $python): array
-{
-    global $root, $runDirectory;
-    $id = 'issue-362-c1-photos-workspace';
-    $label = 'Current-SHA real PhotosWorkspace Tk diagnostics';
-    if ($python === null) {
-        return task_result($id, $label, STATUS_BLOCKED, 0.0, [],
-            'Python executable was not found.', null,
-            ['problems' => ['Python is required for the native Tk diagnostic.']]);
-    }
-    $reportPath = $runDirectory . '/issue-362-c1-photos-workspace.json';
-    $process = run_process(array_merge($python, [
-        $root . '/tools/perf/issue_362_c1_photos_tk.py', $reportPath,
-    ]), $root, AUDIT_THUMBNAIL_BATCH_VIEWER_TIMEOUT_SECONDS);
-    $log = audit_write_log($id, [$label, audit_process_output($process)]);
-    $report = is_file($reportPath)
-        ? json_decode((string) file_get_contents($reportPath), true) : null;
-    $valid = is_array($report) && ($report['schema_version'] ?? null) === 1
-        && ($report['status'] ?? null) === 'PASS'
-        && ($report['commit_sha'] ?? null) === getenv('GITHUB_SHA')
-        && ($report['github_run_id'] ?? null) === getenv('GITHUB_RUN_ID');
-    $passed = process_status($process) === STATUS_PASS && $valid;
-    return task_result($id, $label, $passed ? STATUS_PASS : STATUS_FAIL,
-        (float) $process['duration'], [],
-        $passed ? 'Complete real PhotosWorkspace observations retained.'
-            : 'Real PhotosWorkspace observations incomplete.',
-        $log, ['problems' => $passed ? [] : ['Diagnostic or report validation failed.']]);
 }
 
 /**
@@ -4066,11 +3612,9 @@ function audit_run_git_diff_check(?string $git): array
 function audit_suite_console_label(string $suiteId): string
 {
     return match ($suiteId) {
-        'thumbnail-batch-viewer' => 'Windows Tk thumbnail batch benchmark',
         'thumbnail-batch-http' => 'Disposable thumbnail batch HTTP',
         'issue-362-c1-tree-http' => 'Current-SHA gallery tree HTTP diagnostics',
-        'issue-362-c1-photos-workspace' => 'Current-SHA real PhotosWorkspace Tk diagnostics',
-        'watcher-tk-performance' => 'Issue 361 Tk performance benchmark',
+        'winapp-qt-interactions' => 'Native Qt interaction benchmark',
         'winapp-frozen-installer' => 'Real WinApp frozen executable and installer build',
         'php-regression' => 'PHP regression',
         'thumbnail-batch' => 'Thumbnail batch PHP regression',
@@ -4091,13 +3635,10 @@ function audit_suite_console_label(string $suiteId): string
         'website' => 'Static project website',
         'winapp' => 'WinApp regression',
         'winapp-partitioned' => 'WinApp complete regression (fourteen bounded child partitions)',
-        'winapp-partitioned-no-visual' => 'WinApp ordinary regression (thirteen partitions; visual class delegated)',
-        'winapp-visual-parity' => 'WinApp delegated paired visual regression',
         'winapp-simbrief-preview' => 'WinApp SimBrief Photos preview',
-        'winapp-watcher-liveness' => 'WinApp Watcher liveness regressions',
+        'winapp-watcher-liveness' => 'WinApp Qt Watcher liveness regressions',
         'winapp-watcher-capacity' => 'WinApp Watcher journal capacity benchmark',
         'winapp-command-help' => 'WinApp native command help regressions',
-        'winapp-native' => 'WinApp native viewer diagnostic',
         'mutation-contracts' => 'Admin mutation contracts',
         'version-audit' => 'Runtime hardening audit',
         'php-lint' => 'PHP syntax',
@@ -4180,8 +3721,7 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
     fflush(STDOUT);
 
     $task = match ($suiteId) {
-        'thumbnail-batch-viewer' => audit_run_thumbnail_batch_viewer($python),
-        'watcher-tk-performance' => audit_run_watcher_tk_performance($python),
+        'winapp-qt-interactions' => audit_run_winapp_qt_interactions($python),
         'winapp-frozen-installer' => audit_run_winapp_frozen_installer($python),
         'thumbnail-batch-http' => audit_run_php_command(
             'thumbnail-batch-http',
@@ -4197,7 +3737,6 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
             ['--tree-catalogue'],
             AUDIT_C1_TREE_HTTP_TIMEOUT_SECONDS,
         ),
-        'issue-362-c1-photos-workspace' => audit_run_issue_362_c1_photos_workspace($python),
     'php-regression' => audit_run_php_regression(
             $registry,
             'php-regression',
@@ -4293,10 +3832,8 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
             )
             : audit_run_winapp($python),
         'winapp-partitioned' => audit_run_winapp_partitioned($python),
-        'winapp-partitioned-no-visual' => audit_run_winapp_partitioned($python, true),
-        'winapp-visual-parity' => audit_run_winapp_visual_parity($python),
         'winapp-simbrief-preview', 'winapp-watcher-liveness',
-        'winapp-watcher-capacity', 'winapp-command-help', 'winapp-native' =>
+        'winapp-watcher-capacity', 'winapp-command-help' =>
             audit_run_winapp($python, $suiteId),
         'mutation-contracts' => audit_run_php_command(
             'mutation-contracts',

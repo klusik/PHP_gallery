@@ -24,7 +24,37 @@ if str(WINAPP_DIR) not in sys.path:
     sys.path.insert(0, str(WINAPP_DIR))
 
 from uploader.watcher import state as watcher_state
+from uploader.http_transport import (
+    LegacyUploadResponseError, UploadPreparationError, sha256_file,
+)
+from uploader.watcher.desktop import DesktopCapture
 from uploader.watcher.workers import watcher as watcher_worker
+from uploader.watcher.state import LinkedUploadState, WatcherConfig
+from uploader.watcher.workers.watcher import WatcherThread
+
+# Purpose: Bound synchronization waits in the Watcher owner integration tests.
+# Type: float. Units: seconds. Scope: one isolated worker or publication barrier.
+# Consumers: test_watch_recovery_integration and test_uploader_fifo.
+# Rationale: Three seconds allows hosted workers to settle while keeping deadlocks bounded.
+PREPARATION_WAIT_SECONDS = 3.0
+
+
+def load_main_module() -> ModuleType:
+    """Expose current framework-neutral Watcher owners to legacy test fixtures.
+
+    Returns:
+        ModuleType: Small namespace of production state, worker, transport and
+            capture owners without importing a desktop widget toolkit.
+    """
+    module = ModuleType("winapp_watcher_runtime_test")
+    module.WatcherConfig = WatcherConfig
+    module.WatcherThread = WatcherThread
+    module.LinkedUploadState = LinkedUploadState
+    module.DesktopCapture = DesktopCapture
+    module.sha256_file = sha256_file
+    module.LegacyUploadResponseError = LegacyUploadResponseError
+    module.UploadPreparationError = UploadPreparationError
+    return module
 
 
 def initialize_watcher_fixture(

@@ -3,10 +3,10 @@
 # File: winapp/tests/test_command_help_gui.py
 # Module Type: WinApp GUI Regression Tests
 # Purpose: Verify real menu discovery remains safe and keyboard-operable.
-# Responsibilities: Exercise Qt and Tk menu help against synthetic local actions.
+# Responsibilities: Exercise Qt command help against synthetic local actions.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
-"""Exercise command discovery through actual toolkit menus and controls."""
+"""Exercise Qt command discovery through actual menus and controls."""
 
 import os
 from pathlib import Path
@@ -21,15 +21,6 @@ if str(WINAPP_DIR) not in sys.path:
 
 from native_qt_fixture import NativeQtTestCase
 from uploader.localization import gettext
-
-try:
-    import tkinter as tk
-    from uploader.tk_command_help import TkCommandHelp
-    from uploader.ui_shell import EmbeddedWindow, active_panel
-    from uploader.ui_theme import Button
-except ImportError:
-    tk = None
-    TkCommandHelp = None
 
 try:
     from PySide6.QtCore import QEvent, QPoint, Qt
@@ -51,8 +42,8 @@ except (ImportError, OSError):
 
 # Purpose: Exercise repeated native popup creation without an unbounded fixture.
 # Type: int. Units: open/close cycles. Scope: one toolkit's retained help controller.
-# Consumers: CommandHelpQtTests and CommandHelpTkTests.
-# Rationale: 100 cycles cover repeated lifecycle stability while keeping GUI audit bounded.
+# Consumers: CommandHelpQtTests.
+# Rationale: 100 cycles cover repeated lifecycle stability within the GUI audit bound.
 HELP_PANEL_STABILITY_CYCLES = 100
 
 
@@ -353,176 +344,3 @@ class CommandHelpQtTests(NativeQtTestCase):
             self.help.dialog.close()
             self.application.processEvents()
         self.assertEqual(self.command.call_count, 0)
-
-
-@unittest.skipIf(TkCommandHelp is None, "Optional Tk runtime is unavailable.")
-class CommandHelpTkTests(unittest.TestCase):
-    """Verify Tk uses the real menu tree and keeps discovery non-destructive."""
-
-    def setUp(self) -> None:
-        """Create an isolated Tk root and a real cascade menu hierarchy.
-
-        Returns:
-            None: Synthetic commands and settings remain disconnected from disk.
-        """
-        try:
-            self.root = tk.Tk()
-        except tk.TclError as exc:
-            self.skipTest(str(exc))
-        self.root.geometry("720x480")
-        self.root.update_idletasks()
-        self.count = {"open": 0, "photos": 0, "settings": 0}
-        self.menubar = tk.Menu(self.root, tearoff=False)
-        self.root.configure(menu=self.menubar)
-        self.file_menu = tk.Menu(self.menubar, tearoff=False)
-        self.file_menu.add_command(
-            label="Open watched folder", command=lambda: self.count.__setitem__("open", self.count["open"] + 1),
-        )
-        self.photos_menu = tk.Menu(self.menubar, tearoff=False)
-        self.photos_menu.add_command(
-            label="Open gallery…", command=lambda: self.count.__setitem__("photos", self.count["photos"] + 1),
-        )
-        self.settings_menu = tk.Menu(self.menubar, tearoff=False)
-        self.settings_menu.add_command(
-            label="Language…",
-            command=lambda: self.count.__setitem__("settings", self.count["settings"] + 1),
-        )
-        self.settings_menu.add_command(
-            label="Delete remote gallery…", state="disabled",
-            command=lambda: self.count.__setitem__("settings", self.count["settings"] + 1),
-        )
-        self.menubar.add_cascade(label="File", menu=self.file_menu)
-        self.menubar.add_cascade(label="Photos", menu=self.photos_menu)
-        self.menubar.add_cascade(label="Settings", menu=self.settings_menu)
-        self.help = TkCommandHelp(self.root, self.menubar, lambda: ("photos",))
-        self.root.focus_force()
-        self.root.update()
-
-    def tearDown(self) -> None:
-        """Destroy the isolated root and its retained embedded help panel.
-
-        Returns:
-            None: No menu command or external application state is touched.
-        """
-        if hasattr(self, "root"):
-            self.root.destroy()
-
-    def test_search_navigation_and_show_preserve_real_menu_routes(self) -> None:
-        """Read menu paths and keyboard-operate results without running commands.
-
-        Returns:
-            None: Search, selection, arrows, Return and Show preserve all counters.
-        """
-        entries = self.help._live_entries()
-        self.assertIn(("Settings", "Language…"), [entry.path for entry in entries])
-        self.assertIn(("Photos", "Open gallery…"), [entry.path for entry in entries])
-        saved_callback = mock.Mock()
-        report_menu = tk.Menu(self.root, tearoff=False)
-        report_menu.add_command(
-            label="Create local PDF", state="disabled", command=saved_callback,
-        )
-        report_trigger = Button(self.root, text="More report actions")
-        report_trigger.pack()
-        self.root.update()
-        report_index = report_menu.index("end")
-        self.help.register_popup(
-            report_menu, report_trigger,
-            lambda: ("Saved Reports", "More report actions"),
-            {"flight.create_pdf": report_index},
-            lambda _action_id: "Select a saved flight.",
-            context="saved_flights",
-        )
-        entries = self.help._live_entries()
-        report_entry = next(item for item in entries if item.label == "Create local PDF")
-        self.assertEqual(
-            report_entry.path,
-            ("Saved Reports", "More report actions", "Create local PDF"),
-        )
-        self.assertEqual(report_entry.unavailable, "Select a saved flight.")
-        self.assertIn(("Settings", "Language…"), [entry.path for entry in entries])
-        self.assertIn(("Photos", "Open gallery…"), [entry.path for entry in entries])
-        restricted = next(
-            item for item in entries if item.label == "Delete remote gallery…"
-        )
-        self.assertTrue(restricted.unavailable)
-        self.help.open("language")
-        self.root.update()
-        self.help._show_entry(restricted)
-        self.help._show_entry(report_entry)
-        self.assertEqual(saved_callback.call_count, 0)
-        self.help._show_selected()
-        self.root.update()
-        self.assertIn('Open this path in the menu: Settings › Language…', self.help.detail.cget('text'))
-        self.assertTrue(self.help.panel.winfo_viewable())
-        self.assertIs(self.root.focus_get(), self.help.entry)
-        self.help.entry.event_generate("<Down>")
-        self.root.update()
-        self.help.results.event_generate("<Motion>", x=24, y=32)
-        self.help.results.event_generate("<Down>")
-        self.help.results.event_generate("<Up>")
-        self.help.results.event_generate("<Return>")
-        self.root.update()
-        self.help.panel.footer.winfo_children()[0].invoke()
-        self.root.update()
-        self.assertEqual(self.count, {"open": 0, "photos": 0, "settings": 0})
-
-    def test_help_opens_inside_the_saved_reports_grab(self) -> None:
-        """Keep the report pane interactive while searching contextual help.
-
-        Returns:
-            None: Help remains reachable and Escape preserves the report owner.
-        """
-        report = EmbeddedWindow(self.root)
-        trigger = Button(report, text='More report actions')
-        trigger.pack()
-        menu = tk.Menu(trigger, tearoff=False)
-        handler = mock.Mock()
-        menu.add_command(label='Create local PDF', command=handler)
-        self.help.register_popup(
-            menu, trigger, lambda: ('Saved flights', 'More report actions'),
-            {'flight.create_pdf': menu.index('end')}, context='saved_flights',
-        )
-        self.root.focus_force()
-        report.deiconify()
-        self.root.update()
-        previous_grab = self.root.grab_current()
-        self.help.contextual_help()
-        self.root.update()
-        self.assertIs(self.help.panel.host, report)
-        self.assertIs(self.root.grab_current(), previous_grab)
-        self.help.query.set('save flight document')
-        self.root.update()
-        self.assertIn('flight.create_pdf', [item.entry_id for item in self.help._selected.values()])
-        self.help.entry.event_generate('<Escape>')
-        self.root.update()
-        self.assertIs(active_panel(self.root), report)
-        self.assertFalse(self.help.panel.winfo_viewable())
-        handler.assert_not_called()
-
-    def test_f1_escape_and_repeated_panel_lifecycle(self) -> None:
-        """Route F1 through actual Tk event handling and close safely by Escape.
-
-        Returns:
-            None: Repeated opens preserve callback counts and release visibility.
-        """
-        self.root.bind("<F1>", self.help.contextual_help, add="+")
-        self.root.event_generate("<F1>")
-        self.root.update()
-        self.assertTrue(self.help.panel.winfo_viewable())
-        click_received: list[bool] = []
-        self.root.bind("<Button-1>", lambda _event: click_received.append(True), add="+")
-        self.root.event_generate("<Button-1>", x=8, y=8)
-        self.root.update()
-        self.assertFalse(self.help.panel.winfo_viewable())
-        self.assertEqual(click_received, [True])
-        self.help.open()
-        self.root.update()
-        self.root.event_generate("<Escape>")
-        self.root.update()
-        self.assertFalse(self.help.panel.winfo_viewable())
-        for _ in range(HELP_PANEL_STABILITY_CYCLES):
-            self.help.open()
-            self.root.update_idletasks()
-            self.help.panel.withdraw()
-        self.root.update()
-        self.assertEqual(self.count, {"open": 0, "photos": 0, "settings": 0})

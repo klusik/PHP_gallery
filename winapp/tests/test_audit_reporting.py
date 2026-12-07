@@ -12,6 +12,7 @@
 """Verify schema-versioned WinApp audit reports without running the production suite."""
 
 import copy
+import hashlib
 import io
 import json
 import os
@@ -30,10 +31,9 @@ from scripts.audit_winapp_report import discover_canonical_suite, flatten_suite,
 from scripts.audit_winapp_report import discover_selected_suite
 from scripts import audit_winapp_report as reporting
 from scripts.audit_winapp_partitioned import (
-    PARTITION_VIEWER_MODULE, PARTITION_WATCHER_RESTART_CLASS,
-    collect_windows_diagnostic, merge_reports,
-    partition_nonvisual_test_ids,
-    partition_test_ids, windows_diagnostic_segments,
+    QT_BACKEND_SPLIT_CLASS, QT_BACKEND_SPLIT_COUNT,
+    collect_windows_diagnostic, merge_reports, partition_test_ids,
+    split_canonical_ids, verify_baseline_inventory, windows_diagnostic_segments,
 )
 from scripts.audit_winapp_partitioned import validate_child_report
 from winapp.tests.native_qt_fixture import NativeQtTestCase
@@ -41,6 +41,78 @@ from winapp.tests.native_qt_fixture import NativeQtTestCase
 
 class AuditReportingTests(unittest.TestCase):
     """Protect structured WinApp unittest outcomes and report accounting."""
+
+    def test_inventory_only_proof_is_readable_but_never_qualifies_full_report(self) -> None:
+        """Retain exact baseline inventory without treating it as full-suite PASS.
+
+        Returns:
+            None: Exact source and ID sets are recorded; a snapshot remains
+                diagnostic-only and a full report missing success is rejected.
+        """
+        with TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            baseline = root / "cache" / "baseline"
+            baseline.mkdir(parents=True)
+            audit_directory = root / "cache" / "audit"
+            audit_directory.mkdir()
+            manifest_path = root / "winapp" / "tests" / "retired_test_ids_2.1.2.json"
+            manifest_path.parent.mkdir(parents=True)
+            manifest_bytes = (
+                (project_root / "winapp/tests/retired_test_ids_2.1.2.json")
+                .read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+            )
+            manifest_path.write_bytes(
+                manifest_bytes.replace(b"\n", b"\r\n"),
+            )
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            kept_id = "test_audit_fixture.AuditFixtureTests.test_kept"
+            baseline_ids = sorted([*manifest["retired_test_ids"], kept_id])
+            source_sha = "f" * 40
+            baseline_sha = "1888993de210d998c9ce11a31b3b2f2064b4df78"
+            mocked_runs = [
+                mock.Mock(stdout=baseline_sha + "\n"),
+                mock.Mock(stdout=source_sha + "\n"),
+                mock.Mock(stdout=json.dumps(baseline_ids)),
+            ]
+            environment = {
+                "GITHUB_ACTIONS": "true",
+                "PHP_GALLERY_WINAPP_BASELINE_DIR": str(baseline),
+                "PHP_GALLERY_WINAPP_BASELINE_SHA": baseline_sha,
+                "ISSUE_445_SHA": source_sha,
+            }
+            report = {
+                "partition_proof": {"canonical_test_ids": [kept_id]},
+                "partition_processes": [],
+            }
+            with mock.patch.dict(os.environ, environment, clear=True), \
+                    mock.patch("scripts.audit_winapp_partitioned.Path.cwd", return_value=root), \
+                    mock.patch(
+                        "scripts.audit_winapp_partitioned.subprocess.run",
+                        side_effect=mocked_runs,
+                    ):
+                qualified = verify_baseline_inventory(
+                    audit_directory / "report.json", report, 10, inventory_only=True,
+                )
+                proof = report["baseline_inventory"]
+                self.assertFalse(qualified)
+                self.assertEqual("INVENTORY_ONLY", proof["status"])
+                self.assertEqual(source_sha, report["source_sha"])
+                self.assertEqual(baseline_sha, proof["baseline_sha"])
+                self.assertEqual(baseline_ids, proof["baseline_test_ids"])
+                self.assertEqual([kept_id], proof["current_test_ids"])
+                self.assertEqual(manifest["retired_test_ids"], proof["retired_test_ids"])
+                self.assertEqual(
+                    hashlib.sha256(manifest_bytes).hexdigest(),
+                    proof["manifest_sha256"],
+                )
+                self.assertNotIn("successful", report)
+                self.assertTrue((audit_directory / "winapp-baseline-inventory.json").is_file())
+                with self.assertRaisesRegex(ValueError, "must include its success outcome"):
+                    verify_baseline_inventory(
+                        audit_directory / "report.json",
+                        {"partition_proof": {"canonical_test_ids": [kept_id]}},
+                        10,
+                    )
 
     def test_selected_discovery_loads_only_owned_modules_and_rejects_unknown_ids(self) -> None:
         """Scope child imports while preserving exact requested case identities.
@@ -126,7 +198,6 @@ class AuditReportingTests(unittest.TestCase):
                 suite: unittest.TestSuite,
                 stream: io.TextIOBase,
                 *,
-                native_only: bool = False,
                 partition_child: bool = False,
             ) -> AuditReport:
                 """Record the exact selected-ID witness during suite execution.
@@ -134,7 +205,6 @@ class AuditReportingTests(unittest.TestCase):
                 Args:
                     suite (unittest.TestSuite): Selected suite to report.
                     stream (io.TextIOBase): Report progress stream.
-                    native_only (bool): Whether the suite is a native diagnostic.
                     partition_child (bool): Whether exact subset progress is enabled.
 
                 Returns:
@@ -144,8 +214,7 @@ class AuditReportingTests(unittest.TestCase):
                     os.environ.get(reporting.SELECTED_TEST_IDS_FILE_ENV),
                 )
                 return original_report_suite(
-                    suite, stream, native_only=native_only,
-                    partition_child=partition_child,
+                    suite, stream, partition_child=partition_child,
                 )
 
             with (
@@ -314,36 +383,21 @@ class AuditReportingTests(unittest.TestCase):
         )
         self.assertIn('RuntimeError: controlled error reason', output)
 
-    def test_native_diagnostic_is_explicit_and_preserves_full_discovery(self) -> None:
-        """Bind diagnostic reports to their exact selected native fixture.
+    def test_canonical_discovery_uses_the_complete_suite_only(self) -> None:
+        """Keep the complete supported WinApp suite as the only full selector.
 
         Returns:
-            None: Defaults keep full discovery, the native flag records its
-                narrower pattern, and unrecognized selectors are refused.
+            None: Discovery records the complete pattern and obsolete native
+                selection flags are rejected by the adapter.
         """
         with mock.patch.object(unittest.defaultTestLoader, 'discover') as discover:
             discover_canonical_suite()
             self.assertEqual('test_*.py', discover.call_args.kwargs['pattern'])
-            discover_canonical_suite(native_only=True)
-            self.assertEqual(
-                'test_native_gallery_*.py',
-                discover.call_args.kwargs['pattern'],
-            )
-        # An intentionally empty supplied suite records selection metadata;
-        # it still cannot become successful evidence without any actual test.
-        report = report_suite(
-            unittest.TestSuite(), io.StringIO(), native_only=True,
-        )
+        report = report_suite(unittest.TestSuite(), io.StringIO())
         self.assertFalse(report['successful'])
-        self.assertEqual(
-            'test_native_gallery_*.py',
-            report['runtime']['suite_settings']['pattern'],
-        )
+        self.assertEqual('test_*.py', report['runtime']['suite_settings']['pattern'])
         self.assertEqual(2, main(['unused-output.json', '--other-selection']))
-        self.assertEqual(
-            2,
-            main(['unused-output.json', '--native-only', '--native-only']),
-        )
+        self.assertEqual(2, main(['unused-output.json', '--native-only']))
         self.assertEqual(2, main(['unused-output.json', '--test-ids-file=']))
         with self.assertRaises(TypeError):
             flatten_suite(unittest.TestSuite([object()]))
@@ -388,168 +442,73 @@ class AuditReportingTests(unittest.TestCase):
                         if any(f'.{class_name}.' in test_id for test_id in shard)]
             self.assertEqual(1, len(matching))
 
-    def test_partition_isolates_slow_canonical_groups(self) -> None:
-        """Split the viewer module and isolate costly classes.
+    def test_partition_splits_qt_backend_into_exact_native_groups(self) -> None:
+        """Split only the timed-out Qt class into balanced exact selections.
 
         Returns:
-            None: Fourteen deterministic shards preserve exact disjoint
-                coverage, including two viewer slices and two restart groups.
+            None: Eight contiguous Qt selections have unique owners, other
+                classes remain whole, and every canonical ID is retained.
         """
-        viewer_ids = [
-            'test_native_gallery_viewer.NativeGalleryViewerTests.test_one',
-            'test_native_gallery_viewer.NativeGalleryViewerTests.test_two',
-            'test_native_gallery_viewer.OtherViewerTests.test_three',
+        qt_ids = [f'{QT_BACKEND_SPLIT_CLASS}.test_case_{index}' for index in range(17)]
+        qt_chunks = split_canonical_ids(qt_ids, QT_BACKEND_SPLIT_COUNT)
+        self.assertEqual([3, 2, 2, 2, 2, 2, 2, 2], [len(chunk) for chunk in qt_chunks])
+        other_ids = [
+            f'test_extra.Class{index}.test_case'
+            for index in range(6)
         ]
-        small_benchmark_ids = [
-            'test_gallery_read_linking.ThumbnailCacheSmallBenchmarkTests.test_four',
-        ]
-        large_benchmark_ids = [
-            'test_gallery_read_linking.ThumbnailCacheLargeBenchmarkTests.test_five',
-        ]
-        preload_benchmark_ids = [
-            'test_gallery_preload.GalleryPreloadWorkerTests.test_six',
-            'test_gallery_preload.GalleryPreloadWorkerTests.test_seven',
-        ]
-        dense_return_ids = [
-            'test_native_gallery_dense_return.NativeGalleryDenseReturnTests.test_dense_return',
-        ]
-        visual_ids = [
-            'test_gui_visual_parity.VisualParityTests.test_views',
-            'test_gui_visual_parity.VisualParityTests.test_pending_recovery',
-        ]
-        embedded_shell_ids = [
-            'test_ui_shell.EmbeddedShellTests.test_centered_panel_keeps_margins_without_compositing',
-        ]
-        watcher_restart_ids = [
-            'test_watcher_restart_native.WatcherRestartNativeTests.test_qt_late_saved_finish_recovers_inside_responsive_shell',
-            'test_watcher_restart_native.WatcherRestartNativeTests.test_tk_late_saved_finish_recovers_inside_responsive_shell',
-            'test_watcher_restart_native.WatcherRestartNativeTests.test_tk_tray_exit_waits_for_exact_active_upload',
-            'test_watcher_restart_native.WatcherRestartNativeTests.test_qt_lost_reply_retains_exact_head_after_restart',
-            'test_watcher_restart_native.WatcherRestartNativeTests.test_qt_saved_retry_finishes_with_zero_interaction',
-            'test_watcher_restart_native.WatcherRestartNativeTests.test_tk_lost_reply_retains_exact_head_after_restart',
-            'test_watcher_restart_native.WatcherRestartNativeTests.test_tk_saved_retry_finishes_with_zero_interaction',
-        ]
-        complement_ids = [
-            'test_upload.UploadTests.test_eight',
-            'test_sync.SyncTests.test_nine',
-            'test_upload.UploadTests.test_ten',
-            'test_read.ReadTests.test_eleven',
-        ]
-        weighted_ids = [
-            'test_uploader_fifo.UploaderFifoTests.test_receipts',
-            'test_localization.NativeLocalizationTests.test_messages',
-            'test_import_pause_native.ImportPauseNativeTests.test_pause',
-            'test_watcher_continuation.WatcherContinuationTests.test_resume',
-        ]
-        canonical_ids = (
-            viewer_ids + small_benchmark_ids + large_benchmark_ids
-            + preload_benchmark_ids + dense_return_ids + visual_ids
-            + embedded_shell_ids + watcher_restart_ids
-            + complement_ids
-        )
+        test_ids = [*qt_ids, *other_ids]
+        shards = partition_test_ids(test_ids, 14, class_weights={})
+        flattened = [item for shard in shards for item in shard]
+        self.assertEqual(set(test_ids), set(flattened))
+        self.assertEqual(len(test_ids), len(set(flattened)))
+        actual_qt_chunks = []
+        for shard in shards:
+            selected = [item for item in shard if item.startswith(QT_BACKEND_SPLIT_CLASS + '.')]
+            if selected:
+                actual_qt_chunks.append(selected)
+        actual_qt_chunks.sort(key=lambda chunk: qt_ids.index(chunk[0]))
+        self.assertEqual(qt_chunks, actual_qt_chunks)
 
-        shards = partition_test_ids(canonical_ids + weighted_ids, 14)
-
-        self.assertEqual(viewer_ids[:2], shards[0])
-        self.assertEqual(viewer_ids[2:], shards[1])
-        self.assertEqual(set(small_benchmark_ids), set(shards[2]))
-        self.assertEqual(set(large_benchmark_ids), set(shards[3]))
-        self.assertEqual(set(preload_benchmark_ids), set(shards[4]))
-        self.assertEqual(set(dense_return_ids), set(shards[5]))
-        self.assertEqual(set(visual_ids), set(shards[6]))
-        self.assertEqual(set(embedded_shell_ids), set(shards[7]))
-        # The first three fixture methods are the late and tray journeys.
-        self.assertEqual(watcher_restart_ids[:3], shards[8])
-        self.assertEqual(watcher_restart_ids[3:], shards[9])
-        self.assertEqual(set(weighted_ids[:1]), set(shards[10]))
-        self.assertEqual(set(weighted_ids[1:2]), set(shards[11]))
-        self.assertEqual(set(weighted_ids[2:3]), set(shards[12]))
-        self.assertEqual(
-            set(complement_ids + weighted_ids[3:]), set(shards[13]),
-        )
-        self.assertEqual(shards, partition_test_ids(canonical_ids + weighted_ids, 14))
-        weighted_shards = partition_test_ids(canonical_ids + weighted_ids, 14)
-        weighted_owners: set[int] = set()
-        for identity in weighted_ids:
-            owners = [index for index, shard in enumerate(weighted_shards) if identity in shard]
+        self.assertEqual(QT_BACKEND_SPLIT_COUNT, len(actual_qt_chunks))
+        self.assertEqual(shards, partition_test_ids(test_ids, 14, class_weights={}))
+        for class_id in {item.rpartition('.')[0] for item in other_ids}:
+            owners = [shard for shard in shards if any(
+                item.rpartition('.')[0] == class_id for item in shard
+            )]
             self.assertEqual(1, len(owners))
-            weighted_owners.update(owners)
-        self.assertEqual(len(weighted_ids), len(weighted_owners))
-        flattened_ids = [test_id for shard in shards for test_id in shard]
-        expected_ids = canonical_ids + weighted_ids
-        self.assertEqual(set(expected_ids), set(flattened_ids))
-        self.assertEqual(len(expected_ids), len(flattened_ids))
-        for class_id in {
-            test_id.rpartition('.')[0] for test_id in canonical_ids
-        }:
-            if class_id.startswith(PARTITION_VIEWER_MODULE + '.'):
-                continue
-            owners = [
-                index for index, shard in enumerate(shards)
-                if any(test_id.rpartition('.')[0] == class_id for test_id in shard)
-            ]
-            self.assertEqual(
-                2 if class_id == PARTITION_WATCHER_RESTART_CLASS else 1,
-                len(owners),
-            )
-        incomplete_groups = [
-            test_id for test_id in canonical_ids
-            if not test_id.startswith((
-                'test_native_gallery_viewer.',
-                'test_gui_visual_parity.VisualParityTests.',
-                'test_ui_shell.EmbeddedShellTests.',
-                'test_watcher_restart_native.WatcherRestartNativeTests.',
-            ))
-        ]
-        incomplete_groups.append('test_extra.ExtraTests.test_ten')
-        with self.assertRaises(ValueError):
-            partition_test_ids(incomplete_groups, 14)
 
-    def test_split_inventory_delegates_only_exact_visual_class_ids(self) -> None:
-        """Keep the Windows Qt visual class out of the bounded ordinary run.
+    def test_partition_separates_thumbnail_benchmarks_without_dropping_ids(self) -> None:
+        """Keep both measured cache workloads in separate required shards.
 
         Returns:
-            None: Thirteen ordinary shards and one explicit
-                delegated class form the exact disjoint canonical inventory.
+            None: All 31 selected identities remain required and the two
+                expensive benchmark classes have distinct owners.
         """
-        canonical_ids = [
-            'test_native_gallery_viewer.NativeGalleryViewerTests.test_viewer',
-            'test_native_gallery_viewer.NativeGalleryViewerTests.test_catalogue',
-            'test_gallery_read_linking.ThumbnailCacheSmallBenchmarkTests.test_small',
-            'test_gallery_read_linking.ThumbnailCacheLargeBenchmarkTests.test_large',
-            'test_gallery_preload.GalleryPreloadWorkerTests.test_preload',
-            'test_native_gallery_dense_return.NativeGalleryDenseReturnTests.test_dense',
-            'test_ui_shell.EmbeddedShellTests.test_centered_panel_keeps_margins_without_compositing',
-            'test_watcher_restart_native.WatcherRestartNativeTests.test_qt_late_saved_finish_recovers_inside_responsive_shell',
-            'test_watcher_restart_native.WatcherRestartNativeTests.test_qt_saved_retry_finishes_with_zero_interaction',
-            'test_gui_visual_parity.VisualParityTests.test_photos',
-            'test_gui_visual_parity.VisualParityTests.test_watcher',
-            'test_upload.UploadTests.test_upload',
-            'test_sync.SyncTests.test_sync',
-            'test_read.ReadTests.test_read',
-            'test_misc.MiscTests.test_misc',
+        benchmark_classes = {
+            "test_gallery_read_linking.ThumbnailCacheLargeBenchmarkTests",
+            "test_gallery_read_linking.ThumbnailCacheSmallBenchmarkTests",
+        }
+        benchmark_ids = {
+            f"{class_id}.test_indexed_batch_has_constant_directory_work"
+            for class_id in benchmark_classes
+        }
+        test_ids = [
+            *sorted(benchmark_ids),
+            *[f"test_qt_backend.QtBackendTests.test_case_{index:03d}" for index in range(8)],
+            *[
+                f"test_fixture_{index:02d}.Fixture{index}.test_case"
+                for index in range(21)
+            ],
         ]
-
-        shards, delegated = partition_nonvisual_test_ids(canonical_ids)
-        ordinary_ids = [test_id for shard in shards for test_id in shard]
-
-        self.assertEqual(13, len(shards))
-        self.assertEqual([canonical_ids[0]], shards[0])
-        self.assertEqual([canonical_ids[1]], shards[1])
-        self.assertEqual(
-            [test_id for test_id in canonical_ids
-             if test_id.startswith('test_gui_visual_parity.VisualParityTests.')],
-            delegated,
-        )
-        self.assertEqual(
-            [test_id for test_id in canonical_ids if test_id not in delegated],
-            ordinary_ids,
-        )
-        self.assertEqual(len(ordinary_ids), len(set(ordinary_ids)))
-        self.assertFalse(any(
-            test_id.startswith('test_gui_visual_parity.VisualParityTests.')
-            for test_id in ordinary_ids
-        ))
+        shards = partition_test_ids(test_ids, 14)
+        flattened = [test_id for shard in shards for test_id in shard]
+        self.assertEqual(set(test_ids), set(flattened))
+        self.assertEqual(len(test_ids), len(flattened))
+        benchmark_owners = {
+            index for index, shard in enumerate(shards)
+            if set(shard) & benchmark_ids
+        }
+        self.assertEqual(2, len(benchmark_owners))
 
     def test_windows_diagnostics_keep_every_partition_in_order(self) -> None:
         """Use the existing Windows children without changing their membership.

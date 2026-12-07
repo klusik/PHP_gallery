@@ -32,10 +32,11 @@ NATIVE_QT_FIXTURE_SECONDS = 35
 # Purpose: Bound the number of native scenes owned by one Windows process.
 # Type: int. Units: exact tests. Scope: one Windows Qt fixture process.
 # Consumers: NativeQtTestCase._run_native_group. Rationale: Windows run
-# 46804171948 had a native access violation at the eleventh scene of a
-# 16-case cohort. Shorter cohorts limit long native wrapper reuse while
-# keeping each exact case and the 35 s process and 90 s partition limits.
-NATIVE_QT_CASES_PER_DESKTOP_PROCESS = 8
+# 47729298619 spent 34.16 seconds in four completed QtBackend cases within
+# one eight-case cohort before the 35-second child bound. Three-case groups
+# keep those exact native scenes below the unchanged child deadline; outer
+# selected-ID shards bound total class time under the 90-second partition cap.
+NATIVE_QT_CASES_PER_DESKTOP_PROCESS = 3
 # Purpose: Keep focused Windows widget scenes in independent Qt processes.
 # Type: int. Units: exact tests. Scope: focused Windows widget liveness jobs.
 # Consumers: NativeQtTestCase._run_native_group. Rationale: Run 46805848233
@@ -43,6 +44,12 @@ NATIVE_QT_CASES_PER_DESKTOP_PROCESS = 8
 # in a shorter cohort. Each focused Windows widget case needs a fresh wrapper
 # graph. Separate jobs retain the original audit and process deadlines.
 NATIVE_QT_FOCUSED_WIDGETS_PER_DESKTOP_PROCESS = 1
+# Purpose: Keep the full Qt widget suite below the per-process fixture bound.
+# Type: int. Units: exact test cases. Scope: one Linux Qt fixture process.
+# Consumers: NativeQtTestCase._run_native_group. Rationale: QtBackendTests grew
+# beyond the established 35 s child cap; deterministic 20-case cohorts retain
+# every selected ID while bounding one QApplication lifetime and child duration.
+NATIVE_QT_CASES_PER_LINUX_PROCESS = 20
 # Purpose: Limit macOS native Qt scene ownership per process.
 # Type: int. Units: exact tests. Scope: one macOS Qt fixture process.
 # Consumers: NativeQtTestCase._run_native_group. Rationale: Three cohorts
@@ -137,6 +144,8 @@ class NativeQtTestCase(unittest.TestCase):
                 if partition in ('qt-first', 'qt-second')
                 else NATIVE_QT_CASES_PER_DESKTOP_PROCESS
             )
+        elif sys.platform == 'linux':
+            cohort_size = NATIVE_QT_CASES_PER_LINUX_PROCESS
         else:
             return cls._run_native_child(ids)
         if len(ids) <= cohort_size:

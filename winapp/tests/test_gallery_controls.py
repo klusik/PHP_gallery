@@ -30,6 +30,7 @@ from uploader.gallery_thumbnail_retry import (
 from uploader import gallery_view_order as order_module
 from uploader import gallery_view_preferences as preferences
 from uploader.gallery_view_order import GalleryViewOrder
+from uploader.models import JsonValue
 
 
 # Purpose: Bound waits for one simulated blocked media response in concurrency tests.
@@ -332,13 +333,13 @@ class GalleryControlTests(unittest.TestCase):
         self.assertEqual([4], [photo.image_id for photo in completed.photos])
         self.assertEqual(2, session.media_page.call_count)
 
-    def _snapshot(self, **changes: str | bool) -> dict[str, linking.JsonValue]:
+    def _snapshot(self, **changes: str | bool) -> dict[str, JsonValue]:
         """Build a complete canonical response with deliberate long text.
 
         Args:
             **changes (str | bool): Field replacements such as title or revision.
         Returns:
-            dict[str, linking.JsonValue]: Exact gallery envelope for physical ID 7.
+            dict[str, JsonValue]: Exact gallery envelope for physical ID 7.
         """
         row = {
             'id': 7, 'title': 'Current server title', 'description': 'Full text\n' * 100,

@@ -25,7 +25,7 @@ if str(WINAPP_DIR) not in sys.path:
     sys.path.insert(0, str(WINAPP_DIR))
 
 from native_qt_fixture import NativeQtTestCase
-from test_redesign import MAIN
+from uploader.watcher.state import WatcherConfig
 from uploader.credential_store import NativeCredentialStore
 
 QT_LOAD_ERROR: ImportError | OSError | None = None
@@ -147,7 +147,7 @@ class QtLinkManagementTests(NativeQtTestCase):
             selected, mock.Mock(), lambda: state['saved'], lambda: state['active'],
         )
         address = 'https://gallery.example.test/index.php'
-        config = MAIN.WatcherConfig()
+        config = WatcherConfig()
         config.gallery_url = address
         profile = Path(folder)
         save_ui_language(profile, language)
@@ -1823,3 +1823,10 @@ class QtLinkManagementTests(NativeQtTestCase):
                         selected.assert_not_called()
                 finally:
                     window.exit_window()
+                    self.wait_for(lambda: window._shutdown_done)
+                    layout_thread = window._layout_writer._thread
+                    if layout_thread is not None:
+                        self.wait_for(lambda: not layout_thread.is_alive())
+                    activity = window._activity_writer
+                    if activity is not None:
+                        self.wait_for(lambda: activity.poll_close() is not None)

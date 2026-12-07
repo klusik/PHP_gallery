@@ -40,7 +40,7 @@ if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--runtime-info":
         from uploader.runtime_check import runtime_info
 
-        # Exit before configuration/logging/Tk. The builder owns this fresh
+        # Exit before configuration/logging or GUI startup. The builder owns this fresh
         # staging path and requires both successful exit and its exact report.
         try:
             Path(sys.argv[2]).write_text(
@@ -110,19 +110,14 @@ from uploader.watcher.runtime import (
     APP_DIR,
     APP_VERSION,
     ASSETS_DIR,
-    CORE_REQUIREMENTS_PATH,
     REQUIREMENTS_PATH,
     TRAY_ICON_ICO_PATH,
     TRAY_ICON_PNG_PATH,
-    filedialog,
     Image,
     ImageDraw,
     ImageOps,
     ImageStat,
-    messagebox,
     pystray,
-    tk,
-    ttk,
 )
 from uploader.watcher.state import (
     AI_ANALYZER_TIMEOUT_SECONDS,
@@ -229,31 +224,11 @@ from uploader.watcher.desktop import (
     DesktopCapture,
 )
 from uploader.watcher.configuration import DesktopConfiguration
-from uploader.watcher.ui.app import WatcherApp
 from uploader.watcher.event_policy import (
     WATCHER_EVENT_BATCH_BUDGET_MS,
     WATCHER_EVENT_BATCH_LIMIT,
     WATCHER_EVENT_CONTINUATION_MS,
     WATCHER_EVENT_IDLE_POLL_MS,
-)
-from uploader.watcher.ui.support import (
-    WATCHER_SETTINGS_SCREEN_MARGIN,
-    WATCHER_SETTINGS_FALLBACK_SIZE,
-    ScrollableFrame,
-    _ImportViewProjection,
-    _TreeRowSnapshot,
-    _layout_display_bounds,
-    activity_filter_labels,
-    activity_label,
-    format_worker_choice,
-    operational_activity_caption,
-    render_tray_icon,
-    selected_image_filetypes,
-    watch_queue_state_caption,
-    worker_choice_values,
-    parse_worker_choice,
-    _publish_watcher_text,
-    _publish_watcher_value,
 )
 from uploader.watcher.update_policy import (
     UPDATE_CHECKPOINT_TIMEOUT_SECONDS,
@@ -270,7 +245,6 @@ from uploader.watcher.recovery import (
     WatchRecoveryRemote,
     WatchRecoverySnapshot,
 )
-from uploader.watcher.recovery_ui import WatchRecoveryReviewDialog
 from uploader.watcher.profile import WatcherProfile
 from uploader.watcher.capture_session import (
     CaptureDecision,
@@ -290,8 +264,6 @@ from uploader.config import ai_backend_labels
 from uploader.game_presence import GamePresence
 from uploader.desktop_connection import DependencyActions
 from uploader.flight_jobs import pending_sessions
-from uploader.ui_layout import WATCHER_WINDOW_GEOMETRY, WATCHER_WINDOW_MINIMUM
-from uploader.ui_theme import Button, GlassCard
 from uploader.mode_coordinator import (
     CoordinatedWork,
     GuiModeOwner,

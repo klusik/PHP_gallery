@@ -23,6 +23,8 @@ from PySide6.QtWidgets import (
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
+from shiboken6 import isValid
+
 from .watcher.capture_session import CaptureCommands
 from .flight_jobs import SessionPlan, WorkspaceLease, read_document, report_revisions
 from .flight_report_translations import tr
@@ -102,6 +104,7 @@ class QtFlightReports(QWidget):
         self._preparing = False
         self._capturing = False
         self._upload_admitted = False
+        self._view_closed = False
         self._current: PreparedReport | None = None
         self._lane = QtReadLane[PreparedReport](
             self._start, self._prepared, self, dispose=lambda report: report.release(),
@@ -696,6 +699,10 @@ class QtFlightReports(QWidget):
         Returns:
             None: Stops repainting and withdraws the idle preparation lane.
         """
-        self._timer.stop()
+        if self._view_closed:
+            return
+        self._view_closed = True
+        if isValid(self._timer):
+            self._timer.stop()
         self._catalogue.close()
         self._lane.close()

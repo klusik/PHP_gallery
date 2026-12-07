@@ -4,8 +4,8 @@
 # Module Type: Regression Test
 # Purpose: Verify guarded UTC synchronization without a simulator or uploads.
 # Responsibilities:
-#   - Exercise both native handshakes, date events, readback and cancellation.
-#   - Cover saved opt-in, watcher admission and serialized owner draining.
+#   - Exercise the native handshakes, date events, readback and cancellation.
+#   - Cover saved opt-in and serialized UTC owner draining.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 """Native-wire and lifecycle regressions; live simulator behavior stays unverified."""
@@ -16,7 +16,6 @@ import os
 import threading
 import sys
 import tempfile
-import tkinter as tk
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -28,10 +27,9 @@ if str(WINAPP_DIR) not in sys.path:
 
 from uploader import simconnect_time as UTC
 from uploader import simconnect_location as SIM
-from uploader.watcher import utc_preference
+from uploader.watcher import utc_preference, state as watcher_state
 from uploader.watcher.utc_preference import UtcPreference
 from test_simconnect import FakeSimConnectDLL, NativeFunction, packet_header
-from test_redesign import MAIN
 
 # Purpose: Bound release barriers and joins around held native UTC calls.
 # Type: float; Units: seconds; Scope: UTC native fixture; Consumers: barriers.
@@ -68,25 +66,6 @@ def create_utc_preference(
     testcase.addCleanup(writer_patch.stop)
     return preference
 
-
-class UtcLifecycleAppMock(mock.Mock):
-    """Provide Watcher class-dispatch helpers for UTC lifecycle fixtures."""
-
-    def _saved_watcher_config(self) -> MAIN.WatcherConfig:
-        """Delegate to the real saved-Watcher configuration reader.
-
-        Returns:
-            MAIN.WatcherConfig: Effective settings for the shared Watcher.
-        """
-        return MAIN.WatcherApp._saved_watcher_config(self)
-
-    def watcher_reset_blocked(self) -> bool:
-        """Use the production reset fence for UTC lifecycle decisions.
-
-        Returns:
-            bool: Whether a Watcher reset is still pending or invalid.
-        """
-        return MAIN.WatcherApp.watcher_reset_blocked(self)
 
 class FakeClock:
     """Injectable monotonic clock; native waits advance without real sleeping."""
@@ -344,161 +323,6 @@ class UtcTransportTests(unittest.TestCase):
                 self.assertFalse(any(
                     name.startswith("camera") for name, _ in dll.calls
                 ))
-
-    def test_stop_returns_while_native_transmit_is_held(self) -> None:
-        """Run the actual Tk toggle and a heartbeat with native transmit held.
-
-        Returns:
-            None: The Tcl event loop advances before release. The admitted
-                setter drains and no subsequent setter enters.
-        """
-        dll = FakeTimeDLL()
-        client, worker, _clock = self.connected(dll)
-        sample = client.read()
-        assert sample is not None
-        entered, release = threading.Event(), threading.Event()
-        expired = threading.Event()
-        original = dll.SimConnect_TransmitClientEvent
-
-        def held_transmit(*arguments: int | ctypes.c_void_p) -> int:
-            """Hold the first actually admitted native setter until released.
-
-            Args:
-                arguments (int | ctypes.c_void_p): Native handle and SDK inputs.
-            Returns:
-                int: Fake DLL HRESULT after releasing the native call.
-            """
-            entered.set()
-            if not release.wait(UTC_FIXTURE_BARRIER_SECONDS):
-                expired.set()
-            return original(*arguments)
-
-        dll.SimConnect_TransmitClientEvent = NativeFunction(held_transmit)
-        result: list[bool] = []
-        operation = threading.Thread(
-            target=lambda: result.append(client.correct(sample, dll.host)),
-        )
-        root = tk.Tcl()
-        app = UtcLifecycleAppMock()
-        app.exiting = False
-        app.updates.blocked.return_value = False
-        app.config = MAIN.WatcherConfig(sync_utc_time=True)
-        app.utc_preference = create_utc_preference(self, True)
-        app.sync_utc_time_var.get.return_value = False
-        app.utc_sync = worker
-        heartbeat: list[bool] = []
-        operation.start()
-        try:
-            self.assertTrue(entered.wait(UTC_FIXTURE_BARRIER_SECONDS))
-            root.after_idle(lambda: MAIN.WatcherApp.toggle_utc_sync(app))
-            root.after_idle(lambda: heartbeat.append(worker.cancelled.is_set()))
-            root.update()
-            self.assertEqual([True], heartbeat)
-            self.assertFalse(expired.is_set())
-            self.assertTrue(operation.is_alive())
-        finally:
-            release.set()
-            operation.join(UTC_FIXTURE_BARRIER_SECONDS)
-        self.assertFalse(operation.is_alive())
-        self.assertEqual([UTC.UTC_FIRST_SET_EVENT], [
-            event_id for event_id, _value in dll.sent_values
-        ])
-        self.assertEqual([False], result)
-
-    def test_watcher_stop_retains_held_manager_owner_without_blocking_tk(self) -> None:
-        """Stop Watcher through Tk while its exact UTC native call is held.
-
-        Returns:
-            None: Stop revokes demand without joining the physical UTC owner;
-                the Tk event queue advances and the retained thread exits only
-                after the native call is released.
-        """
-        dll = FakeTimeDLL()
-        entered, release = threading.Event(), threading.Event()
-        expired = threading.Event()
-        dispatches: list[bool] = []
-        original_transmit = dll.SimConnect_TransmitClientEvent
-
-        def held_transmit(*arguments: int | ctypes.c_void_p) -> int:
-            """Hold an admitted native setter until Watcher Stop is observed.
-
-            Args:
-                arguments (int | ctypes.c_void_p): Native handle and SDK inputs.
-            Returns:
-                int: Fake DLL HRESULT after the native owner is released.
-            """
-            dispatches.append(True)
-            entered.set()
-            if not release.wait(UTC_FIXTURE_BARRIER_SECONDS):
-                expired.set()
-            return original_transmit(*arguments)
-
-        dll.SimConnect_TransmitClientEvent = NativeFunction(held_transmit)
-        manager = UTC.UtcSyncManager(lambda _level, _message: None)
-        capture_owner = threading.Thread(name='held UTC capture owner')
-        active = threading.Event()
-        active.set()
-        app = UtcLifecycleAppMock()
-        app.exiting = False
-        app._watch_start_pending = False
-        app._watcher_reset_running = False
-        app._watcher_profile_invalid = False
-        app._watcher_profile = None
-        app._ordinary_restart_closing = False
-        app.utc_sync = manager
-        app._cancel_ordinary_restart_for_action = mock.Mock()
-        app._resume_retry_available = True
-        app._set_watcher_recording = mock.Mock()
-        app._contextual_watch_target = None
-        app.flights.begin = mock.Mock()
-        root = tk.Tcl()
-        heartbeat: list[str] = []
-        path = WINAPP_DIR / 'SimConnect.dll'
-
-        with (
-            mock.patch.object(UTC, 'UTC_SETTLE_SECONDS', 0.0),
-            mock.patch.object(UTC, 'UTC_CHECK_INTERVAL_SECONDS', 0.01),
-            mock.patch.object(UTC, 'msfs_running', return_value=True),
-            mock.patch.object(UTC, 'os', SimpleNamespace(name='nt')),
-            mock.patch.object(
-                UTC.SimConnectTimeClient, 'resolve_dll_path',
-                return_value=(path, []),
-            ),
-            mock.patch.object(ctypes, 'WinDLL', return_value=dll, create=True),
-        ):
-            try:
-                manager.start('', active.is_set, owner=capture_owner)
-                self.assertTrue(entered.wait(UTC_FIXTURE_BARRIER_SECONDS))
-                exact_record = manager.owner_record
-                self.assertIsNotNone(exact_record)
-                self.assertIsNotNone(exact_record.worker)
-
-                root.after_idle(lambda: MAIN.WatcherApp.stop(app))
-                root.after_idle(lambda: heartbeat.append('event-loop-turn'))
-                root.update()
-
-                self.assertEqual(['event-loop-turn'], heartbeat)
-                self.assertEqual('UTC sync draining', manager.status())
-                self.assertIs(manager.owner_record, exact_record)
-                self.assertTrue(manager.is_alive())
-                self.assertTrue(exact_record.worker.is_alive())
-                self.assertTrue(exact_record.worker.cancelled.is_set())
-                self.assertEqual([True], dispatches)
-                self.assertFalse(expired.is_set())
-                app.flights.begin.assert_called_once_with(False)
-
-                release.set()
-                manager.join(UTC_FIXTURE_BARRIER_SECONDS)
-                self.assertFalse(exact_record.worker.is_alive())
-                self.assertFalse(manager.is_alive())
-                self.assertEqual([UTC.UTC_FIRST_SET_EVENT], [
-                    event_id for event_id, _value in dll.sent_values
-                ])
-            finally:
-                release.set()
-                manager.stop()
-                manager.join(UTC_FIXTURE_BARRIER_SECONDS)
-        self.assertFalse(expired.is_set())
 
     def test_manager_retains_owner_through_held_native_open_and_close(self) -> None:
         """Coalesce repeated requests while actual native open and close are held.
@@ -851,162 +675,22 @@ class UtcTransportTests(unittest.TestCase):
 
 
 class UtcLifecycleTests(unittest.TestCase):
-    """Preserve saved settings and exact watcher admission without a Tk display."""
+    """Preserve saved UTC configuration and serialized manager behavior."""
 
     def test_saved_setting_defaults_off_and_roundtrips(self) -> None:
-        """Old/malformed configs stay opt-out; true survives serialization.
+        """Old or malformed settings remain opt-out; explicit true roundtrips.
 
         Returns:
-            None: Asserts backward-compatible, explicit boolean opt-in.
+            None: The framework-neutral Watcher config keeps UTC synchronization
+                disabled by default and preserves only an actual boolean opt-in.
         """
-        self.assertFalse(MAIN.WatcherConfig.from_dict({}).sync_utc_time)
-        malformed = MAIN.WatcherConfig.from_dict({"sync_utc_time": "false"})
+        self.assertFalse(watcher_state.WatcherConfig.from_dict({}).sync_utc_time)
+        malformed = watcher_state.WatcherConfig.from_dict({"sync_utc_time": "false"})
         self.assertFalse(malformed.sync_utc_time)
-        config = MAIN.WatcherConfig(sync_utc_time=True)
-        self.assertTrue(MAIN.WatcherConfig.from_dict(config.to_dict()).sync_utc_time)
-
-    def test_toggle_changes_only_runtime_preference_and_stops_immediately(self) -> None:
-        """Do not persist unsaved credentials when changing the UTC checkbox.
-
-        Returns:
-            None: Asserts immediate cancellation and preservation of settings.
-        """
-        app = UtcLifecycleAppMock()
-        app.exiting = False
-        app.updates.blocked.return_value = False
-        app.config = MAIN.WatcherConfig(api_key="saved", sync_utc_time=True)
-        app.utc_preference = create_utc_preference(self, True)
-        app.sync_utc_time_var.get.return_value = False
-        app.current_config.side_effect = AssertionError("Must not read unsaved form")
-        MAIN.WatcherApp.toggle_utc_sync(app)
-        self.assertFalse(app.utc_preference.enabled)
-        self.assertTrue(MAIN.WatcherApp._saved_watcher_config(app).sync_utc_time)
-        self.assertEqual("saved", app.config.api_key)
-        app.utc_sync.stop.assert_called_once()
-
-    def test_rapid_toggle_keeps_latest_runtime_choice(self) -> None:
-        """Reflect each UI toggle immediately while saves remain asynchronous.
-
-        Returns:
-            None: The cached choice ends at the newest ON request.
-        """
-        app = UtcLifecycleAppMock()
-        app.exiting = False
-        app.updates.blocked.return_value = False
-        app.updates.gate.active = False
-        app.config = MAIN.WatcherConfig(sync_utc_time=True)
-        app.utc_preference = create_utc_preference(self, True)
-        app.sync_utc_time_var.get.return_value = False
-        MAIN.WatcherApp.toggle_utc_sync(app)
-        self.assertFalse(app.utc_preference.enabled)
-        app.sync_utc_time_var.get.return_value = True
-        MAIN.WatcherApp.toggle_utc_sync(app)
-        self.assertTrue(app.utc_preference.enabled)
-
-    def test_watcher_admission_and_tray_share_start_stop(self) -> None:
-        """Selected UTC work follows the exact watcher and its stop signal.
-
-        Returns:
-            None: Asserts off/stopped/draining states cannot start native work.
-        """
-        app = UtcLifecycleAppMock()
-        app.exiting = False
-        app.config = MAIN.WatcherConfig(sync_utc_time=True)
-        app.utc_preference = create_utc_preference(self, True)
-        app.updates.gate.active = False
-        app.worker.is_alive.return_value = True
-        app.worker.stop_event.is_set.return_value = False
-        app.worker.drain_event.is_set.return_value = False
-        app.worker._update_pause_requested.return_value = False
-        MAIN.WatcherApp.refresh_utc_sync(app)
-        allowed = app.utc_sync.start.call_args.args[1]
-        self.assertIs(app.worker, app.utc_sync.start.call_args.kwargs['owner'])
-        self.assertTrue(allowed())
-        app.utc_preference.set_enabled(False)
-        self.assertFalse(allowed())
-        app.utc_preference.set_enabled(True)
-        self.assertTrue(allowed())
-        app.worker.drain_event.is_set.return_value = True
-        self.assertFalse(allowed())
-        app.worker.drain_event.is_set.return_value = False
-        app.updates.gate.active = True
-        self.assertFalse(allowed())
-        app.updates.gate.active = False
-        app.worker._update_pause_requested.return_value = True
-        self.assertFalse(allowed())
-        app.worker._update_pause_requested.return_value = False
-        previous_worker = app.worker
-        app.worker = mock.Mock()
-        self.assertFalse(allowed())
-        app.worker = previous_worker
-        app.worker.stop_event.is_set.return_value = True
-        self.assertFalse(allowed())
-        MAIN.WatcherApp.refresh_utc_sync(app)
-        app.utc_sync.stop.assert_called_once()
-        MAIN.WatcherApp.tray_stop_watching(app)
-        app.schedule_ui.assert_called_once_with(app.stop)
-
-    def test_live_tk_utc_off_survives_write_failure_and_restart(self) -> None:
-        """Drive the Tcl toggle while the current Watcher owns active work.
-
-        Returns:
-            None: A failed save keeps the worker fenced OFF across restart.
-                The original capture and protected config are never replaced.
-        """
-        with tempfile.TemporaryDirectory() as temporary, mock.patch.dict(os.environ):
-            root = Path(temporary)
-            utc_preference._write_preference(root, True)
-            app = UtcLifecycleAppMock()
-            app.root = tk.Tcl()
-            app.exiting = False
-            app.updates.blocked.return_value = False
-            app.updates.gate.active = False
-            app.config = MAIN.WatcherConfig(sync_utc_time=True)
-            app.sync_utc_time_var = tk.BooleanVar(master=app.root, value=True)
-            app.utc_preference = UtcPreference(root, True, app.emit_utc_activity)
-            active_worker = app.worker
-            active_recording = app.flights
-            active_worker.is_alive.return_value = True
-            active_worker.stop_event.is_set.return_value = False
-            active_worker.drain_event.is_set.return_value = False
-            active_worker._update_pause_requested.return_value = False
-            MAIN.WatcherApp.refresh_utc_sync(app)
-            allowed = app.utc_sync.start.call_args.args[1]
-            self.assertTrue(allowed())
-
-            with mock.patch.object(
-                utc_preference, 'atomic_write_json',
-                side_effect=OSError('Synthetic UTC preference write failure.'),
-            ) as save:
-                app.sync_utc_time_var.set(False)
-                MAIN.WatcherApp.toggle_utc_sync(app)
-                self.assertFalse(app.sync_utc_time_var.get())
-                self.assertFalse(allowed())
-                app.utc_sync.stop.assert_called_once()
-                app.utc_preference.poll()
-                writer = app.utc_preference._writer
-                self.assertIsNotNone(writer)
-                writer.join(UTC_FIXTURE_BARRIER_SECONDS)
-                self.assertFalse(writer.is_alive())
-                save.assert_called_once()
-                self.assertTrue(app.utc_preference.pending)
-            self.assertIs(active_worker, app.worker)
-            self.assertIs(active_recording, app.flights)
-            active_worker.stop.assert_not_called()
-            active_recording.stop.assert_not_called()
-            app.mode_owner.save.assert_not_called()
-            app.config_store.save.assert_not_called()
-            app.emit_utc_activity.assert_called_once()
-            self.assertIs(utc_preference._read_preference(root), True)
-            restarted = UtcPreference(root, True, app.emit_utc_activity)
-            self.assertFalse(restarted.enabled)
-            restarted.poll()
-            writer = restarted._writer
-            self.assertIsNotNone(writer)
-            writer.join(UTC_FIXTURE_BARRIER_SECONDS)
-            self.assertFalse(writer.is_alive())
-            self.assertFalse(restarted.pending)
-            self.assertIs(utc_preference._read_preference(root), False)
+        config = watcher_state.WatcherConfig(sync_utc_time=True)
+        self.assertTrue(
+            watcher_state.WatcherConfig.from_dict(config.to_dict()).sync_utc_time,
+        )
 
     def test_manager_retains_cancelled_workers_for_update_drain(self) -> None:
         """Rapid toggles coalesce behind one physical native owner.

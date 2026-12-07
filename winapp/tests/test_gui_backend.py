@@ -2,12 +2,12 @@
 # Repository: https://github.com/klusik/PHP_gallery
 # File: winapp/tests/test_gui_backend.py
 # Module Type: WinApp desktop lifecycle tests
-# Purpose: Verify backend selection, readiness and safe retained-work recovery.
+# Purpose: Verify Qt startup and safe retained-work recovery.
 # Responsibilities: Use only isolated profiles and bounded child processes.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 
-"""Exercise backend composition without requiring optional Qt libraries."""
+"""Exercise Qt launcher and connection policy with isolated profiles."""
 
 from dataclasses import asdict
 import errno
@@ -24,7 +24,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, call, patch
 
-from uploader import gui_backend, launcher
+from uploader import launcher
+from uploader import qt_startup
 from uploader import state_store
 from uploader.linking import (
     ADMIN_DELETE_SCOPE_SUFFIX, ADMIN_PRESENTATION_SCOPE_SUFFIX, GALLERY_EDIT_SCOPE_SUFFIX,
@@ -41,7 +42,7 @@ from uploader.config import (
 from uploader.desktop_connection import (
     open_saved_upload_session, persist_browser_gallery_grant,
     persist_browser_scope_upgrade, persist_browser_upload_grant,
-    revoke_saved_gallery_grant,
+    revoke_saved_gallery_grant, saved_browse_target,
 )
 from uploader.flight_jobs import (
     ImportBindings, ReportRevision, SessionPlan, WatcherContinuation, WorkspaceLease,
@@ -58,7 +59,6 @@ from uploader.offline_linking import (
     OfflineAccess, OfflineBinding, load_offline_binding, offline_binding_path, save_offline_binding,
 )
 from uploader.state_store import JobStateStore, linked_upload_state_path
-from uploader.tk_backend_settings import TkBackendSettings
 from uploader.upload_mode import ModeRecord
 from uploader.mode_coordinator import GuiModeOwner, ModeCoordinatorError
 from uploader.flight_workflow import WatchedReportTarget
@@ -74,7 +74,6 @@ from uploader.watcher.profile import (
     WATCHER_ACTIVE_CAPTURE_DIRECTORY,
     arm_active_capture_scope,
 )
-from test_redesign import MAIN
 
 # Purpose: Keep child crash/hang checks bounded inside the normal WinApp suite.
 # Type: float. Units: seconds. Scope: one synthetic startup.
@@ -115,304 +114,8 @@ def _write_linked_uncertain_history(
     return path
 
 
-class BackendPreferenceTests(unittest.TestCase):
-    """Verify preferences and startup decisions independently of toolkit imports."""
-
-    def test_photos_qt_restart_saves_before_requesting_restart(self) -> None:
-        """Keep the explicit Qt restart behind availability and durable save.
-
-        Returns:
-            None: Restart follows a successful save and is skipped otherwise.
-        """
-        callbacks = MagicMock()
-        callbacks.save.return_value = True
-        settings = SimpleNamespace(
-            qt_available=True, save=callbacks.save, restart=callbacks.restart,
-        )
-        TkBackendSettings.restart_with_qt(settings)
-        self.assertEqual([call.save('pyside6'), call.restart()], callbacks.mock_calls)
-
-        callbacks.reset_mock()
-        settings.qt_available = False
-        TkBackendSettings.restart_with_qt(settings)
-        self.assertEqual([], callbacks.mock_calls)
-
-        settings.qt_available = True
-        callbacks.save.return_value = False
-        TkBackendSettings.restart_with_qt(settings)
-        self.assertEqual([call.save('pyside6')], callbacks.mock_calls)
-
-    def test_preferences_keep_valid_choices_and_default_to_qt(self) -> None:
-        """Round-trip both choices and reject duplicate or malformed values.
-
-        Returns:
-            None: Only a valid saved selection overrides the Qt default.
-        """
-        with tempfile.TemporaryDirectory() as folder:
-            profile = Path(folder)
-            preference = profile / gui_backend.GUI_BACKEND_FILE
-            config = profile / "config.json"
-            config.write_bytes(b'{"sentinel": true}')
-            self.assertEqual("pyside6", gui_backend.load_gui_backend(profile))
-            self.assertFalse(preference.exists())
-            gui_backend.save_gui_backend(profile, "tkinter")
-            self.assertEqual("tkinter", gui_backend.load_gui_backend(profile))
-            gui_backend.save_gui_backend(profile, "pyside6")
-            self.assertEqual("pyside6", gui_backend.load_gui_backend(profile))
-            with patch.object(Path, "replace", side_effect=OSError("synthetic interruption")):
-                with self.assertRaises(OSError):
-                    gui_backend.save_gui_backend(profile, "tkinter")
-            self.assertEqual("pyside6", gui_backend.load_gui_backend(profile))
-            self.assertEqual(b'{"sentinel": true}', config.read_bytes())
-            for raw in (
-                b'{"backend":"pyside6","backend":"tkinter"}', b'{"backend":"pyside6"',
-                b'{"backend":["pyside6"]}', b'{"backend":"other"}',
-            ):
-                with self.subTest(raw=raw):
-                    preference.write_bytes(raw)
-                    self.assertEqual("pyside6", gui_backend.load_gui_backend(profile))
-                    self.assertEqual(raw, preference.read_bytes())
-
-    def test_preference_writers_resolve_late_replace_errors_without_retry(self) -> None:
-        """Use exact destination readback after an ambiguous replace result.
-
-        Returns:
-            None: Exact committed values resolve late errors; an unchanged
-                competing value remains a refusal without a retry.
-        """
-        with tempfile.TemporaryDirectory() as folder:
-            profile = Path(folder)
-            backend_path = profile / gui_backend.GUI_BACKEND_FILE
-            language_path = profile / LANGUAGE_FILE
-            batch_path = profile / THUMBNAIL_BATCH_FILE
-            replace_calls: list[Path] = []
-            original_replace = Path.replace
-            original_lstat = Path.lstat
-            denied_reads = 0
-
-            def replace_then_raise(source: Path, target: Path) -> None:
-                """Commit the staged file and simulate a late filesystem error.
-
-                Args:
-                    source (Path): Complete same-directory staged document.
-                    target (Path): Preference destination after replacement.
-                Returns:
-                    None: The exact payload is present when OSError is raised.
-                """
-                replace_calls.append(target)
-                original_replace(source, target)
-                raise OSError('synthetic late replace error')
-
-            def deny_one_backend_readback(path: Path) -> os.stat_result:
-                """Inject one transient failure before exact backend readback.
-
-                Args:
-                    path (Path): Named preference or parent being inspected.
-                Returns:
-                    os.stat_result: Stable metadata after the one denied read.
-                Raises:
-                    OSError: One transient denial for the backend destination.
-                """
-                nonlocal denied_reads
-                if path == backend_path and denied_reads == 0:
-                    denied_reads += 1
-                    raise OSError('synthetic transient readback denial')
-                return original_lstat(path)
-
-            with (
-                patch.object(Path, 'replace', new=replace_then_raise),
-                patch.object(Path, 'lstat', new=deny_one_backend_readback),
-            ):
-                gui_backend.save_gui_backend(profile, 'tkinter')
-                save_ui_language(profile, 'cs')
-                save_thumbnail_batch_size(profile, 16)
-
-            self.assertEqual(1, denied_reads)
-            self.assertCountEqual(
-                [backend_path, language_path, batch_path], replace_calls,
-            )
-            self.assertEqual(
-                {'backend': 'tkinter'}, json.loads(backend_path.read_text('utf-8')),
-            )
-            self.assertEqual(
-                {'language': 'cs'}, json.loads(language_path.read_text('utf-8')),
-            )
-            self.assertEqual(
-                {'batch_size': 16}, json.loads(batch_path.read_text('utf-8')),
-            )
-
-            gui_backend.save_gui_backend(profile, 'pyside6')
-            save_ui_language(profile, 'en')
-            save_thumbnail_batch_size(profile, 24)
-            previous_documents = {
-                path: path.read_bytes()
-                for path in (backend_path, language_path, batch_path)
-            }
-            refused_calls: list[Path] = []
-
-            def replace_then_restore_previous(
-                source: Path, target: Path,
-            ) -> None:
-                """Simulate a competing value after this replace commits.
-
-                Args:
-                    source (Path): Complete same-directory staged document.
-                    target (Path): Preference destination after replacement.
-                Returns:
-                    None: Restores the competing bytes before reporting failure.
-                """
-                refused_calls.append(target)
-                original_replace(source, target)
-                target.write_bytes(previous_documents[target])
-                raise OSError('synthetic late error with mismatched readback')
-
-            with patch.object(
-                    Path, 'replace', new=replace_then_restore_previous,
-            ):
-                for save in (
-                    lambda: gui_backend.save_gui_backend(profile, 'tkinter'),
-                    lambda: save_ui_language(profile, 'cs'),
-                    lambda: save_thumbnail_batch_size(profile, 16),
-                ):
-                    with self.assertRaises(OSError):
-                        save()
-
-            self.assertCountEqual(
-                [backend_path, language_path, batch_path], refused_calls,
-            )
-            self.assertEqual(
-                previous_documents,
-                {path: path.read_bytes() for path in previous_documents},
-            )
-
-            deceptive_calls: list[Path] = []
-
-            def report_replace_success_without_change(
-                source: Path, target: Path,
-            ) -> Path:
-                """Report successful replacement while retaining old bytes.
-
-                Args:
-                    source (Path): Staged preference file left for cleanup.
-                    target (Path): Existing preference destination.
-                Returns:
-                    Path: Existing target despite the requested mismatch.
-                """
-                deceptive_calls.append(target)
-                return target
-
-            with patch.object(
-                    Path, 'replace', new=report_replace_success_without_change,
-            ):
-                with self.assertRaises(OSError):
-                    gui_backend.save_gui_backend(profile, 'tkinter')
-
-            self.assertEqual([backend_path], deceptive_calls)
-            self.assertEqual(
-                previous_documents,
-                {path: path.read_bytes() for path in previous_documents},
-            )
-
-    def test_cli_override_keeps_saved_choice(self) -> None:
-        """Verify the stable override reaches Tk without writing the preference.
-
-        Returns:
-            None: A single process override has no persistent effect.
-        """
-        with tempfile.TemporaryDirectory() as folder:
-            profile = Path(folder)
-            gui_backend.save_gui_backend(profile, "pyside6")
-            with (
-                patch.object(watcher_state, "CONFIG_DIR", profile),
-                patch.object(launcher, "WindowsInstance") as instance,
-                patch.object(watcher_state, "ConfigStore"),
-                patch.object(launcher, "setup_logging"),
-                patch.object(launcher, "WatcherApp") as app,
-                patch.object(launcher, "supervise_gui_startup") as supervise,
-            ):
-                instance.return_value.acquire.return_value = True
-                self.assertEqual(0, launcher.main(["--gui-backend", "tkinter"]))
-                app.return_value.run.assert_called_once_with()
-                supervise.assert_not_called()
-            self.assertEqual("pyside6", gui_backend.load_gui_backend(profile))
-
-    def test_supervisor_waits_for_child_death_before_fallback(self) -> None:
-        """Recover from abnormal process termination and a hung startup.
-
-        Returns:
-            None: Reports a bounded, sanitized refusal in both cases.
-        """
-        with patch.object(gui_backend, "GUI_STARTUP_SECONDS", FIXTURE_STARTUP_SECONDS):
-            for command in ("os._exit(9)", "threading.Event().wait()"):
-                with self.subTest(command=command):
-                    self.assertEqual("startup_failed", gui_backend.supervise_gui_startup([
-                        sys.executable, "-c", "import os, threading\n" + command,
-                    ]))
-
-    def test_supervisor_accepts_exact_ready_and_activation_responses(self) -> None:
-        """Keep a successful Qt start or concurrent activation out of fallback.
-
-        Returns:
-            None: Only the exact private launch nonce can acknowledge either state.
-        """
-        for state in ("ready", "activated"):
-            with self.subTest(state=state):
-                child = (
-                    "import json, os, pathlib, sys\n"
-                    f"directory = pathlib.Path(os.environ[{gui_backend.GUI_STARTUP_DIRECTORY!r}])\n"
-                    f"path = directory / {gui_backend.GUI_STARTUP_RESPONSE!r}\n"
-                    "path.write_text(json.dumps({"
-                    f"'nonce': sys.argv[-1], 'state': {state!r}, 'reason': None"
-                    "}), encoding='utf-8')\n"
-                )
-                with patch.object(
-                    gui_backend, "GUI_STARTUP_SECONDS", FIXTURE_STARTUP_SECONDS,
-                ):
-                    self.assertIsNone(gui_backend.supervise_gui_startup([
-                        sys.executable, "-c", child,
-                    ]))
-
-    def test_failed_qt_restart_falls_back_with_the_update_nonce(self) -> None:
-        """Retain an updater continuation when supervised Qt cannot start.
-
-        Returns:
-            None: A fresh profile starts Qt and falls back once with the same nonce.
-        """
-        with tempfile.TemporaryDirectory() as folder:
-            profile = Path(folder)
-            nonce = "b" * 32
-            config = profile / "config.json"
-            with (
-                patch.object(watcher_state, "CONFIG_DIR", profile),
-                patch.object(launcher, "WindowsInstance") as instance,
-                patch.object(
-                    launcher, "supervise_gui_startup", return_value="startup_failed",
-                ) as supervise,
-                patch.object(launcher, "_launch_desktop", return_value=0) as launch,
-            ):
-                instance.return_value.acquire.return_value = True
-                self.assertEqual(0, launcher.main([
-                    "--config", str(config), "--after-update", nonce,
-                ]))
-            supervised_command = supervise.call_args.args[0]
-            self.assertIn("--after-update", supervised_command)
-            self.assertEqual(
-                nonce, supervised_command[supervised_command.index("--after-update") + 1],
-            )
-            self.assertEqual(1, launch.call_count)
-            fallback_arguments = launch.call_args.args[1]
-            self.assertIn("--after-update", fallback_arguments)
-            self.assertEqual(
-                nonce, fallback_arguments[fallback_arguments.index("--after-update") + 1],
-            )
-            self.assertEqual("tkinter", fallback_arguments[
-                fallback_arguments.index("--gui-backend") + 1
-            ])
-            self.assertEqual("startup_failed", fallback_arguments[
-                fallback_arguments.index("--gui-fallback") + 1
-            ])
-            self.assertFalse((profile / gui_backend.GUI_BACKEND_FILE).exists())
-            instance.return_value.close.assert_called_once_with()
+class QtStartupAndRecoveryTests(unittest.TestCase):
+    """Verify Qt startup, connection and retained-work recovery policy."""
 
     def test_qt_update_without_watcher_checkpoint_starts_without_resume(self) -> None:
         """Keep valid legacy update handoffs in Qt without inventing capture state.
@@ -460,14 +163,14 @@ class BackendPreferenceTests(unittest.TestCase):
                     launcher, 'sys', SimpleNamespace(platform='linux', stderr=sys.stderr),
                 ),
                 patch.object(launcher, 'run_qt', return_value=False) as run_qt,
-                patch.object(launcher, 'report_gui_startup') as report,
-                patch.dict(os.environ, {gui_backend.GUI_STARTUP_DIRECTORY: str(handshake)}),
+                patch.object(launcher, 'report_qt_startup') as report,
+                patch.dict(os.environ, {qt_startup.QT_STARTUP_DIRECTORY: str(handshake)}),
             ):
                 instance.return_value.acquire.return_value = True
                 store.return_value.load.return_value = watcher_state.WatcherConfig()
                 result = launcher.main([
                     '--config', str(config_path), '--after-update', nonce,
-                    '--gui-child', child_nonce,
+                    qt_startup.QT_CHILD_OPTION, child_nonce,
                 ])
                 self.assertEqual(0, result, report.call_args)
                 self.assertEqual(
@@ -508,12 +211,11 @@ class BackendPreferenceTests(unittest.TestCase):
                 patch.object(launcher, 'GuiModeOwner'),
                 patch.object(launcher, 'DesktopCapture') as capture,
                 patch.object(launcher, 'desktop_import_actions') as imports,
-                patch.object(launcher, 'WatcherApp') as legacy,
-                patch.object(launcher, 'run_qt', return_value=False) as run_qt,
-                patch.object(launcher, 'report_gui_startup') as report,
+                                patch.object(launcher, 'run_qt', return_value=False) as run_qt,
+                patch.object(launcher, 'report_qt_startup') as report,
                 patch.object(launcher, 'sys', SimpleNamespace(platform='win32', stderr=sys.stderr)),
                 patch.object(launcher.update_helper, 'updates_root', return_value=profile / 'updates'),
-                patch.dict(os.environ, {gui_backend.GUI_STARTUP_DIRECTORY: str(handshake)}),
+                patch.dict(os.environ, {qt_startup.QT_STARTUP_DIRECTORY: str(handshake)}),
             ):
                 instance.return_value.acquire.return_value = True
                 store.return_value.path = profile / 'config.json'
@@ -525,7 +227,7 @@ class BackendPreferenceTests(unittest.TestCase):
                         capture.reset_mock()
                         self.assertEqual(0, launcher.main([
                             '--config', str(store.return_value.path),
-                            *restart, '--gui-child', child_nonce,
+                            *restart, qt_startup.QT_CHILD_OPTION, child_nonce,
                         ]))
                         run_qt.assert_called_once()
                         options = run_qt.call_args.kwargs
@@ -545,35 +247,6 @@ class BackendPreferenceTests(unittest.TestCase):
                         report.assert_called_once_with(handshake, child_nonce, 'ready')
                         self.assertEqual(retained, marker.read_bytes())
                 imports.assert_not_called()
-                legacy.assert_not_called()
-
-    def test_frozen_qt_reuses_stable_launcher_and_requires_current_runtime(self) -> None:
-        """Verify Tk and supervised Qt relaunch the one public executable.
-
-        Returns:
-            None: Both selections use the same frozen application identity.
-        """
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            launcher = root / 'PHPGalleryUploader.exe'
-            contents = root / '_internal'
-            contents.mkdir(parents=True)
-            launcher.write_bytes(b'synthetic common bundle identity')
-            with patch.object(sys, 'frozen', True, create=True):
-                with patch.object(sys, 'executable', str(launcher)):
-                    self.assertEqual(launcher, gui_backend.public_executable())
-                    self.assertEqual(
-                        str(launcher),
-                        gui_backend.launcher_command(root, 'fixture.json')[0],
-                    )
-                with patch.object(sys, 'executable', str(launcher)), patch.object(
-                    sys, '_MEIPASS', str(contents), create=True,
-                ):
-                    self.assertEqual(launcher, gui_backend.public_executable())
-                    self.assertEqual(
-                        str(launcher),
-                        gui_backend.launcher_command(root, 'fixture.json')[0],
-                    )
 
     def test_active_recovery_refuses_without_editing_its_plan(self) -> None:
         """Prove that an unreadable or pending continuation remains untouched.
@@ -758,7 +431,7 @@ class BackendPreferenceTests(unittest.TestCase):
                     self.assertFalse(refused.retryable_io)
 
     def test_interrupted_local_report_keeps_its_stopped_flight_in_qt(self) -> None:
-        """Keep a verified partial report readable in the alternate backend.
+        """Keep a verified partial report readable across Qt restart.
 
         Returns:
             None: Safe local preview accepts its original stopped session and
@@ -783,7 +456,7 @@ class BackendPreferenceTests(unittest.TestCase):
         """Allow review of one matching capture and refuse a foreign target.
 
         Returns:
-            None: Original FIFO, cutoff and plan bytes survive backend selection.
+            None: Original FIFO, cutoff and plan bytes survive Qt restart.
                 Missing-journal retry requires the sole armed ordinary Finish.
         """
         with tempfile.TemporaryDirectory() as folder:
@@ -1030,7 +703,7 @@ class BackendPreferenceTests(unittest.TestCase):
             self.assertEqual(b'original accepted photo', retry_source.read_bytes())
             self.assertEqual(original_journal, retry_journal_path.read_bytes())
 
-    def test_pre_force_finish_local_flight_is_archived_in_both_backends(self) -> None:
+    def test_pre_force_finish_local_flight_is_archived_for_qt_restart(self) -> None:
         """Recognize an older closed flight with unsubmitted photos still on disk.
 
         Returns:
@@ -1139,7 +812,7 @@ class BackendPreferenceTests(unittest.TestCase):
             )
 
     def test_linked_history_refuses_multiple_or_malformed_markers(self) -> None:
-        """Keep unknown, ambiguous and ownerless linked outcomes with Tk.
+        """Keep unknown, ambiguous and ownerless linked outcomes for review.
 
         Returns:
             None: Only a single structurally valid row per target can be admitted.
@@ -1432,6 +1105,39 @@ class BackendPreferenceTests(unittest.TestCase):
                 missing = launcher.desktop_import_actions(store, config, lambda: mode, lambda: None)
                 with self.assertRaises(ModeCoordinatorError):
                     missing.prepare(source, Queue())
+
+    def test_saved_browse_reuses_only_exact_live_upload_target(self) -> None:
+        """Permit browse reuse only for current exact linked authority.
+
+        Returns:
+            None: A matching list grant is reusable; changed, absent or disabled
+                authority cannot bypass saved-link recovery.
+        """
+        issuer = 'https://linked.example.test'
+        account, gallery = 3, 9
+        record = ModeRecord(
+            'a' * 32, 'b' * 32, 'linked', 'c' * 64,
+            issuer, account, ROLLING_UPLOAD_SCOPE, gallery,
+        )
+        session = MagicMock()
+        session.available.return_value = True
+        session.matches_issuer.return_value = True
+        session.approved_scope.return_value = ROLLING_UPLOAD_SCOPE
+        session.can_list_galleries.return_value = True
+        target = LinkedUploadTarget(session, issuer, account, gallery, 'Uploads')
+
+        self.assertIs(target, saved_browse_target(record, issuer, target))
+        self.assertIsNone(saved_browse_target(None, issuer, target))
+        self.assertIsNone(saved_browse_target(record, 'https://other.example.test', target))
+        self.assertIsNone(saved_browse_target(
+            record, issuer,
+            LinkedUploadTarget(session, issuer, account, gallery + 1, 'Other'),
+        ))
+        session.can_list_galleries.return_value = False
+        self.assertIsNone(saved_browse_target(record, issuer, target))
+        session.can_list_galleries.return_value = True
+        session.available.return_value = False
+        self.assertIsNone(saved_browse_target(record, issuer, target))
 
     def test_running_import_reconnects_only_the_verified_original_link(self) -> None:
         """Keep the startup command bound to the exact saved linked gallery.
@@ -2079,10 +1785,10 @@ class BackendPreferenceTests(unittest.TestCase):
         """
         script = (
             "import json, os, pathlib\n"
-            f"directory = pathlib.Path(os.environ[{gui_backend.GUI_STARTUP_DIRECTORY!r}])\n"
-            f"path = directory / {gui_backend.GUI_STARTUP_RESPONSE!r}\n"
+            f"directory = pathlib.Path(os.environ[{qt_startup.QT_STARTUP_DIRECTORY!r}])\n"
+            f"path = directory / {qt_startup.QT_STARTUP_RESPONSE!r}\n"
             "path.write_text(json.dumps({'nonce': 'stale', 'state': 'ready', 'reason': None}))\n"
         )
-        self.assertEqual("startup_failed", gui_backend.supervise_gui_startup([
+        self.assertEqual("startup_failed", qt_startup.supervise_qt_startup([
             sys.executable, "-c", script,
         ]))

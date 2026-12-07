@@ -5,7 +5,7 @@
 # Module Type: WinApp Audit Coordinator
 # Purpose: Run complete WinApp discovery in bounded serial child processes.
 # Responsibilities:
-#   - Split measured viewer IDs and partition other classes deterministically
+#   - Partition every class deterministically with weighted native Qt chunks
 #   - Require the complete disjoint test identity union before reporting success
 #   - Preserve child reports, process outcomes and elapsed times for the PHP audit
 # Author: Rudolf Klusal
@@ -13,6 +13,7 @@
 """Coordinate complete WinApp discovery across bounded child processes."""
 
 import json
+import hashlib
 import math
 import os
 import subprocess
@@ -22,12 +23,12 @@ import unittest
 from collections import OrderedDict
 from pathlib import Path
 import re
-from typing import Literal, TypeAlias, TypeGuard
+from typing import TypeAlias, TypeGuard
 
 from scripts.audit_winapp_report import AuditReport
 from scripts.audit_winapp_report import PartitionCoverageProof, PartitionProcess
 from scripts.audit_winapp_report import (
-    VISUAL_PARITY_CLASS_ID, discover_canonical_suite, flatten_suite,
+    discover_canonical_suite, flatten_suite,
 )
 from scripts.audit_winapp_report import write_complete_report
 
@@ -54,79 +55,18 @@ CHILD_TEST_ID_LIMIT = 4096
 # Rationale: Match the central PHP validator's established 16,384-character cap.
 CHILD_REASON_LIMIT = 16384
 
-# Purpose: Split the measured viewer module across two bounded children.
-# Type: int. Units: child processes. Scope: partitioned WinApp.
-# Consumers: partition_test_ids(). Rationale: Windows runs 46875760768 and
-# 46877731130 independently reached the unchanged child deadline in different
-# final viewer cases. Two contiguous, disjoint slices keep each child bounded.
-PARTITION_VIEWER_SHARD_COUNT = 2
+# Purpose: Pin the only source accepted for the removed-test inventory proof.
+# Type: 40-character commit SHA. Scope: WinApp inventory proof.
+# Consumers: verify_baseline_inventory(). Rationale: this is the published
+# WinApp 2.1.2 source whose test identities are being reviewed for retirement.
+WINAPP_RETIREMENT_BASELINE_SHA = "1888993de210d998c9ce11a31b3b2f2064b4df78"
 
-# Purpose: Identify the only module allowed to span partition children.
-# Type: str. Units: unittest module name. Scope: partitioned WinApp.
-# Consumers: partition_test_ids(). Rationale: the measured viewer module is
-# split by test identity; all other isolated and remainder classes stay whole.
-PARTITION_VIEWER_MODULE = "test_native_gallery_viewer"
-
-# Purpose: Identify the only native restart class split by method identity.
-# Type: str. Units: canonical unittest class identity. Scope: full WinApp split.
-# Consumers: partition_test_ids() and the audited split-membership proof.
-# Rationale: run 46889997728 hit 90 seconds after 66.493 seconds in three
-# successful Tk journeys. Separate the late/tray paths from retry/lost reply.
-PARTITION_WATCHER_RESTART_CLASS = (
-    "test_watcher_restart_native.WatcherRestartNativeTests"
-)
-
-# Purpose: Keep late Finish and held tray Exit together in the first subgroup.
-# Type: tuple[str, ...]. Units: unittest method names. Scope: restart class split.
-# Consumers: _watcher_restart_group(). Rationale: retain the exact late recovery
-# and held-close evidence under one child while leaving retry/lost IDs together.
-PARTITION_WATCHER_RESTART_LATE_METHODS = (
-    "test_qt_late_saved_finish_recovers_inside_responsive_shell",
-    "test_tk_late_saved_finish_recovers_inside_responsive_shell",
-    "test_tk_tray_exit_waits_for_exact_active_upload",
-)
-PARTITION_WATCHER_RESTART_GROUPS = ('late', 'other')
-
-
-# Purpose: Isolate measured native classes and the crash-prone Tk shell class.
-# Type: tuple[str, ...]. Units: unittest module/class identities.
-# Scope: partitioned WinApp. Consumers: partition_test_ids().
-# Rationale: the two filesystem cohorts and real-session preload benchmark each
-# approach the existing child deadline and must not share another slow owner.
-# The durable dense-return case has the same filesystem cost and its own class.
-# Paired native visual captures keep their existing child deadline. The real
-# Tk centered-panel focus test repeatedly segfaulted Linux/Xvfb partitions 7
-# in hosted runs 310 and 8621, losing 537 otherwise-discovered identities;
-# isolating its class gives it a fresh Tcl/Tk process without removing focus.
-# Windows runs 46786222307 and its retry timed out in the remainder child while
-# WatcherRestartNativeTests was still running. A completed Windows profile
-# measured the whole class at 39.27 seconds; isolating it leaves three balanced
-# remainder buckets with cross-run modeled maxima below 77 seconds.
-PARTITION_ISOLATED_CLASSES = (
-    "test_gallery_read_linking.ThumbnailCacheSmallBenchmarkTests",
-    "test_gallery_read_linking.ThumbnailCacheLargeBenchmarkTests",
-    "test_gallery_preload.GalleryPreloadWorkerTests",
-    "test_native_gallery_dense_return.NativeGalleryDenseReturnTests",
-    "test_gui_visual_parity.VisualParityTests",
-    "test_ui_shell.EmbeddedShellTests",
-    PARTITION_WATCHER_RESTART_CLASS,
-)
-
-
-# Purpose: Split only the canonical remainder into four serial child processes.
-# Type: int. Units: remainder child processes. Scope: partitioned WinApp.
-# Consumers: partition_test_ids(). Rationale: the last remainder child again
-# reached the unchanged 90-second cap on Windows after 650 of 726 identities;
-# its neighboring children took 70.2 and 78.3 seconds. Four whole-class
-# buckets spread measured owner groups without reducing coverage.
-PARTITION_REMAINDER_SHARD_COUNT = 4
-
-# Purpose: Keep native viewer and headless benchmark work on one Windows runner.
+# Purpose: Keep the first diagnostic segment within one Windows runner budget.
 # Type: int. Units: canonical partitions. Scope: ordinary Windows diagnostics.
 # Consumers: windows_diagnostic_segments and the central PHP adapter.
-# Rationale: Six puts both viewer slices and four isolated media/benchmark
-# children on one runner. The other runner owns the remaining eight groups. Runs
-# 46806763111 and 46807958882 reached their 480 s aggregate limit when combined.
+# Rationale: Six weighted children fit one independent runner; the other runner
+# owns the remaining eight groups. Runs 46806763111 and 46807958882 reached
+# their aggregate limit when both segments were combined on one runner.
 WINDOWS_DIAGNOSTIC_FIRST_COUNT = 6
 
 # Purpose: Bind the second runner to the remaining ordinary partition inventory.
@@ -136,26 +76,34 @@ WINDOWS_DIAGNOSTIC_FIRST_COUNT = 6
 # six, keeping both runner segments within their existing aggregate deadline.
 WINDOWS_DIAGNOSTIC_SECOND_COUNT = 8
 
+# Purpose: Keep the native Qt shell owner below the unchanged child deadline.
+# Type: int. Units: canonical selected-ID groups. Scope: QtBackendTests.
+# Consumers: partition_test_ids() and the PHP partition proof validator.
+# Rationale: this class's real native Windows scenarios exceed one ordinary
+# process budget. Eight balanced contiguous selections retain every test ID.
+QT_BACKEND_SPLIT_CLASS = "test_qt_backend.QtBackendTests"
+QT_BACKEND_SPLIT_COUNT = 8
+
 # Purpose: Spread costly native, FIFO and I/O owners across the remainder.
 # Type: dict[str, int]. Units: equivalent ordinary test cases.
-# Scope: remainder class balancing. Consumers: partition_test_ids().
+# Scope: weighted whole-class and selected Qt-class partition balancing.
+# Consumers: partition_test_ids().
 # Rationale: use about one case per 100 ms of measured class time. Windows
 # runs 45751101072 and 45751719204 showed these classes taking 6 to 30 seconds,
 # and the count-only split exceeded the unchanged 90-second child deadline.
-# Run 45781059052 measured about 50 seconds for the real paired windows and
-# Czech states together. The full paired visual owner now has a fresh child
-# deadline; other measured classes keep their hosted-cost weights.
+# Historical runs measured the prior paired visual suite. Current class weights
+# below apply to the retained Qt/native suite only.
 # The incomplete Watcher integration class includes its remaining cases from
 # the complete run. Other classes retain their actual case count.
 # Windows run 45805805998 measured 19.8 seconds for the thumbnail session
 # class and 11.4 seconds for the clean-source environment check. The same
 # remainder partition then reached its unchanged deadline during teardown.
-# Tk-only run 45932615592 spent 17.48 seconds across the first 16 recovery
+# Run 45932615592 spent 17.48 seconds across the first 16 recovery
 # cases, 12.88 in queue tests, and 18.88 in native localization in the same
 # overdue child. Recovery retains an allowance for its last case. The full
 # Windows run 45860420889 spent 12.84 seconds on the retry progress case and
 # ~24 seconds inside the native Qt cohorts. The complete ordinary suite also
-# uses this distribution for its core-only Tk environment.
+# uses the same weighted whole-class distribution.
 # Windows run 46771158582 measured about 11 seconds in WatchDrainTests and
 # 6 seconds in WatchRecoveryNativeUiTests. Both attempts ran out of time
 # in the shard holding the two restart journeys. Budget the two measured
@@ -179,7 +127,8 @@ PARTITION_REMAINDER_CLASS_WEIGHTS = {
     "test_uploader_fifo.UploaderFifoTests": 225,
     "test_localization.NativeLocalizationTests": 190,
     "test_gallery_load_progress.NativeGalleryLoadProgressTests": 150,
-    "test_qt_backend.QtBackendTests": 260,
+    "test_qt_backend.QtBackendTests": 410,
+    "test_qt_backend.QtWidePhotosViewportTests": 40,
     "test_watch_recovery_integration.WatchRecoveryIntegrationTests": 100,
     "test_watch_recovery.WatchRecoveryTests": 190,
     "test_watch_queue.WatchQueueTests": 130,
@@ -199,20 +148,20 @@ PARTITION_REMAINDER_CLASS_WEIGHTS = {
     "test_watcher_liveness_workload.WatcherLivenessWorkloadTests": 175,
     "test_import_pause_native.ImportPauseNativeTests": 120,
     "test_watcher_continuation.WatcherContinuationTests": 90,
+    # Windows run 47740417131 partition 3 spent about 50 seconds in the large
+    # cache benchmark and another 23 seconds in the small benchmark before its
+    # 90-second deadline. Keep these independently expensive whole classes in
+    # separate outer shards; their measured work is not represented by one
+    # ordinary test case in the discovery count.
+    "test_gallery_read_linking.ThumbnailCacheLargeBenchmarkTests": 520,
+    "test_gallery_read_linking.ThumbnailCacheSmallBenchmarkTests": 260,
 }
 
-# Purpose: Balance the ordinary remainder of the Qt visual-delegated owner.
+# Purpose: Apply measured costs to ordinary Qt/native whole-class balancing.
 # Type: dict[str, int]. Units: equivalent ordinary test cases.
-# Scope: winapp-partitioned-no-visual. Consumers: partition_nonvisual_test_ids().
-# Rationale: run 45991503477 reached the child cap after 35.8 seconds in
-# QtBackendTests and 3.8 seconds in the wide viewport class. The 41- and
-# 4-second weights completed all nine shards on 45993687942. Its Tk-only job
-# showed a different cost profile because it cannot run the Qt cases.
-PARTITION_VISUAL_DELEGATED_CLASS_WEIGHTS = {
-    **PARTITION_REMAINDER_CLASS_WEIGHTS,
-    "test_qt_backend.QtBackendTests": 410,
-    "test_qt_backend.QtWidePhotosViewportTests": 40,
-}
+# Scope: partitioned WinApp. Consumers: partition_test_ids().
+# Rationale: previous Windows runs recorded costly QtBackend and wide viewport
+# classes; explicit weights keep them distributed under unchanged time limits.
 
 # The baseline checkout supplies its own canonical adapter. Use a separate
 # interpreter to keep its imported modules independent of the tested source.
@@ -227,53 +176,24 @@ print(json.dumps([case.id() for case in cases]))
 """
 
 
-def _watcher_restart_group(method_id: str) -> Literal['late', 'other']:
-    """Assign one native Watcher restart method to its only allowed child group.
-
-    Args:
-        method_id (str): Method name of a canonical Watcher restart test.
-    Returns:
-        Literal['late', 'other']: Late recovery and tray exit, or ordinary retry
-            and ambiguous upload recovery.
-    """
-    return 'late' if method_id in PARTITION_WATCHER_RESTART_LATE_METHODS else 'other'
-
-
-def _canonical_partition_count(isolated_classes: tuple[str, ...]) -> int:
-    """Count viewer slices, isolated owners and whole-class remainder buckets.
-
-    Args:
-        isolated_classes (tuple[str, ...]): Canonical classes with dedicated children.
-    Returns:
-        int: The complete child count for this canonical split shape.
-    """
-    added_restart_groups = (
-        len(PARTITION_WATCHER_RESTART_GROUPS) - 1
-        if PARTITION_WATCHER_RESTART_CLASS in isolated_classes else 0
-    )
-    return (len(isolated_classes) + PARTITION_VIEWER_SHARD_COUNT
-            + added_restart_groups + PARTITION_REMAINDER_SHARD_COUNT)
-
-
 def partition_test_ids(
     test_ids: list[str], count: int, *,
-    isolated_classes: tuple[str, ...] = PARTITION_ISOLATED_CLASSES,
     class_weights: dict[str, int] = PARTITION_REMAINDER_CLASS_WEIGHTS,
+    split_qt_backend: bool = True,
 ) -> list[list[str]]:
-    """Split the viewer module and balance the remaining classes by cost.
+    """Balance canonical class groups across weighted audit child processes.
 
     Args:
         test_ids (list[str]): Canonical ordered unittest IDs.
         count (int): Required partition count.
-        isolated_classes (tuple[str, ...]): Complete measured-class set to
-            isolate when the configured partition shape is available.
         class_weights (dict[str, int]): Case-equivalent cost per measured class
             for this suite. Unlisted classes use their discovered case count.
+        split_qt_backend (bool): Permit the measured QtBackend selection split
+            used only when a matching baseline inventory is being verified.
     Returns:
-        list[list[str]]: Disjoint IDs in stable shard order. Viewer IDs use
-            two contiguous slices, isolated classes own one shard each except
-            the two exact Watcher restart method groups, and the remainder is
-            class-preserving.
+        list[list[str]]: Disjoint IDs in stable shard order. Classes remain
+            whole unless the QtBackend split is explicitly enabled; then that
+            class uses eight balanced contiguous selections.
     Raises:
         ValueError: The requested count or discovered groups cannot produce
             unique, non-empty partitions.
@@ -286,108 +206,98 @@ def partition_test_ids(
         if not class_id:
             raise ValueError(f"Canonical test identity lacks a class: {test_id}")
         classes.setdefault(class_id, []).append(test_id)
-    # The viewer slices and configured isolated classes occupy separate groups.
-    # Remainder buckets are class-balanced after the exclusive groups.
-    isolation_group_count = _canonical_partition_count(isolated_classes)
-    if count != isolation_group_count and len(classes) < count:
-        raise ValueError("Canonical inventory has fewer classes than partitions.")
-    if count == isolation_group_count:
-        viewer_ids: list[str] = []
-        benchmark_ids_by_class: dict[str, list[str]] = {
-            class_id: [] for class_id in isolated_classes
-            if class_id != PARTITION_WATCHER_RESTART_CLASS
-        }
-        watcher_restart_ids: dict[str, list[str]] = {}
-        if PARTITION_WATCHER_RESTART_CLASS in isolated_classes:
-            watcher_restart_ids = {group: [] for group in PARTITION_WATCHER_RESTART_GROUPS}
-        remaining_ids: list[str] = []
-        for test_id in test_ids:
-            class_id, _, method_id = test_id.rpartition('.')
-            module_name = class_id.rpartition('.')[0]
-            if module_name == PARTITION_VIEWER_MODULE:
-                viewer_ids.append(test_id)
-            elif watcher_restart_ids and class_id == PARTITION_WATCHER_RESTART_CLASS:
-                watcher_restart_ids[_watcher_restart_group(method_id)].append(test_id)
-            elif class_id in benchmark_ids_by_class:
-                benchmark_ids_by_class[class_id].append(test_id)
-            else:
-                remaining_ids.append(test_id)
-        isolated_ids = [
-            benchmark_ids_by_class[class_id]
-            for class_id in isolated_classes
-            if class_id != PARTITION_WATCHER_RESTART_CLASS
-        ]
-        if (len(viewer_ids) < PARTITION_VIEWER_SHARD_COUNT
-                or not all(isolated_ids)
-                or not all(watcher_restart_ids.values())
-                or not remaining_ids):
-            raise ValueError(
-                "Canonical inventory cannot fill every isolated group and remainder shard."
+    # Keep every class intact except the native Qt shell owner whose full
+    # Windows selection exceeds one ordinary child budget.
+    weighted_classes: list[tuple[int, list[str], bool]] = []
+    for class_id, class_tests in classes.items():
+        if split_qt_backend and class_id == QT_BACKEND_SPLIT_CLASS:
+            class_cost = max(len(class_tests), class_weights.get(class_id, 0))
+            chunk_weight = (class_cost + QT_BACKEND_SPLIT_COUNT - 1) // QT_BACKEND_SPLIT_COUNT
+            weighted_classes.extend(
+                (max(len(chunk), chunk_weight), chunk, True)
+                for chunk in split_canonical_ids(class_tests, QT_BACKEND_SPLIT_COUNT)
             )
-        viewer_split, extra_id = divmod(len(viewer_ids), PARTITION_VIEWER_SHARD_COUNT)
-        viewer_split += extra_id
-        viewer_shards = [
-            viewer_ids[:viewer_split], viewer_ids[viewer_split:],
-        ]
-        remainder_shards = partition_test_ids(
-            remaining_ids, PARTITION_REMAINDER_SHARD_COUNT,
-            class_weights=class_weights,
-        )
-        isolated_groups: list[list[str]] = []
-        for class_id in isolated_classes:
-            if class_id == PARTITION_WATCHER_RESTART_CLASS:
-                isolated_groups.extend(watcher_restart_ids.values())
-            else:
-                isolated_groups.append(benchmark_ids_by_class[class_id])
-        shards = [*viewer_shards, *isolated_groups, *remainder_shards]
-        return shards
-
+        else:
+            weighted_classes.append(
+                (max(len(class_tests), class_weights.get(class_id, 0)), class_tests, False)
+            )
+    if len(weighted_classes) < count:
+        raise ValueError("Canonical inventory has fewer weighted groups than partitions.")
     shards: list[list[str]] = [[] for _ in range(count)]
     weights = [0] * count
-    weighted_classes = [
-        (max(len(ids), class_weights.get(class_id, 0)), ids)
-        for class_id, ids in classes.items()
-    ]
+    qt_chunk_owners: set[int] = set()
     # Stable sort preserves original class discovery order for equal weights.
-    for weight, class_tests in sorted(weighted_classes, key=lambda item: -item[0]):
-        target = min(range(count), key=lambda index: (weights[index], index))
+    for weight, class_tests, is_qt_chunk in sorted(
+        weighted_classes, key=lambda item: -item[0],
+    ):
+        candidates = [
+            index for index in range(count)
+            if not is_qt_chunk or index not in qt_chunk_owners
+        ]
+        if not candidates:
+            raise ValueError("Qt backend groups cannot have unique partition owners.")
+        target = min(candidates, key=lambda index: (weights[index], index))
         shards[target].extend(class_tests)
         weights[target] += weight
+        if is_qt_chunk:
+            qt_chunk_owners.add(target)
     positions = {test_id: index for index, test_id in enumerate(test_ids)}
     return [sorted(shard, key=positions.__getitem__) for shard in shards]
 
 
-def partition_nonvisual_test_ids(
-    test_ids: list[str],
-) -> tuple[list[list[str]], list[str]]:
-    """Partition canonical IDs except the separately audited visual class.
+def qt_backend_plan_matches(
+    canonical_qt_ids: list[str], expected_ids: list[str],
+    actual_chunks: list[list[str]], *, split_qt_backend: bool,
+) -> bool:
+    """Check QtBackend ownership against the selected whole or split plan.
 
     Args:
-        test_ids (list[str]): Complete standard unittest discovery order.
+        canonical_qt_ids (list[str]): Ordered full canonical QtBackend IDs.
+        expected_ids (list[str]): IDs in this full run or diagnostic segment.
+        actual_chunks (list[list[str]]): QtBackend IDs grouped by actual owner.
+        split_qt_backend (bool): Whether the validated-baseline plan requires
+            the measured eight contiguous selections.
     Returns:
-        tuple[list[list[str]], list[str]]: Twelve ordered ordinary shards and
-            the exact delegated visual-class identities. Viewer IDs are split
-            into two contiguous children; every other ordinary class stays whole.
-    Raises:
-        ValueError: Canonical discovery lacks or duplicates the visual class.
+        bool: True only when actual Qt ownership exactly follows the selected
+            plan and the IDs included in this run.
     """
-    delegated = [
-        test_id for test_id in test_ids
-        if test_id.rpartition('.')[0] == VISUAL_PARITY_CLASS_ID
-    ]
-    if not delegated or len(delegated) != len(set(delegated)):
-        raise ValueError('Canonical discovery has no unique visual test identities.')
-    delegated_set = set(delegated)
-    ordinary_ids = [test_id for test_id in test_ids if test_id not in delegated_set]
-    ordinary_isolates = tuple(
-        class_id for class_id in PARTITION_ISOLATED_CLASSES
-        if class_id != VISUAL_PARITY_CLASS_ID
+    if not canonical_qt_ids:
+        return not actual_chunks
+    canonical_qt_set = set(canonical_qt_ids)
+    scoped_qt_ids = [test_id for test_id in expected_ids if test_id in canonical_qt_set]
+    if not scoped_qt_ids:
+        return not actual_chunks
+    if not split_qt_backend:
+        return scoped_qt_ids == canonical_qt_ids and actual_chunks == [canonical_qt_ids]
+    expected_chunks = split_canonical_ids(
+        canonical_qt_ids, QT_BACKEND_SPLIT_COUNT,
     )
-    expected_count = _canonical_partition_count(ordinary_isolates)
-    return partition_test_ids(
-        ordinary_ids, expected_count, isolated_classes=ordinary_isolates,
-        class_weights=PARTITION_VISUAL_DELEGATED_CLASS_WEIGHTS,
-    ), delegated
+    if scoped_qt_ids != canonical_qt_ids:
+        return all(chunk in expected_chunks for chunk in actual_chunks)
+    return actual_chunks == expected_chunks
+
+
+def split_canonical_ids(test_ids: list[str], count: int) -> list[list[str]]:
+    """Split ordered canonical IDs into balanced contiguous selections.
+
+    Args:
+        test_ids (list[str]): Ordered IDs from one canonical unittest class.
+        count (int): Number of required non-empty selected-ID groups.
+    Returns:
+        list[list[str]]: Stable contiguous groups differing in size by at most one.
+    Raises:
+        ValueError: The requested group count cannot be formed from these IDs.
+    """
+    if count < 1 or len(test_ids) < count:
+        raise ValueError("Canonical class cannot fill the requested groups.")
+    base, extra = divmod(len(test_ids), count)
+    chunks: list[list[str]] = []
+    offset = 0
+    for index in range(count):
+        size = base + (1 if index < extra else 0)
+        chunks.append(test_ids[offset:offset + size])
+        offset += size
+    return chunks
 
 
 def validate_child_report(
@@ -531,14 +441,21 @@ def validate_child_report(
 def merge_reports(
     reports: list[AuditReport | None], processes: list[PartitionProcess],
     expected_ids: list[str], duration: float,
+    canonical_ids: list[str] | None = None,
+    *, split_qt_backend: bool = True,
 ) -> tuple[AuditReport, bool]:
     """Merge original child outcomes and independently prove exact test coverage.
 
     Args:
         reports (list[AuditReport | None]): Child schema-1 reports in shard order.
         processes (list[PartitionProcess]): Actual child process evidence.
-        expected_ids (list[str]): Canonical full-discovery test IDs.
+        expected_ids (list[str]): Expected IDs for this complete or segmented run.
         duration (float): Coordinator wall duration in seconds.
+        canonical_ids (list[str] | None): Full canonical suite IDs for segment proofs
+            and for a configured retirement-inventory check.
+        split_qt_backend (bool): Whether ownership must match the configured
+            baseline's exact eight-selection QtBackend plan. Portable runs
+            require the whole QtBackend class in one child.
     Returns:
         tuple[AuditReport, bool]: Merged report and whether every child/report passed.
     """
@@ -581,26 +498,32 @@ def merge_reports(
     partition_observed_ids = [
         test_id for process in processes for test_id in process["observed_test_ids"]
     ]
-    class_owners: dict[str, int] = {}
-    restart_owners: dict[str, int] = {}
-    classes_are_whole = True
+    class_owners: dict[str, set[int]] = {}
+    qt_backend_by_owner: dict[int, list[str]] = {}
     for process in processes:
         for test_id in process["expected_test_ids"]:
-            class_id, _, method_id = test_id.rpartition('.')
-            if class_id == PARTITION_WATCHER_RESTART_CLASS:
-                subgroup = _watcher_restart_group(method_id)
-                prior_owner = restart_owners.setdefault(subgroup, process["partition"])
-                classes_are_whole = classes_are_whole and prior_owner == process["partition"]
-                continue
-            prior_owner = class_owners.setdefault(class_id, process["partition"])
-            same_owner = prior_owner == process["partition"]
-            allowed_viewer_split = (
-                class_id.startswith(PARTITION_VIEWER_MODULE + '.')
-                and {prior_owner, process["partition"]} == {1, 2}
-            )
-            classes_are_whole = classes_are_whole and (same_owner or allowed_viewer_split)
-    classes_are_whole = (
-        classes_are_whole and len(set(restart_owners.values())) == len(restart_owners)
+            class_id = test_id.rpartition('.')[0]
+            class_owners.setdefault(class_id, set()).add(process["partition"])
+            if class_id == QT_BACKEND_SPLIT_CLASS:
+                qt_backend_by_owner.setdefault(process["partition"], []).append(test_id)
+    canonical_inventory = canonical_ids if canonical_ids is not None else expected_ids
+    qt_backend_ids = [
+        test_id for test_id in canonical_inventory
+        if test_id.rpartition('.')[0] == QT_BACKEND_SPLIT_CLASS
+    ]
+    ordered_qt_chunks = sorted(
+        qt_backend_by_owner.values(),
+        key=lambda chunk: min(qt_backend_ids.index(test_id) for test_id in chunk),
+    )
+    qt_backend_chunks_valid = qt_backend_plan_matches(
+        qt_backend_ids,
+        expected_ids,
+        ordered_qt_chunks,
+        split_qt_backend=split_qt_backend,
+    )
+    classes_are_whole = qt_backend_chunks_valid and all(
+        class_id == QT_BACKEND_SPLIT_CLASS or len(owners) == 1
+        for class_id, owners in class_owners.items()
     )
     inventory_complete = (
         exact_union
@@ -678,30 +601,37 @@ def merge_reports(
 
 
 def verify_baseline_inventory(
-    output: Path, report: AuditReport, child_timeout: int,
+    output: Path, report: dict[str, object], child_timeout: int, *,
+    inventory_only: bool = False,
 ) -> bool:
-    """Compare reported Tk regression outcomes against immutable baseline IDs.
+    """Compare reported Qt outcomes against immutable baseline test identities.
 
     Args:
         output (Path): Main report location in the central audit directory.
         report (AuditReport): Current complete or failed native partition report.
         child_timeout (int): Existing seconds available to a discovery child.
+        inventory_only (bool): Record the exact inventory without qualifying a full report.
     Returns:
-        bool: True when every baseline test reached the current report, or this
-            run has no baseline inventory input.
+        bool: True when no inventory is configured or a full report matches
+            the exact manifest. A configured inventory upgrades the report to
+            schema 2; an inventory-only snapshot always returns False.
     Raises:
         RuntimeError: Hosted checkout identity or complete discovery cannot be proved.
     """
+    if not inventory_only and not isinstance(report.get("successful"), bool):
+        raise ValueError("A full WinApp report must include its success outcome.")
     baseline_path = os.environ.get("PHP_GALLERY_WINAPP_BASELINE_DIR")
     if not baseline_path:
         return True
-    expected_base = os.environ.get("PHP_GALLERY_SOURCE_BASE", "")
+    expected_base = os.environ.get(
+        "PHP_GALLERY_WINAPP_BASELINE_SHA", WINAPP_RETIREMENT_BASELINE_SHA,
+    )
     expected_source = os.environ.get("ISSUE_445_SHA", "")
     root = Path.cwd().resolve(strict=True)
     baseline = Path(baseline_path).resolve(strict=True)
     if (os.environ.get("GITHUB_ACTIONS") != "true"
             or not baseline.is_relative_to(root / "cache")
-            or not expected_base or not expected_source or expected_base == expected_source):
+            or expected_base != WINAPP_RETIREMENT_BASELINE_SHA or not expected_source):
         raise RuntimeError("Immutable baseline inventory requires isolated hosted checkouts.")
     for checkout, expected in ((baseline, expected_base), (root, expected_source)):
         observed = subprocess.run(
@@ -719,27 +649,120 @@ def verify_baseline_inventory(
             or not all(isinstance(item, str) and item.startswith("test_") for item in baseline_ids)
             or len(baseline_ids) != len(set(baseline_ids))):
         raise RuntimeError("Baseline canonical discovery produced invalid or missing test IDs.")
-    observed_tests = {test["id"]: test for test in report["tests"]}
-    missing = sorted(set(baseline_ids) - observed_tests.keys())
-    skipped = {
-        identity: observed_tests[identity]["reason"] for identity in baseline_ids
-        if identity in observed_tests and observed_tests[identity]["status"] == "SKIP"
-    }
-    proof = {
-        "status": "PASS" if not missing else "FAIL",
+    raw_partition_proof = report.get("partition_proof")
+    current_ids = (
+        raw_partition_proof.get("canonical_test_ids", [])
+        if isinstance(raw_partition_proof, dict) else []
+    )
+    if (not isinstance(current_ids, list) or not current_ids
+            or not all(isinstance(item, str) and item.startswith("test_") for item in current_ids)
+            or len(current_ids) != len(set(current_ids))):
+        raise RuntimeError("Current canonical discovery produced invalid or missing test IDs.")
+    retired = sorted(set(baseline_ids) - set(current_ids))
+    manifest_path = root / "winapp/tests/retired_test_ids_2.1.2.json"
+    manifest_digest: str | None = None
+    allowed_retired: list[str] | None = None
+    if manifest_path.is_file():
+        manifest_bytes = manifest_path.read_bytes()
+        normalized_bytes = manifest_bytes.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+        try:
+            manifest = json.loads(normalized_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            manifest = None
+        if (isinstance(manifest, dict)
+                and set(manifest) == {"baseline", "rationale", "retired_test_ids", "schema_version"}
+                and manifest.get("schema_version") == 1
+                and isinstance(manifest.get("rationale"), str)
+                and isinstance(manifest.get("baseline"), dict)
+                and manifest["baseline"] == {
+                    "tag": "v_1.10.1",
+                    "commit": expected_base,
+                    "version": "2.1.2",
+                }
+                and isinstance(manifest.get("retired_test_ids"), list)
+                and all(isinstance(item, str) for item in manifest["retired_test_ids"])
+                and len(manifest["retired_test_ids"]) == len(set(manifest["retired_test_ids"]))):
+            allowed_retired = sorted(manifest["retired_test_ids"])
+            manifest_digest = hashlib.sha256(normalized_bytes).hexdigest()
+    unexpected_missing = (
+        sorted(set(retired) - set(allowed_retired)) if allowed_retired is not None else retired
+    )
+    exact_retirement = allowed_retired is not None and retired == allowed_retired
+    proof: dict[str, object] = {
+        "status": (
+            "INVENTORY_ONLY" if inventory_only
+            else "PASS" if exact_retirement else "FAIL"
+        ),
         "source_sha": expected_source,
         "baseline_sha": expected_base,
+        "manifest_sha256": manifest_digest,
         "baseline_test_ids": baseline_ids,
-        "missing_baseline_ids": missing,
-        "current_skips_among_baseline_ids": skipped,
-        "current_test_count": len(observed_tests),
+        "current_test_ids": current_ids,
+        "retired_test_ids": retired,
+        "missing_test_ids": unexpected_missing,
     }
+    report["schema_version"] = 2
+    report["source_sha"] = expected_source
+    report["baseline_inventory"] = proof
+    if not inventory_only:
+        report["successful"] = report["successful"] and exact_retirement
     output.with_name("winapp-baseline-inventory.json").write_text(
         json.dumps(proof, indent=2), encoding="utf-8",
     )
-    if missing:
-        print(f"Baseline WinApp regression identities absent: {missing}", file=sys.stderr)
-    return not missing
+    if not exact_retirement and not inventory_only:
+        print(
+            "Pinned baseline WinApp inventory does not match the reviewed retirement manifest.",
+            file=sys.stderr,
+        )
+        print(json.dumps(proof, sort_keys=True), file=sys.stderr)
+    # Inventory snapshots are diagnostic evidence only and never qualify as a
+    # successful complete WinApp report, even when the exact sets match.
+    return exact_retirement and not inventory_only
+
+
+def attach_baseline_canonical_ids(
+    report: dict[str, object], canonical_ids: list[str],
+) -> None:
+    """Attach the schema-2 canonical identity proof when inventory is configured.
+
+    Args:
+        report (dict[str, object]): Merged WinApp partition report to update.
+        canonical_ids (list[str]): Full canonical test identity inventory.
+    Returns:
+        None: Adds the schema-2 field only for a configured baseline run.
+    Raises:
+        ValueError: The merged report lacks a mutable partition proof mapping.
+    """
+    if not os.environ.get("PHP_GALLERY_WINAPP_BASELINE_DIR"):
+        return
+    proof = report.get("partition_proof")
+    if not isinstance(proof, dict):
+        raise ValueError("A baseline inventory report requires a partition proof.")
+    proof["canonical_test_ids"] = canonical_ids
+
+
+def attach_portable_whole_class_proof(
+    report: AuditReport, canonical_ids: list[str],
+) -> None:
+    """Mark the current full portable schema-1 whole-class plan explicitly.
+
+    Args:
+        report (AuditReport): Complete unsegmented portable partition report.
+        canonical_ids (list[str]): Full canonical test identity inventory.
+    Returns:
+        None: Adds portable mode and canonical identities only without a
+            configured baseline inventory.
+    Raises:
+        ValueError: The report is not schema 1 or lacks its partition proof.
+    """
+    if os.environ.get("PHP_GALLERY_WINAPP_BASELINE_DIR"):
+        return
+    if report.get("schema_version") != 1 or not isinstance(
+        report.get("partition_proof"), dict,
+    ):
+        raise ValueError("Portable whole-class proof requires a schema-1 partition report.")
+    report["plan_mode"] = "portable-whole-class-v1"
+    report["canonical_test_ids"] = canonical_ids
 
 
 def windows_diagnostic_segments(
@@ -840,7 +863,7 @@ def main(arguments: list[str]) -> int:
 
     Args:
         arguments (list[str]): Output path, partition count, per-child timeout,
-            and optional visual delegation or hosted Windows evidence mode.
+            and optional hosted Windows evidence mode.
     Returns:
         int: Zero only when all complete child reports prove and pass full discovery.
     """
@@ -851,9 +874,8 @@ def main(arguments: list[str]) -> int:
         partition_count = int(arguments[1])
         child_timeout = int(arguments[2])
         mode = arguments[3] if len(arguments) == 4 else ''
-        delegate_visual = mode == '--delegate-visual'
         windows_mode = mode.removeprefix('--windows-') if mode.startswith('--windows-') else ''
-        if (mode not in ('', '--delegate-visual', '--windows-first',
+        if (mode not in ('', '--windows-first',
                          '--windows-second', '--windows-collect')
                 or output_path.exists() or child_timeout < 1):
             return 2
@@ -868,18 +890,30 @@ def main(arguments: list[str]) -> int:
             raise ValueError('Canonical WinApp discovery failed:\n' + details)
         cases = flatten_suite(suite)
         canonical_ids = [case.id() for case in cases]
-        if delegate_visual:
-            shards, delegated_ids = partition_nonvisual_test_ids(canonical_ids)
-            if len(shards) != partition_count:
-                raise ValueError(
-                    'The delegated visual partition count does not match policy.'
-                )
-            delegated_set = set(delegated_ids)
-            expected_ids = [test_id for test_id in canonical_ids if test_id not in delegated_set]
-        else:
-            expected_ids = canonical_ids
-            delegated_ids = []
-            shards = partition_test_ids(expected_ids, partition_count)
+        if os.environ.get("PHP_GALLERY_WINAPP_BASELINE_DIR"):
+            inventory_snapshot: dict[str, object] = {
+                "partition_proof": {
+                    "partition_count": 0,
+                    "complete": False,
+                    "exact_union": False,
+                    "expected_test_ids": [],
+                    "observed_test_ids": [],
+                    "canonical_test_ids": canonical_ids,
+                    "total_duration_seconds": 0.0,
+                },
+                "partition_processes": [],
+            }
+            verify_baseline_inventory(
+                output_path, inventory_snapshot, child_timeout,
+                inventory_only=True,
+            )
+        expected_ids = canonical_ids
+        shards = partition_test_ids(
+            expected_ids, partition_count,
+            split_qt_backend=bool(
+                os.environ.get("PHP_GALLERY_WINAPP_BASELINE_DIR")
+            ),
+        )
         if windows_mode:
             windows_segments = windows_diagnostic_segments(shards)
             if windows_mode == 'collect':
@@ -897,6 +931,10 @@ def main(arguments: list[str]) -> int:
                 )
                 merged, successful = merge_reports(
                     reports, process_records, canonical_ids, duration,
+                    canonical_ids=canonical_ids,
+                    split_qt_backend=bool(
+                        os.environ.get("PHP_GALLERY_WINAPP_BASELINE_DIR")
+                    ),
                 )
                 write_complete_report(output_path, merged)
                 return 0 if successful else 1
@@ -958,17 +996,22 @@ def main(arguments: list[str]) -> int:
         duration = max(0.0, time.perf_counter() - started)
         merged, successful = merge_reports(
             reports, process_records, expected_ids, duration,
+            canonical_ids=canonical_ids,
+            split_qt_backend=bool(
+                os.environ.get("PHP_GALLERY_WINAPP_BASELINE_DIR")
+            ),
         )
-        if delegate_visual:
-            merged['partition_proof']['delegated_test_ids'] = delegated_ids
-            merged['partition_proof']['canonical_test_ids'] = canonical_ids
+        attach_baseline_canonical_ids(merged, canonical_ids)
         if windows_mode in ('first', 'second'):
             merged['partition_proof']['windows_segment'] = windows_mode
         merged["partition_processes"] = process_records
+        if not windows_mode and not os.environ.get("PHP_GALLERY_WINAPP_BASELINE_DIR"):
+            attach_portable_whole_class_proof(merged, canonical_ids)
         write_complete_report(output_path, merged)
         for record in process_records:
             print(json.dumps(record, sort_keys=True), file=sys.stderr)
         baseline_complete = verify_baseline_inventory(output_path, merged, child_timeout)
+        write_complete_report(output_path, merged)
         return 0 if successful and baseline_complete else 1
     except Exception as error:
         print(

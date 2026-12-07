@@ -68,7 +68,7 @@
 
 % Ausgabenmetadaten stehen hier, damit eine Versionsaktualisierung nur eine
 % Versionsänderung benötigt.
-\newcommand{\version}{1.10.1}
+\newcommand{\version}{1.11.0}
 \newcommand{\manualdate}{7.~Dezember~2026}
 
 \hypersetup{
@@ -1968,14 +1968,11 @@ Voraussetzungen. Mit \ui{Im Menü anzeigen} finden Sie den Befehl. Zeigt das
 Programm einen Menüpfad an, folgen Sie diesem von Hand. Führen Sie den Befehl
 mit seiner Auswahl im~Menü aus. Suche und Kurzanleitungen sind offline verfügbar.
 
-Unter \ui{Einstellungen} und~\ui{Oberfläche} wählen Sie das~GUI-Backend
-für den~nächsten Start. WinApp 2.0.0 verwendet standardmäßig \ui{Qt / PySide6}.
-Die vollständigen Quellabhängigkeiten installieren Qt und~den gemeinsamen Kern.
-Das Standard-Setup für Windows enthält Qt und~\ui{Legacy Tk}.
-Der normale Updater übernimmt vorhandene Installationen und~gespeicherte Auswahlen.
-In~älteren Versionen ausdrücklich geschlossene Flüge bleiben im~lokalen Verlauf.
-Ihre Fotowarteschlangen bleiben beim Oberflächenwechsel gespeichert und~inaktiv.
-Beide Oberflächen verwenden die linke Symbolleiste und~die kompakte Verbindungsleiste.
+WinApp verwendet Qt / PySide6 als einziges Desktop-Frontend. Die vollständigen
+Quellabhängigkeiten und das Windows-Standard-Setup enthalten die Qt-Laufzeit.
+Updates behalten das vorhandene Profil, Zugangsdaten und den lokalen Verlauf.
+In älteren Versionen ausdrücklich geschlossene Flüge bleiben verfügbar. Die
+Qt-Oberfläche verwendet eine linke Symbolleiste und eine kompakte Verbindungsleiste.
 Flugsteuerung und~gespeicherte Flüge finden Sie unter \ui{Watcher}.
 Fortschritt und~gespeicherte Berichte öffnen sich separat. Unter \ui{KI}
 finden Sie die~Einstellungen des~Workers und~optionale Abhängigkeiten.
@@ -2019,7 +2016,7 @@ wird nach der~Serverbestätigung entfernt.
 Die~Qt-Aktualisierung prüft das~passende Setup und wartet vor der Installation
 auf das~Ende der laufenden Arbeit oder speichert eine unterstützte Aufnahme.
 Die~Oberfläche zeigt Galerien und~den Verlauf und~erstellt lokale PDF-Dateien
-für gespeicherte Flüge. Beide Oberflächen teilen sich den~gespeicherten
+für gespeicherte Flüge. Die Qt-Oberfläche teilen sich den~gespeicherten
 Galeriebaum und~die Auswahl. Unter Windows kann sie mit~einem
 geprüften API-Schlüssel manuelle Importe, Watcher, SimConnect-Aufzeichnung
 und~den eingerichteten KI-Worker starten. Der Abschluss leert die~ursprüngliche
@@ -2045,8 +2042,7 @@ Qt kann einen angeforderten Neustart nach dem Speichern der Einstellungen
 oder einem Verbindungstest ausführen. Neue Arbeit oder ausdrückliches Beenden
 hat Vorrang.
 Qt öffnet sich auch, wenn ausstehende Arbeit noch geprüft werden muss.
-Falls Qt nicht startet, öffnet sich Legacy Tk. Die~Option
-\codeword{--gui-backend tkinter} gilt für einen Start.
+Bei einem Startfehler von Qt zeigt WinApp einen nativen Windows-Dialog mit Reparaturhinweisen.
 
 \subsection{Dauerhafte Capture-Warteschlange und Wiederherstellung}
 
@@ -2099,7 +2095,7 @@ nicht nachträglich hochgeladen.
 
 Wenn die Warteschlangenkapazität eine Quelle ablehnt, bleibt das Original
 außerhalb der angenommenen FIFO; der Scan bestätigt keinen vollständigen
-Abschluss. In~Tk schützt ein dauerhaftes Profilregister denselben oder überlappenden
+Abschluss. In~Qt schützt ein dauerhaftes Profilregister denselben oder überlappenden
 physischen Ordner auch nach dem Ende der alten Warteschlange und bei einem
 Zielwechsel. Beenden oder prüfen Sie die exakte alte Sitzung und bewahren Sie
 alle angenommenen oder ungewissen Originale. Für nachweislich nie angenommene
@@ -2138,7 +2134,7 @@ freigibt, wartet der Bericht auf dessen letzten Checkpoint. Foto-only- und aufge
 werden ohne Telemetrieanalyse abgeschlossen. Ein fremder inaktiver Watcher
 oder ein auslaufender UTC-Leser hält den Abschluss nicht auf. Die Diagnose
 unterscheidet Aufnahmesitzung und Worker-Warteschlange.
-Wenn Sie während des Abschlusses Beenden oder Neustart wählen, zeigen Tk und Qt
+Wenn Sie während des Abschlusses Beenden oder Neustart wählen, zeigen Qt
 die vorgemerkte Aktion an und warten auf das Ende der laufenden Arbeit. Scheitert
 der Abschluss oder wird er abgebrochen, bleibt WinApp geöffnet.
 Bei einem vorübergehenden Galeriezugang wartet WinApp auf die Bestätigung,
@@ -2147,7 +2143,7 @@ Wiederherstellungsoptionen verfügbar.
 Ist das Schließen in den Infobereich aktiviert und der Infobereich verfügbar,
 ersetzt das Schließen des Fensters das vorgemerkte Beenden oder den Neustart.
 WinApp läuft im Infobereich weiter.
-Tk und Qt versuchen erneut, eine vorübergehend nicht lesbare Abschlussanforderung
+Qt versuchen erneut, eine vorübergehend nicht lesbare Abschlussanforderung
 für dieselbe Galerie zu laden. Ist das Journal beim Öffnen von Qt noch nicht
 verfügbar, bleiben Fotos und der lokale Verlauf nutzbar. WinApp prüft die
 ursprüngliche Anforderung im Hintergrund. Sobald die genaue Sitzung bestätigt
@@ -2265,7 +2261,7 @@ Verknüpfung erlaubt anschließend das direkte Anzeigen öffentlicher Fotos.
 Das getrennte Uploadziel wird über \ui{Use for uploads} gewählt.
 Ein Start mit \texttt{--startup} bleibt bis zum Wiederherstellen im
 Infobereich. Unter macOS verwendet der Start aus dem Quellcode das normale
-Tk-Fenster. Temporäre Verknüpfungen enden mit dem Prozess.
+Anwendungsfenster. Temporäre Verknüpfungen enden mit dem Prozess.
 
 Große Bäume laden zunächst höchstens 500 Galerien und setzen dann automatisch
 an der gespeicherten Position fort, eine Seite alle fünf Sekunden. Geladene
@@ -2327,7 +2323,7 @@ nicht den Uploadtitel. Die obere API-Schlüsselsteuerung
 öffnet einen kompakten Dialog mit maskiertem Schlüssel und \ui{Save \& Test};
 diese Steuerung bleibt
 in der Kopfzeile auf allen Bildschirmen verfügbar. Ungespeicherte Änderungen
-ersetzen den gespeicherten Schlüssel nicht. In Tk speichert der Dialog im
+ersetzen den gespeicherten Schlüssel nicht. In Qt speichert der Dialog im
 Hintergrund. Bei einem Fehler bleibt der Entwurf zur Korrektur geöffnet.
 \ui{Save \& Test} prüft die Verbindung nach bestätigter Speicherung.
 Die App-Kopfzeile enthält außerdem
@@ -2653,9 +2649,9 @@ im Fenster und im Vollbild. \ui{Originalbild anzeigen} stellt den ganzen
 Rahmen wieder her. Das Bild behält sein Seitenverhältnis. Beim Ändern der
 Fenstergröße aktualisiert die Bildansicht eine Vorschau und verfeinert sie
 anschließend. Ab macOS~15 können geeignete HDR-Dateien über AppKit auf einem
-EDR-Display erscheinen, wenn PyObjC und die Tk-Fensteranbindung verfügbar
+EDR-Display erscheinen, wenn PyObjC und die native Fensterintegration verfügbar
 sind. Andere Konfigurationen einschließlich Windows verwenden 8-Bit-SDR
-über Pillow/Tk.
+über Pillow/Qt.
 Windows-Vollbildkürzel funktionieren auch mit NumLock, CapsLock und ScrollLock
 oder ohne Ziffernblock. Control/Alt-Kombinationen und Texteingabe bleiben
 erhalten. Große JPEG/MPO-Details verwenden vor der RGB-Zuweisung ein verkleinertes
@@ -2683,7 +2679,7 @@ bleibt die vorhandene manuelle Aktion \ui{Retry} verfügbar. Gespeicherte
 Miniaturen haben Vorrang. Der Indikator verschwindet, sobald der erste nutzbare
 Ansichtsbereich aufgelöst ist; weitere Lesevorgänge laufen im Hintergrund.
 Canvas und native Darstellung teilen dieses Verhalten. Abbruch und
-Sitzungsgenerationsprüfung sperren veraltete Ergebnisse; Tk-Veröffentlichung
+Sitzungsgenerationsprüfung sperren veraltete Ergebnisse; Qt-Darstellung
 bleibt im GUI-Thread.
 Qt wiederholt bei einer vorübergehenden Verbindungsstörung das Laden des
 aktuellen Albums. Der Status nennt den nächsten Versuch oder das Warten auf
@@ -2710,7 +2706,7 @@ Abrechnungsumfang bleibt unverändert.
 Das Fotoraster fasst wiederholte Scroll- und Layoutsignale in einer geplanten
 Ansichtsaktualisierung zusammen. Sichtbare Miniaturen haben Vorrang; ein
 begrenzter Puffer benachbarter Zeilen erleichtert schnelle Richtungswechsel.
-Dekodierung bleibt im Arbeits-Thread, Tk-Bildänderungen im GUI-Thread.
+Dekodierung bleibt im Arbeits-Thread, Qt-Bildänderungen im GUI-Thread.
 Kopierte Diagnostik enthält Ereignis- und Aktualisierungszahlen, erzeugte und
 freigegebene Bilder, Cache-Treffer und die längste Ansichtsaktualisierung.
 Dies sind lokale Beobachtungen; flüssiges Scrollen bleibt manuell zu prüfen.
@@ -2718,20 +2714,20 @@ Ein Worker übergibt fertige Miniaturen in begrenzten seriellen Gruppen ohne
 separates GUI-Polling zwischen Fotos. Fertige Ergebnisse und Treffer im
 dekodierten Cache werden in kleinen GUI-Schritten angewendet; vorrangige
 Aktionen und Ansichtswechsel unterbrechen verbleibende Lesevorgänge.
-Tk und Qt laden bei einem vorübergehenden Lesefehler fehlende Vorschaubilder
+Qt laden bei einem vorübergehenden Lesefehler fehlende Vorschaubilder
 in der geöffneten Galerie automatisch nach. Bereits angezeigte Vorschaubilder
 bleiben sichtbar. Der nächste Versuch wartet auf den Abschluss der vorherigen
 Anfrage und berücksichtigt eine gültige Wartezeit aus HTTP~429.
 Das Request-Gate der Sitzung steuert weiterhin authentifizierte Übertragungen.
 Die Diagnostik trennt Festplatte, Gate-Wartezeit, Anmeldeerneuerung,
-Medientransport, Dekodierung, Warteschlange und Tk-Anwendung. Kalte und warme
+Medientransport, Dekodierung, Warteschlange und Qt-Darstellung. Kalte und warme
 Aufrufe getrennt vergleichen; diese Messungen belegen keine FPS.
 Aktuelle autorisierte Festplattentreffer verarbeitet ein eigener
 Disk-/Dekodier-Worker mit vier Ergebnisplätzen; Admin-Wiederverwendung benötigt
 einen frischen kontogebundenen Katalognachweis. Die dekodierte LRU zählt vier
 Bytes je Pixel
 innerhalb von 256~MiB und~4.096 Einträgen. Sichtbare Einträge haben Vorrang;
-Overscan verdrängt bei vollem Cache keine jüngste Historie. Tk-Bilder bleiben
+Overscan verdrängt bei vollem Cache keine jüngste Historie. Qt-Bilder bleiben
 auf das zugelassene Zeilenband begrenzt.
 Serielle Medien-GETs können eine HTTP/1.1-Verbindung und einen verifizierenden
 SSLContext wiederverwenden; beide Serialisierungssperren bleiben erhalten.
@@ -2780,16 +2776,16 @@ Bereich mit standardmäßig 4~GiB und~262\,144~Einträgen. Große Fotos und~Audi
 Die kompakte Anzeige neben Watcher öffnet das gemeinsame Benutzerlimit
 1/2/4/8/16/32/64~GiB. Anzahl und Bytes umfassen normale und typisierte behaltene
 Miniaturen. Belegt/Limit im Detail zählt nur normale Dateien mit Headern;
-angeheftete Galerien, Detail/Audio und~decoded/Tk-Speicher
+angeheftete Galerien, Detail/Audio und~decoded-Speicher
 bleiben getrennt. Laden oder unbekannt bedeutet weder null noch Offline-Zugriff.
 SQLite führt Summen unter dem vorhandenen Lock per Differenz nach. Unterbrochene
 Änderungen oder eine neue Verzeichnisgeneration verlangen begrenzten,
-abbrechbaren Metadatenabgleich außerhalb Tk; der Index ersetzt weder Zugriff
+abbrechbaren Metadatenabgleich außerhalb der Qt-Ansicht; der Index ersetzt weder Zugriff
 noch SHA-256. Vorladen zeigt sofort Aktivität, auch bei Prüfungen,
 Foreground-Warten und~Retry-After. Verarbeitet, aktuelle Treffer und bestätigte
 Schreibvorgänge werden getrennt. Die Endprüfung nutzt nur exakt unveränderte
 verifizierte Dateiidentitäten. Fehlgeschlagene Writes und~no-store bestätigen
-keine Vollständigkeit. Wenn der erste Start in Tk nicht ausgeführt wurde,
+keine Vollständigkeit. Wenn der erste Start nicht ausgeführt wurde,
 wiederholt die App den Start einmal. Endet das Vorladen ohne Ergebnis,
 zeigt die App einen Fehler an und behält vorbereitete Fotos.
 Serielles FIFO erhält Viewport/Watcher-Zugriff;
@@ -3074,7 +3070,7 @@ Die separate Windows-Speicheroption über HTTPS verwendet den bisherigen
 Offline-Scope. Er läuft nach 30~Tagen oder sieben Tagen Inaktivität ab,
 je nachdem, was zuerst eintritt. WinApp kann eine gespeicherte genehmigte
 Verknüpfung beim Start wiederherstellen.
-Nach einem vorübergehenden Fehler bei der Erkennung versuchen Tk und Qt die
+Nach einem vorübergehenden Fehler bei der Erkennung versuchen Qt die
 Prüfung einmal erneut, sobald die Verbindung beendet ist. Eine Token-Anfrage
 wird nur wiederholt, wenn sie nie begonnen hat und der gespeicherte Zugang
 verifiziert bleibt.
@@ -3138,8 +3134,8 @@ sind verfügbar, während das Vergleichsbild lädt. Das Vergleichsbild allein
 bestätigt keinen Upload.
 Die Prüfung öffnet sich auch, während die Upload-Anfrage physisch aktiv ist;
 warteschlangenändernde Entscheidungen bleiben bis zu ihrem Ende deaktiviert.
-Der Tk-Status bleibt kurz; die vollständigen lokalisierten Gesundheitsdetails
-erscheinen beim Überfahren des Status oder in der Prüfung. Tk und Qt nennen das
+Der Qt-Status bleibt kurz; die vollständigen lokalisierten Gesundheitsdetails
+erscheinen beim Überfahren des Status oder in der Prüfung. Qt nennen das
 blockierte Subsystem und den Besitzer, unterscheiden Blockeralter von der Zeit
 ohne Fortschritt, kennzeichnen den Transport als aktiv, nachweislich inaktiv,
 unbekannt oder nicht zutreffend und die Bestätigung als vorhanden, fehlend,
@@ -3165,7 +3161,7 @@ Die Ordnerstatusanzeige und \ui{Open watched folder} prüfen den Ordner ebenfall
 außerhalb der Oberfläche; eine geänderte Auswahl macht ältere Ergebnisse
 ungültig. \ui{Cancel Watcher preparation} ist während Prüfungen ohne Schreibzugriff
 in Qt verfügbar; sobald die dauerhafte Veröffentlichung der Sitzung beginnt,
-bleibt der Owner überwacht und das Qt-Abbruchfenster wird geschlossen. Tk kann
+bleibt der Owner überwacht und das Qt-Abbruchfenster wird geschlossen. Qt kann
 nach der bestätigten dauerhaften Vorbereitung und vor dem Start des physischen
 Workers weiterhin abbrechen. Manueller und wiederhergestellter Import übergeben
 geprüfte Pfade an den Worker, der jedes Original vor der Verarbeitung erneut prüft.
@@ -3187,7 +3183,7 @@ keine Änderungen zu. \ui{Choose folder…} speichert den Ordner direkt in
 Watcher. In Qt wird der Ordner im Hintergrund gespeichert und nach bestätigtem
 Rücklesen angezeigt. \ui{Start Watcher} fordert zur Auswahl auf, wenn der Ordner fehlt.
 \ui{Save watcher settings} speichert die Watcher-Einstellungen für den
-nächsten Start. Tk und Qt speichern im Hintergrund und schließen das Fenster
+nächsten Start. Qt speichern im Hintergrund und schließen das Fenster
 nach bestätigter Rücklesung. Bei einem Fehler bleibt der Entwurf zur Korrektur
 geöffnet. \ui{Cancel}, Escape und Schließen stellen den zuvor geöffneten Ordner,
 Ignorierzahl, letzten Scan und die Einstellungen wieder her. \ui{Sync UTC time}
@@ -3284,7 +3280,7 @@ bevor ein separater Neustart-Checkpoint ohne Zugangsdaten gespeichert wird.
 Innerhalb seiner bestehenden Lebensdauer von 24~Stunden werden das genaue
 gespeicherte Konto und Galerie sowie die Rechte erneut geprüft; dieselbe
 Warteschlange und Aufzeichnung erhalten frischen temporären Zugriff.
-Tk bereitet den Checkpoint beim Beenden, Neustart und Update im Hintergrund
+Qt bereitet den Checkpoint beim Beenden, Neustart und Update im Hintergrund
 vor und prüft ihn. Neue Erfassung wird währenddessen nicht zugelassen.
 Stop, Finish und Trennen verwerfen diesen Wunsch; gestoppte Erfassung bleibt aus.
 Der Start wartet auf den bereiten Modus. Vorübergehende Fehler beim Lesen des
@@ -3355,25 +3351,17 @@ Bedienhilfe, mit \texttt{Ctrl+Shift+D} die Supportdiagnose sowie About.
 Die Navigationsregister bleiben verfügbar. Solange ein Panel die Eingabe
 besitzt, sind Menübefehle und~Kurzbefehle gesperrt.
 
-Unter \ui{Einstellungen > Oberfläche > GUI-Backend} ist \ui{Qt / PySide6}
-die~Vorgabe ohne gültige gespeicherte Auswahl. \ui{Legacy Tk} bleibt verfügbar.
-Das Standard-Setup für Windows enthält Qt. Für den Quellstart sind die
-Qt-Abhängigkeiten in~den vollständigen Anforderungen enthalten.
-Qt speichert Oberfläche und Sprache für den nächsten Start im Hintergrund. Bei einer
-vorübergehenden Dateisperre wiederholt es den Schreibvorgang. Nach bestätigter
-Speicherung kann die neue Auswahl per Neustart übernommen werden.
-Übernehmen Sie die Auswahl mit \ui{WinApp neu starten}. Laufende Arbeit muss
-abgeschlossen sein oder eine überprüfte Fortsetzung besitzen. Beide
-Oberflächen verwenden dasselbe Profil. Kann Qt gespeicherte Arbeit nicht
+WinApp verwendet Qt / PySide6 als einziges Desktop-Frontend. Das Windows-Setup
+und die vollständigen Quellanforderungen enthalten die Qt-Laufzeit. Updates
+behalten das bestehende Profil und seine Daten. Laufende Arbeit muss beendet
+sein oder eine bestätigte Fortsetzung haben, bevor WinApp neu startet. Kann Qt gespeicherte Arbeit nicht
 prüfen, bleiben Fotos und der lokale Verlauf verfügbar. Uploads aus Watcher
 und Import bleiben für diesen Start angehalten. Eine gespeicherte
 Importvorschau ohne Zielbindung, Versandnachweis oder Warteschlange lässt
 beide Upload-Funktionen verfügbar. Schlägt die Importprüfung fehl, zeigt Qt
-den Grund in Watcher und Import an. Bei einem Startfehler von Qt
-öffnet sich Legacy Tk. Sie können Legacy Tk auch für spätere Starts wählen.
-Über den Fotos zeigt Legacy Tk einen Hinweis an.
-\ui{Zu Qt wechseln und neu starten} speichert Qt als gewählte Oberfläche
-und fordert einen koordinierten Neustart an. Unter macOS
+den Grund in Watcher und Import an. Bei einem Startfehler von Qt zeigt WinApp einen nativen Windows-Dialog mit
+Reparaturhinweisen. Reparieren oder installieren Sie das Standard-Setup erneut,
+um die Qt-Laufzeit wiederherzustellen. Unter macOS
 verwendet die Qt-Lightbox bei geeignetem Bild und Display EDR, sonst SDR.
 
 Die Qt-Fotoinformationen gleiten kurz ins Bild und~zeigen eine größere Vorschau
@@ -3480,7 +3468,7 @@ Gleichwertige wiederholte oder aufgeteilte Cache-Direktiven werden mit denselben
 Autorisierungsmarkern und privater Neuvalidierung unterstützt. Zusätzliche
 längere Alterswerte erweitern die lokale Grenze von 60 Sekunden nicht;
 unvereinbare Regeln erlauben keine Speicherung und no-store bleibt flüchtig.
-Abschluss- und Protokollereignisse behalten ihre FIFO-Reihenfolge. Tk hält
+Abschluss- und Protokollereignisse behalten ihre FIFO-Reihenfolge. Qt hält
 nur die neueste wartende Ansicht der aktuellen Watcher-Warteschlange vor.
 Die GUI gibt zwischen
 vollständigen Ereignissen nach höchstens 64 Nachrichten oder acht Millisekunden
@@ -3579,7 +3567,7 @@ blockiert. Die angeforderte Aktion wird automatisch fortgesetzt. Bei einem
 Speicherfehler bleibt WinApp mit dem bearbeitbaren Entwurf geöffnet.
 Wenn nur der Watcher-Start blockiert, fordert WinApp dessen Abbruch an.
 Nach dessen Abschluss setzt die App das gewünschte Beenden oder Neustarten fort.
-Beim abschließenden Beenden in Legacy Tk bleibt das Fenster bedienbar, während
+Beim abschließenden Beenden in Qt bleibt das Fenster bedienbar, während
 laufende Vorgänge abgeschlossen werden. Danach führt WinApp das gewünschte
 Beenden oder Neustarten aus.
 Ist das Schließen in den Infobereich aktiviert, kann man es während des
@@ -3587,7 +3575,7 @@ Wartens wählen. WinApp und das Update-Angebot bleiben dort verfügbar.
 
 \ui{Update} lädt den Installer mit Fortschritt und Abbruchmöglichkeit herunter
 und prüft ihn. Bei einem Update im Leerlauf startet die gewählte Oberfläche
-erneut. Tk und Qt animieren die Fortschrittsanzeige bei der Vorbereitung der
+erneut. Qt animieren die Fortschrittsanzeige bei der Vorbereitung der
 Installation. Ein aktiver Watcher setzt die Arbeit nur mit einem zum Installerticket
 passenden Checkpoint fort. Vor dem Update beendet ein aktiver Watcher
 den aktuellen bestätigten Fototransfer, speichert seine Warteschlange und
@@ -3636,11 +3624,11 @@ Record flight pausiert oder setzt die Erfassung in derselben Sitzung fort;
 die Lücke bleibt in der Flugspur markiert. Bei deaktivierter Aufzeichnung
 wird keine SimConnect-Verbindung geöffnet. Foto-Uploads laufen unabhängig
 weiter. Das Schließen der Einstellungen startet keinen Vorgang. Opake
-RGB-Grafiken sichern die Darstellung unter Windows Tk; ohne Pillow bleiben
+RGB-Grafiken sichern die Darstellung unter Windows Qt; ohne Pillow bleiben
 im Quellmodus native Bedienelemente zur Reparatur verfügbar.
 
 Windows bevorzugt die installierte Schrift Segoe UI Variable Text oder
-Segoe UI Variable, ersatzweise Segoe UI oder die native Tk-Schrift. Gemeinsame Textstile
+Segoe UI Variable, ersatzweise Segoe UI oder die Systemschrift. Gemeinsame Textstile
 beachten die Windows-Schriftglättung; Diagnoseanzeigen mit fester
 Zeichenbreite behalten ihre Schrift. Übliche Steuer-, Cache-, Pin- und
 Aufzeichnungssymbole verwenden in höherer Auflösung erzeugte, geglättete
@@ -3742,7 +3730,7 @@ aufgeklappte Flüge/Versionen und die~Dateiauswahl. Diese Anzeige verschiebt
 oder benennt keine Dateien auf dem Datenträger um.
 
 Für einen gestoppten Flug erzeugt \ui{Nur PDFs erstellen} in Qt oder
-\ui{Lokale PDF erstellen} in Tk eine neue Revision in
+\ui{Lokale PDF erstellen} in Qt eine neue Revision in
 \filepath{reports/}. Frühere PDFs, Rohdaten und Uploadbestätigungen
 bleiben erhalten. Kein Schlüssel, Upload oder Widerruf ist beteiligt; ein
 anderer laufender Flug bleibt aktiv. Teilberichte bleiben unvollständig;

@@ -1881,7 +1881,7 @@ migration ledger, administrator password verification, fresh layout defaults,
 lock release, and HTTP 403 after completion. The disposable workflow wrapper
 requires its PASS; an ordinary audit without that fixture reports explicit SKIP.
 
-This guide applies to PHP Gallery Version 1.10.1. Release verification uses the
+This guide applies to PHP Gallery Version 1.11.0. Release verification uses the
 central audit runner's `release` profile as the single authoritative automated
 qualification pass, plus any material environment-dependent/manual coverage
 reported by that profile and the retained Version 0.97 coverage: recoverable
@@ -2140,9 +2140,9 @@ commit. Each profile has a separate concurrency group per branch.
 
 | Profile | Hosted coverage |
 | --- | --- |
-| `gallery` (default) | Windows gallery partitions. Set `native_only` for the viewer, `visual_baseline` for Qt screenshots, or `installed_updates` for upgrade tests. |
-| `ui-regression` | Complete WinApp partitions with native Tk on Linux/Xvfb and Windows. Set `source_policy` to include the Python import policy and PHP regression fixtures on Linux. |
-| `command-help` | The central `winapp-command-help` suite on native Windows and macOS. Reports require every selected search, locale, Tk and Qt case to pass. |
+| `gallery` (default) | Complete Windows Qt gallery partitions. Set `visual_baseline` for Qt screenshots or `installed_updates` for upgrade tests. |
+| `ui-regression` | Complete Qt WinApp partitions on Linux/Xvfb and Windows. Set `source_policy` to include the Python import policy and PHP regression fixtures on Linux. |
+| `command-help` | The central `winapp-command-help` suite on native Windows and macOS. Reports require every selected search, locale and Qt case to pass. |
 | `watcher-recovery` | Shared source contracts and complete WinApp partitions on Linux and Windows, with native recovery evidence on Windows. |
 | `browser-diagnostics` | The central Chromium `browser-map` suite and its reports and screenshots. |
 | `source-contracts` | Read-only shared whole-tree source-contract audit on Linux with optional candidate and comparison-base SHA inputs. |
@@ -2185,74 +2185,49 @@ before selection and that the action asks no desktop confirmation.
 For installed Windows acceptance, pair two real sites, visit an album on the
 second, close and reopen WinApp, then switch to the first with its saved approval.
 
-In the `gallery` profile, `visual_baseline` opts into a read-only Windows
-before/after Qt capture. Supply the full SHA of an ancestor of the workflow
-candidate. Each exact source gets a fresh Python
-3.14.10 virtual environment, declared `winapp/requirements.txt` dependencies
-and a successful `pip check`; the same virtual-environment interpreter runs
-both registered `winapp-partitioned-no-visual` and `winapp-visual-parity`
-suites. Each artifact retains the side, baseline and candidate identities,
-central audit reports, Qt diagnostics and screenshots. Ordinary and delegated
-visual suites run as separate retained steps, so a failing ordinary result does
-not discard its report or screenshots. The visual step always delegates to the
-central audit, which requires a valid exact-source ordinary report and partition
-proof; missing or invalid evidence leaves visual parity blocked. A final workflow
-gate still requires both suite steps to succeed. The central audit owns
-canonical discovery and the exact delegated-ID coverage proof. The capture
-uses source checkouts on disposable runners.
+The default `gallery` profile runs the complete canonical Qt WinApp partitions
+on the selected candidate. With `visual_baseline`, provide a distinct full SHA
+that is an ancestor of the candidate; the workflow runs the same complete Qt
+suite on both exact source checkouts and retains each side's identity, audit
+report, diagnostics and screenshots. A failed or invalid ordinary report fails
+the corresponding job. The central audit owns canonical discovery and exact
+partition coverage. These diagnostics use disposable runners.
 
 The manual `installed_updates` input is independent of `visual_baseline` and is
-off by default. When selected, the workflow builds one pristine setup from the
-exact candidate through the registered `winapp-frozen-installer` audit using
-Python 3.14.10 and `winapp/requirements-build.txt`. Its artifact retains the
-candidate's exact setup version, descriptor and hash and keeps the
-`issue-445-candidate-frozen-<sha>` name used by the installed Settings and
-packaging jobs. The next job passes only that target artifact to the same
-central audit. The PHP owner verifies its descriptor and SHA before invoking
-`qualify_installer_updates.py` with the target installer, target version,
-source SHA, work directory and report path. The Python owner downloads and
-authenticates the published WinApp 1.7.1 onefile setup and the published 2.0.0
-onedir setup from Gallery release `v_1.8.0`; neither predecessor is rebuilt or
-version-overlaid from the candidate source. The central audit owns the installed
-update cases and keeps each scenario's report: authentic predecessor installs,
-Tk and Qt candidate upgrades, restore/refusal paths and active-Watcher
-continuation. A tracked target higher than 2.0.8 also requires separate Tk and
-Qt helper upgrades from the authenticated published 2.0.8 onedir setup in
-Gallery release `v_1.8.8`. The report records the pinned predecessor, exact
-target and both outcomes. It records `NOT_APPLICABLE` for this predecessor
-when the tracked target is still 2.0.8. Both jobs verify the event SHA and
-immutable `origin/main` merge-base even when no visual baseline is supplied.
-Selecting both inputs runs
-the ordinary before/after visual capture and the installed upgrade lane;
-selecting only `installed_updates` skips those unrelated suites and runs one
-candidate setup build plus installed lifecycle. Artifacts and installed
-profiles live only on disposable hosted runners; this does not access or
-qualify a live user profile, publish an installer or replace target-PC
-acceptance.
+off by default. When selected, the workflow builds a pristine setup from the
+exact candidate using Python 3.14.10 and `winapp/requirements-build.txt`, then
+authenticates its descriptor and SHA before running
+`qualify_installer_updates.py`. The current qualification authenticates the
+published WinApp 2.1.2 setup from Gallery release `v_1.10.1`, installs it in a
+disposable profile and verifies the 2.1.2-to-candidate Qt in-place upgrade,
+baseline lifecycle and refusal/retry behavior, including the active Watcher.
+The report binds the exact candidate SHA, target version and setup hash to all
+three Qt scenarios. The current WinApp target is 2.2.0. Both jobs check the
+event SHA and immutable `origin/main` merge-base. Selecting both inputs runs
+the before/after Qt capture and installed-upgrade lane; selecting only
+`installed_updates` runs the candidate setup build and installed lifecycle.
+Artifacts and profiles remain on disposable hosted runners; this does not
+access a live user profile, publish an installer or replace target-PC acceptance.
 
 With `visual_baseline` alone, the registered `winapp-frozen-installer` audit
 still runs once on the exact candidate with `PHP_GALLERY_FROZEN_BUILD_ONLY=1`.
 Its candidate setup and metadata artifact follows the same frozen startup smoke;
 it does not install the candidate or qualify installed lifecycle behavior.
 
-The issue 445 workflow installs `winapp/requirements-core.txt` into a clean
-Windows virtual environment and `winapp/requirements.txt` into separate clean
-Windows, Linux and advisory macOS environments. Each install runs `pip check`.
-The WinApp partitions start the real source CLI with the requested Tk and Qt
-backends, confirm core has no PySide6 or Shiboken6, and retain the observed
-Python, Tcl/Tk, Qt and application package versions. An explicit Qt job also
-requires its native test class to load and execute. It retains desktop
-and narrow Settings images, validates real Qt Quick scene output and covers
-JPEG/WebP decoding, stale authorization proof, warm-cache reentry, slideshow,
-preference rollback and normal application readiness. Startup crash, hang,
-invalid preferences and retained-work
-protection use isolated profiles and subprocesses. Linux software rendering
-and advisory macOS source execution are labeled independently. Cross-toolkit
-operator and performance qualification follow the [backend gate](docs/WINAPP_GUI_BACKENDS.md).
-The same hosted source and frozen owners cover the WinApp 2.0 branch in issue
-446. They verify clean-profile Qt startup, saved Legacy Tk and fallback, both
-installed Settings switch directions, and the inspector's settled frame,
-authorized preview and wrapping metadata.
+The current Issue 445 source jobs install `winapp/requirements.txt` into clean
+Windows, Linux and advisory macOS Qt environments and run `pip check`. The
+Windows job checks out the pinned WinApp 2.1.2 source alongside the exact
+candidate, then requires canonical discovery, baseline inventory and complete
+Qt partition evidence. Its final job gate consumes the audit step result after
+the diagnostic artifact is retained. The suite also retains native Settings
+captures and covers Qt Quick rendering, JPEG/WebP decoding, stale authorization,
+cache reentry, slideshow, preference rollback and application readiness.
+Startup crash, hang, invalid preferences and retained-work protection use
+isolated profiles and subprocesses. Linux software rendering and advisory
+macOS source execution are reported separately. Issue 446 documented the
+historical Tk-to-Qt transition; its cross-backend switch and fallback checks
+are retired with the removed Tk implementation. WinApp now has one supported
+Qt interface.
 On the issue 445 feature branch, `[gui-compare]` at the start of the commit
 message requests all six paired Photos cells. `[445-bench]` selects the
 2,000-photo warm diagnostic. The paired driver verifies the stable Tk module
@@ -10852,50 +10827,12 @@ most eight direct public photos, limits each binary to 16 MiB, and exposes at
 most 32 visible MP3/WAV tracks. See `docs/APP_LINKING_PHASE_0.md` for the
 ancestor and visibility restrictions.
 
-Current viewer source coverage lives in
-The inspector dismissal regression closes the pane during a held metadata read,
-checks that its late reply cannot reopen it, preserves the current gallery/viewer
-and selection, and reopens the same photo through current cached metadata. It
-retains open/closed screenshots under `cache/test-audit/inspector-dismissal/`.
-The native viewer fixture cancels remaining timers in its private interpreter
-before destroying each root. It disables automatic cyclic GC for each fixture
-and collects discarded widgets on the Tk owner thread before restoring GC.
-Its update-based host does not run a continuous Tk mainloop. Collection on a
-Pillow worker can block while deleting Tk variables and images.
-
-The native header fixture calls the real application header factory above
-Photos without constructing an installed profile or starting capture. It retains
-`cache/test-audit/compact-header/header-*.png` and `geometry.json`, comparing the
-rendered header against the original three native label rows under the same
-fonts/DPI. It checks a single wide row, bounded narrow controls, the retained
-version, connection status transitions and update-button wiring. The measured
-height is UI geometry, not installed-host performance evidence.
-
-The `gallery` profile of **WinApp diagnostics** runs on an isolated Windows
-runner, bound to its exact SHA and the immutable main merge-base. A manual
-dispatch defaults to the complete `winapp-partitioned` suite. The optional
-`native_only` input selects focused `winapp-native` evidence. The native section
-fixture retains all four photo/folder combinations at desktop and narrow widths under
-`cache/test-audit/gallery-sections/`. It checks actual wrapping and vertical-only
-scrolling, hidden empty/disabled sections, separate local ratios/order and no
-metadata/visibility mutation. A second native fixture reopens the real thumbnail
-pool and displays an authorized disk cover while background metadata is held;
-an empty refreshed child removes the old pixels. A canvas-only unmap stops
-its poll; remapping the same geometry must restart cover work without binary
-HTTP, independently of the shelf frame's mapping events. Portable preferences cover
-additive legacy files, independent folder/photo writes, divider bounds, identity
-isolation, capacity and failed atomic writes. Four-state captures use the real
-application header/global storage host. Native mouse drags move the thin divider
-both ways; navigation with in-memory state discarded restores its local file,
-hiding folders cancels an active grab, and Home resets automatic sizing. Extra
-low/high/restored divider screenshots retain the resulting geometry. All fixture
-windows use a visible work-area origin to avoid taskbar/offscreen captures.
-The screenshot fixture
-uses the established GUI pump cadence for synthetic cover polling and waits for
-every visible cover/photo, respecting virtualized offscreen image release.
-Synthetic authorized media makes these screenshots reproducible without a real
-account; this does not establish installed-client/server acceptance or production
-performance.
+Current WinApp gallery and shell coverage runs through Qt in the complete
+`winapp-partitioned` suite. Photos widget, media and lifecycle behavior is
+covered by `winapp/tests/test_qt_backend.py` and `test_qt_hdr.py`; framework-
+neutral linking, cache and preference behavior remains under its existing
+test identities. The retired Tk widget and screenshot suites are not active
+selectors or substitutes for the complete Qt run.
 
 The database-only rename preview and journal regression uses real lightweight
 SQLite model queries without an available gallery filesystem. It covers empty
@@ -10935,35 +10872,11 @@ picker under `cache/test-audit/saved-flight-reports/`. The portable recorder
 and delivery fixtures replay missing zero-coordinate positions, stationary
 preflight, explicit revision selection and retry of already retained PDFs.
 
-The shared UI library has portable architectural coverage in
-`winapp/tests/test_ui_library.py`: complete runtime consumers must use central
-button/dialog/range bases and cannot mutate ttk styles. Negative controls cover
-aliases, raw subclasses and direct/assigned style writes. The native component
-catalog verifies App/Card corner pixels, derived gallery-style inheritance,
-enabled/disabled states, unknown-skin rejection, button role changes, slider
-values, dialog surfaces and the flat fallback. Original catalog/detail PNGs are
-retained under `cache/test-audit/ui-library/`.
-The catalog includes gallery tiles on both backgrounds, automatic icon backing
-when an App role is placed on a Card, thin-range geometry and a real native
-trough click. Header captures assert equal Watcher/cache badge heights with
-Stop present, at both widths. Dense-gallery regression retains its exact cache
-and transport assertions while matching-matte tiles avoid per-HWND redraws.
-
-`winapp/tests/test_native_gallery_viewer.py` and
-`winapp/tests/test_app_linking.py`. It checks responsive grid columns, selected
-photo detail, tile Return activation, keyboard navigation across a page cursor,
-bounded zoom, Escape ordering, outside-click close and focus return, slideshow
-page continuation, Escape during a pending page read and parent-destroy
-cancellation. Adjacent prefetch coverage checks foreground use of prepared
-pixels without a second download. Transport fixtures cover fresh disk reuse,
-conditional revalidation, expiry, exact installation and rendition keys,
-legacy `no-store` responses, and denied stale reads. The page fixture asserts
-cursor requests `[None, TEST_SECOND_IMAGE_ID, None]` and previous-page selection.
-Location coverage checks absent GPS, valid-to-absent clearing, the anchored
-panel and the exact OpenStreetMap URL after explicit activation. Connection
-coverage keeps closing the upload picker independent of the active Photos
-reader. Installed Windows click-through and audible playback require separate
-verification.
+The supported desktop uses Qt component and surface styles from
+`winapp/uploader/qt_theme.py`. The complete Qt gallery suite covers responsive
+layout, keyboard navigation, detail views, slideshow, cache behavior and
+Watcher handoff. Transport and policy behavior remains covered by the
+framework-neutral `test_app_linking.py` and related cache suites.
 
 The storage quota fixture uses the application's padded outer surface,
 header/status nesting and a separate Photos workspace. It keeps one storage
@@ -11064,14 +10977,10 @@ qualification remains with its required FULL owner.
 These jobs prove only their exact-source diagnostics. They do not publish a
 release, qualify a prepared integration SHA, or replace the required FULL
 Chromium and installed GUI coverage.
-For focused Windows UI diagnosis, its optional `native_only` dispatch selects
-the central `winapp-native` suite and Windows runner only; unrelated jobs and
-installer assembly are omitted. The adapter records
-`test_native_gallery_*.py` as the actual discovery pattern. Its validator
-requires that explicit scope and refuses the same report as complete WinApp
-evidence. Default complete discovery and the 90-second child cap remain intact.
-This scope permits hosted native UI verification after a whole-suite timeout;
-it does not repair or qualify an incomplete full Windows run.
+The gallery profile has no narrowed legacy viewer selector: the complete Qt
+suite is the supported Windows diagnostic. Exact command-help, Watcher and
+SimBrief checks remain separate selected-ID diagnostics and cannot substitute
+for complete WinApp coverage.
 
 The issue-scoped benchmark workflow runs for explicit `[tk-measure]` feature
 commit requests or manual workflow dispatch. This gate prevents an unchanged

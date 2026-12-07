@@ -26,6 +26,7 @@ if str(WINAPP_DIR) not in sys.path:
     sys.path.insert(0, str(WINAPP_DIR))
 
 from uploader import linking as linking
+from uploader.models import JsonValue
 from uploader.gallery_media_cache import PHOTO_CACHE_FRESH_SECONDS
 from uploader.linking import transport as linking_transport
 from uploader.gallery_media_cache import GalleryMediaCache
@@ -461,14 +462,14 @@ class ThumbnailPublicationTests(unittest.TestCase):
         Returns:
             None: A proof change is not relabeled as a network timeout.
         """
-        def fail(control: linking_transport._LinkingTransportControl) -> dict[str, linking.JsonValue]:
+        def fail(control: linking_transport._LinkingTransportControl) -> dict[str, JsonValue]:
             """Raise one safe proof refusal from the admitted worker.
 
             Args:
                 control (linking_transport._LinkingTransportControl): Active request owner.
 
             Returns:
-                dict[str, linking.JsonValue]: No result because proof was refused.
+                dict[str, JsonValue]: No result because proof was refused.
             """
             control.remaining()
             raise linking.LinkingThumbnailProofChanged('Proof changed.')

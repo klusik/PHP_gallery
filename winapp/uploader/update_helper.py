@@ -29,7 +29,7 @@ import queue
 from typing import Callable, Protocol, TYPE_CHECKING
 
 from uploader.self_update import _version
-from uploader.gui_backend import public_executable
+from uploader.qt_startup import public_executable
 from uploader.models import JsonValue
 from uploader.windows_file_identity import (
     FILE_ATTRIBUTE_REPARSE_POINT as UPDATE_REPARSE_POINT_ATTRIBUTE,
@@ -37,21 +37,32 @@ from uploader.windows_file_identity import (
 )
 
 try:
-    import tkinter as tk
-    from tkinter import ttk
-except ImportError:
-    tk = None
-
-if tk is not None:
-    from uploader.ui_theme import Button
-
-try:
     import winreg
 except ImportError:
     winreg = None
 
 if TYPE_CHECKING:
+    from PySide6.QtGui import QCloseEvent
     from uploader.self_update import ReleaseAsset
+
+# Loading the normal uploader imports this module for its update helpers.
+# Keep Qt out of that parent process; only the independent UI helper imports it.
+QTimer = None
+Qt = None
+QApplication = None
+QDialog = None
+QLabel = None
+QProgressBar = None
+QPushButton = None
+QVBoxLayout = None
+if len(sys.argv) > 1 and sys.argv[1] == "--self-update-helper":
+    try:
+        from PySide6.QtCore import QTimer, Qt
+        from PySide6.QtWidgets import (
+            QApplication, QDialog, QLabel, QProgressBar, QPushButton, QVBoxLayout,
+        )
+    except ImportError:
+        pass
 
 # Purpose: Allow graceful application shutdown before installer setup starts.
 # Type: float; Units: seconds; Scope: one helper installation.
@@ -73,7 +84,7 @@ HELPER_READY_TIMEOUT_SECONDS = 20.0
 # Type: float; Units: seconds; Scope: one update session.
 # Consumers: main worker. Rationale: 0.05 seconds avoids a spin loop.
 HANDSHAKE_POLL_SECONDS = 0.05
-# Read background progress at a modest Tk cadence.
+# Read background progress at a modest Qt cadence.
 # Type: int; Units: milliseconds; Scope: helper progress window.
 # Consumers: main poll. Rationale: 100 ms keeps installation feedback responsive.
 HELPER_POLL_MS = 100
@@ -1309,38 +1320,71 @@ def perform_update(ticket: UpdateTicket, backend: Backend, progress: Progress,
 
 
 def main(ticket_path: str) -> int:
-    """Open update progress and close automatically only after verified success.
+    """Show Qt progress while a verified update is installed.
 
     Args:
         ticket_path (str): Owned session's validated local update-ticket path.
     Returns:
-        int: Zero after installation or a required reboot; one after failure
-            or when the Tk runtime for the graphical helper is unavailable.
+        int: Zero after installation or a required reboot; one after failure.
             Errors and reboot instructions remain visible until dismissed.
     """
-    if tk is None:
-        return 1
+    if QApplication is None:
+        raise ImportError("PySide6 is required to run the update helper UI.")
+
     profile = Path(os.environ.get("APPDATA", str(Path.home()))) / APP_PROFILE_NAME
     configure_language(load_ui_language(profile))
+    app = QApplication.instance() or QApplication(sys.argv)
+    app.setApplicationName(gettext("PHP Gallery Uploader update"))
     path = Path(ticket_path)
-    root = tk.Tk()
-    root.title(gettext("PHP Gallery Uploader update"))
-    root.geometry("520x150")
-    text = tk.StringVar(value=gettext("Waiting for uploader to close…"))
-    ttk.Label(root, textvariable=text, wraplength=490).pack(padx=15, pady=15)
-    bar = ttk.Progressbar(root, maximum=100)
-    bar.pack(fill="x", padx=15)
-    button = Button(root, text=gettext("Close"), command=root.destroy, state="disabled")
-    button.pack(pady=10)
-    def prevent_close() -> None:
-        """Keep the helper alive while setup or verification is in progress.
 
-        Returns:
-            None: Ignores closing until the operation reaches a terminal result.
-        """
-        return None
+    class UpdateProgressDialog(QDialog):
+        """Keep the helper visible until its owned update reaches a result."""
 
-    root.protocol("WM_DELETE_WINDOW", prevent_close)
+        def __init__(self) -> None:
+            """Create the disabled-close status window and progress controls.
+
+            Returns:
+                None: Initializes the dialog and its progress controls.
+            """
+            super().__init__()
+            self.terminal = False
+            self.setWindowTitle(gettext("PHP Gallery Uploader update"))
+            self.setMinimumWidth(520)
+            layout = QVBoxLayout(self)
+            self.status = QLabel(gettext("Waiting for uploader to close…"))
+            self.status.setWordWrap(True)
+            layout.addWidget(self.status)
+            self.progress = QProgressBar()
+            self.progress.setRange(0, 100)
+            layout.addWidget(self.progress)
+            self.close_button = QPushButton(gettext("Close"))
+            self.close_button.setEnabled(False)
+            self.close_button.clicked.connect(self.accept)
+            layout.addWidget(self.close_button, alignment=Qt.AlignmentFlag.AlignRight)
+
+        def closeEvent(self, event: "QCloseEvent") -> None:  # noqa: N802
+            """Prevent a close request before update verification completes.
+
+            Args:
+                event (QCloseEvent): Native window close request.
+            Returns:
+                None: Accepts only after the helper has reached a terminal state.
+            """
+            if self.terminal:
+                event.accept()
+            else:
+                event.ignore()
+
+        def allow_close(self) -> None:
+            """Enable dismissal after an update result is known.
+
+            Returns:
+                None: Marks the dialog terminal and enables its Close button.
+            """
+            self.terminal = True
+            self.close_button.setEnabled(True)
+
+    window = UpdateProgressDialog()
     events: queue.Queue[tuple[str, str | tuple[int, int] | UpdateOutcome | None]] = queue.Queue()
     try:
         ticket = load_ticket(path)
@@ -1352,28 +1396,28 @@ def main(ticket_path: str) -> int:
         backend = WindowsBackend()
         (path.parent / "ready").write_text("1", encoding="ascii")
     except Exception as exc:
-        text.set(str(exc))
-        button.configure(state="normal")
-        root.protocol("WM_DELETE_WINDOW", root.destroy)
-        root.mainloop()
-        return 1
+        window.status.setText(str(exc))
+        window.allow_close()
+        window.show()
+        return app.exec()
+
     exit_status = 1
 
     def forward_progress(value: tuple[int, int] | None) -> None:
-        """Queue a bounded status record for the Tk event thread.
+        """Queue update progress without touching Qt widgets from the worker.
 
         Args:
-            value (tuple[int, int] | None): Phase/percent pair or unavailable progress.
+            value (tuple[int, int] | None): Current phase and percentage.
         Returns:
-            None: Queues feedback without touching native Tk widgets.
+            None: Progress is consumed by the dialog's Qt timer.
         """
         events.put(("progress", value))
 
     def worker() -> None:
-        """Wait for consent and seal helper state before publishing completion.
+        """Wait for consent and publish only a completed update result.
 
         Returns:
-            None: Publishes a terminal outcome only after its completion marker.
+            None: Queues the terminal result after writing its completion marker.
         """
         nonlocal exit_status
         try:
@@ -1392,28 +1436,38 @@ def main(ticket_path: str) -> int:
             exit_status = 1
             result = str(exc)
         events.put(("done", result))
+
     def poll() -> None:
-        """Apply progress and dismiss only a verified terminal result on Tk.
+        """Apply queued progress and display terminal update results.
 
         Returns:
-            None: Stops polling after terminal completion; failures stay visible.
+            None: Continues at the configured interval until the worker finishes.
         """
         while not events.empty():
             kind, value = events.get_nowait()
             if kind == "done":
                 if isinstance(value, UpdateOutcome) and value.verified:
-                    root.destroy()
+                    window.terminal = True
+                    window.accept()
                     return
-                text.set(gettext(value.message if isinstance(value, UpdateOutcome) else str(value)))
-                button.configure(state="normal")
-                root.protocol("WM_DELETE_WINDOW", root.destroy)
+                window.status.setText(
+                    gettext(value.message if isinstance(value, UpdateOutcome) else str(value)),
+                )
+                window.allow_close()
                 return
-            elif isinstance(value, tuple):
+            if isinstance(value, tuple):
                 phase, percent = value
-                bar.configure(value=percent)
-                text.set([gettext("Preparing setup…"), gettext("Preparing installation…"), gettext("Installing…"), gettext("Finishing setup…"), gettext("Verifying installation…")][phase])
-        root.after(HELPER_POLL_MS, poll)
+                phases = (
+                    gettext("Preparing setup…"), gettext("Preparing installation…"),
+                    gettext("Installing…"), gettext("Finishing setup…"),
+                    gettext("Verifying installation…"),
+                )
+                window.progress.setValue(max(0, min(100, percent)))
+                window.status.setText(phases[max(0, min(len(phases) - 1, phase))])
+        QTimer.singleShot(HELPER_POLL_MS, poll)
+
+    window.show()
     threading.Thread(target=worker, daemon=True).start()
-    poll()
-    root.mainloop()
+    QTimer.singleShot(0, poll)
+    window.exec()
     return exit_status

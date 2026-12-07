@@ -64,7 +64,7 @@ GRANT_SECONDS = 120
 # Purpose: Keep one accepted loopback response held while the native shell acts.
 # Type: float. Units: seconds. Scope: one explicit tray Exit fixture.
 # Consumers: LoopbackGallery.upload. Rationale: Match the native child's
-# bounded lifetime while leaving time for a responsive Tk observation.
+# bounded lifetime while leaving time for a responsive Qt observation.
 EXIT_GATE_SECONDS = 24.0
 
 SOURCE_NAMES = ('01-lost.png', '02-retry.png')
