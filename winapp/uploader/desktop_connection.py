@@ -84,7 +84,7 @@ def gallery_browser_url(
 
 
 def gallery_editor_url(session: LinkingSession, issuer: str, gallery_id: int) -> str | None:
-    """Build the same browser editor link for the native backends.
+    """Build the same browser editor link for the the desktop.
 
     Args:
         session (LinkingSession): Exact live gallery session selected by the operator.
@@ -154,6 +154,35 @@ def find_live_link(
         DesktopLinkedSite | None: Matching session and Admin ID, if present.
     """
     return next((site for site in sites if site.issuer == issuer), None)
+
+
+def saved_browse_target(
+    saved: ModeRecord | None, issuer: str,
+    target: LinkedUploadTarget | None,
+) -> LinkedUploadTarget | None:
+    """Reuse a live upload target only for its exact saved browse authority.
+
+    Args:
+        saved (ModeRecord | None): Current authoritative linked selection.
+        issuer (str): Exact saved Photos site being resumed.
+        target (LinkedUploadTarget | None): Current verified upload target.
+    Returns:
+        LinkedUploadTarget | None: Same account, gallery and list-scope target
+            while its session remains available, or None when it cannot be reused.
+    """
+    if (saved is None or saved.mode != 'linked' or saved.issuer != issuer
+            or saved.account_id is None or saved.gallery_id is None
+            or saved.scope is None or 'galleries:list' not in saved.scope.split()
+            or target is None or target.issuer != issuer
+            or target.user_id != saved.account_id
+            or target.gallery_id != saved.gallery_id):
+        return None
+    session = target.session
+    if (not session.available() or not session.matches_issuer(issuer)
+            or session.approved_scope() != saved.scope
+            or not session.can_list_galleries()):
+        return None
+    return target
 
 
 def verify_live_gallery_activity(site: DesktopLinkedSite) -> None:

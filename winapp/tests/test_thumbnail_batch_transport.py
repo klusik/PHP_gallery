@@ -29,6 +29,7 @@ if str(WINAPP_DIR) not in sys.path:
     sys.path.insert(0, str(WINAPP_DIR))
 
 from uploader import linking as linking
+from uploader.models import JsonValue
 from uploader.linking import media as linking_media
 from uploader.linking import transport as linking_transport
 from uploader.thumbnail_batch_protocol import (
@@ -294,14 +295,14 @@ class BatchTransportTests(unittest.TestCase):
         Returns:
             None: The worker reports the same typed throttle to its caller.
         """
-        def fail(control: linking_transport._LinkingTransportControl) -> dict[str, linking.JsonValue]:
+        def fail(control: linking_transport._LinkingTransportControl) -> dict[str, JsonValue]:
             """Emit a simulated batch throttle from the admitted worker.
 
             Args:
                 control (linking_transport._LinkingTransportControl): Worker deadline owner.
 
             Returns:
-                dict[str, linking.JsonValue]: No result because this always fails.
+                dict[str, JsonValue]: No result because this always fails.
             """
             control.remaining()
             raise linking.LinkingMediaThrottled(

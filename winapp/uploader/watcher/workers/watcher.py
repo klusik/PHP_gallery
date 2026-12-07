@@ -125,7 +125,7 @@ WATCHER_OWNER_WAIT_POLL_SECONDS = 0.25
 # before a resumed watcher may begin its first scan or dispatch.
 # Type: float; Units: seconds; Scope: one prepared Watcher continuation.
 # Consumers: WatcherThread._run_owned. Rationale: 15 seconds covers ordinary
-# Tk event handling while bounding a lost host acknowledgement.
+# Qt event handling while bounding a lost host acknowledgement.
 WATCHER_CONTINUATION_ADMISSION_TIMEOUT_SECONDS = 15.0
 # Structural Win32 FILE_ATTRIBUTE_REPARSE_POINT mask used by path checks.
 # Type: int. Units: attribute bitmask. Scope: update continuation paths.
@@ -673,7 +673,7 @@ class WatcherThread(threading.Thread):
         self._producer_wake.set()
 
     def emit_queue_snapshot(self) -> None:
-        """Publish exact session, scan, intent and dispatch state without Tk access.
+        """Publish exact session, scan, intent and dispatch state without UI access.
 
         Returns:
             None: Queues counts, flight/queue identities, cutoff, last scan,

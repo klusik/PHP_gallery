@@ -5,7 +5,7 @@
 # Purpose: Own Watcher runtime paths and optional desktop/image dependencies.
 # Responsibilities:
 #   - Resolve application assets and requirement files from the bundle location.
-#   - Guard Tk, Pillow and tray imports for stripped or headless runtimes.
+#   - Guard Pillow and tray imports for stripped or headless runtimes.
 #   - Recheck optional support after the operator installs missing packages.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
@@ -18,32 +18,14 @@ from typing import Tuple
 import subprocess
 import sys
 
-from ..gui_backend import load_gui_backend
 from ..localization import gettext, gettext_noop
-from .state import CONFIG_DIR
 
 APP_DIR = Path(__file__).resolve().parents[2]
 APP_VERSION = (APP_DIR / "VERSION").read_text(encoding="utf-8").strip()
 REQUIREMENTS_PATH = APP_DIR / "requirements.txt"
-CORE_REQUIREMENTS_PATH = APP_DIR / "requirements-core.txt"
 ASSETS_DIR = APP_DIR / "assets"
 TRAY_ICON_PNG_PATH = ASSETS_DIR / "tray-icon.png"
 TRAY_ICON_ICO_PATH = ASSETS_DIR / "tray-icon.ico"
-
-try:
-    import tkinter as tk
-    from tkinter import filedialog, messagebox, ttk
-except ImportError:  # pragma: no cover
-    tk = None
-    filedialog = None
-    messagebox = None
-    ttk = None
-
-if tk is not None:
-    from .. import ui_file_picker as filedialog
-    # Preserve the application's embedded restart/confirmation dialogs. The
-    # native tkinter messagebox lacks the app's custom multi-choice panels.
-    from ..ui_shell import messagebox
 
 try:
     from PIL import Image, ImageDraw, ImageOps, ImageStat
@@ -135,8 +117,8 @@ def install_dependencies_for_current_runtime() -> Tuple[bool, str]:
     """
     Install or repair winapp dependencies for the exact Python interpreter.
 
-    Use the frontend selected in this profile and the same constraints as the
-    standard source installer. Repair targets the interpreter running WinApp.
+    Install the supported Qt frontend and the same constraints as the standard
+    source installer. Repair targets the interpreter running WinApp.
 
     Returns:
         Tuple[bool, str]: Tuple containing success flag and command output
@@ -148,10 +130,7 @@ def install_dependencies_for_current_runtime() -> Tuple[bool, str]:
             gettext_noop("Required dependencies are bundled with this application.")
             if available else gettext_noop("Bundled dependencies are unavailable. Reinstall PHP Gallery Uploader.")
         )
-    requirements = (
-        REQUIREMENTS_PATH if load_gui_backend(CONFIG_DIR) == "pyside6"
-        else CORE_REQUIREMENTS_PATH
-    )
+    requirements = REQUIREMENTS_PATH
     if not requirements.is_file():
         return False, f"Missing WinApp source dependencies file: {requirements.name}"
     command = [sys.executable, "-m", "pip", "install"]

@@ -22,7 +22,6 @@ from pathlib import Path
 from types import TracebackType
 from unittest import mock
 
-from test_redesign import MAIN
 from uploader import credential_store
 from uploader.linking import (
     LinkedGallery, LinkedGalleryPage, LinkingError, LinkingSession,
@@ -374,72 +373,6 @@ class NativeWindowsModeTests(unittest.TestCase):
             with self.subTest(path_kind=path_kind):
                 with self.assertRaises(OSError):
                     assert_local_windows_profile(rejected)
-
-    def test_first_gui_target_works_without_an_api_key_or_config(self) -> None:
-        """Activate a localhost upload target on a fresh Windows profile.
-
-        Returns:
-            None: The real GUI owner admits uploads after explicit selection,
-                keeps the key empty, and can reconnect the same saved target.
-        """
-        config_path = self.directory / 'fresh-config.json'
-        app = object.__new__(MAIN.WatcherApp)
-        app.background_work_active = lambda: False
-        app.flights = mock.Mock()
-        app.flights.is_alive.return_value = False
-        app.flights.busy.return_value = False
-        app.flights.pending.return_value = []
-        app.flights.import_bindings = ImportBindings(self.directory / 'flights')
-        app.job_store = MAIN.JobStateStore(self.directory / 'upload_state.json')
-        app.config_store = MAIN.ConfigStore(config_path)
-        app.config = app.config_store.load()
-        app.mode_owner = GuiModeOwner(
-            app.config_store.mode_port(app.config), credential_store.WindowsUploadModeStore,
-        )
-        app.mode_owner.initialize()
-        self.assertEqual('first_setup', app.mode_owner.view().state)
-
-        session = mock.Mock(spec=LinkingSession)
-        session.can_upload.return_value = True
-        session.matches_issuer.return_value = True
-        session.approved_scope.return_value = UPLOAD_SCOPE
-        target = LinkedUploadTarget(
-            session, 'http://localhost:8888/galerie', 7, 29, 'Disposable uploads',
-        )
-        app.linking_manager = mock.Mock()
-        app.linking_manager.linked_upload_mode_selected.return_value = True
-        app.linking_manager.selected_upload_target.return_value = target
-
-        with mock.patch.object(watcher_state, 'CONFIG_DIR', self.directory):
-            try:
-                activated = app.commit_linked_upload_target(target)
-            finally:
-                # Retain cleanup ownership even if publication stops halfway.
-                with self.vault.transaction() as transaction:
-                    record = transaction.read()
-                    if (record is not None
-                            and record.profile_path_hash == profile_path_digest(str(config_path))
-                            and record.issuer == target.issuer
-                            and record.account_id == target.user_id
-                            and record.gallery_id == target.gallery_id):
-                        self._owned_records.add(record)
-            self.assertTrue(activated)
-            self.assertIs(target, app.capture_linked_target())
-            with app.mode_owner.acquire('linked', app.config_store.mode_port(app.config)) as work:
-                work.checkpoint()
-
-            app.config_store = MAIN.ConfigStore(config_path)
-            app.config = app.config_store.load()
-            self.assertEqual('', app.config.api_key)
-            self.assertEqual('', app.config.gallery_url)
-            app.mode_owner = GuiModeOwner(
-                app.config_store.mode_port(app.config), credential_store.WindowsUploadModeStore,
-            )
-            app.mode_owner.initialize()
-            self.assertEqual('linked_disconnected', app.mode_owner.view().state)
-            self.assertTrue(app.commit_linked_upload_target(target))
-            self.assertEqual(record, app.mode_owner.view().record)
-            self.assertIs(target, app.capture_linked_target())
 
     def test_gui_mode_owner_restart_needs_explicit_same_gallery_reconnect(self) -> None:
         """Exercise native legacy, linked, restart and explicit return transitions.

@@ -39,17 +39,12 @@ _SAFE_WATCHER_SOURCE_SUFFIXES = {
     "/uploader/watcher/runtime.py": "watcher/runtime.py",
     "/uploader/watcher/queue.py": "watcher/queue.py",
     "/uploader/watcher/recovery.py": "watcher/recovery.py",
-    "/uploader/watcher/recovery_ui.py": "watcher/recovery_ui.py",
     "/uploader/watcher/profile.py": "watcher/profile.py",
     "/uploader/watcher/capture_session.py": "watcher/capture_session.py",
     "/uploader/watcher/desktop.py": "watcher/desktop.py",
     "/uploader/watcher/configuration.py": "watcher/configuration.py",
     "/uploader/watcher/update_policy.py": "watcher/update_policy.py",
     "/uploader/watcher/event_policy.py": "watcher/event_policy.py",
-    "/uploader/watcher/ui/event_pump.py": "watcher/ui/event_pump.py",
-    "/uploader/watcher/ui/settings/preferences.py": "watcher/ui/settings/preferences.py",
-    "/uploader/watcher/ui/settings/updates.py": "watcher/ui/settings/updates.py",
-    "/uploader/watcher/ui/settings/shutdown.py": "watcher/ui/settings/shutdown.py",
     "/uploader/watcher/workers/watcher.py": "watcher/workers/watcher.py",
     "/uploader/imports/manual_upload.py": "imports/manual_upload.py",
     "/uploader/imports/preflight.py": "imports/preflight.py",
@@ -104,7 +99,6 @@ def format_watch_recovery_diagnostic(
                 basename = Path(frame.filename).name
                 if basename in {
                     'gallery_watch_upload.pyw', 'flight_jobs.py',
-                    'flight_ui.py', 'watch_queue.py', 'linked_upload.py',
                     'watcher_profile.py',
                 }:
                     source = basename
@@ -146,7 +140,6 @@ _SAFE_PHOTOS_DIAGNOSTIC_KINDS = frozenset({
 # Type: frozenset[str]. Units: Python basenames. Scope: Photos diagnostics.
 # Consumers: safe_photos_error_site. Rationale: Never expose arbitrary paths.
 _SAFE_PHOTOS_SOURCE_FILES = frozenset({
-    "native_gallery_viewer.py", "app_linking.py", "photos_workspace.py",
     "gallery_preload.py", "qt_photos.py",
 })
 
@@ -161,17 +154,6 @@ _SAFE_PHOTOS_SOURCE_SUFFIXES = {
     "/uploader/photos/qt/link_management.py": "photos/qt/link_management.py",
     "/uploader/photos/qt/actions.py": "photos/qt/actions.py",
     "/uploader/photos/qt/media.py": "photos/qt/media.py",
-    "/uploader/photos/tk/workspace/support.py": "photos/tk/workspace/support.py",
-    "/uploader/photos/tk/workspace/layout.py": "photos/tk/workspace/layout.py",
-    "/uploader/photos/tk/workspace/catalogue.py": "photos/tk/workspace/catalogue.py",
-    "/uploader/photos/tk/workspace/cache.py": "photos/tk/workspace/cache.py",
-    "/uploader/photos/tk/workspace/details.py": "photos/tk/workspace/details.py",
-    "/uploader/photos/tk/workspace/actions.py": "photos/tk/workspace/actions.py",
-    "/uploader/photos/tk/viewer/support.py": "photos/tk/viewer/support.py",
-    "/uploader/photos/tk/viewer/view.py": "photos/tk/viewer/view.py",
-    "/uploader/photos/tk/viewer/queue.py": "photos/tk/viewer/queue.py",
-    "/uploader/photos/tk/viewer/image.py": "photos/tk/viewer/image.py",
-    "/uploader/photos/tk/viewer/session.py": "photos/tk/viewer/session.py",
     "/uploader/linking/models.py": "linking/models.py",
     "/uploader/linking/media.py": "linking/media.py",
     "/uploader/linking/session.py": "linking/session.py",
@@ -303,10 +285,10 @@ _SAFE_PHOTOS_SHORTCUT_WIDGETS = frozenset({
 _SAFE_PHOTOS_SHORTCUT_REASONS = frozenset({
     "inactive", "text-input", "command-modifier", "toggled",
 })
-# Purpose: Bound the numeric Tk state while retaining native Windows flags.
+# Purpose: Bound Qt keyboard modifier state while retaining native Windows flags.
 # Type: int. Units: event-state bits. Scope: fullscreen support observations.
 # Consumers: format_safe_photos_shortcut and is_safe_photos_observation.
-# Rationale: Twenty bits include Tk's logical Alt and extended-key flags.
+# Rationale: Twenty bits cover Qt modifiers and native extension flags.
 _SAFE_PHOTOS_SHORTCUT_STATE_MAX = 0x000FFFFF
 
 # Purpose: Bound every retained non-failure Photos observation.
@@ -340,7 +322,7 @@ def format_safe_photos_shortcut(
 
     Args:
         key (str): F, shifted F, or F11 keysym from the local event binding.
-        state (int): Bounded Tk modifier-state bitmask.
+        state (int): Bounded Qt keyboard modifier-state bitmask.
         widget (str): Fixed widget category, never a widget path or title.
         visible (bool): Whether the lightbox was visible at dispatch.
         fullscreen_before (bool): Fullscreen state before dispatch.
@@ -538,7 +520,7 @@ def safe_photos_error_site(error: Exception) -> str:
     """Return only a whitelisted Python source basename and owned location.
 
     Args:
-        error (Exception): Caught worker or Tk-application failure.
+        error (Exception): Caught worker or Qt application failure.
 
     Returns:
         str: Safe basename/function/line label, or the fixed value ``unknown``.

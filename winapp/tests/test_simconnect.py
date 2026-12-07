@@ -1297,7 +1297,7 @@ class SimConnectLoaderTests(unittest.TestCase):
 
 
 def load_main_module() -> types.ModuleType:
-    """Load the uploader entry point without opening its Tkinter application.
+    """Load the uploader entry point without opening its Qt desktop window.
 
     Returns:
         types.ModuleType: Executed launcher module used by watched-upload fixtures.

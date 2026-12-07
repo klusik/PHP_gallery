@@ -16,6 +16,7 @@
 import importlib.util
 from importlib.metadata import PackageNotFoundError
 import hashlib
+import io
 import json
 from pathlib import Path
 import shutil
@@ -36,6 +37,7 @@ SPEC = importlib.util.spec_from_file_location(
 )
 BUILD = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BUILD)
+import qt_installer_tools as INSTALLER_TOOLS
 
 
 class InstallerBuildTests(unittest.TestCase):
@@ -68,8 +70,228 @@ class InstallerBuildTests(unittest.TestCase):
         self.assertIn("-r requirements.txt", requirements["requirements-build.txt"])
         self.assertRegex(requirements["requirements-build.txt"], r"(?m)^PyInstaller==6\.22\.3$")
 
-    def exercise_build(self, fail_at: int | None = None, use_installed_dependencies: bool = False,
-                       fail_publication_at: int | None = None, previous_artifacts: bool = True) -> list[list[str]]:
+    def test_installed_qt_smoke_uses_protocol_for_each_qualified_binary(self) -> None:
+        """Address the released Qt predecessor and candidate with their own protocol.
+
+        Returns:
+            None: The old profile explicitly selects Qt and each launch carries
+                only the CLI/environment handshake understood by that binary.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            launches: list[tuple[list[str], dict[str, str]]] = []
+            responses: list[Path] = []
+            diagnostics = root / "diagnostics"
+
+            def fake_launch(
+                command: list[str], *, cwd: Path, env: dict[str, str],
+                stdout: int, stderr: int,
+            ) -> types.SimpleNamespace:
+                """Publish ready for the exact versioned startup request.
+
+                Args:
+                    command (list[str]): Installed executable and its nonce.
+                    cwd (Path): Installed directory selected by the observer.
+                    env (dict[str, str]): Isolated APPDATA and handshake state.
+                    stdout (int): Captured child-output pipe descriptor.
+                    stderr (int): Redirected child error output descriptor.
+                Returns:
+                    types.SimpleNamespace: Fake installed process with a clean exit.
+                """
+                self.assertTrue(Path(command[0]).is_absolute())
+                self.assertEqual(Path(command[0]).parent, cwd)
+                self.assertEqual(subprocess.PIPE, stdout)
+                self.assertEqual(subprocess.STDOUT, stderr)
+                startup_directory = next(
+                    value for key, value in env.items()
+                    if key.endswith("STARTUP_DIRECTORY")
+                )
+                response = Path(startup_directory) / INSTALLER_TOOLS.QT_STARTUP_RESPONSE
+                self.assertFalse(response.exists())
+                response.write_text(json.dumps({
+                    "nonce": command[-1], "state": "ready", "reason": None,
+                }), encoding="utf-8")
+                startup_log = Path(env["APPDATA"]) / INSTALLER_TOOLS.APP_PROFILE_NAME / "watcher.log"
+                startup_log.parent.mkdir(parents=True, exist_ok=True)
+                with startup_log.open("a", encoding="utf-8") as handle:
+                    handle.write("installed startup api_token=test-secret\n")
+                responses.append(response)
+                launches.append((command, env))
+                return types.SimpleNamespace(
+                    pid=123, stdout=io.BytesIO(
+                        b"installed Qt boot fixture output api_token=test-secret\n",
+                    ),
+                    poll=lambda: 0, wait=lambda timeout: 0,
+                )
+
+            with (
+                mock.patch.object(INSTALLER_TOOLS.subprocess, "Popen", side_effect=fake_launch),
+                mock.patch.object(INSTALLER_TOOLS, "request_window_close", return_value=True),
+            ):
+                predecessor_profile = root / "predecessor" / "PHPGalleryUploader"
+                predecessor_profile.mkdir(parents=True)
+                preference = INSTALLER_TOOLS.seed_predecessor_qt_profile(predecessor_profile)
+                self.assertEqual(
+                    {"backend": "pyside6"}, json.loads(preference.read_text(encoding="utf-8")),
+                )
+                predecessor_executable = root / "predecessor-install" / "PHPGalleryUploader.exe"
+                predecessor_executable.parent.mkdir(parents=True)
+                predecessor_executable.touch()
+                INSTALLER_TOOLS.observe_qt_start(
+                    predecessor_executable, predecessor_profile,
+                    {"PATH": "fixture", "api_token": "test-secret"},
+                    version="2.1.2", diagnostic_directory=diagnostics,
+                    local_profile=root / "predecessor-local",
+                    child_option=INSTALLER_TOOLS.PREDECESSOR_QT_CHILD_OPTION,
+                    startup_directory_variable=(
+                        INSTALLER_TOOLS.PREDECESSOR_QT_STARTUP_DIRECTORY
+                    ),
+                )
+
+                candidate_profile = predecessor_profile
+                candidate_executable = root / "candidate-install" / "PHPGalleryUploader.exe"
+                candidate_executable.parent.mkdir(parents=True)
+                candidate_executable.touch()
+                INSTALLER_TOOLS.observe_qt_start(
+                    candidate_executable, candidate_profile,
+                    {"PATH": "fixture", "api_token": "test-secret"},
+                    version="2.2.0", diagnostic_directory=diagnostics,
+                    local_profile=root / "candidate-local",
+                )
+
+            predecessor_command, predecessor_environment = launches[0]
+            self.assertEqual(
+                INSTALLER_TOOLS.PREDECESSOR_QT_CHILD_OPTION,
+                predecessor_command[-2],
+            )
+            self.assertIn(INSTALLER_TOOLS.PREDECESSOR_QT_STARTUP_DIRECTORY,
+                          predecessor_environment)
+            self.assertNotIn(INSTALLER_TOOLS.QT_STARTUP_DIRECTORY,
+                             predecessor_environment)
+            candidate_command, candidate_environment = launches[1]
+            self.assertEqual(INSTALLER_TOOLS.QT_CHILD_OPTION, candidate_command[-2])
+            self.assertIn(INSTALLER_TOOLS.QT_STARTUP_DIRECTORY, candidate_environment)
+            self.assertNotIn(INSTALLER_TOOLS.PREDECESSOR_QT_STARTUP_DIRECTORY,
+                             candidate_environment)
+            self.assertNotEqual(responses[0].parent, responses[1].parent)
+            self.assertTrue(responses[0].is_file())
+            attempts = [
+                json.loads(path.read_text(encoding="utf-8"))
+                for path in sorted(diagnostics.glob("startup-attempt-*.json"))
+            ]
+            self.assertEqual(["2.1.2", "2.2.0"], [item["version"] for item in attempts])
+            self.assertEqual([123, 123], [item["pid"] for item in attempts])
+            self.assertTrue(all(item["response_present"] for item in attempts))
+            self.assertTrue(all(item["response_nonce_matches"] for item in attempts))
+            self.assertEqual(["ready", "ready"], [item["response_state"] for item in attempts])
+            self.assertEqual(["ready_closed", "ready_closed"], [item["result"] for item in attempts])
+            self.assertTrue(all(
+                "installed Qt boot fixture output" in item["child_output_tail"]
+                for item in attempts
+            ))
+            self.assertTrue(all(
+                "test-secret" not in item["child_output_tail"]
+                and "[REDACTED]" in item["child_output_tail"]
+                for item in attempts
+            ))
+            self.assertTrue(all(
+                "installed startup" in item["startup_log_tail"]
+                and "test-secret" not in item["startup_log_tail"]
+                for item in attempts
+            ))
+
+    def test_installed_qt_smoke_retains_nonready_response_as_failure(self) -> None:
+        """Retain an explicit refusal without treating it as successful startup.
+
+        Returns:
+            None: The refusal state, matching nonce and failure detail remain in
+                the bounded attempt artifact while readiness stays unsuccessful.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            executable = root / "install" / "PHPGalleryUploader.exe"
+            executable.parent.mkdir()
+            executable.touch()
+            profile = root / "roaming"
+            diagnostic_directory = root / "diagnostics"
+
+            def refused_child(
+                command: list[str], *, cwd: Path, env: dict[str, str],
+                stdout: int, stderr: int,
+            ) -> types.SimpleNamespace:
+                """Write the current nonce's refused response and return a child.
+
+                Args:
+                    command (list[str]): Child launch command with its nonce.
+                    cwd (Path): Candidate executable directory.
+                    env (dict[str, str]): Isolated startup handshake environment.
+                    stdout (int): Captured output pipe descriptor.
+                    stderr (int): Redirected output descriptor.
+                Returns:
+                    types.SimpleNamespace: Live synthetic child with bounded output.
+                """
+                del cwd, stdout, stderr
+                startup_directory = Path(env[INSTALLER_TOOLS.QT_STARTUP_DIRECTORY])
+                startup_directory.mkdir(parents=True, exist_ok=True)
+                (startup_directory / INSTALLER_TOOLS.QT_STARTUP_RESPONSE).write_text(
+                    json.dumps({
+                        "nonce": command[-1], "state": "refused",
+                        "reason": "dependency_missing",
+                    }), encoding="utf-8",
+                )
+                return types.SimpleNamespace(
+                    pid=456, stdout=io.BytesIO(b"dependency missing\n"),
+                    poll=lambda: None, wait=lambda timeout: 0,
+                    kill=lambda: None,
+                )
+
+            with mock.patch.object(
+                INSTALLER_TOOLS.subprocess, "Popen", side_effect=refused_child,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "non-ready startup state"):
+                    INSTALLER_TOOLS.observe_qt_start(
+                        executable, profile, {"PATH": "fixture"}, version="2.2.0",
+                        diagnostic_directory=diagnostic_directory,
+                    )
+
+            attempts = list(diagnostic_directory.glob("startup-attempt-*.json"))
+            self.assertEqual(1, len(attempts))
+            diagnostic = json.loads(attempts[0].read_text(encoding="utf-8"))
+            self.assertEqual(456, diagnostic["pid"])
+            self.assertTrue(diagnostic["response_nonce_matches"])
+            self.assertEqual("refused", diagnostic["response_state"])
+            self.assertEqual("failure", diagnostic["result"])
+            self.assertEqual("dependency_missing", diagnostic["response_reason"])
+
+    def test_installed_setup_creates_its_private_work_directory(self) -> None:
+        """Create the cwd before launching a candidate over an installed setup.
+
+        Returns:
+            None: The isolated staging directory exists before subprocess.run
+                receives it as cwd and log location.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            setup = root / "candidate-setup.exe"
+            setup.touch()
+            installed = root / "installed"
+            work = root / "candidate-setup"
+            with mock.patch.object(INSTALLER_TOOLS.subprocess, "run") as run:
+                INSTALLER_TOOLS.install_setup(setup, installed, work, {"PATH": "fixture"})
+            self.assertTrue(work.is_dir())
+            command, = run.call_args.args
+            arguments = run.call_args.kwargs
+            self.assertEqual(str(setup), command[0])
+            self.assertIn("/DIR=" + str(installed), command)
+            self.assertEqual(work, arguments["cwd"])
+            self.assertTrue((work / "desktop-setup.log").parent.is_dir())
+
+    def exercise_build(
+        self, fail_at: int | None = None, use_installed_dependencies: bool = False,
+        fail_publication_at: int | None = None, previous_artifacts: bool = True,
+        verify_installed: bool = False,
+        startup_diagnostic_directory: Path | None = None,
+    ) -> list[list[str]]:
         """Simulate tool output while checking staging and atomic publication.
 
         ``fail_at`` injects a subprocess failure at the numbered tool step.
@@ -77,12 +299,16 @@ class InstallerBuildTests(unittest.TestCase):
         retaining consistency checks and previous-installer preservation.
         ``fail_publication_at`` refuses either final file replacement; failures
         must restore existing artifacts or leave a fresh build unpublished.
+        The installed verification mode can retain startup evidence outside
+        its temporary staging tree.
 
         Args:
             fail_at (int | None): Tool step to refuse, or None for successful tools.
             use_installed_dependencies (bool): Exercise the build without pip or venv.
             fail_publication_at (int | None): Replacement to refuse, or None to allow both.
             previous_artifacts (bool): Seed a previous installer and matching metadata.
+            verify_installed (bool): Exercise installed verification after setup.
+            startup_diagnostic_directory (Path | None): Retained attempt artifacts.
 
         Returns:
             list[list[str]]: Recorded subprocess argument lists for ordering checks.
@@ -155,7 +381,8 @@ class InstallerBuildTests(unittest.TestCase):
                     self.assertEqual("uploader.spec", Path(command[-1]).name)
                     self.assertEqual(str(work / "version-info.txt"), kwargs["env"]["PHP_GALLERY_VERSION_RESOURCE"])
                     spec = (BUILD.WINAPP_DIR / "uploader.spec").read_text(encoding="utf-8")
-                    for required in ('"tkinter"', '"uploader.qt_application"', 'collect_all("reportlab")',
+                    self.assertNotIn('"tkinter"', spec)
+                    for required in ('"uploader.qt_application"', 'collect_all("reportlab")',
                                      '"runtime/simconnect"', 'exclude_binaries=True', 'bundle = COLLECT('):
                         self.assertIn(required, spec)
                     bundle = work / "app" / Path(BUILD.APP_EXE).stem
@@ -257,16 +484,27 @@ class InstallerBuildTests(unittest.TestCase):
                     "implementation": "CPython",
                     "pointer_bits": 64,
                 }),
+                mock.patch.object(BUILD, "verify_installation") as verify_installation,
             ):
+                build_options = {
+                    "verify_installed": verify_installed,
+                    "startup_diagnostic_directory": startup_diagnostic_directory,
+                }
                 if fail_at:
                     with self.assertRaises(subprocess.CalledProcessError):
-                        BUILD.build_installer("ISCC.exe", source, use_installed_dependencies)
+                        BUILD.build_installer(
+                            "ISCC.exe", source, use_installed_dependencies, **build_options,
+                        )
                 elif fail_publication_at:
                     with self.assertRaisesRegex(OSError, "publication failure"):
-                        BUILD.build_installer("ISCC.exe", source, use_installed_dependencies)
+                        BUILD.build_installer(
+                            "ISCC.exe", source, use_installed_dependencies, **build_options,
+                        )
                 else:
                     self.assertTrue(output.samefile(
-                        BUILD.build_installer("ISCC.exe", source, use_installed_dependencies)
+                        BUILD.build_installer(
+                            "ISCC.exe", source, use_installed_dependencies, **build_options,
+                        )
                     ))
                     self.assertEqual(b"complete installer", output.read_bytes())
                     self.assertEqual({"assets": [{
@@ -274,6 +512,14 @@ class InstallerBuildTests(unittest.TestCase):
                         "size": output.stat().st_size,
                         "sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
                     }]}, json.loads(metadata.read_text(encoding="utf-8")))
+                if verify_installed:
+                    verify_installation.assert_called_once()
+                    self.assertEqual(
+                        startup_diagnostic_directory,
+                        verify_installation.call_args.kwargs["evidence"],
+                    )
+                else:
+                    verify_installation.assert_not_called()
             if fail_at or fail_publication_at:
                 if previous_artifacts:
                     self.assertEqual(b"previous successful installer", output.read_bytes())
@@ -305,6 +551,19 @@ class InstallerBuildTests(unittest.TestCase):
             None: Assert replacement, matching metadata and cleanup.
         """
         self.exercise_build()
+
+    def test_installed_smoke_uses_external_startup_diagnostic_directory(self) -> None:
+        """Retain builder smoke evidence outside temporary build staging.
+
+        Returns:
+            None: The install verifier receives the audit-owned evidence path.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            evidence = Path(temporary) / "audit-artifacts"
+            self.exercise_build(
+                verify_installed=True,
+                startup_diagnostic_directory=evidence,
+            )
 
     def test_first_build_publishes_installer_beside_matching_metadata(self) -> None:
         """Create a matching release pair without requiring previous artifacts.
@@ -385,17 +644,11 @@ class InstallerBuildTests(unittest.TestCase):
     def test_installed_dependency_preflight_rejects_missing_and_old_packages(self) -> None:
         """Enforce exact package pins without installing or requiring a GUI.
 
-        Linux audit runners need no GUI runtime for these negative cases. Stub
-        the Tk modules so refusals happen before Tcl creation or imports of the
-        actual installer build dependencies.
+        Linux audit runners need no GUI runtime for these negative cases.
 
         Returns:
             None: Asserts unsupported versions and missing packages are refused.
         """
-        tkinter_stub = types.ModuleType("tkinter")
-        tkinter_stub.__path__ = []
-        tkinter_ttk_stub = types.ModuleType("tkinter.ttk")
-        tkinter_stub.ttk = tkinter_ttk_stub
         supported = {
             "PyInstaller": "6.22.3",
             "Pillow": "12.0.0",
@@ -425,9 +678,7 @@ class InstallerBuildTests(unittest.TestCase):
             with self.subTest(versions=versions), mock.patch(
                 "importlib.metadata.version",
                 side_effect=versions.__getitem__,
-            ), mock.patch.dict(sys.modules, {
-                "tkinter": tkinter_stub, "tkinter.ttk": tkinter_ttk_stub,
-            }):
+            ):
                 with self.assertRaises(SystemExit):
                     exec(BUILD.installed_dependencies_code(), {})
         for missing_package in (
@@ -453,9 +704,7 @@ class InstallerBuildTests(unittest.TestCase):
 
             with self.subTest(missing_package=missing_package), mock.patch(
                 "importlib.metadata.version", side_effect=package_version
-            ), mock.patch.dict(sys.modules, {
-                "tkinter": tkinter_stub, "tkinter.ttk": tkinter_ttk_stub,
-            }):
+            ):
                 with self.assertRaises(PackageNotFoundError):
                     exec(BUILD.installed_dependencies_code(), {})
 

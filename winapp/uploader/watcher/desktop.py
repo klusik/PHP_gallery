@@ -1746,7 +1746,7 @@ class DesktopCapture:
         owners = tuple(dict.fromkeys(
             owner for owner in (
                 self.worker, self.recorder, self.finalizer,
-                self._revocation_operation,
+                self._revocation_operation, self.utc,
             ) if owner is not None
         ))
         for owner in owners:

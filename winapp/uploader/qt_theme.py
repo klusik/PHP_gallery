@@ -50,6 +50,15 @@ RAISED_SURFACE_SHADOW_DROP = 4
 # Type: int. Units: alpha byte. Scope: shared Qt raised surfaces.
 # Consumers: RaisedSurface. Rationale: Contrast without a hard black outline.
 RAISED_SURFACE_SHADOW_ALPHA = 152
+# Purpose: Keep animated pending captions visible without feeling busy.
+# Type: int. Units: milliseconds. Scope: short Qt operation status labels.
+# Consumers: QtGalleryEditor and QtPhotosActionsMixin.
+# Rationale: A 360 ms cycle reads as activity while remaining unobtrusive.
+PENDING_FEEDBACK_INTERVAL_MS = 360
+# Purpose: Keep the pending form indicator visible without taking space from controls.
+# Type: int. Units: logical pixels. Scope: Qt Photos write feedback.
+# Consumers: QtGalleryEditor. Rationale: Five pixels reads as a progress strip.
+PENDING_INDICATOR_HEIGHT = 5
 
 
 def add_menu_section(menu: QMenu, caption: str) -> None:
@@ -65,6 +74,20 @@ def add_menu_section(menu: QMenu, caption: str) -> None:
     font.setPointSize(UI_EYEBROW_POINTS)
     font.setBold(True)
     menu.addSection(caption).setFont(font)
+
+
+def style_photos_context_menu(menu: QMenu) -> None:
+    """Apply the outlined surface only to an approved Photos popup.
+
+    Args:
+        menu (QMenu): Gallery, photo or Watcher context popup to style.
+    Returns:
+        None: Marks and repolishes the menu using the shared Photos selector.
+    """
+    menu.setProperty("photosContextMenu", True)
+    menu.style().unpolish(menu)
+    menu.style().polish(menu)
+    menu.update()
 
 
 @lru_cache(maxsize=ICON_CACHE_LIMIT)
@@ -388,5 +411,18 @@ def apply_qt_theme(app: QApplication) -> None:
         QProgressBar[importProgress="true"]::chunk, QProgressBar[captureProgress="true"]::chunk {
             background: %(primary)s;
         }
+        QProgressBar[photosPendingProgress="true"] {
+            border: 1px solid %(line)s; border-radius: 2px; background: %(surface)s;
+        }
+        QProgressBar[photosPendingProgress="true"]::chunk { background: %(primary)s; }
         QToolTip { color: %(ink)s; background: %(surface_alt)s; border: 1px solid %(line)s; }
+        QMenu[photosContextMenu="true"] {
+            color: %(ink)s; background: %(card_surface)s;
+            border: 1px solid %(line)s; padding: 4px;
+        }
+        QMenu[photosContextMenu="true"]::item { padding: 6px 24px 6px 10px; }
+        QMenu[photosContextMenu="true"]::item:selected { background: %(surface_alt)s; }
+        QMenu[photosContextMenu="true"]::separator {
+            height: 1px; background: %(line)s; margin: 4px 7px;
+        }
     """ % {**PALETTE, "brand_points": UI_BRAND_POINTS, "eyebrow_points": UI_EYEBROW_POINTS})

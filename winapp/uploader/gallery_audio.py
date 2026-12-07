@@ -22,17 +22,17 @@ MciSender: TypeAlias = Callable[[str, ctypes.c_wchar_p | None, int, int | None],
 
 # Purpose: Detect a completed track promptly while playback is active.
 # Type: int. Units: milliseconds. Scope: one active native track.
-# Consumers: Tk Photos and Qt gallery playback loops.
+# Consumers: Qt gallery playback.
 # Rationale: 100 ms is the existing playlist handoff interval.
 MEDIA_AUDIO_POLL_MS = 100
 # Purpose: Bound the Windows playback mode reply.
 # Type: int. Units: wide characters. Scope: one mode query.
-# Consumers: NativeGalleryAudio.running and Tk's native audio status.
+# Consumers: Qt gallery audio status.
 # Rationale: 32 accommodates the documented MCI mode names.
 MEDIA_MCI_MODE_CAPACITY = 32
 # Purpose: Reap a stopped macOS audio child without a long GUI wait.
 # Type: float. Units: seconds. Scope: one terminated afplay child.
-# Consumers: NativeGalleryAudio.stop and Tk audio teardown.
+# Consumers: NativeGalleryAudio.stop and Qt audio teardown.
 # Rationale: 0.2 seconds preserves the existing termination budget.
 MEDIA_AUDIO_REAP_SECONDS = 0.2
 # Purpose: Resolve the operating system's multimedia library path.

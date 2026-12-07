@@ -27,7 +27,7 @@ WINAPP_DIR = Path(__file__).resolve().parents[1]
 if str(WINAPP_DIR) not in sys.path:
     sys.path.insert(0, str(WINAPP_DIR))
 
-from test_flight_watch_drain import PREPARATION_WAIT_SECONDS, load_main_module
+from watcher_test_support import PREPARATION_WAIT_SECONDS, load_main_module
 from uploader.linking import LinkingResponseError
 from uploader.linking.core import (
     UPLOAD_RETRY_AFTER_MAX_SECONDS, validated_retry_after,
@@ -35,7 +35,6 @@ from uploader.linking.core import (
 from uploader.watcher.capture_session import CaptureReview, inspect_watch_folder
 from uploader.models import JsonValue
 from uploader.linked_upload import UploadPipelineLease
-from uploader.watcher.recovery_ui import WatchRecoveryReviewDialog
 from uploader.watcher.queue import (
     WATCH_QUEUE_RETRY_SECONDS, WatchQueueItem, observe_watch_source,
 )
@@ -1165,124 +1164,6 @@ class WatchRecoveryIntegrationTests(unittest.TestCase):
         self.assertTrue(source.exists())
         self.assertEqual(1, len(self.state.data['reviewed_upload_attempts']))
 
-    def test_unresolved_intent_shows_retained_status_without_impossible_actions(self) -> None:
-        """Keep a failed repair visible while hiding decisions it cannot accept.
-
-        Returns:
-            None: The exact intent, source and queue remain unchanged; Review
-                offers only exact repair retry and its non-destructive Close.
-        """
-        worker, source = self.prepare_interrupted_approval(
-            'unresolved-intent-review',
-        )
-        snapshot = worker.recovery_coordinator.snapshot()
-        assert snapshot is not None
-        self.assertTrue(snapshot.recovery_intent_pending)
-        self.assertFalse(worker.recovery_coordinator.can_confirm_receipt(snapshot))
-        self.assertFalse(worker.recovery_coordinator.can_approve_photo_upload(snapshot))
-        before = worker._queue.path.read_bytes()
-        with self.assertRaisesRegex(ValueError, 'saved recovery decision'):
-            worker.recovery_coordinator.skip_head(snapshot)
-        self.assertEqual(before, worker._queue.path.read_bytes())
-        self.assertTrue(source.exists())
-
-        dialog = WatchRecoveryReviewDialog.__new__(WatchRecoveryReviewDialog)
-        dialog.language = 'en'
-        dialog._target_label = 'Synthetic gallery'
-        dialog._preview_generation = 0
-        dialog._upload_approval_available = False
-        dialog.busy = False
-        dialog.snapshot = snapshot
-        dialog._snapshot_pending = False
-        dialog.approve_upload_button = mock.Mock()
-        dialog.prior_button = mock.Mock()
-        dialog.resume_button = mock.Mock()
-        dialog.confirm_button = mock.Mock()
-        dialog.skip_button = mock.Mock()
-        dialog.cancel_button = mock.Mock()
-        dialog.canvas = mock.Mock()
-        dialog.local_image = mock.Mock()
-        dialog.local_var = mock.Mock()
-        dialog.local_var.get.return_value = ''
-        dialog.status = mock.Mock()
-        dialog.coordinator = worker.recovery_coordinator
-        dialog.write_details = mock.Mock()
-        dialog.load_previews = mock.Mock()
-        dialog.set_visible_actions = mock.Mock()
-        dialog.show_image = mock.Mock()
-        dialog.remote_preview_result = mock.Mock()
-        dialog.window = mock.Mock()
-        dialog.window.winfo_exists.return_value = True
-
-        dialog.populate()
-
-        dialog.set_visible_actions.assert_called_once_with([
-            dialog.resume_button, dialog.cancel_button,
-        ])
-        self.assertEqual(
-            dialog.text('watch_recovery_intent_pending'),
-            dialog.status.set.call_args.args[0],
-        )
-        dialog.resume_button.configure.assert_any_call(
-            text=dialog.text('watch_recovery_retry_saved_decision'),
-        )
-        self.assertIn(mock.call(['disabled']), dialog.resume_button.state.call_args_list)
-        self.assertIn(mock.call(['disabled']), dialog.approve_upload_button.state.call_args_list)
-        self.assertIn(mock.call(['disabled']), dialog.confirm_button.state.call_args_list)
-        self.assertIn(mock.call(['disabled']), dialog.skip_button.state.call_args_list)
-        dialog.preview_result(
-            None, None, False, 'unavailable', 'observation', 'loaded', '',
-            repair_available=True,
-        )
-        self.assertIn(mock.call(['!disabled']), dialog.resume_button.state.call_args_list)
-
-        dialog.coordinator = worker.recovery_coordinator
-        dialog.action_buttons = [dialog.resume_button, dialog.cancel_button]
-        dialog._messages = queue.Queue()
-        dialog.busy = False
-        dialog.decide('resume')
-        dialog._decision_thread.join(PREPARATION_WAIT_SECONDS)
-        self.assertFalse(dialog._decision_thread.is_alive())
-        kind, payload = dialog._messages.get_nowait()
-        self.assertEqual('decision', kind)
-        self.assertEqual('', payload[2])
-        self.assertFalse(payload[1].recovery_intent_pending)
-        self.assertNotIn('recovery_intent', worker._queue.data)
-        self.assertTrue(worker._queue.approved_upload_matches(
-            worker._queue.head(), 'linked',
-        ))
-
-        worker._linked_lease.release()
-        worker._pipeline_lease.release()
-        self.folder = self.root / 'stale-intent-photos'
-        self.folder.mkdir()
-        previous_target = self.target
-        self.target = SimpleNamespace(
-            binding=lambda: 'c' * 64,
-            issuer=previous_target.issuer,
-            user_id=previous_target.user_id,
-            gallery_id=previous_target.gallery_id,
-            title=previous_target.title,
-            watch_key=previous_target.watch_key,
-            session=previous_target.session,
-        )
-        self.state = watcher_state.LinkedUploadState(self.target)
-        self.state.save()
-        stale_worker, stale_source = self.prepare_interrupted_approval(
-            'stale-intent-owner',
-        )
-        stale_snapshot = stale_worker.recovery_coordinator.snapshot()
-        assert stale_snapshot is not None
-        stale_worker.recovery_coordinator.target_binding = lambda: 'd' * 64
-        stale_before = stale_worker._queue.path.read_bytes()
-        self.assertFalse(stale_worker.recovery_coordinator.can_repair_interrupted_decision(
-            stale_snapshot,
-        ))
-        with self.assertRaisesRegex(ValueError, 'context is not exclusively'):
-            stale_worker.recovery_coordinator.repair_interrupted_decision()
-        self.assertEqual(stale_before, stale_worker._queue.path.read_bytes())
-        self.assertIn('recovery_intent', stale_worker._queue.data)
-        self.assertTrue(stale_source.exists())
 
     def test_unwritten_linked_approval_repairs_only_after_fresh_state_load(self) -> None:
         """Do not publish queue approval from an unpersisted in-memory archive.

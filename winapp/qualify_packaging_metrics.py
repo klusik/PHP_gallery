@@ -4,7 +4,7 @@
 # Module Type: Hosted Windows package and startup metrics
 # Purpose: Measure native startup and sizes across the three actual WinApp layouts.
 # Responsibilities:
-#   - Install the authenticated release, prior dual build and common candidate.
+#   - Install the historical onefile, prior Qt bundle and current candidate.
 #   - Record setup, executable, tree and bundled DLL sizes.
 #   - Sample installer and GUI child process working sets during native waits.
 # Author: Rudolf Klusal
@@ -30,14 +30,14 @@ from typing import Callable
 import psutil
 
 from qt_installer_tools import (
-    INSTALLED_SMOKE_SECONDS, installed_window, install_setup, observe_installed_tk,
+    INSTALLED_SMOKE_SECONDS, installed_window, install_setup,
     wait_for_desktop_exit,
     request_window_close, system_only_environment,
 )
 from qualify_installer_updates import fetch_public_stable_asset
 from uploader.config import APP_PROFILE_NAME
 from uploader.dependency_versions import dependency_versions
-from uploader.gui_backend import GUI_STARTUP_POLL_SECONDS, save_gui_backend
+from uploader.qt_startup import QT_STARTUP_POLL_SECONDS
 
 # Purpose: Require multiple launches so warm and restart processes can follow the first.
 # Type: int. Units: launches per frontend. Scope: one selected installed setup.
@@ -251,7 +251,6 @@ def observe_qt_selection(
     user_dir.mkdir(parents=True)
     settings = profile / "fixture.json"
     settings.write_text(json.dumps({"close_to_tray": False, "start_with_windows": False}), encoding="utf-8")
-    save_gui_backend(user_dir, "pyside6")
     log = user_dir / "watcher.log"
     qt_pid = None
     started = time.monotonic()
@@ -272,7 +271,7 @@ def observe_qt_selection(
                         if not request_window_close(qt_pid):
                             raise RuntimeError("The installed Qt window refused ordinary close.")
                         break
-                time.sleep(GUI_STARTUP_POLL_SECONDS)
+                time.sleep(QT_STARTUP_POLL_SECONDS)
             else:
                 raise RuntimeError("The installed Qt supervisor did not reach readiness.")
             deadline = time.monotonic() + INSTALLED_SMOKE_SECONDS
@@ -281,7 +280,7 @@ def observe_qt_selection(
                 if f"phase=mainloop_returned; pid={qt_pid}" in output:
                     wait_for_desktop_exit(qt_pid)
                     return elapsed
-                time.sleep(GUI_STARTUP_POLL_SECONDS)
+                time.sleep(QT_STARTUP_POLL_SECONDS)
             raise RuntimeError("The installed Qt window did not close normally.")
         finally:
             if launcher.poll() is None:
@@ -297,9 +296,9 @@ def measure_frontend(
     """Measure first, warm and repeated process starts of one installed backend.
 
     Args:
-        backend (str): `tk` or `qt` installed frontend identity.
+        backend (str): Installed Qt frontend identity.
         executable (Path): Public installed application executable.
-        version (str): Exact setup version for Tk's isolated update profile.
+        version (str): Exact setup version for the isolated profile.
         environment (dict[str, str]): System-only process environment.
         workspace (Path): Temporary owner for each isolated frontend profile.
     Returns:
@@ -313,10 +312,7 @@ def measure_frontend(
         profile.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="startup-", dir=workspace) as temporary:
             isolated = {**environment, "TEMP": temporary, "TMP": temporary}
-            if backend == "tk":
-                run = lambda: observe_installed_tk(executable, profile, isolated, version)
-            else:
-                run = lambda: observe_qt_selection(executable, profile, isolated)
+            run = lambda: observe_qt_selection(executable, profile, isolated)
             measured = sample_operation(run, Path(temporary))
         observations.append({
             "backend": backend,
@@ -338,13 +334,13 @@ def measure_layout(
     Args:
         name (str): Stable identifier for the source packaging layout.
         root (Path): Installed application root or historical bundle directory.
-        version (str): Version assigned to the isolated Tk update profile.
+        version (str): Version assigned to the isolated Qt update profile.
         environment (dict[str, str]): System-only runtime environment.
         workspace (Path): Temporary owner for startup profiles and samples.
         qt_executable (Path | None): Optional separate historical Qt executable.
         install_sample (dict[str, object] | None): Setup sampler when installed here.
     Returns:
-        dict[str, object]: Tree/executable sizes and per-backend startup samples.
+        dict[str, object]: Tree/executable sizes and Qt startup samples.
     Raises:
         OSError: Installer or temporary tree data could not be read.
         RuntimeError: A required native frontend smoke failed.
@@ -352,14 +348,12 @@ def measure_layout(
     executable = root / "PHPGalleryUploader.exe"
     if not executable.is_file():
         raise RuntimeError(f"{name} does not contain PHPGalleryUploader.exe.")
-    frontends = measure_frontend("tk", executable, version, environment, workspace)
-    if qt_executable is not None or (root / "_internal").is_dir():
-        frontends += measure_frontend("qt", executable, version, environment, workspace)
+    frontends = measure_frontend("qt", executable, version, environment, workspace)
     python_dlls = sorted(
         path.relative_to(root).as_posix() for path in root.rglob("python*.dll")
         if re.fullmatch(r"python\d{2,}t?\.dll", path.name, re.IGNORECASE)
     )
-    embedded_python = int(name in {"published-1.7.1-onefile-tk", "historical-96e7-dual-build"})
+    embedded_python = int(name in {"published-1.7.1-onefile", "historical-96e7-dual-build"})
     if name == "candidate-unified" and len(python_dlls) != 1:
         raise RuntimeError("The measured common runtime must contain exactly one Python DLL.")
     result: dict[str, object] = {
@@ -406,7 +400,7 @@ def collect_metrics(args: argparse.Namespace) -> dict[str, object]:
             lambda: install_setup(stable_setup, stable_root, workspace, environment), workspace,
         )
         stable = measure_layout(
-            "published-1.7.1-onefile-tk", stable_root, "1.7.1", environment,
+            "published-1.7.1-onefile", stable_root, "1.7.1", environment,
             workspace / "stable-profiles", install_sample=stable_install,
         )
         prior_match = re.fullmatch(PRIOR_SETUP_NAME_PATTERN, args.prior_setup.name)
@@ -436,10 +430,6 @@ def collect_metrics(args: argparse.Namespace) -> dict[str, object]:
             raise RuntimeError("The upgraded historical build retained a stale runtime slot.")
         prior_upgrade = {
             "install_seconds": upgrade_seconds,
-            "tk_ready_seconds": observe_installed_tk(
-                launcher, workspace / "upgraded-dual-tk", environment, args.version,
-                require_clean_imports=True,
-            ),
             "qt_ready_seconds": observe_qt_selection(
                 launcher, workspace / "upgraded-dual-qt", environment,
             ),
@@ -480,7 +470,7 @@ def collect_metrics(args: argparse.Namespace) -> dict[str, object]:
                 "warm_process": "Second process start after normal close; Windows OS cache state is uncontrolled.",
                 "third_process": "Third normal process start with a fresh isolated profile; not an in-app restart measurement.",
                 "settings_restart": "Measured separately by the existing installed Settings roundtrip smoke, not inferred here.",
-                "readiness_proxy": "Tk visible-window and Qt first-rendered-scene handshake.",
+                "readiness_proxy": "Qt first-rendered-scene handshake.",
                 "memory_proxy": "Sampled summed child process working sets, shared pages may be counted more than once.",
             },
             "host": {"platform": platform.platform(), "python": sys.version},

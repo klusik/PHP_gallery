@@ -22,6 +22,21 @@ from collections.abc import Iterator
 from typing import BinaryIO, TextIO
 from unittest import mock
 
+try:
+    from PySide6.QtCore import QTimer, Qt
+    from PySide6.QtWidgets import (
+        QApplication, QDialog, QLabel, QProgressBar, QPushButton, QVBoxLayout,
+    )
+except ImportError:
+    QTimer = None
+    Qt = None
+    QApplication = None
+    QDialog = None
+    QLabel = None
+    QProgressBar = None
+    QPushButton = None
+    QVBoxLayout = None
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from uploader import update_helper as helper
 
@@ -895,54 +910,90 @@ class UpdateHelperTests(unittest.TestCase):
         self.assertIn("/RESTARTEXITCODE=3010", arguments)
 
 
-    def test_helper_closes_only_after_verified_success(self) -> None:
-        """Exercise Tk terminal handling without installing or opening windows.
+    def test_helper_progress_window_uses_qt_and_closes_only_on_success(self) -> None:
+        """Exercise the real Qt terminal dialog with a controlled update result.
 
         Returns:
-            None: Verified success closes automatically after its marker;
-                reboot notices and failures retain the enabled Close action.
+            None: Verified success closes automatically; failures and reboot
+                notices stay visible with an enabled Close button.
         """
+        if QTimer is None or QApplication is None or QDialog is None or QPushButton is None:
+            self.skipTest("PySide6 is unavailable")
+        helper_qt = mock.patch.multiple(
+            helper, QTimer=QTimer, Qt=Qt, QApplication=QApplication,
+            QDialog=QDialog, QLabel=QLabel, QProgressBar=QProgressBar,
+            QPushButton=QPushButton, QVBoxLayout=QVBoxLayout,
+        )
+        helper_qt.start()
+        self.addCleanup(helper_qt.stop)
+        app = QApplication.instance() or QApplication([])
+        dialog_exec = QDialog.exec
+
         for outcome in (
             helper.UpdateOutcome("installed", True),
             helper.UpdateOutcome("Windows restart required", False),
             RuntimeError("setup failed"),
         ):
             with self.subTest(outcome=outcome):
-                root, label, button = mock.Mock(), mock.Mock(), mock.Mock()
-                root.destroy.side_effect = lambda: self.assertTrue((self.session / "completed").is_file())
-                tkinter = types.ModuleType("tkinter")
-                tkinter.Tk = mock.Mock(return_value=root)
-                tkinter.StringVar = mock.Mock(return_value=label)
-                ttk = types.ModuleType("tkinter.ttk")
-                ttk.Label = mock.Mock()
-                ttk.Progressbar = mock.Mock()
-                ttk.Button = mock.Mock(return_value=button)
-                tkinter.ttk = ttk
                 (self.session / "proceed").write_text("1", encoding="ascii")
                 (self.session / "completed").unlink(missing_ok=True)
-                result_options = {"side_effect": outcome} if isinstance(outcome, Exception) else {"return_value": outcome}
+                result_options = ({"side_effect": outcome} if isinstance(outcome, Exception)
+                                  else {"return_value": outcome})
+                progress_dialog: list[QDialog] = []
+                failure_dismissal: list[tuple[bool, bool]] = []
+
+                def capture_progress_dialog(dialog: QDialog) -> int:
+                    """Retain the exact helper dialog entering its native loop.
+
+                    Args:
+                        dialog (QDialog): Dialog whose exec method the helper invokes.
+                    Returns:
+                        int: Result of the original native modal event loop.
+                    """
+                    if dialog.windowTitle() == "PHP Gallery Uploader update":
+                        progress_dialog.append(dialog)
+                    return dialog_exec(dialog)
+
+                def close_after_failure() -> None:
+                    """Dismiss only the real dialog after its failure is visible.
+
+                    Returns:
+                        None: Clicks the visible failure dialog or schedules another check.
+                    """
+                    if progress_dialog:
+                        dialog = progress_dialog[-1]
+                        buttons = dialog.findChildren(QPushButton)
+                        if buttons and buttons[-1].isEnabled():
+                            failure_dismissal.append((
+                                dialog.isVisible(), buttons[-1].isEnabled(),
+                            ))
+                            buttons[-1].click()
+                            return
+                    QTimer.singleShot(10, close_after_failure)
+
+                if isinstance(outcome, Exception) or not outcome.verified:
+                    QTimer.singleShot(0, close_after_failure)
                 with (
-                    mock.patch.object(helper, "tk", tkinter),
-                    mock.patch.object(helper, "ttk", ttk),
-                    mock.patch.object(helper, "Button", ttk.Button),
                     mock.patch.object(helper, "load_ui_language", return_value="en"),
                     mock.patch.object(helper, "load_ticket", return_value=self.ticket),
                     mock.patch.object(helper, "installed_identity"),
                     mock.patch.object(helper, "WindowsBackend"),
                     mock.patch.object(helper.sys, "executable", str(self.session / "helper.exe")),
                     mock.patch.object(helper, "perform_update", **result_options),
+                    mock.patch.object(QDialog, "exec", new=capture_progress_dialog),
                     mock.patch.object(helper.threading, "Thread",
                         side_effect=lambda **kwargs: types.SimpleNamespace(start=kwargs["target"])),
                 ):
                     code = helper.main(str(self.session / "ticket.json"))
                 self.assertEqual(1 if isinstance(outcome, Exception) else 0, code)
-                if isinstance(outcome, helper.UpdateOutcome) and outcome.verified:
-                    root.destroy.assert_called_once()
-                    button.configure.assert_not_called()
+                self.assertEqual(1, len(progress_dialog))
+                if isinstance(outcome, Exception) or not outcome.verified:
+                    self.assertEqual([(True, True)], failure_dismissal)
                 else:
-                    root.destroy.assert_not_called()
-                    button.configure.assert_called_once_with(state="normal")
-                root.after.assert_not_called()
+                    self.assertEqual([], failure_dismissal)
+                self.assertTrue((self.session / "completed").is_file())
+                self.assertFalse(any(isinstance(widget, QDialog) and widget.isVisible()
+                                     for widget in app.topLevelWidgets()))
 
 
 if __name__ == "__main__":

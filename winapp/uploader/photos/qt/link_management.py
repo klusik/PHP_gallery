@@ -95,6 +95,7 @@ from .support import (
     revoke_saved_gallery_grant,
     save_offline_binding,
     save_recent_gallery_addresses,
+    saved_browse_target,
     saved_desktop_gallery_addresses,
     saved_desktop_gallery_binding,
     saved_offline_hint_path,
@@ -3169,6 +3170,28 @@ class QtPhotosLinkMixin:
             )
             if issuer:
                 publish(LinkingProgress(gettext('Checking the securely saved connection…')))
+                active_target = (
+                    self.connections.active()
+                    if self.connections is not None else None
+                )
+                browse_target = saved_browse_target(saved, issuer, active_target)
+                if browse_target is not None:
+                    galleries = read_gallery_tree(
+                        browse_target.session, cancelled,
+                    )
+                    path = photos_account_tree_path(
+                        self.profile, issuer, browse_target.user_id,
+                    )
+                    tree_state = load_photos_tree_preferences(path)
+                    if (cancelled.is_set()
+                            or self.connections.saved() != saved
+                            or self.connections.active() is not browse_target):
+                        raise ReadCancelled
+                    publish(LinkedPhotos(
+                        browse_target.session, issuer, browse_target.user_id,
+                        galleries, tree_state, owns_session=False,
+                    ))
+                    return
                 try:
                     self._publish_saved_browse(issuer, cancelled, publish)
                 except OfflineRefreshPending:

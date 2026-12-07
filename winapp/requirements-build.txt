@@ -8,7 +8,6 @@
 # License: MIT License (see LICENSE file in repository)
 
 -r requirements.txt
-# Collect Tcl/Tk 9 DLLs with embedded library scripts on Windows.
 # Type: package version requirement. Units: semantic version. Scope: build tool.
 # Consumers: build_installer.py preflight and PyInstaller onedir builder.
 # Rationale: preserve the exact qualified frozen build implementation.

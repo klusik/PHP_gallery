@@ -115,7 +115,7 @@ from ...desktop_connection import (
 
     revoke_saved_gallery_grant, saved_desktop_gallery_binding, verify_live_gallery_activity,
 
-    saved_desktop_gallery_addresses,
+    saved_browse_target, saved_desktop_gallery_addresses,
 
 )
 

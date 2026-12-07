@@ -64,7 +64,7 @@ _LIVE_OWNER_FIELDS = (
 )
 _RUNTIME_KEYS = frozenset({
     "app_version", "python_version", "platform", "machine", "runtime",
-    "tk", "pillow",
+    "pillow",
 })
 _IDENTITY_RE = re.compile(
     r"(?i)([A-Z]:\\Users\\|/home/|/Users/)[^\\/\s]+"

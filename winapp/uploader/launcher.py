@@ -5,13 +5,14 @@
 # Purpose: Own CLI dispatch, process coordination and desktop startup policy.
 # Responsibilities:
 #   - Preserve the public source/frozen launch path and command-line modes.
-#   - Admit one profile owner before loading the Tk or Qt desktop.
-#   - Supervise Qt startup and fall back through the existing Tk entrypoint.
+#   - Admit one profile owner before loading the Qt desktop.
+#   - Supervise Qt startup and report bounded startup failures.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
-"""Dispatch command-line modes and start the compatible desktop backend."""
+"""Dispatch command-line modes and start the Qt desktop."""
 
 import argparse
+import ctypes
 import logging
 from logging.handlers import RotatingFileHandler
 import os
@@ -29,28 +30,21 @@ from typing import Callable, List, Literal, Optional, Tuple
 from . import http_transport, update_helper
 from .ai import dependencies as ai_dependencies
 from .ai.worker import AIAnalysisWorkerThread, create_ai_worker
-from .config import load_ui_language
 from .credential_store import WindowsUploadModeStore
 from .desktop_connection import DependencyActions
 from .diagnostics import format_watch_recovery_diagnostic, redact_text
 from .flight_jobs import (
     FlightPreferences, ImportBindings, WorkspaceLease, connection_binding,
 )
-from .gui_backend import (
-    GUI_BACKENDS,
-    GUI_CHILD_OPTION,
-    GUI_FALLBACK_REASONS,
-    LEGACY_GUI_BACKEND,
-    GuiFallback,
+from .qt_startup import (
+    QT_CHILD_OPTION,
     configure_frozen_qt_environment,
-    gui_startup_directory,
+    qt_startup_directory,
     launcher_command,
     launcher_environment,
-    load_gui_backend,
-    report_gui_startup,
-    supervise_gui_startup,
+    report_qt_startup,
+    supervise_qt_startup,
 )
-from .gui_backend_labels import fallback_notice
 from .gui_backend_profile import GuiProfileRetryTarget, GuiProfileWork, inspect_gui_profile_work
 from .import_commands import (
     ImportActions, ImportApproval, ImportEvents, ImportSource,
@@ -62,7 +56,7 @@ from .imports.manual_upload import (
 )
 from .imports.preflight import ImportPreflightThread
 from .linked_upload import LinkedUploadTarget, UploadPipelineLease, linked_target_binding
-from .localization import configure_language, gettext
+from .localization import gettext
 from .macos_mode import MacUploadModeStore, assert_local_macos_profile
 from .media import detect_suffix_capabilities
 from .mode_admission import LEGACY_UPLOAD_STATES, WorkKind
@@ -79,20 +73,19 @@ from .watcher.profile import (
     WATCHER_ONCE_LOCK, WatcherProfile, capacity_handoff_overlaps,
 )
 from .watcher.state import LOG_PATH, capture_worker_config
-from .watcher.ui.app import WatcherApp
 from .watcher.workers.watcher import (
     WATCHER_OWNER_WAIT_POLL_SECONDS,
     WatcherThread,
 )
 from .windows_file_identity import assert_local_windows_profile
-from .windows_startup import ACTIVATION_POLL_MS, WindowsInstance, synchronize_startup
+from .windows_startup import WindowsInstance, synchronize_startup
 
 LAUNCHER_PATH = runtime.APP_DIR / "gallery_watch_upload.pyw"
 
 # Qt loads only inside the supervised child requested by the stable launcher.
 run_qt = None
 LinkedAiModeRefusal = RuntimeError
-if GUI_CHILD_OPTION in sys.argv[1:] and gui_startup_directory() is not None:
+if QT_CHILD_OPTION in sys.argv[1:] and qt_startup_directory() is not None:
     try:
         configure_frozen_qt_environment()
         from .qt_application import RecoveredQtStartupWork, run_qt
@@ -437,8 +430,8 @@ def parse_args(argv: List[str]) -> argparse.Namespace:
 
     Returns:
         argparse.Namespace: once/startup/configure_startup boolean mode flags,
-            optional after_update and gui_child nonces, validated GUI override
-            and fallback code, and original config path. Operating modes are
+            optional after_update and supervised Qt child nonce, and original
+            config path. Operating modes are
             mutually exclusive.
     """
     parser = argparse.ArgumentParser(description="Watch a folder and upload new images to PHP Gallery.")
@@ -454,21 +447,15 @@ def parse_args(argv: List[str]) -> argparse.Namespace:
     )
     modes.add_argument('--after-update', metavar='SESSION', help=argparse.SUPPRESS)
     parser.add_argument("--config", default=str(watcher_state.CONFIG_PATH), help=gettext("Path to a config JSON file."))
-    parser.add_argument(
-        "--gui-backend", choices=GUI_BACKENDS,
-        help=gettext("Use a GUI backend for this launch only."),
-    )
-    parser.add_argument(GUI_CHILD_OPTION, help=argparse.SUPPRESS)
-    parser.add_argument("--gui-fallback", choices=GUI_FALLBACK_REASONS, help=argparse.SUPPRESS)
+    parser.add_argument(QT_CHILD_OPTION, help=argparse.SUPPRESS)
     result = parser.parse_args(argv)
     if (result.after_update is not None
             and re.fullmatch(r'[0-9a-f]{32}', result.after_update) is None):
         parser.error('Invalid update restart identity.')
-    if result.gui_child is not None and (
-        re.fullmatch(r"[0-9a-f]{32}", result.gui_child) is None
+    if result.qt_child is not None and (
+        re.fullmatch(r"[0-9a-f]{32}", result.qt_child) is None
         or result.once or result.configure_startup
-        or result.gui_backend is not None or result.gui_fallback is not None
-        or gui_startup_directory() is None
+        or qt_startup_directory() is None
     ):
         parser.error("Invalid supervised desktop startup.")
     return result
@@ -495,31 +482,47 @@ def _launch_desktop(config: str, arguments: list[str]) -> int:
 def _start_qt_supervisor(
     config: str, startup: bool, after_update: str | None = None,
 ) -> int:
-    """Start the same onedir launcher and recover to Tk if Qt startup fails.
+    """Start the same onedir launcher and report a Qt startup failure.
 
     Args:
         config (str): Config path from the original command line.
         startup (bool): Retain the original minimized logon intent.
         after_update (str | None): Exact installer continuation nonce when supplied.
     Returns:
-        int: Zero after readiness, activation or a launched recovery process;
-            one if a safe process exit or the recovery launch cannot be proven.
+        int: Zero after readiness or activation; one if startup is refused or
+            a safe process exit cannot be proven.
     """
     arguments = ["--startup"] if startup else []
     if after_update is not None:
         arguments.extend(('--after-update', after_update))
     command = launcher_command(LAUNCHER_PATH, config)
     try:
-        reason = supervise_gui_startup([*command, *arguments])
+        reason = supervise_qt_startup([*command, *arguments])
     except OSError:
         if sys.stderr is not None:
             print("Could not verify Qt startup process exit.", file=sys.stderr)
         return 1
-    if reason is None:
-        return 0
-    return _launch_desktop(config, [
-        *arguments, "--gui-backend", LEGACY_GUI_BACKEND, "--gui-fallback", reason,
-    ])
+    return 0 if reason is None else 1
+
+
+def _show_desktop_start_failure(message: str) -> None:
+    """Show a native Windows error when the supervised Qt runtime cannot start.
+
+    Args:
+        message (str): Short operator-facing startup failure.
+    Returns:
+        None: Uses the operating system dialog without starting a GUI toolkit.
+    """
+    if sys.platform == "win32":
+        try:
+            ctypes.windll.user32.MessageBoxW(
+                None, message, gettext("PHP Gallery Uploader"), 0x10,
+            )
+            return
+        except (AttributeError, OSError):
+            pass
+    if sys.stderr is not None:
+        print(message, file=sys.stderr)
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -538,8 +541,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     """
     args = parse_args(list(argv) if argv is not None else sys.argv[1:])
     instance = WindowsInstance(watcher_state.CONFIG_DIR)
-    handshake = gui_startup_directory() if args.gui_child is not None else None
-    if args.gui_child is not None and handshake is None:
+    handshake = qt_startup_directory() if args.qt_child is not None else None
+    if args.qt_child is not None and handshake is None:
         return 2
     transferred = False
     try:
@@ -549,29 +552,29 @@ def main(argv: Optional[List[str]] = None) -> int:
             if not args.startup and not args.configure_startup:
                 instance.request_activation()
             if handshake is not None:
-                report_gui_startup(handshake, args.gui_child, "activated")
+                report_qt_startup(handshake, args.qt_child, "activated")
             return 0
         store = watcher_state.ConfigStore(args.config)
-        reason: GuiFallback | None = args.gui_fallback
         if handshake is not None:
             if run_qt is None:
-                report_gui_startup(handshake, args.gui_child, "refused", "dependency_missing")
+                report_qt_startup(handshake, args.qt_child, "refused", "dependency_missing")
                 return 1
         elif not args.once and not args.configure_startup:
-            requested = args.gui_backend or load_gui_backend(watcher_state.CONFIG_DIR)
-            if requested == "pyside6":
-                # A damaged shared configuration cannot be repaired by changing
-                # toolkits. Report it before passing ownership to either child.
-                try:
-                    store.load(read_only=True)
-                except OSError:
-                    setup_logging()
-                    raise
-                # The child uses this same app-local runtime and independently
-                # reacquires the profile and verifies its current configuration.
-                instance.close()
-                transferred = True
-                return _start_qt_supervisor(args.config, args.startup, args.after_update)
+            # The child uses this same app-local runtime and independently
+            # reacquires the profile and verifies its current configuration.
+            try:
+                store.load(read_only=True)
+            except OSError:
+                setup_logging()
+                raise
+            instance.close()
+            transferred = True
+            result = _start_qt_supervisor(args.config, args.startup, args.after_update)
+            if result:
+                _show_desktop_start_failure(gettext(
+                    "WinApp could not start. Repair or reinstall the application and try again."
+                ))
+            return result
         # A second launcher never opens/rotates logs or reads/writes app state.
         setup_logging()
         config = store.load(read_only=True) if handshake is not None else store.load()
@@ -583,7 +586,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         if args.startup and not config.start_with_windows:
             synchronize_startup(False)
             if handshake is not None:
-                report_gui_startup(handshake, args.gui_child, "activated")
+                report_qt_startup(handshake, args.qt_child, "activated")
             return 0
         launch = ('update' if args.after_update is not None else
                   'windows_sign_in' if args.startup else 'manual')
@@ -1055,7 +1058,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 close_to_tray=config.close_to_tray,
                 start_minimized=args.startup,
                 activation_requested=instance.activation_requested,
-                ready=lambda: report_gui_startup(handshake, args.gui_child, "ready"),
+                ready=lambda: report_qt_startup(handshake, args.qt_child, "ready"),
                 ai_factory=prepare_ai if desktop is not None else None,
                 import_actions=import_actions,
                 recoverable_imports=start_work.recoverable_imports,
@@ -1080,27 +1083,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 ),
             )
         else:
-            if args.after_update is None:
-                app = WatcherApp(config_store=store, start_minimized=args.startup)
-            else:
-                app = WatcherApp(
-                    config_store=store, start_minimized=False,
-                    after_update=args.after_update,
-                )
-            app.instance = instance
-            if getattr(sys, "frozen", False):
-                qt_loaded = any(name == "PySide6" or name.startswith("PySide6.") for name in sys.modules)
-                logging.info("Frozen Tk startup imported Qt: %s", "yes" if qt_loaded else "no")
-            logging.info("Desktop backend ready: tkinter; pid=%d", os.getpid())
-            app.root.after(ACTIVATION_POLL_MS, app.poll_instance_activation)
-            if reason is not None:
-                logging.warning("Qt startup fallback: %s", reason)
-                if not args.startup and args.after_update is None:
-                    app.root.after_idle(lambda: runtime.messagebox.showwarning(
-                        gettext("GUI backend"), fallback_notice(reason), parent=app.root,
-                    ))
-            app.run()
-            restart = getattr(app, "_restart_requested", False) is True
+            raise RuntimeError("The desktop must be started by the supervised Qt launcher.")
         logging.info('[watcher-process] phase=mainloop_returned; pid=%d', os.getpid())
     except OSError as exc:
         # Windowed builds may have no stderr. Native coordination failure must
@@ -1110,11 +1093,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         ), os.getpid())
         if handshake is not None:
             return 1
-        if not args.configure_startup and not args.once and runtime.messagebox is not None:
-            configure_language(load_ui_language(watcher_state.CONFIG_DIR))
-            runtime.messagebox.showerror(gettext("Application startup"), gettext(str(exc)))
-        elif sys.stderr is not None:
-            print("Application startup failed: " + str(exc), file=sys.stderr)
+        _show_desktop_start_failure(gettext("Application startup failed: ") + str(exc))
         return 1
     except Exception as exc:  # noqa: BLE001
         logging.error('%s; pid=%d', format_watch_recovery_diagnostic(

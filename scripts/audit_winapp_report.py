@@ -115,7 +115,12 @@ class CountsReport(TypedDict):
 
 
 class AuditReport(TypedDict):
-    """Describe the complete schema-versioned report consumed by the PHP audit."""
+    """Describe the complete schema-versioned report consumed by the PHP audit.
+
+    Optional top-level portable fields identify only the current, unsegmented
+    whole-class plan. Baseline-backed reports use the separate schema-2
+    ``source_sha`` and ``baseline_inventory`` proof instead.
+    """
 
     schema_version: int
     successful: bool
@@ -126,6 +131,23 @@ class AuditReport(TypedDict):
     fixture_skips: list[FixtureSkipReport]
     partition_processes: NotRequired[list["PartitionProcess"]]
     partition_proof: NotRequired["PartitionCoverageProof"]
+    source_sha: NotRequired[str]
+    baseline_inventory: NotRequired["BaselineInventoryProof"]
+    plan_mode: NotRequired[str]
+    canonical_test_ids: NotRequired[list[str]]
+
+
+class BaselineInventoryProof(TypedDict):
+    """Bind retired test identities to a pinned source and exact set difference."""
+
+    status: str
+    source_sha: str
+    baseline_sha: str
+    manifest_sha256: str | None
+    baseline_test_ids: list[str]
+    current_test_ids: list[str]
+    retired_test_ids: list[str]
+    missing_test_ids: list[str]
 
 
 class PartitionProcess(TypedDict):
@@ -436,16 +458,13 @@ class AuditTextTestResult(unittest.TextTestResult):
 
 
 def report_suite(
-    suite: unittest.TestSuite, stream: TextIO, *, native_only: bool = False,
-    partition_child: bool = False,
+    suite: unittest.TestSuite, stream: TextIO, *, partition_child: bool = False,
 ) -> AuditReport:
     """Run one supplied suite and return its complete structured test report.
 
     Args:
         suite (unittest.TestSuite): Suite created by the caller's standard discovery.
         stream (TextIO): Private stream for unittest's human-readable summary.
-        native_only (bool): Label the explicitly selected native Tk diagnostic;
-            False retains canonical complete-suite evidence.
         partition_child (bool): Mark selected-ID child evidence so the default
             full-suite validator refuses it as a complete standalone report.
     Returns:
@@ -482,7 +501,7 @@ def report_suite(
     }
     suite_settings: SuiteSettingsReport = {
         "start_directory": "winapp/tests",
-        "pattern": "test_native_gallery_*.py" if native_only else "test_*.py",
+        "pattern": "test_*.py",
         "runner": "unittest.TextTestRunner",
         "verbosity": 1,
     }
@@ -530,19 +549,14 @@ def _test_directory() -> Path:
     return test_directory
 
 
-def discover_canonical_suite(*, native_only: bool = False) -> unittest.TestSuite:
-    """Discover the complete WinApp suite or its explicit native diagnostic.
-
-    Args:
-        native_only (bool): Select only the native viewer fixture for diagnosis;
-            False keeps the complete standard discovery used by mandatory CI.
+def discover_canonical_suite() -> unittest.TestSuite:
+    """Discover the complete supported WinApp suite.
 
     Returns:
         unittest.TestSuite: Standard-library discovery result for ``winapp/tests``.
     """
     test_directory = _test_directory()
-    pattern = 'test_native_gallery_*.py' if native_only else 'test_*.py'
-    return unittest.defaultTestLoader.discover(str(test_directory), pattern=pattern)
+    return unittest.defaultTestLoader.discover(str(test_directory), pattern='test_*.py')
 
 
 def flatten_suite(suite: unittest.TestSuite) -> list[unittest.case.TestCase]:
@@ -650,27 +664,22 @@ def main(arguments: list[str]) -> int:
     """Run canonical discovery or an explicitly marked selected-ID child.
 
     Args:
-        arguments (list[str]): Output path and at most one --native-only or
-            nonempty --test-ids-file= selector; duplicate/unknown options fail.
+        arguments (list[str]): Output path and at most one nonempty
+            --test-ids-file= selector; duplicate/unknown options fail.
     Returns:
         int: Zero for a successful run, one for reported failures, or two for adapter errors.
     """
     if not arguments:
         return 2
     output_value = arguments[0]
-    native_only = False
     ids_value: str | None = None
     for option in arguments[1:]:
-        if option == '--native-only' and not native_only:
-            native_only = True
-        elif option.startswith('--test-ids-file=') and ids_value is None:
+        if option.startswith('--test-ids-file=') and ids_value is None:
             ids_value = option.partition('=')[2]
             if not ids_value:
                 return 2
         else:
             return 2
-    if native_only and ids_value is not None:
-        return 2
     output_path = Path(output_value).expanduser().resolve()
     if output_path.exists():
         return 2
@@ -687,7 +696,7 @@ def main(arguments: list[str]) -> int:
                 return 2
             suite = discover_selected_suite(requested)
         else:
-            suite = discover_canonical_suite(native_only=native_only)
+            suite = discover_canonical_suite()
         prior_selection_path = os.environ.get(SELECTED_TEST_IDS_FILE_ENV)
         if requested_ids_path is None:
             os.environ.pop(SELECTED_TEST_IDS_FILE_ENV, None)
@@ -695,8 +704,7 @@ def main(arguments: list[str]) -> int:
             os.environ[SELECTED_TEST_IDS_FILE_ENV] = str(requested_ids_path)
         try:
             report = report_suite(
-                suite, sys.stderr, native_only=native_only,
-                partition_child=ids_value is not None,
+                suite, sys.stderr, partition_child=ids_value is not None,
             )
         finally:
             if prior_selection_path is None:

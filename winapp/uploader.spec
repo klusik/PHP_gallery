@@ -2,7 +2,7 @@
 # Repository: https://github.com/klusik/PHP_gallery
 # File: winapp/uploader.spec
 # Module Type: Windows PyInstaller application specification
-# Purpose: Freeze both WinApp frontends into one shared onedir application.
+# Purpose: Freeze the Qt WinApp desktop into one onedir application.
 # Responsibilities: Collect the app-local dependencies, native runtimes and
 #   resources required by the common launcher and its verified update helper.
 # Author: Rudolf Klusal
@@ -28,16 +28,14 @@ analysis = Analysis(
         *report_data,
     ],
     hiddenimports=[
-        "tkinter",
         "pystray._win32",
         "uploader.qt_application",
         "uploader.update_helper",
         *report_imports,
     ],
 )
-# PyInstaller's stock PySide6 hook imports QtCore before the launcher can
-# select a backend. Keep its analysis and collection. The application entry
-# point establishes the frozen Qt paths after identifying the supervised child.
+# Keep PyInstaller's stock PySide6 analysis and collection. The launcher
+# establishes the frozen Qt paths after identifying the supervised child.
 stock_qt_hook = [entry for entry in analysis.scripts
                  if Path(entry[1]).name == "pyi_rth_pyside6.py"]
 if len(stock_qt_hook) != 1:

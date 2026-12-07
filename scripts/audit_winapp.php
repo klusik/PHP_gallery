@@ -23,30 +23,61 @@ namespace PhpGallery\Audit;
  * @var int
  * Units: child processes. Scope: the optional partitioned WinApp full suite.
  * Consumers: audit_validate_winapp_report() and audit.php's coordinator call.
- * Rationale: retain eight exclusive groups (two viewer slices, four measured
- * owners, paired visuals and the crash-prone Tk shell class), split the
- * measured Watcher restart class into two exact method groups, and divide the
- * canonical remainder into four class-preserving children. Linux/Xvfb runs 310 and
- * 8621 crashed in the Tk focus test and lost 537 identities; a fresh child
- * isolates its Tcl/Tk lifetime without changing its assertions. Windows runs
- * 46786222307 and its retry timed out in the remainder child during
- * WatcherRestartNativeTests; the completed class measured 39.27 seconds, and
- * isolation keeps modeled remainder children below 77 seconds. The full
- * run 46882130908 exhausted the final remainder child after 650 of 726 cases;
- * run 46889997728 put all seven restart IDs in one 90-second child. Two exact
- * restart groups and four remainder children spread measured work. The process
- * total becomes fourteen; existing child/run deadlines stay unchanged.
+ * Rationale: preserve the complete Qt and framework-neutral test inventory in
+ * fourteen weighted children; only QtBackendTests has exact selected-ID chunks.
  */
 const AUDIT_WINAPP_PARTITION_COUNT = 14;
 
 /**
- * Define nonvisual partition count when Windows or macOS Qt delegates visuals.
+ * Pin the only selected-ID class allowed to span ordinary audit children.
+ * @var string
+ * Units: unittest class identity. Scope: complete Qt partition proof.
+ * Consumers: audit_validate_winapp_report().
+ * Rationale: this native desktop suite exceeds a single child budget; its
+ * eight balanced selections preserve the exact complete class inventory.
+ */
+const AUDIT_WINAPP_QT_BACKEND_SPLIT_CLASS = 'test_qt_backend.QtBackendTests';
+
+/**
+ * Balance the only native Qt test class split across coordinator children.
  * @var int
- * Units: child processes. Scope: issue 445 Windows/macOS Qt qualification.
- * Consumers: audit_validate_winapp_report() and split coordinator invocation.
- * Rationale: retain two viewer slices, five isolated nonvisual classes, two
- * restart method groups and four remainder shards under unchanged 90-second
- * child/480-second run limits.
+ * Units: selected-ID chunks. Scope: QtBackendTests partition execution.
+ * Consumers: audit_winapp_partition_plan() and audit.php's coordinator call.
+ * Rationale: eight bounded chunks fit the measured Windows runtime while
+ * preserving every class test identity in the complete coverage proof.
+ */
+const AUDIT_WINAPP_QT_BACKEND_SPLIT_COUNT = 8;
+
+/**
+ * Split canonical ordered test IDs into balanced contiguous identity chunks.
+ * @param list<string> $testIds Ordered canonical test identities.
+ * @param int $count Required non-empty chunk count.
+ * @return list<list<string>>|null Exact balanced chunks, or null when impossible.
+ */
+function audit_winapp_split_canonical_test_ids(array $testIds, int $count): ?array
+{
+    if ($count < 1 || count($testIds) < $count) {
+        return null;
+    }
+    $base = intdiv(count($testIds), $count);
+    $extra = count($testIds) % $count;
+    $chunks = [];
+    $offset = 0;
+    for ($index = 0; $index < $count; $index++) {
+        $size = $base + ($index < $extra ? 1 : 0);
+        $chunks[] = array_slice($testIds, $offset, $size);
+        $offset += $size;
+    }
+    return $chunks;
+}
+
+/**
+ * Preserve validation for archived schema-one delegated visual reports only.
+ * @var int
+ * Units: child processes. Scope: historical paired visual evidence.
+ * Consumers: audit_validate_winapp_report().
+ * Rationale: keep already-retained schema-one evidence readable; the active
+ * Qt coordinator no longer delegates a separate visual-class selection.
  */
 const AUDIT_WINAPP_NONVISUAL_PARTITION_COUNT = 13;
 
@@ -69,6 +100,165 @@ const AUDIT_WINAPP_WINDOWS_FIRST_SEGMENT_PARTITION_COUNT = 6;
  * groups run on the other independent runner.
  */
 const AUDIT_WINAPP_WINDOWS_SECOND_SEGMENT_PARTITION_COUNT = 8;
+
+/**
+ * Pin the only baseline from which the retired Tk test inventory is accepted.
+ * @var array{tag:string,commit:string,version:string}
+ * Units: published WinApp baseline identity. Scope: immutable inventory retirement.
+ * Consumers: audit_winapp_validate_retirement_inventory().
+ * Rationale: allow retirement arithmetic only against the exact released 2.1.2
+ * Qt predecessor whose canonical test IDs were independently inventoried.
+ */
+const AUDIT_WINAPP_RETIREMENT_BASELINE = [
+    'tag' => 'v_1.10.1',
+    'commit' => '1888993de210d998c9ce11a31b3b2f2064b4df78',
+    'version' => '2.1.2',
+];
+
+/**
+ * Validate the exact manifest-backed baseline/current WinApp ID set difference.
+ *
+ * @param array<string,mixed> $inventory Untrusted coordinator inventory proof.
+ * @param list<string> $expectedCurrent Complete IDs independently proven by partition coverage.
+ * @param string|null $reportSource Source SHA in the untrusted coordinator report.
+ * @return array{valid:bool,reason:?string,manifest_sha256:?string,retired_test_ids:list<string>} Validated retirement proof.
+ */
+function audit_winapp_validate_retirement_inventory(
+    array $inventory,
+    array $expectedCurrent,
+    ?string $reportSource,
+): array {
+    $invalid = static fn(string $reason): array => [
+        'valid' => false,
+        'reason' => $reason,
+        'manifest_sha256' => null,
+        'retired_test_ids' => [],
+    ];
+    $validTestIdList = static function (mixed $value): ?array {
+        if (!is_array($value) || !array_is_list($value) || $value === []) {
+            return null;
+        }
+        $unique = [];
+        foreach ($value as $testId) {
+            if (!is_string($testId)
+                || preg_match('/^test_[A-Za-z0-9_]+\\.[A-Za-z_][A-Za-z0-9_]*\\.test_[A-Za-z0-9_]+$/D', $testId) !== 1
+                || isset($unique[$testId])) {
+                return null;
+            }
+            $unique[$testId] = true;
+        }
+        $ids = array_keys($unique);
+        sort($ids, SORT_STRING);
+        return $ids;
+    };
+    $proofKeys = array_keys($inventory);
+    sort($proofKeys, SORT_STRING);
+    $expectedProofKeys = [
+        'baseline_sha', 'baseline_test_ids', 'current_test_ids', 'manifest_sha256',
+        'missing_test_ids', 'retired_test_ids', 'source_sha', 'status',
+    ];
+    sort($expectedProofKeys, SORT_STRING);
+    $source = $inventory['source_sha'] ?? null;
+    $baselineSha = $inventory['baseline_sha'] ?? null;
+    $expectedSource = getenv('ISSUE_445_SHA') ?: getenv('PHP_GALLERY_ISSUE_445_CANDIDATE')
+        ?: getenv('GITHUB_SHA');
+    if ($proofKeys !== $expectedProofKeys
+        || ($inventory['status'] ?? null) !== 'PASS'
+        || !is_string($source) || preg_match('/^[a-f0-9]{40}$/D', $source) !== 1
+        || !is_string($reportSource)
+        || preg_match('/^[a-f0-9]{40}$/D', $reportSource) !== 1
+        || $source !== $reportSource
+        || ($expectedSource !== false && $expectedSource !== '' && $source !== $expectedSource)
+        || !is_string($baselineSha) || preg_match('/^[a-f0-9]{40}$/D', $baselineSha) !== 1) {
+        return $invalid('retirement-inventory-provenance-mismatch');
+    }
+    $baselineIds = $validTestIdList($inventory['baseline_test_ids'] ?? null);
+    $currentIds = $validTestIdList($inventory['current_test_ids'] ?? null);
+    $reportedRetired = ($inventory['retired_test_ids'] ?? null) === []
+        ? [] : $validTestIdList($inventory['retired_test_ids']);
+    $reportedMissing = ($inventory['missing_test_ids'] ?? null) === []
+        ? [] : $validTestIdList($inventory['missing_test_ids']);
+    if ($baselineIds === null || $currentIds === null
+        || $reportedRetired === null || $reportedMissing === null) {
+        return $invalid('retirement-inventory-invalid-test-identities');
+    }
+    $expectedCurrentIds = $validTestIdList($expectedCurrent);
+    if ($expectedCurrentIds === null || $currentIds !== $expectedCurrentIds) {
+        return $invalid('retirement-inventory-current-set-mismatch');
+    }
+
+    $allowedRetired = [];
+    $manifestDigest = null;
+    if ($baselineSha === AUDIT_WINAPP_RETIREMENT_BASELINE['commit']) {
+        $manifestPath = dirname(__DIR__) . '/winapp/tests/retired_test_ids_2.1.2.json';
+        $manifestBytes = @file_get_contents($manifestPath);
+        if (!is_string($manifestBytes)) {
+            return $invalid('retirement-manifest-unavailable');
+        }
+        try {
+            $manifest = json_decode($manifestBytes, true, 16, JSON_THROW_ON_ERROR);
+        } catch (\JsonException) {
+            return $invalid('retirement-manifest-invalid-json');
+        }
+        if (!is_array($manifest) || array_is_list($manifest)) {
+            return $invalid('retirement-manifest-invalid-shape');
+        }
+        $manifestKeys = array_keys($manifest);
+        sort($manifestKeys, SORT_STRING);
+        $expectedManifestKeys = ['baseline', 'rationale', 'retired_test_ids', 'schema_version'];
+        sort($expectedManifestKeys, SORT_STRING);
+        $manifestBaseline = $manifest['baseline'] ?? null;
+        if ($manifestKeys !== $expectedManifestKeys
+            || ($manifest['schema_version'] ?? null) !== 1
+            || !is_string($manifest['rationale'] ?? null)
+            || trim($manifest['rationale']) === ''
+            || strlen($manifest['rationale']) > 512
+            || !is_array($manifestBaseline) || array_is_list($manifestBaseline)) {
+            return $invalid('retirement-manifest-invalid-schema');
+        }
+        $baselineKeys = array_keys($manifestBaseline);
+        sort($baselineKeys, SORT_STRING);
+        $expectedBaselineKeys = ['commit', 'tag', 'version'];
+        sort($expectedBaselineKeys, SORT_STRING);
+        if ($baselineKeys !== $expectedBaselineKeys
+            || ($manifestBaseline['tag'] ?? null) !== AUDIT_WINAPP_RETIREMENT_BASELINE['tag']
+            || ($manifestBaseline['commit'] ?? null) !== AUDIT_WINAPP_RETIREMENT_BASELINE['commit']
+            || ($manifestBaseline['version'] ?? null) !== AUDIT_WINAPP_RETIREMENT_BASELINE['version']) {
+            return $invalid('retirement-manifest-provenance-mismatch');
+        }
+        $allowedRetired = $validTestIdList($manifest['retired_test_ids'] ?? null);
+        if ($allowedRetired === null) {
+            return $invalid('retirement-manifest-invalid-test-identities');
+        }
+        $canonicalManifestBytes = str_replace(
+            ["\r\n", "\r"],
+            "\n",
+            $manifestBytes,
+        );
+        $manifestDigest = hash('sha256', $canonicalManifestBytes);
+        if (!is_string($inventory['manifest_sha256'] ?? null)
+            || !hash_equals($manifestDigest, $inventory['manifest_sha256'])) {
+            return $invalid('retirement-manifest-digest-mismatch');
+        }
+    } elseif (($inventory['manifest_sha256'] ?? null) !== null) {
+        return $invalid('unexpected-retirement-manifest');
+    }
+
+    $removedIds = array_values(array_diff($baselineIds, $currentIds));
+    sort($removedIds, SORT_STRING);
+    $unexpectedMissing = array_values(array_diff($removedIds, $allowedRetired));
+    sort($unexpectedMissing, SORT_STRING);
+    if ($removedIds !== $allowedRetired || $reportedRetired !== $removedIds
+        || $reportedMissing !== $unexpectedMissing || $unexpectedMissing !== []) {
+        return $invalid('retirement-inventory-set-difference-mismatch');
+    }
+    return [
+        'valid' => true,
+        'reason' => null,
+        'manifest_sha256' => $manifestDigest,
+        'retired_test_ids' => $removedIds,
+    ];
+}
 
 /**
  * Identify the only class delegated to the separate visual audit suite.
@@ -114,14 +304,10 @@ const AUDIT_WINAPP_WATCHER_CAPACITY_TEST_IDS = [
  * when unrelated ordinary partitions cannot complete on a hosted desktop.
  */
 const AUDIT_WINAPP_COMMAND_HELP_TEST_IDS = [
-    'test_application_shell.ApplicationShellTests.test_menu_routes_commands_to_their_task_menus',
     'test_command_help_gui.CommandHelpQtTests.test_contextual_f1_and_repeated_open_close',
     'test_command_help_gui.CommandHelpQtTests.test_hidden_menu_bar_provides_the_real_path',
     'test_command_help_gui.CommandHelpQtTests.test_real_menu_search_navigation_and_show_do_not_dispatch',
     'test_command_help_gui.CommandHelpQtTests.test_saved_report_menu_uses_existing_actions_and_gates',
-    'test_command_help_gui.CommandHelpTkTests.test_f1_escape_and_repeated_panel_lifecycle',
-    'test_command_help_gui.CommandHelpTkTests.test_help_opens_inside_the_saved_reports_grab',
-    'test_command_help_gui.CommandHelpTkTests.test_search_navigation_and_show_preserve_real_menu_routes',
     'test_help_search.HelpSearchTests.test_case_accents_czech_alias_and_hyphen_normalize',
     'test_help_search.HelpSearchTests.test_context_availability_and_live_breadcrumbs_do_not_stale_cache',
     'test_help_search.HelpSearchTests.test_context_breaks_duplicate_label_ties_but_not_stronger_matches',
@@ -133,7 +319,7 @@ const AUDIT_WINAPP_COMMAND_HELP_TEST_IDS = [
     'test_help_search.HelpSearchTests.test_shortcut_chords_and_conservative_typo_are_searchable',
     'test_help_search.HelpSearchTests.test_timing_observation_is_finite_without_machine_threshold',
     'test_localization.CatalogTests.test_catalogs_cover_literals_and_keep_format_fields',
-    'test_localization.NativeLocalizationTests.test_settings_menu_choices_and_restart_action_in_every_locale',
+
 ];
 
 /**
@@ -141,8 +327,8 @@ const AUDIT_WINAPP_COMMAND_HELP_TEST_IDS = [
  * @var list<string>
  * Units: fully qualified unittest IDs. Scope: opt-in Windows Watcher liveness audit.
  * Consumers: audit_run_winapp() and audit_validate_winapp_report().
- * Rationale: Bind each focused owner to the hosted report and require native
- * Tk and Qt cases without accepting broad suite discovery or skipped coverage.
+ * Rationale: Bind each focused owner to the hosted report and require exact
+ * current Qt/native cases without accepting broad discovery or skipped coverage.
  */
 const AUDIT_WINAPP_WATCHER_LIVENESS_TEST_IDS = [
     'test_activity_writer.ActivityWriterTests.test_held_activity_sidecar_does_not_block_real_import_save',
@@ -161,9 +347,6 @@ const AUDIT_WINAPP_WATCHER_LIVENESS_TEST_IDS = [
     'test_ai_worker_recovery.AIClaimRecoveryTests.test_pending_intent_blocks_legacy_fallback_after_downgrade',
     'test_ai_worker_recovery.AIClaimRecoveryTests.test_process_replacement_recovers_lost_claim_reply',
     'test_ai_worker_recovery.AIClaimRecoveryTests.test_unknown_status_reissues_only_the_persisted_attempt',
-    'test_app_linking.LinkingDeliveryTests.test_discovery_transport_failure_does_not_request_new_consent',
-    'test_app_linking.LinkingDeliveryTests.test_held_discovery_headers_keep_saved_link_passive_and_local_account_progressing',
-    'test_app_linking.LinkingDeliveryTests.test_pre_dispatch_refresh_failure_keeps_saved_link_retryable',
     'test_app_linking.LinkingTransportTests.test_foreground_stays_ahead_of_sustained_preloads',
     'test_app_linking.LinkingTransportTests.test_held_response_headers_retain_slot_until_next_caller_progresses',
     'test_app_linking.LinkingTransportTests.test_late_dns_does_not_start_connection_and_bounds_new_workers',
@@ -176,15 +359,9 @@ const AUDIT_WINAPP_WATCHER_LIVENESS_TEST_IDS = [
     'test_app_linking.NativeMediaSessionTests.test_foreground_detail_bypasses_held_thumbnail_cache_lock',
     'test_app_linking.NativeMediaTransportTests.test_loopback_upload_disconnect_mid_body_keeps_one_dispatch',
     'test_app_linking.NativeMediaTransportTests.test_loopback_upload_lost_reply_keeps_one_ambiguous_dispatch',
-    'test_application_shell.ApplicationShellTests.test_support_log_reader_coalesces_and_fences_old_generation',
-    'test_application_shell.ApplicationShellTests.test_support_reader_start_exception_after_entry_retains_owner',
-    'test_application_shell.ApplicationShellTests.test_support_reader_start_refusal_fences_late_target',
     'test_audit_reporting.AuditReportingTests.test_native_qt_delegation_keeps_exact_selected_class_ids',
     'test_audit_reporting.AuditReportingTests.test_native_qt_delegation_rejects_noncanonical_class_identity',
     'test_audit_reporting.AuditReportingTests.test_selected_cli_keeps_subset_reporting_and_skips_full_child_discovery',
-    'test_canvas_renderer_setting.CanvasRendererSettingTests.test_blocked_immediate_save_rolls_back_without_write',
-    'test_canvas_renderer_setting.CanvasRendererSettingTests.test_failed_immediate_save_restores_saved_switch',
-    'test_canvas_renderer_setting.CanvasRendererSettingTests.test_setting_save_does_not_hot_switch_current_process',
     'test_credential_refresh_fence.CredentialRefreshFenceTests.test_pre_dispatch_abort_preserves_exact_original_credential',
     'test_credential_refresh_fence.CredentialRefreshFenceTests.test_pre_dispatch_abort_refuses_changed_original_or_marker',
     'test_flight_delivery.FlightDeliveryTests.test_response_body_requires_declared_content_length_at_eof',
@@ -209,47 +386,11 @@ const AUDIT_WINAPP_WATCHER_LIVENESS_TEST_IDS = [
     'test_flight_simbrief.FlightDispatchTests.test_simbrief_retries_one_transient_get_within_shared_deadline',
     'test_flight_simbrief.FlightDispatchTests.test_simbrief_retry_jitter_respects_floor_and_shared_deadline',
     'test_flight_simbrief.FlightDispatchTests.test_simbrief_total_deadline_stops_a_slow_drip',
-    'test_flight_ui.FlightUITests.test_abandon_cleanup_is_bound_and_persistence_failure_is_retryable',
-    'test_flight_ui.FlightUITests.test_admitted_exit_blocks_new_flight_work',
-    'test_flight_ui.FlightUITests.test_analysis_wait_requires_live_recorder_terminal_checkpoint',
-    'test_flight_ui.FlightUITests.test_legacy_revoke_refuses_while_profile_upload_owner_is_held',
-    'test_flight_ui.FlightUITests.test_photo_only_finalization_skips_telemetry_analysis',
-    'test_flight_ui.FlightUITests.test_photo_only_finish_does_not_wait_for_retired_recorder_or_utc',
-    'test_flight_ui.FlightUITests.test_revoke_transport_uses_captured_fence_until_gui_acknowledges_cleanup',
-    'test_flight_ui.FlightUITests.test_stop_stops_watcher_and_utc_but_leaves_ai_and_manual_alone',
-    'test_flight_ui.FlightUITests.test_tk_photo_only_finish_and_import_activity_ignore_held_recorder_close',
-    'test_flight_watch_drain.WatchDrainTests.test_accepted_drain_progresses_when_capture_discovery_fails',
-    'test_flight_watch_drain.WatchDrainTests.test_desktop_interrupt_uses_background_retention_publisher',
-    'test_flight_watch_drain.WatchDrainTests.test_item_capacity_refusal_keeps_accepted_head_eligible',
-    'test_flight_watch_drain.WatchDrainTests.test_open_watched_folder_cancels_stale_selection',
-    'test_flight_watch_drain.WatchDrainTests.test_open_watched_folder_keeps_filesystem_wait_off_tk',
-    'test_flight_watch_drain.WatchDrainTests.test_open_watched_folder_start_error_retains_live_owner',
-    'test_flight_watch_drain.WatchDrainTests.test_optional_recorder_prestart_failure_keeps_photo_owner_admissible',
-    'test_flight_watch_drain.WatchDrainTests.test_optional_recorder_start_error_preserves_started_thread',
-    'test_flight_watch_drain.WatchDrainTests.test_partial_recursive_scan_admits_safe_subtree_then_recovers_complete_scan',
-    'test_flight_watch_drain.WatchDrainTests.test_partial_scan_in_progress_cannot_complete_finished_queue',
-    'test_flight_watch_drain.WatchDrainTests.test_photo_only_qt_drain_ignores_retired_recorder_and_utc',
-    'test_flight_watch_drain.WatchDrainTests.test_qt_start_rebinds_retained_capture_and_excludes_initial_files',
-    'test_flight_watch_drain.WatchDrainTests.test_real_worker_keeps_initial_boundary_uninitialized_on_partial_scan',
-    'test_flight_watch_drain.WatchDrainTests.test_recoverable_import_review_defers_missing_source_probe_to_worker',
-    'test_flight_watch_drain.WatchDrainTests.test_report_drain_requires_live_recorder_terminal_checkpoint',
-    'test_flight_watch_drain.WatchDrainTests.test_report_finish_waits_for_real_recorder_checkpoint',
-    'test_flight_watch_drain.WatchDrainTests.test_retired_utc_reader_does_not_hold_photo_report_drain',
-    'test_flight_watch_drain.WatchDrainTests.test_slow_optional_simconnect_read_does_not_hold_screenshot_upload',
-    'test_flight_watch_drain.WatchDrainTests.test_start_manual_upload_defers_missing_source_probe_to_worker',
-    'test_flight_watch_drain.WatchDrainTests.test_start_manual_upload_reports_live_restart_update_and_detail_fences',
-    'test_flight_watch_drain.WatchDrainTests.test_tk_start_reports_existing_reset_restart_update_and_pending_fences',
-    'test_flight_watch_drain.WatchDrainTests.test_watcher_start_error_cleans_prestart_only_and_retains_live_owner',
     'test_flight_workflow.FlightWorkflowTests.test_receipt_sync_failure_reconciles_before_retrying_saved_upload',
     'test_gallery_catalogue_cache.GalleryCatalogueCacheTests.test_held_optional_save_does_not_keep_process_alive',
     'test_gallery_catalogue_cache.GalleryCatalogueCacheTests.test_writer_coalesces_process_wide_behind_one_daemon',
     'test_gallery_catalogue_cache.GalleryCatalogueCacheTests.test_writer_start_failure_is_rejected_without_stale_admission',
     'test_gallery_controls.GalleryControlTests.test_viewport_retry_observes_deadline_physical_release_and_backoff',
-    'test_gui_backend.BackendPreferenceTests.test_capture_admission_preserves_original_queue_without_dispatch',
-    'test_gui_backend.BackendPreferenceTests.test_legacy_recovery_reuses_exact_binding_and_never_rewrites_unknown_work',
-    'test_gui_backend.BackendPreferenceTests.test_preference_writers_resolve_late_replace_errors_without_retry',
-    'test_gui_backend.BackendPreferenceTests.test_running_import_reconnects_only_the_verified_original_link',
-    'test_gui_visual_parity.NativeTkSavedLinkTests.test_tk_saved_link_retries_after_passive_wait',
     'test_import_destination_admission.ImportDestinationAdmissionTests.test_binding_first_admission_retains_binding_when_state_exceeds_cap',
     'test_import_destination_admission.ImportDestinationAdmissionTests.test_binding_first_admission_retains_binding_when_state_sync_fails',
     'test_import_destination_admission.ImportDestinationAdmissionTests.test_binding_ledger_cap_and_sync_refusals_keep_prior_bytes',
@@ -267,31 +408,10 @@ const AUDIT_WINAPP_WATCHER_LIVENESS_TEST_IDS = [
     'test_import_pause_endurance.ImportPauseEnduranceTests.test_repeated_virtual_day_pause_resume_preserves_fifo_and_storage',
     'test_import_pause_native.ImportPauseNativeTests.test_qt_import_multi_day_failures_remain_bounded',
     'test_import_pause_native.ImportPauseNativeTests.test_qt_pause_survives_restart_until_explicit_resume',
-    'test_import_pause_native.ImportPauseNativeTests.test_tk_pause_survives_restart_until_explicit_resume',
-    'test_import_progress_presentation.ImportProgressPresentationTests.test_tk_import_retry_caption_clears_and_preserves_a_pause',
     'test_linked_upload.LinkedUploadTests.test_older_lease_is_never_stolen',
     'test_linked_upload.LinkedUploadTests.test_target_lease_refuses_competing_owner_and_preserves_replacement',
     'test_mode_coordinator.ModeCoordinatorTests.test_gui_save_is_serialized_with_active_and_child_work',
     'test_mode_coordinator.ModeCoordinatorTests.test_local_preflight_releases_mode_ticket_before_hash_work',
-    'test_native_gallery_viewer.NativeGalleryViewerTests.test_cache_worker_start_failures_retain_request_and_physical_owner',
-    'test_native_gallery_viewer.NativeGalleryViewerTests.test_catalogue_worker_start_refusal_can_retry_on_same_workspace',
-    'test_native_gallery_viewer.NativeGalleryViewerTests.test_context_callback_failure_does_not_strand_later_results',
-    'test_native_gallery_viewer.NativeGalleryViewerTests.test_context_start_failures_keep_one_create_owner',
-    'test_native_gallery_viewer.NativeGalleryViewerTests.test_dead_detail_worker_without_terminal_shows_scoped_retry',
-    'test_native_gallery_viewer.NativeGalleryViewerTests.test_foreground_photo_selection_interrupts_thumbnail_batch',
-    'test_native_gallery_viewer.NativeGalleryViewerTests.test_legacy_transient_thumbnail_failure_retries_unsent_suffix',
-    'test_native_gallery_viewer.NativeGalleryViewerTests.test_page_detail_manual_slideshow_and_close',
-    'test_native_gallery_viewer.NativeGalleryViewerTests.test_pixel_limit_fallback_uses_only_authorized_thumbnail_once',
-    'test_native_gallery_viewer.NativeGalleryViewerTests.test_preload_diagnostic_reaches_copy_and_log_for_exact_session',
-    'test_native_gallery_viewer.NativeGalleryViewerTests.test_preload_start_refusal_retries_same_explicit_action_once',
-    'test_native_gallery_viewer.NativeGalleryViewerTests.test_repeated_photos_retry_releases_callbacks',
-    'test_native_gallery_viewer.NativeGalleryViewerTests.test_started_catalogue_owner_survives_late_start_exception',
-    'test_native_gallery_viewer.NativeGalleryViewerTests.test_thumbnail_batch_stops_at_throttle_and_retries_explicitly',
-    'test_native_gallery_viewer.NativeGalleryViewerTests.test_thumbnail_worker_start_refusal_keeps_retryable_fifo',
-    'test_native_gallery_viewer.NativeGalleryViewerTests.test_transient_thumbnail_batch_failure_retries_passively',
-    'test_native_gallery_viewer.NativeGalleryViewerTests.test_viewer_worker_start_refusal_retries_exact_read_once',
-    'test_native_gallery_viewer.NativeGalleryViewerTests.test_worker_exit_cannot_strand_its_last_queued_thumbnail',
-    'test_native_tk_a22.NativeTkA22Tests.test_import_photos_and_activity_remain_available_during_native_recorder_release',
     'test_offline_linking.OfflineLinkingTests.test_concurrent_expired_requests_share_one_verified_renewal',
     'test_offline_linking.OfflineLinkingTests.test_passive_restore_retries_only_after_discovery_owner_releases',
     'test_offline_linking.OfflineLinkingTests.test_passive_restore_retries_only_proven_unstarted_refresh',
@@ -360,8 +480,6 @@ const AUDIT_WINAPP_WATCHER_LIVENESS_TEST_IDS = [
     'test_qt_backend.QtBackendTests.test_update_busy_indicator_ticks_until_held_checkpoint_finishes',
     'test_qt_backend.QtBackendTests.test_watcher_progress_opens_review_before_optional_remote_preview',
     'test_qt_backend.QtBackendTests.test_windows_startup_setting_runs_off_qt_and_retains_verified_choice',
-    'test_qt_backend_preference_worker.QtBackendPreferenceWorkerTests.test_backend_write_is_off_gui_and_later_cancel_follow_verified_readback',
-    'test_qt_backend_preference_worker.QtBackendPreferenceWorkerTests.test_language_write_is_held_without_changing_effective_locale',
     'test_qt_capture_preferences.QtCapturePreferenceStartupTests.test_closed_read_cannot_replace_new_views_verified_snapshot',
     'test_qt_capture_preferences.QtCapturePreferenceStartupTests.test_first_use_defaults_are_verified_asynchronously',
     'test_qt_capture_preferences.QtCapturePreferenceStartupTests.test_saved_preferences_load_off_gui_and_gate_edits',
@@ -391,89 +509,26 @@ const AUDIT_WINAPP_WATCHER_LIVENESS_TEST_IDS = [
     'test_qt_startup_finish.QtStartupFinishTests.test_startup_finish_claim_arbitrates_cancel_order',
     'test_recovery_retry_owners.RecoveryRetryOwnerTests.test_gallery_owners_keep_independent_backoff_and_retry_after_floor',
     'test_recovery_retry_owners.RecoveryRetryOwnerTests.test_watcher_retry_after_is_persisted_and_health_clears_after_recovery',
-    'test_redesign.ConfigStateTests.test_once_checks_retained_capture_scope_before_scanning',
-    'test_redesign.ConfigStateTests.test_once_reports_live_transport_and_keeps_mode_owner_until_completion',
-    'test_redesign.FlightDeliveryCoordinationTests.test_fresh_owner_clears_legacy_key_only_after_explicit_local_action',
-    'test_redesign.IsolationAndCallbackTests.test_ai_asset_path_failure_cleans_before_heartbeat_starts',
-    'test_redesign.IsolationAndCallbackTests.test_ai_heartbeat_requires_matching_server_acceptance',
-    'test_redesign.IsolationAndCallbackTests.test_ai_heartbeat_start_failure_cleans_its_temp_directory',
-    'test_redesign.IsolationAndCallbackTests.test_ai_worker_discards_result_after_heartbeat_refusal',
-    'test_redesign.IsolationAndCallbackTests.test_ai_worker_retains_active_state_until_heartbeat_returns',
-    'test_redesign.IsolationAndCallbackTests.test_local_import_preflight_does_not_take_writer_pipeline_lease',
-    'test_redesign.PhotosCatalogueHostTests.test_accepted_catalogue_writes_finish_after_workspace_teardown',
-    'test_redesign.TrayUpdateIndicatorTests.test_close_canceled_to_keep_tray_keeps_update_offer',
-    'test_redesign.URLAndUploadStateTests.test_ai_claim_retries_only_verified_pre_dispatch_failure',
-    'test_redesign.URLAndUploadStateTests.test_ambiguous_ai_job_claim_stops_polling',
-    'test_redesign.URLAndUploadStateTests.test_ambiguous_ai_success_completion_is_not_reported_again',
-    'test_redesign.URLAndUploadStateTests.test_empty_ai_claim_response_waits_before_polling_again',
-    'test_redesign.URLAndUploadStateTests.test_gallery_key_redirects_are_bounded_for_all_legacy_transports',
-    'test_redesign.URLAndUploadStateTests.test_legacy_binary_response_limit_removes_partial_asset',
-    'test_redesign.URLAndUploadStateTests.test_legacy_json_urlerror_preserves_dispatch_ambiguity',
-    'test_redesign.URLAndUploadStateTests.test_legacy_response_limit_stops_without_route_replay',
-    'test_redesign.URLAndUploadStateTests.test_malformed_ai_claim_response_stops_polling',
-    'test_redesign.URLAndUploadStateTests.test_ollama_metadata_read_is_bounded',
-    'test_redesign.URLAndUploadStateTests.test_only_exact_http_400_probe_proves_legacy_ai_support',
-    'test_redesign.UiLayoutPreferenceTests.test_window_save_captures_pending_inspector_preference',
-    'test_redesign.UiLayoutPreferenceTests.test_window_saver_preserves_normal_rect_while_zoomed_or_hidden',
-    'test_redesign.WatcherActionTests.test_tk_capture_queue_coalesces_snapshots_without_reordering_controls',
-    'test_redesign.WatcherActionTests.test_tk_capture_queue_discards_retired_worker_snapshot',
-    'test_redesign.WatcherActionTests.test_tk_queue_real_projection_pressure_keeps_controls_and_activity',
     'test_self_update.SelfUpdateTests.test_installer_transfer_deadline_covers_open_and_body_reads',
     'test_self_update.SelfUpdateTests.test_same_release_manifest',
     'test_simconnect_flight.SimConnectFlightTests.test_failed_native_close_keeps_exact_handle_for_retry',
     'test_simconnect_flight.SimConnectFlightTests.test_stalled_optional_read_keeps_single_physical_owner',
     'test_simconnect_time.UtcLifecycleTests.test_admitted_start_exception_retains_owner_until_physical_exit',
-    'test_simconnect_time.UtcLifecycleTests.test_live_tk_utc_off_survives_write_failure_and_restart',
     'test_simconnect_time.UtcLifecycleTests.test_manager_retains_cancelled_workers_for_update_drain',
     'test_simconnect_time.UtcLifecycleTests.test_manager_start_failure_fences_late_worker_entry',
-    'test_simconnect_time.UtcLifecycleTests.test_rapid_toggle_keeps_latest_runtime_choice',
-    'test_simconnect_time.UtcLifecycleTests.test_toggle_changes_only_runtime_preference_and_stops_immediately',
-    'test_simconnect_time.UtcLifecycleTests.test_watcher_admission_and_tray_share_start_stop',
     'test_simconnect_time.UtcTransportTests.test_manager_retains_owner_through_held_native_open_and_close',
-    'test_simconnect_time.UtcTransportTests.test_stop_returns_while_native_transmit_is_held',
-    'test_simconnect_time.UtcTransportTests.test_watcher_stop_retains_held_manager_owner_without_blocking_tk',
     'test_support_report.SupportReportTests.test_live_snapshot_uses_only_fixed_cached_owner_fields',
-    'test_thumbnail_batch_preference.ThumbnailBatchPreferenceTests.test_cancelled_selection_does_not_retry',
-    'test_thumbnail_batch_preference.ThumbnailBatchPreferenceTests.test_known_transient_refusal_retries_exact_selection',
-    'test_thumbnail_batch_preference.ThumbnailBatchPreferenceTests.test_permanent_refusal_does_not_retry',
-    'test_thumbnail_batch_preference.ThumbnailBatchPreferenceTests.test_terminal_failure_keeps_draft_without_restarting_worker',
-    'test_thumbnail_batch_preference.ThumbnailBatchPreferenceTests.test_worker_returns_exact_generation_without_gui_calls',
-    'test_tk_linked_selection.GuiModeOwnerExpectedViewTests.test_explicit_target_rejects_a_replaced_expected_current_view',
-    'test_tk_linked_selection.TkLinkedSelectionWorkerTests.test_settings_worker_holds_exact_selection_and_rejects_stale_view',
-    'test_tk_linked_selection.TkPickerSelectionOwnerTests.test_picker_choice_waits_for_owner_and_discards_stale_result',
-    'test_tk_linked_selection.TkPickerSelectionOwnerTests.test_picker_publishes_only_after_successful_owner_result',
-    'test_tk_settings_async_save.TkSettingsAsyncSaveTests.test_ai_worker_waits_for_the_async_settings_owner',
-    'test_tk_settings_async_save.TkSettingsAsyncSaveTests.test_command_only_settings_owner_holds_mode_callback_and_close',
-    'test_tk_settings_async_save.TkSettingsAsyncSaveTests.test_connection_editor_is_wired_to_readback_owned_save',
-    'test_tk_settings_async_save.TkSettingsAsyncSaveTests.test_failure_retains_the_current_config_and_reports_on_delivery',
-    'test_tk_settings_async_save.TkSettingsAsyncSaveTests.test_verified_connection_route_save_waits_for_readback',
-    'test_tk_settings_async_save.TkSettingsAsyncSaveTests.test_write_runs_off_tk_and_result_updates_only_on_delivery',
     'test_ui_layout_writer.AsyncLayoutWriterTests.test_failure_is_reported_and_a_later_sample_can_recover',
     'test_ui_layout_writer.AsyncLayoutWriterTests.test_pending_layout_samples_coalesce_to_latest_state',
     'test_ui_layout_writer.AsyncLayoutWriterTests.test_start_refusal_can_be_recovered_by_the_next_sample',
     'test_ui_layout_writer.AsyncLayoutWriterTests.test_successor_publication_follows_sealed_old_active_lease',
-    'test_ui_shell.EmbeddedShellTests.test_updater_indicator_animates_during_checkpoint_and_stops_on_failure',
-    'test_update_ui.UpdateControllerTests.test_cancel_while_download_fsync_is_held_waits_for_worker_completion',
-    'test_update_ui.UpdateControllerTests.test_checkpoint_preparation_does_not_block_updater_poll',
-    'test_update_ui.UpdateControllerTests.test_checkpoint_prepare_failure_requests_continuation_cancellation',
-    'test_update_ui.UpdateControllerTests.test_install_hands_off_with_active_background_work',
-    'test_update_ui.UpdateControllerTests.test_only_ready_event_requests_whole_process_exit',
-    'test_update_ui.UpdateControllerTests.test_source_mode_offers_installer_without_draining',
-    'test_update_ui.UpdateControllerTests.test_worker_base_exception_reports_failure_and_disables_auto_install',
-    'test_update_ui.UpdateControllerTests.test_worker_exit_without_target_gets_one_safe_terminal',
-    'test_update_ui.UpdateControllerTests.test_worker_refused_start_fences_delayed_target',
-    'test_update_ui.UpdateControllerTests.test_worker_start_exception_after_admission_keeps_owner',
-    'test_update_ui.UpdateControllerTests.test_worker_start_failure_releases_prepared_gate',
     'test_upload_transport_recovery.UploadTransportRecoveryTests.test_retry_after_validation_includes_http_dates_and_ambiguity',
     'test_upload_transport_recovery.UploadTransportRecoveryTests.test_subprocess_owns_profile_and_target_until_release',
-    'test_uploader_fifo.UploaderFifoTests.test_force_stop_holds_pipeline_until_cutoff_readback_and_request_end',
     'test_uploader_fifo.UploaderFifoTests.test_held_initial_fingerprint_does_not_block_new_head_dispatch',
     'test_uploader_fifo.UploaderFifoTests.test_inventory_503_retry_after_uses_live_deadline_after_backward_wall_jump',
     'test_uploader_fifo.UploaderFifoTests.test_inventory_503_retry_after_uses_live_deadline_after_forward_wall_jump',
     'test_uploader_fifo.UploaderFifoTests.test_live_transport_event_keeps_review_passive_and_pipeline_fenced',
     'test_uploader_fifo.UploaderFifoTests.test_safe_retry_trace_is_a_a_b_c',
-    'test_watch_force_finish.WatchForceFinishTests.test_late_ack_retains_source_and_real_leases_until_transport_returns',
-    'test_watch_force_finish.WatchForceFinishTests.test_ordinary_tk_close_observes_native_release_without_joining',
     'test_watch_health.WatchHealthTests.test_active_physical_transport_never_becomes_a_failed_write',
     'test_watch_health.WatchHealthTests.test_cached_lease_owner_stage_reason_and_held_age_are_projected',
     'test_watch_health.WatchHealthTests.test_caption_and_tooltip_localize_all_owner_details',
@@ -542,12 +597,6 @@ const AUDIT_WINAPP_WATCHER_LIVENESS_TEST_IDS = [
     'test_watch_recovery_integration.WatchRecoveryIntegrationTests.test_recovery_snapshot_carries_exact_attempts_and_saved_retry_deadline',
     'test_watch_recovery_integration.WatchRecoveryIntegrationTests.test_repeated_retry_keeps_deadline_without_duplicate_activity',
     'test_watch_recovery_integration.WatchRecoveryIntegrationTests.test_retry_after_validation_survives_queue_restart',
-    'test_watch_recovery_integration.WatchRecoveryIntegrationTests.test_unresolved_intent_shows_retained_status_without_impossible_actions',
-    'test_watch_recovery_ui.WatchRecoveryNativeUiTests.test_force_finish_progress_action_desktop_and_narrow',
-    'test_watch_recovery_ui.WatchRecoveryNativeUiTests.test_native_dialog_actions_close_and_responsive_render',
-    'test_watch_recovery_ui.WatchRecoveryNativeUiTests.test_real_transport_keeps_tk_activity_review_and_retained_source',
-    'test_watch_recovery_ui.WatchRecoveryNativeUiTests.test_transport_active_keeps_local_review_and_disables_mutations',
-    'test_watch_recovery_ui.WatchRecoveryNativeUiTests.test_uncertain_finish_enters_needs_attention_without_waiting_forever',
     'test_watcher_continuation.DesktopCaptureRevocationTests.test_active_force_finish_publishes_before_stopping_exact_worker',
     'test_watcher_continuation.DesktopCaptureRevocationTests.test_active_linked_force_finish_keeps_the_captured_scope_and_target_lease',
     'test_watcher_continuation.DesktopCaptureRevocationTests.test_force_finish_refuses_after_finalizer_enters_report_analysis',
@@ -557,33 +606,9 @@ const AUDIT_WINAPP_WATCHER_LIVENESS_TEST_IDS = [
     'test_watcher_continuation.DesktopCaptureUtcPreferenceTests.test_off_ignores_mode_owner_and_survives_restart',
     'test_watcher_continuation.DesktopCaptureUtcPreferenceTests.test_profile_legacy_choice_migrates_to_independent_utc_owner',
     'test_watcher_continuation.DesktopCaptureUtcPreferenceTests.test_shared_preference_uses_utc_owner_without_mode_transaction',
-    'test_watcher_continuation.WatcherContinuationTests.test_deferred_close_is_cancelled_after_explicit_lifecycle_change',
-    'test_watcher_continuation.WatcherContinuationTests.test_deferred_close_reenters_once_after_verified_settings_save',
-    'test_watcher_continuation.WatcherContinuationTests.test_empty_checkpoint_cancellation_restores_only_current_utc_demand',
-    'test_watcher_continuation.WatcherContinuationTests.test_finish_close_waits_for_exact_context_key_detachment',
-    'test_watcher_continuation.WatcherContinuationTests.test_lifecycle_result_fallback_recovers_lost_publication_wake',
-    'test_watcher_continuation.WatcherContinuationTests.test_ordinary_checkpoint_start_raise_after_entry_keeps_owner',
-    'test_watcher_continuation.WatcherContinuationTests.test_ordinary_checkpoint_worker_start_refusal_rejects_late_entry',
-    'test_watcher_continuation.WatcherContinuationTests.test_ordinary_close_continues_after_cancelled_watcher_start',
-    'test_watcher_continuation.WatcherContinuationTests.test_ordinary_close_keeps_tcl_responsive_during_real_lease_verification',
-    'test_watcher_continuation.WatcherContinuationTests.test_ordinary_close_waits_for_exact_admitted_finish',
-    'test_watcher_continuation.WatcherContinuationTests.test_pending_finish_retries_transient_inspection_without_a_second_click',
-    'test_watcher_continuation.WatcherContinuationTests.test_recovery_review_poll_times_out_without_releasing_live_owner',
-    'test_watcher_continuation.WatcherContinuationTests.test_restart_waits_for_exact_ai_worker_release_and_latest_close',
-    'test_watcher_continuation.WatcherContinuationTests.test_watch_diagnostic_uses_cached_health_while_journal_lock_is_held',
-    'test_watcher_inspection_integration.WatcherInspectionIntegrationTests.test_cancel_after_durable_startup_receipt_never_starts_watcher',
-    'test_watcher_inspection_integration.WatcherInspectionIntegrationTests.test_inspection_does_not_change_live_status_or_persisted_journal',
-    'test_watcher_inspection_integration.WatcherInspectionIntegrationTests.test_primary_start_allows_cold_binding_to_reach_async_preflight',
-    'test_watcher_inspection_integration.WatcherInspectionIntegrationTests.test_startup_filesystem_wait_is_event_held_and_cancellable',
-    'test_watcher_liveness_workload.WatcherLivenessWorkloadTests.test_finished_capture_restarts_same_queue_without_replaying_ambiguous_upload',
-    'test_watcher_liveness_workload.WatcherLivenessWorkloadTests.test_held_activity_finish_projection_and_restart_success',
     'test_watcher_restart_native.WatcherRestartNativeTests.test_qt_late_saved_finish_recovers_inside_responsive_shell',
     'test_watcher_restart_native.WatcherRestartNativeTests.test_qt_lost_reply_retains_exact_head_after_restart',
     'test_watcher_restart_native.WatcherRestartNativeTests.test_qt_saved_retry_finishes_with_zero_interaction',
-    'test_watcher_restart_native.WatcherRestartNativeTests.test_tk_late_saved_finish_recovers_inside_responsive_shell',
-    'test_watcher_restart_native.WatcherRestartNativeTests.test_tk_lost_reply_retains_exact_head_after_restart',
-    'test_watcher_restart_native.WatcherRestartNativeTests.test_tk_saved_retry_finishes_with_zero_interaction',
-    'test_watcher_restart_native.WatcherRestartNativeTests.test_tk_tray_exit_waits_for_exact_active_upload',
     'test_watcher_utc_preference.UtcPreferenceTests.test_changes_are_immediate_and_latest_intent_wins',
     'test_watcher_utc_preference.UtcPreferenceTests.test_confirmed_off_clears_only_matching_restart_marker',
     'test_watcher_utc_preference.UtcPreferenceTests.test_inherited_matching_off_marker_survives_failed_storage',
@@ -594,33 +619,25 @@ const AUDIT_WINAPP_WATCHER_LIVENESS_TEST_IDS = [
     'test_watcher_utc_preference.UtcPreferenceTests.test_reset_queues_off_but_explicit_later_on_can_supersede',
     'test_watcher_utc_preference.UtcPreferenceTests.test_start_error_after_target_entry_keeps_the_live_writer',
     'test_watcher_utc_preference.UtcPreferenceTests.test_unknown_stale_on_repairs_off_and_passively_recovers',
-    'test_windows_startup.StartupPreferenceTests.test_blocked_and_failed_switch_saves_preserve_saved_state',
-    'test_windows_startup.StartupPreferenceTests.test_startup_registration_runs_off_tk_and_reports_on_tk',
-    'test_windows_startup.StartupPreferenceTests.test_startup_switch_saves_only_the_selected_preference',
+
 ];
 
 /**
  * Assign the single Watcher registry to exact native qualification jobs.
  *
- * @return array{core:list<string>,qt-first:list<string>,qt-second:list<string>,restart-qt:list<string>,restart-tk:list<string>} Disjoint ordered IDs for shared, Qt widget and per-backend restart coverage.
+ * @return array{core:list<string>,qt-first:list<string>,qt-second:list<string>,restart-qt:list<string>} Disjoint ordered IDs for shared and Qt widget/restart coverage.
  */
 function audit_winapp_watcher_liveness_partitions(): array
 {
     $core = [];
     $qt = [];
     $qtRestart = [];
-    $tkRestart = [];
     foreach (AUDIT_WINAPP_WATCHER_LIVENESS_TEST_IDS as $id) {
         if (
             str_starts_with($id, 'test_watcher_restart_native.WatcherRestartNativeTests.test_qt_')
             || str_starts_with($id, 'test_import_pause_native.ImportPauseNativeTests.test_qt_')
         ) {
             $qtRestart[] = $id;
-        } elseif (
-            str_starts_with($id, 'test_watcher_restart_native.WatcherRestartNativeTests.test_tk_')
-            || str_starts_with($id, 'test_import_pause_native.ImportPauseNativeTests.test_tk_')
-        ) {
-            $tkRestart[] = $id;
         } elseif (
             str_starts_with($id, 'test_qt_backend.QtBackendTests.')
             || str_starts_with($id, 'test_qt_backend_preference_worker.QtBackendPreferenceWorkerTests.')
@@ -640,9 +657,7 @@ function audit_winapp_watcher_liveness_partitions(): array
         'core' => $core,
         'qt-first' => array_slice($qt, 0, $split),
         'qt-second' => array_slice($qt, $split),
-        // Each backend retains its real retry floors and separate child launches.
         'restart-qt' => $qtRestart,
-        'restart-tk' => $tkRestart,
     ];
 }
 
@@ -667,7 +682,9 @@ function audit_winapp_is_watcher_liveness_selection(?array $ids): bool
  * individual test coverage. Invalid or incomplete documents return no trusted
  * per-test counts and include a stable reason for the audit task.
  * The default requires complete discovery; only an explicit diagnostic caller
- * may require the narrower native-viewer pattern instead.
+ * may require the narrower native-viewer pattern instead. Baseline-free
+ * portable partition reports use the explicit portable-whole-class-v1 marker
+ * and bind their top-level canonical IDs to the exact partition union.
  *
  * @param array<string,mixed> $report Untrusted schema-1 object with exactly `schema_version:int`, `successful:bool`, `runtime:{python_version:string,python_implementation:string,platform:string,executable:string,suite_settings:{start_directory:'winapp/tests',pattern:'test_*.py'|'test_native_gallery_*.py',runner:'unittest.TextTestRunner',verbosity:1}}`, `counts:{total:int,passed:int,failed:int,errors:int,skipped:int,expected_failures:int,unexpected_successes:int,subtest_failures:int,subtest_errors:int,subtest_skips:int,fixture_errors:int,fixture_skips:int}`, `tests:list<{id:string,status:'PASS'|'FAIL'|'ERROR'|'SKIP'|'EXPECTED_FAILURE'|'UNEXPECTED_SUCCESS',duration_seconds:int|float,reason:?string,subtests:list<{id:string,status:'FAIL'|'ERROR'|'SKIP',reason:string}>}>`, `fixture_errors:list<{phase:'setUpClass'|'tearDownClass'|'setUpModule'|'tearDownModule',id:string,reason:string}>` and same-shaped `fixture_skips`; partitioned mode additionally requires one ordered process record per configured partition and complete proof identity lists.
  * @return array{valid:bool,reason:?string,successful:?bool,runtime:array{python_version:string,python_implementation:string,platform:string,executable:string,suite_settings:array{start_directory:string,pattern:string,runner:string,verbosity:int}}|null,counts:array{total:int,passed:int,failed:int,errors:int,skipped:int,expected_failures:int,unexpected_successes:int,subtest_failures:int,subtest_errors:int,subtest_skips:int,fixture_errors:int,fixture_skips:int},tests:list<array{id:string,status:string,reason:?string,duration_seconds:float,subtests:list<array{id:string,status:string,reason:string}>}>,fixture_errors:list<array{phase:string,id:string,reason:string}>,fixture_skips:list<array{phase:string,id:string,reason:string}>,partition_processes?:list<array{partition:int,test_count:int,exit_code:?int,timed_out:bool,duration_seconds:float,report_present:bool,report_valid:bool,report_successful:?bool,coverage_complete:bool,expected_test_ids:list<string>,observed_test_ids:list<string>}>,partition_proof?:array{partition_count:int,complete:bool,exact_union:bool,expected_test_ids:list<string>,observed_test_ids:list<string>,total_duration_seconds:int|float,delegated_test_ids?:list<string>,canonical_test_ids?:list<string>,windows_segment?:'first'|'second'}|null,gaps:list<string>} Validated schema-v1 evidence with calculated counts and coverage.
@@ -688,6 +705,11 @@ function audit_validate_winapp_report(
     ?string $partitionSegment = null,
 ): array
 {
+    $reportSchemaVersion = $report['schema_version'] ?? null;
+    $retirementSchema = $partitioned && $reportSchemaVersion === 2;
+    $portableWholeClassProof = $partitioned
+        && $reportSchemaVersion === 1
+        && array_key_exists('plan_mode', $report);
     $emptyCounts = [
         'total' => 0,
         'passed' => 0,
@@ -707,6 +729,7 @@ function audit_validate_winapp_report(
         $emptyCounts,
         $partitioned,
         $delegatedVisual,
+        $retirementSchema,
     ): array {
         $result = [
             'valid' => false,
@@ -724,6 +747,9 @@ function audit_validate_winapp_report(
         if ($partitioned) {
             $result['partition_processes'] = [];
             $result['partition_proof'] = null;
+            if ($retirementSchema) {
+                $result['baseline_inventory'] = null;
+            }
         }
         return $result;
     };
@@ -739,13 +765,30 @@ function audit_validate_winapp_report(
     if ($partitioned) {
         $expectedTopKeys[] = 'partition_processes';
         $expectedTopKeys[] = 'partition_proof';
+        if ($retirementSchema) {
+            $expectedTopKeys[] = 'baseline_inventory';
+            $expectedTopKeys[] = 'source_sha';
+        }
+        if ($portableWholeClassProof) {
+            $expectedTopKeys[] = 'plan_mode';
+            $expectedTopKeys[] = 'canonical_test_ids';
+        }
     }
     $actualTopKeys = array_keys($report);
     sort($expectedTopKeys, SORT_STRING);
     sort($actualTopKeys, SORT_STRING);
     if (
         $actualTopKeys !== $expectedTopKeys
-        || ($report['schema_version'] ?? null) !== 1
+        || ($portableWholeClassProof
+            && ($report['plan_mode'] !== 'portable-whole-class-v1'
+                || $nativeOnly
+                || $delegatedVisual
+                || $selectedTestIds !== null
+                || $partitionCount !== null
+                || $partitionSegment !== null))
+        || ($partitioned
+            ? !in_array($reportSchemaVersion, [1, 2], true)
+            : $reportSchemaVersion !== 1)
     ) {
         return $invalid('missing-or-unsupported-report-schema');
     }
@@ -783,6 +826,8 @@ function audit_validate_winapp_report(
         if ($delegatedVisual) {
             $expectedProofKeys[] = 'delegated_test_ids';
             $expectedProofKeys[] = 'canonical_test_ids';
+        } elseif ($retirementSchema) {
+            $expectedProofKeys[] = 'canonical_test_ids';
         }
         if ($partitionSegment !== null) {
             $expectedProofKeys[] = 'windows_segment';
@@ -814,17 +859,21 @@ function audit_validate_winapp_report(
             return $invalid('invalid-partition-test-identities');
         }
         $delegatedIds = [];
-        $canonicalIds = [];
+        $canonicalIds = $portableWholeClassProof
+            ? ($report['canonical_test_ids'] ?? null)
+            : ($rawProof['canonical_test_ids'] ?? $expectedIds);
+        if (($retirementSchema || $delegatedVisual || $portableWholeClassProof)
+            && (!is_array($canonicalIds) || !array_is_list($canonicalIds)
+                || count(array_filter($canonicalIds, 'is_string')) !== count($canonicalIds)
+                || count($canonicalIds) !== count(array_unique($canonicalIds)))) {
+            return $invalid('invalid-canonical-test-identities');
+        }
         if ($delegatedVisual) {
             $delegatedIds = $rawProof['delegated_test_ids'] ?? null;
-            $canonicalIds = $rawProof['canonical_test_ids'] ?? null;
             if (!is_array($delegatedIds) || !array_is_list($delegatedIds)
-                || !is_array($canonicalIds) || !array_is_list($canonicalIds)
                 || count(array_filter($delegatedIds, 'is_string')) !== count($delegatedIds)
-                || count(array_filter($canonicalIds, 'is_string')) !== count($canonicalIds)
                 || $delegatedIds === []
                 || count($delegatedIds) !== count(array_unique($delegatedIds))
-                || count($canonicalIds) !== count(array_unique($canonicalIds))
                 || count($canonicalIds) !== count($expectedIds) + count($delegatedIds)
                 || count(array_unique(array_merge($expectedIds, $delegatedIds)))
                     !== count($canonicalIds)
@@ -840,6 +889,12 @@ function audit_validate_winapp_report(
                     return $invalid('unexpected-delegated-visual-test-class');
                 }
             }
+        } elseif (($retirementSchema || $portableWholeClassProof)
+            && (array_diff($expectedIds, $canonicalIds) !== []
+            || ($partitionSegment === null
+                && (count($canonicalIds) !== count($expectedIds)
+                    || array_diff($canonicalIds, $expectedIds) !== [])))) {
+            return $invalid('canonical-test-inventory-mismatch');
         }
         $exactUnion = count($expectedIds) > 0
             && count($expectedIds) === count(array_unique($expectedIds))
@@ -851,6 +906,7 @@ function audit_validate_winapp_report(
         $partitionExpectedIds = [];
         $partitionObservedIds = [];
         $classOwners = [];
+        $qtBackendIdsByOwner = [];
         $restartClass = 'test_watcher_restart_native.WatcherRestartNativeTests';
         $restartLateMethods = [
             'test_qt_late_saved_finish_recovers_inside_responsive_shell',
@@ -920,7 +976,11 @@ function audit_validate_winapp_report(
                     return $invalid('invalid-partition-test-identities');
                 }
                 $classId = substr($testId, 0, $separator);
-                if ($classId === $restartClass) {
+                if ($classId === AUDIT_WINAPP_QT_BACKEND_SPLIT_CLASS) {
+                    $qtBackendIdsByOwner[$index + 1][] = $testId;
+                }
+                if (!$retirementSchema && !$portableWholeClassProof
+                    && $classId === $restartClass) {
                     $methodId = substr($testId, $separator + 1);
                     $subgroup = in_array($methodId, $restartLateMethods, true)
                         ? 'late'
@@ -935,14 +995,23 @@ function audit_validate_winapp_report(
                 $classOwners[$classId] ??= [];
                 $classOwners[$classId][$index + 1] = true;
                 if (count($classOwners[$classId]) > 1) {
-                    // Only the two ordered viewer slices can share a class.
-                    $viewerChildren = array_keys($classOwners[$classId]);
-                    sort($viewerChildren, SORT_NUMERIC);
-                    $viewerSplit = str_starts_with(
-                        $classId, 'test_native_gallery_viewer.',
-                    ) && $viewerChildren === [1, 2];
-                    if (!$viewerSplit) {
-                        return $invalid('partition-split-test-class');
+                    $retirementQtSplit = $retirementSchema
+                        && $classId === AUDIT_WINAPP_QT_BACKEND_SPLIT_CLASS;
+                    if ($retirementSchema || $portableWholeClassProof) {
+                        if (!$retirementQtSplit) {
+                            return $invalid('partition-split-test-class');
+                        }
+                    } else {
+                        // Archived schema-one reports may contain the retired
+                        // two-child Tk viewer split.
+                        $viewerChildren = array_keys($classOwners[$classId]);
+                        sort($viewerChildren, SORT_NUMERIC);
+                        $viewerSplit = str_starts_with(
+                            $classId, 'test_native_gallery_viewer.',
+                        ) && $viewerChildren === [1, 2];
+                        if (!$viewerSplit) {
+                            return $invalid('partition-split-test-class');
+                        }
                     }
                 }
             }
@@ -959,11 +1028,51 @@ function audit_validate_winapp_report(
                 || !$processRecord['coverage_complete'];
             $partitionProcesses[] = $processRecord;
         }
+        if ($retirementSchema) {
+            $canonicalQtIds = array_values(array_filter(
+                $canonicalIds,
+                static fn(string $testId): bool => str_starts_with(
+                    $testId,
+                    AUDIT_WINAPP_QT_BACKEND_SPLIT_CLASS . '.',
+                ),
+            ));
+            $expectedQtChunks = audit_winapp_split_canonical_test_ids(
+                $canonicalQtIds,
+                AUDIT_WINAPP_QT_BACKEND_SPLIT_COUNT,
+            );
+            if ($expectedQtChunks === null) {
+                return $invalid('invalid-qt-backend-class-chunk-plan');
+            }
+            $actualQtChunks = array_values($qtBackendIdsByOwner);
+            $canonicalQtPositions = array_flip($canonicalQtIds);
+            usort(
+                $actualQtChunks,
+                static fn(array $left, array $right): int =>
+                    ($canonicalQtPositions[$left[0]] ?? PHP_INT_MAX)
+                    <=> ($canonicalQtPositions[$right[0]] ?? PHP_INT_MAX),
+            );
+            $chunksMatch = $partitionSegment !== null
+                ? count(array_unique(array_map(
+                    static fn(array $chunk): string => json_encode($chunk, JSON_THROW_ON_ERROR),
+                    $actualQtChunks,
+                ))) === count($actualQtChunks)
+                    && array_reduce(
+                        $actualQtChunks,
+                        static fn(bool $valid, array $chunk): bool => $valid
+                            && in_array($chunk, $expectedQtChunks, true),
+                        true,
+                    )
+                : $actualQtChunks === $expectedQtChunks;
+            if (!$chunksMatch) {
+                return $invalid('invalid-qt-backend-class-chunks');
+            }
+        }
         $hasExactRestartGroups = isset(
             $restartSubgroupOwners['late'], $restartSubgroupOwners['other'],
         ) && $restartSubgroupOwners['late'] !== $restartSubgroupOwners['other'];
-        if ($partitionSegment === 'first'
-            ? $restartSubgroupOwners !== [] : !$hasExactRestartGroups) {
+        if (!$retirementSchema && !$portableWholeClassProof
+            && ($partitionSegment === 'first'
+            ? $restartSubgroupOwners !== [] : !$hasExactRestartGroups)) {
             return $invalid('partition-split-test-class');
         }
         $sortedExpectedIds = $expectedIds;
@@ -982,6 +1091,19 @@ function audit_validate_winapp_report(
         }
         $partitionFailure = $partitionFailure || !$partitionComplete;
         $partitionProof = $rawProof;
+        if ($retirementSchema) {
+            $retirementInventory = audit_winapp_validate_retirement_inventory(
+                is_array($report['baseline_inventory'] ?? null)
+                    ? $report['baseline_inventory'] : [],
+                $canonicalIds,
+                is_string($report['source_sha'] ?? null) ? $report['source_sha'] : null,
+            );
+            if (!$retirementInventory['valid']) {
+                return $invalid(
+                    'invalid-baseline-inventory:' . ($retirementInventory['reason'] ?? 'unknown'),
+                );
+            }
+        }
     }
     if (!is_bool($report['successful'])) {
         return $invalid('invalid-successful-flag');
@@ -1445,6 +1567,9 @@ function audit_validate_winapp_report(
     if ($partitioned) {
         $validated['partition_processes'] = $partitionProcesses;
         $validated['partition_proof'] = $partitionProof;
+        if ($retirementSchema) {
+            $validated['baseline_inventory'] = $retirementInventory;
+        }
     }
     return $validated;
 }

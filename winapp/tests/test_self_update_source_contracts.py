@@ -16,8 +16,8 @@ import unittest
 
 WINAPP = Path(__file__).resolve().parents[1]
 SOURCES = (
-    "uploader/self_update.py", "uploader/update_helper.py", "uploader/update_ui.py",
-    "tests/test_self_update.py", "tests/test_update_helper.py", "tests/test_update_ui.py",
+    "uploader/self_update.py", "uploader/update_helper.py", "uploader/qt_update.py",
+    "tests/test_self_update.py", "tests/test_update_helper.py",
     "tests/test_self_update_source_contracts.py",
 )
 

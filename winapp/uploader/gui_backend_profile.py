@@ -7,7 +7,7 @@
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 
-"""Verify retained work independently of desktop backend selection."""
+"""Verify retained work independently of the desktop interface."""
 
 from dataclasses import dataclass
 import math
