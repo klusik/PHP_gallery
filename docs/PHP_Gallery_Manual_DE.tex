@@ -3206,10 +3206,12 @@ zusammengesetzte Gestaltung simuliert Milchglas ohne echte Alphatransparenz oder
 Betriebssystem-Hintergrundunschärfe; Text bleibt klar und scharf, Eingabe- und
 Tabellenflächen bleiben deckend und kontrastreich. Für das gesamte Fenster wird
 keine Deckkraft
-gesetzt und es kommen keine Laufzeitabhängigkeiten hinzu. Ohne Pillow bleiben
-lesbare,
-flache ttk-Flächen sowie native Steuerelemente und der Quellmodus einschließlich
-\texttt{--once} unterstützt.
+gesetzt. Seit Version 2.2.0 verwendet WinApp ausschließlich Qt/PySide6
+als Desktop-Oberfläche. Das Standard-Installationspaket enthält Qt;
+Tk/Tcl, die Auswahl einer anderen Oberfläche und ein Tk-Rückfallmodus
+werden nicht mehr unterstützt. Aktualisierungen erhalten bestehende Profile
+und ausstehende Aufgaben. Der Quellmodus ohne GUI einschließlich
+\texttt{--once} bleibt verfügbar.
 Vor dem Scan prüft \texttt{--once} den gespeicherten Upload-Modus mit Windows
 Credential Manager. Ein bestätigtes älteres oder nicht migriertes Profil kann
 den API-Schlüssel verwenden; verknüpfte, erstmalige, unbekannte oder nicht

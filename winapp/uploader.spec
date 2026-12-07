@@ -27,6 +27,7 @@ analysis = Analysis(
         (str(source / "VERSION"), "."),
         *report_data,
     ],
+    excludes=["tkinter", "_tkinter", "PIL.ImageTk"],
     hiddenimports=[
         "pystray._win32",
         "uploader.qt_application",

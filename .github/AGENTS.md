@@ -7,6 +7,20 @@ These rules also apply to CI/audit/evidence owners under scripts/ and tests/.
 The root branch authorization and prohibition on agent develop/main writes apply
 throughout. Feature edits never authorize themselves as protected CI authority.
 
+## WinApp Qt-only qualification
+
+Apply the [Qt-only runtime policy](../docs/WINAPP_GUI_BACKENDS.md#development-and-support-policy)
+to active workflows and evidence. Remove discovered Tk/Tcl setup, selectors,
+fixtures, benchmark invocations and fallback qualification in the same change.
+Preserve historical baseline IDs and immutable evidence for retirement or
+upgrade checks; never make obsolete Tk paths part of current qualification.
+Exercise affected native Qt and shared tests through the central audit, retain
+exact identities, and do not count skipped Qt cases or missing reports as a
+native pass. Hosted BASIC must run the whole-tree `python-import-policy`
+suite before the retained BASIC profile; both must pass. Preserve its separate
+JSON evidence and keep the shared FULL source-contract owner blocking. Do not
+allowlist retired imports, weaken coverage or change historic report identities.
+
 ## Current operational sequence
 
 1. Finish source, tests, permanent docs and membership staging; commit and push

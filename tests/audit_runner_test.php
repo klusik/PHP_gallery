@@ -268,7 +268,7 @@ audit_test_assert(
         'js-lint',
         'source-documentation-changed',
     ],
-    'Basic must run only PHP/JavaScript syntax and changed named-declaration documentation.',
+    'The retained BASIC report must contain PHP/JavaScript syntax and changed named-declaration documentation; the hosted precheck owns the absolute Python policy.',
 );
 audit_test_assert(
     count(array_intersect($profiles['basic'], [
@@ -282,7 +282,15 @@ audit_test_assert(
         'source-policy-changed',
         'python-import-policy',
     ])) === 0,
-    'Basic must not run regression, runtime, inventory, policy, browser, WinApp, or manifest suites.',
+    'The retained BASIC profile must not run regression, runtime, inventory, policy, browser, WinApp, or manifest suites.',
+);
+$basicWorkflow = str_replace("\r\n", "\n", (string) file_get_contents(
+    dirname(__DIR__) . '/.github/workflows/candidate-preparation.yml',
+));
+audit_test_assert(
+    str_contains($basicWorkflow, "set -euo pipefail\n          php scripts/audit.php --suite=python-import-policy\n          php scripts/audit.php --profile=basic --changed")
+        && str_contains($basicWorkflow, 'cache/test-audit/**/python-import-policy.json'),
+    'Hosted BASIC must fail on the whole-tree import and Qt-only gate before publishing source qualification; retain its report.',
 );
 audit_test_assert(
     in_array('php-regression', $profiles['full'], true)

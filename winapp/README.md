@@ -3331,7 +3331,12 @@ native form, menu and table controls. Qt Quick provides the retained scene
 graph used by the photo gallery and Lightbox. Shared domain workers publish
 bounded, generation-checked updates to their Qt presentation owners. Installer
 and source-mode checks qualify the same Qt runtime; the desktop build contains
-no Tcl/Tk interpreter, resources or fallback UI.
+no Tcl/Tk interpreter, resources or fallback UI. Qt/PySide6 is the sole
+supported desktop GUI for all features, maintenance and tests. The
+[binding Qt-only policy](../docs/WINAPP_GUI_BACKENDS.md#development-and-support-policy)
+requires removal of discovered retired Tk remnants in the same change, with
+needed behavior and regression coverage moved to Qt/shared owners. Preserve
+existing user profiles and historical evidence, not the retired runtime.
 
 ## Source organization
 

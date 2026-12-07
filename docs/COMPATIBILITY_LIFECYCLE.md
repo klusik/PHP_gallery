@@ -1,5 +1,12 @@
 # Compatibility lifecycle and retirement register
 
+**Current WinApp policy:** Qt/PySide6 is the only supported desktop GUI.
+The [binding Qt-only policy](WINAPP_GUI_BACKENDS.md#development-and-support-policy)
+supersedes all previous Tk maintenance, backend preference and fallback rules.
+Older Tk-specific entries below are historical evidence, not authorization
+to execute or preserve a retired UI. Preserve data and shared compatibility
+contracts; remove discovered retired implementation remnants in the same change.
+
 ## AI claim recovery
 
 The upload automation controller and shared WinApp AI worker own the optional
@@ -113,33 +120,26 @@ smoothness; those acceptance results remain unknown until exercised on the
 target installation. Both renderer paths remain supported under their existing
 retirement requirements.
 
-## WinApp desktop backend preference and startup recovery
+## WinApp desktop startup and upgrade recovery
 
-The core source requirements support headless Linux CLI processes. The WinApp
-launcher omits the optional tray binding when the shell has neither an X display
-nor an explicit pystray backend, since the library's Xorg import opens a display.
-This is a supported deployment mode for the WinApp launcher. Native tray
-integration remains available on desktop launches with a suitable tray backend.
+The core source requirements support headless Linux CLI processes. Native
+tray integration remains available on suitable desktop hosts. Qt/PySide6 is
+the only supported desktop runtime. The launcher ignores legacy
+`ui-backend.json` without rewriting or deleting it. It has no toolkit selector,
+one-launch backend override or alternate desktop fallback.
 
-WinApp defaults to Qt when the independent `ui-backend.json` preference is
-missing, malformed or unreadable. Its two existing identifiers preserve
-valid saved choices. Backend selection is independent of credentials,
-queues and upload configuration. The one-launch
-CLI option leaves the saved selection alone. The desktop launcher owns the
-bounded, nonce-bound Qt startup. It verifies the shared configuration before
-handoff and requires child exit before a fresh fallback. Unreadable or damaged
-configuration is reported before launching a GUI backend. Qt absence,
-incompatible drivers and failed startup retain Legacy Tk and CLI operation.
-Both backends can resume an admitted Watcher from the exact installed update
-ticket. The Qt launcher logs unverified recovery evidence and still opens Qt.
-It withholds local Watcher and Import writers when the work inspection fails.
-Legacy Tk remains an explicit compatibility choice for older continuations
-and pending work. Keep the Tk runtime fallback for missing or incompatible Qt
-libraries and graphics plugins. Qt/PySide6 leads active GUI development. Tk
-maintenance covers critical faults, actual regressions, shared compatibility
-and safe migration. A separate retirement decision requires evidence that
-existing profiles, admitted work and supported critical workflows can move
-safely, with an appropriate fallback or recovery path.
+The desktop launcher owns bounded, nonce-bound Qt startup and verifies the
+shared configuration before handoff. Qt absence or failed initialization
+reports a repair/reinstall error; it never starts Tk. Headless CLI operation
+remains independent. The Qt launcher can open safe read-only views while
+withholding local Watcher and Import writers when accepted-work inspection
+fails. An admitted Watcher resumes only with the exact installed update ticket,
+verified target, queue and checkpoint. Existing credentials, histories and
+durable work must survive upgrades. Retired Tk code is not required for
+migration, recovery or compatibility.
+
+The following incident records document earlier versions and their retained
+profile safety requirements; old toolkit behavior is not a supported path.
 
 An installed WinApp 2.0.5 report showed the retained-work fallback notice again
 after restart. The underlying journal evidence was unavailable. A disposable
@@ -153,10 +153,9 @@ accepted target to recover, so it remains on disk without withholding the
 upload commands.
 [WinApp composition and evidence](WINAPP_GUI_BACKENDS.md).
 
-WinApp command Help uses navigation instructions when the native menu owns
-its own interaction. Qt macOS retains its system menu, and Legacy Tk keeps
-the existing menu and grab owners. The fallback stays supported for these
-toolkit paths. Usage and physical display evidence on the affected Windows and
+WinApp command Help uses navigation instructions when the native Qt menu owns
+its own interaction. Qt macOS retains its system menu and path guidance when
+programmatic menu reveal is unavailable. Usage and physical display evidence on the affected Windows and
 macOS configurations are recorded with the candidate. A replacement needs the
 same successful navigation and cleanup with an actual native display.
 [WinApp command discovery](WINAPP_COMMAND_HELP.md)
@@ -176,20 +175,25 @@ The normal gallery transport remains the disk-cache owner. A remote decoded
 frame can return to the viewport only with independent RAM reuse permission
 and current publication proof. Legacy transient reads keep their original
 no-reuse policy. Refresh, disconnect and grant expiry retire the old
-scene and CPU cache. The CPU budget is shared with Tk and visible texture
-admission stays viewport-bounded.
+scene and CPU cache. The CPU budget and visible texture admission remain
+bounded by the current Qt owners.
 
 Native offline reconnect keeps the original legacy global or issuer-scoped
 rolling hint and the same vault owner. An earlier credential may be rotated
 only for its verified installation, account and scope. Explicit reapproval
 also requires the saved upload gallery. Where a modern hint owns the same
 vault slot, the historical hint cannot replace or purge it. Exceptional
-checkpoint fallback and the Tk startup path in the common installer remain
-supported. Current macOS EDR source and lifecycle fixtures qualify bounded decode, screen
+checkpoint recovery uses the Qt launcher without another GUI toolkit.
+Current macOS EDR source and lifecycle fixtures qualify bounded decode, screen
 capability decisions and SDR fallback. Physical HDR presentation remains a
 distinct acceptance condition. [WinApp qualification](WINAPP_GUI_BACKENDS.md).
 
-## Experimental Canvas gallery renderer and native fallback
+## Experimental Canvas gallery renderer and native fallback (historical)
+
+This section records the pre-2.2.0 Tk renderer experiment and its former
+retirement criteria. Both Tk renderers and their selector have been retired.
+Its defaults, fallback instructions and measurement gates no longer govern
+current WinApp development. Keep the evidence, not the implementation.
 
 Owners: WinApp native gallery viewer, the bounded Canvas grid presentation helper,
 and the shared UI theme. Issue #399 adds a retained Canvas renderer. The strict

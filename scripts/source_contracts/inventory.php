@@ -42,9 +42,10 @@ function source_provenance_exclusions(): array
  * Discover source, retaining exclusion and format accounting without following links.
  * Excluded trees are pruned before recursion. Other formats are counted by path only.
  * @param string $root Repository or disposable fixture root.
+ * @param list<string> $additionalExtensions Explicit extra formats for specialized policy consumers.
  * @return array{files:array<string,string>,other_formats:array<string,int>,excluded:array<string,string>,provenance:array<string,array{origin:string,license:string}>} Source paths mapped to contents, other-format extension counts, excluded paths with reasons and preserved third-party attribution.
  */
-function inventory(string $root): array
+function inventory(string $root, array $additionalExtensions = []): array
 {
     $root = rtrim(str_replace('\\', '/', realpath($root) ?: $root), '/');
     $excludedDirectories = source_excluded_directories();
@@ -70,6 +71,7 @@ function inventory(string $root): array
         'tex',
         'htaccess',
     ];
+    $extensions = array_merge($extensions, $additionalExtensions);
     $excluded = [];
     $thirdParty = source_provenance_exclusions();
     $provenance = [];

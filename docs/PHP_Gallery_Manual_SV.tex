@@ -2964,9 +2964,11 @@ glasinspirerad grafik för kort, sidfot och pillformade knappar. Den sammansatta
 stilen simulerar frostat glas utan verklig alfatransparens eller oskärpa från
 operativsystemet; texten förblir skarp, medan inmatnings- och tabellområden
 förblir ogenomskinliga och kontrastrika. Ingen opacitet för hela fönstret
-används och inga
-körningsberoenden läggs till. Utan Pillow finns läsbara, platta ttk-ytor kvar;
-inbyggda kontroller samt källäget, inklusive \texttt{--once}, stöds fortfarande.
+används. Från version 2.2.0 använder WinApp endast Qt/PySide6 som grafiskt
+skrivbordsgränssnitt. Standardinstallationen innehåller Qt; Tk/Tcl, byte av
+grafiskt gränssnitt och reservstart med Tk stöds inte längre.
+Uppdateringar bevarar befintliga profiler och kvarstående arbete.
+Källäget utan grafiskt gränssnitt, inklusive \texttt{--once}, stöds fortfarande.
 Före skanning kontrollerar \texttt{--once} sparat uppladdningsläge med Windows
 Credential Manager. Ett verifierat äldre eller omigrerat konto kan använda
 API-nyckeln; länkat, första, okänt eller otillgängligt läge ger felkod utan

@@ -5,15 +5,20 @@
 **User need → desired user experience → interaction design → architecture →
 technical implementation.** All developers and agents must apply the
 [product design contract](docs/PRODUCT_DESIGN_PRINCIPLES.md) in proposals,
-implementation, and review across the web, Admin, WinApp (Tk and Qt),
+implementation, and review across the web, Admin, WinApp (Qt-only),
 and future apps. Define intent, the mental model, invariants and UX evidence.
 Recover safe work automatically and preserve authorization and data.
 
-## WinApp Qt-first (Binding)
+## WinApp Qt-only (Binding)
 
-Prioritize Qt/PySide6. Keep domain logic shared and reserve Tk work for
-critical maintenance and compatibility. Follow the
-[backend strategy](docs/WINAPP_GUI_BACKENDS.md#development-and-support-policy).
+Qt/PySide6 is the sole supported desktop GUI. Never implement, maintain or
+reintroduce Tk/Tcl (including tkinter, ttk, selectors, fallbacks and adapters).
+During any task, if a retired Tk remnant is discovered, remove it in the same
+change; port still-needed behavior/tests to Qt or shared owners. Do not defer
+cleanup merely because it was not the original task. Preserve user data,
+upgrade compatibility, historical evidence and explicit negative checks.
+Update affected callers, tooling, tests and docs. Follow the
+[Qt-only policy](docs/WINAPP_GUI_BACKENDS.md#development-and-support-policy).
 
 ## Authoring Contract (Read Before Editing)
 

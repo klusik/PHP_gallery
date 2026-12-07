@@ -2822,9 +2822,11 @@ sklo
 bez skutečné průhlednosti alfa nebo rozostření pozadí operačního systému; text
 zůstává ostrý a~plochy polí a~tabulek zůstávají neprůhledné a~kontrastní.
 Nepoužívá se
-průhlednost celého okna a~nepřidávají se běhové závislosti. Bez Pillow zůstávají
-čitelné ploché styly ttk a~nativní ovládací prvky i~zdrojový režim včetně
-\texttt{--once} zůstávají podporované.
+průhlednost celého okna. Od~verze 2.2.0 používá WinApp výhradně grafické
+rozhraní Qt/PySide6. Standardní instalátor obsahuje Qt; Tk/Tcl, přepínání
+grafického rozhraní ani náhradní spuštění Tk už nejsou podporovány.
+Aktualizace zachovávají existující profily a~rozpracované úlohy.
+Bezobslužný zdrojový režim včetně \texttt{--once} zůstává podporovaný.
 Před skenem \texttt{--once} ověřuje uložený režim pomocí Windows Credential
 Manageru. Ověřený starší či nemigrovaný profil může použít API klíč; propojený,
 první, neznámý či nedostupný stav skončí nenulovým kódem bez skenu. Tato

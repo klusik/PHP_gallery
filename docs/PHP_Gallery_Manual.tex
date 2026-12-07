@@ -2845,9 +2845,10 @@ and~pill-button artwork. This~composited treatment simulates frosted glass
 without true alpha transparency or~operating-system backdrop blur; text stays
 sharp, and~input and~table surfaces stay solid and~high-contrast. It~uses
 no~whole-window
-opacity and~adds no~runtime dependencies. Without Pillow, readable flat ttk
-surfaces remain, and~native controls and~source-mode operation, including
-\texttt{--once}, stay supported.
+opacity. WinApp 2.2.0 and~later use Qt/PySide6 as~the~only desktop GUI.
+The~standard installer includes Qt; Tk/Tcl, backend switching and~a~Tk fallback
+are no~longer supported. Upgrades preserve existing profiles and~retained work.
+Headless source-mode operation, including \texttt{--once}, remains supported.
 Windows prefers the~installed Segoe UI Variable Text or~Segoe UI Variable
 font, with Segoe UI and~the~system font as~fallbacks. Shared text styles preserve Windows
 font smoothing; fixed-width diagnostics stay monospaced. Common control,

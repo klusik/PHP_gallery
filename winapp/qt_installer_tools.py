@@ -710,6 +710,23 @@ def system_only_environment(environment: dict[str, str]) -> dict[str, str]:
     return environment
 
 
+def retired_tk_payload_name(name: str) -> bool:
+    """Identify retired Tk module, library and resource path components.
+
+    Args:
+        name (str): Single runtime file or directory basename.
+
+    Returns:
+        bool: True for a Tcl/Tk payload component.
+    """
+    normalized = name.lower()
+    return (
+        normalized.startswith(("tkinter", "_tkinter", "tcl", "_tcl_data", "_tk_data", "pil.imagetk"))
+        or re.match(r"^(?:lib)?(?:tk|tcl)\d", normalized) is not None
+        or normalized in ("init.tcl", "tk.tcl")
+    )
+
+
 def verify_installation(
     setup: Path, work: Path, environment: dict[str, str], *, version: str,
     evidence: Path | None = None,
@@ -741,10 +758,10 @@ def verify_installation(
         application, work, runtime_env, version=version,
         diagnostic_directory=diagnostics,
     )
-    runtime_paths = tuple((installed / '_internal').rglob('*'))
+    runtime_paths = tuple(installed.rglob('*'))
     forbidden = tuple(path for path in runtime_paths if any(
-        part.lower().startswith(('tkinter', '_tkinter', 'tcl', 'tk8'))
-        for part in path.parts
+        retired_tk_payload_name(part)
+        for part in path.relative_to(installed).parts
     ))
     if forbidden:
         raise RuntimeError('The installed Qt runtime contains retired Tcl/Tk files: '

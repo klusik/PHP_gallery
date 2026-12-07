@@ -1,5 +1,12 @@
 # WinApp stabilization evidence (issue #458)
 
+**Historical evidence:** The Tk/Qt transition and Qt-first acceptance criteria
+below describe the pinned versions and their original qualification. They
+are not current support or implementation instructions. WinApp is Qt-only;
+remove discovered retired Tk remnants in the same change and preserve shared
+behavior, historical results and upgrade data under the binding
+[Qt-only policy](WINAPP_GUI_BACKENDS.md).
+
 ## Scope and evidence labels
 
 This document records the source audit at immutable `develop` baseline

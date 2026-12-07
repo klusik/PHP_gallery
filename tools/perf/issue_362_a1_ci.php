@@ -34,7 +34,6 @@ require_once dirname(__DIR__, 2) . '/tests/support/gallery_workflow_safety.php';
 
 try {
     if (!in_array($argv, [
-        [$argv[0]],
         [$argv[0], '--thumbnail-batch'],
         [$argv[0], '--tree-catalogue'],
     ], true)) {
@@ -87,7 +86,7 @@ try {
     $owner = match ($argv[1] ?? null) {
         '--thumbnail-batch' => '/issue_362_b2_http.php',
         '--tree-catalogue' => '/issue_362_c1_tree.php',
-        default => '/issue_362_a1_http.php',
+        default => throw new RuntimeException('The retired Tk A1 benchmark has no active entrypoint.'),
     };
     require __DIR__ . $owner;
 } catch (Throwable $error) {

@@ -43,6 +43,21 @@ import qt_installer_tools as INSTALLER_TOOLS
 class InstallerBuildTests(unittest.TestCase):
     """A failed tool must never publish a partial installer or retain staging."""
 
+    def test_retired_tk_payload_names(self) -> None:
+        """Reject legacy native files and resource directories without Qt false positives.
+
+        Returns:
+            None: Known Tcl/Tk layouts are detected case-insensitively.
+        """
+        for name in (
+            "_tkinter.pyd", "tkinter", "PIL.ImageTk.pyc", "tcl86t.dll",
+            "tk90.dll", "tk9.0", "tcl9.0", "_tcl_data", "_tk_data",
+            "libtk9.0.so", "libtcl8.6.dylib", "init.tcl", "tk.tcl",
+        ):
+            self.assertTrue(INSTALLER_TOOLS.retired_tk_payload_name(name), name)
+        for name in ("PySide6", "Qt6Core.dll", "QtQuick", "Qml", "ticket.json"):
+            self.assertFalse(INSTALLER_TOOLS.retired_tk_payload_name(name), name)
+
     def test_requirements_keep_core_independent_and_build_complete(self) -> None:
         """Keep Qt out of core while constraining every standard build path.
 
@@ -381,7 +396,7 @@ class InstallerBuildTests(unittest.TestCase):
                     self.assertEqual("uploader.spec", Path(command[-1]).name)
                     self.assertEqual(str(work / "version-info.txt"), kwargs["env"]["PHP_GALLERY_VERSION_RESOURCE"])
                     spec = (BUILD.WINAPP_DIR / "uploader.spec").read_text(encoding="utf-8")
-                    self.assertNotIn('"tkinter"', spec)
+                    self.assertIn('excludes=["tkinter", "_tkinter", "PIL.ImageTk"]', spec)
                     for required in ('"uploader.qt_application"', 'collect_all("reportlab")',
                                      '"runtime/simconnect"', 'exclude_binaries=True', 'bundle = COLLECT('):
                         self.assertIn(required, spec)

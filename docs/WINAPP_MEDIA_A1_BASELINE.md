@@ -5,6 +5,8 @@
 **Source reviewed:** `develop` at `1c1e2e9145cd92cb2f0ee731da5655c900d4d3e1` (PHP Gallery 1.0.10, 2026-11-10)  
 **Status:** A1 partial execution. Current-source audit and reproducible isolated PHP CLI subcomponent measurements are completed; end-to-end WinApp/API/MariaDB/WEDOS baseline remains **UNKNOWN** and A1 is **NOT COMPLETE**.
 
+**Retirement note (Qt-only):** This is historical A1 evidence, not an active qualification route. The Tk-dependent connected A1 client, HTTP driver and mutation helper were retired; their exact source remains in [the pre-retirement commit](https://github.com/klusik/PHP_gallery/tree/1fdc5105e745e451fbadd598ca03347c2d43b373/tools/perf). The shared seed and the active thumbnail-batch/tree-catalogue provisioner remain available. Current Qt and shared-domain tests own ongoing coverage.
+
 ## Goal and boundaries
 
 A1 must establish a reproducible baseline before choosing a new thumbnail transport, changing a server cache, or adding significant instrumentation. The primary questions are:

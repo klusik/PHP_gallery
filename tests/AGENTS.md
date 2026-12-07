@@ -10,6 +10,15 @@ selection. Root CI-first rules override example commands; do not run local test
 loops by default. Cover behavior with focused existing owners where practical;
 require a browser/database only when the behavior needs one.
 
+## WinApp Qt-only tests
+
+WinApp has one desktop GUI: Qt/PySide6. Remove discovered retired Tk fixtures,
+selectors, mocks and active test routes in the same change. Move still-needed
+behavioral assertions to the Qt or toolkit-independent owner; do not discard
+coverage, alter historical inventories or relax qualification to hide failures.
+Retain negative assertions forbidding Tk and exact predecessor/upgrade evidence.
+See the [Qt-only policy](../docs/WINAPP_GUI_BACKENDS.md).
+
 ## Fixture ownership and evidence
 
 - Load the actual source owner before its first assertion. Keep shared source

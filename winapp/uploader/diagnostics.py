@@ -168,7 +168,7 @@ _SAFE_PHOTOS_EXCEPTION_TYPES = frozenset({
     "LinkingResponseError", "LinkingRevisionUnsupported", "OSError",
     "RuntimeError", "ValueError", "TypeError", "TimeoutError",
     "ConnectionError", "IndexError", "KeyError", "OverflowError",
-    "EOFError", "TclError", "UnidentifiedImageError",
+    "EOFError", "UnidentifiedImageError",
     "DecompressionBombError", "PermissionError", "FileNotFoundError",
     "NotImplementedError", "AssertionError", "PhotosDecodeError",
     "error", "Exception",

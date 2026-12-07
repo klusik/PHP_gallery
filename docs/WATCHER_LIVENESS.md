@@ -1,5 +1,12 @@
 # WinApp Watcher Liveness
 
+**Historical audit and implementation evidence:** This record describes the
+pinned pre-2.2.0 source and later checkpoints. Tk owners, backend switches,
+fallbacks and test invocations in this record are retired. For current
+implementation and removal of discovered remnants, follow the binding
+[Qt-only policy](WINAPP_GUI_BACKENDS.md). Preserve the shared safety invariants
+and original evidence; do not restore obsolete GUI paths.
+
 ## Pinned baseline and scope
 
 This audit starts from `160c18c4f0969ba4d652880a2dfcf39f2c9c8852`, observed

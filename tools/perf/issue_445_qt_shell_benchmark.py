@@ -45,7 +45,7 @@ from uploader.dependency_versions import dependency_versions
 from PySide6.QtCore import QEvent, QEventLoop, QObject, Qt, QTimer, qVersion
 from PySide6.QtWidgets import QApplication, QWidget
 
-from uploader.capture_session import CaptureStatus
+from uploader.watcher.capture_session import CaptureStatus
 from uploader.import_commands import (
     ImportActions, ImportApproval, ImportEvents, ImportSource, ImportWorkerPort,
 )
@@ -53,7 +53,7 @@ from uploader.qt_application import QtWindow
 from uploader.qt_capture import QtCapture
 from uploader.qt_theme import apply_qt_theme
 from uploader.models import ImportJob, JsonValue
-from uploader.watch_queue import WatchQueueStore
+from uploader.watcher.queue import WatchQueueStore
 
 # Purpose: Keep one shell sample bounded to the established Issue 434 soak.
 # Type: int. Units: seconds. Scope: one Qt shell soak process.

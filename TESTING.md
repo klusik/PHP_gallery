@@ -2,31 +2,32 @@
 
 ## WinApp verification priorities
 
-Apply the [Qt-first support policy](docs/WINAPP_GUI_BACKENDS.md#development-and-support-policy).
-Run shared domain cases through their owning layer. Exercise the affected Qt
-entry points for new native behavior, including the user goal, exact
+Apply the binding [Qt-only support policy](docs/WINAPP_GUI_BACKENDS.md#development-and-support-policy).
+Qt/PySide6 is the sole supported desktop GUI. Run shared domain cases at their
+owning layer and exercise affected native Qt entry points for the user goal,
 intervention count, failure and recovery, preserved context and outcome.
-Qualify optional stress and endurance journeys primarily in Qt.
+Remove discovered Tk tests, adapters, fixtures, benchmarks and selectors in
+the same change; preserve necessary behavioral assertions under Qt or shared
+owners. Do not retain, restore or require a Tk fallback or backend switch.
+Keep exact retired-test manifests, predecessor upgrade evidence and negative
+checks. Historical dual-toolkit test descriptions and old suite names later
+in this guide record earlier releases; they are not current execution
+instructions.
 
-Keep the existing Tk regressions and mandatory upgrade, fallback and
-backend-switch checks in hosted GitHub Actions. Add focused Tk evidence for
-critical fixes, regressions or changed shared contracts that affect its
-adapter. Record deferred Tk parity and physical or manual limits alongside
-the exact candidate's results.
+Use hosted GitHub Actions and the central audit. Distinguish portable core
+coverage from native Qt results, and do not treat dependency skips, missing
+reports or historical success as qualification of a current native change.
+Record exact candidate SHA, platform limits, and retained profile/queue
+authority. Verify clean installation and in-place upgrades when affected.
 
 Command Help uses `test_help_search.py` for offline ranking, current metadata,
-context, shortcut search and locale cases. `test_command_help_gui.py` exercises
-the real Qt and Tk menu owners, navigation-only selection and search dismissal.
-The central WinApp suite discovers both. Hosted BASIC provides source feedback.
-Acquire native keyboard focus before sending keystrokes to a fixture and check
-where focus returns after dismissal. The Qt hover fixture delivers pointer
-motion through the window handle so the native event loop receives it on hosted
-desktops. Use the **WinApp diagnostics** UI
-regression profile for broad core Windows and Linux coverage. The `command-help`
-profile runs the shared and native Help cases with Qt and Tk on Windows and macOS.
-Use the gallery profile with an immutable visual baseline for broad Windows Qt
-coverage and the frozen build. Record display mode and native menu behavior.
-[WinApp command help](docs/WINAPP_COMMAND_HELP.md)
+context, shortcuts and locales. `test_command_help_gui.py` exercises real Qt
+menus, navigation-only selection and search dismissal. Acquire native focus
+before keystrokes and verify focus restoration. The Qt hover fixture delivers
+pointer motion through the window handle. Use the **WinApp diagnostics**
+profiles and centrally registered native Qt tests for affected workflows.
+Record display mode and native menu behavior.
+[WinApp command help](docs/WINAPP_COMMAND_HELP.md).
 
 The Qt Manage link regressions use native controls and blocked provider reads to
 check the event-loop heartbeat, the captured issuer and scope, and the original
@@ -2228,6 +2229,8 @@ macOS source execution are reported separately. Issue 446 documented the
 historical Tk-to-Qt transition; its cross-backend switch and fallback checks
 are retired with the removed Tk implementation. WinApp now has one supported
 Qt interface.
+Historical pre-2.2.0 benchmark and visual-parity record (not a current
+test invocation; the dual-toolkit drivers are retired):
 On the issue 445 feature branch, `[gui-compare]` at the start of the commit
 message requests all six paired Photos cells. `[445-bench]` selects the
 2,000-photo warm diagnostic. The paired driver verifies the stable Tk module
