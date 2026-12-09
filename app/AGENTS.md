@@ -11,6 +11,12 @@ Before Admin presentation changes, read [the design contract](../docs/ADMIN_DESI
 Use the compact media-player/WinApp visual language. Legacy large blue buttons
 with white text are not the design reference for new work.
 
+Prepare compact summaries and context-specific controls for the Admin view.
+An absent, partial, corrupt or stale internal index cannot establish that the
+user has no data. Express uncertainty and partial counts explicitly. Present
+irreversible confirmations only for the selected operation that needs consent.
+Verify consent on the server for that operation.
+
 ## Coding Style & Naming Conventions
 Use `declare(strict_types=1);` in new PHP files and follow the existing 4-space
 indentation style. Keep functions small and explicit. New or materially
@@ -92,6 +98,15 @@ obsolete work, and apply bounded retry when safe cleanup is blocked. Test hard
 process loss and repeated failures independently of exception cleanup. Publish
 and verify archive segments before deleting their exact represented row
 identities. [Archive recovery contract](../docs/ADMIN_LOG_ARCHIVE_RECOVERY.md)
+
+Present Maintenance & archives as one metric strip, one compact retention
+summary with an editor on demand, and a wide day list with discovery status
+in its header. Keep advanced diagnostics in a collapsed disclosure. Maintain
+access to historical and segmented archives independently of cleanup and
+distinguish confirmed removal receipts from current inventory observations.
+On mobile, prioritize browsing with compact archive rows and contextual
+secondary actions. Keep the date filter, full policy and diagnostics on demand.
+Retain the same server-backed routes, navigation and authorized actions.
 
 ## Translation Catalog Ownership
 

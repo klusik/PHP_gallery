@@ -5155,6 +5155,22 @@ protected day archive paths, self-describing JSON/HTML output, row-count
 verification, interrupted-work recovery, resumable state, and retention cleanup
 without exposing archive data publicly.
 
+The archive discovery regression exercises the shared directory traversal in
+read-only mode, including more than a recent index's worth of archived days and
+a day with both an older daily ZIP and published parts. It removes consumed
+work entries between discovery slices and checks the resumed scan finds the
+same archive days. The central
+`admin_log_archive_refresh_browser_test.mjs` fixture delays the passive status
+response and checks request overlap, polling completion, focus, scroll, the
+retention editor and open archive disclosures. Use an isolated installation
+to check the rendered inventory states and archive actions. Compare identical
+datasets and viewports across versions and record visible rows and workspace
+geometry. At 390 × 844 and 100% zoom, record the first row position, row height,
+fully visible rows, width and touch targets in both themes and all four
+languages. Exercise the archive date link, download, More, calendar filter,
+retention editor and segment navigation. The ordinary regression fixtures use
+small representative archives.
+
 The ordinary archive scheduler regression provisions its own migrated database,
 archive tree and PHP workers. Its 1,001- and 501-row historical dates cross the
 500-row segment boundary on both days, with current-day inserts running

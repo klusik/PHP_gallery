@@ -49,10 +49,11 @@ const ADMIN_LOG_RETENTION_ENTRY_SLICE = 256;
 const ADMIN_LOG_RETENTION_CURSOR_START = '1970-01-01';
 
 /**
- * Set the default age for automatic completed ZIP expiry.
+ * Set the inactive fallback age for completed ZIP expiry.
  * Type: int. Units: days. Scope: completed archive cleanup fallback.
  * Consumers: missing or invalid new archive-retention setting.
- * Rationale: enable bounded cleanup by default while retaining one month.
+ * Rationale: show a useful policy window without authorizing deletion until
+ * the administrator explicitly enables completed archive cleanup.
  */
 const ADMIN_LOG_ARCHIVE_RETENTION_DEFAULT_DAYS = 30;
 
@@ -88,11 +89,13 @@ function admin_log_completed_archive_retention_normalize(int $days): int
 }
 
 /** Return the persisted automatic completed archive cleanup preference.
- * @return bool True when automatic cleanup is enabled; missing values default on.
+ * @return bool True when automatic cleanup is enabled; missing values fail closed.
  */
 function admin_log_completed_archive_cleanup_enabled(): bool
 {
-    $value = app_setting('admin_log_archive_cleanup_enabled', '1');
+    // Older installations have no explicit archive-expiry preference. Treat
+    // absence as opt-out so an upgrade cannot silently begin deleting history.
+    $value = app_setting('admin_log_archive_cleanup_enabled', '0');
     return in_array(strtolower(trim((string) $value)), ['1', 'true', 'yes', 'on'], true);
 }
 

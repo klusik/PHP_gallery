@@ -44,14 +44,8 @@
 /* Compact admin treatment */
 
 .admin-page {
-    --ink: #1d2327;
-    --muted: #646970;
-    --line: #dcdcde;
-    --paper: #f0f0f1;
-    --panel: #fff;
-    --field: #fff;
     background: var(--paper);
-    font-family: Arial, Helvetica, sans-serif;
+    font-family: var(--font-family, Arial, Helvetica, sans-serif);
     font-size: 14px;
 }
 .admin-page .site-header {
@@ -155,14 +149,14 @@
     font-size: 1.05rem;
 }
 .admin-page table {
-    border: 1px solid #c3c4c7;
+    border: 1px solid var(--line);
     border-radius: 4px;
     font-size: 12px;
     line-height: 1.25;
 }
 .admin-page th {
-    background: #f6f7f7;
-    color: #1d2327;
+    background: var(--admin-mist, var(--panel));
+    color: var(--ink);
     font-weight: 600;
 }
 
@@ -182,10 +176,10 @@
     min-width: 1ch;
 }
 .admin-page tr:hover td {
-    background: #f6f7f7;
+    background: var(--admin-brand-soft, var(--panel));
 }
 .admin-page tr.is-subgallery td {
-    background: #fbfbfc;
+    background: var(--admin-mist, var(--panel));
 }
 .admin-page .admin-thumb {
     width: 4rem;

@@ -8501,22 +8501,26 @@ Under \ui{Underhåll och arkiv} är lagring av aktiva loggar, hantering av
 utgångna aktiva rader och lagring av färdiga arkiv separata inställningar.
 Aktiv historik kan behållas i 2, 7, 30 eller 90~dagar eller \emph{För alltid}.
 Utgångna rader arkiveras som ZIP som standard. Det separata valet
-\ui{Ta bort utan arkivering} tar bort utgångna databasrader utan att skapa ett
-arkiv; det kan inte ångras och kräver en uttrycklig bekräftelse första gången
-det aktiveras. Arkiveringsfel ändrar aldrig policyn automatiskt. Automatisk
-rensning av färdiga ZIP-filer är aktiverad som standard med 30~dagars lagring;
-välj 7, 14, 30, 60, 90, 180~dagar eller \emph{För alltid}. Tiden räknas från
-att arkivet har publicerats. Okända eller overifierade data och arkiv som behövs
-för återställning behålls.
+\ui{Ta bort utan arkivering} tar bort utgångna databasrader permanent och
+kräver en uttrycklig bekräftelse första gången det aktiveras. Arkiveringsfel
+bevarar den sparade policyn. Färdiga ZIP-filer behålls tills automatisk
+arkivrensning uttryckligen aktiveras. Lagringstiden kan vara 7, 14, 30, 60,
+90, 180~dagar eller \emph{För alltid}. Tiden räknas från verifierad
+publicering. Okända eller overifierade data och arkiv som behövs för
+återställning behålls.
 
-Underhållsdelen visar observerade färdiga ZIP-filer, aktiva och övergivna
-arbetsfiler, okända data, vad som kan rensas, bekräftade borttagningar, kö,
-aktuell fas, nästa kontroll och orsaken till eventuell säker uppskjutning.
-Filinventeringen är begränsad och kan vara markerad som ofullständig medan den
-fortsätter. \ui{Kör säker rensning nu} följer samma lagrings- och säkerhetsregler
-som automatiskt underhåll och kringgår dem inte. Ta med databasen och arkivfiler
-i samordnade säkerhetskopior. Ta aldrig bort okända arbetsfiler enbart utifrån
-filnamnet.
+Listan visar arkiverade dagar allt eftersom programmet hittar dem. Använd
+datumfiltret och sidindelningen för att hitta äldre arkiv. Fäll ut en dag för
+att öppna eller hämta dess delar. Översikten uppdateras och pågående arbete
+bevaras. Delsummorna omfattar de arkiv som hittills har hittats. Använd
+\ui{Ändra lagring} för att ändra policyn och \ui{Avancerad underhållsdiagnostik}
+för detaljer om rensning och återställning. \ui{Kör underhållssteg} tillämpar
+den sparade policyn och kan ta bort äldre data permanent när rensning har
+aktiverats. Ta med databasen och arkivfiler i samordnade säkerhetskopior.
+
+Tryck på arkivdatumet på mobilen för att öppna arkivet eller på
+nedladdningsikonen för att spara ZIP-filen. Kalendern öppnar datumfiltret,
+inställningsikonen lagringspolicyn och trepunktsmenyn fler åtgärder.
 
 \subsection{Fullständig referens för aktuella funktioner}
 \label{sec:complete-feature-reference}

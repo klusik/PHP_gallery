@@ -71,7 +71,9 @@ use function Gallery\Views\view_render_admin_log_legacy_row;
 use function Gallery\Views\view_render_admin_log_pagination;
 use function Gallery\Views\view_render_admin_log_archive_pagination;
 use function Gallery\Views\view_render_admin_log_archive_panel;
+use function Gallery\Views\view_render_admin_log_archive_results;
 use function Gallery\Views\view_render_admin_log_archive_segment_picker;
+use function Gallery\Services\admin_log_archive_catalog_refresh;
 use function Gallery\Services\admin_log_archive_delete_file;
 use function Gallery\Services\admin_log_archive_file_name;
 use function Gallery\Services\admin_log_archive_list;
@@ -118,6 +120,7 @@ use function Gallery\Services\admin_log_status_options;
 use function Gallery\Services\admin_log_update_group_status;
 use function Gallery\Services\admin_log_update_status;
 use const Gallery\Core\ADMIN_LOG_GROUP_MEMBER_PAGE_SIZE;
+use const Gallery\Services\ADMIN_LOG_ARCHIVE_LIST_PAGE_SIZE;
 
 /**
  * Administrative log controller model.
@@ -138,6 +141,14 @@ use const Gallery\Core\ADMIN_LOG_GROUP_MEMBER_PAGE_SIZE;
  * Rationale: preserve the existing batch bound while limiting memory use.
  */
 const ADMIN_LOG_GROUP_MEMBER_EXPORT_BATCH_SIZE = 250;
+
+/**
+ * Bound the archive links shown per expanded day.
+ * Type: int. Units: archive parts per page. Scope: the Admin archive browser.
+ * Consumers: Admin archive day view model and its server-side paging links.
+ * Rationale: provide direct access while keeping expanded rows easy to scan.
+ */
+const ADMIN_LOG_ARCHIVE_PARTS_PER_PAGE = 10;
 
 /**
  * Translate Admin log UI labels using the active language.
@@ -853,26 +864,40 @@ function render_admin_log_table_rows(array $logs, string $query = ''): string
 /**
  * Normalize the filesystem archive browser page number.
  *
- * @param scalar|null $value Requested archive page number.
+ * @param scalar|array<int|string,mixed>|null $value Request scalar or unusable value from the query string.
  * @return int One-based page number.
  */
 function admin_log_archive_page_number(mixed $value): int
 {
-    return max(1, (int) $value);
+    return is_scalar($value) ? max(1, (int) $value) : 1;
 }
 
 /**
- * Build an Admin Logs URL for one archive browser page while preserving live-log filters.
+ * Normalize an archive date filter to a year, month, day or empty selection.
+ * @param scalar|array<int|string,mixed>|null $value Submitted date prefix, with non-text values treated as empty.
+ * @return string Canonical ISO date prefix, or an empty string for all dates.
+ */
+function admin_log_archive_date_filter(mixed $value): string
+{
+    $value = is_string($value) ? trim($value) : '';
+    return preg_match('/\A[0-9]{4}(?:-(?:0[1-9]|1[0-2])(?:-[0-9]{2})?)?\z/', $value) === 1
+        && (strlen($value) !== 10 || admin_log_archive_valid_date($value))
+        ? $value : '';
+}
+
+/**
+ * Build an Admin Logs URL for one archive browser page with its date filter.
  *
  * @param int $archivePage Archive browser page number.
  * @return string URL for the caller.
  */
 function admin_log_archive_page_url(int $archivePage): string
 {
-    $params = $_GET;
-    unset($params['ajax']);
-    $params['archive_page'] = max(1, $archivePage);
-    unset($params['page']);
+    $params = ['section' => 'maintenance', 'archive_page' => max(1, $archivePage)];
+    $filter = admin_log_archive_date_filter($_GET['archive_date'] ?? null);
+    if ($filter !== '') {
+        $params['archive_date'] = $filter;
+    }
     return url_for('admin_logs', $params);
 }
 
@@ -933,8 +958,8 @@ function render_admin_log_archive_pagination(int $page, int $pages): string
 /**
  * Prepare localized retention settings and archive observability for the view.
  *
- * @param array<string,mixed> $status Prepared bounded archive status.
- * @return array<string,mixed> Policy view model with formatted metric values.
+ * @param array{retention_days?:int,orphan_cleanup?:array<string,mixed>,job_progress?:array<string,mixed>,last_result?:array<string,mixed>,catalog?:array<string,mixed>,inventory?:array<string,mixed>,completed_archive_cleanup?:array<string,mixed>,backlog?:array<string,mixed>,next_run_at?:int} $status Observed maintenance state and configured live retention.
+ * @return array{settings:array<string,int|string|bool>,summary:array<string,string>,status:array<string,mixed>,labels:array<string,string>,live_retention_options:list<array{value:string,label:string}>,archive_retention_options:list<array{value:string,label:string}>,action_url:string,csrf_html:string,run_effect:string,editing:bool} Localized policy controls and maintenance diagnostics.
  */
 function admin_log_archive_policy_view_model(array $status): array
 {
@@ -951,14 +976,17 @@ function admin_log_archive_policy_view_model(array $status): array
         : (is_array($status['last_result'] ?? null)
             ? $status['last_result']
             : []);
-    $completedInventory = (array) ($status['inventory'] ?? []);
+    $catalog = (array) ($status['catalog'] ?? []);
+    $zipCount = isset($catalog['archive_count'], $catalog['segment_count'])
+        ? (int) $catalog['archive_count'] + (int) $catalog['segment_count'] : null;
     $completedCleanup = is_array($status['completed_archive_cleanup'] ?? null)
         ? $status['completed_archive_cleanup']
         : [];
     $analysis = is_array($status['backlog'] ?? null)
         ? $status['backlog']
-        : admin_log_archive_maintenance_analysis();
+        : [];
     $liveDays = max(0, (int) ($status['retention_days'] ?? 30));
+    $mode = admin_log_archive_retention_mode();
     $cleanupEnabled = admin_log_completed_archive_cleanup_enabled();
     $archiveDays = admin_log_completed_archive_retention_days();
     $nextRunAt = max(0, (int) ($status['next_run_at'] ?? 0));
@@ -966,12 +994,6 @@ function admin_log_archive_policy_view_model(array $status): array
     if ($orphanNextAt > 0 && ($nextRunAt === 0 || $orphanNextAt < $nextRunAt)) {
         $nextRunAt = $orphanNextAt;
     }
-    $cleanupTimestamps = array_values(array_filter([
-        (string) ($orphan['last_cleanup_at'] ?? ''),
-        (string) ($completedCleanup['last_cleanup_at'] ?? ''),
-    ], static fn(string $timestamp): bool => $timestamp !== ''));
-    rsort($cleanupTimestamps, SORT_STRING);
-    $lastCleanupAt = $cleanupTimestamps[0] ?? null;
     $blockedReason = (string) (
         $status['blocked_reason'] ?? $status['safe_reason'] ?? ''
     );
@@ -1008,65 +1030,14 @@ function admin_log_archive_policy_view_model(array $status): array
         ];
     }
 
-    $planParts = [];
-    $jobDate = (string) ($job['date'] ?? $job['archive_date'] ?? '');
-    if (admin_log_archive_valid_date($jobDate)) {
-        $date = $jobDate;
-        $published = admin_log_archive_job_published_index((string) $date);
-        if (!empty($published['ok']) && !in_array(
-            $published['retirement']['state'] ?? '',
-            ['retiring', 'retired'],
-            true,
-        )) {
-            foreach ((array) ($published['index']['segments'] ?? []) as $segment) {
-                if (!is_array($segment)) {
-                    continue;
-                }
-                $part = max(0, (int) ($segment['segment_number'] ?? 0));
-                if ($part < 1) {
-                    continue;
-                }
-                $planParts[] = [
-                    'label' => admin_log_english_t(
-                        'admin.logs.archive_policy.part_label',
-                        '{date}, part {part}',
-                        ['date' => $date, 'part' => (string) $part],
-                    ),
-                    'view_url' => url_for('admin_log_archive_view', [
-                        'date' => $date,
-                        'part' => $part,
-                        'kind' => 'html',
-                    ]),
-                    'download_url' => url_for('admin_log_archive_download', [
-                        'date' => $date,
-                        'part' => $part,
-                    ]),
-                'browse_url' => url_for('admin_log_archive_view', [
-                    'date' => $date,
-                    'kind' => 'html',
-                ]),
-                'part_count' => count((array) ($published['index']['segments'] ?? [])),
-                ];
-            break;
-            }
-        }
-    }
-
     $statusValues = [
-        'completed_zip_count' => isset($completedInventory['count'])
-            ? (string) max(0, (int) $completedInventory['count'])
-            : null,
-        'completed_zip_bytes' => isset($completedInventory['total_bytes'])
-            ? admin_dashboard_format_bytes(max(0, (int) $completedInventory['total_bytes']))
-            : null,
-        'inventory_state' => array_key_exists('complete', $orphanInventory)
-            ? admin_log_english_t(
-                !empty($orphanInventory['complete'])
-                    ? 'admin.logs.archive_policy.inventory_complete'
-                    : 'admin.logs.archive_policy.inventory_partial',
-                !empty($orphanInventory['complete']) ? 'Complete' : 'Partial',
-            )
-            : null,
+        'completed_zip_count' => $zipCount !== null && ($zipCount > 0 || !empty($catalog['complete']))
+            ? (string) $zipCount : null,
+        'inventory_state' => match ($catalog['state'] ?? null) {
+            'complete' => admin_log_english_t('admin.logs.archive_policy.inventory_complete', 'Complete'),
+            'partial' => admin_log_english_t('admin.logs.archive_policy.inventory_partial', 'Partial'),
+            default => null,
+        },
         'active_work_bytes' => isset($status['active_work_bytes'])
             ? admin_dashboard_format_bytes(max(0, (int) $status['active_work_bytes']))
             : (isset($job['active_work_bytes'])
@@ -1082,20 +1053,16 @@ function admin_log_archive_policy_view_model(array $status): array
             ? admin_dashboard_format_bytes(max(0, (int) $orphanInventory['eligible_bytes']))
             : null,
         'confirmed_removed_files' => isset($orphan['removed_files'])
-            || isset($completedCleanup['removed_files'])
-            ? (string) (
-                max(0, (int) ($orphan['removed_files'] ?? 0))
-                + max(0, (int) ($completedCleanup['removed_files'] ?? 0))
-            )
-            : null,
+            ? (string) max(0, (int) $orphan['removed_files']) : null,
         'confirmed_removed_bytes' => isset($orphan['removed_bytes'])
-            || isset($completedCleanup['removed_bytes'])
-            ? admin_dashboard_format_bytes(
-                max(0, (int) ($orphan['removed_bytes'] ?? 0))
-                + max(0, (int) ($completedCleanup['removed_bytes'] ?? 0)),
-            )
+            ? admin_dashboard_format_bytes(max(0, (int) $orphan['removed_bytes']))
             : null,
-        'last_cleanup_at' => $lastCleanupAt,
+        'expired_archives_removed' => isset($completedCleanup['removed_files'])
+            ? (string) max(0, (int) $completedCleanup['removed_files']) : null,
+        'expired_archive_bytes_removed' => isset($completedCleanup['removed_bytes'])
+            ? admin_dashboard_format_bytes(max(0, (int) $completedCleanup['removed_bytes']))
+            : null,
+        'last_cleanup_at' => $orphan['last_cleanup_at'] ?? null,
         'next_check_at' => $nextRunAt > 0
             ? date('Y-m-d H:i:s', $nextRunAt)
             : null,
@@ -1113,6 +1080,9 @@ function admin_log_archive_policy_view_model(array $status): array
 
     $labels = [
         'title' => admin_log_english_t('admin.logs.archive_policy.title', 'Maintenance & archives'),
+        'retention_title' => admin_log_english_t('admin.logs.archive_workspace.retention', 'Retention policy'),
+        'edit_policy' => admin_log_english_t('admin.logs.archive_workspace.edit_policy', 'Edit retention'),
+        'diagnostics' => admin_log_english_t('admin.logs.archive_workspace.diagnostics', 'Advanced maintenance diagnostics'),
         'live_retention' => admin_log_english_t('admin.logs.archive_policy.live_retention', 'Keep live logs'),
         'processing_mode' => admin_log_english_t('admin.logs.archive_policy.processing_mode', 'Process expired logs'),
         'mode_archive' => admin_log_english_t('admin.logs.archive_policy.mode_archive', 'Archive to ZIP'),
@@ -1121,18 +1091,19 @@ function admin_log_archive_policy_view_model(array $status): array
         'archive_retention' => admin_log_english_t('admin.logs.archive_policy.archive_retention', 'Keep completed archives'),
         'delete_confirmation' => admin_log_english_t('admin.logs.archive_policy.delete_confirmation', 'I understand this irreversible choice deletes expired live logs without an archive; required only for Delete without archiving.'),
         'save_policy' => admin_log_english_t('admin.logs.archive_policy.save_policy', 'Save policy'),
-        'run_cleanup' => admin_log_english_t('admin.logs.archive_policy.run_cleanup', 'Run safe cleanup now'),
+        'run_cleanup' => admin_log_english_t('admin.logs.archive_workspace.run_maintenance', 'Run maintenance step'),
         'policy_help' => admin_log_english_t('admin.logs.archive_policy.help', 'Policy help'),
         'policy_help_text' => admin_log_english_t('admin.logs.archive_policy.help_text', 'Live-log retention, expired-log processing and completed-archive retention are separate settings. Direct deletion is irreversible and only applies after explicit selection and confirmation.'),
         'completed_zip_count' => admin_log_english_t('admin.logs.archive_policy.completed_zip_count', 'Completed ZIPs observed'),
-        'completed_zip_bytes' => admin_log_english_t('admin.logs.archive_policy.completed_zip_bytes', 'Observed completed ZIP size'),
         'inventory_state' => admin_log_english_t('admin.logs.archive_policy.inventory_state', 'Inventory status'),
         'active_work_bytes' => admin_log_english_t('admin.logs.archive_policy.active_work_bytes', 'Active work files'),
         'orphan_work_bytes' => admin_log_english_t('admin.logs.archive_policy.orphan_work_bytes', 'Orphan work files'),
         'unknown_bytes' => admin_log_english_t('admin.logs.archive_policy.unknown_bytes', 'Unknown or unverified data'),
         'eligible_bytes' => admin_log_english_t('admin.logs.archive_policy.eligible_bytes', 'Eligible orphan work files'),
-        'confirmed_removed_files' => admin_log_english_t('admin.logs.archive_policy.confirmed_removed_files', 'Confirmed removed files'),
-        'confirmed_removed_bytes' => admin_log_english_t('admin.logs.archive_policy.confirmed_removed_bytes', 'Confirmed removed bytes'),
+        'confirmed_removed_files' => admin_log_english_t('admin.logs.archive_policy.confirmed_removed_files', 'Temporary files removed'),
+        'confirmed_removed_bytes' => admin_log_english_t('admin.logs.archive_policy.confirmed_removed_bytes', 'Temporary file bytes removed'),
+        'expired_archives_removed' => admin_log_english_t('admin.logs.archive_workspace.expired_archives_removed', 'Files removed by archive expiry'),
+        'expired_archive_bytes_removed' => admin_log_english_t('admin.logs.archive_workspace.expired_zip_bytes_removed', 'Bytes removed by archive expiry'),
         'last_cleanup_at' => admin_log_english_t('admin.logs.archive_policy.last_cleanup_at', 'Last successful cleanup'),
         'next_check_at' => admin_log_english_t('admin.logs.archive_policy.next_check_at', 'Next scheduled check'),
         'backlog_rows' => admin_log_english_t('admin.logs.archive_policy.backlog_rows', 'Eligible live-log backlog'),
@@ -1149,331 +1120,435 @@ function admin_log_archive_policy_view_model(array $status): array
         'unknown' => admin_log_english_t('common.unknown', 'Unknown'),
     ];
 
+    $liveLabel = $liveDays === 0
+        ? admin_log_english_t('common.forever', 'Forever')
+        : admin_log_english_t('common.days_count', '{count} days', ['count' => (string) $liveDays]);
+    $archiveLabel = $archiveDays === 0 || !$cleanupEnabled
+        ? admin_log_english_t('common.forever', 'Forever')
+        : admin_log_english_t('common.days_count', '{count} days', ['count' => (string) $archiveDays]);
+    $runEffect = $mode === 'delete' && $liveDays > 0
+        ? admin_log_english_t(
+            'admin.logs.archive_workspace.run_expire_live',
+            'This step can permanently delete expired live logs under the current policy.',
+        )
+        : admin_log_english_t(
+            'admin.logs.archive_workspace.run_effect',
+            'One maintenance step applies the current retention policy and checks temporary files.',
+        );
+    if ($cleanupEnabled && $archiveDays > 0) {
+        $runEffect .= ' ' . admin_log_english_t(
+            'admin.logs.archive_workspace.run_expire_archives',
+            'Expired ZIP archives can be permanently deleted.',
+        );
+    }
     return [
         'settings' => [
             'live_retention_days' => $liveDays,
-            'processing_mode' => admin_log_archive_retention_mode(),
+            'processing_mode' => $mode,
             'archive_cleanup_enabled' => $cleanupEnabled,
             'archive_retention_days' => $archiveDays,
+        ],
+        'summary' => [
+            'live_retention' => $liveLabel,
+            'processing_mode' => $labels[$mode === 'delete' ? 'mode_delete' : 'mode_archive'],
+            'archive_retention' => $archiveLabel,
+            'cleanup_enabled' => $cleanupEnabled
+                ? admin_log_english_t('admin.logs.archive_workspace.enabled', 'Enabled')
+                : admin_log_english_t('admin.logs.archive_workspace.disabled', 'Disabled'),
         ],
         'status' => $statusValues,
         'labels' => $labels,
         'live_retention_options' => $liveOptions,
         'archive_retention_options' => $archiveOptions,
-        'plan_parts' => $planParts,
         'action_url' => url_for('admin_log_archive_maintenance'),
         'csrf_html' => csrf_field(),
+        'run_effect' => $runEffect,
+        'editing' => ($_GET['edit_retention'] ?? null) === '1',
+    ];
+}
+
+/**
+ * Build the authenticated HTML, JSON and ZIP links for one archive artifact.
+ *
+ * @param string $date Archived log day in ISO format.
+ * @param int $part Part number, or zero to explicitly target the legacy ZIP.
+ * @return array{html_url:string,json_url:string,download_url:string} Artifact links.
+ */
+function admin_log_archive_artifact_links(string $date, int $part): array
+{
+    $params = ['date' => $date, 'part' => $part];
+    return [
+        'html_url' => url_for('admin_log_archive_view', $params + ['kind' => 'html']),
+        'json_url' => url_for('admin_log_archive_view', $params + ['kind' => 'json']),
+        'download_url' => url_for('admin_log_archive_download', $params),
+    ];
+}
+
+/**
+ * Prepare one archived day and its current page of part links.
+ *
+ * @param array{date:string,file_name?:string,bytes?:int,row_count?:int,created_at?:string,manifest_available?:bool,segment_count?:int,formats?:array{zip:bool,segmented:bool}} $item Catalog entry consolidated by archive day.
+ * @param array{section:string,archive_page:int,archive_date?:string} $browserParams Current result page and search state.
+ * @param string $expandedDate Day whose parts are explicitly expanded by the URL.
+ * @param int $expandedPage Requested page of parts for that day.
+ * @return array<string,string|int|bool|list<array{label:string,view_url:string,json_url:string,download_url:string}>> Archive row, bounded part navigation and authorized routes.
+ */
+function admin_log_archive_day_view_model(
+    array $item,
+    array $browserParams,
+    string $expandedDate,
+    int $expandedPage,
+): array {
+    $date = $item['date'];
+    $fileName = $item['file_name'] ?? admin_log_archive_file_name($date);
+    $partCount = max(0, $item['segment_count'] ?? 0);
+    $legacy = !empty($item['formats']['zip']);
+    $open = $expandedDate === $date && $partCount > 0;
+    $partPages = max(1, (int) ceil($partCount / ADMIN_LOG_ARCHIVE_PARTS_PER_PAGE));
+    $partPage = $open ? min($expandedPage, $partPages) : 1;
+    $first = ($partPage - 1) * ADMIN_LOG_ARCHIVE_PARTS_PER_PAGE + 1;
+    $last = min($partCount, $first + ADMIN_LOG_ARCHIVE_PARTS_PER_PAGE - 1);
+    $parts = [];
+    for ($number = $first; $number <= $last; $number++) {
+        $links = admin_log_archive_artifact_links($date, $number);
+        $parts[] = [
+            'label' => admin_log_english_t(
+                'admin.logs.archive_workspace.part_number',
+                'Part {number}',
+                ['number' => (string) $number],
+            ),
+            'view_url' => $links['html_url'],
+            'json_url' => $links['json_url'],
+            'download_url' => $links['download_url'],
+        ];
+    }
+    $partParams = $browserParams + ['archive_parts' => $date];
+    $confirmation = admin_log_english_t(
+        'admin.logs.archive.delete_confirm',
+        'Permanently delete {file}? This archived log data cannot be recovered from PHP Gallery.',
+        ['file' => $fileName],
+    );
+
+    return [
+        'date' => $date,
+        'file_name' => $fileName,
+        'legacy' => $legacy,
+        'manifest_value' => !empty($item['manifest_available'])
+            ? (string) max(0, $item['row_count'] ?? 0)
+            : admin_log_english_t('common.unknown', 'Unknown'),
+        'size_label' => admin_dashboard_format_bytes(max(0, $item['bytes'] ?? 0)),
+        'created_at_label' => !empty($item['created_at'])
+            ? $item['created_at']
+            : admin_log_english_t('common.unknown', 'Unknown'),
+        'segment_count' => $partCount,
+        'segmented' => $partCount > 0,
+        'segments_open' => $open,
+        'segment_items' => $parts,
+        'segment_count_label' => admin_log_english_t(
+            'admin.logs.archive_workspace.parts_count',
+            'Parts ({count})',
+            ['count' => (string) $partCount],
+        ),
+        'segment_url' => $partCount > 0
+            ? url_for('admin_logs', $partParams) . '#archive-' . $date
+            : '',
+        'segment_previous_url' => $partPage > 1
+            ? url_for('admin_logs', $partParams + ['parts_page' => $partPage - 1]) . '#archive-' . $date
+            : '',
+        'segment_next_url' => $partPage < $partPages
+            ? url_for('admin_logs', $partParams + ['parts_page' => $partPage + 1]) . '#archive-' . $date
+            : '',
+        'delete_confirmation' => $confirmation,
+    ] + admin_log_archive_artifact_links($date, $legacy ? 0 : 1);
+}
+
+/**
+ * Summarize the most recent confirmed maintenance state in user-facing terms.
+ *
+ * @param array{last_result?:array<string,mixed>,next_run_at?:int,zip_available?:bool,orphan_cleanup?:array<string,mixed>,backlog?:array<string,mixed>} $status Observed scheduler state, next scheduled check and available capabilities.
+ * @param array{settings:array<string,int|string|bool>} $policy Effective retention configuration.
+ * @return array{label:string,note:string,pending:bool} Brief maintenance status and whether a further observation is useful.
+ */
+function admin_log_archive_activity_view_model(array $status, array $policy): array
+{
+    $last = (array) ($status['last_result'] ?? []);
+    $reason = (string) ($last['reason'] ?? '');
+    $worker = (string) ($last['worker_state'] ?? '');
+    $nextCheck = (int) ($status['next_run_at'] ?? 0);
+    $orphans = (array) ($status['orphan_cleanup'] ?? []);
+    $backlog = (array) ($status['backlog'] ?? []);
+    $archiveMode = ($policy['settings']['processing_mode'] ?? '') === 'archive';
+    $liveEnabled = ($policy['settings']['live_retention_days'] ?? 0) > 0;
+    $pending = !empty($last['has_more']) || !empty($backlog['has_work']);
+    $scheduledTime = '';
+    $now = time();
+    if ($nextCheck > $now) {
+        $checkFormat = date('Y-m-d', $nextCheck) === date('Y-m-d', $now) ? 'H:i' : 'Y-m-d H:i';
+        $scheduledTime = date($checkFormat, $nextCheck);
+    }
+    $note = '';
+    if (isset($orphans['removed_bytes'], $orphans['removed_files'])
+        && $orphans['removed_files'] > 0
+    ) {
+        $note = admin_log_english_t(
+            'admin.logs.archive_workspace.confirmed_temporary_cleanup',
+            'Temporary files removed: {count} ({size}).',
+            [
+                'count' => (string) $orphans['removed_files'],
+                'size' => admin_dashboard_format_bytes((int) $orphans['removed_bytes']),
+            ],
+        );
+    }
+
+    $issue = match (true) {
+        $reason === 'schema_unavailable' => admin_log_english_t(
+            'admin.logs.archive_workspace.check_database',
+            'Log storage is unavailable. Check database health.',
+        ),
+        $reason === 'archive_root_redirected' || $reason === 'archive_maintenance_lock_unavailable' => admin_log_english_t(
+            'admin.logs.archive_workspace.check_storage',
+            'Archive storage is unavailable. Check its location and permissions.',
+        ),
+        $reason === 'orphan_cleanup_blocked' => admin_log_english_t(
+            'admin.logs.archive_workspace.check_cleanup',
+            'Some temporary files could not be removed. Review maintenance diagnostics.',
+        ),
+        in_array($reason, ['archive_index_invalid', 'legacy_archive_verification_failed', 'segment_cleanup_blocked'], true) => admin_log_english_t(
+            'admin.logs.archive_workspace.check_archive',
+            'An archive needs verification. Review maintenance diagnostics.',
+        ),
+        $archiveMode && $liveEnabled && empty($status['zip_available']) => admin_log_english_t(
+            'admin.logs.archive.zip_unavailable',
+            'Enable the PHP ZIP extension to archive older logs.',
+        ),
+        $worker === 'blocked' => admin_log_english_t(
+            'admin.logs.archive_workspace.check_checkpoint',
+            'Archive work is paused at a checkpoint. Review maintenance diagnostics.',
+        ),
+        default => '',
+    };
+
+    $label = match (true) {
+        $issue !== '' => admin_log_english_t('admin.logs.archive_workspace.needs_attention', 'Needs attention'),
+        $reason === 'orphan_cleanup_progress'
+            || ($orphans['phase'] ?? '') === 'verifying_cleanup' => admin_log_english_t(
+                'admin.logs.archive_workspace.cleaning_temporary',
+                'Cleaning up temporary files',
+            ),
+        $reason === 'completed_archive_cleanup_progress' => admin_log_english_t(
+            'admin.logs.archive_workspace.expiring_archives',
+            'Expiring completed archives',
+        ),
+        $reason === 'expired_live_rows_deleted' && $pending => admin_log_english_t(
+            'admin.logs.archive_workspace.expiring_live',
+            'Removing expired live logs',
+        ),
+        $reason === 'unverified_segment_discarded_resume_confirmed_checkpoint' => admin_log_english_t(
+            'admin.logs.archive_workspace.recovering',
+            'Recovering interrupted archive work',
+        ),
+        in_array($worker, ['writing', 'verifying', 'published'], true) && $pending => admin_log_english_t(
+            'admin.logs.archive_workspace.archiving',
+            'Archiving older logs',
+        ),
+        $reason === 'caught_up' && !$pending => admin_log_english_t('admin.logs.archive_workspace.up_to_date', 'Up to date'),
+        in_array($reason, ['disabled', 'retention_forever'], true) && !$pending => admin_log_english_t(
+            'admin.logs.archive_workspace.nothing_pending',
+            'No maintenance pending',
+        ),
+        $scheduledTime !== '' => admin_log_english_t(
+            'admin.logs.archive_workspace.check_scheduled',
+            'Next automatic check {time}',
+            ['time' => $scheduledTime],
+        ),
+        $last === [] => admin_log_english_t(
+            'admin.logs.archive_workspace.first_check_pending',
+            'First automatic check pending',
+        ),
+        default => admin_log_english_t('admin.logs.archive_workspace.waiting_maintenance', 'Automatic check due'),
+    };
+
+    return [
+        'label' => $label,
+        'note' => trim($issue . ' ' . $note),
+        'pending' => $pending,
     ];
 }
 
 /**
  * Build filesystem-backed Admin log archive presentation state.
  *
- * @param array<string,mixed> $status Archive-maintenance status.
- * @param array<string,mixed> $archiveList Paginated archive listing.
+ * @param array<string,mixed> $status Scheduler, catalog and backlog observations from the archive service.
+ * @param array{items:list<array<string,mixed>>,page:int,pages:int,total:int,catalog?:array<string,mixed>} $archiveList Paginated archive entries and result counts.
  * @param string $notice Optional controller flash notice.
- * @return array<string, mixed> Presentation-only archive model.
+ * @param string $discoveryState State of the current bounded discovery opportunity.
+ * @return array<string,mixed> Retention policy, passive refresh parameters and localized archive rows/metrics.
  */
 function admin_log_archive_panel_view_model(
     array $status,
     array $archiveList,
     string $notice = '',
+    string $discoveryState = '',
 ): array {
-    $retentionDays = max(0, (int) ($status['retention_days'] ?? 30));
-    $inventory = is_array($status['inventory'] ?? null)
-        ? $status['inventory']
-        : [];
-    $nextRunAt = max(0, (int) ($status['next_run_at'] ?? 0));
-    $lastResult = is_array($status['last_result'] ?? null)
-        ? $status['last_result']
-        : [];
     $archivePage = max(1, (int) ($archiveList['page'] ?? 1));
     $archivePages = max(1, (int) ($archiveList['pages'] ?? 1));
-    $items = is_array($archiveList['items'] ?? null)
-        ? $archiveList['items']
-        : [];
-
-    $retentionOptions = [];
-    foreach (admin_log_archive_retention_options() as $days) {
-        $retentionOptions[] = [
-            'days' => (int) $days,
-            'label' => $days === 0
-                ? admin_log_english_t(
-                    'admin.logs.archive.retention_forever_option',
-                    'Forever, disable automatic archiving',
-                )
-                : admin_log_english_t('common.days_count', '{count} days', [
-                    'count' => (string) $days,
-                ]),
-        ];
+    $filter = admin_log_archive_date_filter($_GET['archive_date'] ?? null);
+    $expandedDate = admin_log_archive_date_filter($_GET['archive_parts'] ?? null);
+    $expandedPage = admin_log_archive_page_number($_GET['parts_page'] ?? 1);
+    $browserParams = ['section' => 'maintenance', 'archive_page' => $archivePage];
+    if ($filter !== '') {
+        $browserParams['archive_date'] = $filter;
+    }
+    $refreshParams = $browserParams + ['ajax' => 'archive_status'];
+    if ($expandedDate !== '') {
+        $refreshParams += ['archive_parts' => $expandedDate, 'parts_page' => $expandedPage];
     }
 
-    $retentionLabel = $retentionDays === 0
-        ? admin_log_english_t('common.forever', 'Forever')
-        : admin_log_english_t('common.days_count', '{count} days', [
-            'count' => (string) $retentionDays,
-        ]);
-    $oldestDate = (string) (
-        ($inventory['oldest_date'] ?? '') !== ''
-            ? $inventory['oldest_date']
-            : admin_log_english_t('common.none', 'none')
-    );
-    $newestDate = (string) (
-        ($inventory['newest_date'] ?? '') !== ''
-            ? $inventory['newest_date']
-            : admin_log_english_t('common.none', 'none')
-    );
-    $nextRunLabel = $retentionDays === 0
-        ? admin_log_english_t('common.disabled', 'disabled')
-        : (
-            $nextRunAt <= time()
-                ? admin_log_english_t('admin.logs.archive.due_now', 'due now')
-                : date('Y-m-d H:i:s', $nextRunAt)
-        );
-
-    $lastSummary = '';
-    if ($lastResult !== []) {
-        $lastReason = (string) ($lastResult['reason'] ?? '');
-        $lastDate = (string) ($lastResult['archive_date'] ?? '');
-        $lastRows = max(0, (int) ($lastResult['archived_rows'] ?? 0));
-        $lastDeleted = max(0, (int) ($lastResult['deleted_rows'] ?? 0));
-        $fallbackState = !empty($lastResult['ok'])
-            ? admin_log_english_t('common.completed', 'completed')
-            : admin_log_english_t('common.failed', 'failed');
-        $lastSummary = admin_log_english_t(
-            'admin.logs.archive.last_cycle',
-            'Last cycle: {state}.',
-            [
-                'state' => $lastReason !== '' ? $lastReason : $fallbackState,
-            ],
-        );
-        if ($lastDate !== '') {
-            $lastSummary .= ' '
-            . admin_log_english_t(
-                'admin.logs.archive.last_cycle_archive',
-                'Archive day {date}, {preserved} rows preserved, {removed} live rows removed.',
-                [
-                    'date' => $lastDate,
-                    'preserved' => (string) $lastRows,
-                    'removed' => (string) $lastDeleted,
-                ],
-            );
-        }
-        if (!empty($lastResult['error'])) {
-            $lastSummary .=
-                ' '
-                . admin_log_english_t('common.error_detail', 'Error: {error}', [
-                    'error' => (string) $lastResult['error'],
-                ]);
+    $items = [];
+    foreach ($archiveList['items'] ?? [] as $item) {
+        if (is_string($item['date'] ?? null) && admin_log_archive_valid_date($item['date'])) {
+            $items[] = admin_log_archive_day_view_model($item, $browserParams, $expandedDate, $expandedPage);
         }
     }
 
-    $itemModels = [];
-    foreach ($items as $item) {
-        if (!is_array($item)) {
-            continue;
-        }
-        $date = (string) ($item['date'] ?? '');
-        if (!admin_log_archive_valid_date($date)) {
-            continue;
-        }
-        $fileName = (string) (
-            $item['file_name'] ?? admin_log_archive_file_name($date)
+    $catalog = (array) ($archiveList['catalog'] ?? $status['catalog'] ?? []);
+    $state = $discoveryState !== '' ? $discoveryState : ($catalog['state'] ?? 'unknown');
+    $complete = $state === 'complete';
+    $inventoryBusy = in_array($state, ['unknown', 'scanning', 'partial'], true);
+    $unknown = admin_log_english_t('common.unknown', 'Unknown');
+    $days = isset($catalog['unique_days']) ? max(0, (int) $catalog['unique_days']) : null;
+    $bytes = isset($catalog['zip_bytes'], $catalog['segment_bytes'])
+        ? max(0, (int) $catalog['zip_bytes']) + max(0, (int) $catalog['segment_bytes']) : null;
+    $daysLabel = $days !== null && ($days > 0 || $complete) ? (string) $days : $unknown;
+    $storageLabel = $bytes !== null && ($bytes > 0 || $complete)
+        ? admin_dashboard_format_bytes($bytes) : $unknown;
+    if (!$complete && $days !== null && $days > 0) {
+        $daysLabel = admin_log_english_t(
+            'admin.logs.archive_workspace.observed_value',
+            '{value} so far',
+            ['value' => $daysLabel],
         );
-        $segmentCount = max(0, (int) ($item['segment_count'] ?? 0));
-        $partParams = $segmentCount > 0 ? ['part' => 1] : [];
-        $deleteConfirm = admin_log_english_t(
-            'admin.logs.archive.delete_confirm',
-            'Permanently delete {file}? This archived log data cannot be recovered from PHP Gallery.',
-            [
-                'file' => $fileName,
-            ],
-        );
-        $itemModels[] = [
-            'date' => $date,
-            'file_name' => $fileName,
-            'manifest_value' => !empty($item['manifest_available'])
-                ? (string) max(0, (int) ($item['row_count'] ?? 0))
-                : admin_log_english_t(
-                    'admin.logs.archive.manifest_unavailable',
-                    'manifest unavailable',
-                ),
-            'size_label' => admin_dashboard_format_bytes(max(
-                0,
-                (int) ($item['bytes'] ?? 0),
-            )),
-            'created_at_label' => (string) (
-                ($item['created_at'] ?? '') !== ''
-                    ? $item['created_at']
-                    : admin_log_english_t('common.unknown', 'unknown')
-            ),
-            'segment_count' => $segmentCount,
-            'segmented' => $segmentCount > 0,
-            'html_url' => url_for('admin_log_archive_view', [
-                'date' => $date,
-                'kind' => 'html',
-            ] + $partParams),
-            'json_url' => url_for('admin_log_archive_view', [
-                'date' => $date,
-                'kind' => 'json',
-            ] + $partParams),
-            'download_url' => url_for('admin_log_archive_download', [
-                'date' => $date,
-            ] + $partParams),
-            'browse_segments_url' => $segmentCount > 0
-                ? url_for('admin_log_archive_view', [
-                    'date' => $date,
-                    'kind' => 'html',
-                ])
-                : '',
-            'delete_confirm_json' => (string) json_encode(
-                $deleteConfirm,
-                JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
-            ),
-        ];
     }
+    if (!$complete && $bytes !== null && $bytes > 0) {
+        $storageLabel = admin_log_english_t(
+            'admin.logs.archive_workspace.observed_value',
+            '{value} so far',
+            ['value' => $storageLabel],
+        );
+    }
+
+    $inventoryLabel = match ($state) {
+        'complete' => '',
+        'partial' => admin_log_english_t('admin.logs.archive_workspace.discovering_more', 'Discovering more archives'),
+        'waiting' => admin_log_english_t('admin.logs.archive_workspace.discovery_deferred', 'Discovery will continue shortly'),
+        'blocked' => admin_log_english_t('admin.logs.archive_workspace.discovery_blocked', 'Archive storage could not be checked'),
+        default => admin_log_english_t('admin.logs.archive_workspace.discovering', 'Discovering existing archives'),
+    };
+    $emptyMessage = match (true) {
+        $complete && $filter !== '' => admin_log_english_t('admin.logs.archive_workspace.no_matches', 'No archived days match this date.'),
+        $complete && $days === 0 => admin_log_english_t('admin.logs.archive_workspace.empty', 'No archived logs.'),
+        $state === 'blocked' => admin_log_english_t(
+            'admin.logs.archive_workspace.discovery_blocked_help',
+            'Check that the archive directory is available and readable, then revisit this page.',
+        ),
+        $complete => admin_log_english_t('admin.logs.archive_workspace.no_page_results', 'This page has no available archives.'),
+        default => admin_log_english_t('admin.logs.archive_workspace.discovery_empty', 'Archives appear here as they are found.'),
+    };
+    $policy = admin_log_archive_policy_view_model($status);
+    $activity = admin_log_archive_activity_view_model($status, $policy);
+    $poll = match (true) {
+        $inventoryBusy => 'active',
+        $state === 'waiting' || $activity['pending'] => 'waiting',
+        default => 'idle',
+    };
+    $revision = hash('sha256', serialize([$items, $archivePage, $archivePages, $emptyMessage]));
 
     return [
         'notice' => $notice,
-        'policy' => admin_log_archive_policy_view_model($status),
+        'policy' => $policy,
         'zip_available' => !empty($status['zip_available']),
-        'retention_days' => $retentionDays,
-        'retention_options' => $retentionOptions,
         'maintenance_url' => url_for('admin_log_archive_maintenance'),
-        'csrf_html' => csrf_field(),
-        'pagination_html' => render_admin_log_archive_pagination(
-            $archivePage,
-            $archivePages,
-        ),
+        'maintenance_note' => $activity['note'],
+        'csrf_html' => $policy['csrf_html'],
+        'pagination_html' => render_admin_log_archive_pagination($archivePage, $archivePages),
         'metrics' => [
-            'retention' => $retentionLabel,
-            'count' => (string) max(0, (int) ($inventory['count'] ?? 0)),
-            'storage' => admin_dashboard_format_bytes(max(
-                0,
-                (int) ($inventory['total_bytes'] ?? 0),
-            )),
-            'oldest' => $oldestDate,
-            'newest' => $newestDate,
-            'next_check' => $nextRunLabel,
+            'storage' => $storageLabel,
+            'days' => $daysLabel,
+            'backlog' => $policy['status']['backlog_rows'] ?? $unknown,
+            'maintenance' => $activity['label'],
         ],
-        'last_summary' => $lastSummary,
-        'items' => $itemModels,
+        'inventory_label' => $inventoryLabel,
+        'inventory_busy' => $inventoryBusy,
+        'archive_poll' => $poll,
+        'archive_revision' => $revision,
+        'archive_refresh_url' => url_for('admin_logs', $refreshParams),
+        'empty_message' => $emptyMessage,
+        'search' => [
+            'value' => $filter,
+            'action_url' => url_for('admin_logs'),
+            'clear_url' => url_for('admin_logs', ['section' => 'maintenance']),
+        ],
+        'items' => $items,
         'labels' => [
-            'details' => admin_log_english_t('admin.logs.details', 'Details'),
-            'maintenance_title' => admin_log_english_t(
-                'admin.logs.archive.maintenance_title',
-                'Planned Admin log maintenance',
-            ),
-            'maintenance_intro' => admin_log_english_t(
-                'admin.logs.archive.maintenance_intro',
-                'Recent logs stay live in MariaDB. Older completed days are archived as permanent daily ZIP files containing JSON, a fully expanded static HTML report, and a verification manifest. Database rows are deleted only after that ZIP has been verified.',
-            ),
-            'zip_unavailable' => admin_log_english_t(
-                'admin.logs.archive.zip_unavailable',
-                'PHP ZipArchive is not available. Automatic Admin log archival cannot run safely until the ZIP extension is enabled.',
-            ),
-            'keep_live_logs' => admin_log_english_t(
-                'admin.logs.archive.keep_live_logs',
-                'Keep live logs',
-            ),
-            'save_retention' => admin_log_english_t(
-                'admin.logs.archive.save_retention',
-                'Save retention',
-            ),
-            'run_now' => admin_log_english_t(
-                'admin.logs.archive.run_now',
-                'Run maintenance cycle now',
-            ),
-            'policy' => admin_log_english_t(
-                'admin.logs.archive.policy',
-                'The lightweight due counter is checked on normal gallery and Admin page loads. When due, one safe daily archive cycle runs after the visible response. A backlog is retried shortly; once caught up, the next normal check is approximately 24 hours later. Archived ZIP files are never deleted automatically.',
-            ),
-            'live_retention' => admin_log_english_t(
-                'admin.logs.archive.live_retention',
-                'Live retention',
-            ),
-            'archived_zips' => admin_log_english_t(
-                'admin.logs.archive.archived_zips',
-                'Archived ZIPs',
-            ),
-            'storage' => admin_log_english_t(
-                'admin.logs.archive.storage',
-                'Archive storage',
-            ),
-            'oldest' => admin_log_english_t(
-                'admin.logs.archive.oldest',
-                'Oldest archive',
-            ),
-            'newest' => admin_log_english_t(
-                'admin.logs.archive.newest',
-                'Newest archive',
-            ),
-            'next_check' => admin_log_english_t(
-                'admin.logs.archive.next_check',
-                'Next automatic check',
-            ),
-            'files_title' => admin_log_english_t(
-                'admin.logs.archive.files_title',
-                'Archived logs',
-            ),
-            'files_intro' => admin_log_english_t(
-                'admin.logs.archive.files_intro',
-                'These rows come directly from ZIP files on disk. View the frozen HTML/JSON through authenticated routes, download the original ZIP, or delete a selected archive manually.',
-            ),
-            'none_yet' => admin_log_english_t(
-                'admin.logs.archive.none_yet',
-                'No Admin log ZIP archives exist yet.',
-            ),
+            'days' => admin_log_english_t('admin.logs.archive_workspace.days', 'Archived days'),
+            'storage' => admin_log_english_t('admin.logs.archive.storage', 'Archive storage'),
+            'backlog' => admin_log_english_t('admin.logs.archive_workspace.backlog', 'Expired live logs'),
+            'maintenance' => admin_log_english_t('admin.logs.archive_workspace.maintenance', 'Automatic maintenance'),
+            'unknown' => $unknown,
+            'inventory_working' => $inventoryLabel,
+            'search_date' => admin_log_english_t('admin.logs.archive_workspace.search_date', 'Archive date'),
+            'search_placeholder' => admin_log_english_t('admin.logs.archive_workspace.search_placeholder', 'YYYY-MM-DD'),
+            'search' => admin_log_english_t('admin.logs.archive_workspace.search', 'Find'),
+            'clear_search' => admin_log_english_t('admin.logs.archive_workspace.clear_search', 'Clear date'),
+            'files_title' => admin_log_english_t('admin.logs.archive.files_title', 'Archived logs'),
+            'more_actions' => admin_log_english_t('admin.logs.archive_workspace.more_actions', 'More actions'),
+            'show_new_results' => admin_log_english_t('admin.logs.archive_workspace.show_results', 'Show updated results'),
+            'open_first_part' => admin_log_english_t('admin.logs.archive_workspace.open_first_part', 'Open first part'),
+            'download_first_part' => admin_log_english_t('admin.logs.archive_workspace.download_first_part', 'Download first part'),
+            'parts' => admin_log_english_t('admin.logs.archive_workspace.parts', 'Parts'),
+            'previous' => admin_log_english_t('pagination.previous', 'Previous'),
+            'next' => admin_log_english_t('pagination.next', 'Next'),
+            'confirm_delete' => admin_log_english_t('admin.logs.archive_workspace.confirm_delete', 'Confirm permanent deletion'),
             'date' => admin_log_english_t('common.date', 'Date'),
-            'records' => admin_log_english_t(
-                'admin.logs.archive.records',
-                'Records',
-            ),
-            'zip_size' => admin_log_english_t(
-                'admin.logs.archive.zip_size',
-                'ZIP size',
-            ),
+            'records' => admin_log_english_t('admin.logs.archive.records', 'Records'),
+            'zip_size' => admin_log_english_t('admin.logs.archive.zip_size', 'ZIP size'),
             'created' => admin_log_english_t('common.created', 'Created'),
             'actions' => admin_log_english_t('common.actions', 'Actions'),
-            'view_html' => admin_log_english_t(
-                'admin.logs.archive.view_html',
-                'View HTML',
-            ),
-            'view_json' => admin_log_english_t(
-                'admin.logs.archive.view_json',
-                'View JSON',
-            ),
-            'browse_segments' => admin_log_english_t(
-                'admin.logs.archive_policy.browse_segments',
-                'Browse segments',
-            ),
-            'download_zip' => admin_log_english_t(
-                'admin.logs.archive.download_zip',
-                'Download ZIP',
-            ),
+            'view_html' => admin_log_english_t('admin.logs.archive.view_html', 'View HTML'),
+            'view_json' => admin_log_english_t('admin.logs.archive.view_json', 'View JSON'),
+            'download_zip' => admin_log_english_t('admin.logs.archive.download_zip', 'Download ZIP'),
             'delete' => admin_log_english_t('common.delete', 'Delete'),
         ],
     ];
 }
 
 /**
- * Render filesystem-backed Admin log archive controls and archive files.
+ * Send refreshed archive observations without replacing the active editor.
  *
- * @param array<string,mixed> $status Archive-maintenance status.
- * @param array<string,mixed> $archiveList Paginated archive listing.
- * @param string $notice Optional controller flash notice.
- * @return void Renders the prepared archive controls and archive listing.
+ * @param array{archive_revision:string,archive_poll:string,inventory_busy:bool,inventory_label:string,metrics:array<string,string>,maintenance_note:string,pagination_html:string} $viewModel Prepared archive pane, status and result metadata.
+ * @param scalar|array<int|string,mixed>|null $knownRevision Revision already displayed by the browser, if supplied as text.
+ * @return void Writes private JSON with a result fragment only when it changed.
  */
-function render_admin_log_archive_panel(
-    array $status,
-    array $archiveList,
-    string $notice = '',
-): void {
-    view_render_admin_log_archive_panel(admin_log_archive_panel_view_model(
-        $status,
-        $archiveList,
-        $notice,
-    ));
+function admin_log_archive_refresh_response(array $viewModel, mixed $knownRevision): void
+{
+    if (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: private, no-store');
+    header('X-Content-Type-Options: nosniff');
+    $changed = $knownRevision !== $viewModel['archive_revision'];
+    echo json_encode([
+        'ok' => true,
+        'revision' => $viewModel['archive_revision'],
+        'poll' => $viewModel['archive_poll'],
+        'inventory_busy' => $viewModel['inventory_busy'],
+        'inventory_label' => $viewModel['inventory_label'],
+        'metrics' => $viewModel['metrics'],
+        'maintenance_note' => $viewModel['maintenance_note'],
+        'results_html' => $changed ? view_render_admin_log_archive_results($viewModel) : null,
+        'pagination_html' => $changed ? $viewModel['pagination_html'] : null,
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
 }
 
 /**
@@ -1592,26 +1667,44 @@ function cms_admin_logs(): void
     require_admin();
     // $section stores the server-backed Admin Logs subsection selected by the user.
     $section = admin_log_section($_GET['section'] ?? 'logs');
-    // $notice stores the result of retention, manual maintenance, and archive file actions.
-    $notice = (string) flash_message('admin_notice');
 
     if ($section === 'maintenance') {
+        $refresh = ($_GET['ajax'] ?? null) === 'archive_status';
         // $archivePage stores the filesystem archive browser page independently of live-log pagination.
         $archivePage = admin_log_archive_page_number(
             $_GET['archive_page'] ?? 1,
         );
+        // The passive AJAX transport advances discovery without admitting maintenance jobs.
+        $discovery = admin_log_archive_catalog_refresh();
         // $archiveStatus stores the lightweight counter state and filesystem inventory.
         $archiveStatus = admin_log_archive_status();
         // $archiveList opens manifests only for the currently visible archive page.
-        $archiveList = admin_log_archive_list($archivePage);
+        $archiveList = admin_log_archive_list(
+            $archivePage,
+            ADMIN_LOG_ARCHIVE_LIST_PAGE_SIZE,
+            admin_log_archive_date_filter($_GET['archive_date'] ?? null),
+        );
+        // Passive status reads leave the next navigation's action notice available.
+        $viewModel = admin_log_archive_panel_view_model(
+            $archiveStatus,
+            $archiveList,
+            $refresh ? '' : (string) flash_message('admin_notice'),
+            (string) ($discovery['state'] ?? ''),
+        );
+        if ($refresh) {
+            admin_log_archive_refresh_response($viewModel, $_GET['archive_revision'] ?? null);
+            return;
+        }
 
         render_header(admin_log_english_t('admin.logs.title', 'Admin log'));
         render_admin_log_page_heading($section);
-        render_admin_log_archive_panel($archiveStatus, $archiveList, $notice);
+        view_render_admin_log_archive_panel($viewModel);
         render_footer();
         return;
     }
 
+    // $notice stores the result of retention, manual maintenance, and archive file actions.
+    $notice = (string) flash_message('admin_notice');
     // $status remains available to the service layer but is intentionally hidden from the admin log UI.
     $status = null;
     // $category stores the operational category filter.
@@ -1996,7 +2089,7 @@ function cms_admin_log_archive_maintenance(): void
                 'admin.logs.archive_policy.delete_confirmation_required',
                 'Select the confirmation checkbox before enabling irreversible deletion without an archive.',
             ));
-            redirect_to(url_for('admin_logs', ['section' => 'maintenance']));
+            redirect_to(url_for('admin_logs', ['section' => 'maintenance', 'edit_retention' => '1']));
             return;
         }
         if (!$policy['ok']) {
@@ -2035,28 +2128,14 @@ function cms_admin_log_archive_maintenance(): void
             ));
         } elseif (empty($result['ok'])) {
             flash_message('admin_notice', admin_log_english_t(
-                'admin.logs.archive.failed_with_error',
-                'Admin log archive maintenance failed: {error}',
-                [
-                    'error' => (string) (
-                        $result['error']
-                        ?? $result['reason']
-                        ?? admin_log_english_t(
-                            'common.unknown_error',
-                            'unknown error',
-                        )
-                    ),
-                ],
-            ));
-        } elseif ((string) ($result['reason'] ?? '') === 'retention_forever') {
-            flash_message('admin_notice', admin_log_english_t(
-                'admin.logs.archive.disabled_forever',
-                'Admin log archive maintenance is disabled because live retention is set to Forever.',
+                'admin.logs.archive_workspace.step_incomplete',
+                'The maintenance step could not finish. Check maintenance diagnostics for its status.',
             ));
         } elseif (
             !empty($result['worker_state'])
             || in_array($result['reason'] ?? '', [
-                'orphan_cleanup_progress', 'completed_archive_cleanup_progress', 'expired_live_rows_deleted',
+                'orphan_cleanup_progress', 'completed_archive_cleanup_progress',
+                'expired_live_rows_deleted', 'retention_forever',
             ], true)
         ) {
             flash_message('admin_notice', admin_log_english_t(
@@ -2103,7 +2182,15 @@ function cms_admin_log_archive_maintenance(): void
     }
 
     if ($action === 'delete_archive') {
-        $date = trim((string) ($_POST['date'] ?? ''));
+        if (($_POST['confirm_archive_delete'] ?? null) !== '1') {
+            flash_message('admin_notice', admin_log_english_t(
+                'admin.logs.archive_workspace.confirm_delete_required',
+                'Confirm permanent deletion before removing the archive.',
+            ));
+            redirect_to(url_for('admin_logs', ['section' => 'maintenance']));
+            return;
+        }
+        $date = is_string($_POST['date'] ?? null) ? trim($_POST['date']) : '';
         if (!admin_log_archive_valid_date($date)) {
             flash_message('admin_notice', admin_log_english_t(
                 'admin.logs.archive.invalid_date',
@@ -2136,8 +2223,8 @@ function cms_admin_log_archive_maintenance(): void
                 ));
             } else {
                 flash_message('admin_notice', admin_log_english_t(
-                    'admin.logs.archive.file_missing',
-                    'The selected Admin log archive file no longer exists.',
+                    'admin.logs.archive_workspace.deletion_unavailable',
+                    'The archive could not be removed. Check whether the day is still listed and maintenance has finished.',
                 ));
             }
         } catch (Throwable $exception) {

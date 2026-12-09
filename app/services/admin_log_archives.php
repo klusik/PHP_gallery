@@ -17,6 +17,7 @@
  *   - Verify each ZIP before deleting the represented database rows
  *   - Recover safely when a process stops after archive creation but before cleanup
  *   - Expose filesystem archive metadata for the Admin Logs archive browser
+ *   - Discover all legacy and segmented archive days through a bounded read-only catalog
  *   - Run opportunistically after normal page loads on a lightweight 24-hour counter
  *
  * Author:
@@ -33,7 +34,7 @@
  *   - Prefer small, readable changes over broad rewrites.
  *
  * Last Updated:
- *   2026-08-10
+ *   2026-12-09
  */
 
 declare(strict_types=1);
@@ -140,6 +141,30 @@ const ADMIN_LOG_ARCHIVE_LIST_PAGE_SIZE = 50;
  * Rationale: let Admin browse approximately a year of recent history without scanning large directories.
  */
 const ADMIN_LOG_ARCHIVE_INDEX_DAYS = 366;
+
+/**
+ * Identify the durable Admin archive catalog schema.
+ * Type: string. Units: schema version identifier. Scope: archive catalog state.
+ * Consumers: catalog validation and persisted date index.
+ * Rationale: refuse stale or malformed discovery state after schema changes.
+ */
+const ADMIN_LOG_ARCHIVE_CATALOG_FORMAT = 'php-gallery-admin-log-catalog-v1';
+
+/**
+ * Revalidate a completed Admin archive catalog periodically.
+ * Type: int. Units: seconds. Scope: completed archive catalog freshness.
+ * Consumers: read-only catalog refresh.
+ * Rationale: reconcile out-of-band additions and removals without scanning each read.
+ */
+const ADMIN_LOG_ARCHIVE_CATALOG_REVALIDATE_SECONDS = 86400;
+
+/**
+ * Bound synchronous catalog work on one Admin read request.
+ * Type: float. Units: seconds. Scope: explicit catalog refresh request.
+ * Consumers: read-only discovery continuation.
+ * Rationale: let polling make resumable progress without delaying the page.
+ */
+const ADMIN_LOG_ARCHIVE_CATALOG_REFRESH_SLICE_SECONDS = 0.25;
 
 /**
  * Name the exclusive lock file used by archive maintenance.
@@ -1659,6 +1684,29 @@ function admin_log_archive_schedule_after_result(
             $dates = array_values(array_unique($dates));
             rsort($dates, SORT_STRING);
             $state['recent_published_dates'] = array_slice($dates, 0, ADMIN_LOG_ARCHIVE_INDEX_DAYS);
+            $catalog = admin_log_archive_catalog_current($state);
+            if ($catalog !== [] && !empty($result['archive_created'])) {
+                // A new publication can change a day the cursor already passed.
+                // Keep its links visible while discovery refreshes storage totals.
+                $knownDates = array_values(array_unique(array_merge(
+                    admin_log_archive_indexed_dates($state),
+                    [$date],
+                )));
+                rsort($knownDates, SORT_STRING);
+                $state['catalog'] = array_replace($catalog, [
+                    'state' => 'partial',
+                    'complete' => false,
+                    'cursor' => null,
+                    'pending_dates' => [],
+                    'prior_date_index' => implode(',', $knownDates),
+                    'date_index' => '',
+                    'unique_days' => count($knownDates),
+                    'archive_count' => null,
+                    'observed_zip_bytes' => null,
+                    'segment_count' => null,
+                    'segment_bytes' => null,
+                ]);
+            }
             if (!empty($result['archive_created']) && !empty($result['published_segment_count'])) {
                 $recent = (array) ($state['recent_segmented_publications'] ?? []);
                 $recent[$date] = [
@@ -2260,40 +2308,422 @@ function admin_log_archive_cached_inventory(array $state): array
 }
 
 /**
- * Get bounded recent archive dates from observed and confirmed publication receipts.
+ * Get catalogued archive dates in deterministic newest-first order.
  * @param array<string,mixed> $state Scheduler state and its bounded directory inventory.
  * @return list<string> Valid indexed dates in descending chronological order.
  */
 function admin_log_archive_indexed_dates(array $state): array
 {
-    $observed = (array) ($state['orphan_cleanup']['inventory']['recent_archive_dates'] ?? []);
-    $dates = array_merge(
-        (array) ($state['recent_published_dates'] ?? []),
-        array_column($observed, 'date'),
-    );
+    $catalog = admin_log_archive_catalog_current($state);
+    if ($catalog === []) {
+        return [];
+    }
+    if (!empty($catalog['complete'])) {
+        $dates = explode(',', (string) ($catalog['date_index'] ?? ''));
+    } else {
+        $cursorDates = (array) ($catalog['cursor']['inventory']['archive_dates'] ?? []);
+        $dates = array_merge(
+            array_keys($cursorDates),
+            explode(',', (string) ($catalog['prior_date_index'] ?? '')),
+        );
+        foreach ((array) ($catalog['pending_dates'] ?? []) as $date) {
+            $dates[] = $date;
+        }
+    }
     $dates = array_values(array_unique(array_filter(
         $dates,
         static fn (mixed $date): bool => is_string($date) && admin_log_archive_valid_date($date),
     )));
     rsort($dates, SORT_STRING);
-    return array_slice($dates, 0, ADMIN_LOG_ARCHIVE_INDEX_DAYS);
+    return $dates;
+}
+
+/**
+ * Validate and normalize the durable catalog checkpoint before trusting it.
+ * @param array<string,mixed>|scalar|null $value Untrusted decoded JSON checkpoint or a malformed scalar value.
+ * @return array<string,mixed> Valid checkpoint fields or an unknown empty state.
+ */
+function admin_log_archive_catalog_normalize(mixed $value): array
+{
+    if (!is_array($value)
+        || ($value['format'] ?? null) !== ADMIN_LOG_ARCHIVE_CATALOG_FORMAT
+        || !in_array(($value['state'] ?? null), ['scanning', 'partial', 'blocked', 'complete'], true)
+        || !is_bool($value['complete'] ?? null)
+        || $value['complete'] !== (($value['state'] ?? null) === 'complete')
+        || !is_int($value['unique_days'] ?? null)
+        || $value['unique_days'] < 0
+        || !is_int($value['cleanup_removed_files'] ?? null)
+        || $value['cleanup_removed_files'] < 0
+        || !is_int($value['last_refresh_at'] ?? null)
+        || $value['last_refresh_at'] < 0
+        || !array_key_exists('archive_count', $value)
+        || !array_key_exists('observed_zip_bytes', $value)
+        || !array_key_exists('segment_count', $value)
+        || !array_key_exists('segment_bytes', $value)
+        || !is_int($value['archive_count']) && $value['archive_count'] !== null
+        || !is_int($value['observed_zip_bytes']) && $value['observed_zip_bytes'] !== null
+        || !is_int($value['segment_count']) && $value['segment_count'] !== null
+        || !is_int($value['segment_bytes']) && $value['segment_bytes'] !== null
+        || (!empty($value['complete']) && (
+            !is_int($value['archive_count']) || !is_int($value['observed_zip_bytes'])
+            || !is_int($value['segment_count']) || !is_int($value['segment_bytes'])
+        ))
+        || !is_string($value['date_index'] ?? null)
+        || strlen($value['date_index']) > ADMIN_LOG_ARCHIVE_STATE_BYTES
+        || !is_array($value['pending_dates'] ?? null)
+        || !is_string($value['prior_date_index'] ?? null)
+        || strlen($value['prior_date_index']) > ADMIN_LOG_ARCHIVE_STATE_BYTES
+        || (!empty($value['cursor']) && !is_array($value['cursor']))) {
+        return [];
+    }
+    foreach (explode(',', $value['date_index']) as $date) {
+        if ($date !== '' && !admin_log_archive_valid_date($date)) {
+            return [];
+        }
+    }
+    foreach (explode(',', $value['prior_date_index']) as $date) {
+        if ($date !== '' && !admin_log_archive_valid_date($date)) {
+            return [];
+        }
+    }
+    foreach ($value['pending_dates'] as $date) {
+        if (!is_string($date) || !admin_log_archive_valid_date($date)) {
+            return [];
+        }
+    }
+    foreach (['archive_count', 'observed_zip_bytes', 'segment_count', 'segment_bytes'] as $metric) {
+        if (is_int($value[$metric]) && $value[$metric] < 0) {
+            return [];
+        }
+    }
+    if (is_array($value['cursor'] ?? null)) {
+        foreach (['year_index', 'month_index', 'entry_index'] as $cursorKey) {
+            if (!is_int($value['cursor'][$cursorKey] ?? null)
+                || $value['cursor'][$cursorKey] < 0
+            ) {
+                return [];
+            }
+        }
+        $cursorDates = (array) ($value['cursor']['inventory']['archive_dates'] ?? []);
+        foreach ($cursorDates as $date => $observed) {
+            if (!is_string($date) || !admin_log_archive_valid_date($date) || $observed !== true) {
+                return [];
+            }
+        }
+    }
+    if (!empty($value['complete'])
+        && count(array_unique(array_filter(explode(',', $value['date_index']))))
+            !== $value['unique_days']) {
+        return [];
+    }
+    if (empty($value['complete'])
+        && count(array_unique(array_merge(
+            array_keys((array) ($value['cursor']['inventory']['archive_dates'] ?? [])),
+            $value['pending_dates'],
+            array_filter(explode(',', $value['prior_date_index'])),
+        ))) !== $value['unique_days']) {
+        return [];
+    }
+    return $value;
+}
+
+/**
+ * Build a trustworthy empty catalog after confirming a readable canonical parent.
+ * @return array<string,mixed> Complete empty catalog snapshot.
+ */
+function admin_log_archive_catalog_empty(): array
+{
+    return [
+        'format' => ADMIN_LOG_ARCHIVE_CATALOG_FORMAT,
+        'state' => 'complete',
+        'complete' => true,
+        'cursor' => null,
+        'pending_dates' => [],
+        'prior_date_index' => '',
+        'date_index' => '',
+        'unique_days' => 0,
+        'archive_count' => 0,
+        'observed_zip_bytes' => 0,
+        'segment_count' => 0,
+        'segment_bytes' => 0,
+        'last_refresh_at' => time(),
+        'cleanup_removed_files' => 0,
+    ];
+}
+
+/**
+ * Return the stable status summary for a validated catalog snapshot.
+ * @param array<string,mixed> $catalog Validated catalog snapshot.
+ * @return array{state:string,complete:bool,unique_days:?int,archive_count:?int,segment_count:?int,zip_bytes:?int,segment_bytes:?int}
+ *     Catalog state and trustworthy observed totals.
+ */
+function admin_log_archive_catalog_summary(array $catalog): array
+{
+    return [
+        'state' => (string) ($catalog['state'] ?? 'unknown'),
+        'complete' => !empty($catalog['complete']),
+        'unique_days' => isset($catalog['unique_days']) ? (int) $catalog['unique_days'] : null,
+        'archive_count' => isset($catalog['archive_count'])
+            ? (int) $catalog['archive_count'] : null,
+        'segment_count' => isset($catalog['segment_count'])
+            ? (int) $catalog['segment_count'] : null,
+        'zip_bytes' => isset($catalog['observed_zip_bytes'])
+            ? (int) $catalog['observed_zip_bytes'] : null,
+        'segment_bytes' => isset($catalog['segment_bytes'])
+            ? (int) $catalog['segment_bytes'] : null,
+    ];
+}
+
+/**
+ * Return the validated catalog only while its retention receipt remains current.
+ * @param array<string,mixed> $state Archive maintenance state.
+ * @return array<string,mixed> Current catalog or an unknown snapshot after deletions.
+ */
+function admin_log_archive_catalog_current(array $state): array
+{
+    $catalog = admin_log_archive_catalog_normalize($state['catalog'] ?? null);
+    if ($catalog !== [] && (int) ($state['completed_archive_cleanup']['removed_files'] ?? 0)
+        !== (int) ($catalog['cleanup_removed_files'] ?? 0)) {
+        return [];
+    }
+    return $catalog;
+}
+
+/**
+ * Invalidate derived catalog state after an explicit archive removal.
+ * @return bool Whether invalidation persistence succeeded; callers preserve the completed action.
+ */
+function admin_log_archive_catalog_invalidate(): bool
+{
+    try {
+        $state = admin_log_archive_state();
+        unset($state['catalog']);
+        admin_log_archive_write_state($state);
+        return true;
+    } catch (Throwable) {
+        // Never report an already completed unlink as failed because cache state could not update.
+        return false;
+    }
+}
+
+/**
+ * Continue read-only archive discovery using the maintenance scanner's cursor rules.
+ * The separate cursor prevents read requests from inheriting a destructive
+ * maintenance checkpoint while both scans share one canonical traversal.
+ *
+ * @return array{state:string,complete:bool,unique_days:?int,archive_count:?int,segment_count:?int,zip_bytes:?int,segment_bytes:?int}
+ *     Discovery state and its current trustworthy observation totals.
+ */
+function admin_log_archive_catalog_refresh(): array
+{
+    $state = admin_log_archive_state();
+    $catalog = admin_log_archive_catalog_current($state);
+    $snapshot = admin_log_archive_catalog_summary($catalog);
+    if (!empty($catalog['complete'])
+        && time() - (int) ($catalog['last_refresh_at'] ?? 0)
+            < ADMIN_LOG_ARCHIVE_CATALOG_REVALIDATE_SECONDS
+    ) {
+        return $snapshot;
+    }
+    try {
+        $lock = admin_log_archive_acquire_lock();
+    } catch (RuntimeException) {
+        return array_replace($snapshot, ['state' => 'waiting']);
+    }
+    if ($lock === false) {
+        return array_replace($snapshot, ['state' => 'waiting']);
+    }
+    try {
+        $state = admin_log_archive_state();
+        $freshCatalog = admin_log_archive_catalog_current($state);
+        if (!empty($freshCatalog['complete'])
+            && time() - (int) ($freshCatalog['last_refresh_at'] ?? 0)
+                < ADMIN_LOG_ARCHIVE_CATALOG_REVALIDATE_SECONDS
+        ) {
+            return admin_log_archive_catalog_summary($freshCatalog);
+        }
+        $catalog = $freshCatalog;
+        $snapshot = admin_log_archive_catalog_summary($catalog);
+        $previousDateIndex = !empty($catalog['complete'])
+            ? (string) ($catalog['date_index'] ?? '')
+            : (string) ($catalog['prior_date_index'] ?? '');
+        $rootPath = admin_log_archive_root_dir();
+        if (!file_exists($rootPath) && !is_link($rootPath)) {
+            $parent = dirname($rootPath);
+            if (is_dir($parent) && !is_link($parent) && realpath($parent) === $parent
+                && is_readable($parent) && is_executable($parent)) {
+                $catalog = admin_log_archive_catalog_empty();
+                $catalog['cleanup_removed_files'] = (int) ($state['completed_archive_cleanup']['removed_files'] ?? 0);
+                $state['catalog'] = $catalog;
+                admin_log_archive_write_state($state);
+                return admin_log_archive_catalog_summary($catalog);
+            }
+            return array_replace($snapshot, ['state' => 'blocked']);
+        }
+        $root = is_link($rootPath) ? false : realpath($rootPath);
+        if ($root === false || !is_dir($root) || !is_readable($root) || !is_executable($root)) {
+            return array_replace($snapshot, ['state' => 'blocked']);
+        }
+        $result = admin_log_archive_orphans_run(
+            $root,
+            microtime(true) + ADMIN_LOG_ARCHIVE_CATALOG_REFRESH_SLICE_SECONDS,
+            true,
+            is_array($catalog['cursor'] ?? null) ? $catalog['cursor'] : null,
+            true,
+        );
+        $inventory = (array) ($result['inventory'] ?? []);
+        $pendingDates = (array) ($catalog['pending_dates'] ?? []);
+        $catalogDates = array_keys((array) ($inventory['archive_dates'] ?? []));
+        $restart = ($result['phase'] ?? '') === 'catalog_restart';
+        $blocked = !empty($result['errors']) || ($result['phase'] ?? '') === 'invalid_root';
+        $complete = !$restart && !$blocked && !empty($result['complete']);
+        $visibleDates = array_values(array_unique(array_merge(
+            $catalogDates,
+            $pendingDates,
+            $complete ? [] : array_filter(explode(',', $previousDateIndex)),
+        )));
+        rsort($visibleDates, SORT_STRING);
+        $catalog = [
+            'format' => ADMIN_LOG_ARCHIVE_CATALOG_FORMAT,
+            'state' => match (true) {
+                $blocked => 'blocked',
+                $complete => 'complete',
+                $visibleDates !== [] => 'partial',
+                default => 'scanning',
+            },
+            'complete' => $complete,
+            'cursor' => $complete || $restart ? null : ($result['cursor'] ?? null),
+            'pending_dates' => $complete ? [] : $pendingDates,
+            // Keep already discovered days available while a changed directory is reread.
+            'prior_date_index' => match (true) {
+                $complete => '',
+                $restart => implode(',', $visibleDates),
+                default => $previousDateIndex,
+            },
+            'date_index' => $complete ? implode(',', $visibleDates) : '',
+            'unique_days' => count($visibleDates),
+            'archive_count' => $restart ? null : (int) ($inventory['catalog_archive_count'] ?? 0),
+            'observed_zip_bytes' => $restart ? null : (int) ($inventory['catalog_zip_bytes'] ?? 0),
+            'segment_count' => $restart ? null : (int) ($inventory['catalog_segment_count'] ?? 0),
+            'segment_bytes' => $restart ? null : (int) ($inventory['catalog_segment_bytes'] ?? 0),
+            'last_refresh_at' => time(),
+            'cleanup_removed_files' => (int) ($state['completed_archive_cleanup']['removed_files'] ?? 0),
+        ];
+        $state['catalog'] = $catalog;
+        admin_log_archive_write_state($state);
+        return admin_log_archive_catalog_summary($catalog);
+    } catch (Throwable) {
+        return array_replace($snapshot, ['state' => 'blocked']);
+    } finally {
+        admin_log_archive_release_lock($lock);
+    }
+}
+
+/**
+ * Check whether one exact day currently has a usable indexed archive artifact.
+ * @param string $date Canonical archive day.
+ * @return bool Whether a nonempty regular ZIP or fully present segment set exists.
+ */
+function admin_log_archive_catalog_date_available(string $date): bool
+{
+    if (!admin_log_archive_valid_date($date)) {
+        return false;
+    }
+    $published = admin_log_archive_job_published_index($date);
+    if (!empty($published['ok']) && !in_array(
+        $published['retirement']['state'] ?? '',
+        ['retiring', 'retired'],
+        true,
+    )) {
+        $parts = (array) ($published['index']['segments'] ?? []);
+        $allPartsAvailable = $parts !== [];
+        foreach ($parts as $part) {
+            $partPath = (string) $published['path'] . DIRECTORY_SEPARATOR . (string) ($part['file'] ?? '');
+            $stat = @lstat($partPath);
+            if ($stat === false || is_link($partPath)
+                || (($stat['mode'] ?? 0) & 0170000) !== 0100000
+                || (int) ($stat['size'] ?? 0) <= 0
+                || (int) ($stat['size'] ?? 0) !== (int) ($part['bytes'] ?? -1)
+                || realpath(dirname($partPath)) !== (string) $published['path']
+            ) {
+                $allPartsAvailable = false;
+                break;
+            }
+        }
+        if ($allPartsAvailable) {
+            return true;
+        }
+    }
+    try {
+        $zipPath = admin_log_archive_path($date);
+    } catch (RuntimeException) {
+        return false;
+    }
+    $zipStat = @lstat($zipPath);
+    if ($zipStat === false || is_link($zipPath)
+        || (($zipStat['mode'] ?? 0) & 0170000) !== 0100000
+        || ($zipStat['nlink'] ?? 0) !== 1 || ($zipStat['size'] ?? 0) <= 0
+        || realpath(dirname($zipPath)) !== dirname($zipPath)
+    ) {
+        return false;
+    }
+    if (function_exists(__NAMESPACE__ . '\\admin_log_archive_retention_completed_at')) {
+        return admin_log_archive_retention_completed_at($zipPath, $date) !== null;
+    }
+    if (class_exists(ZipArchive::class)) {
+        $manifest = admin_log_archive_read_manifest($zipPath);
+        return ($manifest['date'] ?? null) === $date
+            && ($manifest['schema'] ?? null) === ADMIN_LOG_ARCHIVE_SCHEMA;
+    }
+    return function_exists(__NAMESPACE__ . '\\admin_log_archive_retention_completed_at')
+        && admin_log_archive_retention_completed_at($zipPath, $date) !== null;
 }
 
 /**
  * Return one paginated filesystem-backed archive listing.
  *
- * Only visible ZIP manifests are opened, keeping the archive browser inexpensive
- * even after years of daily files have accumulated.
+ * Only the requested page's current archive artifacts are opened or checked.
  *
  * @param int $page One-based page number.
  * @param int $perPage Items per page.
+ * @param string $dateFilter Optional substring matched against YYYY-MM-DD dates.
  * @return array<string,mixed> Pagination and visible archive metadata.
  */
 function admin_log_archive_list(
     int $page = 1,
     int $perPage = ADMIN_LOG_ARCHIVE_LIST_PAGE_SIZE,
+    string $dateFilter = '',
 ): array {
-    $dates = admin_log_archive_indexed_dates(admin_log_archive_state());
+    $archiveState = admin_log_archive_state();
+    $catalog = admin_log_archive_catalog_current($archiveState);
+    $dates = admin_log_archive_indexed_dates($archiveState);
+    $filter = trim($dateFilter);
+    if (empty($catalog['complete'])) {
+        foreach ((array) ($archiveState['orphan_cleanup']['inventory']['recent_archive_dates'] ?? []) as $candidate) {
+            $candidateDate = (string) ($candidate['date'] ?? '');
+            if (admin_log_archive_valid_date($candidateDate)) {
+                $dates[] = $candidateDate;
+            }
+        }
+        foreach ((array) ($archiveState['recent_published_dates'] ?? []) as $candidateDate) {
+            if (is_string($candidateDate) && admin_log_archive_valid_date($candidateDate)) {
+                $dates[] = $candidateDate;
+            }
+        }
+    }
+    if (admin_log_archive_valid_date($filter) && !in_array($filter, $dates, true)
+        && admin_log_archive_catalog_date_available($filter)
+    ) {
+        $dates[] = $filter;
+    }
+    $dates = array_values(array_unique($dates));
+    rsort($dates, SORT_STRING);
+    if ($filter !== '') {
+        $dates = array_values(array_filter(
+            $dates,
+            static fn(string $date): bool => str_contains($date, $filter),
+        ));
+    }
     $safePerPage = max(10, min(100, $perPage));
     $total = count($dates);
     $pages = max(1, (int) ceil($total / $safePerPage));
@@ -2308,15 +2738,66 @@ function admin_log_archive_list(
             true,
         )) {
             $index = $published['index'];
+            $legacyPath = admin_log_archive_path($date);
+            $legacyManifest = [];
+            $legacyAvailable = false;
+            $legacyStat = @lstat($legacyPath);
+            if ($legacyStat !== false && !is_link($legacyPath)
+                && (($legacyStat['mode'] ?? 0) & 0170000) === 0100000
+                && ($legacyStat['nlink'] ?? 0) === 1 && ($legacyStat['size'] ?? 0) > 0) {
+                if (class_exists(ZipArchive::class)) {
+                    if (function_exists(__NAMESPACE__ . '\\admin_log_archive_retention_completed_at')) {
+                        $legacyAvailable = admin_log_archive_retention_completed_at($legacyPath, $date) !== null;
+                        if ($legacyAvailable) {
+                            $legacyManifest = admin_log_archive_read_manifest($legacyPath);
+                        }
+                    } else {
+                        $legacyManifest = admin_log_archive_read_manifest($legacyPath);
+                        $legacyAvailable = ($legacyManifest['date'] ?? null) === $date
+                            && ($legacyManifest['schema'] ?? null) === ADMIN_LOG_ARCHIVE_SCHEMA;
+                    }
+                } else {
+                    $legacyAvailable = admin_log_archive_retention_completed_at($legacyPath, $date) !== null;
+                }
+            }
+            $partsAvailable = (array) $index['segments'] !== [];
+            foreach ((array) $index['segments'] as $segment) {
+                $segmentPath = (string) $published['path'] . DIRECTORY_SEPARATOR . (string) ($segment['file'] ?? '');
+                $segmentStat = @lstat($segmentPath);
+                if ($segmentStat === false || is_link($segmentPath)
+                    || (($segmentStat['mode'] ?? 0) & 0170000) !== 0100000
+                    || (int) ($segmentStat['size'] ?? 0) <= 0
+                    || (int) ($segmentStat['size'] ?? 0) !== (int) ($segment['bytes'] ?? -1)
+                    || realpath(dirname($segmentPath)) !== (string) $published['path']) {
+                    $partsAvailable = false;
+                    break;
+                }
+            }
+            if (!$partsAvailable) {
+                $published = [];
+            }
+        }
+        if (!empty($published['ok']) && !in_array(
+            $published['retirement']['state'] ?? '',
+            ['retiring', 'retired'],
+            true,
+        )) {
+            $index = $published['index'];
+            $legacyPath = admin_log_archive_path($date);
+            $legacyManifest = $legacyAvailable ? $legacyManifest : [];
+            $segmentsBytes = (int) array_sum(array_column($index['segments'], 'bytes'));
             $items[] = [
                 'date' => $date,
                 'file_name' => admin_log_archive_file_name($date),
                 'path' => (string) $published['path'],
-                'bytes' => (int) array_sum(array_column($index['segments'], 'bytes')),
-                'row_count' => (int) $index['row_count'],
+                'bytes' => $segmentsBytes + ($legacyAvailable ? max(0, (int) (filesize($legacyPath) ?: 0)) : 0),
+                'row_count' => (int) $index['row_count'] + max(0, (int) ($legacyManifest['row_count'] ?? 0)),
                 'created_at' => (string) $index['published_at'],
                 'manifest_available' => true,
                 'segment_count' => count($index['segments']),
+                'formats' => ['zip' => $legacyAvailable, 'segmented' => true],
+                'segment_bytes' => $segmentsBytes,
+                'legacy_bytes' => $legacyAvailable ? max(0, (int) (filesize($legacyPath) ?: 0)) : 0,
             ];
             continue;
         }
@@ -2325,10 +2806,21 @@ function admin_log_archive_list(
         } catch (RuntimeException) {
             continue;
         }
-        if (!is_file($path) || is_link($path)) {
+        $zipStat = @lstat($path);
+        if ($zipStat === false || is_link($path)
+            || (($zipStat['mode'] ?? 0) & 0170000) !== 0100000
+            || ($zipStat['nlink'] ?? 0) !== 1 || ($zipStat['size'] ?? 0) <= 0
+            || realpath(dirname($path)) !== dirname($path)
+        ) {
             continue;
         }
         $manifest = admin_log_archive_read_manifest($path);
+        if (class_exists(ZipArchive::class)
+            && (($manifest['date'] ?? null) !== $date
+                || ($manifest['schema'] ?? null) !== ADMIN_LOG_ARCHIVE_SCHEMA)
+        ) {
+            continue;
+        }
         $items[] = [
             'date' => $date,
             'file_name' => basename($path),
@@ -2337,6 +2829,8 @@ function admin_log_archive_list(
             'row_count' => max(0, (int) ($manifest['row_count'] ?? 0)),
             'created_at' => (string) ($manifest['created_at'] ?? ''),
             'manifest_available' => $manifest !== [],
+            'segment_count' => 0,
+            'formats' => ['zip' => true, 'segmented' => false],
         ];
     }
     return [
@@ -2345,6 +2839,7 @@ function admin_log_archive_list(
         'pages' => $pages,
         'per_page' => $safePerPage,
         'total' => $total,
+        'catalog' => admin_log_archive_catalog_summary($catalog),
     ];
 }
 
@@ -2492,8 +2987,27 @@ function admin_log_archive_delete_file(string $date): bool
     }
     try {
         $path = admin_log_archive_path($date);
-        if (!is_file($path) || is_link($path)
+        $before = @lstat($path);
+        if (!is_array($before) || (($before['mode'] ?? 0) & 0170000) !== 0100000
+            || ($before['nlink'] ?? 0) !== 1 || ($before['size'] ?? 0) <= 0
+            || !is_file($path) || is_link($path)
             || \Gallery\Models\admin_log_archive_model_day_has_live_rows($date) !== false
+        ) {
+            return false;
+        }
+        if (!function_exists(__NAMESPACE__ . '\\admin_log_archive_retention_completed_at')
+            || admin_log_archive_retention_completed_at($path, $date) === null
+        ) {
+            return false;
+        }
+        clearstatcache(true, $path);
+        $current = @lstat($path);
+        if (!is_array($current) || is_link($path)
+            || ($current['dev'] ?? null) !== ($before['dev'] ?? null)
+            || ($current['ino'] ?? null) !== ($before['ino'] ?? null)
+            || ($current['size'] ?? null) !== ($before['size'] ?? null)
+            || ($current['mtime'] ?? null) !== ($before['mtime'] ?? null)
+            || ($current['nlink'] ?? null) !== 1
         ) {
             return false;
         }
@@ -2504,6 +3018,7 @@ function admin_log_archive_delete_file(string $date): bool
         if (is_file($receipt) && !is_link($receipt)) {
             @unlink($receipt);
         }
+        admin_log_archive_catalog_invalidate();
         return true;
     } finally {
         admin_log_archive_release_lock($lock);
@@ -2530,6 +3045,9 @@ function admin_log_archive_status(): array
         'last_result' => $last,
         'job_progress' => $last + (array) ($state['last_segment_progress'] ?? []),
         'inventory' => admin_log_archive_cached_inventory($state),
+        'catalog' => admin_log_archive_catalog_summary(
+            admin_log_archive_catalog_current($state),
+        ),
         'orphan_cleanup' => (array) ($state['orphan_cleanup'] ?? []),
         'completed_archive_cleanup' => (array) ($state['completed_archive_cleanup'] ?? []),
         'backlog' => admin_log_archive_maintenance_analysis(),

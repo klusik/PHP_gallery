@@ -100,6 +100,42 @@ surface. Keep compact header metrics, consistent glyph sizes, and accessible
 pointer/keyboard interaction. Do not reproduce retired Tk styles, widget
 constructors or tests. See the [binding Qt-only policy](WINAPP_GUI_BACKENDS.md).
 
+## Admin information density
+
+Maximize useful content in the visible Admin workspace. Treat unused working
+space as a layout defect. Put related values, filters and actions together in
+compact tables, toolbars and horizontal setting groups whenever width allows.
+Use the available desktop and ultrawide width for working content. Wrap
+intentionally on narrow displays while preserving readable type, accessible
+interaction targets, visible focus and necessary information.
+
+Start the narrow layout with the work the user needs to do on mobile. Condense
+navigation and offer secondary filters, settings and row details on demand.
+Use the existing icon system for familiar controls with localized names,
+44 px targets, and visible keyboard focus. Keep primary content and actions
+in compact rows and let long translated labels wrap in their disclosures.
+
+Remove decorative elements, repeated context, excessive margins and padding,
+unnecessary card nesting and fixed component heights without a functional
+reason. Use inline summaries for short values and display detailed controls
+and diagnostics only where they help the current task. Keep table rows compact
+when they offer contextual actions.
+
+Maintenance & archives uses a single metric strip, a compact retention summary
+with an editor on demand, and a short discovery indicator in the archive list
+header. The list uses the working width and starts high enough to show as many
+archive days as possible. Group archive parts under their day.
+In the mobile list, make the archive date the open action. Pair the record
+count and ZIP size beneath it and place Download and More alongside. Keep
+archive creation details and less frequent operations in the contextual menu.
+
+Compare before and after in the same actual viewport at 100% zoom, with the
+same Theme, locale and dataset. Count complete, usable rows visible without
+scrolling and record the control heights, vertical space before the first row,
+and width devoted to the task. Inspect gaps, alignment, decoration, the narrow
+layout and focus behavior. Verify computed contrast and typography using the
+served application styles and the saved light and dark Theme settings.
+
 ## Gallery inventory controls
 
 Show an indeterminate, accessible activity cue while the deferred Galleries

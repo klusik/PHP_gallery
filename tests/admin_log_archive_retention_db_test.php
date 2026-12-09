@@ -341,7 +341,21 @@ namespace Gallery\Tests\AdminLogArchiveRetentionDbFixture {
         \Gallery\Services\admin_log_archive_retention_cursor_write($date);
         set_app_setting('admin_log_archive_retention_days', '7');
         unset($GLOBALS['admin_log_retention_fixture_settings']['admin_log_archive_cleanup_enabled']);
+        retention_db_assert(
+            !\Gallery\Services\admin_log_completed_archive_cleanup_enabled(),
+            'An absent completed-archive cleanup preference must remain disabled on upgrade.',
+        );
         $cutoff = time() - (7 * 86400) - 1;
+        $disabledCleanup = \Gallery\Services\admin_log_archive_cleanup_completed_slice(
+            $root,
+            $cutoff,
+            microtime(true) + 10,
+        );
+        retention_db_assert(
+            $disabledCleanup['deleted_files'] === 0 && is_file($zipPath),
+            'An absent upgrade preference must preserve a positively identified expired archive.',
+        );
+        set_app_setting('admin_log_archive_cleanup_enabled', '1');
         $rootAlias = $root . '-redirect';
         retention_db_assert(symlink($root, $rootAlias), 'Could not create the disposable redirected-root control.');
         $GLOBALS['admin_log_retention_fixture_root'] = $rootAlias;
@@ -365,7 +379,7 @@ namespace Gallery\Tests\AdminLogArchiveRetentionDbFixture {
             $cleanup['deleted_files'] === 2
                 && !is_file($zipPath)
                 && !is_file($zipPath . '.verified.json'),
-            'Default-on archive cleanup must expire a verified old ZIP without live backlog or ZipArchive.',
+            'Explicitly enabled archive cleanup must expire a verified old ZIP without live backlog or ZipArchive.',
         );
 
         $segmentDate = '2025-01-11';

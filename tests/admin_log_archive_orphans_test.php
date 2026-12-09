@@ -86,6 +86,19 @@ try {
         touch($path, time() - 172800);
         $files[] = $path;
     }
+    $observeOnlyPath = $month . '/.admin-log-html-read01';
+    file_put_contents($observeOnlyPath, 'keep');
+    touch($observeOnlyPath, time() - 172800);
+    $files[] = $observeOnlyPath;
+    $observation = admin_log_archive_orphans_run(
+        $root,
+        microtime(true) + 2,
+        true,
+        null,
+        true,
+    );
+    $assert(file_exists($observeOnlyPath) && $observation['removed'] === 0, 'Read-only discovery removed a cleanup candidate.');
+    unlink($observeOnlyPath);
     $runtimeTemp = tempnam($month, '.admin-log-json-');
     if (!is_string($runtimeTemp)) {
         throw new RuntimeException('Runtime tempnam orphan fixture could not be allocated.');
@@ -183,6 +196,9 @@ try {
     $segmentPath = $segmentMonth . '/.admin-logs-' . $segmentDate . '.segments';
     mkdir($segmentPath);
     $directories[] = $segmentPath;
+    $coexistingZipPath = $segmentMonth . '/admin-logs-' . $segmentDate . '.zip';
+    file_put_contents($coexistingZipPath, 'z');
+    $files[] = $coexistingZipPath;
     $indexPath = $segmentPath . '/day-index.json';
     file_put_contents($indexPath, 'metadata only');
     $files[] = $indexPath;
@@ -190,19 +206,26 @@ try {
     $indexCursor = null;
     $indexTicks = 0;
     do {
-        $indexSlice = admin_log_archive_orphans_run($root, microtime(true) + 2, true, $indexCursor);
+        $indexSlice = admin_log_archive_orphans_run(
+            $root,
+            microtime(true) + 2,
+            true,
+            $indexCursor,
+            true,
+        );
         $indexCursor = $indexSlice['cursor'];
         $indexTicks++;
     } while (!$indexSlice['complete'] && $indexTicks < 20);
     $index = $indexSlice['inventory'];
     $assert($indexSlice['complete'] && $index['recent_archive_dates_complete'], 'Archive date index completeness was not exposed.');
     $assert(count($index['recent_archive_dates']) === 366 && $index['recent_archive_dates_truncated'], 'Recent archive date index did not enforce its 366-date cap.');
+    $assert(count($index['archive_dates']) === 372, 'Complete catalog did not retain every unique archive date beyond the recent display index.');
     $assert($index['recent_archive_dates'][0]['date'] === '2026-11-01', 'Recent date index is not ordered newest first.');
     $assert($index['recent_archive_dates'][0]['verification_status'] === 'unverified', 'Filename observation was misrepresented as ZIP verification.');
     $segmented = array_values(array_filter($index['recent_archive_dates'], static fn(array $item): bool => $item['date'] === $segmentDate));
-    $assert(count($segmented) === 1 && $segmented[0]['type'] === 'segmented', 'Regular segmented day index was not observed.');
-    $assert($index['observed_archive_count'] === 372, 'Observed archive count did not separate ZIP and segmented dates.');
-    $assert($index['ready_zip_count'] === 371 && $index['ready_zip_bytes'] === 383, 'Observed ZIP bytes/count were incorrect.');
+    $assert(count($segmented) === 1 && $segmented[0]['type'] === 'zip+segmented', 'Coexisting legacy and segmented formats were not grouped by day.');
+    $assert($index['observed_archive_count'] === 373, 'Observed archive count did not separate ZIP and segmented formats.');
+    $assert($index['ready_zip_count'] === 372 && $index['ready_zip_bytes'] === 384, 'Observed ZIP bytes/count were incorrect.');
     $expectedUnknownBytes = ARCHIVE_ORPHAN_FIXTURE_UNKNOWN_FILES + strlen('deny') + strlen('unknown name');
     $assert($index['unknown_bytes'] === $expectedUnknownBytes && $index['archive_verification'] === 'not_performed', 'Archive observation contaminated unknown or verified status.');
 } finally {

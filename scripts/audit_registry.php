@@ -446,6 +446,11 @@ $registry = [
         // Consumers: central browser-map runner. Rationale: 90 seconds permits
         // two browser startups, viewport changes and independent profile cleanup.
         'admin_navigation_browser_test.mjs' => ['browser' => true, 'timeout' => 90],
+        // Bound the archive refresh interaction fixture with delayed loopback status responses.
+        // Type: integer. Units: seconds. Scope: one isolated Chromium workspace fixture.
+        // Consumers: central browser suite. Rationale: 90 seconds covers the
+        // delayed request, two poll phases, interaction assertions and teardown.
+        'admin_log_archive_refresh_browser_test.mjs' => ['browser' => true, 'timeout' => 90],
         // Bound two responsive feature journeys with isolated PHP snapshots.
         // Type: int. Units: seconds. Scope: one browser owner invocation.
         // Consumers: central browser suite. Value: 90.

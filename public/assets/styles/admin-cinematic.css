@@ -24,30 +24,31 @@
  */
 
 .admin-page {
-    --admin-canvas: #f3f6fa;
-    --admin-surface: #ffffff;
-    --admin-mist: #e7eef6;
-    --admin-ink: #182230;
-    --admin-muted-text: #52616f;
-    --admin-brand: #2563a8;
-    --admin-brand-soft: #e8f2fb;
-    --admin-brand-border: #9ec3e6;
-    --admin-ready: #237a3b;
-    --admin-care: #9a6700;
-    --admin-danger: #a33a2f;
+    /* Shared Admin surfaces and controls follow the configured Theme palette. */
+    --admin-canvas: var(--paper);
+    --admin-surface: var(--panel);
+    --admin-ink: var(--ink);
+    --admin-mist: color-mix(in srgb, var(--admin-ink) 5%, var(--admin-surface));
+    --admin-muted-text: color-mix(in srgb, var(--admin-ink) 74%, var(--admin-surface));
+    --admin-brand: var(--accent);
+    --admin-brand-soft: color-mix(in srgb, var(--admin-brand) 12%, var(--admin-surface));
+    --admin-brand-border: color-mix(in srgb, var(--admin-brand) 55%, var(--admin-surface));
+    --admin-ready: color-mix(in srgb, #237a3b 60%, var(--admin-ink));
+    --admin-care: color-mix(in srgb, #9a6700 60%, var(--admin-ink));
+    --admin-danger: color-mix(in srgb, #a33a2f 60%, var(--admin-ink));
     --admin-bg: var(--admin-canvas);
     --admin-accent: var(--admin-brand);
     --admin-accent-soft: var(--admin-brand-soft);
-    --admin-border: #ccd7e3;
+    --admin-border: var(--line);
     --admin-card: var(--admin-surface);
-    --admin-sidebar: #ffffff;
-    --admin-sidebar-soft: #e8f2fb;
-    --admin-sidebar-text: #1e293b;
-    --admin-sidebar-muted: #52616f;
+    --admin-sidebar: var(--admin-surface);
+    --admin-sidebar-soft: var(--admin-brand-soft);
+    --admin-sidebar-text: var(--admin-ink);
+    --admin-sidebar-muted: var(--admin-muted-text);
     --admin-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
     background: var(--admin-canvas);
     color: var(--admin-ink);
-    font-family: "Segoe UI", Roboto, Arial, sans-serif;
+    font-family: var(--font-family, "Segoe UI", Roboto, Arial, sans-serif);
     font-size: 14px;
 }
 
@@ -55,7 +56,7 @@
     min-height: 44px;
     padding: 8px 16px;
     border-bottom: 1px solid var(--admin-border);
-    background: #f8fafc;
+    background: var(--admin-mist);
     color: var(--admin-ink);
     box-shadow: 0 1px 6px rgba(15, 23, 42, 0.08);
 }
@@ -74,13 +75,13 @@
 .admin-page .site-header .nav a:focus {
     border-color: var(--admin-brand-border);
     background: var(--admin-brand-soft);
-    color: var(--admin-brand);
+    color: var(--admin-ink);
 }
 
 .admin-shell {
     grid-template-columns: 208px minmax(0, 1fr);
     gap: 12px;
-    width: min(1800px, calc(100% - 16px));
+    width: calc(100% - 16px);
     margin: 12px auto 0;
 }
 
@@ -108,7 +109,7 @@
     padding: 6px;
     border: 1px solid var(--admin-border);
     border-radius: 8px;
-    background: #f8fafc;
+    background: var(--admin-mist);
 }
 
 .admin-menu-group h2,
@@ -139,7 +140,7 @@
 .admin-menu-link:focus,
 .admin-menu-link.is-active {
     background: var(--admin-sidebar-soft);
-    color: var(--admin-brand);
+    color: var(--admin-sidebar-text);
 }
 
 .admin-menu-link.is-active {
@@ -189,9 +190,15 @@
 .admin-page select {
     min-height: 32px;
     padding: 5px 8px;
-    border-color: #aeb9c5;
+    border-color: var(--admin-border);
     border-radius: 6px;
     color: var(--admin-ink);
+}
+
+.admin-page input::placeholder,
+.admin-page textarea::placeholder {
+    color: var(--admin-muted-text);
+    opacity: 1;
 }
 
 .admin-page fieldset {
@@ -420,7 +427,7 @@
     padding: 4px;
     border-color: var(--admin-border);
     border-radius: 8px;
-    background: #f8fafc;
+    background: var(--admin-mist);
 }
 
 .admin-subtab-list {
@@ -440,7 +447,7 @@
 .admin-subtab[aria-selected="true"] {
     border-color: var(--admin-brand-border);
     background: var(--admin-surface);
-    color: var(--admin-brand);
+    color: var(--admin-ink);
     box-shadow: none;
 }
 
@@ -717,6 +724,13 @@
 }
 
 @media (max-width: 720px) {
+    .admin-page .site-header {
+        align-items: center;
+        flex-direction: row;
+        flex-wrap: wrap;
+        gap: 6px 12px;
+    }
+
     .admin-page h1 {
         font-size: 22px;
     }
@@ -791,5 +805,5 @@
 }
 
 .admin-page .site-footer {
-    width: min(1800px, calc(100% - 16px));
+    width: calc(100% - 16px);
 }

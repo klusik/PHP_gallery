@@ -57,6 +57,7 @@ return [
         'smart_gallery_public_contract_test.php',
         'smart_gallery_source_map_hardening_test.php',
         'admin_log_archive_admission_test.php',
+        'admin_log_archive_catalog_test.php',
         'admin_log_archive_legacy_exact_ids_test.php',
         'admin_log_archive_maintenance_test.php',
         'admin_log_archive_orphans_test.php',
