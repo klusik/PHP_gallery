@@ -37,27 +37,40 @@ shared native pipeline lease. Remote batch duplicate preflight is deferred to
 the current head. Each upload request contains one original and optional
 thumbnails.
 
-The compact **Refresh queue** icon requests same-session reconciliation and
-safe processing recovery. Repeated requests coalesce; an active transport keeps
-its owner until it really ends. Refresh does not clear Retry-After, uncertainty,
-history, startup exclusions, scope or Finish cutoff. Status and diagnostics show
-the head, count, reason, next retry and progress, retaining the last failure
-separately from the short Activity tail.
+While watching, WinApp automatically checks the folder on a schedule even
+when no photos arrive. A temporary folder or queue error starts a recovery
+attempt in the same capture. The Watcher page shows when it is restoring
+folder watching or waiting for the current folder check. The queue retains
+its order, saved target and retry times while flight recording continues.
+If the check stays stuck, verify that the watched folder and local storage
+are reachable, then open **Help → Support diagnostics…**. The report keeps
+recent incident snapshots captured before a recovery attempt.
 
-After an interrupted capture and restart, **Refresh queue** opens recovery for
-the saved capture even without a live Watcher. The panel shows the number of
-retained sessions, the next session's unresolved count and its first pending
-file. **Review pending uploads…** also opens this panel while recovery is
-pending. **Continue** first tries the original verified account and gallery.
-In Qt, **Start Watcher** from Watcher or the Photos gallery menu takes priority
-over automatic recovery. The previous Watcher stops and releases its upload
-owner before the selected gallery starts, even when both use the same folder.
-From Photos, Watcher checks the folder before requesting temporary upload access.
+**Refresh upload queue** requests same-session reconciliation and safe
+processing recovery. Repeated requests coalesce. An active transport keeps
+its owner until it ends, and saved deadlines, uncertainty, startup exclusions
+and Finish cutoff continue to apply. Status and diagnostics show the head,
+count, reason, next retry and progress separately from the short Activity tail.
+
+After an interrupted capture and restart, **Review pending uploads…** opens
+the saved capture. The panel shows the number of retained sessions, the next
+session's unresolved count and its first pending file. **Continue** first
+checks the original account and gallery.
+**Start Watcher** appears when no Watcher is active. It resumes
+one verified open capture on the same folder and gallery when its durable
+queue provides sufficient evidence. If WinApp needs a decision, it offers
+review of the retained work before using that folder for another capture.
+The Photos menu marks the gallery already in use. **Switch Watcher to this
+gallery** saves the previous capture's cutoff and waits for its physical
+upload owner. If WinApp cannot verify that cutoff, open Watcher and review
+the previous queue. Reopen the menu if the current gallery changes while the
+menu is open. From Photos, Watcher checks the folder before requesting
+temporary upload access.
 If the folder is missing, choose one in the picker. Once it is saved, the latest
 requested gallery starts automatically. `watcher.log` records each start phase,
 including folder selection, gallery verification, key handling, and worker startup.
-The initial scan excludes files already present. Earlier queues keep their
-original destinations.
+The initial scan of a genuinely new capture excludes files already present.
+Earlier queues keep their original destinations.
 Qt keeps the prior blocker reason in a separate wrapped panel above the
 scrollable recovery details, including in a narrow window.
 If WinApp needs a new grant, reconnect that account with upload permission and
@@ -180,8 +193,9 @@ is observed.
 A previously force-finished session remains closed and retains originals,
 pending items, reports and unknown-upload evidence. Refresh and restart preserve
 that terminal state.
-Start Watcher creates a new capture boundary. A request already sent may still
-return; it keeps its physical ownership until it ends, and its result remains
+Starting a new capture creates a new boundary after the old owner is safe
+to retire. A request already sent may still return. It keeps its physical
+ownership until it ends, and its result remains
 subject to exact receipt validation. Force finish does not revoke access or
 delete a retained source. Once the decision is saved, progress and normal Exit
 are available without waiting indefinitely for that request. Exiting terminates
@@ -256,9 +270,11 @@ title or filename to see and copy the full wrapped value.
 The current Qt source checkpoint supports viewing local and linked Photos,
 including the saved gallery tree and selection, Lightbox with manual fullscreen
 slideshow and the approved gallery's interval, gallery music on Windows
-and macOS,
-recent Activity, Import history and local PDF
-creation for saved flights. On Windows and macOS, with a verified profile and
+and macOS, recent Activity, Import history and local PDF creation for saved
+flights. If gallery playback cannot read the presentation, manual browsing
+remains available. Reconnect the gallery when playback reports that access
+needs approval again. Support records a safe reason for the failed read.
+On Windows and macOS, with a verified profile and
 a verified API-key or linked connection,
 it can preflight files, folders and ZIPs, run manual imports with live progress,
 and pause, resume, cancel or retry an import through the shared worker. Startup
@@ -302,6 +318,17 @@ shared Finish and report delivery, and explicit review of a matching retained
 FIFO. The operator can close a retained capture locally while keeping source
 files and history. Restart WinApp checkpoints eligible active captures and
 resumes the original queue and recorder after revalidating the connection.
+The Watcher workspace puts the capture state, upload gallery and watched
+folder first. Queue actions sit with the pending count and review details.
+The Flight section keeps recording, UTC synchronization, SimBrief, reports
+and flight completion together. Watcher settings and factory reset are
+available alongside the setup controls.
+**Start Watcher** continues one compatible open capture when WinApp can
+verify its original folder, gallery, permissions and queue. A new capture
+can start in a verified separate source. When retained work requires a
+decision, Watcher shows how to review it. **Refresh upload queue** reconciles
+pending photos in the current capture. A verified restart checkpoint offers
+the separate **Continue** action.
 The Qt Watcher progress card has a distinct border and shadow. Its available
 actions stay grouped in the footer as the operation advances.
 A Photos-started capture confirms closure of its original temporary access
@@ -755,7 +782,7 @@ Separate Finish/create-PDF controls retain the saved key.
 | --- | --- | --- |
 | Ready | Upload target and folder are chosen | **Start Watcher**, or use Import for selected files. |
 | Starting | Start verifies the gallery and reads the folder's existing files | The Watcher card shows the current preparation phase and activity. Wait for REC before creating a new screenshot. |
-| Watching | **Start Watcher** captures the current target and ignores files already in the folder | **Stop Watcher** or **Finish flight/game…** stops discovery and finishes the accepted queue. |
+| Watching | The current capture matches new files to the verified folder and upload gallery | **Refresh upload queue** rechecks that capture; **Interrupt** retains waiting uploads; **Finish flight/game…** drains the accepted queue. |
 | Finishing | Stop or Finish is draining work or producing reports | **Show progress…** reopens the progress view. Success returns to **Start Watcher**. |
 | Pending | WinApp restarted, the gallery became unavailable or completion failed | **Continue** uses the original upload gallery and its saved connection. |
 | Interrupted | **Interrupt** stops capture and retains unfinished uploads | **Continue** resumes that queue, preserving its original gallery and order. |
@@ -1606,6 +1633,9 @@ without defining another skin. Capture progress retains its nonmodal
 
 **Support diagnostics…** opens a local report preview with **Refresh**,
 **Copy**, and **Save** actions. The report includes allowlisted settings and
+the effective **UTC preference**. The `sync_utc_time_legacy_seed` field is
+the older configuration value used when the dedicated preference is missing.
+The report also includes
 runtime facts, the current diagnostic snapshot, and up to the last 64 KiB of
 the existing application log. Qt runtime messages go to that same rotating
 log with their category and severity. Qt shows and copies the live owner
@@ -1620,9 +1650,9 @@ No raw configuration file or photographs are attached. Copying or saving is
 explicit; the application does not send the report.
 
 The Watcher screen keeps the selected folder path, watcher status, and source
-deletion warning visible. **▶ Start Watcher** starts only after an explicit
-click; while active it becomes **■ Stop Watcher**. **Check folder only**
-performs
+deletion warning visible. **Start Watcher** appears before capture. While
+watching, **Refresh upload queue** checks the current capture and **Interrupt**
+saves its queue for later. **Check folder only** performs
 a non-uploading dry run and does not start watching. The dedicated Watcher gear
 opens a settings sheet for folder selection, recursion, scan interval, file
 stability, simulator metadata, and the saved source-delete setting, with

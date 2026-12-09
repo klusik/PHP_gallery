@@ -356,6 +356,8 @@ class WatchDirectorySignal:
         """
         self._handle: int | None = None
         self._kernel = None
+        self._failed = False
+        self._failure_code: int | None = None
         if os.name == 'nt':
 
             kernel = ctypes.WinDLL('kernel32', use_last_error=True)
@@ -366,11 +368,34 @@ class WatchDirectorySignal:
             kernel.FindNextChangeNotification.argtypes = [wintypes.HANDLE]
             kernel.FindNextChangeNotification.restype = wintypes.BOOL
             kernel.FindCloseChangeNotification.argtypes = [wintypes.HANDLE]
+            kernel.FindCloseChangeNotification.restype = wintypes.BOOL
             kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+            kernel.WaitForSingleObject.restype = wintypes.DWORD
             # Win32 FILE_NAME, DIR_NAME, SIZE and LAST_WRITE notification flags.
             handle = kernel.FindFirstChangeNotificationW(str(folder), recursive, 0x1B)
             if handle not in (None, ctypes.c_void_p(-1).value):
                 self._kernel, self._handle = kernel, handle
+            else:
+                self._failed = True
+                self._failure_code = ctypes.get_last_error()
+
+    @property
+    def failed(self) -> bool:
+        """Report a native signal failure while periodic scans remain available.
+
+        Returns:
+            bool: Whether creation, polling or rearming of this signal failed.
+        """
+        return self._failed
+
+    @property
+    def failure_code(self) -> int | None:
+        """Return the numeric Win32 failure code without exposing local details.
+
+        Returns:
+            int | None: Last native error code, or None without a signal failure.
+        """
+        return self._failure_code
 
     def changed(self) -> bool:
         """Poll a native signal without delaying refresh, Finish or shutdown.
@@ -380,9 +405,19 @@ class WatchDirectorySignal:
         """
         if self._handle is None or self._kernel is None:
             return False
-        # WAIT_OBJECT_0 and a zero-duration wait are Win32 structural constants.
-        if self._kernel.WaitForSingleObject(self._handle, 0) == 0:
-            self._kernel.FindNextChangeNotification(self._handle)
+        # WAIT_OBJECT_0, WAIT_TIMEOUT and WAIT_FAILED are Win32 status constants.
+        wait_result = self._kernel.WaitForSingleObject(self._handle, 0)
+        if wait_result == 0:
+            if not self._kernel.FindNextChangeNotification(self._handle):
+                self._failed = True
+                self._failure_code = ctypes.get_last_error()
+                self.close()
+            return True
+        if wait_result == 0xFFFFFFFF:
+            self._failed = True
+            self._failure_code = ctypes.get_last_error()
+            self.close()
+            # A failed signal must still cause a reconciliation this pass.
             return True
         return False
 
@@ -393,7 +428,10 @@ class WatchDirectorySignal:
             None: Leaves source files and pending directory events untouched.
         """
         if self._handle is not None and self._kernel is not None:
-            self._kernel.FindCloseChangeNotification(self._handle)
+            closed = self._kernel.FindCloseChangeNotification(self._handle)
+            if not closed:
+                self._failed = True
+                self._failure_code = ctypes.get_last_error()
             self._handle = None
 
 

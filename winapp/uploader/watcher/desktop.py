@@ -91,6 +91,7 @@ from uploader.mode_coordinator import (
     ModeCoordinatorError,
     ModeView,
 )
+from uploader.models import JsonValue
 from uploader.simconnect_time import UtcSyncManager
 from uploader.state_store import (
     JobStateStore,
@@ -103,9 +104,11 @@ from uploader.watcher.capture_session import (
     CaptureDecision,
     CaptureReview,
     CaptureStatus,
+    ContextualWatcherTarget,
     RetainedQueueSummary,
     WatchFolderInspection,
     WatchFolderRequired,
+    WatcherSwitchNeedsReview,
     StartupFinishAttempt,
     StartupFinishCandidate,
     StartupFinishIntent,
@@ -121,10 +124,13 @@ from uploader.watcher.capture_session import (
     watcher_interrupt_available,
 )
 from uploader.watcher.profile import (
+    ActiveCaptureJournalWitness,
     WATCHER_ONCE_LOCK,
     WATCHER_PREFERENCE_TYPES,
     WatcherProfile,
     _local_entry,
+    active_capture_journal_witness,
+    capacity_handoff_overlaps,
     discard_capture_queues,
     discard_capture_admission_markers,
     discard_watcher_continuations,
@@ -191,6 +197,250 @@ CAPTURE_EVENT_CAPACITY = WATCHER_EVENT_BATCH_LIMIT * 4
 # Consumers: create_capture_event_mailbox. Rationale: One live Watcher can have
 #   at most a few ready, terminal and revocation callbacks awaiting GUI polling.
 CAPTURE_EVENT_CONTROL_RESERVE = 16
+
+
+def _witness_matches_folder(
+    witness: ActiveCaptureJournalWitness, folder: Path,
+) -> bool:
+    """Treat an unreadable source witness as potentially overlapping.
+
+    Args:
+        witness (ActiveCaptureJournalWitness): Durable source-root identity.
+        folder (Path): Currently configured physical source root.
+    Returns:
+        bool: True when the witness resolves to this folder or its identity
+            cannot be established safely.
+    """
+    try:
+        return Path(witness.folder).resolve(strict=True) == folder
+    except (OSError, RuntimeError):
+        return True
+
+
+def _later_cross_binding_capture_overlaps(
+    root: Path, candidate: SessionPlan, queue: WatchQueueStore, folder: Path,
+) -> bool:
+    """Detect later capture history that makes an open legacy queue ambiguous.
+
+    Args:
+        root (Path): Owned workspace containing retained session history.
+        candidate (SessionPlan): Earlier queue considered for automatic resume.
+        queue (WatchQueueStore): Already verified original journal and source policy.
+        folder (Path): Resolved source configured for the proposed resume.
+    Returns:
+        bool: True when a later session from another binding captured from an
+            overlapping source and therefore may contain post-switch files.
+    Raises:
+        OSError: Retained session history cannot be read safely.
+        ValueError: A later session has malformed evidence that could overlap.
+    """
+    try:
+        candidate_started = float(queue.data['capture_started_at'])
+        if not math.isfinite(candidate_started) or candidate_started <= 0:
+            raise ValueError('Invalid original startup boundary.')
+    except (KeyError, TypeError, ValueError, OverflowError) as error:
+        raise ValueError(recovery_text(
+            current_language(), 'watcher_start_resume_invalid',
+        )) from error
+    original_signatures = {
+        source['signature'] for source in queue.data.get('initial_sources', [])
+    }
+    original_signatures.update(item.source.signature for item in queue.items())
+    for directory in sorted(root.iterdir()):
+        if directory == candidate.directory or directory.is_symlink() or not directory.is_dir():
+            continue
+        completion = directory / 'completion.json'
+        journal = directory / 'watch-drain.json'
+        if not completion.exists() or not journal.exists():
+            continue
+        plan = SessionPlan.load(directory, check_queue=False)
+        if plan.binding == candidate.binding:
+            continue
+        try:
+            row = WatchQueueStore.read_journal(journal)
+            other_started = float(row['capture_started_at'])
+            if not math.isfinite(other_started) or other_started <= 0:
+                raise ValueError('Invalid earlier startup boundary.')
+            stored = row['folder']
+            other_recursive = row['recursive']
+            if not isinstance(stored, str) or type(other_recursive) is not bool:
+                raise ValueError('Invalid stored source scope.')
+            # Completed captures can point at an archived folder. Its recorded
+            # path still establishes overlap without reopening the old source.
+            other_folder = Path(stored).resolve()
+        except (KeyError, OSError, TypeError, ValueError, RuntimeError, OverflowError) as error:
+            raise ValueError(recovery_text(
+                current_language(), 'watcher_start_target_conflict',
+            )) from error
+        candidate_contains_other = queue.recursive and other_folder.is_relative_to(folder)
+        other_contains_candidate = other_recursive and folder.is_relative_to(other_folder)
+        if (other_folder == folder or candidate_contains_other
+                or other_contains_candidate):
+            # A legacy clock can move backwards. For older wall timestamps,
+            # rely on the candidate's actual exclusions or FIFO as well.
+            previous_items = row.get('items')
+            if (other_started < candidate_started and row.get('completed') is True
+                    and isinstance(previous_items, list) and all(
+                        isinstance(item, dict) and isinstance(item.get('source'), dict)
+                        and item['source'].get('signature') in original_signatures
+                        for item in previous_items
+                    )):
+                continue
+            return True
+    return False
+
+
+def _retained_stop_matches_worker(
+    worker: WatcherThread, row: dict[str, JsonValue], cutoff: float,
+) -> bool:
+    """Verify a retained cutoff still belongs to the exact prior queue owner.
+
+    Args:
+        worker (WatcherThread): Exact worker being retired for a new Start.
+        row (dict[str, JsonValue]): Readback-confirmed durable journal document.
+        cutoff (float): Exact cutoff admitted for this retained Stop.
+    Returns:
+        bool: True when queue identity and retained cutoff match the worker.
+    """
+    journal = worker._queue
+    stored_folder = row.get('folder')
+    return (
+        journal is not None
+        and worker.drain_manifest == journal.path
+        and cutoff > 0 and math.isfinite(cutoff)
+        and row.get('session_id') == journal.path.parent.name
+        and row.get('binding') == journal.binding
+        and row.get('scope') == journal.scope
+        and isinstance(stored_folder, str) and Path(stored_folder) == journal.folder
+        and row.get('recursive') is journal.recursive
+        and row.get('retained_stop') is True
+        and row.get('cutoff') == cutoff
+    )
+
+
+def inspect_direct_start_resume(
+    root: Path, binding: str, scope: str, folder: Path, recursive: bool,
+) -> tuple[SessionPlan, WatchQueueStore] | None:
+    """Find one open retained queue matching the direct Watcher start scope.
+
+    Args:
+        root (Path): Owned flight workspace containing durable session plans.
+        binding (str): Verified legacy or linked upload destination fingerprint.
+        scope (str): Exact approved linked scope, or empty for a legacy key.
+        folder (Path): Currently configured Watcher source directory.
+        recursive (bool): Currently configured source recursion policy.
+    Returns:
+        tuple[SessionPlan, WatchQueueStore] | None: One plan and its fully
+            validated read-only journal, or None when no retained queue matches.
+    Raises:
+        OSError: A matching queue, source identity or protection witness is unsafe.
+        ValueError: Matching history is ambiguous, terminal or cannot be resumed
+            without changing its destination or original admission boundary.
+    """
+    current_folder = folder.resolve(strict=True)
+    matching: list[tuple[SessionPlan, WatchQueueStore]] = []
+    for plan in pending_sessions(root, binding):
+        journal_path = plan.directory / 'watch-drain.json'
+        try:
+            row = WatchQueueStore.read_journal(journal_path)
+        except FileNotFoundError:
+            witness = active_capture_journal_witness(plan.directory, binding)
+            if witness is not None:
+                if _witness_matches_folder(witness, current_folder):
+                    raise ValueError(
+                        recovery_text(current_language(), 'watcher_start_resume_missing')
+                    )
+            continue
+        except (OSError, ValueError, RuntimeError) as error:
+            try:
+                witness = active_capture_journal_witness(plan.directory, binding)
+            except (OSError, RuntimeError):
+                witness = None
+            if witness is not None:
+                if _witness_matches_folder(witness, current_folder):
+                    raise ValueError(recovery_text(
+                        current_language(), 'watcher_start_target_conflict',
+                    )) from error
+                continue
+            raise ValueError(
+                recovery_text(current_language(), 'watcher_start_resume_invalid')
+            ) from error
+
+        stored_folder = row.get('folder')
+        stored_recursive = row.get('recursive')
+        if not isinstance(stored_folder, str) or type(stored_recursive) is not bool:
+            witness = active_capture_journal_witness(plan.directory, binding)
+            if witness is not None and not _witness_matches_folder(witness, current_folder):
+                continue
+            raise ValueError(recovery_text(
+                current_language(), 'watcher_start_resume_invalid',
+            ))
+        try:
+            same_source = Path(stored_folder).resolve(strict=True) == current_folder
+        except (OSError, RuntimeError):
+            witness = active_capture_journal_witness(plan.directory, binding)
+            if witness is not None and not _witness_matches_folder(witness, current_folder):
+                continue
+            raise ValueError(recovery_text(
+                current_language(), 'watcher_start_scope_unverified',
+            )) from None
+        if not same_source:
+            continue
+        if stored_recursive is not recursive:
+            raise ValueError(recovery_text(
+                current_language(), 'watcher_start_resume_policy',
+            ))
+        queue = WatchQueueStore(
+            journal_path, binding, Path(stored_folder), stored_recursive, scope=scope,
+        )
+        try:
+            queue.restore(read_only=True)
+        except (OSError, ValueError, RuntimeError) as error:
+            raise ValueError(
+                recovery_text(current_language(), 'watcher_start_target_conflict')
+            ) from error
+        witness = active_capture_journal_witness(plan.directory, binding)
+        try:
+            folder_info = Path(stored_folder).stat()
+            witness_folder = (
+                Path(witness.folder).resolve(strict=True)
+                if witness is not None else None
+            )
+        except (OSError, RuntimeError) as error:
+            raise ValueError(recovery_text(
+                current_language(), 'watcher_start_scope_unverified',
+            )) from error
+        if (witness is None or witness.session_id != plan.session_id
+                or witness.binding != binding or witness.scope != scope
+                or witness.recursive is not stored_recursive
+                or witness_folder != current_folder
+                or (witness.folder_device, witness.folder_inode)
+                != (int(folder_info.st_dev), int(folder_info.st_ino))):
+            raise ValueError(recovery_text(
+                current_language(), 'watcher_start_scope_unverified',
+            ))
+        if (queue.data.get('initial_captured') is not True
+                or queue.data.get('frozen') is not False
+                or queue.data.get('cutoff') != 0
+                or queue.data.get('order_verified') is not True
+                or queue.force_finished
+                or queue.data.get('retained_stop') is True
+                or plan.local_only or plan.abandoned):
+            raise ValueError(recovery_text(
+                current_language(), 'watcher_start_resume_terminal',
+            ))
+        if _later_cross_binding_capture_overlaps(
+            root, plan, queue, current_folder,
+        ):
+            raise ValueError(recovery_text(
+                current_language(), 'watcher_start_target_conflict',
+            ))
+        matching.append((plan, queue))
+    if len(matching) > 1:
+        raise ValueError(recovery_text(
+            current_language(), 'watcher_start_resume_ambiguous',
+        ))
+    return matching[0] if matching else None
 
 
 def create_capture_event_mailbox() -> CaptureEventMailbox:
@@ -268,6 +518,8 @@ class DesktopCapture:
         self._start_cancel_lock = threading.Condition()
         self._start_cancel: threading.Event | None = None
         self._waiting_start_cancel: threading.Event | None = None
+        self._waiting_start_cancel_target: tuple[str, int, int] | None = None
+        self._start_cancel_target: tuple[str, int, int] | None = None
         self._start_cancel_available = False
         self.restart_record: WatcherContinuation | None = None
         self.restart_saved = False
@@ -377,6 +629,69 @@ class DesktopCapture:
         self.lease.verify()
         return self.lease
 
+    def _watcher_start_has_live_owner(self) -> bool:
+        """Check every physical owner a direct Watcher Start must preserve.
+
+        Returns:
+            bool: True while a worker, recorder, finalizer, revocation or
+                contextual-access cleanup thread is still alive.
+        """
+        return any(
+            owner is not None and owner.is_alive()
+            for owner in (
+                self.worker, self.recorder, self.finalizer,
+                self._revocation_operation, self._context_cleanup,
+            )
+        )
+
+    def _live_worker_matches_contextual_target(
+        self, selected_target: tuple[str, int, int] | None,
+    ) -> bool:
+        """Compare a Photos destination with the physical worker's bound target.
+
+        Args:
+            selected_target (tuple[str, int, int] | None): Expected issuer,
+                administrator and gallery identity from the menu action.
+
+        Returns:
+            bool: True only when the current physical worker owns that exact
+                linked destination; no saved or contextual target is inferred.
+        """
+        worker = self.worker
+        if worker is None or not worker.is_alive():
+            return False
+        target = getattr(worker, 'linked_target', None)
+        if selected_target is None or not isinstance(target, LinkedUploadTarget):
+            return False
+        return selected_target == (
+            target.issuer, target.user_id, target.gallery_id,
+        )
+
+    def _live_worker_matches_contextual_prior(
+        self, contextual_target: ContextualWatcherTarget | None,
+    ) -> bool:
+        """Verify a menu witness before stopping its prior linked worker.
+
+        Args:
+            contextual_target (ContextualWatcherTarget | None): Exact prior
+                and selected identities, or None for a compatible old caller.
+
+        Returns:
+            bool: True when no live linked worker conflicts with the menu-time
+                prior identity, or no prior-target witness was supplied.
+        """
+        if contextual_target is None:
+            return True
+        worker = self.worker
+        if worker is None or not worker.is_alive():
+            return True
+        target = getattr(worker, 'linked_target', None)
+        if not isinstance(target, LinkedUploadTarget):
+            return True
+        return contextual_target.previous_target == (
+            target.issuer, target.user_id, target.gallery_id,
+        )
+
     def cancel_start(self) -> Literal['accepted', 'not_ready', 'too_late']:
         """Cancel startup only before durable capture preparation begins.
 
@@ -411,6 +726,7 @@ class DesktopCapture:
     def _start_command(
         self, prepare_target: Callable[[threading.Event], LinkedUploadTarget] | None = None,
         cancelled: threading.Event | None = None,
+        contextual_target: ContextualWatcherTarget | tuple[str, int, int] | None = None,
     ) -> None:
         """Serialize direct and contextual Start through one owner generation.
 
@@ -420,18 +736,65 @@ class DesktopCapture:
                 owner stops. None starts the current Watcher connection.
             cancelled (Event | None): Exact Qt action lifetime, or None to
                 create one for the Watcher workspace Start.
+            contextual_target (ContextualWatcherTarget | tuple[str, int, int] | None):
+                Menu-time prior and selected identities, an older selected-only
+                identity, or None for compatible direct callers.
         Returns:
-            None: One latest admitted request owns shutdown and new preparation.
+            None: An idle Watcher request or an explicit Photos target switch
+                owns shutdown and new preparation.
         Raises:
-            RuntimeError: A later Start or cancellation withdrew this request.
+            RuntimeError: A later Start or cancellation withdrew this request,
+                or a Watcher owner is already active.
         """
         cancelled = cancelled if cancelled is not None else threading.Event()
         source = 'photos' if prepare_target is not None else 'watcher'
+        target_witness = (
+            contextual_target
+            if isinstance(contextual_target, ContextualWatcherTarget) else None
+        )
+        selected_target = (
+            target_witness.selected_target if target_witness is not None
+            else contextual_target
+            if isinstance(contextual_target, tuple) else None
+        )
         with self._start_cancel_lock:
             self._check_start_cancel(cancelled)
+            if (source == 'photos'
+                    and not self._live_worker_matches_contextual_prior(target_witness)):
+                raise RuntimeError(gettext(
+                    'The Watcher target changed. Reopen this gallery menu.',
+                ))
+            if (source == 'photos' and selected_target is not None
+                    and self._live_worker_matches_contextual_target(selected_target)):
+                raise RuntimeError(gettext(
+                    'Wait for the current Watcher operation to finish.',
+                ))
+            if (source == 'photos' and selected_target is not None
+                    and self._start_cancel is not None
+                    and self._start_cancel_target == selected_target):
+                raise RuntimeError(gettext(
+                    'Wait for the current Watcher operation to finish.',
+                ))
+            if (source == 'photos' and selected_target is not None
+                    and self._waiting_start_cancel is not None
+                    and self._waiting_start_cancel_target == selected_target):
+                raise RuntimeError(gettext(
+                    'Wait for the current Watcher operation to finish.',
+                ))
+            if source == 'watcher' and self._watcher_start_has_live_owner():
+                raise RuntimeError(gettext(
+                    'Wait for the current Watcher operation to finish.',
+                ))
+            if (source == 'watcher'
+                    and (self._start_cancel is not None
+                         or self._waiting_start_cancel is not None)):
+                raise RuntimeError(gettext(
+                    'Wait for the current Watcher operation to finish.',
+                ))
             if self._waiting_start_cancel is not None:
                 self._waiting_start_cancel.set()
             self._waiting_start_cancel = cancelled
+            self._waiting_start_cancel_target = selected_target
             if self._start_cancel is not None:
                 logging.info('Qt Watcher Start: source=%s stage=superseding', source)
                 if self._start_cancel_available:
@@ -441,19 +804,54 @@ class DesktopCapture:
                 self._start_cancel_lock.wait(CAPTURE_DRAIN_POLL_SECONDS)
             if self._waiting_start_cancel is cancelled:
                 self._waiting_start_cancel = None
+                self._waiting_start_cancel_target = None
             if cancelled.is_set():
                 logging.info('Qt Watcher Start: source=%s stage=withdrawn', source)
             self._check_start_cancel(cancelled)
+            if source == 'watcher' and self._watcher_start_has_live_owner():
+                raise RuntimeError(gettext(
+                    'Wait for the current Watcher operation to finish.',
+                ))
+            if (source == 'watcher'
+                    and (self._start_cancel is not None
+                         or self._waiting_start_cancel is not None)):
+                raise RuntimeError(gettext(
+                    'Wait for the current Watcher operation to finish.',
+                ))
+            if (source == 'photos'
+                    and not self._live_worker_matches_contextual_prior(target_witness)):
+                raise RuntimeError(gettext(
+                    'The Watcher target changed. Reopen this gallery menu.',
+                ))
+            if (source == 'photos' and selected_target is not None
+                    and self._live_worker_matches_contextual_target(selected_target)):
+                raise RuntimeError(gettext(
+                    'Wait for the current Watcher operation to finish.',
+                ))
             self._start_cancel = cancelled
+            self._start_cancel_target = selected_target
             self._start_cancel_available = True
         self._context_starting = prepare_target is not None
         logging.info('Qt Watcher Start: source=%s stage=admitted', source)
         previous: LinkedUploadTarget | None = None
         target: LinkedUploadTarget | None = None
-        phase = 'stop_previous'
+        phase = 'stop_previous' if source == 'photos' else 'prepare_capture'
         try:
-            self._stop_previous_capture_for_start()
+            if source == 'photos':
+                if not self._live_worker_matches_contextual_prior(target_witness):
+                    raise RuntimeError(gettext(
+                        'The Watcher target changed. Reopen this gallery menu.',
+                    ))
+                if self._live_worker_matches_contextual_target(selected_target):
+                    raise RuntimeError(gettext(
+                        'Wait for the current Watcher operation to finish.',
+                    ))
+                self._stop_previous_capture_for_start()
             self._check_start_cancel(cancelled)
+            if source == 'watcher' and self._watcher_start_has_live_owner():
+                raise RuntimeError(gettext(
+                    'Wait for the current Watcher operation to finish.',
+                ))
             previous = self.contextual_target
             self.contextual_target = None
             self._context_cleanup_due = False
@@ -473,6 +871,13 @@ class DesktopCapture:
                 target = prepare_target(cancelled)
                 if target.watch_key is None:
                     raise ValueError('The selected gallery does not have Watcher access.')
+                if (selected_target is not None
+                        and selected_target != (
+                            target.issuer, target.user_id, target.gallery_id,
+                        )):
+                    raise RuntimeError(gettext(
+                        'Wait for the current Watcher operation to finish.',
+                    ))
                 self._check_start_cancel(cancelled)
             self.contextual_target = target
             if target is not None:
@@ -494,6 +899,7 @@ class DesktopCapture:
             with self._start_cancel_lock:
                 if self._start_cancel is cancelled:
                     self._start_cancel = None
+                    self._start_cancel_target = None
                     self._start_cancel_available = False
                     self._start_cancel_lock.notify_all()
             if previous is not None and previous is not target:
@@ -528,6 +934,7 @@ class DesktopCapture:
                 destination evidence remain retained for the original gallery.
         Raises:
             RuntimeError: Startup was cancelled while waiting for an earlier owner.
+            WatcherSwitchNeedsReview: The old queue cutoff cannot be durably verified.
         """
         worker, recorder, finalizer = self.worker, self.recorder, self.finalizer
         revocation = self._revocation_operation
@@ -543,9 +950,43 @@ class DesktopCapture:
         if (revocation is not None and revocation.is_alive()
                 and not revocation.server_revocation_confirmed):
             revocation.cancel.set()
-        with self._worker_transition:
-            if worker is not None and worker.is_alive():
-                worker.request_factory_reset_stop()
+        retained_cutoff: float | None = None
+        journal_path: Path | None = None
+        if worker is not None and worker in physical:
+            journal_path = worker.drain_manifest
+            if journal_path is None:
+                raise WatcherSwitchNeedsReview(
+                    'Previous Watcher cutoff was not retained safely. Its queue was kept.',
+                )
+            with self._worker_transition:
+                started = worker.start_retained_stop_publication()
+                if (not started and not worker._retained_stop_publishing.is_set()
+                        and not worker._retained_stop_durable):
+                    raise WatcherSwitchNeedsReview(
+                        'Previous Watcher cutoff was not retained safely. Its queue was kept.',
+                    )
+            while not worker._retained_stop_publication_done.wait(
+                timeout=CAPTURE_DRAIN_POLL_SECONDS,
+            ):
+                if self._start_cancel is not None and self._start_cancel.is_set():
+                    raise RuntimeError(gettext(
+                        'Watcher start cancelled while the previous upload finished.',
+                    ))
+            retained_cutoff = worker._retained_stop_cutoff
+            try:
+                retained = WatchQueueStore.read_journal(journal_path)
+            except (OSError, ValueError, RuntimeError) as error:
+                raise WatcherSwitchNeedsReview(
+                    'Previous Watcher cutoff could not be verified. Its queue was retained.',
+                ) from error
+            if (worker._retained_stop_publication_error
+                    or not worker._retained_stop_durable
+                    or not _retained_stop_matches_worker(
+                        worker, retained, retained_cutoff,
+                    )):
+                raise WatcherSwitchNeedsReview(
+                    'Previous Watcher cutoff was not retained safely. Its queue was kept.',
+                )
         if recorder is not None and recorder.is_alive():
             recorder.stop()
         self.utc.stop()
@@ -557,6 +998,19 @@ class DesktopCapture:
             for owner in physical:
                 if owner.is_alive():
                     owner.join(timeout=CAPTURE_DRAIN_POLL_SECONDS)
+        if worker is not None and retained_cutoff is not None and journal_path is not None:
+            try:
+                retained = WatchQueueStore.read_journal(journal_path)
+            except (OSError, ValueError, RuntimeError) as error:
+                raise WatcherSwitchNeedsReview(
+                    'Previous Watcher queue changed before its stop was confirmed.',
+                ) from error
+            if not _retained_stop_matches_worker(
+                worker, retained, retained_cutoff,
+            ):
+                raise WatcherSwitchNeedsReview(
+                    'Previous Watcher queue changed before its stop was confirmed.',
+                )
         self.worker = None
         self.recorder = None
         self.finalizer = None
@@ -617,6 +1071,43 @@ class DesktopCapture:
         self._check_start_cancel(cancelled)
         kind = 'linked' if target is not None else 'legacy'
         with self.owner.acquire(kind, port):
+            try:
+                resume = inspect_direct_start_resume(
+                    self.root, binding, (
+                        target.session.approved_scope() if target is not None else ''
+                    ), Path(config.watched_folder), config.watch_recursive,
+                )
+            except (OSError, RuntimeError, ValueError) as error:
+                self.more_retained = True
+                raise
+            self._check_start_cancel(cancelled)
+            explicit_photos_target = self._context_starting and target is not None
+            explicit_photos_fresh_start = explicit_photos_target and resume is None
+            if not explicit_photos_fresh_start:
+                try:
+                    overlap = capacity_handoff_overlaps(
+                        watcher_state.CONFIG_DIR,
+                        resume[1].folder if resume is not None
+                        else Path(config.watched_folder).absolute(),
+                        resume[1].recursive if resume is not None
+                        else config.watch_recursive,
+                        active_session_id=(resume[0].session_id
+                                           if resume is not None else None),
+                        binding=binding,
+                        scope=(resume[1].scope if resume is not None
+                               else target.session.approved_scope()
+                               if target is not None else ''),
+                    )
+                except (OSError, RuntimeError, ValueError) as error:
+                    self.more_retained = True
+                    raise ValueError(recovery_text(
+                        current_language(), 'watcher_start_scope_unverified',
+                    )) from error
+                if overlap:
+                    self.more_retained = True
+                    raise ValueError(recovery_text(
+                        current_language(), 'watcher_start_scope_overlap',
+                    ))
             self._close_start_cancel_window(cancelled)
             discard_watcher_continuations(self._workspace())
             self.restart_record = None
@@ -628,36 +1119,79 @@ class DesktopCapture:
                 replace(profile, pending=False, binding=binding).save(
                     self._workspace(),
                 )
-            worker = WatcherThread(config, self.events, target, gui_admission=(self.owner, port))
-            recorder, plan = prepare_capture_recording(
-                self.root, preferences, binding, (
-                    target.issuer + ' #' + str(target.gallery_id)
-                    if target is not None else normalize_upload_url(config.gallery_url)
-                ), config.simconnect_dll_path, self.emit, dispatch=self.dispatch, factory=FlightRecorder,
-                reports_require_telemetry=(
-                    target is not None and target.watch_key is not None and not msfs_running()
-                ),
-            )
-            try:
-                worker.configure_drain(
-                    plan.directory, None, fresh_start=True,
+            if resume is None:
+                worker = WatcherThread(
+                    config, self.events, target, gui_admission=(self.owner, port),
                 )
+                recorder, plan = prepare_capture_recording(
+                    self.root, preferences, binding, (
+                        target.issuer + ' #' + str(target.gallery_id)
+                        if target is not None
+                        else normalize_upload_url(config.gallery_url)
+                    ), config.simconnect_dll_path, self.emit,
+                    dispatch=self.dispatch, factory=FlightRecorder,
+                    reports_require_telemetry=(
+                        target is not None and target.watch_key is not None
+                        and not msfs_running()
+                    ),
+                )
+            else:
+                plan, queue_owner = resume
+                worker = WatcherThread(
+                    config, self.events, target, gui_admission=(self.owner, port),
+                    watch_folder_override=queue_owner.folder,
+                    watch_recursive_override=queue_owner.recursive,
+                )
+                identity = (
+                    target.issuer + ' #' + str(target.gallery_id)
+                    if target is not None
+                    else normalize_upload_url(config.gallery_url)
+                )
+                recorder = None
+                try:
+                    recorder = FlightRecorder.from_session(
+                        plan.directory, identity, config.simconnect_dll_path,
+                        self.emit,
+                    )
+                    if not preferences.recording:
+                        recorder.pause()
+                except (OSError, RuntimeError, ValueError):
+                    self.emit(
+                        'warning',
+                        tr(current_language(), 'recorder_start_unavailable'),
+                    )
+            try:
+                if resume is None:
+                    worker.configure_drain(
+                        plan.directory, None,
+                        fresh_start=explicit_photos_fresh_start,
+                    )
+                else:
+                    worker.configure_drain(plan.directory, (), resume=True)
                 self.recorder, self.worker, self.finalizer = recorder, worker, None
                 self.capture_closed = False
                 self.reset_completed = False
-                start_capture_recorder(
+                if recorder is not None and not start_capture_recorder(
                     recorder, self.emit,
                     tr(current_language(), 'recorder_start_unavailable'),
-                )
+                ):
+                    self.recorder = None
                 worker.start()
             except Exception:
                 if worker.ident is None:
-                    recorder.stop()
+                    if recorder is not None:
+                        recorder.stop()
                     if worker._linked_lease is not None:
                         worker._linked_lease.release()
                     raise
                 # The started worker still owns its lease and exact gallery key.
-            self.active_dispatch, self.dispatch = self.dispatch, None
+            if resume is None:
+                self.active_dispatch, self.dispatch = self.dispatch, None
+            else:
+                try:
+                    self.active_dispatch = load_dispatch(plan.directory)
+                except (OSError, RuntimeError, ValueError):
+                    self.active_dispatch = None
         self.refresh_utc_sync()
 
     @staticmethod
@@ -736,6 +1270,7 @@ class DesktopCapture:
     def start_contextual(
         self, prepare_target: Callable[[threading.Event], LinkedUploadTarget],
         cancelled: threading.Event,
+        contextual_target: ContextualWatcherTarget | tuple[str, int, int] | None = None,
     ) -> None:
         """Retain one exact Photos Watcher credential while its worker owns work.
 
@@ -743,10 +1278,13 @@ class DesktopCapture:
             prepare_target (Callable[[Event], LinkedUploadTarget]): Prepares the
                 selected gallery and exact key after the old owner stops.
             cancelled (Event): Cancellation fence for this Photos command.
+            contextual_target (ContextualWatcherTarget | tuple[str, int, int] | None):
+                Menu-time prior and selected identities, an older selected-only
+                identity, or None for a compatible caller without a witness.
         Returns:
             None: Takes ownership after the ordinary capture start succeeds.
         """
-        self._start_command(prepare_target, cancelled)
+        self._start_command(prepare_target, cancelled, contextual_target)
 
     def retry_context_cleanup(self) -> None:
         """Close a stopped capture's exact key through its original live session.

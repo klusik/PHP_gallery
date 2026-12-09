@@ -1923,7 +1923,20 @@ bytes dedupliceras per mål. Ändrade historiska källor utan fingerprint och
 äldre oordnade köer med flera väntande sökvägar kräver granskning i stället
 för påhittad ordning.
 
-Den kompakta ikonen \ui{Uppdatera kön} stämmer av samma session och återupptar
+Överst i Watcher visas aktuellt läge, målgalleri och bevakad mapp. Kön
+visar väntande bilder och åtgärder för granskning. Flygavsnittet samlar
+inspelning, UTC, SimBrief, sparade rapporter och flygets avslutning.
+
+\ui{Starta Watcher} fortsätter en öppen session när den ursprungliga mappen,
+galleriet, behörigheten och kön kan verifieras. Startens undantag och köns
+ordning bevaras. Watcher visar hur sparat arbete kan granskas när ett beslut
+behövs. Välj \ui{Fortsätt} för en verifierad återupptagning efter omstart.
+Fotomenyn markerar galleriet som redan används.
+\ui{Byt bevakning till det här galleriet} sparar en gränstid för den föregående
+sessionen och väntar på dess pågående begäran. Väntande foton behåller sitt
+ursprungliga galleri. Öppna Watcher och granska kön om tiden inte kan verifieras.
+
+\ui{Uppdatera uppladdningskön} stämmer av samma session och återupptar
 säkert. Upprepade klick slås samman. En aktiv begäran behåller ägaren tills
 den verkligen avslutats. FIFO, mål/scope, retry-tid, osäkerhet och Finish-gräns
 bevaras. Finish sparar första gränsen, väntar på tillåtna ofärdiga källor
@@ -2651,6 +2664,8 @@ Bildspelsknappen öppnar helskärm och går runt hela albumet med serverns
 aktiverade intervall eller fem sekunder som standard. Godkänd musik börjar
 spela när bildspelet startar. Musikreglagen spelar, pausar och byter spår.
 Spelaren läser en lokal fil och förbereder nästa spår.
+Det går att bläddra manuellt bland bilderna om galleriets bildspel inte kan
+läsas. Anslut galleriet igen när uppspelningen behöver nytt godkännande.
 Högerklicka på ett galleri eller foto för information och godkända
 synlighetsåtgärder. Klicka utanför panelen eller tryck Escape för att stänga.
 Fotodetaljer visar format, mått, sparade EXIF-data och tillåtna GPS-data.
@@ -3042,8 +3057,15 @@ sparad API-nyckel krävs. Utgångna, återkallade eller osparade tillfälliga l�
 behöver normal återanslutning; osäkra överföringar och tvingat avslut behåller
 uttrycklig återställning.
 
-Efter en avbruten inspelning öppnar \ui{Refresh queue} återställningen av
-den sparade sessionen. Panelen visar antalet olösta bilder och den första
+Watcher kontrollerar mappen regelbundet under en aktiv session. Vid
+tillfälliga fel återupptar WinApp bevakningen i samma session med samma
+galleri, kö och flyginspelning. \ui{Uppdatera uppladdningskön} begär en ny
+kontroll i sessionen. Om mappkontrollen blir stående, kontrollera åtkomsten
+till mappen och den lokala lagringen och öppna \ui{Help > Support diagnostics…}.
+Rapporten sparar uppgifter om de senaste störningarna från före återställningen.
+
+Efter en avbruten inspelning öppnar \ui{Granska väntande uppladdningar…}
+återställningen av den sparade sessionen. Panelen visar antalet olösta bilder och den första
 väntande filen. \ui{Continue} verifierar den ursprungliga webbplatsen, kontot
 och galleriet. Om åtkomsten inte kan återställas kan den inaktiva, verifierade
 sessionen stängas lokalt efter bekräftelse med \ui{Close retained capture…}.

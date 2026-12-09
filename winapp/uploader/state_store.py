@@ -108,7 +108,7 @@ RECENT_GALLERY_ADDRESS_LIMIT = 20
 # Rationale: 16 KiB fits twenty canonical 512-byte issuers and JSON framing.
 _RECENT_GALLERY_ADDRESS_MAX_BYTES = 16 * 1024
 
-# Purpose: Coalesce a Tk event drain's activity records into one disk write.
+# Purpose: Coalesce a Qt event drain's activity records into one disk write.
 # Type: float; Units: seconds; Scope: one pending ActivityWriter batch.
 # Consumers: ActivityWriter._run.
 # Rationale: 50 ms gives adjacent UI events time to join a batch without
@@ -1943,7 +1943,7 @@ class JobStateStore:
 
 
 class ActivityWriter:
-    """Batch recent activity persistence away from the Tk event thread."""
+    """Batch recent activity persistence away from the Qt event thread."""
 
     def __init__(self, store: JobStateStore) -> None:
         """Start one daemon writer for a bounded recent-activity queue.

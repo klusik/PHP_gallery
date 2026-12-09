@@ -6,13 +6,16 @@
 # Responsibilities:
 #   - Verify bounded log-tail reading and explicit missing/error statuses.
 #   - Verify credentials, URL tokens, coordinates and identity redaction.
+#   - Verify Watcher incident history is redacted, bounded and result-aware.
 #   - Verify report saving preserves the requested text.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 """Exercise support report creation with temporary local logs only."""
 
+import json
 import sys
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,13 +30,22 @@ from uploader.support_report import (
     SUPPORT_REPORT_MAX_CHARS,
     build_support_report,
     format_live_support_snapshot,
+    format_utc_preference_support,
     save_support_report,
+)
+import uploader.diagnostics as diagnostics
+from uploader.diagnostics import (
+    capture_watch_incident,
+    update_watch_incident_result,
+    watch_incident_history,
+    WATCH_INCIDENT_MEMORY_LIMIT,
 )
 from uploader.watcher.health import (
     WatchHealthFacts,
     WatchHealthLeaseFact,
     project_watch_health,
 )
+from uploader.watcher.utc_preference import UtcPreference, _write_preference
 
 
 class SupportReportTests(unittest.TestCase):
@@ -114,6 +126,22 @@ class SupportReportTests(unittest.TestCase):
         health = project_watch_health(
             WatchHealthFacts(
                 pending_count=2, first_pending_monotonic=150.0,
+                producer_phase='scanning',
+                producer_phase_started_monotonic=197.0,
+                producer_heartbeat_monotonic=195.0,
+                last_verified_scan_monotonic=192.0,
+                last_completed_scan_wall=980.0,
+                last_verified_scan_wall=970.0,
+                last_admitted_monotonic=189.0,
+                last_admitted_wall=960.0,
+                last_journal_publication_monotonic=196.0,
+                last_journal_publication_wall=990.0,
+                consumer_phase_started_monotonic=193.0,
+                consumer_heartbeat_monotonic=198.0,
+                consumer_progress_monotonic=194.0,
+                consumer_progress_wall=985.0,
+                consumer_progress_phase='head_selected',
+                recovery_state='retrying',
                 physical_transport_active=True, transport_phase='tls',
                 transport_phase_started_monotonic=196.5,
                 last_successful_scan_wall=8_000.0,
@@ -139,6 +167,18 @@ class SupportReportTests(unittest.TestCase):
         self.assertIn('receipt_state: unknown', report)
         self.assertIn('transport_phase_age_seconds: 3.5', report)
         self.assertIn('active_conditions: transport_active', report)
+        self.assertIn('producer_phase: scanning', report)
+        self.assertIn('producer_heartbeat_age_seconds: 5.0', report)
+        self.assertIn('producer_phase_age_seconds: 3.0', report)
+        self.assertIn('verified_scan_age_seconds: 8.0', report)
+        self.assertIn('recovery_state: retrying', report)
+        self.assertIn('journal_publication_age_seconds: 4.0', report)
+        self.assertIn('consumer_phase_age_seconds: 7.0', report)
+        self.assertIn('consumer_heartbeat_age_seconds: 2.0', report)
+        self.assertIn('consumer_progress_age_seconds: 6.0', report)
+        self.assertIn('consumer_progress_phase: head_selected', report)
+        self.assertIn('last_verified_scan_wall: 970.0', report)
+        self.assertIn('last_completed_scan_wall: 980.0', report)
         self.assertIn('Photos: unknown', report)
         self.assertIn('last_successful_scan_wall: 8000.0', report)
         self.assertIn('last_confirmed_upload_wall: 9000.0', report)
@@ -158,6 +198,194 @@ class SupportReportTests(unittest.TestCase):
         self.assertIn('reason_id: retry_scheduled', waiting_report)
         self.assertIn('retry_at_wall: 10025.0', waiting_report)
         self.assertIn('expected_deadline_wall: 10025.0', waiting_report)
+
+    def test_utc_legacy_seed_is_distinct_from_current_preference(self) -> None:
+        """Label the saved config boolean as a seed beside current UTC facts.
+
+        Returns:
+            None: A false legacy seed cannot contradict the true settled runtime.
+        """
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / 'flights'
+            root.mkdir()
+            _write_preference(root, True)
+            preference = UtcPreference(root, False, mock.Mock())
+            report = build_support_report(
+                format_utc_preference_support(preference),
+                {'sync_utc_time': False}, {},
+            )
+        self.assertIn('sync_utc_time_legacy_seed: False', report)
+        self.assertIn(
+            'UTC preference: runtime=on persistence=settled writer=idle', report,
+        )
+        self.assertNotIn('\nsync_utc_time: False', report)
+
+    def test_watch_incident_keeps_lost_worker_and_fixed_recovery_result(self) -> None:
+        """Keep old worker evidence after replacement and update its outcome.
+
+        Returns:
+            None: One process ring spans generations and exposes fixed results.
+        """
+        with (
+            mock.patch.object(diagnostics, '_queue_watch_incident_command'),
+            tempfile.TemporaryDirectory() as directory,
+        ):
+            profile = Path(directory)
+            health = project_watch_health(
+                WatchHealthFacts(
+                    producer_phase='waiting',
+                    producer_heartbeat_monotonic=10.0,
+                    last_verified_scan_monotonic=8.0,
+                    pending_count=3,
+                ),
+                now_monotonic=15.0, now_wall=1_000.0,
+            )
+            old_id = capture_watch_incident(
+                profile, 'session-a', 'a' * 32, 3, health,
+                'restart_producer',
+                'producer_stop=0;producer_wake=0;consumer_wake=0;scan_lock=free',
+                admitted_count=5, acknowledged_count=2, unresolved_count=3,
+            )
+            repeated_id = capture_watch_incident(
+                profile, 'session-a', 'a' * 32, 3, health,
+                'restart_producer',
+                'producer_stop=0;producer_wake=0;consumer_wake=0;scan_lock=free',
+            )
+            capture_watch_incident(
+                profile, 'session-a', 'b' * 32, 4, health,
+                'restart_producer',
+                'producer_stop=0;producer_wake=0;consumer_wake=0;scan_lock=free',
+            )
+            update_watch_incident_result(profile, old_id, 'recovered')
+            next_id = capture_watch_incident(
+                profile, 'session-a', 'a' * 32, 3, health,
+                'restart_producer',
+                'producer_stop=0;producer_wake=0;consumer_wake=0;scan_lock=free',
+            )
+            report = watch_incident_history(profile)
+        self.assertNotEqual(old_id, next_id)
+        self.assertEqual(old_id, repeated_id)
+        self.assertIn('worker=' + 'a' * 32, report)
+        self.assertIn('worker=' + 'b' * 32, report)
+        self.assertIn('result=recovered', report)
+        self.assertIn('recovery_reason=producer_failed', report)
+        self.assertIn('producer_phase=waiting', report)
+        self.assertIn('producer_heartbeat_age_seconds=5.0', report)
+        self.assertIn('producer_scan_age_seconds=7.0', report)
+        self.assertIn('admitted_count=5', report)
+        self.assertIn('acknowledged_count=2', report)
+        self.assertIn('unresolved_count=3', report)
+
+    def test_watch_incident_rejects_untrusted_labels_and_bounds_memory(self) -> None:
+        """Reject unsafe caller labels and keep only the fixed recent ring.
+
+        Returns:
+            None: Untrusted paths and arbitrary strategy text are never emitted.
+        """
+        with (
+            mock.patch.object(diagnostics, '_queue_watch_incident_command'),
+            tempfile.TemporaryDirectory() as directory,
+        ):
+            profile = Path(directory)
+            health = project_watch_health(
+                WatchHealthFacts(), now_monotonic=20.0, now_wall=1_000.0,
+            )
+            for generation in range(WATCH_INCIDENT_MEMORY_LIMIT + 2):
+                capture_watch_incident(
+                    profile, 'C:/Users/alice/private', 'not-a-generation',
+                    generation, health, 'C:/private/secret',
+                    'Authorization: Bearer private-token',
+                )
+            report = watch_incident_history(profile)
+        self.assertEqual(
+            report.count('Watcher incident:'), WATCH_INCIDENT_MEMORY_LIMIT,
+        )
+        self.assertNotIn('C:/Users/alice/private', report)
+        self.assertNotIn('private-token', report)
+        self.assertNotIn('secret', report)
+        self.assertIn('session=sha256-', report)
+        self.assertIn('worker=unknown', report)
+        self.assertIn('strategy=unknown', report)
+
+    def test_watch_incident_stack_omits_locals_and_unapproved_sources(self) -> None:
+        """Exclude frame locals and caller modules outside the exact allowlist.
+
+        Returns:
+            None: Support receives only an allowlisted function and line label.
+        """
+        local_secret = 'C:/Users/alice/private/secret.txt'
+        with (
+            mock.patch.object(diagnostics, '_queue_watch_incident_command'),
+            tempfile.TemporaryDirectory() as directory,
+        ):
+            profile = Path(directory)
+            health = project_watch_health(
+                WatchHealthFacts(), now_monotonic=20.0, now_wall=1_000.0,
+            )
+            capture_watch_incident(
+                profile, 'a' * 32, 'c' * 32, 1, health,
+                'wake_discovery',
+                'producer_stop=0;producer_wake=0;consumer_wake=0;scan_lock=free',
+                producer_ident=threading.get_ident(),
+            )
+            report = watch_incident_history(profile)
+        self.assertNotIn('test_support_report.', report)
+        self.assertNotIn(local_secret, report)
+
+    def test_watch_incident_history_survives_cache_reset(self) -> None:
+        """Reload validated durable incidents after clearing process memory.
+
+        Returns:
+            None: The local lane reads the original incident after cache reset
+                and isolates a malformed timestamp from other records.
+        """
+        with tempfile.TemporaryDirectory() as directory:
+            profile = Path(directory)
+            health = project_watch_health(
+                WatchHealthFacts(), now_monotonic=20.0, now_wall=1_000.0,
+            )
+            previous_records: list[dict[str, object]] = []
+            previous_dedup: set[tuple[str, str, str, int, str, str]] = set()
+            with mock.patch.object(
+                diagnostics, 'WATCH_INCIDENT_SUPPORT_READ_SECONDS', 5.0,
+            ):
+                incident_id = capture_watch_incident(
+                    profile, 'a' * 32, 'd' * 32, 7, health,
+                    'retry_consumer',
+                    'producer_stop=0;producer_wake=0;consumer_wake=0;scan_lock=free',
+                )
+                update_watch_incident_result(profile, incident_id, 'recovered')
+                before_reset = watch_incident_history(profile, include_disk=True)
+                incident_path = profile / 'watcher-incidents.json'
+                document = json.loads(incident_path.read_text(encoding='utf-8'))
+                record = document['incidents'][0]
+                malformed_id = 'e' * 32
+                # This integer serializes as JSON but exceeds the float range.
+                oversized_timestamp = 10 ** 400
+                document['incidents'].insert(0, {
+                    **record, 'incident_id': malformed_id,
+                    'health': {**record['health'], 'last_verified_scan_wall': oversized_timestamp},
+                })
+                incident_path.write_text(json.dumps(document), encoding='utf-8')
+                with diagnostics._WATCH_INCIDENT_LOCK:
+                    previous_records = list(diagnostics._WATCH_INCIDENT_HISTORY)
+                    previous_dedup = set(diagnostics._WATCH_INCIDENT_DEDUP)
+                    diagnostics._WATCH_INCIDENT_HISTORY.clear()
+                    diagnostics._WATCH_INCIDENT_DEDUP.clear()
+                try:
+                    after_reset = watch_incident_history(
+                        profile, include_disk=True,
+                    )
+                finally:
+                    with diagnostics._WATCH_INCIDENT_LOCK:
+                        diagnostics._WATCH_INCIDENT_HISTORY.clear()
+                        diagnostics._WATCH_INCIDENT_HISTORY.extend(previous_records)
+                        diagnostics._WATCH_INCIDENT_DEDUP.clear()
+                        diagnostics._WATCH_INCIDENT_DEDUP.update(previous_dedup)
+        self.assertIn(incident_id, before_reset)
+        self.assertIn(incident_id, after_reset)
+        self.assertIn('result=recovered', after_reset)
+        self.assertNotIn(malformed_id, after_reset)
 
     def test_jwt_and_percent_encoded_query_values_are_removed(self) -> None:
         """Remove JWT fields and encoded values from query and fragment text.

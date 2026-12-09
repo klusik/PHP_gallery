@@ -531,26 +531,51 @@ class AuditReportingTests(unittest.TestCase):
         """Require clean source and comparison identities on every runner.
 
         Returns:
-            None: Even a passing runner's report is refused for a changed base.
+            None: Wrong source/base artifact metadata fails before child reports
+                are opened, even when the current 14-shard plan is valid.
         """
-        source, base, different_base = 'a' * 40, 'b' * 40, 'c' * 40
+        source, wrong_source = 'a' * 40, 'c' * 40
+        base, different_base = 'b' * 40, 'd' * 40
+        canonical_ids = [
+            *(
+                f'{QT_BACKEND_SPLIT_CLASS}.test_case_{index}'
+                for index in range(QT_BACKEND_SPLIT_COUNT)
+            ),
+            *(
+                f'test_windows_fixture.Class{index}.test_case'
+                for index in range(20)
+            ),
+        ]
+        shards = partition_test_ids(
+            canonical_ids, 14, class_weights={},
+        )
+        segments = windows_diagnostic_segments(shards)
         with TemporaryDirectory() as folder:
             root = Path(folder)
             artifact = root / f'issue-380-winapp-windows-2025-first-{source}-attempt-1'
             artifact.mkdir()
-            (artifact / 'latest.json').write_text(json.dumps({
-                'schema_version': 1, 'status': 'PASS',
-                'profile': 'suite:winapp-partitioned',
-                'source': {
-                    'head_sha': source, 'comparison_base': different_base,
-                    'requested_base': different_base, 'worktree_dirty': False,
-                },
-            }), encoding='utf-8')
-            with self.assertRaisesRegex(ValueError, 'this exact source'):
-                collect_windows_diagnostic(
-                    root, source, base,
-                    {'first': [['test_fixture.Fixture.test_case']]},
-                )
+            for observed_source, observed_base in (
+                (source, different_base),
+                (wrong_source, base),
+            ):
+                with self.subTest(
+                    observed_source=observed_source,
+                    observed_base=observed_base,
+                ):
+                    (artifact / 'latest.json').write_text(json.dumps({
+                        'schema_version': 1, 'status': 'PASS',
+                        'profile': 'suite:winapp-partitioned',
+                        'source': {
+                            'head_sha': observed_source,
+                            'comparison_base': observed_base,
+                            'requested_base': observed_base,
+                            'worktree_dirty': False,
+                        },
+                    }), encoding='utf-8')
+                    with self.assertRaisesRegex(ValueError, 'this exact source'):
+                        collect_windows_diagnostic(
+                            root, source, base, canonical_ids, shards, segments,
+                        )
 
     def test_partition_merge_rejects_missing_duplicate_and_unsuccessful_children(self) -> None:
         """Prevent incomplete, duplicated or failed child evidence from passing.

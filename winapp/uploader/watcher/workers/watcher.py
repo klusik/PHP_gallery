@@ -20,14 +20,17 @@ import tempfile
 import threading
 import time
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, Literal, Optional, Tuple
 
 from ... import http_transport
+from ...diagnostics import (
+    capture_watch_incident, update_watch_incident_result,
+)
 from ...http_transport import UploadPreparationError
 from ...discovery import (
-    WatchDirectorySignal, discover_watch_sources, discover_watch_sources_partial,
+    WatchDirectorySignal, discover_watch_sources_partial,
 )
 from ...flight_jobs import connection_binding, read_document
 from ...http_transport import GalleryKeyRedirectError
@@ -58,6 +61,7 @@ from ...watcher.queue import (
     WATCH_QUEUE_STABILITY_MIN_SECONDS,
     QueueAdmissionCapacityError,
     WatchQueueItem,
+    WatchSource,
     WatchQueueStore,
     WatchRecoveryError,
     observe_watch_source,
@@ -68,8 +72,13 @@ from ...watcher.recovery import (
     WatchRecoveryRemote,
     WatchRecoverySnapshot,
 )
-from ...watcher.health import WatchHealthFacts, WatchHealthLeaseFact
+from ...watcher.health import (
+    WATCH_HEALTH_NO_PROGRESS_SECONDS, WatchConsumerProgressPhase,
+    WatchHealthFacts, WatchHealthLeaseFact, WatchHealthRecoveryOwner,
+    WatchProducerPhase, WatchRecoveryState, project_watch_health,
+)
 from ...watcher.profile import (
+    active_capture_journal_witness,
     arm_active_capture_scope,
     capacity_handoff_overlaps,
     record_capacity_handoff,
@@ -83,8 +92,9 @@ from ...linked_upload import (
     LinkedUploadTarget,
     UploadPipelineLease,
     _FileSegment,
-    capture_linked_source,
+    _file_segment,
     delete_verified_linked_source,
+    read_verified_linked_source,
     verify_linked_source,
 )
 # Purpose: Bound authorized gallery traversal used only for a recovery preview.
@@ -109,12 +119,62 @@ from . import common as watch_common, thumbnails
 ForceFinishAdmission = Literal[
     'admitted', 'worker_unavailable', 'finalizer_unavailable',
 ]
+WatchProducerRecoveryStrategy = Literal[
+    'wake_discovery', 'restart_producer', 'reload_journal',
+    'retain_owner', 'retry_consumer',
+]
+
+# Purpose: Bound safe supervisor exception categories emitted to diagnostics.
+# Type: int. Units: characters. Scope: one exception-class label.
+# Consumers: _safe_supervisor_error_category.
+# Rationale: Error types are useful diagnostics; messages and locals are private.
+SUPERVISOR_ERROR_TYPE_NAME_LIMIT = 64
+
+
+def _safe_supervisor_error_category(failure: BaseException) -> str:
+    """Return a bounded exception class label without its message or locals.
+
+    Args:
+        failure (BaseException): Exception caught at a supervision boundary.
+    Returns:
+        str: ASCII identifier bounded to the configured type-name limit.
+    """
+    category = type(failure).__name__
+    if not category.isascii() or not category.isidentifier():
+        return 'UnknownError'
+    return category[:SUPERVISOR_ERROR_TYPE_NAME_LIMIT] or 'UnknownError'
+
+
+WatchProducerRecoveryResult = Literal[
+    'recovering', 'recovered', 'retained', 'failed', 'cancelled',
+]
+WatchQueueFaultOwner = Literal['producer', 'consumer']
 
 # Purpose: Poll update pause without changing Stop's cutoff fence.
 # Type: float. Units: seconds. Scope: one watcher scan-interval wait.
 # Consumers: WatcherThread._run_owned. Rationale: bounded responsiveness while
 # keeping update pause independent from drain_event and stop_event.
 WATCHER_UPDATE_PAUSE_POLL_SECONDS = 0.1
+# Purpose: Keep liveness checks independent from the upload consumer and Qt lane.
+# Type: float. Units: seconds. Scope: one active Watcher capture supervisor.
+# Consumers: WatcherThread._supervise_capture_producer.
+# Rationale: One-second observation is well below the 60-second health budget
+#   while leaving producer, consumer and filesystem work on their own owners.
+WATCHER_PRODUCER_SUPERVISION_POLL_SECONDS = 1.0
+# Purpose: Pace repeated local discovery, journal and producer restart attempts.
+# Type: float. Units: seconds. Scope: one Watcher producer failure streak.
+# Consumers: WatcherThread._producer_retry_delay.
+# Rationale: Exponential local backoff capped at 30 seconds avoids recovery
+#   storms while periodically retrying retained source work without network I/O.
+WATCHER_PRODUCER_RETRY_BASE_SECONDS = 1.0
+WATCHER_PRODUCER_RETRY_MAX_SECONDS = 30.0
+WATCHER_PRODUCER_RETRY_EXPONENT_LIMIT = 5
+# Purpose: Retry a failed native directory signal while periodic scans continue.
+# Type: float. Units: seconds. Scope: one Watcher folder notification handle.
+# Consumers: WatcherThread._produce_photographs.
+# Rationale: A 30-second handle retry does not gate the existing one-second
+#   reconciliation fallback and bounds native handle creation after OS faults.
+WATCHER_SIGNAL_RETRY_SECONDS = 30.0
 # Purpose: Space retained-owner observations and the one startup sharing retry.
 # Type: float. Units: seconds. Scope: one retained Watcher worker wait.
 # Consumers: WatcherThread._run_owned, WatcherThread._record_failure.
@@ -253,14 +313,45 @@ class WatcherThread(threading.Thread):
         """
         self._queue: WatchQueueStore | None = None
         self._producer_thread: threading.Thread | None = None
+        self._producer_control_lock = threading.Lock()
+        self._producer_generation = 0
+        self._producer_restart_attempts = 0
+        self._producer_restart_not_before_monotonic = 0.0
+        self._producer_exit_observed_generation = 0
+        self._discovery_retry_attempts = 0
+        self._producer_signal_error_code: int | None = None
+        self._producer_signal_error_reported = False
+        self._producer_supervisor_stop = threading.Event()
+        self._producer_supervisor_wake = threading.Event()
+        self._producer_supervisor_thread: threading.Thread | None = None
+        self._producer_supervisor_error_reported = False
+        self._consumer_supervisor_error_reported = False
+        self._worker_generation_id = uuid.uuid4().hex
+        self._active_watch_incident_id: str | None = None
+        self._active_watch_incident_generation = 0
+        self._active_watch_incident_strategy: str | None = None
+        self._active_watch_incident_result: WatchProducerRecoveryResult | None = None
+        self._active_watch_incident_verified_baseline: float | None = None
+        self._producer_recovery_wake_generation = 0
+        self._incident_capture_warning_emitted = False
         self._producer_stop = threading.Event()
         self._producer_wake = threading.Event()
         self._consumer_wake = threading.Event()
+        self._refresh_lock = threading.Lock()
         self._scan_lock = threading.Lock()
         self._producer_error = ''
         self._discovery_incomplete = False
         self._discovery_failure_counts: Dict[str, int] = {}
         self._queue_persistence_error = ''
+        self._queue_persistence_state_lock = threading.Lock()
+        self._queue_persistence_fault_generation = 0
+        self._queue_persistence_fault_owner: WatchQueueFaultOwner | None = None
+        self._consumer_incident_id: str | None = None
+        self._consumer_incident_progress_baseline: tuple[
+            float | None, WatchConsumerProgressPhase | None,
+        ] | None = None
+        self._consumer_incident_retained = False
+        self._consumer_recovery_state: WatchRecoveryState | None = None
         self._ownership_cleanup_error = ''
         self._profile_lease_failure: WatchHealthLeaseFact | None = None
         self._target_lease_failure: WatchHealthLeaseFact | None = None
@@ -272,16 +363,32 @@ class WatcherThread(threading.Thread):
         self._capacity_warning_emitted = False
         self._retry_monotonic_deadlines: dict[str, float] = {}
         self._reported_retry: tuple[str, str, str, int | None, str] | None = None
+        self._reported_source_boundary: tuple[str, str] | None = None
         self._producer_heartbeat_monotonic: float | None = None
         self._producer_started_monotonic: float | None = None
-        self._producer_phase: str | None = None
+        self._producer_phase: WatchProducerPhase | None = None
+        self._producer_phase_started_monotonic: float | None = None
+        self._producer_scan_started_monotonic: float | None = None
+        self._last_completed_scan_monotonic: float | None = None
+        self._last_completed_scan_wall: float | None = None
+        self._last_verified_scan_monotonic: float | None = None
+        self._last_verified_scan_wall: float | None = None
+        self._consecutive_scan_failures = 0
         self._last_successful_scan_monotonic: float | None = None
         self._last_successful_scan_wall: float | None = None
         self._last_complete_scan_evidence: tuple[
             tuple[int, int], int, float,
         ] | None = None
+        self._armed_root_identity: tuple[int, int] | None = None
         self._last_admitted_wall: float | None = None
+        self._last_admitted_monotonic: float | None = None
         self._consumer_heartbeat_monotonic: float | None = None
+        self._consumer_progress_key: tuple[str, int] | None = None
+        self._consumer_progress_rank = -1
+        self._consumer_progress_monotonic: float | None = None
+        self._consumer_progress_wall: float | None = None
+        self._consumer_progress_phase: WatchConsumerProgressPhase | None = None
+        self._producer_recovery_state: WatchRecoveryState | None = None
         self._last_receipt_monotonic: float | None = None
         self._last_receipt_wall: float | None = None
         self._last_receipt_sequence = 0
@@ -366,7 +473,7 @@ class WatcherThread(threading.Thread):
         self._force_stop_requested.set()
         self.stop_event.set()
         self._producer_stop.set()
-        self._producer_wake.set()
+        self._signal_producer_wake()
         self._consumer_wake.set()
 
     def request_update_pause(self) -> None:
@@ -578,11 +685,26 @@ class WatcherThread(threading.Thread):
         binding = (self.linked_target.binding() if self.linked_target is not None
                    else connection_binding(http_transport.normalize_upload_url(self.config.gallery_url),
                                            self.config.api_key.strip()))
+        if resume:
+            witness = active_capture_journal_witness(directory, binding)
+            if witness is not None:
+                self._armed_root_identity = (
+                    witness.folder_device, witness.folder_inode,
+                )
+        else:
+            try:
+                folder_info = folder.stat()
+                self._armed_root_identity = (
+                    int(folder_info.st_dev), int(folder_info.st_ino),
+                )
+            except OSError:
+                self._armed_root_identity = None
         self._queue = WatchQueueStore(
             self.drain_manifest, binding, folder, recursive,
             scope=(self.linked_target.session.approved_scope()
                    if self.linked_target is not None else ''),
         )
+        active_scope_armed = False
         try:
             if resume:
                 self._queue.restore()
@@ -600,11 +722,31 @@ class WatcherThread(threading.Thread):
                     str(self._queue.data.get('session_id', '')),
                     allow_historical_overlap=fresh_start,
                 )
+                active_scope_armed = True
             if not resume and initial is not None:
                 observations = [
                     observe_watch_source(path, time.time()) for path in initial
                 ]
                 self._queue.capture_initial(observations)
+            if active_scope_armed:
+                witness = active_capture_journal_witness(directory, binding)
+                if witness is None:
+                    raise OSError(
+                        'Active capture scope was not verified after arming.'
+                    )
+                self._armed_root_identity = (
+                    witness.folder_device, witness.folder_inode,
+                )
+            elif not resume and not fresh_start:
+                # Direct isolated/legacy callers have no active-scope witness;
+                # preserve their established lexical-directory compatibility.
+                try:
+                    folder_info = folder.stat()
+                    self._armed_root_identity = (
+                        int(folder_info.st_dev), int(folder_info.st_ino),
+                    )
+                except OSError:
+                    self._armed_root_identity = None
         except Exception:
             if self._linked_lease is not None:
                 self._linked_lease.release()
@@ -640,26 +782,46 @@ class WatcherThread(threading.Thread):
                 if self.drain_error:
                     journal.record_error(self.drain_error)
 
-    def acknowledge_photo(self, path: Path, disposition: str = 'uploaded') -> None:
+    def acknowledge_photo(
+        self,
+        path: Path,
+        disposition: str = 'uploaded',
+        *,
+        expected_item: WatchQueueItem | None = None,
+    ) -> None:
         """Acknowledge only the current head after durable positive disposition.
 
         Args:
             path (Path): Exact source path belonging to the current queue head.
             disposition (str): Uploaded or duplicate positive disposition.
+            expected_item (WatchQueueItem | None): Optional pinned FIFO witness
+                for internal pipeline callers; path-only direct callers retain
+                their compatibility entry point.
 
         Returns:
             None: Persists acknowledgement before exposing the following item.
 
         Raises:
-            ValueError: The path is not the oldest unresolved generation.
+            ValueError: The path or pinned generation is not the current head.
             OSError: Durable acknowledgement cannot be confirmed.
         """
         journal = self._queue
-        item = journal.head() if journal is not None else None
-        if item is None or item.source.path != str(path):
+        if journal is None:
             raise ValueError('Only the oldest accepted photograph can be acknowledged.')
-        journal.update(item, state='acknowledged', reason='', next_retry_at=0.0,
-                       disposition=disposition)
+        with journal.lock:
+            item = journal.head()
+            if (item is None or item.source.path != str(path)
+                    or expected_item is not None
+                    and (item.item_id, item.sequence, item.source.signature)
+                    != (expected_item.item_id, expected_item.sequence,
+                        expected_item.source.signature)):
+                raise ValueError(
+                    'Only the pinned oldest accepted generation can be acknowledged.'
+                )
+            journal.update(
+                item, state='acknowledged', reason='', next_retry_at=0.0,
+                disposition=disposition,
+            )
         self._reported_retry = None
         self._last_terminal_monotonic = time.monotonic()
         self._last_terminal_wall = time.time()
@@ -668,9 +830,12 @@ class WatcherThread(threading.Thread):
             self._last_receipt_monotonic = self._last_terminal_monotonic
             self._last_receipt_wall = self._last_terminal_wall
             self._last_receipt_sequence = item.sequence
+            self._record_consumer_progress(item, 'receipt_confirmed')
+        else:
+            self._record_consumer_progress(item, 'terminal_disposition')
         self.persist_drain()
         self.emit_queue_snapshot()
-        self._producer_wake.set()
+        self._signal_producer_wake()
 
     def emit_queue_snapshot(self) -> None:
         """Publish exact session, scan, intent and dispatch state without UI access.
@@ -734,7 +899,6 @@ class WatcherThread(threading.Thread):
                 'discovery_checkpoint_monotonic': self._discovery_checkpoint_monotonic,
                 'queue_persistence_error': self._queue_persistence_error,
                 'ownership_cleanup_error': self._ownership_cleanup_error,
-                'ownership_cleanup_error': self._ownership_cleanup_error,
                 'retry_at': head.next_retry_at if head is not None else 0.0,
                 'last_scan': journal.last_scan_at,
                 'last_progress': journal.data['last_change_at'],
@@ -745,6 +909,13 @@ class WatcherThread(threading.Thread):
                 'last_successful_scan_wall': self._last_successful_scan_wall,
                 'last_receipt_monotonic': self._last_receipt_monotonic,
                 'last_receipt_wall': self._last_receipt_wall,
+                'last_journal_publication_monotonic': (
+                    journal.last_publication_monotonic
+                ),
+                'last_journal_publication_wall': journal.last_publication_wall,
+                'consumer_progress_monotonic': self._consumer_progress_monotonic,
+                'consumer_progress_wall': self._consumer_progress_wall,
+                'consumer_progress_phase': self._consumer_progress_phase,
                 'last_terminal_monotonic': self._last_terminal_monotonic,
                 'last_terminal_wall': self._last_terminal_wall,
                 'producer_running': bool(self._producer_thread is not None
@@ -807,9 +978,29 @@ class WatcherThread(threading.Thread):
                 producer_phase=self._producer_phase,
                 producer_started_monotonic=self._producer_started_monotonic,
                 producer_heartbeat_monotonic=self._producer_heartbeat_monotonic,
+                producer_phase_started_monotonic=(
+                    self._producer_phase_started_monotonic
+                ),
+                producer_scan_started_monotonic=(
+                    self._producer_scan_started_monotonic
+                ),
+                last_completed_scan_monotonic=(
+                    self._last_completed_scan_monotonic
+                ),
+                last_completed_scan_wall=self._last_completed_scan_wall,
+                last_verified_scan_monotonic=(
+                    self._last_verified_scan_monotonic
+                ),
+                last_verified_scan_wall=self._last_verified_scan_wall,
+                consecutive_scan_failures=self._consecutive_scan_failures,
                 last_successful_scan_wall=self._last_successful_scan_wall,
                 last_successful_scan_monotonic=self._last_successful_scan_monotonic,
+                last_journal_publication_monotonic=(
+                    journal.last_publication_monotonic
+                ),
+                last_journal_publication_wall=journal.last_publication_wall,
                 last_admitted_wall=self._last_admitted_wall,
+                last_admitted_monotonic=self._last_admitted_monotonic,
                 last_confirmed_upload_wall=(
                     self._last_receipt_wall if self._last_receipt_wall is not None
                     else latest_receipt.disposition_at if latest_receipt is not None else None
@@ -833,6 +1024,10 @@ class WatcherThread(threading.Thread):
                     self._diagnostic_phase_started_monotonic
                 ),
                 consumer_heartbeat_monotonic=self._consumer_heartbeat_monotonic,
+                consumer_progress_monotonic=self._consumer_progress_monotonic,
+                consumer_progress_wall=self._consumer_progress_wall,
+                consumer_progress_phase=self._consumer_progress_phase,
+                recovery_state=self._producer_recovery_state,
                 head_state=head.state if head is not None else 'idle',
                 head_phase=head.phase if head is not None else None,
                 pending_count=sum(
@@ -973,15 +1168,51 @@ class WatcherThread(threading.Thread):
             if target_diagnostic is not None else
             WatchHealthLeaseFact("target", "unknown", None)
         )
+        producer_recovery_state = self._producer_recovery_state
+        consumer_recovery_state = self._consumer_recovery_state
+        if producer_recovery_state is not None:
+            recovery_owner: WatchHealthRecoveryOwner = 'producer'
+            recovery_state = producer_recovery_state
+        elif consumer_recovery_state is not None:
+            recovery_owner = 'consumer'
+            recovery_state = consumer_recovery_state
+        else:
+            recovery_owner = 'none'
+            recovery_state = None
+        journal = self._queue
+        publication = (
+            journal.last_verified_publication
+            if journal is not None else (None, None)
+        )
         return replace(
             self._health_facts,
             producer_phase=self._producer_phase,
+            producer_started_monotonic=self._producer_started_monotonic,
             producer_heartbeat_monotonic=self._producer_heartbeat_monotonic,
+            producer_phase_started_monotonic=(
+                self._producer_phase_started_monotonic
+            ),
+            producer_scan_started_monotonic=(
+                self._producer_scan_started_monotonic
+            ),
+            last_completed_scan_monotonic=self._last_completed_scan_monotonic,
+            last_completed_scan_wall=self._last_completed_scan_wall,
+            last_verified_scan_monotonic=self._last_verified_scan_monotonic,
+            last_verified_scan_wall=self._last_verified_scan_wall,
+            last_admitted_monotonic=self._last_admitted_monotonic,
+            consecutive_scan_failures=self._consecutive_scan_failures,
+            last_journal_publication_monotonic=publication[0],
+            last_journal_publication_wall=publication[1],
             consumer_phase=self._diagnostic_phase,
             consumer_phase_started_monotonic=(
                 self._diagnostic_phase_started_monotonic
             ),
             consumer_heartbeat_monotonic=self._consumer_heartbeat_monotonic,
+            consumer_progress_monotonic=self._consumer_progress_monotonic,
+            consumer_progress_wall=self._consumer_progress_wall,
+            consumer_progress_phase=self._consumer_progress_phase,
+            recovery_state=recovery_state,
+            recovery_owner=recovery_owner,
             producer_failure=bool(self._producer_error),
             journal_failure=bool(self._queue_persistence_error),
             lifecycle_wait=bool(self._lifecycle_wait),
@@ -1248,6 +1479,139 @@ class WatcherThread(threading.Thread):
                 ),
             )
 
+    def _set_producer_phase(self, phase: WatchProducerPhase) -> None:
+        """Record the producer's shared typed phase and its monotonic onset.
+
+        Args:
+            phase (WatchProducerPhase): Active capture producer phase.
+        Returns:
+            None: Keeps phase duration separate from heartbeat and scan evidence.
+        """
+        if phase != self._producer_phase:
+            self._producer_phase = phase
+            self._producer_phase_started_monotonic = time.monotonic()
+
+    def _record_consumer_progress(
+        self,
+        item: WatchQueueItem,
+        phase: WatchConsumerProgressPhase,
+    ) -> None:
+        """Record one distinct FIFO head milestone, never a heartbeat/retry.
+
+        Args:
+            item (WatchQueueItem): Exact durable head whose stage advanced.
+            phase (WatchConsumerProgressPhase): Fixed meaningful progress stage.
+        Returns:
+            None: Updates cached monotonic and wall evidence only for a new
+                head/milestone pair; repeated same-stage retries do not reset it.
+        """
+        phases: tuple[WatchConsumerProgressPhase, ...] = (
+            'head_selected', 'stability_verified', 'source_prepared',
+            'inventory_complete', 'dispatch_recorded', 'receipt_confirmed',
+            'terminal_disposition',
+        )
+        key = (item.item_id, item.sequence)
+        rank = phases.index(phase)
+        if (key == self._consumer_progress_key
+                and rank <= self._consumer_progress_rank):
+            return
+        self._consumer_progress_key = key
+        self._consumer_progress_rank = rank
+        self._consumer_progress_monotonic = time.monotonic()
+        self._consumer_progress_wall = time.time()
+        self._consumer_progress_phase = phase
+
+    def _armed_root_identity_issue(
+        self, observed: tuple[int, int] | None,
+    ) -> str | None:
+        """Classify unavailable versus positively changed armed root identity.
+
+        Args:
+            observed (tuple[int, int] | None): Current physical device/inode,
+                or None when the root could not be verified.
+        Returns:
+            str | None: Exact localized retry/reconnect guidance, or None when
+                the armed identity matches or legacy/direct mode has no witness.
+        """
+        expected = self._armed_root_identity
+        if expected is None:
+            return None
+        if observed is None:
+            return gettext_noop(
+                'Check access to the watched folder. WinApp will retry automatically.'
+            )
+        if observed != expected:
+            return gettext_noop(
+                'Reconnect the original watched folder. Pending uploads are kept.'
+            )
+        return None
+
+    def _seed_pending_stability(self) -> None:
+        """Start monotonic quiet intervals for all unresolved queue sources.
+
+        Returns:
+            None: Observes eligible pending paths concurrently so FIFO recovery
+                does not add one full stability wait per photo.
+        """
+        journal = self._queue
+        if journal is None:
+            return
+        for item in journal.items():
+            if item.state not in ('acknowledged', 'skipped'):
+                self.stability.observe(Path(item.source.path))
+
+    def _restore_initial_publication(
+        self, observations: list[WatchSource],
+    ) -> bool:
+        """Resolve ambiguous initial-boundary publication through exact restore.
+
+        Args:
+            observations (list[WatchSource]): Exact complete scan whose initial
+                boundary may have reached disk before its writer reported failure.
+        Returns:
+            bool: True if that exact boundary is durably present; False only for
+                the verified unchanged empty shell, safe for a fresh rescan.
+        Raises:
+            OSError: Journal restore cannot establish its durable bytes.
+            ValueError: A different or partial boundary now owns this session.
+        """
+        journal = self._queue
+        if journal is None:
+            raise ValueError('Watcher has no initial capture journal.')
+        journal.restore(for_close=True, read_only=True)
+        data = journal.data
+        expected_paths = [source.path for source in observations]
+        expected_sources = [asdict(source) for source in observations]
+        if data.get('initial_captured') is True:
+            if (data.get('initial') != expected_paths
+                    or data.get('initial_sources') != expected_sources):
+                raise ValueError('Initial capture publication changed its exact scan.')
+            return True
+        if (data.get('initial_captured') is False
+                and data.get('initial') == []
+                and data.get('initial_sources') == []
+                and data.get('items') == []
+                and data.get('pending') == []
+                and data.get('force_finished') is not True
+                and data.get('retained_stop') is not True):
+            return False
+        raise ValueError('Initial capture journal is not an empty or exact boundary.')
+
+    def _activate_initial_boundary(self, observations: list[WatchSource]) -> None:
+        """Expose only a confirmed startup boundary to the running capture.
+
+        Args:
+            observations (list[WatchSource]): Exact complete initial scan already
+                confirmed in the current durable journal.
+        Returns:
+            None: Sets the in-memory baseline and retains any concurrent Finish.
+        """
+        self.initial_paths = {Path(value.path) for value in observations}
+        self.initial_captured = True
+        self._producer_error = ''
+        if self.drain_event.is_set() or self.stop_event.is_set():
+            self.drain_only = True
+
     def _publish_lifecycle_projection_safely(self) -> None:
         """Keep optional lifecycle telemetry from interrupting owner signals.
 
@@ -1336,7 +1700,7 @@ class WatcherThread(threading.Thread):
                 self._queue.finish(self.drain_requested_at)
                 self.drain_event.set()
                 self.drain_only = True
-        self._producer_wake.set()
+        self._signal_producer_wake()
         self._consumer_wake.set()
 
     def request_refresh(self) -> None:
@@ -1346,19 +1710,93 @@ class WatcherThread(threading.Thread):
             None: Schedules discovery only for a nonterminal session; never starts
                 Finish or reopens a force-finished queue.
         """
-        if self._queue is not None and self._queue.force_finished:
-            self.emit('warning', gettext_noop('Force-finished queue is retained and cannot be refreshed.'))
+        if (self._force_finish_durable or self._force_finish_requested.is_set()
+                or self._force_finish_publishing.is_set()
+                or self._queue is not None
+                and self._queue.data.get('force_finished') is True):
+            self._publish_observation((
+                'warning', gettext_noop(
+                    'Force-finished queue is retained and cannot be refreshed.'
+                ),
+            ))
             return
-        with self._admission_lock:
+        with self._refresh_lock:
             if self._refresh_pending:
-                self.emit('info', gettext_noop('Queue refresh merged with the pending request.'))
-                return
-            self._refresh_pending = True
-        self.emit('info', gettext_noop('Queue refresh requested; FIFO and retry deadlines retained.'))
-        if self.is_alive() and self._queue is not None:
-            self._ensure_capture_producer(self._queue.folder)
-        self._producer_wake.set()
+                merged = True
+            else:
+                self._refresh_pending = True
+                merged = False
+        if merged:
+            self._signal_producer_wake()
+            self._consumer_wake.set()
+            self._publish_observation((
+                'info', gettext_noop(
+                    'Queue refresh merged with the pending request.'
+                ),
+            ))
+            return
+        self._signal_producer_wake()
         self._consumer_wake.set()
+        self._publish_observation((
+            'info', gettext_noop(
+                'Queue refresh requested; FIFO and retry deadlines retained.'
+            ),
+        ))
+
+    def _record_queue_persistence_fault(
+        self,
+        message: str,
+        *,
+        owner: WatchQueueFaultOwner = 'consumer',
+    ) -> int:
+        """Advance the journal fault revision before publishing its error state.
+
+        Args:
+            message (str): Fixed local explanation without user paths or secrets.
+            owner (WatchQueueFaultOwner): Owner that observed the failure.
+                A consumer failure survives subsequent producer failures until
+                the consumer verifies the exact journal after physical exit.
+        Returns:
+            int: Exact fault revision that a later durable recovery must match.
+        """
+        with self._queue_persistence_state_lock:
+            self._queue_persistence_fault_generation += 1
+            if self._queue_persistence_fault_owner != 'consumer' or owner == 'consumer':
+                self._queue_persistence_error = message
+                self._queue_persistence_fault_owner = owner
+            return self._queue_persistence_fault_generation
+
+    def _queue_persistence_fault_revision(self) -> int:
+        """Read the current journal fault generation without touching the journal.
+
+        Returns:
+            int: Monotonic in-process revision for stale-clear rejection.
+        """
+        with self._queue_persistence_state_lock:
+            return self._queue_persistence_fault_generation
+
+    def _clear_queue_persistence_fault(
+        self,
+        revision: int,
+        *,
+        owner: WatchQueueFaultOwner | None = None,
+    ) -> bool:
+        """Clear only the exact fault whose durable journal evidence was checked.
+
+        Args:
+            revision (int): Fault generation captured before restore/publication.
+            owner (WatchQueueFaultOwner | None): Optional exact owner constraint.
+        Returns:
+            bool: Whether that generation was still current and was cleared.
+        """
+        with self._queue_persistence_state_lock:
+            if (revision != self._queue_persistence_fault_generation
+                    or owner is not None
+                    and self._queue_persistence_fault_owner != owner):
+                return False
+            self._queue_persistence_error = ''
+            self._queue_persistence_fault_owner = None
+            return True
 
     def begin_retained_stop(self) -> float:
         """Fence new photograph admission before publishing a retained cutoff.
@@ -1384,7 +1822,7 @@ class WatcherThread(threading.Thread):
             self._retained_stop_publication_done.clear()
             self._keep_sources_after_stop = True
             self._producer_stop.set()
-            self._producer_wake.set()
+            self._signal_producer_wake()
             cutoff = self._retained_stop_cutoff
         self._publish_lifecycle_projection_safely()
         return cutoff
@@ -1404,6 +1842,9 @@ class WatcherThread(threading.Thread):
             self._queue.stop_and_retain(cutoff)
             if self._queue.data.get('retained_stop') is not True:
                 raise OSError('Retained Stop marker did not read back.')
+            # A prior Finish already owns the first cutoff. Publish that exact
+            # retained value to the handoff after the journal confirms it.
+            self._retained_stop_cutoff = float(self._queue.data['cutoff'])
             self.stop()
         except Exception as exc:
             error = type(exc).__name__
@@ -1561,7 +2002,7 @@ class WatcherThread(threading.Thread):
             self._force_stop_requested.set()
             self._keep_sources_after_stop = True
             self._producer_stop.set()
-            self._producer_wake.set()
+            self._signal_producer_wake()
             self._set_diagnostic_phase('force_finish_persisting')
             self._set_lifecycle_phase('force_finish_publication', durable=None)
         self._publish_lifecycle_projection_safely()
@@ -1603,7 +2044,7 @@ class WatcherThread(threading.Thread):
             self._retained_stop_cutoff = 0.0
             if resume_stopped_producer:
                 self._producer_stop.clear()
-                self._producer_wake.set()
+                self._signal_producer_wake()
         self.emit_queue_snapshot()
         if not self._recovery_review_only:
             self._consumer_wake.set()
@@ -1624,6 +2065,13 @@ class WatcherThread(threading.Thread):
         with self._scan_lock:
             if self._force_stop_requested.is_set():
                 return 0
+            with self._queue_persistence_state_lock:
+                fault_revision = self._queue_persistence_fault_generation
+                fault_owner = self._queue_persistence_fault_owner
+            publication_before = (
+                self._queue.last_verified_publication
+                if self._queue is not None else (None, None)
+            )
             recursive = getattr(self, '_watch_recursive_override', None)
             if recursive is None:
                 recursive = self.config.watch_recursive
@@ -1633,13 +2081,37 @@ class WatcherThread(threading.Thread):
                 )
                 observations = list(discovery.sources)
                 scan_complete = discovery.complete
+                native_scan_completed_monotonic = time.monotonic()
+                native_scan_completed_wall = time.time()
+                self._last_completed_scan_monotonic = (
+                    native_scan_completed_monotonic
+                )
+                self._last_completed_scan_wall = native_scan_completed_wall
+                if scan_complete:
+                    self._last_successful_scan_monotonic = (
+                        native_scan_completed_monotonic
+                    )
+                    self._last_successful_scan_wall = native_scan_completed_wall
             except (OSError, ValueError, RuntimeError):
+                self._last_completed_scan_monotonic = time.monotonic()
+                self._last_completed_scan_wall = time.time()
                 self._producer_error = (
                     'Local discovery is incomplete; accepted queue work remains eligible.'
                 )
                 self._set_discovery_state(True, 'scan_incomplete')
                 self._discovery_failure_counts = {'scan_failed': 1}
                 raise
+            root_issue = self._armed_root_identity_issue(
+                discovery.root_identity,
+            )
+            if root_issue is not None:
+                self._last_complete_scan_evidence = None
+                self._set_discovery_state(True, 'scan_incomplete')
+                message = root_issue
+                if self._producer_error != message:
+                    self._producer_error = message
+                    self._publish_observation(('error', message))
+                raise ValueError('Capture folder identity changed.')
             self._set_discovery_state(
                 not scan_complete,
                 'scan_incomplete' if not scan_complete else None,
@@ -1717,13 +2189,15 @@ class WatcherThread(threading.Thread):
                 self.emit_queue_snapshot()
                 raise
             except (OSError, ValueError, RuntimeError):
-                self._queue_persistence_error = (
+                message = (
                     'Queue publication is unconfirmed; accepted work is paused.'
                 )
+                self._record_queue_persistence_fault(message, owner='producer')
                 self._set_discovery_state(True, 'journal_unavailable')
-                self.emit('error', self._queue_persistence_error)
+                self._publish_observation(('error', message))
                 self.emit_queue_snapshot()
                 raise
+            self._seed_pending_stability()
             if reconciliation_deferred:
                 self._producer_error = (
                     'Reconciliation is deferred while recovery is active; '
@@ -1743,13 +2217,19 @@ class WatcherThread(threading.Thread):
                 self.emit('warning', gettext_noop(
                     'Capture history is nearing its safe capacity. Finish or review retained work.'
                 ))
-            self._queue_persistence_error = ''
+            publication_after = self._queue.last_verified_publication
+            publication_verified = publication_after != publication_before
+            if publication_verified and fault_owner == 'producer':
+                self._clear_queue_persistence_fault(
+                    fault_revision, owner='producer',
+                )
             if scan_complete:
                 self._producer_error = ''
                 self._set_discovery_state(False)
                 self._discovery_failure_counts = {}
-                self._last_successful_scan_monotonic = time.monotonic()
-                self._last_successful_scan_wall = time.time()
+                if not self._queue_persistence_error:
+                    self._last_verified_scan_monotonic = time.monotonic()
+                    self._last_verified_scan_wall = time.time()
             elif not reconciliation_deferred:
                 self._producer_error = (
                     'Recursive discovery is incomplete; uncovered sources will be retried.'
@@ -1758,8 +2238,11 @@ class WatcherThread(threading.Thread):
                 self._discovery_failure_counts = dict(discovery.failure_counts)
             if added:
                 self._last_admitted_wall = time.time()
-            if self._refresh_pending:
+                self._last_admitted_monotonic = time.monotonic()
+            with self._refresh_lock:
+                refresh_pending = self._refresh_pending
                 self._refresh_pending = False
+            if refresh_pending:
                 refresh_state = 'complete' if scan_complete else 'incomplete'
                 self.emit('info', f'Queue refresh {refresh_state}: accepted={added}; '
                           f'pending={len(self.accepted_paths)}. Active transport retained.')
@@ -1767,71 +2250,827 @@ class WatcherThread(threading.Thread):
             self._consumer_wake.set()
             return added
 
-    def _produce_photographs(self, folder: Path) -> None:
+    def _record_signal_failure(self, error_code: int | None) -> None:
+        """Publish one fixed notification warning per unchanged native failure.
+
+        Args:
+            error_code (int | None): Win32 failure code, or None when unavailable.
+        Returns:
+            None: Keeps periodic reconciliation authoritative and logs no path.
+        """
+        if (self._producer_signal_error_reported
+                and error_code == self._producer_signal_error_code):
+            return
+        self._producer_signal_error_code = error_code
+        self._producer_signal_error_reported = True
+        self._publish_observation((
+            'warning',
+            'Folder notifications are unavailable; periodic checks continue.',
+        ))
+
+    def _producer_generation_is_current(self, generation: int) -> bool:
+        """Check the producer start fence using only its short control lock.
+
+        Args:
+            generation (int): Generation captured when this physical thread started.
+        Returns:
+            bool: Whether this worker remains the sole current producer owner.
+        """
+        with self._producer_control_lock:
+            return generation == self._producer_generation
+
+    def _produce_photographs(
+        self, folder: Path, generation: int | None = None,
+    ) -> None:
         """Reconcile notifications and missed events throughout upload/backoff.
 
         Args:
             folder (Path): Original captured source directory.
-
+            generation (int | None): Start fence supplied by the supervisor;
+                None supports existing direct test/compatibility callers.
         Returns:
-            None: Stops only with this owner; failures preserve sources and retry discovery.
+            None: Stops only with this exact owner; failures retain all sources.
         """
+        current_generation = (
+            self._producer_generation if generation is None else generation
+        )
+        if not self._producer_generation_is_current(current_generation):
+            return
+        self._producer_started_monotonic = time.monotonic()
+        self._set_producer_phase('starting')
+        signal: WatchDirectorySignal | None = None
+        signal_retry_after = 0.0
+        next_scan = 0.0
+        discovery_dirty = True
+        self._discovery_retry_attempts = 0
         try:
             signal = WatchDirectorySignal(folder, self._queue.recursive)
-        except (OSError, AttributeError):
-            # The local producer owns permanent portable/Win32-unavailable
-            # support through reconciliation; no event is its sole evidence.
-            signal = None
-        next_scan = 0.0
-        self._producer_started_monotonic = time.monotonic()
-        self._producer_phase = 'starting'
+            if signal.failed:
+                signal_retry_after = (
+                    time.monotonic() + WATCHER_SIGNAL_RETRY_SECONDS
+                )
+                self._record_signal_failure(signal.failure_code)
+                signal.close()
+                signal = None
+        except (OSError, AttributeError, RuntimeError, ValueError):
+            signal_retry_after = time.monotonic() + WATCHER_SIGNAL_RETRY_SECONDS
+            self._record_signal_failure(None)
         try:
-            while not self._producer_stop.is_set():
-                self._producer_heartbeat_monotonic = time.monotonic()
-                requested = self._producer_wake.is_set()
-                if (requested or signal is not None and signal.changed()
-                        or time.monotonic() >= next_scan):
-                    self._producer_phase = 'scanning'
-                    self._producer_wake.clear()
+            while (not self._producer_stop.is_set()
+                   and self._producer_generation_is_current(current_generation)):
+                now = time.monotonic()
+                self._producer_heartbeat_monotonic = now
+                requested = self._take_producer_wake()
+                discovery_dirty = discovery_dirty or requested
+                if signal is None and now >= signal_retry_after:
+                    try:
+                        candidate_signal = WatchDirectorySignal(
+                            folder, self._queue.recursive,
+                        )
+                    except (OSError, AttributeError, RuntimeError, ValueError):
+                        candidate_signal = None
+                    if candidate_signal is not None and candidate_signal.failed:
+                        self._record_signal_failure(
+                            candidate_signal.failure_code,
+                        )
+                        candidate_signal.close()
+                        candidate_signal = None
+                    if candidate_signal is None:
+                        signal_retry_after = (
+                            time.monotonic() + WATCHER_SIGNAL_RETRY_SECONDS
+                        )
+                    else:
+                        signal = candidate_signal
+                        self._producer_signal_error_code = None
+                        self._producer_signal_error_reported = False
+                signaled = False
+                if signal is not None:
+                    try:
+                        signaled = signal.changed()
+                    except (OSError, AttributeError, RuntimeError, ValueError):
+                        signaled = True
+                        signal_failed = True
+                    else:
+                        signal_failed = bool(getattr(signal, 'failed', False))
+                    if signal_failed:
+                        failure_code = getattr(signal, 'failure_code', None)
+                        self._record_signal_failure(
+                            failure_code if type(failure_code) is int else None,
+                        )
+                        signal.close()
+                        signal = None
+                        signal_retry_after = (
+                            time.monotonic() + WATCHER_SIGNAL_RETRY_SECONDS
+                        )
+                discovery_dirty = discovery_dirty or signaled
+                if time.monotonic() >= next_scan:
+                    discovery_dirty = False
+                    self._set_producer_phase('scanning')
+                    scan_started = time.monotonic()
+                    self._producer_scan_started_monotonic = scan_started
+                    verified_before = self._last_verified_scan_monotonic
+                    previous_error = self._producer_error
+                    scan_failed = False
                     try:
                         self._reconcile_watch_queue(folder)
                     except (OSError, ValueError, RuntimeError):
-                        previous_error = self._producer_error
-                        if not self._queue_persistence_error:
+                        scan_failed = True
+                        if (not self._queue_persistence_error
+                                and self._discovery_reason
+                                != 'source_boundary_changed'):
                             self._producer_error = (
                                 'Local queue discovery failed; accepted work remains eligible.'
                             )
                         if previous_error != self._producer_error:
-                            self.emit('error', self._producer_error)
-                        self.emit_queue_snapshot()
-                    next_scan = time.monotonic() + WATCH_QUEUE_RECONCILE_SECONDS
-                self._producer_phase = 'waiting'
+                            self._publish_observation((
+                                'error', self._producer_error,
+                            ))
+                    finally:
+                        self._last_completed_scan_monotonic = time.monotonic()
+                        self._last_completed_scan_wall = time.time()
+                    verified_after = self._last_verified_scan_monotonic
+                    scan_verified = (
+                        not scan_failed
+                        and not self._discovery_incomplete
+                        and not self._queue_persistence_error
+                        and verified_after is not None
+                        and verified_after >= scan_started
+                        and (verified_before is None
+                             or verified_after > verified_before)
+                    )
+                    if scan_verified:
+                        self._consecutive_scan_failures = 0
+                        self._discovery_retry_attempts = 0
+                        with self._producer_control_lock:
+                            self._producer_restart_attempts = 0
+                            self._producer_restart_not_before_monotonic = 0.0
+                        self._mark_producer_recovery_verified(current_generation)
+                        next_scan = (
+                            time.monotonic() + WATCH_QUEUE_RECONCILE_SECONDS
+                        )
+                    else:
+                        self._consecutive_scan_failures += 1
+                        self._discovery_retry_attempts += 1
+                        discovery_dirty = True
+                        next_scan = (
+                            time.monotonic() + self._producer_retry_delay(
+                                self._discovery_retry_attempts,
+                            )
+                        )
+                self._set_producer_phase('waiting')
                 self._producer_wake.wait(WATCHER_UPDATE_PAUSE_POLL_SECONDS)
         except Exception:  # noqa: BLE001
             self._producer_error = 'Capture producer stopped; automatic recovery is pending.'
-            self.emit('error', self._producer_error)
+            if self._producer_generation_is_current(current_generation):
+                self._set_producer_phase('stopped')
+            self._publish_observation((
+                'error', self._producer_error,
+            ))
         finally:
             if signal is not None:
                 signal.close()
+            if (self._producer_stop.is_set()
+                    and self._producer_generation_is_current(current_generation)):
+                self._set_producer_phase('stopped')
 
-    def _ensure_capture_producer(self, folder: Path) -> None:
-        """Start only a missing local observer while preserving the HTTP consumer.
+    def _ensure_capture_producer(self, folder: Path) -> bool:
+        """Start a missing local observer without entering journal lock order.
 
         Args:
             folder (Path): Original journal-bound capture directory.
 
         Returns:
-            None: Retains one producer across automatic and manual recovery races.
+            bool: True if a new physical producer starts, otherwise False.
         """
-        with self._admission_lock:
-            if (self._producer_stop.is_set()
-                    or self._producer_thread is not None and self._producer_thread.is_alive()):
-                return
-            self._producer_thread = threading.Thread(
-                target=self._produce_photographs, args=(folder,),
-                name='PHPGalleryCaptureProducer', daemon=True,
+        with self._producer_control_lock:
+            if (self._producer_stop.is_set() or self.stop_event.is_set()
+                    or self._force_stop_requested.is_set()
+                    or self._producer_thread is not None
+                    and self._producer_thread.is_alive()):
+                return False
+            now = time.monotonic()
+            if (self._producer_generation > 0
+                    and now < self._producer_restart_not_before_monotonic):
+                return False
+            self._producer_generation += 1
+            generation = self._producer_generation
+            producer = threading.Thread(
+                target=self._produce_photographs, args=(folder, generation),
+                name=f'PHPGalleryCaptureProducer-{generation}', daemon=True,
             )
-            self._producer_thread.start()
+            self._producer_thread = producer
+            try:
+                producer.start()
+            except (RuntimeError, OSError):
+                if producer.ident is not None or producer.is_alive():
+                    # A test adapter or platform may report a start failure
+                    # after the native thread already acquired ownership.
+                    self._producer_thread = producer
+                    self._producer_error = (
+                        'Capture producer start result is uncertain; its owner is retained.'
+                    )
+                    return False
+                self._producer_thread = None
+                self._producer_restart_attempts += 1
+                self._producer_restart_not_before_monotonic = (
+                    time.monotonic() + self._producer_retry_delay(
+                        self._producer_restart_attempts,
+                    )
+                )
+                self._producer_error = (
+                    'Capture producer could not start; accepted queue work is retained.'
+                )
+                return False
+            return True
+
+    def _signal_producer_wake(self) -> None:
+        """Set producer and supervisor wake events under their tiny owner lock.
+
+        Returns:
+            None: Makes refresh/recovery observable without journal or filesystem work.
+        """
+        with self._producer_control_lock:
+            self._producer_wake.set()
+            self._producer_supervisor_wake.set()
+
+    def _take_producer_wake(self) -> bool:
+        """Atomically consume the coalesced wake flag without losing a request.
+
+        Returns:
+            bool: Whether a caller requested a producer scan before this pass.
+        """
+        with self._producer_control_lock:
+            requested = self._producer_wake.is_set()
+            self._producer_wake.clear()
+            return requested
+
+    @staticmethod
+    def _producer_retry_delay(failure_count: int) -> float:
+        """Return bounded exponential local retry delay for one failure streak.
+
+        Args:
+            failure_count (int): Consecutive failed discovery or restart attempts.
+        Returns:
+            float: Retry delay from one second through the 30-second ceiling.
+        """
+        exponent = min(
+            max(0, failure_count - 1), WATCHER_PRODUCER_RETRY_EXPONENT_LIMIT,
+        )
+        return min(
+            WATCHER_PRODUCER_RETRY_BASE_SECONDS * (2 ** exponent),
+            WATCHER_PRODUCER_RETRY_MAX_SECONDS,
+        )
+
+    def _start_producer_supervisor(self, folder: Path) -> None:
+        """Start the single bounded liveness owner for this capture session.
+
+        Args:
+            folder (Path): Original source folder bound to this queue session.
+        Returns:
+            None: Starts one daemon supervisor without journal access.
+        """
+        with self._producer_control_lock:
+            current = self._producer_supervisor_thread
+            if current is not None and current.is_alive():
+                return
+            if self._producer_supervisor_stop.is_set():
+                return
+            supervisor = threading.Thread(
+                target=self._supervise_capture_producer,
+                args=(folder,), name='PHPGalleryCaptureSupervisor', daemon=True,
+            )
+            self._producer_supervisor_thread = supervisor
+            try:
+                supervisor.start()
+            except (RuntimeError, OSError):
+                if supervisor.ident is None and not supervisor.is_alive():
+                    self._producer_supervisor_thread = None
+                self._producer_recovery_state = 'retaining_owner'
+                self._publish_observation((
+                    'error', 'Capture supervision could not start; queue retained.',
+                ))
+
+    def _supervise_capture_producer(self, folder: Path) -> None:
+        """Check producer ownership independently of consumer and journal work.
+
+        Args:
+            folder (Path): Original source folder for bounded producer recovery.
+        Returns:
+            None: Stops on explicit session stop and retains a live physical owner.
+        """
+        while not self._producer_supervisor_stop.is_set():
+            with self._producer_control_lock:
+                self._producer_supervisor_wake.clear()
+            try:
+                self._supervise_capture_producer_once(folder)
+            except Exception as failure:  # noqa: BLE001
+                self._producer_recovery_state = 'retaining_owner'
+                if not self._producer_supervisor_error_reported:
+                    self._producer_supervisor_error_reported = True
+                    self._publish_observation((
+                        'error',
+                        'Capture supervision failed unexpectedly ('
+                        f'{_safe_supervisor_error_category(failure)}); '
+                        'queue retained.',
+                    ))
+            self._producer_supervisor_wake.wait(
+                WATCHER_PRODUCER_SUPERVISION_POLL_SECONDS,
+            )
+
+    def _supervise_capture_producer_once(
+        self,
+        folder: Path,
+        *,
+        now_monotonic: float | None = None,
+    ) -> None:
+        """Apply one deterministic ownership-safe producer supervision step.
+
+        Args:
+            folder (Path): Original source folder for a replacement producer.
+            now_monotonic (float | None): Optional monotonic time for deterministic
+                integration fixtures; production uses the current monotonic clock.
+        Returns:
+            None: Wakes one live stalled owner or starts one dead-owner replacement.
+                Every replacement remains bounded and requires a fresh verified scan.
+        """
+        now = time.monotonic() if now_monotonic is None else now_monotonic
+        if (self._producer_supervisor_stop.is_set()
+                or self.stop_event.is_set()
+                or self._force_stop_requested.is_set()
+                or self._update_pause_requested()):
+            self._producer_recovery_state = None
+            self._consumer_recovery_state = None
+            return
+        try:
+            self._supervise_consumer_progress(now)
+        except Exception as failure:  # noqa: BLE001
+            if not self._consumer_supervisor_error_reported:
+                self._consumer_supervisor_error_reported = True
+                self._publish_observation((
+                    'error',
+                    'Consumer recovery supervision failed unexpectedly ('
+                    f'{_safe_supervisor_error_category(failure)}); '
+                    'producer supervision continues.',
+                ))
+        with self._producer_control_lock:
+            producer = self._producer_thread
+            generation = self._producer_generation
+            restart_not_before = self._producer_restart_not_before_monotonic
+            wake_generation = self._producer_recovery_wake_generation
+        if producer is not None and producer.is_alive():
+            health = project_watch_health(
+                replace(self.health_snapshot(), capture_active=True),
+                now_monotonic=now, now_wall=time.time(),
+            )
+            stalled = any(
+                condition.owner == 'producer'
+                and condition.reason_id == 'producer_no_progress'
+                and condition.elapsed_seconds is not None
+                and condition.elapsed_seconds >= WATCH_HEALTH_NO_PROGRESS_SECONDS
+                for condition in health.active_conditions
+            )
+            if not stalled:
+                with self._producer_control_lock:
+                    incident = self._active_watch_incident_id
+                    promote_recovery = (
+                        self._producer_thread is producer
+                        and self._producer_generation == generation
+                        and self._producer_recovery_state == 'retaining_owner'
+                    )
+                    if promote_recovery:
+                        self._producer_recovery_state = (
+                            'retrying' if incident is not None else None
+                        )
+                if promote_recovery and incident is not None:
+                    self._set_producer_incident_result(
+                        incident, 'recovering',
+                    )
+                return
+            incident = self._begin_producer_incident('wake_discovery', producer)
+            if incident is None:
+                self._producer_recovery_state = 'retaining_owner'
+                return
+            if wake_generation != generation:
+                with self._producer_control_lock:
+                    if (self._producer_thread is not producer
+                            or self._producer_generation != generation
+                            or not producer.is_alive()):
+                        return
+                    self._producer_recovery_wake_generation = generation
+                self._producer_recovery_state = 'retrying'
+                self._signal_producer_wake()
+                self._set_producer_incident_result(incident, 'recovering')
+            else:
+                was_retaining = self._producer_recovery_state == 'retaining_owner'
+                self._producer_recovery_state = 'retaining_owner'
+                self._set_producer_incident_result(incident, 'retained')
+                if not was_retaining:
+                    self._publish_observation((
+                        'warning',
+                        'Capture producer remains active without verified progress; its owner is retained.',
+                    ))
+            return
+        if producer is not None and producer.ident is not None:
+            with self._producer_control_lock:
+                if self._producer_exit_observed_generation < generation:
+                    self._producer_exit_observed_generation = generation
+                    self._producer_restart_attempts += 1
+                    delay = self._producer_retry_delay(
+                        self._producer_restart_attempts,
+                    )
+                    self._producer_restart_not_before_monotonic = now + delay
+                restart_not_before = self._producer_restart_not_before_monotonic
+        self._producer_error = (
+            'Capture producer stopped; accepted work is retained for recovery.'
+        )
+        self._producer_recovery_state = 'retrying'
+        if now < restart_not_before:
+            return
+        incident = self._begin_producer_incident('restart_producer', producer)
+        if incident is None:
+            self._producer_recovery_state = 'retaining_owner'
+            return
+        with self._producer_control_lock:
+            if (self._producer_thread is not producer
+                    or producer is not None and producer.is_alive()
+                    or self._producer_generation != generation):
+                return
+        # `_ensure_capture_producer` owns the same short lock while fencing
+        # generation creation. A competing start sees the live thread and exits.
+        started = self._ensure_capture_producer(folder)
+        with self._producer_control_lock:
+            replacement_generation = self._producer_generation
+            replacement = self._producer_thread
+            replacement_is_live = (
+                replacement is not None and replacement.is_alive()
+            )
+        active_replacement = (
+            replacement_generation > generation and replacement_is_live
+        )
+        with self._producer_control_lock:
+            incident_is_active = self._active_watch_incident_id == incident
+            if incident_is_active:
+                self._producer_recovery_state = (
+                    'retrying' if started or active_replacement
+                    else 'retaining_owner'
+                )
+        if incident_is_active and (started or active_replacement):
+            self._set_producer_incident_result(incident, 'recovering')
+            if started:
+                self._publish_observation((
+                    'warning', 'Capture producer restarted; verifying a fresh scan.',
+                ))
+        elif incident_is_active:
+            self._set_producer_incident_result(incident, 'retained')
+
+    def _supervise_consumer_progress(self, now_monotonic: float) -> None:
+        """Record long consumer stalls and wake only the existing safe owner.
+
+        Args:
+            now_monotonic (float): Monotonic time supplied by the supervisor.
+        Returns:
+            None: Captures before a wake, retains physical owners, and clears
+                the incident only after a distinct consumer milestone advances.
+        """
+        facts = self.health_snapshot()
+        health = project_watch_health(
+            facts, now_monotonic=now_monotonic, now_wall=time.time(),
+        )
+        stalled = any(
+            condition.owner == 'consumer'
+            and condition.reason_id == 'consumer_no_progress'
+            and condition.elapsed_seconds is not None
+            and condition.elapsed_seconds >= WATCH_HEALTH_NO_PROGRESS_SECONDS
+            for condition in health.active_conditions
+        )
+        current_progress = (
+            facts.consumer_progress_monotonic, facts.consumer_progress_phase,
+        )
+        with self._producer_control_lock:
+            incident_id = self._consumer_incident_id
+            baseline = self._consumer_incident_progress_baseline
+            consumer_recovered = (
+                incident_id is not None and current_progress != baseline
+            )
+            if consumer_recovered:
+                self._consumer_incident_id = None
+                self._consumer_incident_progress_baseline = None
+                self._consumer_incident_retained = False
+                self._consumer_recovery_state = None
+        if consumer_recovered:
+            assert incident_id is not None
+            try:
+                update_watch_incident_result(
+                    watcher_state.CONFIG_DIR, incident_id, 'recovered',
+                )
+            except Exception:  # noqa: BLE001
+                self._publish_observation((
+                    'warning', 'Watcher incident outcome could not be cached.',
+                ))
+            return
+        pending = self._pending_transport
+        physically_retained = (
+            pending is not None and not pending.is_set()
+            and not self._transport_active.is_set()
+            and self._lifecycle_wait == 'physical_transport_completion'
+        )
+        if physically_retained and incident_id is None:
+            with self._producer_control_lock:
+                producer = self._producer_thread
+            captured = self._capture_producer_incident(
+                'retain_owner', producer,
+            )
+            if captured is not None:
+                incident_id = captured[0]
+                with self._producer_control_lock:
+                    self._consumer_incident_id = incident_id
+                    self._consumer_incident_progress_baseline = current_progress
+                    self._consumer_incident_retained = True
+                self._consumer_recovery_state = 'retaining_owner'
+                try:
+                    update_watch_incident_result(
+                        watcher_state.CONFIG_DIR, incident_id, 'retained',
+                    )
+                except Exception:  # noqa: BLE001
+                    self._publish_observation((
+                        'warning', 'Watcher incident outcome could not be cached.',
+                    ))
+            return
+        if not stalled:
+            if incident_id is None:
+                self._consumer_recovery_state = None
+            return
+        if incident_id is None:
+            with self._producer_control_lock:
+                producer = self._producer_thread
+            captured = self._capture_producer_incident(
+                'retry_consumer', producer,
+            )
+            if captured is None:
+                self._consumer_recovery_state = 'retaining_owner'
+                return
+            incident_id = captured[0]
+            with self._producer_control_lock:
+                self._consumer_incident_id = incident_id
+                self._consumer_incident_progress_baseline = current_progress
+                self._consumer_incident_retained = False
+                self._consumer_wake.set()
+            self._consumer_recovery_state = 'retrying'
+            try:
+                update_watch_incident_result(
+                    watcher_state.CONFIG_DIR, incident_id, 'recovering',
+                )
+            except Exception:  # noqa: BLE001
+                self._publish_observation((
+                    'warning', 'Watcher incident outcome could not be cached.',
+                ))
+            return
+        if not self._consumer_incident_retained:
+            with self._producer_control_lock:
+                self._consumer_incident_retained = True
+            self._consumer_recovery_state = 'retaining_owner'
+            try:
+                update_watch_incident_result(
+                    watcher_state.CONFIG_DIR, incident_id, 'retained',
+                )
+            except Exception:  # noqa: BLE001
+                self._publish_observation((
+                    'warning', 'Watcher incident outcome could not be cached.',
+                ))
+            self._publish_observation((
+                'warning',
+                'Queue consumer remains active without verified progress; its current owner is retained.',
+            ))
+
+    def _producer_incident_event_state(self) -> str:
+        """Return fixed wake and lock state without acquiring the scan lock.
+
+        Returns:
+            str: Validated diagnostic grammar for producer/consumer wake flags
+                and the nonblocking scan-lock observation.
+        """
+        try:
+            scan_lock_state = 'owned' if self._scan_lock.locked() else 'free'
+        except (AttributeError, RuntimeError):
+            scan_lock_state = 'unknown'
+        return (
+            f'producer_stop={int(self._producer_stop.is_set())};'
+            f'producer_wake={int(self._producer_wake.is_set())};'
+            f'consumer_wake={int(self._consumer_wake.is_set())};'
+            f'scan_lock={scan_lock_state}'
+        )
+
+    def _capture_producer_incident(
+        self,
+        strategy: WatchProducerRecoveryStrategy,
+        producer: threading.Thread | None,
+    ) -> tuple[str, int, float | None] | None:
+        """Capture cached incident facts before a producer wake or restart.
+
+        Args:
+            strategy (WatchProducerRecoveryStrategy): Fixed minimal recovery
+                action planned after this snapshot.
+            producer (threading.Thread | None): Exact producer owner observed by
+                the supervisor; only its integer identity is passed to diagnostics.
+        Returns:
+            tuple[str, int, float | None] | None: Incident ID, producer
+                generation and verified-scan baseline, or None if capture failed.
+        """
+        facts = self.health_snapshot()
+        health = project_watch_health(
+            replace(facts, capture_active=True),
+            now_monotonic=time.monotonic(), now_wall=time.time(),
+        )
+        journal = self._queue
+        session_id = (
+            str(journal.data.get('session_id', 'unknown'))
+            if journal is not None else 'unknown'
+        )
+        projection = self._latest_queue_projection
+        admitted_count: int | None = None
+        acknowledged_count: int | None = None
+        unresolved_count: int | None = health.pending_count
+        if isinstance(projection, dict):
+            queued = projection.get('queued_count')
+            acknowledged = projection.get('acknowledged_count')
+            skipped = projection.get('skipped_count')
+            if (type(queued) is int and type(acknowledged) is int
+                    and type(skipped) is int):
+                admitted_count = queued + acknowledged + skipped
+            acknowledged_count = (
+                acknowledged if type(acknowledged) is int else None
+            )
+            unresolved = projection.get('queued_count')
+            unresolved_count = unresolved if type(unresolved) is int else None
+        with self._producer_control_lock:
+            producer_generation = self._producer_generation
+        try:
+            incident_id = capture_watch_incident(
+                watcher_state.CONFIG_DIR, session_id,
+                self._worker_generation_id, producer_generation,
+                health, strategy, self._producer_incident_event_state(),
+                producer_ident=producer.ident if producer is not None else None,
+                consumer_ident=self.ident,
+                admitted_count=admitted_count,
+                acknowledged_count=acknowledged_count,
+                unresolved_count=unresolved_count,
+            )
+            return (
+                incident_id, producer_generation,
+                facts.last_verified_scan_monotonic,
+            )
+        except Exception:  # noqa: BLE001
+            if not self._incident_capture_warning_emitted:
+                self._incident_capture_warning_emitted = True
+                self._publish_observation((
+                    'warning',
+                    'Watcher incident capture could not be cached; queue retained.',
+                ))
+            return None
+
+    def _begin_producer_incident(
+        self,
+        strategy: WatchProducerRecoveryStrategy,
+        producer: threading.Thread | None,
+    ) -> str | None:
+        """Record one deduplicated onset and bind it to a scan baseline.
+
+        Args:
+            strategy (WatchProducerRecoveryStrategy): Fixed minimal recovery
+                action planned after incident capture.
+            producer (threading.Thread | None): Exact producer owner observed by
+                the supervisor for the frame snapshot.
+        Returns:
+            str | None: Active incident ID, or None when capture failed.
+        """
+        with self._producer_control_lock:
+            current_generation = self._producer_generation
+            active_id = self._active_watch_incident_id
+            if (active_id is not None
+                    and self._active_watch_incident_generation
+                    == current_generation
+                    and self._active_watch_incident_strategy == strategy):
+                return active_id
+        if active_id is not None:
+            try:
+                update_watch_incident_result(
+                    watcher_state.CONFIG_DIR, active_id, 'retained',
+                )
+            except Exception:  # noqa: BLE001
+                self._publish_observation((
+                    'warning',
+                    'Watcher incident outcome could not be cached.',
+                ))
+        captured = self._capture_producer_incident(strategy, producer)
+        if captured is None:
+            return None
+        incident_id, generation, baseline = captured
+        with self._producer_control_lock:
+            if generation != self._producer_generation:
+                return None
+            self._active_watch_incident_id = incident_id
+            self._active_watch_incident_generation = generation
+            self._active_watch_incident_strategy = strategy
+            self._active_watch_incident_result = 'recovering'
+            self._active_watch_incident_verified_baseline = baseline
+        return incident_id
+
+    def _set_producer_incident_result(
+        self,
+        incident_id: str,
+        result: WatchProducerRecoveryResult,
+    ) -> None:
+        """Update one captured incident through the diagnostics memory lane.
+
+        Args:
+            incident_id (str): Exact opaque ID returned by incident capture.
+            result (WatchProducerRecoveryResult): Fixed recovery lifecycle result.
+        Returns:
+            None: Updates process-local history without waiting on the journal.
+        """
+        with self._producer_control_lock:
+            if (incident_id != self._active_watch_incident_id
+                    or result == self._active_watch_incident_result):
+                return
+            self._active_watch_incident_result = result
+        try:
+            update_watch_incident_result(
+                watcher_state.CONFIG_DIR, incident_id, result,
+            )
+        except Exception:  # noqa: BLE001
+            self._publish_observation((
+                'warning',
+                'Watcher incident outcome could not be cached.',
+            ))
+
+    def _mark_producer_recovery_verified(self, generation: int) -> None:
+        """Close an incident only after this generation verifies a fresh scan.
+
+        Args:
+            generation (int): Producer generation that completed discovery.
+        Returns:
+            None: Marks recovery complete only when its verified scan is newer
+                than the incident baseline for the same Watcher owner.
+        """
+        with self._producer_control_lock:
+            incident_id = self._active_watch_incident_id
+            baseline = self._active_watch_incident_verified_baseline
+            latest = self._last_verified_scan_monotonic
+            if (incident_id is None or generation != self._producer_generation
+                    or latest is None
+                    or baseline is not None and latest <= baseline):
+                return
+            self._active_watch_incident_id = None
+            self._active_watch_incident_generation = 0
+            self._active_watch_incident_verified_baseline = None
+            self._active_watch_incident_strategy = None
+            self._active_watch_incident_result = None
+            self._producer_recovery_wake_generation = 0
+            self._producer_restart_attempts = 0
+            self._producer_restart_not_before_monotonic = 0.0
+            self._producer_recovery_state = None
+        try:
+            update_watch_incident_result(
+                watcher_state.CONFIG_DIR, incident_id, 'recovered',
+            )
+        except Exception:  # noqa: BLE001
+            self._publish_observation((
+                'warning',
+                'Watcher incident outcome could not be cached.',
+            ))
+
+    def _cancel_watch_recovery_incidents(self) -> None:
+        """Close temporary incidents when this exact worker intentionally stops.
+
+        Returns:
+            None: Clears cached recovery UX and marks unfinished episodes cancelled.
+        """
+        with self._producer_control_lock:
+            incident_ids = tuple(
+                incident_id for incident_id in (
+                    self._active_watch_incident_id,
+                    self._consumer_incident_id,
+                ) if incident_id is not None
+            )
+            self._active_watch_incident_id = None
+            self._active_watch_incident_generation = 0
+            self._active_watch_incident_strategy = None
+            self._active_watch_incident_result = None
+            self._active_watch_incident_verified_baseline = None
+            self._consumer_incident_id = None
+            self._consumer_incident_progress_baseline = None
+            self._consumer_incident_retained = False
+            self._consumer_recovery_state = None
+            self._producer_recovery_state = None
+        for incident_id in incident_ids:
+            try:
+                update_watch_incident_result(
+                    watcher_state.CONFIG_DIR, incident_id, 'cancelled',
+                )
+            except Exception:  # noqa: BLE001
+                self._publish_observation((
+                    'warning', 'Watcher incident outcome could not be cached.',
+                ))
 
     def emit(self, level: str, message: str) -> None:
         """
@@ -1857,13 +3096,7 @@ class WatcherThread(threading.Thread):
             None: Drops only presentation data when the bounded desktop queue
                 is full; durable queue and health facts remain authoritative.
         """
-        if offer_capture_observation(self.events, event):
-            return
-        if not self._presentation_event_drop_warned:
-            self._presentation_event_drop_warned = True
-            logging.warning(
-                'Watcher UI event mailbox filled; presentation events are being dropped.'
-            )
+        offer_capture_observation(self.events, event)
 
     def _initialize_recovery_coordinator(
         self, pipeline: UploadPipelineLease,
@@ -2369,6 +3602,7 @@ class WatcherThread(threading.Thread):
             self._force_stop_requested.set()
             self._producer_stop.set()
             self.stop_event.set()
+            self._set_producer_phase('finished')
             self._set_diagnostic_phase('force_finished')
             self.emit_queue_snapshot()
             self.emit('warning', gettext_noop('Watcher session was explicitly force-finished; pending sources remain retained.'))
@@ -2395,7 +3629,8 @@ class WatcherThread(threading.Thread):
             return
         upload_url = (self.linked_target.issuer if self.linked_target is not None
                       else http_transport.normalize_upload_url(self.config.gallery_url))
-        if (not folder.is_dir() or not upload_url
+        if (not upload_url
+                or self._armed_root_identity is None and not folder.is_dir()
                 or (self.linked_target is None and not self.config.api_key.strip())):
             self.drain_error = "Readable watch folder and saved connection required."
             self.persist_drain()
@@ -2435,27 +3670,123 @@ class WatcherThread(threading.Thread):
             if self._update_pause_requested():
                 self.persist_drain()
                 return
-            try:
-                self._set_diagnostic_phase('initial_scan')
-                observations = discover_watch_sources(folder, watcher_state.SUPPORTED_SUFFIXES, recursive)
-                self._set_discovery_state(False)
-                existing = {Path(value.path) for value in observations}
-                with self._admission_lock:
-                    self._queue.capture_initial(observations)
-                    self.initial_paths = existing
-                    self.initial_captured = True
-                    # Stop during startup admits no new screenshots. The
-                    # complete initial snapshot must never become its queue.
-                    if self.drain_event.is_set() or self.stop_event.is_set():
-                        self.drain_only = True
+            initial_attempt = 0
+            uncertain_initial: list[WatchSource] | None = None
+            while not self.initial_captured:
+                if (self.stop_event.is_set() or self.drain_event.is_set()
+                        or self._update_pause_requested()):
                     self.persist_drain()
-            except (OSError, ValueError, RuntimeError):
-                self._set_discovery_state(True, 'scan_incomplete')
-                self.drain_error = "Could not read the screenshot folder. Check access and retry."
-                self.stop_event.set()
-                self.persist_drain()
-                self.emit("error", self.drain_error)
-                return
+                    return
+                message = ''
+                if uncertain_initial is not None:
+                    try:
+                        committed = self._restore_initial_publication(
+                            uncertain_initial,
+                        )
+                    except (OSError, RuntimeError):
+                        message = gettext_noop(
+                            'Watcher is waiting to verify the startup queue. Pending uploads are kept.'
+                        )
+                    except ValueError:
+                        self.drain_error = gettext_noop(
+                            'Startup queue could not be verified. Keep the original folder and review this session.'
+                        )
+                        self.stop_event.set()
+                        self._publish_observation(('error', self.drain_error))
+                        return
+                    else:
+                        if committed:
+                            self._set_discovery_state(False)
+                            with self._admission_lock:
+                                self._activate_initial_boundary(uncertain_initial)
+                            uncertain_initial = None
+                            break
+                        # The shell is exact, so retry this same complete scan.
+                        # A newer scan would silently widen the historical
+                        # baseline merely because publication needed recovery.
+                        try:
+                            root_info = self._queue.folder.stat()
+                            root_observation = (
+                                int(root_info.st_dev), int(root_info.st_ino),
+                            )
+                        except OSError:
+                            root_observation = None
+                        root_issue = self._armed_root_identity_issue(
+                            root_observation,
+                        )
+                        if root_issue is not None:
+                            self._set_discovery_state(True, 'scan_incomplete')
+                            message = root_issue
+                        else:
+                            try:
+                                with self._admission_lock:
+                                    self._queue.capture_initial(uncertain_initial)
+                                    self._activate_initial_boundary(uncertain_initial)
+                            except (OSError, ValueError, RuntimeError):
+                                message = gettext_noop(
+                                    'Watcher is waiting to verify the startup queue. Pending uploads are kept.'
+                                )
+                            else:
+                                self._set_discovery_state(False)
+                                uncertain_initial = None
+                                break
+                if not message:
+                    self._set_diagnostic_phase('initial_scan')
+                    try:
+                        discovery = discover_watch_sources_partial(
+                            folder, watcher_state.SUPPORTED_SUFFIXES, recursive,
+                        )
+                    except (OSError, ValueError, RuntimeError):
+                        discovery = None
+                    root_issue = (
+                        None if discovery is None else
+                        self._armed_root_identity_issue(discovery.root_identity)
+                    )
+                    if root_issue is not None:
+                        self._set_discovery_state(True, 'scan_incomplete')
+                        message = root_issue
+                    elif discovery is None or not discovery.complete:
+                        self._set_discovery_state(True, 'scan_incomplete')
+                        message = gettext_noop(
+                            'Check access to the watched folder. WinApp will retry automatically.'
+                        )
+                    else:
+                        observations = list(discovery.sources)
+                        # Keep this first complete scan even if rechecking the
+                        # same root or publishing its baseline must wait.
+                        uncertain_initial = observations
+                        self._set_discovery_state(False)
+                        try:
+                            root_info = self._queue.folder.stat()
+                            root_observation = (
+                                int(root_info.st_dev), int(root_info.st_ino),
+                            )
+                        except OSError:
+                            root_observation = None
+                        root_issue = self._armed_root_identity_issue(
+                            root_observation,
+                        )
+                        if root_issue is not None:
+                            self._set_discovery_state(True, 'scan_incomplete')
+                            message = root_issue
+                        else:
+                            try:
+                                with self._admission_lock:
+                                    self._queue.capture_initial(observations)
+                                    self._activate_initial_boundary(observations)
+                            except (OSError, ValueError, RuntimeError):
+                                message = gettext_noop(
+                                    'Watcher is waiting to verify the startup queue. Pending uploads are kept.'
+                                )
+                if self.initial_captured:
+                    break
+                if self._producer_error != message:
+                    self._producer_error = message
+                    self._publish_observation(('warning', message))
+                if (self.stop_event.wait(
+                        self._producer_retry_delay(initial_attempt + 1))):
+                    return
+                initial_attempt += 1
         if not self.drain_only and not self.stop_event.is_set():
             publish_capture_control(self.events, {
                 "kind": "watcher_start_ready",
@@ -2522,31 +3853,38 @@ class WatcherThread(threading.Thread):
             return
         if not self._force_stop_requested.is_set():
             self._producer_stop.clear()
+        self._seed_pending_stability()
         self._ensure_capture_producer(folder)
+        self._start_producer_supervisor(folder)
         try:
             while (not self.stop_event.is_set()
                    and not self._update_pause_requested()):
                 self._consumer_heartbeat_monotonic = time.monotonic()
                 self._set_diagnostic_phase('scan')
-                self._ensure_capture_producer(folder)
                 try:
                     if self._queue_persistence_error and (
-                            self._pending_transport is None or self._pending_transport.is_set()):
-                        # The same owner may recover a failed fsync/readback;
-                        # reloading preserves original admission and unknowns.
+                            self._physical_transport_state() is False):
+                        # Exact readback can settle either owner's fault and may
+                        # persist normalization of an interrupted dispatch.
+                        recovery_revision = (
+                            self._queue_persistence_fault_revision()
+                        )
                         self._queue.restore()
-                        self._queue_persistence_error = ''
-                        self._producer_wake.set()
+                        if self._clear_queue_persistence_fault(recovery_revision):
+                            self._signal_producer_wake()
                     if not self._queue_persistence_error:
-                        self.scan_once(folder, upload_url)
+                        self.scan_once(
+                            folder, upload_url, allow_inline_discovery=False,
+                        )
                         if self._queue.head() is None and not self.drain_event.is_set():
                             self._warm_initial_fingerprint()
                 except (ModeCoordinatorError, GalleryKeyRedirectError):
                     raise
                 except (OSError, ValueError, RuntimeError):
-                    if not self._queue_persistence_error:
-                        self.emit('error', gettext_noop('Queue persistence needs recovery; sources retained.'))
-                    self._queue_persistence_error = 'Queue persistence needs recovery; sources retained.'
+                    message = (
+                        'Queue persistence needs recovery; sources retained.'
+                    )
+                    self._record_queue_persistence_fault(message)
                 try:
                     # Preserve producer scan-lock -> journal-lock order at Finish.
                     if (self.drain_event.is_set()
@@ -2579,15 +3917,25 @@ class WatcherThread(threading.Thread):
                         finally:
                             self._scan_lock.release()
                 except (OSError, ValueError):
-                    self._queue_persistence_error = (
+                    message = (
                         'Final queue acknowledgement could not be persisted.'
                     )
-                    self.emit('error', self._queue_persistence_error)
+                    self._record_queue_persistence_fault(message)
+                    self._publish_observation(('error', message))
                 self._consumer_wake.wait(WATCH_QUEUE_RECONCILE_SECONDS)
                 self._consumer_wake.clear()
         finally:
+            self._set_producer_phase(
+                'finished' if self._queue.data.get('completed') is True
+                else 'stopping',
+            )
+            self._producer_supervisor_stop.set()
+            self._signal_producer_wake()
+            supervisor = self._producer_supervisor_thread
+            while supervisor is not None and supervisor.is_alive():
+                supervisor.join(timeout=WATCHER_OWNER_WAIT_POLL_SECONDS)
             self._producer_stop.set()
-            self._producer_wake.set()
+            self._signal_producer_wake()
             producer = self._producer_thread
             while producer is not None and producer.is_alive():
                 producer.join(timeout=WATCHER_OWNER_WAIT_POLL_SECONDS)
@@ -2600,6 +3948,7 @@ class WatcherThread(threading.Thread):
                     WATCHER_OWNER_WAIT_POLL_SECONDS):
                 self._set_lifecycle_wait('physical_transport_exit')
             self._set_lifecycle_wait('')
+            self._cancel_watch_recovery_incidents()
         self.persist_drain()
         self._set_diagnostic_phase(
             'completed' if self._queue.data['completed'] else 'stopped'
@@ -2607,12 +3956,21 @@ class WatcherThread(threading.Thread):
         self.emit_queue_snapshot()
         self.emit('info', gettext_noop('Watcher stopped; pending photographs are retained.'))
 
-    def scan_once(self, folder: Path, upload_url: str) -> None:
+    def scan_once(
+        self,
+        folder: Path,
+        upload_url: str,
+        *,
+        allow_inline_discovery: bool = True,
+    ) -> None:
         """Reconcile direct callers, then advance heads until the first unresolved item.
 
         Args:
             folder (Path): Original source folder, already observed by a live producer.
             upload_url (str): Captured legacy endpoint or linked issuer.
+            allow_inline_discovery (bool): Explicit direct/--once compatibility
+                permission to reconcile on the consumer; GUI capture passes False
+                and keeps discovery on its independently supervised producer.
 
         Returns:
             None: Preserves strict FIFO across success, local waits and all failures.
@@ -2623,7 +3981,7 @@ class WatcherThread(threading.Thread):
             ModeCoordinatorError: Current upload-mode evidence changed.
             GalleryKeyRedirectError: A credential-bearing redirect is unsafe.
         """
-        if self._producer_thread is None:
+        if allow_inline_discovery:
             try:
                 self._reconcile_watch_queue(folder)
             except (OSError, ValueError, RuntimeError):
@@ -2688,6 +4046,21 @@ class WatcherThread(threading.Thread):
         item = journal.head()
         if item is None:
             return
+        if item.state in ('dispatching', 'uploading'):
+            # A write-ahead state may represent a request whose reply was lost.
+            # Never replay it; exact restore converts interrupted dispatch to
+            # uncertain and keeps the original receipt/review boundary.
+            if (self._pending_transport is None
+                    or self._pending_transport.is_set()):
+                try:
+                    journal.restore()
+                except (OSError, ValueError, RuntimeError):
+                    self._record_queue_persistence_fault(
+                        'Interrupted upload result remains unconfirmed.',
+                        owner='consumer',
+                    )
+            return
+        self._record_consumer_progress(item, 'head_selected')
         approved_upload = journal.approved_upload_matches(
             item, 'linked' if self.linked_target is not None else 'legacy',
         )
@@ -2698,7 +4071,7 @@ class WatcherThread(threading.Thread):
             # A locally saved live acknowledgement can survive a subsequent
             # queue-publication failure. A hash-only inventory match cannot.
             if self._has_exact_saved_watch_receipt(item):
-                self.acknowledge_photo(path)
+                self.acknowledge_photo(path, expected_item=item)
             return
         if item.state == 'auth_required':
             if self.linked_target is None or not self.linked_target.session.can_upload():
@@ -2727,23 +4100,24 @@ class WatcherThread(threading.Thread):
                 journal.defer(item, 'Oldest photograph is missing; restore its source.', 'source')
                 return
             stable = self.stability.stable(path)
-            changed_at = item.last_source_change or item.source.first_seen
-            if (not stable and time.time() - changed_at >= max(
-                    WATCH_QUEUE_STABILITY_MIN_SECONDS, self.config.stable_seconds)
-                    and observe_watch_source(path, time.time()).signature == item.source.signature):
-                # A restart discards the in-memory stability tracker, but the
-                # unchanged durable observation still proves its quiet interval.
-                stable = True
             if not stable:
                 if item.state != 'stabilizing':
                     journal.update(item, state='stabilizing', phase='stability', reason='')
                 return
-            if (approved_upload and observe_watch_source(
-                    path, time.time()).signature != item.source.signature):
+            self._record_consumer_progress(item, 'stability_verified')
+            source_metadata = path.lstat()
+            observed_source = observe_watch_source(
+                path, time.time(), info=source_metadata,
+            )
+            if observed_source.signature != item.source.signature:
                 journal.update(item, state='blocked', phase='source',
-                               reason='Approved source generation changed; review required.')
+                               reason='Accepted source generation changed; review required.')
                 return
-            file_hash = http_transport.sha256_file(path)
+            source_segment = _file_segment(path, metadata=source_metadata)
+            file_hash = read_verified_linked_source(source_segment)
+            source_snapshot = replace(
+                source_segment, expected_sha256=file_hash,
+            )
             if approved_upload and file_hash != item.sha256:
                 journal.update(item, state='blocked', phase='source',
                                reason='Approved source bytes changed; review required.')
@@ -2753,15 +4127,9 @@ class WatcherThread(threading.Thread):
                 journal.update(item, state='blocked', phase='source',
                                reason='Accepted import source bytes changed; review required.')
                 return
-            size = path.stat().st_size
-            source_snapshot = capture_linked_source(path, file_hash, size)
-            if approved_upload:
-                if observe_watch_source(path, time.time()).signature != item.source.signature:
-                    journal.update(item, state='blocked', phase='source',
-                                   reason='Approved source generation changed; review required.')
-                    return
-                verify_linked_source(source_snapshot)
+            size = source_snapshot.size
             item = journal.update(item, sha256=file_hash, state='preparing', phase='hash')
+            self._record_consumer_progress(item, 'source_prepared')
             self._active_queue_item = item
             approved_upload = journal.approved_upload_matches(
                 item, 'linked' if self.linked_target is not None else 'legacy',
@@ -2790,7 +4158,12 @@ class WatcherThread(threading.Thread):
                     return
                 confirmed_hash = confirmed_hash or initial_hash == file_hash
             if confirmed_hash:
-                self.acknowledge_photo(path, 'duplicate')
+                if not self._verify_duplicate_boundary(
+                        item, path, file_hash, source_snapshot):
+                    return
+                self.acknowledge_photo(
+                    path, 'duplicate', expected_item=item,
+                )
                 self.emit('info', f'Skipped confirmed bytes on this target: {path.name}')
                 return
             if not item.inventory_ready:
@@ -2807,11 +4180,17 @@ class WatcherThread(threading.Thread):
                     return
                 verify_linked_source(source_snapshot)
                 if self.remote_inventory.has_hash(file_hash):
-                    self.acknowledge_photo(path, 'duplicate')
+                    if not self._verify_duplicate_boundary(
+                            item, path, file_hash, source_snapshot):
+                        return
+                    self.acknowledge_photo(
+                        path, 'duplicate', expected_item=item,
+                    )
                     self.emit('info', f'Skipped already present on gallery: {path.name}')
                     return
                 item = journal.update(item, inventory_ready=True, state='preparing',
                                       phase='preparation', reason='')
+                self._record_consumer_progress(item, 'inventory_complete')
                 self._active_queue_item = item
             self._set_diagnostic_phase('upload')
             self.emit('info', f'Uploading {path.name} '
@@ -2833,7 +4212,7 @@ class WatcherThread(threading.Thread):
                 self._ack_observer(payload)
             # Persist this exact generation before B can do any network work.
             # Replacement bytes at the same path remain separately queued.
-            self.acknowledge_photo(path)
+            self.acknowledge_photo(path, expected_item=item)
             self.remote_skipped_paths.add((path, file_hash))
             acknowledged = True
             self.emit('info', f'Uploaded {path.name}: '
@@ -2951,6 +4330,113 @@ class WatcherThread(threading.Thread):
         if source is not None and digest is not None and self._queue is not None:
             self._queue.remember_initial_hash(source, digest)
 
+    def _defer_source_boundary(
+        self, item: WatchQueueItem, reason: str, message: str,
+    ) -> None:
+        """Keep the exact FIFO head locally retryable after transient access loss.
+
+        Args:
+            item (WatchQueueItem): Pinned unresolved queue head.
+            reason (str): Fixed local explanation persisted without source data.
+            message (str): Bounded operator guidance emitted on a state change.
+        Returns:
+            None: Persists a source-phase retry and its monotonic deadline.
+        """
+        journal = self._queue
+        if journal is None:
+            return
+        wall_anchor = journal.clock()
+        deferred = journal.defer(
+            item, reason, 'source', wall_anchor=wall_anchor,
+        )
+        self._retry_monotonic_deadlines[item.item_id] = (
+            time.monotonic() + max(0.0, deferred.next_retry_at - wall_anchor)
+        )
+        self._dispatch_refused_for_intent.set()
+        fault = (item.item_id, reason)
+        if self._reported_source_boundary != fault:
+            self._reported_source_boundary = fault
+            self._publish_observation(('warning', gettext_noop(message)))
+
+    def _verify_duplicate_boundary(
+        self,
+        item: WatchQueueItem,
+        path: Path,
+        expected_hash: str,
+        source_snapshot: _FileSegment | None = None,
+    ) -> bool:
+        """Revalidate root, FIFO head and source bytes before duplicate ack.
+
+        Args:
+            item (WatchQueueItem): Exact head pinned before inventory/hash work.
+            path (Path): Original accepted source path.
+            expected_hash (str): Digest that justified the duplicate decision.
+            source_snapshot (_FileSegment | None): Optional linked-source witness to
+                revalidate after remote inventory work.
+        Returns:
+            bool: Whether the exact original generation remains safe to ack;
+                transient observation failure defers it and changed bytes block it.
+        """
+        journal = self._queue
+        if journal is None:
+            return False
+        current = journal.head()
+        if (current is None or current.item_id != item.item_id
+                or current.sequence != item.sequence
+                or current.source.signature != item.source.signature):
+            return False
+        if self._armed_root_identity is not None:
+            try:
+                root_info = journal.folder.stat()
+                identity = (int(root_info.st_dev), int(root_info.st_ino))
+            except OSError:
+                self._defer_source_boundary(
+                    item,
+                    'Original capture folder is temporarily unavailable; retrying.',
+                    'Check access to the watched folder. WinApp will retry automatically.',
+                )
+                return False
+            if identity != self._armed_root_identity:
+                self._defer_source_boundary(
+                    item,
+                    'Original capture folder identity is not currently verified.',
+                    'Reconnect the original watched folder. Pending uploads are kept.',
+                )
+                return False
+        try:
+            if source_snapshot is None:
+                metadata = path.lstat()
+                observed = observe_watch_source(
+                    path, time.time(), info=metadata,
+                )
+                if observed.signature != item.source.signature:
+                    raise ValueError('Accepted source generation changed.')
+                source_snapshot = capture_linked_source(
+                    path, expected_hash, metadata.st_size, metadata=metadata,
+                )
+            digest = read_verified_linked_source(source_snapshot)
+        except OSError:
+            self._defer_source_boundary(
+                item,
+                'Accepted source is temporarily unavailable; retrying.',
+                'Check access to the watched folder. WinApp will retry automatically.',
+            )
+            return False
+        except (ValueError, RuntimeError):
+            journal.update(
+                item, state='blocked', phase='source',
+                reason='Accepted source generation could not be verified; review required.',
+            )
+            return False
+        if digest != expected_hash:
+            journal.update(
+                item, state='blocked', phase='source',
+                reason='Accepted source bytes changed before duplicate disposition; review required.',
+            )
+            return False
+        self._reported_source_boundary = None
+        return True
+
     def _mark_watch_dispatch(self) -> None:
         """Write ahead immediately before the prepared head's HTTP dispatch.
 
@@ -2976,6 +4462,61 @@ class WatcherThread(threading.Thread):
         if (self._pending_transport is not None
                 and self._pending_transport.is_set()):
             self._pending_transport = None
+        if self._armed_root_identity is not None:
+            try:
+                root_info = self._queue.folder.stat()
+                current_root_identity = (
+                    int(root_info.st_dev), int(root_info.st_ino),
+                )
+            except OSError:
+                self._defer_source_boundary(
+                    item,
+                    'Original capture folder is temporarily unavailable; retrying.',
+                    'Check access to the watched folder. WinApp will retry automatically.',
+                )
+                raise UploadPreparationError(
+                    'Capture folder identity could not be verified before dispatch.'
+                )
+            if current_root_identity != self._armed_root_identity:
+                self._defer_source_boundary(
+                    item,
+                    'Original capture folder identity is not currently verified.',
+                    'Reconnect the original watched folder. Pending uploads are kept.',
+                )
+                raise UploadPreparationError(
+                    'Capture folder identity changed before dispatch.'
+                )
+        try:
+            source_now = observe_watch_source(
+                Path(item.source.path), time.time(),
+            )
+        except OSError:
+            self._defer_source_boundary(
+                item,
+                'Accepted source is temporarily unavailable; retrying.',
+                'Check access to the watched folder. WinApp will retry automatically.',
+            )
+            raise UploadPreparationError(
+                'Accepted source could not be observed before dispatch.'
+            )
+        except (ValueError, RuntimeError):
+            self._queue.update(
+                item, state='blocked', phase='source',
+                reason='Accepted source generation could not be verified before dispatch.',
+            )
+            self._dispatch_refused_for_intent.set()
+            raise UploadPreparationError(
+                'Accepted source generation could not be verified before dispatch.'
+            )
+        if source_now.signature != item.source.signature:
+            self._queue.update(
+                item, state='blocked', phase='source',
+                reason='Accepted source generation changed before dispatch; review required.',
+            )
+            self._dispatch_refused_for_intent.set()
+            raise UploadPreparationError(
+                'Accepted source generation changed before dispatch.'
+            )
         approval = None
         mode_reader = getattr(self, '_watch_mode_reader', None)
         binding_reader = getattr(self, '_watch_binding_reader', None)
@@ -2990,6 +4531,7 @@ class WatcherThread(threading.Thread):
             approval = self._queue.begin_approved_upload_dispatch(item, current_mode)
         else:
             self._queue.update(item, state='dispatching', phase='upload', reason='')
+        self._record_consumer_progress(item, 'dispatch_recorded')
         self._watch_dispatch_started = True
         if self.linked_target is not None:
             if approval is None:

@@ -263,6 +263,7 @@ from .photos.qt.link_management import (
 )
 from .photos.qt.actions import QtPhotosActionsMixin
 from .photos.qt.media import QtPhotosMediaMixin
+from .watcher.capture_session import ContextualWatcherTarget
 
 
 class ContextualWatcherStart(Protocol):
@@ -270,6 +271,7 @@ class ContextualWatcherStart(Protocol):
 
     def __call__(
         self, prepare_target: Callable[[Event], LinkedUploadTarget], cancelled: Event,
+        contextual_target: ContextualWatcherTarget | tuple[str, int, int] | None = None,
     ) -> None:
         """Start the selected target after the previous capture owner stops.
 
@@ -277,6 +279,9 @@ class ContextualWatcherStart(Protocol):
             prepare_target (Callable[[Event], LinkedUploadTarget]): Verifies and
                 selects the exact destination and key after the old owner stops.
             cancelled (Event): Current Photos action lifetime.
+            contextual_target (ContextualWatcherTarget | tuple[str, int, int] | None):
+                Menu-time prior and selected identities, an older selected-only
+                identity, or None for compatible callers without a witness.
         Returns:
             None: Transfers this exact request to the shared capture owner.
         """
@@ -338,8 +343,14 @@ class QtPhotos(QWidget, QtPhotosUiMixin, QtPhotosLinkMixin, QtPhotosActionsMixin
         self.start_contextual = start_contextual
         self.choose_watcher_folder: Callable[[Callable[[bool], None]], None] | None = None
         self.contextual_watcher_blocked: Callable[[], bool] = lambda: False
-        self._pending_contextual_watcher: tuple[LinkingSession, int] | None = None
-        self._contextual_folder_request: tuple[LinkingSession, int] | None = None
+        self._pending_contextual_watcher: tuple[
+            LinkingSession, int, tuple[str, int, int] | None,
+            tuple[str, int, int] | None,
+        ] | None = None
+        self._contextual_folder_request: tuple[
+            LinkingSession, int, tuple[str, int, int] | None,
+            tuple[str, int, int] | None,
+        ] | None = None
         self._choosing_contextual_folder = False
         self._gallery_rename_busy = gallery_rename_busy
         self._gallery_create_busy = gallery_create_busy
@@ -590,7 +601,7 @@ class QtPhotos(QWidget, QtPhotosUiMixin, QtPhotosLinkMixin, QtPhotosActionsMixin
         ))
         connect_outer_layout.setSpacing(0)
         connect_layout = QHBoxLayout(self._connect_card)
-        # Match the compact Tk connection card and keep its unused row clear.
+        # Keep the compact Qt connection card's unused row clear.
         connect_layout.setContentsMargins(18, 18, 18, 18)
         self.link_button = ActionButton(
             tr(self.language, "linking_start"), self.link,
@@ -1245,7 +1256,7 @@ class QtPhotos(QWidget, QtPhotosUiMixin, QtPhotosLinkMixin, QtPhotosActionsMixin
         """Expose the reference image width for landscape and portrait cards.
 
         Returns:
-            int: Logical raster width from the same sizing policy as Tk.
+            int: Logical raster width from the shared Qt card sizing policy.
         """
         return gallery_card_dimensions(self._format)[0]
 
@@ -1254,7 +1265,7 @@ class QtPhotos(QWidget, QtPhotosUiMixin, QtPhotosLinkMixin, QtPhotosActionsMixin
         """Expose the reference image height in the retained grid.
 
         Returns:
-            int: Logical raster height from the same sizing policy as Tk.
+            int: Logical raster height from the shared Qt card sizing policy.
         """
         return gallery_card_dimensions(self._format)[1]
 

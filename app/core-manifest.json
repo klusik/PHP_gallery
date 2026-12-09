@@ -1,6 +1,6 @@
 {
     "version": "1.11.1",
-    "generated_at": "2026-12-07T11:50:28+00:00",
+    "generated_at": "2026-12-09T05:28:27+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
@@ -257,7 +257,7 @@
         "app/models/viewer_tokens.php": "sha256:4ff816c58b35c7c0961b5e6b5a43d7b89bef67f41c25f89a8817260b4369b009",
         "app/models/votes.php": "sha256:bc624baed3d20a6f54ba749f449a7d2e06b660a47e51a675dbb1a2e3a44f1c14",
         "app/policy_constants.php": "sha256:4f422ef6af974418bc42106dcb61da72659982b85d3bc290475a38155b09abde",
-        "app/production-files.json": "sha256:e0110b3fd0849be84af17a948ba91bbb50746f9fda0d82e9652101e2d4ed9a5d",
+        "app/production-files.json": "sha256:20860d748a383c97673c3fe9f2d7fda539900d78873fc5a867920ba1d036a22d",
         "app/release_file_policy.php": "sha256:2b1172a281482bf9a20b53bd829ecfe2804f1de1cfd2d240cfab0bbc67604eb0",
         "app/request_data.php": "sha256:2adbeafcdca483d5e2aeba4f8b8463a2940ff214e8f04c77ac1ced687f078de7",
         "app/runtime/Kernel.php": "sha256:346e119e66b56095e6a52514387ad1ace5c2b42a04caafd12b70aa1532f8d5ea",
@@ -994,7 +994,7 @@
         "scripts/audit_route_probe_registry.php": "sha256:226a6fc92638d882f790f0944195c6114dd9b9721c21231036cba90dfd03a939",
         "scripts/audit_runtime_probe.php": "sha256:4717c381182c63eeaaf23dbdcad2de92d5c452e814bf42d72b1410cbdc4a549c",
         "scripts/audit_source_evidence.php": "sha256:e0adc44d965a5c9c4aa3ed76b8b4751a8ac88c489325fc3dde6d8260b07c0ef7",
-        "scripts/audit_winapp.php": "sha256:c6ae2f7b66d5f8085dec7e184f255a5b3377dc7a4d097cef8b718392d09ed37f",
+        "scripts/audit_winapp.php": "sha256:93e1ffc5e4658930f9d4f1e1c8b60bdd73981d809c337f6ce7a5b2823a61b76b",
         "scripts/benchmark_title_completion.php": "sha256:6745c12151d8f9249ca293ce11b4b72a13d76b67ab2804109355be03d467e015",
         "scripts/check_admin_mutation_contracts.php": "sha256:c37b774254f028b80d8c6cfd9edd3864dffb72245943ef19bc63fda3501f5d62",
         "scripts/check_mvc_boundaries.php": "sha256:7fe9ad413239545b950e5a5d120437f3cc9106c4c895409ac2a14c402ad51678",

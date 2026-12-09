@@ -1,10 +1,10 @@
 # Project: PHP Gallery
 # Module Type: Regression Test
-# Purpose: Verify schema-specific proof fields and portable WinApp partition plans.
+# Purpose: Verify schema-specific proof fields and Windows Qt partition plans.
 # Responsibilities:
-#   - Keep archived schema-one and current marked portable proof shapes distinct.
+#   - Keep archived schema-one and current marked proof shapes distinct.
 #   - Retain canonical identity proofs for baseline-validated schema-two reports.
-#   - Ensure portable partitions keep native Qt classes whole.
+#   - Ensure portable plans keep Qt whole and Windows plans use exact Qt chunks.
 # File: tests/audit_winapp_partitioned_test.py
 # Repository: https://github.com/klusik/PHP_gallery
 # Author: Rudolf Klusal
@@ -22,11 +22,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.audit_winapp_partitioned import (
     QT_BACKEND_SPLIT_CLASS,
     QT_BACKEND_SPLIT_COUNT,
+    LINUX_QT_SPLIT_PLAN_MODE,
+    WINDOWS_QT_SPLIT_PLAN_MODE,
     attach_baseline_canonical_ids,
     attach_portable_whole_class_proof,
+    attach_linux_qt_split_proof,
+    attach_windows_qt_split_proof,
+    linux_qt_split_enabled,
     partition_test_ids,
     qt_backend_plan_matches,
     split_canonical_ids,
+    windows_diagnostic_segments,
+    windows_segment_expected_ids,
+    windows_segments_match_canonical,
 )
 
 
@@ -169,6 +177,123 @@ class BaselineCanonicalProofTests(unittest.TestCase):
         self.assertFalse(qt_backend_plan_matches(
             qt_ids, qt_ids, [qt_ids], split_qt_backend=True,
         ))
+
+    def test_windows_segments_use_the_same_canonical_qt_split(self) -> None:
+        """Keep both Windows segments bound to the current complete plan.
+
+        Returns:
+            None: The exact six/eight segment split preserves all canonical
+                IDs and uses only the same eight Qt selections as collection.
+        """
+        qt_ids = [
+            f"{QT_BACKEND_SPLIT_CLASS}.test_case_{index}"
+            for index in range(17)
+        ]
+        other_ids = [
+            f"test_extra.Class{index}.test_case" for index in range(20)
+        ]
+        canonical_ids = [*qt_ids, *other_ids]
+        shards = partition_test_ids(canonical_ids, 14, class_weights={})
+        segments = windows_diagnostic_segments(shards)
+        self.assertTrue(windows_segments_match_canonical(shards, segments))
+        self.assertEqual(len(segments["first"]), 6)
+        self.assertEqual(len(segments["second"]), 8)
+        flattened = [
+            test_id for segment in segments.values()
+            for shard in segment for test_id in shard
+        ]
+        self.assertEqual(len(flattened), len(set(flattened)))
+        self.assertEqual(set(flattened), set(canonical_ids))
+        first_segment_flattened = [
+            test_id for shard in segments["first"] for test_id in shard
+        ]
+        first_segment_discovery_order = windows_segment_expected_ids(
+            canonical_ids, segments["first"],
+        )
+        self.assertEqual(
+            set(first_segment_discovery_order), set(first_segment_flattened),
+        )
+        self.assertNotEqual(first_segment_flattened, first_segment_discovery_order)
+        qt_chunks = [
+            [test_id for test_id in shard if test_id.startswith(QT_BACKEND_SPLIT_CLASS + ".")]
+            for shard in shards
+            if any(test_id.startswith(QT_BACKEND_SPLIT_CLASS + ".") for test_id in shard)
+        ]
+        self.assertEqual(qt_chunks, split_canonical_ids(qt_ids, QT_BACKEND_SPLIT_COUNT))
+        malformed_segments = {
+            "first": segments["first"],
+            "second": [*segments["second"][:-1], segments["first"][0]],
+        }
+        self.assertFalse(
+            windows_segments_match_canonical(shards, malformed_segments),
+        )
+
+        report = {
+            "schema_version": 1,
+            "partition_proof": {"partition_count": 14},
+        }
+        attach_windows_qt_split_proof(report, canonical_ids, "second")
+        self.assertEqual(report["plan_mode"], WINDOWS_QT_SPLIT_PLAN_MODE)
+        self.assertEqual(report["canonical_test_ids"], canonical_ids)
+        self.assertEqual(report["partition_proof"]["windows_segment"], "second")
+        incomplete = {
+            "schema_version": 1,
+            "partition_proof": {"partition_count": 14},
+        }
+        with self.assertRaises(ValueError):
+            attach_windows_qt_split_proof(
+                incomplete, other_ids, "first",
+            )
+
+    def test_linux_qt_split_is_opt_in_and_full_report_only(self) -> None:
+        """Enable native Qt chunks only for the exact hosted Linux mode.
+
+        Returns:
+            None: Other platforms and baseline/Windows runs stay whole-class;
+                the Linux proof carries the exact full canonical inventory.
+        """
+        self.assertTrue(linux_qt_split_enabled(
+            "1", "linux", "true", None, "",
+        ))
+        self.assertFalse(linux_qt_split_enabled(
+            None, "linux", "true", None, "",
+        ))
+        for setting, platform, hosted, baseline, windows_mode in (
+            ("1", "win32", "true", None, ""),
+            ("1", "linux", "false", None, ""),
+            ("1", "linux", "true", "/cache/baseline", ""),
+            ("1", "linux", "true", None, "first"),
+        ):
+            with self.subTest(
+                platform=platform, hosted=hosted,
+                baseline=baseline, windows_mode=windows_mode,
+            ):
+                with self.assertRaises(ValueError):
+                    linux_qt_split_enabled(
+                        setting, platform, hosted, baseline, windows_mode,
+                    )
+        with self.assertRaises(ValueError):
+            linux_qt_split_enabled("true", "linux", "true", None, "")
+
+        qt_ids = [
+            f"{QT_BACKEND_SPLIT_CLASS}.test_case_{index}"
+            for index in range(QT_BACKEND_SPLIT_COUNT)
+        ]
+        canonical_ids = [
+            *qt_ids,
+            "test_linux_fixture.OtherTests.test_case",
+        ]
+        report = {
+            "schema_version": 1,
+            "partition_proof": {"partition_count": 14},
+        }
+        attach_linux_qt_split_proof(report, canonical_ids)
+        self.assertEqual(report["plan_mode"], LINUX_QT_SPLIT_PLAN_MODE)
+        self.assertEqual(report["canonical_test_ids"], canonical_ids)
+        with self.assertRaises(ValueError):
+            attach_linux_qt_split_proof(report, [
+                "test_linux_fixture.OtherTests.test_case",
+            ])
 
 
 if __name__ == "__main__":

@@ -208,6 +208,35 @@ def handoff_response(
 class LinkingTransportTests(unittest.TestCase):
     """Exercise linking transport boundaries without contacting a server."""
 
+    def test_timeout_fences_late_request_dispatch_admission(self) -> None:
+        """Keep dispatch and timeout snapshots ordered by the control lock.
+
+        Returns:
+            None: A timed-out unadmitted request cannot start later, while a
+                request admitted before cancellation remains conservatively
+                recorded as possibly dispatched.
+        """
+        cancelled = threading.Event()
+        control = linking_transport._LinkingTransportControl(
+            100.0, cancelled,
+        )
+        with mock.patch.object(linking_transport.time, 'monotonic', return_value=101.0):
+            step, started = control.close_dispatch_admission()
+            self.assertEqual('unknown', step)
+            self.assertFalse(started)
+            with self.assertRaises(linking.LinkingError):
+                control.mark_request_started()
+        self.assertFalse(control.request_started)
+
+        admitted = linking_transport._LinkingTransportControl(100.0, cancelled)
+        with mock.patch.object(linking_transport.time, 'monotonic', return_value=99.0):
+            admitted.mark_request_started()
+        cancelled.set()
+        step, started = admitted.close_dispatch_admission()
+        self.assertEqual('unknown', step)
+        self.assertTrue(started)
+        self.assertTrue(admitted.request_started)
+
     def test_serial_gate_admits_waiter_before_repeated_preload(self) -> None:
         """Preserve FIFO opportunity for a queued Watcher or viewport request.
 

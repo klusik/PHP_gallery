@@ -479,6 +479,7 @@ const AUDIT_WINAPP_WATCHER_LIVENESS_TEST_IDS = [
     'test_qt_backend.QtBackendTests.test_startup_profile_rechecks_held_work_without_blocking_qt',
     'test_qt_backend.QtBackendTests.test_update_busy_indicator_ticks_until_held_checkpoint_finishes',
     'test_qt_backend.QtBackendTests.test_watcher_progress_opens_review_before_optional_remote_preview',
+    'test_qt_backend.QtBackendTests.test_watcher_qt_loop_recovers_producer_and_preserves_outbreak_fifo',
     'test_qt_backend.QtBackendTests.test_windows_startup_setting_runs_off_qt_and_retains_verified_choice',
     'test_qt_capture_preferences.QtCapturePreferenceStartupTests.test_closed_read_cannot_replace_new_views_verified_snapshot',
     'test_qt_capture_preferences.QtCapturePreferenceStartupTests.test_first_use_defaults_are_verified_asynchronously',
@@ -683,17 +684,17 @@ function audit_winapp_is_watcher_liveness_selection(?array $ids): bool
  * per-test counts and include a stable reason for the audit task.
  * The default requires complete discovery; only an explicit diagnostic caller
  * may require the narrower native-viewer pattern instead. Baseline-free
- * portable partition reports use the explicit portable-whole-class-v1 marker
- * and bind their top-level canonical IDs to the exact partition union.
+ * current portable, Windows and Linux Qt-split reports use explicit markers and
+ * bind their top-level canonical IDs to the exact full or segmented coverage.
  *
  * @param array<string,mixed> $report Untrusted schema-1 object with exactly `schema_version:int`, `successful:bool`, `runtime:{python_version:string,python_implementation:string,platform:string,executable:string,suite_settings:{start_directory:'winapp/tests',pattern:'test_*.py'|'test_native_gallery_*.py',runner:'unittest.TextTestRunner',verbosity:1}}`, `counts:{total:int,passed:int,failed:int,errors:int,skipped:int,expected_failures:int,unexpected_successes:int,subtest_failures:int,subtest_errors:int,subtest_skips:int,fixture_errors:int,fixture_skips:int}`, `tests:list<{id:string,status:'PASS'|'FAIL'|'ERROR'|'SKIP'|'EXPECTED_FAILURE'|'UNEXPECTED_SUCCESS',duration_seconds:int|float,reason:?string,subtests:list<{id:string,status:'FAIL'|'ERROR'|'SKIP',reason:string}>}>`, `fixture_errors:list<{phase:'setUpClass'|'tearDownClass'|'setUpModule'|'tearDownModule',id:string,reason:string}>` and same-shaped `fixture_skips`; partitioned mode additionally requires one ordered process record per configured partition and complete proof identity lists.
- * @return array{valid:bool,reason:?string,successful:?bool,runtime:array{python_version:string,python_implementation:string,platform:string,executable:string,suite_settings:array{start_directory:string,pattern:string,runner:string,verbosity:int}}|null,counts:array{total:int,passed:int,failed:int,errors:int,skipped:int,expected_failures:int,unexpected_successes:int,subtest_failures:int,subtest_errors:int,subtest_skips:int,fixture_errors:int,fixture_skips:int},tests:list<array{id:string,status:string,reason:?string,duration_seconds:float,subtests:list<array{id:string,status:string,reason:string}>}>,fixture_errors:list<array{phase:string,id:string,reason:string}>,fixture_skips:list<array{phase:string,id:string,reason:string}>,partition_processes?:list<array{partition:int,test_count:int,exit_code:?int,timed_out:bool,duration_seconds:float,report_present:bool,report_valid:bool,report_successful:?bool,coverage_complete:bool,expected_test_ids:list<string>,observed_test_ids:list<string>}>,partition_proof?:array{partition_count:int,complete:bool,exact_union:bool,expected_test_ids:list<string>,observed_test_ids:list<string>,total_duration_seconds:int|float,delegated_test_ids?:list<string>,canonical_test_ids?:list<string>,windows_segment?:'first'|'second'}|null,gaps:list<string>} Validated schema-v1 evidence with calculated counts and coverage.
+ * @return array{valid:bool,reason:?string,successful:?bool,runtime:array{python_version:string,python_implementation:string,platform:string,executable:string,suite_settings:array{start_directory:string,pattern:string,runner:string,verbosity:int}}|null,counts:array{total:int,passed:int,failed:int,errors:int,skipped:int,expected_failures:int,unexpected_successes:int,subtest_failures:int,subtest_errors:int,subtest_skips:int,fixture_errors:int,fixture_skips:int},tests:list<array{id:string,status:string,reason:?string,duration_seconds:float,subtests:list<array{id:string,status:string,reason:string}>}>,fixture_errors:list<array{phase:string,id:string,reason:string}>,fixture_skips:list<array{phase:string,id:string,reason:string}>,partition_processes?:list<array{partition:int,test_count:int,exit_code:?int,timed_out:bool,duration_seconds:int|float,report_present:bool,report_valid:bool,report_successful:?bool,coverage_complete:bool,expected_test_ids:list<string>,observed_test_ids:list<string>}>,partition_proof?:array{partition_count:int,complete:bool,exact_union:bool,expected_test_ids:list<string>,observed_test_ids:list<string>,total_duration_seconds:int|float,delegated_test_ids?:list<string>,canonical_test_ids?:list<string>,windows_segment?:'first'|'second'}|null,gaps:list<string>} Validated schema-v1 evidence with calculated counts and coverage.
  * @param bool $nativeOnly Require the explicit native-viewer diagnostic pattern instead of complete discovery; default false never accepts a diagnostic as full evidence.
  * @param bool $partitioned Require the configured partition count and complete identity proof; default false retains the original schema contract.
  * @param bool $delegatedVisual Require the split proof with exactly one delegated visual class.
  * @param list<string>|null $selectedTestIds Require the exact ordered visual, SimBrief, or Watcher liveness IDs when non-null.
- * @param int|null $partitionCount Explicit ordinary Windows diagnostic segment count, restricted to six; null retains full-suite defaults.
- * @param 'first'|'second'|null $partitionSegment Exact Windows segment identity; required with an explicit segment count.
+ * @param int|null $partitionCount Explicit Windows diagnostic segment count, restricted to configured six/eight counts; null retains full-suite defaults.
+ * @param 'first'|'second'|null $partitionSegment Exact Windows segment identity; required with its configured count and current Qt-split plan marker.
  */
 function audit_validate_winapp_report(
     array $report,
@@ -709,7 +710,15 @@ function audit_validate_winapp_report(
     $retirementSchema = $partitioned && $reportSchemaVersion === 2;
     $portableWholeClassProof = $partitioned
         && $reportSchemaVersion === 1
-        && array_key_exists('plan_mode', $report);
+        && ($report['plan_mode'] ?? null) === 'portable-whole-class-v1';
+    $windowsQtSplitProof = $partitioned
+        && $reportSchemaVersion === 1
+        && ($report['plan_mode'] ?? null) === 'windows-qt-split-v1';
+    $linuxQtSplitProof = $partitioned
+        && $reportSchemaVersion === 1
+        && ($report['plan_mode'] ?? null) === 'linux-qt-split-v1';
+    $currentPlanProof = $portableWholeClassProof
+        || $windowsQtSplitProof || $linuxQtSplitProof;
     $emptyCounts = [
         'total' => 0,
         'passed' => 0,
@@ -769,7 +778,7 @@ function audit_validate_winapp_report(
             $expectedTopKeys[] = 'baseline_inventory';
             $expectedTopKeys[] = 'source_sha';
         }
-        if ($portableWholeClassProof) {
+        if ($currentPlanProof) {
             $expectedTopKeys[] = 'plan_mode';
             $expectedTopKeys[] = 'canonical_test_ids';
         }
@@ -780,8 +789,18 @@ function audit_validate_winapp_report(
     if (
         $actualTopKeys !== $expectedTopKeys
         || ($portableWholeClassProof
-            && ($report['plan_mode'] !== 'portable-whole-class-v1'
-                || $nativeOnly
+            && ($nativeOnly
+                || $delegatedVisual
+                || $selectedTestIds !== null
+                || $partitionCount !== null
+                || $partitionSegment !== null))
+        || ($windowsQtSplitProof
+            && ($nativeOnly
+                || $delegatedVisual
+                || $selectedTestIds !== null
+                || ($partitionSegment === null && $partitionCount !== null)))
+        || ($linuxQtSplitProof
+            && ($nativeOnly
                 || $delegatedVisual
                 || $selectedTestIds !== null
                 || $partitionCount !== null
@@ -859,10 +878,10 @@ function audit_validate_winapp_report(
             return $invalid('invalid-partition-test-identities');
         }
         $delegatedIds = [];
-        $canonicalIds = $portableWholeClassProof
+        $canonicalIds = $currentPlanProof
             ? ($report['canonical_test_ids'] ?? null)
             : ($rawProof['canonical_test_ids'] ?? $expectedIds);
-        if (($retirementSchema || $delegatedVisual || $portableWholeClassProof)
+        if (($retirementSchema || $delegatedVisual || $currentPlanProof)
             && (!is_array($canonicalIds) || !array_is_list($canonicalIds)
                 || count(array_filter($canonicalIds, 'is_string')) !== count($canonicalIds)
                 || count($canonicalIds) !== count(array_unique($canonicalIds)))) {
@@ -889,7 +908,7 @@ function audit_validate_winapp_report(
                     return $invalid('unexpected-delegated-visual-test-class');
                 }
             }
-        } elseif (($retirementSchema || $portableWholeClassProof)
+        } elseif (($retirementSchema || $currentPlanProof)
             && (array_diff($expectedIds, $canonicalIds) !== []
             || ($partitionSegment === null
                 && (count($canonicalIds) !== count($expectedIds)
@@ -979,7 +998,7 @@ function audit_validate_winapp_report(
                 if ($classId === AUDIT_WINAPP_QT_BACKEND_SPLIT_CLASS) {
                     $qtBackendIdsByOwner[$index + 1][] = $testId;
                 }
-                if (!$retirementSchema && !$portableWholeClassProof
+                if (!$retirementSchema && !$currentPlanProof
                     && $classId === $restartClass) {
                     $methodId = substr($testId, $separator + 1);
                     $subgroup = in_array($methodId, $restartLateMethods, true)
@@ -995,10 +1014,14 @@ function audit_validate_winapp_report(
                 $classOwners[$classId] ??= [];
                 $classOwners[$classId][$index + 1] = true;
                 if (count($classOwners[$classId]) > 1) {
-                    $retirementQtSplit = $retirementSchema
+                    $supportedQtSplit = (
+                        $retirementSchema
+                        || $windowsQtSplitProof
+                        || $linuxQtSplitProof
+                    )
                         && $classId === AUDIT_WINAPP_QT_BACKEND_SPLIT_CLASS;
-                    if ($retirementSchema || $portableWholeClassProof) {
-                        if (!$retirementQtSplit) {
+                    if ($retirementSchema || $currentPlanProof) {
+                        if (!$supportedQtSplit) {
                             return $invalid('partition-split-test-class');
                         }
                     } else {
@@ -1028,7 +1051,7 @@ function audit_validate_winapp_report(
                 || !$processRecord['coverage_complete'];
             $partitionProcesses[] = $processRecord;
         }
-        if ($retirementSchema) {
+        if ($retirementSchema || $windowsQtSplitProof || $linuxQtSplitProof) {
             $canonicalQtIds = array_values(array_filter(
                 $canonicalIds,
                 static fn(string $testId): bool => str_starts_with(
@@ -1070,7 +1093,7 @@ function audit_validate_winapp_report(
         $hasExactRestartGroups = isset(
             $restartSubgroupOwners['late'], $restartSubgroupOwners['other'],
         ) && $restartSubgroupOwners['late'] !== $restartSubgroupOwners['other'];
-        if (!$retirementSchema && !$portableWholeClassProof
+        if (!$retirementSchema && !$currentPlanProof
             && ($partitionSegment === 'first'
             ? $restartSubgroupOwners !== [] : !$hasExactRestartGroups)) {
             return $invalid('partition-split-test-class');

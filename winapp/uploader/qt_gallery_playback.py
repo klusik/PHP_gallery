@@ -11,17 +11,29 @@
 """Display approved gallery presentation and own one local native audio player."""
 
 from hashlib import sha256
+import logging
 from pathlib import Path
 import sys
 from tempfile import NamedTemporaryFile
 from threading import Event
-from typing import Callable
+from typing import Callable, Literal
 
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QMenu, QVBoxLayout, QWidget, QWidgetAction
 from shiboken6 import isValid
 
-from .linking import LinkedPresentation, LinkingError, LinkingSession
+from .diagnostics import format_safe_photos_failure
+from .linking import (
+    LinkedPresentation,
+    LinkingError,
+    LinkingGrantRejected,
+    LinkingHttpsError,
+    LinkingMediaNotCurrent,
+    LinkingMediaUnavailable,
+    LinkingReconnectRequired,
+    LinkingResponseError,
+    LinkingSession,
+)
 from .flight_report_translations import tr
 from .gallery_audio import MEDIA_AUDIO_POLL_MS, NativeGalleryAudio, remove_audio_file
 from .gallery_image_policy import MEDIA_SLIDESHOW_DEFAULT_SECONDS
@@ -30,8 +42,69 @@ from .qt_theme import ActionButton, qt_icon
 
 # Purpose: Fit a readable track title or status beside the Photos trigger.
 # Type: int. Units: logical pixels. Scope: the native Music popup.
-# Consumers: GalleryPlayback.__init__. Rationale: 280 matches the compact Tk card.
+# Consumers: GalleryPlayback.__init__. Rationale: 280 matches the compact Qt panel.
 MUSIC_PANEL_WIDTH = 280
+GalleryPlaybackFailureCategory = Literal[
+    'cancelled', 'access_denied', 'unsupported_response',
+    'transport', 'server_response', 'other',
+]
+
+
+class GalleryPlaybackReconnectRequired(RuntimeError):
+    """Signal that presentation settings need the original grant again."""
+
+
+class GalleryPlaybackOtherFailure(RuntimeError):
+    """Signal a non-authorization failure without retaining its text."""
+
+
+def _gallery_presentation_failure_category(
+    error: Exception, session: LinkingSession,
+) -> GalleryPlaybackFailureCategory:
+    """Classify one presentation read using typed, non-sensitive failure facts.
+
+    Args:
+        error (Exception): Caught settings or transport failure; its message is ignored.
+        session (LinkingSession): Exact grant that owned this presentation read.
+    Returns:
+        GalleryPlaybackFailureCategory: One fixed category for logging and Qt
+            status mapping.
+    """
+    if isinstance(error, LinkingMediaNotCurrent):
+        if error.currentness_reason in ('cancelled', 'session_closed'):
+            return 'cancelled'
+        if error.currentness_reason == 'grant_expired':
+            return 'access_denied'
+        if error.currentness_reason == 'deadline':
+            return 'transport'
+    if isinstance(error, (LinkingGrantRejected, LinkingReconnectRequired)):
+        return 'access_denied'
+    if isinstance(error, LinkingResponseError):
+        if error.status in (401, 403):
+            return 'access_denied'
+        if error.reason in (
+            'content_type', 'response_policy', 'response_size',
+            'invalid_json', 'invalid_shape',
+        ) or error.status in (400, 404, 405, 410, 415, 422):
+            return 'unsupported_response'
+        if error.reason in (
+            'dns_failure', 'connect_failure', 'tls_failure', 'timeout',
+            'transport_failure',
+        ):
+            return 'transport'
+        return 'server_response'
+    if isinstance(error, LinkingHttpsError):
+        return 'transport'
+    if isinstance(error, LinkingMediaUnavailable):
+        return 'unsupported_response'
+    if isinstance(error, LinkingError):
+        return (
+            'access_denied' if not session.can_read_presentation()
+            else 'unsupported_response'
+        )
+    if isinstance(error, (TimeoutError, ConnectionError, OSError)):
+        return 'transport'
+    return 'other'
 
 
 class GalleryPlayback(QWidget):
@@ -203,9 +276,52 @@ class GalleryPlayback(QWidget):
         if session is None or gallery is None or not session.can_read_presentation():
             self._clear()
             return
-        self._settings_lane.submit(lambda cancel, publish: publish(
-            session.media_presentation(gallery, cancel),
-        ))
+
+        def read_settings(
+            cancelled: Event, publish: Callable[[LinkedPresentation], None],
+        ) -> None:
+            """Fetch one authorized playlist and retain only safe failure facts.
+
+            Args:
+                cancelled (Event): Current presentation-read cancellation fence.
+                publish (Callable[[LinkedPresentation], None]): Current Qt
+                    lane publication callback for verified settings.
+            Returns:
+                None: Publishes one authorized playlist or an opaque category
+                    that the Qt terminal callback maps to existing UI text.
+            """
+            try:
+                settings = session.media_presentation(gallery, cancelled)
+            except ReadCancelled:
+                logging.getLogger(__name__).info(
+                    'Qt gallery presentation read: category=cancelled',
+                )
+                raise
+            except Exception as error:
+                category = _gallery_presentation_failure_category(error, session)
+                if category == 'cancelled':
+                    logging.getLogger(__name__).info(
+                        'Qt gallery presentation read: category=cancelled',
+                    )
+                    raise ReadCancelled from None
+                diagnostic = format_safe_photos_failure(
+                    'media-fetch', 'presentation', error,
+                )
+                logging.getLogger(__name__).warning(
+                    'Qt gallery presentation read failed: category=%s %s',
+                    category, diagnostic,
+                )
+                if category == 'access_denied':
+                    raise GalleryPlaybackReconnectRequired from None
+                raise GalleryPlaybackOtherFailure from None
+            if cancelled.is_set():
+                logging.getLogger(__name__).info(
+                    'Qt gallery presentation read: category=cancelled',
+                )
+                raise ReadCancelled
+            publish(settings)
+
+        self._settings_lane.submit(read_settings)
 
     def _clear(self) -> None:
         """Retire local settings and any borrowed authorized audio.
@@ -256,6 +372,11 @@ class GalleryPlayback(QWidget):
         """
         if failure:
             self._clear()
+            self._feedback.setVisible(True)
+            self._feedback.setText(self._text(
+                'audio_consent' if failure == 'GalleryPlaybackReconnectRequired'
+                else 'audio_error',
+            ))
 
     def check_authority(self) -> None:
         """Stop native audio immediately when its live grant is no longer valid.

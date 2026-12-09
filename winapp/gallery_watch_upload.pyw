@@ -230,13 +230,6 @@ from uploader.watcher.event_policy import (
     WATCHER_EVENT_CONTINUATION_MS,
     WATCHER_EVENT_IDLE_POLL_MS,
 )
-from uploader.watcher.update_policy import (
-    UPDATE_CHECKPOINT_TIMEOUT_SECONDS,
-    UPDATE_CONTINUATION_LINK_SECONDS,
-    UPDATE_CONTINUATION_POLL_MS,
-    UPDATE_CONTINUATION_TARGET_RETRY_MS,
-    UPDATE_RESUME_EXCEPTION_CLASS_MAX_CHARS,
-)
 from uploader.discovery import WatchDirectorySignal
 from uploader.watcher.queue import WatchQueueItem, WatchQueueStore, WatchSource, WatchRecoveryError
 from uploader.watcher.recovery import (

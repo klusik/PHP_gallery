@@ -111,6 +111,7 @@ class _LinkingTransportControl:
         self._transport_step_started_monotonic = time.monotonic()
         self._observer = observer
         self.operation_finished = threading.Event()
+        self._dispatch_admission_closed = False
 
     @property
     def transport_step(self) -> _LinkingTransportStep:
@@ -147,10 +148,29 @@ class _LinkingTransportControl:
 
         Returns:
             None: Updates one conservative dispatch fact without request data.
+
+        Raises:
+            LinkingError: Dispatch admission closed before this request began.
         """
         with self._lock:
+            if (self._dispatch_admission_closed or self._stopped.is_set()
+                    or self._deadline - time.monotonic() <= 0
+                    or (self._cancelled is not None
+                        and self._cancelled.is_set())):
+                raise LinkingError('Linking request expired or was cancelled.')
             self.request_started = True
         self._notify_observer()
+
+    def close_dispatch_admission(self) -> tuple[_LinkingTransportStep, bool]:
+        """Fence later HTTP dispatch and snapshot its conservative state.
+
+        Returns:
+            tuple[_LinkingTransportStep, bool]: Last transport step and whether
+                request dispatch had already been admitted under the same lock.
+        """
+        with self._lock:
+            self._dispatch_admission_closed = True
+            return self._transport_step, self.request_started
 
     def mark_transport_started(self) -> None:
         """Record entry into the admitted transport worker.
@@ -967,10 +987,11 @@ def _run_linking_transport(
                                 LinkingRevisionUnsupported, LinkingHttpsError,
                                 LinkingThumbnailProofChanged)):
             raise
+        transport_step, request_started = control.close_dispatch_admission()
         raise LinkingResponseError(
             phase, route, None, 'other', 'timeout',
-            transport_step=control.transport_step,
-            request_started=control.request_started,
+            transport_step=transport_step,
+            request_started=request_started,
             operation_finished=control.operation_finished,
         ) from None
     finally:

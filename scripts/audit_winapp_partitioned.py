@@ -79,10 +79,31 @@ WINDOWS_DIAGNOSTIC_SECOND_COUNT = 8
 # Purpose: Keep the native Qt shell owner below the unchanged child deadline.
 # Type: int. Units: canonical selected-ID groups. Scope: QtBackendTests.
 # Consumers: partition_test_ids() and the PHP partition proof validator.
-# Rationale: this class's real native Windows scenarios exceed one ordinary
-# process budget. Eight balanced contiguous selections retain every test ID.
+# Rationale: Windows runtimes exceed one ordinary process budget; Linux uses
+# fresh per-scene QApplication ownership. Eight contiguous selections retain all IDs.
 QT_BACKEND_SPLIT_CLASS = "test_qt_backend.QtBackendTests"
 QT_BACKEND_SPLIT_COUNT = 8
+
+# Purpose: Identify Windows runs that use the measured selected-ID Qt chunks.
+# Type: str. Units: schema marker. Scope: current split Windows diagnostics.
+# Consumers: Windows segment/collection reports and PHP report validation.
+# Rationale: distinguish current Qt chunk evidence from archived schema-one
+# reports, whose historical split rules and identities remain unchanged.
+WINDOWS_QT_SPLIT_PLAN_MODE = "windows-qt-split-v1"
+
+# Purpose: Identify the only workflow input enabling Linux-native Qt chunks.
+# Type: str. Units: environment variable name. Scope: current hosted Linux runs.
+# Consumers: Linux diagnostic workflow and the partition coordinator.
+# Rationale: keep one QApplication per native scene in the two Linux diagnostic
+# profiles; other runs retain their own plan and fixture grouping.
+LINUX_QT_SPLIT_ENV = "PHP_GALLERY_AUDIT_WINAPP_LINUX_QT_SPLIT"
+
+# Purpose: Identify full Linux reports using the canonical Qt chunk plan.
+# Type: str. Units: schema marker. Scope: hosted Linux native diagnostics.
+# Consumers: report writer and PHP full-report validator.
+# Rationale: make the current Linux plan explicit without changing archived
+# schema-one, portable or Windows report interpretation.
+LINUX_QT_SPLIT_PLAN_MODE = "linux-qt-split-v1"
 
 # Purpose: Spread costly native, FIFO and I/O owners across the remainder.
 # Type: dict[str, int]. Units: equivalent ordinary test cases.
@@ -128,6 +149,31 @@ PARTITION_REMAINDER_CLASS_WEIGHTS = {
     "test_localization.NativeLocalizationTests": 190,
     "test_gallery_load_progress.NativeGalleryLoadProgressTests": 150,
     "test_qt_backend.QtBackendTests": 410,
+    # Purpose: Separate measured native transport/session work from other
+    # expensive Windows classes in the existing greedy partition assignment.
+    # Type: int. Units: equivalent ordinary test cases.
+    # Scope: test_app_linking.NativeMediaSessionTests.
+    # Consumers: partition_test_ids().
+    # Rationale: run 48241271944 measured 21.44 seconds, after 2.14 seconds in
+    # the 43d2bf3f candidate. 250 reserves about 25 seconds at the map's
+    # approximately 100 ms per equivalent case without changing child limits.
+    "test_app_linking.NativeMediaSessionTests": 250,
+    # Purpose: Keep the measured preload worker class apart from Qt/native I/O.
+    # Type: int. Units: equivalent ordinary test cases.
+    # Scope: test_gallery_preload.GalleryPreloadWorkerTests.
+    # Consumers: partition_test_ids().
+    # Rationale: run 48241271944 measured 18.15 seconds, after 14.52 seconds in
+    # the 43d2bf3f candidate. 220 reserves about 22 seconds at the map's
+    # approximately 100 ms per equivalent case.
+    "test_gallery_preload.GalleryPreloadWorkerTests": 220,
+    # Purpose: Keep QtLinkManagement's native fixture/runtime cost bounded.
+    # Type: int. Units: equivalent ordinary test cases.
+    # Scope: test_qt_link_management.QtLinkManagementTests.
+    # Consumers: partition_test_ids().
+    # Rationale: the timed child recorded 9.62 seconds for twelve methods;
+    # a prior full run recorded 11.70 seconds for all 32 methods. 150 reserves
+    # about 15 seconds at the map's approximately 100 ms per equivalent case.
+    "test_qt_link_management.QtLinkManagementTests": 150,
     "test_qt_backend.QtWidePhotosViewportTests": 40,
     "test_watch_recovery_integration.WatchRecoveryIntegrationTests": 100,
     "test_watch_recovery.WatchRecoveryTests": 190,
@@ -155,6 +201,16 @@ PARTITION_REMAINDER_CLASS_WEIGHTS = {
     # ordinary test case in the discovery count.
     "test_gallery_read_linking.ThumbnailCacheLargeBenchmarkTests": 520,
     "test_gallery_read_linking.ThumbnailCacheSmallBenchmarkTests": 260,
+    # Purpose: Isolate the complete native Watcher restart class from Qt and
+    # other measured expensive owners in the greedy fourteen-shard plan.
+    # Type: int. Units: equivalent ordinary test cases. Scope: one full
+    # WatcherRestartNativeTests class. Consumers: partition_test_ids().
+    # Rationale: candidate 3853fc14's Windows second-segment audit spent 18.728
+    # seconds in late recovery before the next native journey began in a shard
+    # also holding Qt and transport tests.
+    # At the map's ~100 ms per equivalent case, 600 reserves about 60 seconds
+    # for all three long journeys and avoids co-scheduling another heavy class.
+    "test_watcher_restart_native.WatcherRestartNativeTests": 600,
 }
 
 # Purpose: Apply measured costs to ordinary Qt/native whole-class balancing.
@@ -189,7 +245,8 @@ def partition_test_ids(
         class_weights (dict[str, int]): Case-equivalent cost per measured class
             for this suite. Unlisted classes use their discovered case count.
         split_qt_backend (bool): Permit the measured QtBackend selection split
-            used only when a matching baseline inventory is being verified.
+            for immutable-baseline, Windows diagnostic, or opted-in hosted
+            Linux native runs.
     Returns:
         list[list[str]]: Disjoint IDs in stable shard order. Classes remain
             whole unless the QtBackend split is explicitly enabled; then that
@@ -255,8 +312,8 @@ def qt_backend_plan_matches(
         canonical_qt_ids (list[str]): Ordered full canonical QtBackend IDs.
         expected_ids (list[str]): IDs in this full run or diagnostic segment.
         actual_chunks (list[list[str]]): QtBackend IDs grouped by actual owner.
-        split_qt_backend (bool): Whether the validated-baseline plan requires
-            the measured eight contiguous selections.
+        split_qt_backend (bool): Whether the validated-baseline or current
+            native split plan requires the measured eight selections.
     Returns:
         bool: True only when actual Qt ownership exactly follows the selected
             plan and the IDs included in this run.
@@ -298,6 +355,34 @@ def split_canonical_ids(test_ids: list[str], count: int) -> list[list[str]]:
         chunks.append(test_ids[offset:offset + size])
         offset += size
     return chunks
+
+
+def linux_qt_split_enabled(
+    setting: str | None, platform: str, github_actions: str | None,
+    baseline_path: str | None, windows_mode: str,
+) -> bool:
+    """Authorize the explicit split only in current hosted Linux diagnostics.
+
+    Args:
+        setting (str | None): The exact Linux split environment value.
+        platform (str): Runtime platform identifier.
+        github_actions (str | None): Hosted Actions marker from the process.
+        baseline_path (str | None): Immutable baseline checkout path, if set.
+        windows_mode (str): Windows segment mode or an empty string.
+    Returns:
+        bool: True only for value ``1`` on hosted Linux without baseline or
+            Windows segmented execution.
+    Raises:
+        ValueError: A nonempty setting is malformed or used outside its scope.
+    """
+    if setting in (None, ""):
+        return False
+    if setting != "1":
+        raise ValueError("Linux Qt split setting must use the exact value 1.")
+    if (platform != "linux" or github_actions != "true"
+            or baseline_path or windows_mode):
+        raise ValueError("Linux Qt split is limited to current hosted Linux runs.")
+    return True
 
 
 def validate_child_report(
@@ -453,9 +538,9 @@ def merge_reports(
         duration (float): Coordinator wall duration in seconds.
         canonical_ids (list[str] | None): Full canonical suite IDs for segment proofs
             and for a configured retirement-inventory check.
-        split_qt_backend (bool): Whether ownership must match the configured
-            baseline's exact eight-selection QtBackend plan. Portable runs
-            require the whole QtBackend class in one child.
+        split_qt_backend (bool): Whether ownership must match the exact
+            eight-selection QtBackend plan. Portable runs require the whole
+            QtBackend class in one child.
     Returns:
         tuple[AuditReport, bool]: Merged report and whether every child/report passed.
     """
@@ -765,6 +850,67 @@ def attach_portable_whole_class_proof(
     report["canonical_test_ids"] = canonical_ids
 
 
+def attach_windows_qt_split_proof(
+    report: AuditReport, canonical_ids: list[str], segment: str | None,
+) -> None:
+    """Mark a current Windows run that uses the canonical Qt selection split.
+
+    Args:
+        report (AuditReport): Complete or segmented current Windows report.
+        canonical_ids (list[str]): Full canonical test identity inventory.
+        segment (str | None): ``first`` or ``second`` for partial evidence;
+            ``None`` identifies the collected complete run.
+    Returns:
+        None: Adds the explicit plan marker, canonical IDs and optional segment.
+    Raises:
+        ValueError: The report is not a schema-one partition report or the
+            requested segment is unsupported.
+    """
+    if (report.get("schema_version") != 1
+            or not isinstance(report.get("partition_proof"), dict)
+            or segment not in (None, "first", "second")):
+        raise ValueError("Windows Qt split proof requires a current partition report.")
+    qt_backend_ids = [
+        test_id for test_id in canonical_ids
+        if test_id.rpartition('.')[0] == QT_BACKEND_SPLIT_CLASS
+    ]
+    if (len(canonical_ids) != len(set(canonical_ids))
+            or len(qt_backend_ids) < QT_BACKEND_SPLIT_COUNT):
+        raise ValueError("Windows Qt split proof requires the complete Qt class inventory.")
+    report["plan_mode"] = WINDOWS_QT_SPLIT_PLAN_MODE
+    report["canonical_test_ids"] = canonical_ids
+    if segment is not None:
+        report["partition_proof"]["windows_segment"] = segment
+
+
+def attach_linux_qt_split_proof(
+    report: AuditReport, canonical_ids: list[str],
+) -> None:
+    """Mark full hosted Linux evidence using the canonical Qt selection split.
+
+    Args:
+        report (AuditReport): Complete unsegmented Linux partition report.
+        canonical_ids (list[str]): Full canonical discovery IDs.
+    Returns:
+        None: Adds the Linux-only marker and complete canonical identity list.
+    Raises:
+        ValueError: The report is incomplete or the Qt class cannot form all
+            canonical selections.
+    """
+    if (report.get("schema_version") != 1
+            or not isinstance(report.get("partition_proof"), dict)):
+        raise ValueError("Linux Qt split proof requires a full schema-one report.")
+    qt_backend_ids = [
+        test_id for test_id in canonical_ids
+        if test_id.rpartition('.')[0] == QT_BACKEND_SPLIT_CLASS
+    ]
+    if (len(canonical_ids) != len(set(canonical_ids))
+            or len(qt_backend_ids) < QT_BACKEND_SPLIT_COUNT):
+        raise ValueError("Linux Qt split proof requires the complete Qt class inventory.")
+    report["plan_mode"] = LINUX_QT_SPLIT_PLAN_MODE
+    report["canonical_test_ids"] = canonical_ids
+
+
 def windows_diagnostic_segments(
     shards: list[list[str]],
 ) -> dict[str, list[list[str]]]:
@@ -784,8 +930,52 @@ def windows_diagnostic_segments(
     return {'first': shards[:split], 'second': shards[split:]}
 
 
+def windows_segments_match_canonical(
+    canonical_shards: list[list[str]], segments: dict[str, list[list[str]]],
+) -> bool:
+    """Require both runner segments to equal the fresh canonical split.
+
+    Args:
+        canonical_shards (list[list[str]]): Complete current weighted plan.
+        segments (dict[str, list[list[str]]]): Submitted first/second runner
+            partition lists.
+    Returns:
+        bool: True only for exact ordered segment keys and partition contents.
+    """
+    try:
+        return segments == windows_diagnostic_segments(canonical_shards)
+    except ValueError:
+        return False
+
+
+def windows_segment_expected_ids(
+    canonical_ids: list[str], shards: list[list[str]],
+) -> list[str]:
+    """Return one segment's selected IDs in canonical discovery order.
+
+    Args:
+        canonical_ids (list[str]): Complete ordered unittest discovery IDs.
+        shards (list[list[str]]): Weighted plan shards owned by one runner.
+    Returns:
+        list[str]: Exact segment subset in the canonical discovery order.
+    Raises:
+        ValueError: The canonical inventory or selected segment is duplicated,
+            empty, or contains an ID absent from discovery.
+    """
+    selected_ids = [test_id for shard in shards for test_id in shard]
+    selected_set = set(selected_ids)
+    if (not canonical_ids or len(canonical_ids) != len(set(canonical_ids))
+            or not selected_ids or len(selected_ids) != len(selected_set)
+            or not selected_set.issubset(canonical_ids)):
+        raise ValueError('Windows segment IDs do not match canonical discovery.')
+    return [test_id for test_id in canonical_ids if test_id in selected_set]
+
+
 def collect_windows_diagnostic(
-    evidence: Path, source: str, base: str, segments: dict[str, list[list[str]]],
+    evidence: Path, source: str, base: str,
+    canonical_ids: list[str],
+    canonical_shards: list[list[str]],
+    segments: dict[str, list[list[str]]],
 ) -> tuple[list[AuditReport | None], list[PartitionProcess], float]:
     """Verify local copies of original child reports from both Windows runners.
 
@@ -793,6 +983,9 @@ def collect_windows_diagnostic(
         evidence (Path): Root of downloaded immutable Actions artifacts.
         source (str): Exact checked-out source commit.
         base (str): Immutable comparison base supplied by the central audit.
+        canonical_ids (list[str]): Full canonical IDs in discovery order.
+        canonical_shards (list[list[str]]): Fresh full plan recomputed from
+            this checkout's current canonical discovery.
         segments (dict[str, list[list[str]]]): Expected original partition IDs
             grouped by the first and second runner.
     Returns:
@@ -803,9 +996,12 @@ def collect_windows_diagnostic(
         ValueError: An artifact has the wrong source, scope, child or proof.
         OSError: The required artifact cannot be read.
     """
+    if not windows_segments_match_canonical(canonical_shards, segments):
+        raise ValueError('Windows segment plan differs from current canonical discovery.')
     reports: list[AuditReport | None] = []
     processes: list[PartitionProcess] = []
     observed_wall = 0.0
+    selected_attempt: int | None = None
     for segment, shards in segments.items():
         prefix = f'issue-380-winapp-windows-2025-{segment}-{source}-attempt-'
         attempts: dict[int, Path] = {}
@@ -816,7 +1012,11 @@ def collect_windows_diagnostic(
             attempts[int(number)] = path
         if not attempts:
             raise ValueError(f'The {segment} runner has no retained evidence.')
-        artifact = attempts[max(attempts)]
+        attempt = max(attempts)
+        if selected_attempt is not None and attempt != selected_attempt:
+            raise ValueError('Windows segment artifacts came from different workflow attempts.')
+        selected_attempt = attempt
+        artifact = attempts[attempt]
         audit = json.loads((artifact / 'latest.json').read_text(encoding='utf-8'))
         if (audit['schema_version'] != 1 or audit['status'] != 'PASS'
                 or audit['profile'] != 'suite:winapp-partitioned'
@@ -830,13 +1030,15 @@ def collect_windows_diagnostic(
             raise ValueError(f'The {segment} runner has no unique partition report.')
         parent_report = json.loads(files[0].read_text(encoding='utf-8'))
         parent_proof = parent_report['partition_proof']
-        expected = [case for shard in shards for case in shard]
+        expected = windows_segment_expected_ids(canonical_ids, shards)
         if (parent_report['successful'] is not True
                 or parent_proof['complete'] is not True
                 or parent_proof['exact_union'] is not True
                 or parent_proof['partition_count'] != len(shards)
                 or parent_proof.get('windows_segment') != segment
-                or set(parent_proof['expected_test_ids']) != set(expected)):
+                or parent_report.get('plan_mode') != WINDOWS_QT_SPLIT_PLAN_MODE
+                or parent_report.get('canonical_test_ids') != canonical_ids
+                or parent_proof['expected_test_ids'] != expected):
             raise ValueError(f'The {segment} runner did not prove its exact scope.')
         observed_wall = max(observed_wall, parent_proof['total_duration_seconds'])
         children = files[0].with_name('winapp-partitioned-report-partitions')
@@ -865,7 +1067,8 @@ def main(arguments: list[str]) -> int:
         arguments (list[str]): Output path, partition count, per-child timeout,
             and optional hosted Windows evidence mode.
     Returns:
-        int: Zero only when all complete child reports prove and pass full discovery.
+        int: Zero only when the selected full run, Windows segment, or collected
+            Windows evidence proves its configured exact coverage and passes.
     """
     if len(arguments) not in (3, 4):
         return 2
@@ -879,6 +1082,16 @@ def main(arguments: list[str]) -> int:
                          '--windows-second', '--windows-collect')
                 or output_path.exists() or child_timeout < 1):
             return 2
+        linux_qt_split = linux_qt_split_enabled(
+            os.environ.get(LINUX_QT_SPLIT_ENV), sys.platform,
+            os.environ.get('GITHUB_ACTIONS'),
+            os.environ.get('PHP_GALLERY_WINAPP_BASELINE_DIR'), windows_mode,
+        )
+        if (linux_qt_split and partition_count != (
+                WINDOWS_DIAGNOSTIC_FIRST_COUNT
+                + WINDOWS_DIAGNOSTIC_SECOND_COUNT
+        )):
+            raise ValueError('Linux Qt split requires the complete canonical partition plan.')
         if windows_mode and (
             sys.platform != 'win32' or os.environ.get('GITHUB_ACTIONS') != 'true'
             or os.environ.get('PHP_GALLERY_WINAPP_BASELINE_DIR')
@@ -912,6 +1125,7 @@ def main(arguments: list[str]) -> int:
             expected_ids, partition_count,
             split_qt_backend=bool(
                 os.environ.get("PHP_GALLERY_WINAPP_BASELINE_DIR")
+                or windows_mode or linux_qt_split
             ),
         )
         if windows_mode:
@@ -927,15 +1141,15 @@ def main(arguments: list[str]) -> int:
                                for ref in (source, base))):
                     raise ValueError('Windows evidence has no verified source or artifact root.')
                 reports, process_records, duration = collect_windows_diagnostic(
-                    evidence, source, base, windows_segments,
+                    evidence, source, base, canonical_ids, shards,
+                    windows_segments,
                 )
                 merged, successful = merge_reports(
                     reports, process_records, canonical_ids, duration,
                     canonical_ids=canonical_ids,
-                    split_qt_backend=bool(
-                        os.environ.get("PHP_GALLERY_WINAPP_BASELINE_DIR")
-                    ),
+                    split_qt_backend=True,
                 )
+                attach_windows_qt_split_proof(merged, canonical_ids, None)
                 write_complete_report(output_path, merged)
                 return 0 if successful else 1
             shards = windows_segments[windows_mode]
@@ -999,14 +1213,18 @@ def main(arguments: list[str]) -> int:
             canonical_ids=canonical_ids,
             split_qt_backend=bool(
                 os.environ.get("PHP_GALLERY_WINAPP_BASELINE_DIR")
+                or windows_mode or linux_qt_split
             ),
         )
         attach_baseline_canonical_ids(merged, canonical_ids)
         if windows_mode in ('first', 'second'):
-            merged['partition_proof']['windows_segment'] = windows_mode
+            attach_windows_qt_split_proof(merged, canonical_ids, windows_mode)
         merged["partition_processes"] = process_records
         if not windows_mode and not os.environ.get("PHP_GALLERY_WINAPP_BASELINE_DIR"):
-            attach_portable_whole_class_proof(merged, canonical_ids)
+            if linux_qt_split:
+                attach_linux_qt_split_proof(merged, canonical_ids)
+            else:
+                attach_portable_whole_class_proof(merged, canonical_ids)
         write_complete_report(output_path, merged)
         for record in process_records:
             print(json.dumps(record, sort_keys=True), file=sys.stderr)

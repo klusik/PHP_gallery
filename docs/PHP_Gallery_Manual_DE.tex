@@ -2064,7 +2064,23 @@ Bestätigte wiederhergestellte Bytes werden je Ziel dedupliziert. Geänderte
 historische Quellen ohne Fingerprint und alte ungeordnete Warteschlangen mit
 mehreren offenen Pfaden erfordern Prüfung statt erfundener Reihenfolge.
 
-Das kompakte Symbol \ui{Warteschlange aktualisieren} gleicht dieselbe Sitzung
+Im Watcher stehen der aktuelle Zustand, die Zielgalerie und der überwachte
+Ordner oben. Die Warteschlange zeigt offene Fotos und ihre Prüfaktionen.
+Im Abschnitt Flug stehen Aufzeichnung, UTC, SimBrief, gespeicherte Berichte
+und Flugabschluss zusammen.
+
+\ui{Watcher starten} setzt eine offene Sitzung fort, wenn ursprünglicher
+Ordner, Galerie, Berechtigungen und Warteschlange verifiziert werden können.
+Die Startausschlüsse und die Reihenfolge der offenen Fotos bleiben erhalten.
+Wenn eine Entscheidung nötig ist, zeigt Watcher den Weg zur Prüfung.
+\ui{Fortsetzen} öffnet einen verifizierten Wiederaufnahmepunkt nach einem
+Neustart. Das Foto-Menü kennzeichnet die aktuell verwendete Galerie.
+\ui{Überwachung auf diese Galerie umstellen} speichert einen Stichtag für
+die bisherige Sitzung und wartet auf ihre laufende Anfrage. Ausstehende Fotos
+behalten ihre bisherige Zielgalerie. Lässt sich der Stichtag nicht prüfen,
+öffnen Sie Watcher und prüfen Sie die Warteschlange.
+
+\ui{Upload-Warteschlange aktualisieren} gleicht dieselbe Sitzung
 ab und setzt sicher fort. Wiederholungen werden zusammengefasst. Ein aktiver
 Request behält seinen Eigentümer bis zum tatsächlichen Ende. FIFO, Ziel/Scope,
 Retry-Termin, Unsicherheit und Finish-Grenze bleiben erhalten. Finish speichert
@@ -2259,6 +2275,9 @@ Ohne Verknüpfung öffnet \ui{Verbinden} den
 vorhandenen Adressdialog und die Zustimmung im Browser. Die aktive
 Verknüpfung erlaubt anschließend das direkte Anzeigen öffentlicher Fotos.
 Das getrennte Uploadziel wird über \ui{Use for uploads} gewählt.
+Wenn sich die Einstellungen der Galeriepräsentation nicht lesen lassen,
+bleibt das manuelle Durchblättern der Fotos möglich. Wenn die Wiedergabe
+erneut Zugriff benötigt, verknüpfen Sie die Galerie erneut.
 Ein Start mit \texttt{--startup} bleibt bis zum Wiederherstellen im
 Infobereich. Unter macOS verwendet der Start aus dem Quellcode das normale
 Anwendungsfenster. Temporäre Verknüpfungen enden mit dem Prozess.
@@ -3296,8 +3315,17 @@ gespeicherte API-Schlüssel. Abgelaufene, widerrufene oder nicht gespeicherte
 temporäre Verknüpfungen benötigen die normale Anmeldung; ungewisse Übertragungen
 und erzwungenes Beenden behalten die ausdrückliche Wiederherstellung.
 
-Nach einer unterbrochenen Aufnahme öffnet \ui{Refresh queue} die
-Wiederherstellung der gespeicherten Sitzung. Das Fenster zeigt die Anzahl
+Watcher prüft den Ordner während einer aktiven Sitzung regelmäßig. Bei
+vorübergehenden Fehlern setzt WinApp die Überwachung in derselben Sitzung
+fort. Zielgalerie, Warteschlange und Flugaufzeichnung bleiben erhalten.
+\ui{Upload-Warteschlange aktualisieren} fordert eine weitere Prüfung in
+dieser Sitzung an. Dauert die Ordnerprüfung an, prüfen Sie den Zugriff auf
+Ordner und lokalen Speicher und öffnen Sie \ui{Help > Support diagnostics…}.
+Der Bericht enthält aktuelle Störungen, die vor Wiederherstellungsversuchen
+erfasst wurden.
+
+Nach einer unterbrochenen Aufnahme öffnet \ui{Ausstehende Uploads prüfen…}
+die Wiederherstellung der gespeicherten Sitzung. Das Fenster zeigt die Anzahl
 offener Fotos und die erste wartende Datei. \ui{Continue} prüft die
 ursprüngliche Website, das Konto und die Galerie. Bei fehlendem Zugriff
 lässt sich die inaktive, verifizierte Sitzung nach Bestätigung über

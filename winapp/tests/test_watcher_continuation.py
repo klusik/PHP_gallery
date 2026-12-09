@@ -3,12 +3,13 @@
 # File: winapp/tests/test_watcher_continuation.py
 # Module Type: Framework-neutral Watcher lifecycle regressions
 # Purpose: Verify shared capture cleanup, force-finish and UTC ownership policy.
-# Responsibilities: Exercise durable Watcher state without a desktop adapter.
+# Responsibilities: Exercise durable Watcher state and contextual Start guards.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 """Exercise shared Watcher lifecycle policy without a GUI runtime."""
 
 from dataclasses import replace
+from itertools import chain, repeat
 import json
 import queue
 from pathlib import Path
@@ -40,8 +41,11 @@ from uploader.watcher import queue as watch_queue
 from uploader.watcher import runtime as watcher_runtime
 from uploader.watcher import state as watcher_state
 from uploader.watcher.workers import common as watch_common
-from uploader.watcher.capture_session import CaptureStatus
-from uploader.watcher.profile import WatcherProfile
+from uploader.watcher.capture_session import (
+    CaptureStatus,
+    ContextualWatcherTarget,
+)
+from uploader.watcher.profile import WatcherProfile, arm_active_capture_scope
 from uploader.watcher.workers import watcher as watcher_workers
 from uploader import state_store
 from uploader.simconnect_time import UtcSyncManager
@@ -190,6 +194,92 @@ class WatcherContinuationTests(unittest.TestCase):
         )
         return worker, events, dispatched
 
+    def test_contextual_start_keeps_same_target_owner_and_inflight_intent(self) -> None:
+        """Refuse same-gallery Starts before stopping or superseding an owner.
+
+        Returns:
+            None: Physical worker and concurrent same-target intent remain intact.
+        """
+        issuer = 'https://linked-fixture.example.test/Galerie'
+        account_id = 29
+        gallery_id = 83
+        target_session = mock.Mock()
+        target = LinkedUploadTarget(
+            target_session, issuer, account_id, gallery_id,
+            'Fixture linked gallery',
+        )
+        selected_target = (issuer, account_id, gallery_id)
+        store = watcher_state.ConfigStore(self.flight_root / 'config.json')
+        capture = watcher_desktop.DesktopCapture(
+            store, store.load, mock.MagicMock(spec=GuiModeOwner), lambda: target,
+        )
+        worker = SimpleNamespace(
+            linked_target=target, is_alive=mock.Mock(return_value=True),
+        )
+        capture.worker = worker
+        prepare_target = mock.Mock()
+        with mock.patch.object(capture, '_stop_previous_capture_for_start') as stop:
+            with self.assertRaises(RuntimeError):
+                capture.start_contextual(
+                    prepare_target,
+                    threading.Event(),
+                    ContextualWatcherTarget(selected_target, selected_target),
+                )
+            stop.assert_not_called()
+        prepare_target.assert_not_called()
+        self.assertIs(worker, capture.worker)
+        self.assertIsNone(capture.contextual_target)
+
+        new_target = (
+            'https://other-linked-fixture.example.test/Galerie', 31, 97,
+        )
+        with mock.patch.object(capture, '_stop_previous_capture_for_start') as stop:
+            with self.assertRaises(RuntimeError):
+                capture.start_contextual(
+                    prepare_target,
+                    threading.Event(),
+                    ContextualWatcherTarget(new_target, new_target),
+                )
+            stop.assert_not_called()
+        self.assertIs(worker, capture.worker)
+
+        capture.worker = None
+        current_start = threading.Event()
+        capture._start_cancel = current_start
+        capture._start_cancel_target = selected_target
+        with mock.patch.object(capture, '_stop_previous_capture_for_start') as stop:
+            with self.assertRaises(RuntimeError):
+                capture.start_contextual(
+                    prepare_target,
+                    threading.Event(),
+                    ContextualWatcherTarget(selected_target, selected_target),
+                )
+            stop.assert_not_called()
+        self.assertFalse(current_start.is_set())
+        prepare_target.assert_not_called()
+
+        capture._start_cancel_available = True
+        with self.assertRaises(RuntimeError):
+            capture.start()
+        self.assertFalse(current_start.is_set())
+
+        capture._start_cancel = None
+        capture._start_cancel_available = False
+        capture._start_cancel_target = None
+        waiting_start = threading.Event()
+        capture._waiting_start_cancel = waiting_start
+        capture._waiting_start_cancel_target = selected_target
+        with mock.patch.object(capture, '_stop_previous_capture_for_start') as stop:
+            with self.assertRaises(RuntimeError):
+                capture.start_contextual(
+                    prepare_target,
+                    threading.Event(),
+                    ContextualWatcherTarget(selected_target, selected_target),
+                )
+            stop.assert_not_called()
+        self.assertFalse(waiting_start.is_set())
+        prepare_target.assert_not_called()
+
     def test_dispatch_waits_for_consumed_marker_and_keeps_original_boundary(self) -> None:
         """Wait for the durable one-use marker before scanning after restart.
 
@@ -281,6 +371,322 @@ class WatcherContinuationTests(unittest.TestCase):
         self.assertIsNone(worker._continuation_gate)
         worker.admit_continuation()
         self.assertIsNone(worker._continuation_gate)
+
+
+class WatcherDirectStartResumeTests(unittest.TestCase):
+    """Verify direct Start selects only the exact retained source queue."""
+
+    def _build_open_session(
+        self, root: Path, *, recursive: bool = False,
+    ) -> tuple[Path, Path, SessionPlan, watch_queue.WatchQueueStore]:
+        """Create one durable open capture with an acknowledged and pending item.
+
+        Args:
+            root (Path): Isolated fixture root for configuration, sessions and photos.
+            recursive (bool): Original recursion policy persisted by the queue.
+        Returns:
+            tuple[Path, Path, SessionPlan, WatchQueueStore]: Flight workspace,
+                original source, its plan and its writable fixture queue owner.
+        """
+        binding = 'b' * 64
+        flight_root = root / 'config' / 'flights'
+        session_id = 'e' * 32
+        session = flight_root / session_id
+        session.mkdir(parents=True)
+        folder = root / 'screenshots'
+        folder.mkdir()
+        historical = folder / 'before-start.png'
+        first = folder / 'first-accepted.png'
+        second = folder / 'second-pending.png'
+        historical.write_bytes(b'original startup baseline')
+        first.write_bytes(b'confirmed upload')
+        second.write_bytes(b'pending upload')
+        plan = SessionPlan(session, binding, (), False)
+        plan.save()
+        queue_owner = watch_queue.WatchQueueStore(
+            session / 'watch-drain.json', binding, folder, recursive,
+        )
+        queue_owner.initialize(None)
+        queue_owner.capture_initial([
+            watch_queue.observe_watch_source(historical, time.time()),
+        ])
+        queue_owner.reconcile([
+            watch_queue.observe_watch_source(first, time.time()),
+        ])
+        confirmed = queue_owner.head()
+        if confirmed is None:
+            raise AssertionError('The fixture did not admit its first photograph.')
+        queue_owner.update(
+            confirmed, state='acknowledged',
+            disposition='confirmed_by_receipt',
+        )
+        queue_owner.reconcile([
+            watch_queue.observe_watch_source(second, time.time()),
+        ])
+        arm_active_capture_scope(
+            root / 'config', session, binding, '', folder, recursive, session_id,
+        )
+        return flight_root, folder, plan, queue_owner
+
+    def test_unique_compatible_session_resumes_original_queue_and_boundary(self) -> None:
+        """Preserve receipt identity and append post-baseline photos in FIFO order.
+
+        Returns:
+            None: Read-only discovery retains the original journal; resumed
+                reconciliation assigns the next sequence without a new baseline.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            flight_root, folder, plan, _owner = self._build_open_session(root)
+            journal_path = plan.directory / 'watch-drain.json'
+            before = journal_path.read_bytes()
+            resume = watcher_desktop.inspect_direct_start_resume(
+                flight_root, 'b' * 64, '', folder, False,
+            )
+            self.assertIsNotNone(resume)
+            self.assertEqual(before, journal_path.read_bytes())
+            self.assertEqual(plan.session_id, resume[0].session_id)
+            resumed = resume[1]
+            items = resumed.items()
+            self.assertEqual([1, 2], [item.sequence for item in items])
+            self.assertEqual('confirmed_by_receipt', items[0].disposition)
+            self.assertEqual('acknowledged', items[0].state)
+            self.assertEqual([str(folder / 'second-pending.png')], resumed.data['pending'])
+            self.assertEqual([str(folder / 'before-start.png')], resumed.data['initial'])
+
+            later = folder / 'arrived-after-original-baseline.png'
+            later.write_bytes(b'new capture after the stalled interval')
+            added = resumed.reconcile([
+                watch_queue.observe_watch_source(later, time.time()),
+            ])
+            self.assertEqual(1, added)
+            final = watch_queue.WatchQueueStore.read_journal(journal_path)
+            self.assertEqual([1, 2, 3], [item['sequence'] for item in final['items']])
+            self.assertEqual(str(later), final['pending'][-1])
+            self.assertEqual([str(folder / 'before-start.png')], final['initial'])
+
+    def test_incompatible_policy_and_stopped_history_refuse_without_mutation(self) -> None:
+        """Keep conflicting and explicitly stopped queues untouched for review.
+
+        Returns:
+            None: The original bytes survive both recursion mismatch and Stop
+                refusal; no replacement baseline or queue is created.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            flight_root, folder, plan, owner = self._build_open_session(root)
+            journal_path = plan.directory / 'watch-drain.json'
+            before = journal_path.read_bytes()
+            with self.assertRaisesRegex(ValueError, 'folder policy'):
+                watcher_desktop.inspect_direct_start_resume(
+                    flight_root, 'b' * 64, '', folder, True,
+                )
+            self.assertEqual(before, journal_path.read_bytes())
+
+            owner.stop_and_retain(time.time())
+            stopped = journal_path.read_bytes()
+            with self.assertRaisesRegex(ValueError, 'stopped or need review'):
+                watcher_desktop.inspect_direct_start_resume(
+                    flight_root, 'b' * 64, '', folder, False,
+                )
+            self.assertEqual(stopped, journal_path.read_bytes())
+            self.assertNotEqual(before, stopped)
+
+    def test_unrelated_folder_has_no_resume_candidate(self) -> None:
+        """Leave a separate verified source eligible for an ordinary fresh start.
+
+        Returns:
+            None: A retained queue in another physical folder is not selected or
+                changed by direct-start matching.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            flight_root, _folder, plan, _owner = self._build_open_session(root)
+            separate = root / 'separate'
+            separate.mkdir()
+            before = (plan.directory / 'watch-drain.json').read_bytes()
+            self.assertIsNone(watcher_desktop.inspect_direct_start_resume(
+                flight_root, 'b' * 64, '', separate, False,
+            ))
+            self.assertEqual(before, (plan.directory / 'watch-drain.json').read_bytes())
+
+    def test_missing_source_witness_blocks_resume_without_changing_queue(self) -> None:
+        """Require durable physical source identity before restarting a journal.
+
+        Returns:
+            None: Missing active-scope evidence exposes Review and preserves the
+                exact queue bytes instead of guessing that path equality is enough.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            flight_root, folder, plan, _owner = self._build_open_session(root)
+            journal_path = plan.directory / 'watch-drain.json'
+            before = journal_path.read_bytes()
+            witness = (
+                root / 'config' / 'active-capture-scopes'
+                / (plan.session_id + '.json')
+            )
+            witness.unlink()
+            with self.assertRaisesRegex(ValueError, 'history could not be verified'):
+                watcher_desktop.inspect_direct_start_resume(
+                    flight_root, 'b' * 64, '', folder, False,
+                )
+            self.assertEqual(before, journal_path.read_bytes())
+
+    def test_different_gallery_binding_never_selects_retained_queue(self) -> None:
+        """Keep old-gallery queue evidence bound during an explicit Photos switch.
+
+        Returns:
+            None: The verified new target cannot select or rewrite a retained
+                session owned by the previous gallery binding.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            flight_root, folder, plan, _owner = self._build_open_session(root)
+            journal_path = plan.directory / 'watch-drain.json'
+            before = journal_path.read_bytes()
+            self.assertIsNone(watcher_desktop.inspect_direct_start_resume(
+                flight_root, 'c' * 64, '', folder, False,
+            ))
+            self.assertEqual(before, journal_path.read_bytes())
+
+    def test_later_completed_gallery_capture_blocks_old_open_resume(self) -> None:
+        """Reject an old zero-cutoff queue after a later gallery used its folder.
+
+        Returns:
+            None: Historical cross-gallery capture evidence blocks automatic
+                resume without changing either gallery's durable queue.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            flight_root, folder, plan, _owner = self._build_open_session(root)
+            old_path = plan.directory / 'watch-drain.json'
+            old_bytes = old_path.read_bytes()
+            old_row = watch_queue.WatchQueueStore.read_journal(old_path)
+            later_time = float(old_row['capture_started_at']) + 10.0
+            later_id = 'f' * 32
+            later_directory = flight_root / later_id
+            later_directory.mkdir()
+            later_plan = SessionPlan(
+                later_directory, 'c' * 64, (), False, completed=True,
+            )
+            later_plan.save()
+            later_queue = watch_queue.WatchQueueStore(
+                later_directory / 'watch-drain.json', 'c' * 64, folder, False,
+                clock=lambda: later_time,
+            )
+            later_queue.initialize([])
+            later_row = watch_queue.WatchQueueStore.read_journal(later_queue.path)
+            later_row['cutoff'] = later_time
+            later_row['frozen'] = True
+            later_row['completed'] = True
+            later_row['last_scan_at'] = later_time
+            later_row['last_change_at'] = later_time
+            state_store.atomic_write_json(later_queue.path, later_row)
+            later_bytes = later_queue.path.read_bytes()
+
+            with self.assertRaises(ValueError):
+                watcher_desktop.inspect_direct_start_resume(
+                    flight_root, 'b' * 64, '', folder, False,
+                )
+            self.assertEqual(old_bytes, old_path.read_bytes())
+            self.assertEqual(later_bytes, later_queue.path.read_bytes())
+
+    def test_failed_contextual_cutoff_keeps_old_owner_and_blocks_start(self) -> None:
+        """Keep the old owner attached when retained cutoff publication fails.
+
+        Returns:
+            None: Contextual startup raises before clearing the old owner or
+                allowing a replacement queue to be prepared.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            flight_root, folder, plan, _owner = self._build_open_session(root)
+            journal_path = plan.directory / 'watch-drain.json'
+            old_worker = SimpleNamespace(
+                is_alive=mock.Mock(return_value=True),
+                start_retained_stop_publication=mock.Mock(return_value=False),
+                _retained_stop_cutoff=1234.0,
+                _retained_stop_publishing=threading.Event(),
+                _retained_stop_publication_done=threading.Event(),
+                _retained_stop_durable=False,
+                _retained_stop_publication_error='synthetic_write_failure',
+                _queue=watch_queue.WatchQueueStore(
+                    journal_path, 'b' * 64, folder, False,
+                ),
+                drain_manifest=journal_path,
+            )
+            old_worker._retained_stop_publication_done.set()
+            capture = object.__new__(watcher_desktop.DesktopCapture)
+            capture.worker = old_worker
+            capture.recorder = None
+            capture.finalizer = None
+            capture._revocation_operation = None
+            capture._worker_transition = threading.RLock()
+            capture._start_cancel = None
+            capture.utc = SimpleNamespace(stop=mock.Mock())
+
+            with self.assertRaisesRegex(RuntimeError, 'not retained safely'):
+                capture._stop_previous_capture_for_start()
+
+            self.assertIs(old_worker, capture.worker)
+            old_worker.start_retained_stop_publication.assert_called_once_with()
+            capture.utc.stop.assert_not_called()
+
+    def test_changed_retained_journal_keeps_old_owner_attached(self) -> None:
+        """Refuse retirement when the journal identity changes after publication.
+
+        Returns:
+            None: A changed durable binding blocks contextual handoff and leaves
+                the exact prior worker attached for recovery.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            flight_root, folder, plan, _owner = self._build_open_session(root)
+            journal_path = plan.directory / 'watch-drain.json'
+            queue_owner = watch_queue.WatchQueueStore(
+                journal_path, 'b' * 64, folder, False,
+            )
+            row = watch_queue.WatchQueueStore.read_journal(journal_path)
+            row.update(retained_stop=True, cutoff=1234.0)
+            changed = dict(row, binding='c' * 64)
+            old_worker = SimpleNamespace(
+                # The worker exits after membership enters the initial owner
+                # snapshot, before the retained journal identity is checked.
+                is_alive=mock.Mock(side_effect=chain((True,), repeat(False))),
+                start_retained_stop_publication=mock.Mock(return_value=True),
+                _retained_stop_cutoff=1234.0,
+                _retained_stop_publishing=threading.Event(),
+                _retained_stop_publication_done=threading.Event(),
+                _retained_stop_durable=True,
+                _retained_stop_publication_error='',
+                _queue=queue_owner, drain_manifest=journal_path,
+            )
+            old_worker._retained_stop_publication_done.set()
+            capture = object.__new__(watcher_desktop.DesktopCapture)
+            capture.worker = old_worker
+            capture.recorder = None
+            capture.finalizer = None
+            capture._revocation_operation = None
+            capture._worker_transition = threading.RLock()
+            capture._start_cancel = None
+            capture.utc = SimpleNamespace(stop=mock.Mock())
+
+            with mock.patch.object(
+                watcher_desktop.WatchQueueStore, 'read_journal',
+                side_effect=(row, changed),
+            ) as read_journal, self.assertRaisesRegex(
+                RuntimeError, 'changed before its stop',
+            ):
+                capture._stop_previous_capture_for_start()
+
+            self.assertIs(old_worker, capture.worker)
+            old_worker.start_retained_stop_publication.assert_called_once_with()
+            self.assertEqual(2, read_journal.call_count)
+            self.assertEqual(
+                [mock.call(journal_path), mock.call(journal_path)],
+                read_journal.call_args_list,
+            )
 
 
 class DesktopCaptureRevocationTests(unittest.TestCase):
@@ -665,6 +1071,8 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
                 _keep_sources_after_stop=False,
                 _producer_stop=threading.Event(),
                 _producer_wake=threading.Event(),
+                _producer_supervisor_wake=threading.Event(),
+                _producer_control_lock=threading.Lock(),
                 _diagnostic_phase='upload',
                 _set_diagnostic_phase=mock.Mock(),
                 _transport_active=threading.Event(),
@@ -677,6 +1085,11 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
             active_worker._force_finish_operation_id = 0
             active_worker._set_lifecycle_phase = mock.Mock()
             active_worker._publish_lifecycle_projection_safely = mock.Mock()
+            active_worker._signal_producer_wake = (
+                watcher_workers.WatcherThread._signal_producer_wake.__get__(
+                    active_worker, watcher_workers.WatcherThread,
+                )
+            )
             active_worker.begin_force_finish_publication = (
                 watcher_workers.WatcherThread.begin_force_finish_publication.__get__(
                     active_worker, watcher_workers.WatcherThread,
@@ -821,6 +1234,8 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
                 _keep_sources_after_stop=False,
                 _producer_stop=threading.Event(),
                 _producer_wake=threading.Event(),
+                _producer_supervisor_wake=threading.Event(),
+                _producer_control_lock=threading.Lock(),
                 _diagnostic_phase='upload',
                 _set_diagnostic_phase=mock.Mock(),
                 _transport_active=threading.Event(),
@@ -833,6 +1248,11 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
             active_worker._force_finish_operation_id = 0
             active_worker._set_lifecycle_phase = mock.Mock()
             active_worker._publish_lifecycle_projection_safely = mock.Mock()
+            active_worker._signal_producer_wake = (
+                watcher_workers.WatcherThread._signal_producer_wake.__get__(
+                    active_worker, watcher_workers.WatcherThread,
+                )
+            )
             active_worker.begin_force_finish_publication = (
                 watcher_workers.WatcherThread.begin_force_finish_publication.__get__(
                     active_worker, watcher_workers.WatcherThread,
@@ -1021,6 +1441,8 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
                 _keep_sources_after_stop=False,
                 _producer_stop=threading.Event(),
                 _producer_wake=threading.Event(),
+                _producer_supervisor_wake=threading.Event(),
+                _producer_control_lock=threading.Lock(),
                 _diagnostic_phase='upload',
                 _set_diagnostic_phase=mock.Mock(),
                 _transport_active=threading.Event(),
@@ -1033,6 +1455,11 @@ class DesktopCaptureRevocationTests(unittest.TestCase):
             active_worker._force_finish_operation_id = 0
             active_worker._set_lifecycle_phase = mock.Mock()
             active_worker._publish_lifecycle_projection_safely = mock.Mock()
+            active_worker._signal_producer_wake = (
+                watcher_workers.WatcherThread._signal_producer_wake.__get__(
+                    active_worker, watcher_workers.WatcherThread,
+                )
+            )
             active_worker.begin_force_finish_publication = (
                 watcher_workers.WatcherThread.begin_force_finish_publication.__get__(
                     active_worker, watcher_workers.WatcherThread,

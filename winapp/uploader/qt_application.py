@@ -61,7 +61,8 @@ from .qt_update import QtUpdater
 from .state_store import ActivityWriter, JobStateStore
 from .support_report import (
     build_support_report, format_live_support_snapshot,
-    format_utc_preference_support, redact_support_text, save_support_report,
+    format_utc_preference_support, format_watch_incident_support,
+    redact_support_text, save_support_report,
 )
 from .translation_catalog.watcher_translation_catalog import recovery_text
 from .ui_layout import (
@@ -530,6 +531,8 @@ class QtWindow(QMainWindow):
         self._tray: QSystemTrayIcon | None = None
         self._import_menu_actions: list[QAction] = []
         self._capture_menu_actions: list[QAction] = []
+        self._tray_start_watcher_action: QAction | None = None
+        self._tray_finish_watcher_action: QAction | None = None
         self._layout: ViewLayoutState | None = None
         name = gettext("PHP Gallery uploader")
         self.setWindowTitle(f"{name} {version}")
@@ -1742,12 +1745,16 @@ class QtWindow(QMainWindow):
             gettext('Pause/resume current import'), self._toggle_tray_import,
         ))
         menu.addSeparator()
+        self._tray_start_watcher_action = menu.addAction(
+            gettext('Start Watcher'), self._start_watcher_from_tray,
+        )
+        self._tray_finish_watcher_action = menu.addAction(
+            gettext('Finish Watcher'), self._finish_watcher_from_header,
+        )
         self._capture_menu_actions.extend((
-            menu.addAction(gettext('Start watching'), lambda: (
-                self.capture.start_button.click() if self.capture is not None else None
-            )),
-            menu.addAction(gettext('Stop watching'), self._finish_watcher_from_header),
+            self._tray_start_watcher_action, self._tray_finish_watcher_action,
         ))
+        menu.aboutToShow.connect(self._refresh_tray_capture_actions)
         if not self.ai.isHidden():
             menu.addAction(gettext('Start AI metadata worker'), self._start_tray_ai)
             menu.addAction(gettext('Stop AI metadata worker'), self.ai.stop)
@@ -1758,6 +1765,43 @@ class QtWindow(QMainWindow):
         tray.activated.connect(self._tray_activated)
         tray.show()
         self._tray = tray
+
+    def _start_watcher_from_tray(self) -> None:
+        """Send the tray Start through the same guarded Watcher lifecycle.
+
+        Returns:
+            None: Admits Start only through the current Qt capture owner.
+        """
+        if self.capture is not None:
+            self.capture.start()
+
+    def _refresh_tray_capture_actions(self) -> None:
+        """Mirror current Watcher page controls when the native menu opens.
+
+        Returns:
+            None: Keeps tray captions and enabled states aligned with the page.
+        """
+        capture = self.capture
+        start = self._tray_start_watcher_action
+        finish = self._tray_finish_watcher_action
+        if capture is None:
+            if start is not None:
+                start.setEnabled(False)
+                start.setVisible(False)
+            if finish is not None:
+                finish.setEnabled(False)
+            return
+        if start is not None:
+            start.setText(capture.start_button.text())
+            start.setVisible(not capture.start_button.isHidden())
+            start.setEnabled(
+                not capture.start_button.isHidden() and capture.start_button.isEnabled(),
+            )
+        if finish is not None:
+            finish.setText(capture.finish_button.text())
+            finish.setEnabled(
+                not capture.finish_button.isHidden() and capture.finish_button.isEnabled(),
+            )
 
     def _open_tray_update(self) -> None:
         """Restore the native window before presenting the shared updater.
@@ -2441,8 +2485,14 @@ class QtWindow(QMainWindow):
             'runtime': 'installed' if getattr(sys, 'frozen', False) else 'source',
         }
 
-    def _current_live_support_diagnostic(self) -> str:
+    def _current_live_support_diagnostic(
+        self, *, include_incident_history: bool = True,
+    ) -> str:
         """Capture fixed owner states and the cached Watcher health projection.
+
+        Args:
+            include_incident_history (bool): Whether to append the current
+                in-memory history section to the captured diagnostic.
 
         Returns:
             str: Current redacted-schema diagnostic text with no owner I/O.
@@ -2479,11 +2529,17 @@ class QtWindow(QMainWindow):
             ),
             'updater': 'active' if self.updater.busy() else 'idle',
         }
-        return '\n'.join((
+        parts = [
             f'WinApp: {self.version}',
             f'Qt: {qVersion()} ({QApplication.platformName()})',
             f'Qt Quick API: {self.graphics_api()}',
             format_live_support_snapshot(states, health),
+        ]
+        if include_incident_history:
+            parts.append(format_watch_incident_support(
+                self.profile,
+            ))
+        parts.extend((
             format_utc_preference_support(
                 getattr(capture.commands, 'utc_preference', None)
                 if capture is not None else None,
@@ -2493,6 +2549,7 @@ class QtWindow(QMainWindow):
             if recovery is not None else 'Local profile recheck: idle',
             self.updater.support_snapshot(),
         ))
+        return '\n'.join(parts)
 
     def _open_log(self) -> None:
         """Open the existing local rotating log through the platform shell.
@@ -2550,13 +2607,17 @@ class QtWindow(QMainWindow):
         Returns:
             None: Starts the latest bounded local read with no network activity.
         """
-        diagnostic = self._current_live_support_diagnostic()
+        diagnostic = self._current_live_support_diagnostic(
+            include_incident_history=False,
+        )
+        cached_incidents = format_watch_incident_support(self.profile)
+        preview_diagnostic = '\n'.join((diagnostic, cached_incidents))
         runtime = self._support_runtime_snapshot()
         if self._support_status is not None:
             self._support_status.setText(gettext('Loading…'))
         if self._support_preview is not None:
             self._support_preview.setPlainText(
-                build_support_report(diagnostic, {}, runtime),
+                build_support_report(preview_diagnostic, {}, runtime),
             )
 
         def collect(cancelled: Event, publish: Callable[[str], None]) -> None:
@@ -2571,8 +2632,12 @@ class QtWindow(QMainWindow):
             if cancelled.is_set():
                 return
             values = self._runtime_settings.load() if self._runtime_settings is not None else {}
+            incidents = format_watch_incident_support(
+                self.profile, include_disk=True,
+            )
             report = build_support_report(
-                diagnostic, values, runtime, self.profile / 'watcher.log',
+                '\n'.join((diagnostic, incidents)),
+                values, runtime, self.profile / 'watcher.log',
                 secrets=(str(values.get('api_key', '')),),
             )
             if not cancelled.is_set():

@@ -13,6 +13,7 @@
 
 import copy
 import errno
+import ctypes
 import hashlib
 import json
 import os
@@ -144,6 +145,151 @@ class WatchQueueTests(unittest.TestCase):
         path.write_bytes(content)
         return replace(observe_watch_source(path, self.now),
                        captured_at=captured, born_at=captured)
+
+    def test_windows_directory_signal_wait_failed_closes_and_requests_scan(self) -> None:
+        """Treat unsigned WAIT_FAILED as an immediate scan and close the handle.
+
+        Returns:
+            None: The exact unsigned failure code is retained and polling is inert.
+        """
+        class FakeKernel:
+            """Record native wait and close calls for one synthetic handle."""
+
+            def __init__(self) -> None:
+                """Initialize successful handle creation and tracked cleanup.
+
+                Returns:
+                    None: Sets the synthetic calls and empty closure ledger.
+                """
+                self.closed: list[int] = []
+                self.FindFirstChangeNotificationW = lambda *args: 17
+                self.FindNextChangeNotification = lambda handle: True
+                self.FindCloseChangeNotification = lambda handle: self._close(handle)
+                self.WaitForSingleObject = lambda handle, timeout: 0xFFFFFFFF
+
+            def _close(self, handle: int) -> bool:
+                """Record closure of the producer-owned signal handle.
+
+                Args:
+                    handle (int): Synthetic notification handle.
+
+                Returns:
+                    bool: Whether native closure succeeded.
+                """
+                self.closed.append(handle)
+                return True
+
+        class FakeCtypes:
+            """Supply only the native symbols consumed during signal creation."""
+
+            c_void_p = ctypes.c_void_p
+
+            @staticmethod
+            def WinDLL(name: str, use_last_error: bool) -> FakeKernel:
+                """Return the controlled kernel adapter.
+
+                Args:
+                    name (str): Requested native library.
+                    use_last_error (bool): Whether last-error tracking is enabled.
+
+                Returns:
+                    FakeKernel: Synthetic kernel adapter.
+                """
+                return kernel
+
+            @staticmethod
+            def get_last_error() -> int:
+                """Return the unsigned error captured by this fixture.
+
+                Returns:
+                    int: Synthetic Windows error code.
+                """
+                return 0xC0000008
+
+        kernel = FakeKernel()
+        platform = SimpleNamespace(name='nt')
+        ctypes_adapter = FakeCtypes()
+        with (mock.patch.object(watch_discovery, 'os', platform),
+              mock.patch.object(watch_discovery, 'ctypes', ctypes_adapter)):
+            signal = watch_discovery.WatchDirectorySignal(self.folder, False)
+            self.assertIs(kernel.WaitForSingleObject.restype, watch_discovery.wintypes.DWORD)
+            self.assertTrue(signal.changed())
+            self.assertTrue(signal.failed)
+            self.assertEqual(0xC0000008, signal.failure_code)
+            self.assertEqual([17], kernel.closed)
+            self.assertFalse(signal.changed())
+
+    def test_windows_directory_signal_rearm_failure_closes_and_requests_scan(self) -> None:
+        """Close after failed native rearm while preserving periodic discovery.
+
+        Returns:
+            None: The notification prompts one scan and later polls remain inert.
+        """
+        class FakeKernel:
+            """Return a pending event followed by a failed rearm."""
+
+            def __init__(self) -> None:
+                """Initialize the owned handle and closure ledger.
+
+                Returns:
+                    None: Sets the synthetic rearm failure and closure ledger.
+                """
+                self.closed: list[int] = []
+                self.FindFirstChangeNotificationW = lambda *args: 23
+                self.FindNextChangeNotification = lambda handle: False
+                self.FindCloseChangeNotification = lambda handle: self._close(handle)
+                self.WaitForSingleObject = lambda handle, timeout: 0
+
+            def _close(self, handle: int) -> bool:
+                """Record closure of the producer-owned signal handle.
+
+                Args:
+                    handle (int): Synthetic notification handle.
+
+                Returns:
+                    bool: Whether native closure succeeded.
+                """
+                self.closed.append(handle)
+                return True
+
+        class FakeCtypes:
+            """Supply the controlled native kernel and last-error lookup."""
+
+            c_void_p = ctypes.c_void_p
+
+            @staticmethod
+            def WinDLL(name: str, use_last_error: bool) -> FakeKernel:
+                """Return the controlled kernel adapter.
+
+                Args:
+                    name (str): Requested native library.
+                    use_last_error (bool): Whether last-error tracking is enabled.
+
+                Returns:
+                    FakeKernel: Synthetic kernel adapter.
+                """
+                return kernel
+
+            @staticmethod
+            def get_last_error() -> int:
+                """Return the synthetic rearm error.
+
+                Returns:
+                    int: Windows error code for the failed rearm.
+                """
+                return 6
+
+        kernel = FakeKernel()
+        platform = SimpleNamespace(name='nt')
+        ctypes_adapter = FakeCtypes()
+        with (mock.patch.object(watch_discovery, 'os', platform),
+              mock.patch.object(watch_discovery, 'ctypes', ctypes_adapter)):
+            signal = watch_discovery.WatchDirectorySignal(self.folder, True)
+            self.assertTrue(signal.changed())
+            self.assertTrue(signal.failed)
+            self.assertEqual(6, signal.failure_code)
+            self.assertEqual([23], kernel.closed)
+            self.assertFalse(signal.changed())
 
     def test_capacity_handoff_survives_queue_retirement_and_blocks_overlapping_scope(self) -> None:
         """Keep overflow sources discoverable after their old journal is closed.

@@ -9,13 +9,12 @@
 
 """Toolkit-independent capture admission and presentation contracts."""
 
-from collections import OrderedDict
 from contextlib import ExitStack
 from dataclasses import dataclass
 import math
 from pathlib import Path
 from queue import Full, Queue
-from threading import Event, Lock, Thread
+from threading import Event, Lock
 from typing import Callable, Literal, Protocol
 
 from ..discovery import inspect_folder_counts
@@ -43,120 +42,28 @@ CaptureEvent = tuple[str, str] | dict[str, object]
 CaptureEvents = Queue[CaptureEvent]
 
 
+@dataclass(frozen=True)
+class ContextualWatcherTarget:
+    """Bind Photos' prior menu target to its explicitly selected destination.
+
+    Attributes:
+        previous_target (tuple[str, int, int] | None): Exact linked target
+            captured when the menu opened, or None when no target was visible.
+        selected_target (tuple[str, int, int]): Exact linked destination
+            selected by the operator in that menu.
+    """
+
+    previous_target: tuple[str, int, int] | None
+    selected_target: tuple[str, int, int]
+
+
 class WatchFolderRequired(ValueError):
     """Signal that Qt needs a usable source folder before starting Watcher."""
 
 
-class TkCaptureEventQueue(Queue[CaptureEvent]):
-    """Coalesce only current Watcher queue projections for the Tk consumer."""
+class WatcherSwitchNeedsReview(RuntimeError):
+    """Require review of the prior queue before Photos can switch galleries."""
 
-    def __init__(self) -> None:
-        """Create an unbounded control FIFO with one replaceable snapshot slot.
-
-        Returns:
-            None: Initializes Queue-compatible storage and no current worker.
-        """
-        super().__init__()
-        self._current_worker: Thread | None = None
-        self._watch_queue_observation: object | None = None
-
-    def _init(self, maxsize: int) -> None:
-        """Use keyed FIFO storage to remove one observation without a scan.
-
-        Args:
-            maxsize (int): Standard Queue capacity, unbounded for this owner.
-        Returns:
-            None: Allocates the initially empty event storage.
-        """
-        self.queue: OrderedDict[object, CaptureEvent] = OrderedDict()
-
-    def _put(self, item: CaptureEvent) -> None:
-        """Append a lossless control while the Queue lock is held.
-
-        Args:
-            item (CaptureEvent): Event handed to the regular Queue producer.
-        Returns:
-            None: Retains the exact event at the end of the FIFO.
-        """
-        self.queue[object()] = item
-
-    def _get(self) -> CaptureEvent:
-        """Consume the oldest event while the Queue lock is held.
-
-        Returns:
-            CaptureEvent: The next lossless control or current snapshot.
-        """
-        key, event = self.queue.popitem(last=False)
-        if key is self._watch_queue_observation:
-            self._watch_queue_observation = None
-        return event
-
-    def set_current_worker(self, worker: Thread | None) -> None:
-        """Bind coalescing to the exact worker currently presented by Tk.
-
-        Args:
-            worker (Thread | None): Current Watcher thread identity, or None
-                while no worker owns the Watcher presentation.
-        Returns:
-            None: Removes any queued projection belonging to a retired worker.
-        """
-        with self.not_full:
-            if worker is self._current_worker:
-                return
-            self._current_worker = worker
-            prior = self._watch_queue_observation
-            if prior is not None:
-                del self.queue[prior]
-                self._watch_queue_observation = None
-                self.unfinished_tasks -= 1
-                if self.unfinished_tasks == 0:
-                    self.all_tasks_done.notify_all()
-
-    def offer_observation(self, event: CaptureEvent) -> bool:
-        """Coalesce only a current worker's replaceable queue projection.
-
-        Args:
-            event (CaptureEvent): Watcher projection or ordinary event. Other
-                event types are retained losslessly in the control FIFO.
-        Returns:
-            bool: True if handled without backpressure. Obsolete projections
-                are discarded as stale, not because the queue reached capacity.
-        """
-        if not self._is_watch_queue_event(event):
-            self.put_nowait(event)
-            return True
-        payload = event.get('payload')
-        worker = payload.get('worker') if isinstance(payload, dict) else None
-        with self.not_full:
-            if worker is not self._current_worker:
-                return True
-            prior = self._watch_queue_observation
-            if prior is None:
-                self.unfinished_tasks += 1
-            else:
-                del self.queue[prior]
-            key = object()
-            self.queue[key] = event
-            self._watch_queue_observation = key
-            self.not_empty.notify()
-            return True
-
-    @staticmethod
-    def _is_watch_queue_event(event: CaptureEvent) -> bool:
-        """Identify the sole event whose current projection is replaceable.
-
-        Args:
-            event (CaptureEvent): Event emitted by a Watcher producer.
-        Returns:
-            bool: True only for the current queue snapshot kind.
-        """
-        payload = event.get('payload') if isinstance(event, dict) else None
-        return (
-            isinstance(event, dict)
-            and event.get('kind') == 'watch_queue'
-            and isinstance(payload, dict)
-            and payload.get('worker') is not None
-        )
 
 class CaptureEventMailbox(Queue[CaptureEvent]):
     """Keep replaceable UI telemetry out of reserved control capacity.
@@ -233,8 +140,8 @@ def offer_capture_observation(events: CaptureEvents, event: CaptureEvent) -> boo
     """Offer replaceable presentation data without waiting for the GUI.
 
     Args:
-        events (CaptureEvents): Tk coalescing queue, bounded Qt mailbox, or
-            an ordinary Queue-compatible event destination.
+        events (CaptureEvents): Bounded Qt mailbox or an ordinary
+            Queue-compatible event destination.
         event (CaptureEvent): Status or current queue projection, not a command
             completion or decision result.
     Returns:
@@ -281,12 +188,12 @@ class CaptureStatus:
     phase: str = 'idle'
     alive: bool = False
     # Type: bool. Units: worker state. Scope: one Watcher worker thread.
-    # Consumers: Qt shell monitor. Rationale: Match Tk's actual worker test,
+    # Consumers: Qt shell monitor. Rationale: Reflect the actual worker state
     # without conflating UTC or finalizer ownership with Watcher activity.
     watcher_worker_active: bool = False
     # Type: bool. Units: command availability. Scope: current Watcher and
     # finalizer admission fence. Consumers: Qt Watcher Stop controls.
-    # Rationale: Match Tk's worker-live and pre-server-request guard.
+    # Rationale: Preserve the worker-live and pre-server-request guard.
     interrupt_available: bool = False
     capturing: bool = False
     finishing: bool = False
@@ -362,7 +269,7 @@ class CaptureStatus:
 def watcher_interrupt_available(
     watcher_active: bool, server_request_sent: bool,
 ) -> bool:
-    """Match Tk's Stop action to its live-worker and request boundary.
+    """Match Stop availability to its live-worker and request boundary.
 
     Args:
         watcher_active (bool): Whether the actual Watcher worker is alive.
@@ -746,6 +653,7 @@ class CaptureCommands(Protocol):
 
     def start_contextual(
         self, prepare_target: Callable[[Event], LinkedUploadTarget], cancelled: Event,
+        contextual_target: ContextualWatcherTarget | tuple[str, int, int] | None = None,
     ) -> None:
         """Start Watcher with a registered temporary key for this Photos gallery.
 
@@ -754,6 +662,9 @@ class CaptureCommands(Protocol):
                 selects the exact gallery and registers its temporary key after
                 the previous Watcher writer has stopped.
             cancelled (Event): The current Photos action's cancellation signal.
+            contextual_target (ContextualWatcherTarget | tuple[str, int, int] | None):
+                Menu-time prior and selected identities, an older selected-only
+                identity, or None for a compatible caller without a witness.
         Returns:
             None: Transfers the key to the admitted worker when startup succeeds.
         """

@@ -54,11 +54,6 @@ on:
         required: false
         type: boolean
         default: false
-      watcher_workload_baseline:
-        description: Optional full ancestor SHA for isolated pre-fix liveness workload replay
-        required: false
-        type: string
-        default: ''
       source_contract_candidate:
         description: Optional full source SHA to audit in the source-contracts profile
         required: false
@@ -74,7 +69,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: winapp-diagnostics-${{ github.ref }}-${{ inputs.profile }}${{ inputs.profile == 'watcher-recovery' && inputs.watcher_liveness && '-liveness' || '' }}${{ inputs.profile == 'watcher-recovery' && inputs.watcher_capacity_benchmark && '-capacity' || '' }}${{ inputs.watcher_workload_baseline != '' && '-baseline-replay' || '' }}
+  group: winapp-diagnostics-${{ github.ref }}-${{ inputs.profile }}${{ inputs.profile == 'watcher-recovery' && inputs.watcher_liveness && '-liveness' || '' }}${{ inputs.profile == 'watcher-recovery' && inputs.watcher_capacity_benchmark && '-capacity' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -507,8 +502,10 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       PHP_GALLERY_AUDIT_WINAPP_WINDOWS_MODE: ${{ matrix.segment || '' }}
-      # Keep the updater source-checkout fixture clean in UI regression runs.
-      PYTHONDONTWRITEBYTECODE: ${{ inputs.profile == 'ui-regression' && '1' || '' }}
+      PHP_GALLERY_REQUIRE_QT: '1'
+      PHP_GALLERY_WINAPP_SOURCE_PROFILE: pyside6
+      # Both complete profiles run the updater source-checkout fixture.
+      PYTHONDONTWRITEBYTECODE: '1'
     # Purpose: Bound provisioning and the complete central partitioned suite.
     # Type: int. Units: minutes. Scope: one OS verification job.
     # Consumers: Actions timeout. Rationale: 15 covers setup and the existing
@@ -543,10 +540,10 @@ jobs:
         with:
           php-version: '8.5'
           coverage: none
-      - name: Install declared companion dependencies
-        run: python -m pip install --disable-pip-version-check -r winapp/requirements-core.txt
+      - name: Install declared companion and Qt dependencies
+        run: python -m pip install --disable-pip-version-check -r winapp/requirements.txt
       - name: Provision the Linux Qt display
-        if: inputs.profile == 'ui-regression' && runner.os == 'Linux'
+        if: (inputs.profile == 'ui-regression' || inputs.profile == 'watcher-recovery') && runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb xauth libegl1 libgl1 libx11-xcb1 \
@@ -557,6 +554,7 @@ jobs:
         if: inputs.profile == 'ui-regression' && runner.os == 'Linux'
         env:
           PHP_GALLERY_PYTHON: ${{ steps.python.outputs.python-path }}
+          PHP_GALLERY_AUDIT_WINAPP_LINUX_QT_SPLIT: '1'
         run: xvfb-run -a php scripts/audit.php --suite=winapp-partitioned
       - name: Run central WinApp discovery on Windows
         if: inputs.profile == 'ui-regression' && runner.os == 'Windows'
@@ -564,8 +562,18 @@ jobs:
           PHP_GALLERY_PYTHON: ${{ steps.python.outputs.python-path }}
           PHP_GALLERY_WATCH_RECOVERY_QA_DIR: cache/test-audit/watch-recovery
         run: php scripts/audit.php --suite=winapp-partitioned
-      - name: Run complete central WinApp recovery discovery
-        if: inputs.profile == 'watcher-recovery'
+      - name: Run complete central WinApp recovery discovery on Linux
+        if: inputs.profile == 'watcher-recovery' && runner.os == 'Linux'
+        env:
+          PHP_GALLERY_PYTHON: ${{ steps.python.outputs.python-path }}
+          PHP_GALLERY_REQUIRE_PILLOW: '1'
+          PHP_GALLERY_BROWSER: disabled
+          GALLERY_WORKFLOW_BROWSER: disabled
+          PHP_GALLERY_WATCH_RECOVERY_QA_DIR: cache/test-audit/watch-recovery
+          PHP_GALLERY_AUDIT_WINAPP_LINUX_QT_SPLIT: '1'
+        run: xvfb-run -a php scripts/audit.php --suite=winapp-partitioned
+      - name: Run complete central WinApp recovery discovery on Windows
+        if: inputs.profile == 'watcher-recovery' && runner.os == 'Windows'
         env:
           PHP_GALLERY_PYTHON: ${{ steps.python.outputs.python-path }}
           PHP_GALLERY_REQUIRE_PILLOW: '1'
@@ -627,6 +635,8 @@ jobs:
     env:
       PHP_GALLERY_AUDIT_WINAPP_WINDOWS_MODE: collect
       PHP_GALLERY_AUDIT_WINAPP_WINDOWS_ARTIFACTS: cache/winapp-windows-evidence
+      PHP_GALLERY_REQUIRE_QT: '1'
+      PHP_GALLERY_WINAPP_SOURCE_PROFILE: pyside6
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
       - uses: actions/checkout@v7.0.1
@@ -656,7 +666,7 @@ jobs:
           php-version: '8.5'
           coverage: none
       - name: Install dependencies for exact Windows inventory discovery
-        run: python -m pip install --disable-pip-version-check -r winapp/requirements-core.txt
+        run: python -m pip install --disable-pip-version-check -r winapp/requirements.txt
       - name: Read both original source-bound Windows artifacts
         uses: actions/download-artifact@v8.0.1
         with:
@@ -740,7 +750,7 @@ jobs:
 
   watcher-liveness-native:
     name: Focused native Watcher liveness (Windows Qt, ${{ matrix.partition }})
-    if: inputs.profile == 'watcher-recovery' && inputs.watcher_liveness && !inputs.watcher_capacity_benchmark && inputs.watcher_workload_baseline == ''
+    if: inputs.profile == 'watcher-recovery' && inputs.watcher_liveness && !inputs.watcher_capacity_benchmark
     runs-on: windows-2025
     # Purpose: Bound exact selected regressions and native display setup.
     # Type: int. Units: minutes. Scope: one disposable Windows liveness job.
@@ -819,195 +829,6 @@ jobs:
           # Type: int. Units: days. Scope: exact-SHA focused liveness evidence.
           # Consumers: source review. Rationale: reuse the existing recovery
           # artifact window for review of diagnostics and native screenshots.
-          retention-days: 7
-
-  watcher-workload-baseline:
-    name: Watcher liveness workload on pinned runtime
-    if: inputs.watcher_workload_baseline != '' && inputs.profile == 'watcher-recovery' && inputs.watcher_liveness && !inputs.watcher_capacity_benchmark
-    runs-on: windows-2025
-    # Purpose: Bound one isolated pre-fix runtime replay and its native display setup.
-    # Type: int. Units: minutes. Scope: one disposable Windows replay job.
-    # Consumers: Actions timeout. Rationale: The same 15-minute budget as the
-    # candidate liveness job bounds setup and the existing audit suite.
-    timeout-minutes: 15
-    env:
-      PHP_GALLERY_REQUIRE_PILLOW: '1'
-      PHP_GALLERY_REQUIRE_QT: '1'
-      PHP_GALLERY_WINAPP_SOURCE_PROFILE: pyside6
-      PHP_GALLERY_BROWSER: disabled
-      GALLERY_WORKFLOW_BROWSER: disabled
-      PHP_GALLERY_WATCH_RECOVERY_QA_DIR: ${{ github.workspace }}/cache/watcher-workload-baseline/runtime/cache/watcher-liveness/recovery
-      PHP_GALLERY_QT_ARTIFACT_DIR: ${{ github.workspace }}/cache/watcher-workload-baseline/runtime/cache/watcher-liveness/qt
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Validate replay scope and pinned ancestor
-        shell: pwsh
-        env:
-          EXPECTED_CANDIDATE_SHA: ${{ github.sha }}
-          WATCHER_WORKLOAD_BASELINE: ${{ inputs.watcher_workload_baseline }}
-          WATCHER_PROFILE: ${{ inputs.profile }}
-          WATCHER_LIVENESS: ${{ inputs.watcher_liveness }}
-        run: |
-          if ($env:WATCHER_PROFILE -ne 'watcher-recovery' -or $env:WATCHER_LIVENESS -ne 'true') {
-            throw 'Baseline workload replay is valid only with watcher-recovery and watcher_liveness.'
-          }
-          if ($env:WATCHER_WORKLOAD_BASELINE -notmatch '^[0-9a-f]{40}$') {
-            throw 'Watcher workload baseline must be a full lowercase commit SHA.'
-          }
-          $candidateSha = (git rev-parse HEAD).Trim()
-          if ($LASTEXITCODE -ne 0 -or $candidateSha -ne $env:EXPECTED_CANDIDATE_SHA) {
-            throw 'The replay candidate checkout does not match GITHUB_SHA.'
-          }
-          if ($env:WATCHER_WORKLOAD_BASELINE -eq $candidateSha) {
-            throw 'Watcher workload baseline must be a strict ancestor of the candidate SHA.'
-          }
-          git cat-file -e "$($env:WATCHER_WORKLOAD_BASELINE)^{commit}"
-          if ($LASTEXITCODE -ne 0) {
-            throw 'Watcher workload baseline commit is unavailable in candidate history.'
-          }
-          git merge-base --is-ancestor $env:WATCHER_WORKLOAD_BASELINE $candidateSha
-          if ($LASTEXITCODE -ne 0) {
-            throw 'Watcher workload baseline must be an ancestor of the candidate SHA.'
-          }
-      - uses: actions/checkout@v7.0.1
-        with:
-          ref: ${{ inputs.watcher_workload_baseline }}
-          path: cache/watcher-workload-baseline/runtime
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Copy only candidate workload fixture and seal replay identity
-        id: prepare-replay
-        shell: pwsh
-        env:
-          EXPECTED_CANDIDATE_SHA: ${{ github.sha }}
-          WATCHER_WORKLOAD_BASELINE: ${{ inputs.watcher_workload_baseline }}
-        run: |
-          $runtimeRoot = Join-Path $env:GITHUB_WORKSPACE 'cache/watcher-workload-baseline/runtime'
-          $fixtureRelative = 'winapp/tests/test_watcher_liveness_workload.py'
-          $candidateFixture = Join-Path $env:GITHUB_WORKSPACE $fixtureRelative
-          $baselineFixture = Join-Path $runtimeRoot $fixtureRelative
-          if ((git -C $runtimeRoot rev-parse HEAD).Trim() -ne $env:WATCHER_WORKLOAD_BASELINE) {
-            throw 'Disposable runtime checkout does not match the selected baseline SHA.'
-          }
-          if (@(git -C $runtimeRoot status --porcelain).Count -ne 0) {
-            throw 'Disposable runtime checkout was not clean before fixture replacement.'
-          }
-          $candidateFixtureSha = (Get-FileHash -LiteralPath $candidateFixture -Algorithm SHA256).Hash.ToLowerInvariant()
-          $baselineFixtureSha = (Get-FileHash -LiteralPath $baselineFixture -Algorithm SHA256).Hash.ToLowerInvariant()
-          Copy-Item -LiteralPath $candidateFixture -Destination $baselineFixture -Force
-          $copiedFixtureSha = (Get-FileHash -LiteralPath $baselineFixture -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($copiedFixtureSha -ne $candidateFixtureSha) {
-            throw 'Copied workload fixture does not match the candidate fixture bytes.'
-          }
-          $otherTrackedChanges = @(git -C $runtimeRoot diff --name-only $env:WATCHER_WORKLOAD_BASELINE -- . ':(exclude)winapp/tests/test_watcher_liveness_workload.py')
-          if ($LASTEXITCODE -ne 0 -or $otherTrackedChanges.Count -ne 0) {
-            throw 'Replay changed tracked runtime bytes outside the selected workload fixture.'
-          }
-          $runtimeChanges = @(git -C $runtimeRoot diff --name-only $env:WATCHER_WORKLOAD_BASELINE -- winapp/uploader)
-          if ($LASTEXITCODE -ne 0 -or $runtimeChanges.Count -ne 0) {
-            throw 'Pinned WinApp uploader runtime differs from its exact baseline checkout.'
-          }
-          $fixtureChanges = @(git -C $runtimeRoot diff --name-only $env:WATCHER_WORKLOAD_BASELINE -- $fixtureRelative)
-          if ($LASTEXITCODE -ne 0 -or $fixtureChanges.Count -ne 1 -or $fixtureChanges[0] -ne $fixtureRelative) {
-            throw 'Replay fixture replacement is not the only tracked change.'
-          }
-          $proofDirectory = Join-Path $env:GITHUB_WORKSPACE 'cache/watcher-workload-baseline'
-          New-Item -ItemType Directory -Path $proofDirectory -Force | Out-Null
-          $proof = [ordered]@{
-            candidate_sha = $env:EXPECTED_CANDIDATE_SHA
-            baseline_runtime_sha = $env:WATCHER_WORKLOAD_BASELINE
-            candidate_fixture_path = $fixtureRelative
-            candidate_fixture_sha256 = $candidateFixtureSha
-            baseline_fixture_sha256 = $baselineFixtureSha
-            copied_fixture_sha256 = $copiedFixtureSha
-            other_tracked_bytes_match_baseline = $true
-            uploader_runtime_matches_baseline = $true
-            central_suite = 'winapp-watcher-liveness'
-            outcome_is_baseline_diagnostic_only = $true
-          }
-          $proofJson = $proof | ConvertTo-Json -Depth 4
-          $proofPath = Join-Path $proofDirectory 'replay-proof.json'
-          [System.IO.File]::WriteAllText($proofPath, $proofJson, [System.Text.UTF8Encoding]::new($false))
-          "fixture_sha=$candidateFixtureSha" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-      - uses: actions/setup-python@v6
-        id: python
-        with:
-          python-version: '3.14'
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.5'
-          coverage: none
-      - name: Install pinned runtime source and native Qt dependencies
-        shell: pwsh
-        working-directory: cache/watcher-workload-baseline/runtime
-        run: |
-          python -m pip install --disable-pip-version-check -r winapp/requirements-core.txt
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m pip install --disable-pip-version-check -r winapp/requirements-qt.txt
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m pip check
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Run central liveness suite on exact pinned runtime
-        shell: pwsh
-        working-directory: cache/watcher-workload-baseline/runtime
-        env:
-          PHP_GALLERY_PYTHON: ${{ steps.python.outputs.python-path }}
-          WATCHER_WORKLOAD_BASELINE: ${{ inputs.watcher_workload_baseline }}
-        run: |
-          if ((git rev-parse HEAD).Trim() -ne $env:WATCHER_WORKLOAD_BASELINE) {
-            throw 'The pinned runtime SHA changed before replay.'
-          }
-          php scripts/audit.php --suite=winapp-watcher-liveness
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Verify replay fixture hash after execution
-        if: always()
-        shell: pwsh
-        env:
-          EXPECTED_FIXTURE_SHA: ${{ steps.prepare-replay.outputs.fixture_sha }}
-        run: |
-          $runtimeRoot = Join-Path $env:GITHUB_WORKSPACE 'cache/watcher-workload-baseline/runtime'
-          $fixturePath = Join-Path $runtimeRoot 'winapp/tests/test_watcher_liveness_workload.py'
-          if (-not (Test-Path -LiteralPath $fixturePath)) { exit 0 }
-          $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $fixturePath).Hash.ToLowerInvariant()
-          if ($env:EXPECTED_FIXTURE_SHA -and $actual -ne $env:EXPECTED_FIXTURE_SHA) {
-            throw 'The copied replay fixture changed during execution.'
-          }
-      - name: Verify pinned runtime remained isolated
-        if: always()
-        shell: pwsh
-        env:
-          WATCHER_WORKLOAD_BASELINE: ${{ inputs.watcher_workload_baseline }}
-        run: |
-          $runtimeRoot = Join-Path $env:GITHUB_WORKSPACE 'cache/watcher-workload-baseline/runtime'
-          if (-not (Test-Path -LiteralPath $runtimeRoot)) {
-            Write-Host 'Pinned checkout was unavailable; earlier failure remains authoritative.'
-            exit 0
-          }
-          $otherTrackedChanges = @(git -C $runtimeRoot diff --name-only $env:WATCHER_WORKLOAD_BASELINE -- . ':(exclude)winapp/tests/test_watcher_liveness_workload.py')
-          if ($LASTEXITCODE -ne 0 -or $otherTrackedChanges.Count -ne 0) {
-            throw 'Pinned-runtime replay changed tracked bytes outside its one fixture.'
-          }
-          $runtimeChanges = @(git -C $runtimeRoot diff --name-only $env:WATCHER_WORKLOAD_BASELINE -- winapp/uploader)
-          if ($LASTEXITCODE -ne 0 -or $runtimeChanges.Count -ne 0) {
-            throw 'Pinned uploader runtime changed during replay.'
-          }
-      - name: Retain separate baseline replay evidence
-        if: always()
-        uses: actions/upload-artifact@v7.0.1
-        with:
-          name: watcher-workload-baseline-replay-${{ github.sha }}-${{ steps.prepare-replay.outputs.fixture_sha }}
-          path: |
-            cache/watcher-workload-baseline/replay-proof.json
-            cache/watcher-workload-baseline/runtime/cache/test-audit/**/*
-            cache/watcher-workload-baseline/runtime/cache/watcher-liveness/**/*
-          if-no-files-found: warn
-          # Type: int. Units: days. Scope: isolated baseline replay evidence.
-          # Consumers: liveness diagnosis only. Rationale: Seven days retains
-          # test outcomes and fixture identity without extending qualification.
           retention-days: 7
 
   recovery-source:

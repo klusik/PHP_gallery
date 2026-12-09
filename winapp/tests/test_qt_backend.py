@@ -2,10 +2,10 @@
 # Repository: https://github.com/klusik/PHP_gallery
 # File: winapp/tests/test_qt_backend.py
 # Module Type: Hosted Qt widget regressions
-# Purpose: Verify real Qt scene composition, codec paths and startup readiness.
-# Responsibilities: Exercise async Settings commits and use synthetic, isolated
-#   per-case data for UI and persistence fixtures; measure repeated Photos
-#   retry and view lifecycle ownership.
+# Purpose: Verify native Qt scenes, Settings, Watcher recovery and startup readiness.
+# Responsibilities: Exercise async Settings commits and isolated persistence;
+#   hold the real Qt loop through Watcher/FlightRecorder recovery; measure
+#   repeated Photos retry and view lifecycle ownership.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 
@@ -17,6 +17,7 @@ import faulthandler
 import gc
 import http.server
 import json
+from contextlib import ExitStack
 from dataclasses import replace
 from hashlib import sha256
 from io import BytesIO
@@ -29,6 +30,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import traceback
 from threading import Event
 import time
 from types import SimpleNamespace
@@ -48,7 +50,11 @@ from qualify_loopback_authority import (
     LoopbackLinkingAuthority,
 )
 from test_loopback_linked_switch_fixture import _MemoryCredentialStore
-from uploader import linking as app_linking, flight_workflow, simconnect_location as SIM
+from uploader import (
+    diagnostics as diagnostics_module,
+    discovery as watch_discovery, linking as app_linking,
+    flight_workflow, simconnect_location as SIM,
+)
 from uploader import launcher as launcher_module
 from uploader.watcher import desktop as watcher_desktop
 from uploader.watcher import state as watcher_state
@@ -66,7 +72,7 @@ from uploader.desktop_connection import (
     LinkedRecoveryActions,
     RuntimeSettings, RuntimeValues, StartupRegistrationFailure,
 )
-from uploader.flight_data import FlightAnalysis
+from uploader.flight_data import FlightAnalysis, FlightSample
 from uploader.flight_jobs import FlightPreferences, ImportBindings, REPORT_LANGUAGES, SessionPlan, WatcherContinuation, WorkspaceLease
 from uploader.flight_render import ReportMaps, ReportRenderer
 from uploader.flight_report_translations import recovery_text, tr
@@ -75,8 +81,8 @@ from uploader.flight_recorder import FlightRecorder
 from uploader.flight_simbrief import DispatchPlan, load_dispatch
 from uploader.flight_workflow import FinalizationWorker
 from uploader.gallery_image_policy import (
-    MEDIA_HTTP_BATCH_INITIAL_SIZE, MEDIA_THUMBNAIL_MEMORY_FRESH_SECONDS,
-    MEDIA_THUMBNAIL_SIZE,
+    MEDIA_HTTP_BATCH_INITIAL_SIZE, MEDIA_SLIDESHOW_DEFAULT_SECONDS,
+    MEDIA_THUMBNAIL_MEMORY_FRESH_SECONDS, MEDIA_THUMBNAIL_SIZE,
 )
 from uploader.gallery_preload import GalleryPreloadWorker, probe_gallery_cache_status
 from uploader.gallery_view_preferences import (
@@ -113,7 +119,9 @@ from uploader.ui_layout import (
 )
 from uploader.upload_mode import ModeRecord
 from uploader.watcher.recovery import WatchRecoverySnapshot
-from uploader.watcher.health import WatchHealthFacts, project_watch_health
+from uploader.watcher.health import (
+    WatchHealthFacts, WatchHealthSnapshot, project_watch_health,
+)
 from uploader.watcher.profile import WatcherProfile
 from uploader.watcher.queue import WatchQueueStore, observe_watch_source
 from uploader.imports.manual_upload import ManualUploadThread
@@ -313,8 +321,8 @@ try:
     )
     from uploader.qt_gallery_playback import GalleryPlayback
     from uploader.qt_capture import (
-        QtCapture, WATCHER_START_PROGRESS_RANGE,
-        capture_blocks_import_admission,
+        CAPTURE_WORKSPACE_MAX_WIDTH_PX, QtCapture, WATCHER_START_PROGRESS_RANGE,
+        capture_blocks_import_admission, capture_start_action_visible,
     )
     from uploader.qt_ai import (
         AI_ACTION_MIN_HEIGHT_PX, LinkedAiModeRefusal, QtAiWorker,
@@ -332,7 +340,7 @@ try:
         LinkedPhotos, PHOTO_TREE_MARKER_SIZE, QtGalleryCacheProbe,
     )
     from uploader.qt_import import PreparedImport, QtImport
-    from uploader.qt_read_lane import QtReadLane, _ReadEvent
+    from uploader.qt_read_lane import QtReadLane, ReadCancelled, _ReadEvent
     from uploader.qt_operator_views import (
         ACTIVITY_EVENT_COLUMN_WIDTHS, ActivityPage, OperatorPage, OperatorTable,
     )
@@ -395,6 +403,16 @@ WIDE_21_9_PHOTO_COUNT = 460
 # Rationale: 420x390 checks both preview columns in the scrolled evidence while
 # decision buttons remain outside the scrollable content.
 RECOVERY_REVIEW_NARROW_SIZE = (420, 390)
+# Purpose: Capture the Watcher workspace at ultrawide and minimum window widths.
+# Type: tuple[int, int]. Units: logical pixels. Scope: Qt Watcher layout fixture.
+# Consumers: test_watcher_progress_opens_review_before_optional_remote_preview.
+# Rationale: 1920 px exposes unwanted stretch; 900 px fits common host height.
+WATCHER_WORKSPACE_ULTRAWIDE_SIZE = (1920, 900)
+# Purpose: Check the Watcher page at the supported minimum window width.
+# Type: tuple[int, int]. Units: logical pixels. Scope: Qt Watcher layout fixture.
+# Consumers: test_watcher_progress_opens_review_before_optional_remote_preview.
+# Rationale: 840 px matches the minimum main window; 620 px leaves the page scrollable.
+WATCHER_WORKSPACE_NARROW_SIZE = (840, 620)
 # Purpose: Bound one saturated UI mailbox producer-progress regression.
 # Type: float. Units: seconds. Scope: one Watcher terminal acknowledgement.
 # Consumers: QtBackendTests.test_full_event_mailbox_does_not_hold_receipt_progress.
@@ -421,6 +439,32 @@ ACTIVITY_CLOSE_WAIT_SECONDS = 3.0
 # Consumers: QtBackendTests.test_photos_retries_missing_thumbnails_after_physical_release.
 # Rationale: Three retirements expose accumulating lane, timer or texture owners.
 QT_PHOTOS_RETRY_ENDURANCE_CYCLES = 3
+
+# Purpose: Model the reported outbreak size with eligible synthetic photographs.
+# Type: int. Units: photographs. Scope: one native Watcher recovery generation.
+# Consumers: QtBackendTests.test_watcher_qt_loop_recovers_producer_and_preserves_outbreak_fifo.
+# Rationale: The report named 37 photos; this fixture independently verifies their eligibility.
+WATCHER_QT_ENDURANCE_PHOTO_COUNT = 37
+# Purpose: Keep test-only producer, consumer and supervisor polling fast.
+# Type: float. Units: seconds. Scope: one deterministic native Watcher fixture.
+# Consumers: QtBackendTests.test_watcher_qt_loop_recovers_producer_and_preserves_outbreak_fifo.
+# Rationale: Barriers control transitions; this interval only bounds responsive fixture polling.
+WATCHER_QT_ENDURANCE_POLL_SECONDS = 0.01
+# Purpose: Shorten only the test's bounded local producer restart backoff.
+# Type: float. Units: seconds. Scope: one deterministic native Watcher fixture.
+# Consumers: QtBackendTests.test_watcher_qt_loop_recovers_producer_and_preserves_outbreak_fifo.
+# Rationale: The test controls the fault and recovery with events, not elapsed-time sleeps.
+WATCHER_QT_ENDURANCE_RETRY_SECONDS = 0.01
+# Purpose: Keep capture-time ordering deterministic on filesystems without birth-time precision.
+# Type: int. Units: nanoseconds per photo. Scope: one outbreak photo cohort.
+# Consumers: QtBackendTests.test_watcher_qt_loop_recovers_producer_and_preserves_outbreak_fifo.
+# Rationale: Lexically ordered names and spaced fixture timestamps preserve the intended FIFO.
+WATCHER_QT_ENDURANCE_CAPTURE_STEP_NS = 1_000_000
+# Purpose: Observe continued Qt event-loop turns while native worker I/O is held.
+# Type: int. Units: milliseconds. Scope: one native Watcher recovery fixture.
+# Consumers: QtBackendTests.test_watcher_qt_loop_recovers_producer_and_preserves_outbreak_fifo.
+# Rationale: A short timer proves the real event loop stays responsive during recovery.
+WATCHER_QT_ENDURANCE_QT_PULSE_MS = 5
 
 
 @unittest.skipIf(
@@ -808,6 +852,7 @@ class QtBackendTests(_NativeQtAppFixture):
         Returns:
             None: Local preflight, Photos reads and AI work do not block capture;
                 active Import and credential removal retain their own admission.
+                The queued Start assertion uses a verified idle owner snapshot.
         """
         window = mock.Mock()
         window.import_flow.blocks_capture.return_value = False
@@ -916,6 +961,8 @@ class QtBackendTests(_NativeQtAppFixture):
         capture._queued_reset = False
         capture._watch_start_requested = False
         capture._watch_start_generation = 0
+        capture.commands.snapshot.return_value = CaptureStatus()
+        self.assertFalse(capture.commands.snapshot.return_value.alive)
         capture.protected.return_value = False
         capture.start_blocked.return_value = True
         capture.start_block_reason.return_value = 'Import owns capture admission.'
@@ -2236,6 +2283,596 @@ class QtBackendTests(_NativeQtAppFixture):
         self.assertLessEqual(abs(file_extra - event_extra), 1)
         self.assertFalse(header.stretchLastSection())
 
+    def test_watcher_qt_loop_recovers_producer_and_preserves_outbreak_fifo(self) -> None:
+        """Keep Qt and FlightRecorder moving while one producer is recovered.
+
+        Returns:
+            None: One real session and producer generation admit and upload the
+                exact 37-photo FIFO after recovery, with the original exclusion,
+                verified receipts, recorder progress, and responsive Qt controls.
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            profile = Path(temporary).resolve()
+            photographs = profile / 'screenshots'
+            photographs.mkdir()
+            baseline = photographs / 'before-session.png'
+            with Image.new('RGB', (4, 4), 'gray') as pixels:
+                pixels.save(baseline, format='PNG')
+
+            store = MAIN.ConfigStore(profile / 'config.json')
+            config = store.load()
+            config.gallery_url = 'https://watcher-endurance.example.test/index.php'
+            config.api_key = 'isolated endurance credential'
+            config.watched_folder = str(photographs)
+            config.delete_uploaded_files = True
+            config.attach_sim_camera_metadata = False
+            store.save(config)
+            flights = profile / 'flights'
+            flights.mkdir()
+            FlightPreferences(recording=True, reports=False).save(flights)
+
+            mode = mock.MagicMock(spec=MAIN.GuiModeOwner)
+            mode.view.return_value.state = 'legacy'
+            fault_pending = Event()
+            producer_faulted = Event()
+            recovery_scan_entered = Event()
+            recovery_scan_thread_ids: Queue[int] = Queue()
+            release_recovery_scan = Event()
+            first_upload_entered = Event()
+            release_first_receipt = Event()
+            incident_captured = Event()
+            incident_ids: Queue[tuple[str, str]] = Queue()
+            supervisor_failures: list[
+                tuple[str, tuple[tuple[str, int], ...]]
+            ] = []
+            event_loop_ticks: list[float] = []
+            uploaded_names: list[str] = []
+            upload_lock = threading.Lock()
+            expected_names = tuple(
+                f'outbreak-{index:02d}.png'
+                for index in range(WATCHER_QT_ENDURANCE_PHOTO_COUNT)
+            )
+            original_discovery = watcher_worker.discover_watch_sources_partial
+            original_capture_incident = watcher_worker.capture_watch_incident
+            original_supervisor_error_category = (
+                watcher_worker._safe_supervisor_error_category
+            )
+
+            def record_supervisor_failure(failure: BaseException) -> str:
+                """Record safe traceback coordinates and preserve error labeling.
+
+                Args:
+                    failure (BaseException): Exception caught by the real Watcher supervisor.
+                Returns:
+                    str: Original safe category label, without changing production behavior.
+                """
+                frames = traceback.extract_tb(failure.__traceback__)
+                supervisor_failures.append((
+                    type(failure).__name__,
+                    tuple((frame.name, frame.lineno) for frame in frames[-3:]),
+                ))
+                return original_supervisor_error_category(failure)
+
+            def controlled_discovery(
+                folder: Path, suffixes: set[str], recursive: bool,
+            ) -> watch_discovery.WatchDiscoveryResult:
+                """Fail one live producer, then hold its recovered scan on a barrier.
+
+                Args:
+                    folder (Path): Original session folder passed by the Watcher.
+                    suffixes (set[str]): Production image extensions admitted by discovery.
+                    recursive (bool): Exact recursion preference captured at Start.
+                Returns:
+                    WatchDiscoveryResult: Real filesystem observations after release.
+                Raises:
+                    SystemExit: Simulates one unexpected physical producer exit.
+                """
+                if fault_pending.is_set():
+                    fault_pending.clear()
+                    producer_faulted.set()
+                    raise SystemExit('Controlled producer termination.')
+                if (producer_faulted.is_set()
+                        and not recovery_scan_entered.is_set()):
+                    recovery_scan_thread_ids.put(threading.get_ident())
+                    recovery_scan_entered.set()
+                    release_recovery_scan.wait()
+                return original_discovery(folder, suffixes, recursive)
+
+            def capture_incident(
+                incident_profile: Path,
+                session_id: str,
+                worker_generation: str,
+                producer_generation: int,
+                health: WatchHealthSnapshot,
+                strategy: str,
+                event_state: str,
+                *,
+                producer_ident: int | None = None,
+                consumer_ident: int | None = None,
+                admitted_count: int | None = None,
+                acknowledged_count: int | None = None,
+                unresolved_count: int | None = None,
+            ) -> str:
+                """Cache real diagnostics before the fixture releases recovery.
+
+                Args:
+                    incident_profile (Path): Isolated profile for local incident history.
+                    session_id (str): Original capture session identity.
+                    worker_generation (str): Stable owning Watcher generation.
+                    producer_generation (int): Physical producer generation at failure.
+                    health (WatchHealthSnapshot): Cached health before recovery.
+                    strategy (str): Selected fixed local recovery strategy.
+                    event_state (str): Safe wake, stop and lock-state projection.
+                    producer_ident (int | None): Captured producer thread identity.
+                    consumer_ident (int | None): Captured consumer thread identity.
+                    admitted_count (int | None): Durable admitted queue count.
+                    acknowledged_count (int | None): Durable receipt count.
+                    unresolved_count (int | None): Unresolved queue count.
+                Returns:
+                    str: Real bounded incident identifier retained for recovery.
+                """
+                incident_id = original_capture_incident(
+                    incident_profile, session_id, worker_generation,
+                    producer_generation, health, strategy, event_state,
+                    producer_ident=producer_ident,
+                    consumer_ident=consumer_ident,
+                    admitted_count=admitted_count,
+                    acknowledged_count=acknowledged_count,
+                    unresolved_count=unresolved_count,
+                )
+                incident_ids.put((incident_id, strategy))
+                incident_captured.set()
+                return incident_id
+
+            flight_client = mock.Mock()
+            flight_client.handle = SimpleNamespace(value=1)
+            flight_client.last_error = None
+            flight_client.running = True
+            flight_client.pause_flags = 0
+            flight_samples = [0]
+
+            def next_flight_sample() -> tuple[FlightSample, dict[str, str | None]]:
+                """Supply genuine recorder samples without a simulator DLL.
+
+                Returns:
+                    tuple[FlightSample, dict[str, str | None]]: One synthetic
+                        near-surface frame and its non-secret simulator identity.
+                """
+                flight_samples[0] += 1
+                sample = FlightSample(
+                    session_elapsed_seconds=0.0,
+                    recorded_utc=datetime.now(timezone.utc).isoformat(),
+                    simulator_elapsed_seconds=(
+                        flight_samples[0] * WATCHER_QT_ENDURANCE_POLL_SECONDS
+                    ),
+                    agl_m=50.0,
+                    vertical_speed_mps=-2.0,
+                    on_ground=False,
+                )
+                return sample, {'simulator': 'Synthetic simulator'}
+
+            flight_client.sample.side_effect = next_flight_sample
+            flight_client.stop.side_effect = lambda: setattr(
+                flight_client.handle, 'value', 0,
+            )
+            fake_signal = mock.Mock()
+            fake_signal.changed.return_value = False
+            fake_signal.failed = False
+
+            def simulated_upload(
+                upload_url: str,
+                path: Path,
+                metadata_fields: dict[str, str],
+                file_hash: str = '',
+                expected_size: int | None = None,
+            ) -> dict[str, object]:
+                """Hold the first exact source until its simulated receipt arrives.
+
+                Args:
+                    upload_url (str): Original gallery endpoint retained by the session.
+                    path (Path): Exact source generation at the FIFO head.
+                    metadata_fields (dict[str, str]): Optional captured Flight metadata.
+                    file_hash (str): Verified source digest prepared by the Watcher.
+                    expected_size (int | None): Exact source size prepared by the Watcher.
+                Returns:
+                    dict[str, object]: One positive simulated gallery receipt.
+                """
+                if path.name == expected_names[0]:
+                    first_upload_entered.set()
+                    release_first_receipt.wait()
+                with upload_lock:
+                    uploaded_names.append(path.name)
+                return {'ok': True, 'uploaded': 1, 'scanned': 1}
+
+            with (
+                mock.patch.object(watcher_state, 'CONFIG_DIR', profile),
+                mock.patch.object(watcher_state, 'STATE_PATH', profile / 'upload_state.json'),
+                mock.patch.object(
+                    watcher_worker, 'discover_watch_sources_partial',
+                    side_effect=controlled_discovery,
+                ),
+                mock.patch.object(
+                    watcher_worker, 'capture_watch_incident',
+                    side_effect=capture_incident,
+                ),
+                mock.patch.object(
+                    watcher_worker, '_safe_supervisor_error_category',
+                    side_effect=record_supervisor_failure,
+                ),
+                mock.patch.object(
+                    watcher_worker, 'WATCH_QUEUE_RECONCILE_SECONDS',
+                    WATCHER_QT_ENDURANCE_POLL_SECONDS,
+                ),
+                mock.patch.object(
+                    watcher_worker, 'WATCHER_UPDATE_PAUSE_POLL_SECONDS',
+                    WATCHER_QT_ENDURANCE_POLL_SECONDS,
+                ),
+                mock.patch.object(
+                    watcher_worker, 'WATCHER_PRODUCER_SUPERVISION_POLL_SECONDS',
+                    WATCHER_QT_ENDURANCE_POLL_SECONDS,
+                ),
+                mock.patch.object(
+                    diagnostics_module, '_queue_watch_incident_command',
+                ),
+                mock.patch.object(
+                    watcher_worker.WatcherThread, '_producer_retry_delay',
+                    return_value=WATCHER_QT_ENDURANCE_RETRY_SECONDS,
+                ),
+                mock.patch.object(
+                    watcher_worker, 'WatchDirectorySignal',
+                    return_value=fake_signal,
+                ),
+                mock.patch.object(
+                    watcher_worker, 'SimConnectCameraClient',
+                    return_value=mock.Mock(),
+                ),
+                mock.patch.object(
+                    flight_recorder_module, 'SimConnectFlightClient',
+                    return_value=flight_client,
+                ),
+                ExitStack() as owner_cleanup,
+            ):
+                owner = MAIN.DesktopCapture(
+                    store, lambda: config, mode, lambda: None,
+                )
+                selected_mode = SimpleNamespace(mode='legacy')
+                connections = ConnectionActions(
+                    mock.Mock(), mock.Mock(), lambda: selected_mode, lambda: None,
+                )
+                runtime_settings = RuntimeSettings(
+                    config.to_dict,
+                    lambda draft: config.to_dict() | draft,
+                )
+                window = QtWindow(
+                    profile, MAIN.APP_VERSION, '', config.activity_history_limit,
+                    False, capture=owner, runtime_settings=runtime_settings,
+                    connections=connections,
+                )
+
+                pulse: QTimer | None = None
+
+                def stop_fixture_owners() -> None:
+                    """Release fixture barriers and stop owners before teardown.
+
+                    Returns:
+                        None: Best-effort bounded cleanup completes while the
+                            fake external-I/O providers and temporary profile exist.
+                    """
+                    release_recovery_scan.set()
+                    release_first_receipt.set()
+                    if pulse is not None:
+                        pulse.stop()
+                    worker_owner = owner.worker
+                    recorder_owner = owner.recorder
+                    if ((worker_owner is not None and worker_owner.is_alive())
+                            or (recorder_owner is not None and recorder_owner.is_alive())):
+                        try:
+                            owner.interrupt()
+                        except RuntimeError:
+                            # The normal window exit path retains startup work.
+                            pass
+                    window.exit_window()
+                    deadline = time.monotonic() + SCENE_WAIT_MS / 1000
+                    while time.monotonic() < deadline:
+                        QApplication.processEvents()
+                        worker_owner = owner.worker
+                        recorder_owner = owner.recorder
+                        owners_stopped = (
+                            (worker_owner is None or not worker_owner.is_alive())
+                            and (recorder_owner is None or not recorder_owner.is_alive())
+                        )
+                        if owners_stopped and window._shutdown_done:
+                            return
+                        QTest.qWait(OBSERVATION_MS)
+
+                owner_cleanup.callback(stop_fixture_owners)
+                capture = window.capture
+                assert capture is not None
+                window.show()
+                window.show_page('watcher')
+                self.wait_for(
+                    lambda: capture.target_display.text()
+                    == gettext('Upload gallery: ') + gettext('API key')
+                    and capture.folder_display.text() == str(photographs),
+                    'The native Watcher page lost its saved connection or folder context.',
+                )
+                pulse = QTimer(window)
+                pulse.setInterval(WATCHER_QT_ENDURANCE_QT_PULSE_MS)
+                pulse.timeout.connect(lambda: event_loop_ticks.append(time.monotonic()))
+                pulse.start()
+                self.wait_for(
+                    lambda: capture.start_button.isVisible()
+                    and capture.start_button.isEnabled() and not capture.busy(),
+                    'The native Watcher Start control did not become ready.',
+                )
+                capture.start_button.click()
+                self.wait_for(
+                    lambda: owner.worker is not None
+                    and owner.recorder is not None
+                    and owner.worker.is_alive()
+                    and owner.worker.initial_captured
+                    and owner.worker._producer_thread is not None
+                    and owner.worker._producer_thread.is_alive()
+                    and not capture._busy,
+                    'The original capture did not complete its verified startup scan.',
+                )
+                worker = owner.worker
+                recorder = owner.recorder
+                assert worker is not None and recorder is not None
+                assert worker._queue is not None
+                self.assertFalse(capture._watch_start_requested)
+                self.assertFalse(capture._queued_start)
+                self.assertFalse(capture._queued_reset)
+                original_producer = worker._producer_thread
+                assert original_producer is not None
+                self.assertEqual((baseline.resolve(),), tuple(sorted(worker.initial_paths)))
+                self.assertEqual(
+                    (str(baseline.resolve()),), tuple(worker._queue.data['initial']),
+                )
+                session_directory = recorder.directory.resolve()
+                session_id = str(worker._queue.data['session_id'])
+                target_binding = worker._queue.binding
+                capture_generation = worker._worker_generation_id
+                original_producer_generation = worker._producer_generation
+                original_initial_boundary = tuple(worker._queue.data['initial'])
+                utc_preference = owner.utc_preference
+                utc_enabled = utc_preference.enabled
+                worker.stability = mock.Mock()
+                worker.stability.stable.return_value = True
+                worker.remote_inventory.refresh = mock.Mock(return_value=True)
+                worker.remote_inventory.has_hash = mock.Mock(return_value=False)
+                worker.remote_inventory.last_error = None
+                worker.upload_watched_file = mock.Mock(side_effect=simulated_upload)
+                self.wait_for(
+                    lambda: recorder._sample_count > 0 and bool(event_loop_ticks),
+                    'FlightRecorder or the Qt event loop did not advance before recovery.',
+                )
+                sample_count_before_outage = recorder._sample_count
+                ticks_before_outage = len(event_loop_ticks)
+                fault_pending.set()
+                owner.refresh()
+                self.wait_for(
+                    lambda: producer_faulted.is_set()
+                    and not original_producer.is_alive()
+                    and incident_captured.is_set(),
+                    'The producer fault was not captured before recovery.',
+                )
+                incident_id, incident_strategy = incident_ids.get_nowait()
+                self.assertEqual('restart_producer', incident_strategy)
+                self.wait_for(
+                    lambda: recovery_scan_entered.is_set()
+                    and worker._producer_generation
+                    == original_producer_generation + 1,
+                    'The supervisor did not start one recovered producer generation.',
+                )
+                replacement_producer_ident = recovery_scan_thread_ids.get_nowait()
+                self.assertFalse(original_producer.is_alive())
+                self.assertEqual(capture_generation, worker._worker_generation_id)
+                self.assertEqual(session_id, str(worker._queue.data['session_id']))
+                self.assertEqual(target_binding, worker._queue.binding)
+                self.assertEqual(session_directory, worker._queue.path.parent.resolve())
+                self.assertEqual(original_initial_boundary, tuple(worker._queue.data['initial']))
+                try:
+                    self.wait_for(
+                        lambda: (
+                            worker.health_snapshot().recovery_state == 'retrying'
+                            and worker._producer_generation
+                            == original_producer_generation + 1
+                            and worker._producer_thread is not None
+                            and worker._producer_thread.ident
+                            == replacement_producer_ident
+                            and worker._producer_thread.is_alive()
+                        ),
+                        'The replacement producer did not enter the retrying state.',
+                    )
+                except AssertionError as error:
+                    facts = worker.health_snapshot()
+                    health = owner.watcher_health()
+                    producer = worker._producer_thread
+                    health_state = (
+                        f'status={health.status!r}; reason={health.reason_id!r}; '
+                        f'recovery_owner={health.recovery_owner!r}; '
+                        f'recovery_state={health.recovery_state!r}; '
+                        f'producer_phase_age='
+                        f'{health.producer_phase_age_seconds!r}'
+                        if health is not None else 'projected health unavailable'
+                    )
+                    self.fail(
+                        f'{error} Health {health_state}; '
+                        f'producer_phase={facts.producer_phase!r}; '
+                        f'expected_incident={incident_id!r}; '
+                        f'incident_strategy={incident_strategy!r}; '
+                        f'producer_generation={worker._producer_generation}; '
+                        f'producer_ident={producer.ident if producer else None!r}; '
+                        f'expected_producer_ident={replacement_producer_ident!r}; '
+                        f'producer_alive={producer.is_alive() if producer else False!r}; '
+                        f'supervisor_exception={worker._producer_supervisor_error_reported!r}; '
+                        f'consumer_supervisor_exception='
+                        f'{worker._consumer_supervisor_error_reported!r}; '
+                        f'supervisor_failures={supervisor_failures!r}; '
+                        f'stop={worker.stop_event.is_set()!r}; '
+                        f'drain={worker.drain_event.is_set()!r}; '
+                        f'update_pause={worker.update_pause_event.is_set()!r}.'
+                    )
+                try:
+                    self.wait_for(
+                        lambda: capture.watcher_state.text().startswith(
+                            recovery_text(capture.language, 'watch_recovery_retrying'),
+                        ),
+                        'The Qt Watcher page did not show automatic recovery.',
+                    )
+                except AssertionError as error:
+                    health = capture._watcher_health
+                    state = owner.snapshot()
+                    health_state = (
+                        f'recovery_owner={health.recovery_owner!r}; '
+                        f'recovery_state={health.recovery_state!r}'
+                        if health is not None else 'watcher health unavailable'
+                    )
+                    self.fail(
+                        f'{error} Actual Watcher caption='
+                        f'{capture.watcher_state.text()!r}; '
+                        f'{health_state}; '
+                        f'watch_start_requested={capture._watch_start_requested!r}; '
+                        f'watcher_starting={state.watcher_starting!r}; '
+                        f'capturing={state.capturing!r}; '
+                        f'supervisor_failures={supervisor_failures!r}; '
+                        f'Qt pulse count={len(event_loop_ticks)}.'
+                    )
+                self.assertFalse(release_recovery_scan.is_set())
+                self.assertTrue(capture.refresh_button.isEnabled())
+                capture.refresh_button.click()
+                self.wait_for(
+                    lambda: worker._producer_wake.is_set() and not capture._busy,
+                    'Refresh did not queue a rescan while the original recovery was held.',
+                )
+                self.assertIs(owner.worker, worker)
+                self.assertEqual(original_producer_generation + 1, worker._producer_generation)
+                output = (
+                    os.environ.get('PHP_GALLERY_QT_ARTIFACT_DIR')
+                    or os.environ.get('PHP_GALLERY_WATCH_RECOVERY_QA_DIR')
+                )
+                if output:
+                    artifacts = Path(output)
+                    artifacts.mkdir(parents=True, exist_ok=True)
+                    self.assertTrue(
+                        window.grab().save(
+                            str(artifacts / 'watcher-producer-recovery.png'),
+                        ),
+                    )
+
+                outbreak_time_ns = time.time_ns()
+                for index, name in enumerate(expected_names):
+                    path = photographs / name
+                    with Image.new('RGB', (4, 4), (index, 40, 80)) as pixels:
+                        pixels.save(path, format='PNG')
+                    captured_ns = (
+                        outbreak_time_ns
+                        + index * WATCHER_QT_ENDURANCE_CAPTURE_STEP_NS
+                    )
+                    os.utime(path, ns=(captured_ns, captured_ns))
+                release_recovery_scan.set()
+                self.wait_for(
+                    lambda: len(worker._queue.items())
+                    == WATCHER_QT_ENDURANCE_PHOTO_COUNT
+                    and first_upload_entered.is_set(),
+                    'The recovered scan did not durably admit the complete photo cohort.',
+                )
+                admitted = worker._queue.items()
+                admitted_identities = tuple(
+                    (item.item_id, item.sequence, item.source.signature, item.source.identity)
+                    for item in admitted
+                )
+                self.assertEqual(
+                    expected_names,
+                    tuple(Path(item.source.path).name for item in admitted),
+                )
+                self.assertEqual(
+                    tuple(range(1, WATCHER_QT_ENDURANCE_PHOTO_COUNT + 1)),
+                    tuple(item.sequence for item in admitted),
+                )
+                self.assertEqual(len(admitted), len({item.item_id for item in admitted}))
+                first_source = Path(admitted[0].source.path)
+                self.assertTrue(first_source.is_file())
+                self.assertNotEqual('acknowledged', worker._queue.head().state)
+                self.wait_for(
+                    lambda: recorder._sample_count >= sample_count_before_outage + 2
+                    and len(event_loop_ticks) >= ticks_before_outage + 2,
+                    'FlightRecorder or the Qt event loop stopped during the receipt hold.',
+                )
+                self.assertTrue(owner.snapshot().recording)
+                self.assertIs(owner.worker, worker)
+                self.assertIs(owner.recorder, recorder)
+                self.assertIs(owner.utc_preference, utc_preference)
+                self.assertEqual(utc_enabled, owner.utc_preference.enabled)
+                self.assertTrue(first_source.is_file())
+                ticks_before_clear = len(event_loop_ticks)
+                self.wait_for(
+                    lambda: worker.health_snapshot().recovery_state is None,
+                    'Recovery did not clear after the verified scan while receipt was held.',
+                )
+                self.wait_for(
+                    lambda: any(
+                        'incident=' + incident_id + ';' in line
+                        and '; result=recovered;' in line
+                        for line in window._current_live_support_report().splitlines()
+                    ),
+                    'The captured producer incident did not record its recovery result.',
+                )
+                self.wait_for(
+                    lambda: len(event_loop_ticks) >= ticks_before_clear + 2,
+                    'Qt stopped advancing after verified recovery during the receipt hold.',
+                )
+                self.assertTrue(first_source.is_file())
+                self.assertNotEqual('acknowledged', worker._queue.head().state)
+                support_snapshot = window._current_live_support_report()
+                self.assertIn('incident=' + incident_id, support_snapshot)
+                self.assertIn(
+                    'producer_generation=' + str(original_producer_generation),
+                    support_snapshot,
+                )
+                self.assertIn('result=recovered', support_snapshot)
+                release_first_receipt.set()
+                self.wait_for(
+                    lambda: all(
+                        item.state == 'acknowledged'
+                        and item.disposition == 'uploaded'
+                        for item in worker._queue.items()
+                    ) and len(worker._queue.items()) == WATCHER_QT_ENDURANCE_PHOTO_COUNT,
+                    'The original FIFO did not reach one terminal receipt per photo.',
+                )
+                self.wait_for(
+                    lambda: worker.health_snapshot().recovery_state is None,
+                    'A complete verified scan did not clear the recovery presentation.',
+                )
+                completed = worker._queue.items()
+                self.assertEqual(
+                    admitted_identities,
+                    tuple(
+                        (item.item_id, item.sequence, item.source.signature, item.source.identity)
+                        for item in completed
+                    ),
+                )
+                self.assertEqual(expected_names, tuple(uploaded_names))
+                self.assertEqual(len(uploaded_names), len(set(uploaded_names)))
+                self.assertNotIn(baseline.name, uploaded_names)
+                self.assertTrue(baseline.is_file())
+                self.assertEqual(capture_generation, worker._worker_generation_id)
+                self.assertEqual(session_id, str(worker._queue.data['session_id']))
+                self.assertEqual(target_binding, worker._queue.binding)
+                self.assertGreaterEqual(worker._last_receipt_sequence, len(expected_names))
+                self.assertEqual(32, len(incident_id))
+                owner.interrupt()
+                self.wait_for(
+                    lambda: not worker.is_alive() and not recorder.is_alive(),
+                    'The qualified capture owners did not stop through their normal path.',
+                )
+                window.exit_window()
+                self.wait_for(
+                    lambda: window._shutdown_done,
+                    'The native Watcher workspace did not close normally.',
+                )
+
     def test_watcher_controls_keep_the_capture_owner_through_interrupt(self) -> None:
         """Exercise native start, re-entry denial, and explicit retained Stop.
 
@@ -2252,6 +2889,14 @@ class QtBackendTests(_NativeQtAppFixture):
             interrupt_available=True, capturing=True, telemetry=(63.0, 1800.0, 2.0),
         )
         starting = replace(watching, watcher_starting=True)
+        for state in (
+            watching,
+            replace(watching, phase='stalled'),
+            replace(watching, phase='draining', capturing=False, finishing=True),
+            starting,
+            CaptureStatus(resume_available=True),
+        ):
+            self.assertFalse(capture_start_action_visible(state))
         start_entered = Event()
         release_start = Event()
 
@@ -2295,8 +2940,8 @@ class QtBackendTests(_NativeQtAppFixture):
                 WATCHER_START_PROGRESS_RANGE[1],
                 capture.watcher_start_progress.maximum(),
             )
-            self.assertTrue(capture.start_button.isEnabled())
-            capture.start_button.click()
+            self.assertFalse(capture.start_button.isVisible())
+            capture.start()
             self.assertEqual(1, commands.start.call_count)
             release_start.set()
             self.wait_for(lambda: not capture._busy)
@@ -2306,14 +2951,25 @@ class QtBackendTests(_NativeQtAppFixture):
             capture._poll()
             self.wait_for(lambda: capture.interrupt_button.isEnabled())
             self.assertFalse(capture.watcher_start_progress.isVisible())
-            self.assertEqual(gettext('Watcher is still running'), capture.watcher_state.text())
+            self.assertEqual(
+                recovery_text(capture.language, 'watch_active'),
+                capture.watcher_state.text(),
+            )
+            self.assertFalse(capture.start_button.isVisible())
+            capture._queued_start = True
+            capture._poll()
+            self.assertTrue(capture._queued_start)
+            capture._queued_start = False
+            capture.start()
+            self.assertEqual(1, commands.start.call_count)
             self.assertEqual(
                 capture.finish_button.text(), capture.import_capture_actions()[0],
             )
             self.assertTrue(window.operator_busy())
             self.assertTrue(window._monitor_active)
             self.assertEqual('IAS 122 kt · ALT 5,906 ft · V/S +394 fpm', capture.instrument.text())
-            self.assertTrue(capture.start_button.isEnabled())
+            self.assertFalse(capture.start_button.isEnabled())
+            self.assertFalse(capture.start_button.isVisible())
             window.restart()
             self.assertFalse(window.restart_requested)
             commands.snapshot.return_value = CaptureStatus(
@@ -2331,6 +2987,13 @@ class QtBackendTests(_NativeQtAppFixture):
             commands.start.assert_called_once_with()
             commands.interrupt.assert_called_once_with()
             commands.recover.assert_not_called()
+            commands.snapshot.return_value = CaptureStatus(resume_available=True)
+            capture._poll()
+            self.assertFalse(capture.start_button.isVisible())
+            self.assertTrue(capture.resume_button.isVisible())
+            capture.start()
+            self.assertEqual(1, commands.start.call_count)
+
             language = current_language()
             try:
                 configure_language('cs')
@@ -2345,6 +3008,22 @@ class QtBackendTests(_NativeQtAppFixture):
                 configure_language(language)
             window.exit_window()
             self.wait_for(lambda: not window.isVisible())
+
+        lower_owner = object.__new__(watcher_desktop.DesktopCapture)
+        lower_owner.worker = mock.Mock(is_alive=mock.Mock(return_value=True))
+        lower_owner.recorder = None
+        lower_owner.finalizer = None
+        lower_owner._revocation_operation = None
+        lower_owner._context_cleanup = None
+        retained_target = object()
+        lower_owner.contextual_target = retained_target
+        lower_owner._start_cancel_lock = threading.Condition()
+        with self.assertRaisesRegex(
+            RuntimeError,
+            gettext('Wait for the current Watcher operation to finish.'),
+        ):
+            lower_owner._start_command()
+        self.assertIs(retained_target, lower_owner.contextual_target)
 
     def test_watcher_progress_opens_review_before_optional_remote_preview(self) -> None:
         """Verify live uncertain Finish and side-by-side authorized evidence.
@@ -2403,13 +3082,38 @@ class QtBackendTests(_NativeQtAppFixture):
             return remote_body, 'observation'
 
         commands.review_remote.side_effect = hold_remote
+        language = current_language()
+        configure_language('cs')
+        self.addCleanup(configure_language, language)
         with tempfile.TemporaryDirectory() as folder:
-            window = QtWindow(Path(folder), MAIN.APP_VERSION, '', 100, False, capture=commands)
+            save_ui_language(Path(folder), 'cs')
+            target_label = 'Bergen coast gallery'
+            source_folder = r'C:\Users\QtFixture\Pictures\Flights\2026-12-09'
+            runtime_values = vars(MAIN.WatcherConfig(watched_folder=source_folder))
+            runtime_settings = RuntimeSettings(
+                load=lambda: dict(runtime_values),
+                save=lambda values: dict(values),
+            )
+            connections = ConnectionActions(
+                mock.Mock(), mock.Mock(), lambda: None,
+                lambda: SimpleNamespace(title=target_label),
+            )
+            window = QtWindow(
+                Path(folder), MAIN.APP_VERSION, '', 100, False,
+                capture=commands, runtime_settings=runtime_settings,
+                connections=connections,
+            )
             capture = window.capture
             assert capture is not None
             try:
                 window.show()
                 window.show_page('watcher')
+                self.wait_for(
+                    lambda: capture.target_display.text()
+                    == gettext('Upload gallery: ') + target_label
+                    and capture.folder_display.text() == source_folder,
+                    'The Watcher workspace did not read its synthetic saved context.',
+                )
                 commands.snapshot.return_value = CaptureStatus(
                     phase='draining', alive=True, watcher_worker_active=True,
                     finishing=True, interrupt_available=True,
@@ -2420,7 +3124,8 @@ class QtBackendTests(_NativeQtAppFixture):
                 )
                 commands.events.put({'kind': 'watch_queue', 'payload': {
                     'head_id': snapshot.item_id, 'head_sequence': snapshot.sequence,
-                    'head_file': snapshot.source_path, 'queued_count': snapshot.pending_count,
+                    'head_file': 'Bergen taxi at sunrise.png',
+                    'queued_count': snapshot.pending_count,
                     'state': 'uncertain', 'head_phase': 'upload',
                     'dispatch_active': True,
                 }})
@@ -2435,6 +3140,78 @@ class QtBackendTests(_NativeQtAppFixture):
                 }})
                 capture._poll()
                 self.assertEqual(str(snapshot.pending_count), capture._header_count)
+                self.assertIn(str(snapshot.pending_count), capture.queue_count.text())
+                self.assertTrue(capture.queue_reason.isVisible())
+                self.assertTrue(capture.head.isVisible())
+                self.assertIn('Bergen taxi at sunrise.png', capture.head.text())
+                self.assertEqual(
+                    gettext('Refresh upload queue'), capture.refresh_button.text(),
+                )
+                self.assertEqual(
+                    gettext('Interrupt and keep queue'), capture.interrupt_button.text(),
+                )
+                output = os.environ.get('PHP_GALLERY_QT_ARTIFACT_DIR')
+                if output:
+                    artifacts = Path(output)
+                    artifacts.mkdir(parents=True, exist_ok=True)
+                for size, image_name in (
+                    (WATCHER_WORKSPACE_NARROW_SIZE, 'watcher-workspace-narrow.png'),
+                    (WATCHER_WORKSPACE_ULTRAWIDE_SIZE, 'watcher-workspace-ultrawide.png'),
+                ):
+                    window.resize(*size)
+                    self.application.processEvents()
+                    if size == WATCHER_WORKSPACE_ULTRAWIDE_SIZE:
+                        # The physical desktop clamps top-level windows. Give
+                        # the real scroll area a fixed virtual viewport instead
+                        # of scaling a smaller screenshot after capture.
+                        window._watcher_scroll.setFixedSize(*size)
+                        self.application.processEvents()
+                    self.application.processEvents()
+                    self.assertEqual(
+                        gettext('Upload gallery: ') + target_label,
+                        capture.target_display.text(),
+                    )
+                    self.assertEqual(
+                        source_folder,
+                        capture.folder_display.text(),
+                    )
+                    self.assertEqual(
+                        0, window._watcher_scroll.horizontalScrollBar().maximum(),
+                    )
+                    card_positions: list[int] = []
+                    card_widths: list[int] = []
+                    for object_name in (
+                        'watcherCurrentCard', 'watcherQueueCard',
+                        'watcherFlightCard', 'watcherMaintenanceCard',
+                    ):
+                        card = capture.findChild(QFrame, object_name)
+                        self.assertIsNotNone(card, object_name)
+                        assert card is not None
+                        self.assertLessEqual(
+                            card.width(), CAPTURE_WORKSPACE_MAX_WIDTH_PX, object_name,
+                        )
+                        self.assertLessEqual(card.geometry().right(), capture.width())
+                        card_positions.append(card.y())
+                        card_widths.append(card.width())
+                    self.assertEqual(sorted(card_positions), card_positions)
+                    self.assertEqual(1, len(set(card_widths)))
+                    screenshot = (
+                        window._watcher_scroll.grab()
+                        if size == WATCHER_WORKSPACE_ULTRAWIDE_SIZE
+                        else window.grab()
+                    )
+                    self.assertEqual(size[0], screenshot.width())
+                    self.assertEqual(size[1], screenshot.height())
+                    if output:
+                        self.assertTrue(screenshot.save(str(artifacts / image_name)))
+                capture.start()
+                window._start_watcher_from_tray()
+                commands.start.assert_not_called()
+                self.assertFalse(capture.start_button.isVisible())
+                if window._tray_start_watcher_action is not None:
+                    window._refresh_tray_capture_actions()
+                    self.assertFalse(window._tray_start_watcher_action.isVisible())
+                    self.assertFalse(window._tray_start_watcher_action.isEnabled())
                 capture.show_progress()
                 self.assertTrue(capture.review_button.isEnabled())
                 self.assertTrue(capture._progress_continue.isEnabled())
@@ -2546,9 +3323,16 @@ class QtBackendTests(_NativeQtAppFixture):
                 }})
                 capture._poll()
                 self.assertTrue(capture._progress_continue.isEnabled())
+                self.assertTrue(capture.queue_reason.isVisible())
+                self.assertEqual(
+                    recovery_text(
+                        capture.language,
+                        'watch_health_reason_consumer_no_progress',
+                    ), capture.queue_reason.text(),
+                )
                 self.assertIn(
                     recovery_text(capture.language, 'watch_health_stalled'),
-                    capture.watch_details.text(),
+                    capture.review_button.toolTip(),
                 )
                 capture._watcher_health = project_watch_health(
                     WatchHealthFacts(
@@ -7427,6 +8211,91 @@ class QtBackendTests(_NativeQtAppFixture):
                 finally:
                     self.exit_window_and_drain_profile(window)
 
+    def test_photos_watcher_menu_rejects_a_stale_capture_target(self) -> None:
+        """Keep the active gallery clear and reject a stale switch action.
+
+        Returns:
+            None: The exact gallery is disabled, another gallery offers a
+                switch, and a captured QAction cannot start against changed
+                Watcher authority.
+        """
+        language = current_language()
+        configure_language('en')
+        self.addCleanup(configure_language, language)
+        with tempfile.TemporaryDirectory() as folder:
+            profile = Path(folder)
+            save_ui_language(profile, 'en')
+            issuer = 'https://gallery.example.test/Galerie'
+            root = LinkedGallery(1, None, 'Mass Effect')
+            active = LinkedGallery(2, root.gallery_id, 'Current gallery')
+            another = LinkedGallery(3, root.gallery_id, 'Another gallery')
+            session = mock.create_autospec(LinkingSession, instance=True, spec_set=True)
+            session.available.return_value = True
+            session.matches_issuer.side_effect = lambda candidate: candidate == issuer
+            session.can_read_media.return_value = True
+            session.can_upload.return_value = True
+            session.gallery_pinned.return_value = False
+            connections = ConnectionActions(mock.Mock(), mock.Mock(), mock.Mock(), mock.Mock())
+            window = QtWindow(
+                profile, MAIN.APP_VERSION, '', MAIN.WatcherConfig().activity_history_limit,
+                False, connections=connections,
+            )
+            photos = window.photos
+            photos.start_contextual = mock.Mock()
+            tree = photos._gallery_tree
+            preferences_path = photos_account_tree_path(profile, issuer, 1)
+            with mock.patch(
+                'uploader.photos.qt.media.read_gallery_photos', return_value=(),
+            ):
+                try:
+                    window.show()
+                    window.show_page('photos')
+                    photos._receive_catalogue(LinkedPhotos(
+                        session, issuer, 1, (root, active, another),
+                        load_photos_tree_preferences(preferences_path),
+                    ))
+                    self.wait_for(lambda: not photos._load.busy())
+                    photos.set_capture_target((issuer, 1, active.gallery_id))
+                    tree.expandItem(photos._gallery_items[root.gallery_id])
+
+                    active_row = tree.visualItemRect(
+                        photos._gallery_items[active.gallery_id],
+                    )
+                    self.assertTrue(active_row.isValid())
+                    photos._tree_context_menu(active_row.center())
+                    active_menu = photos._active_gallery_menu
+                    assert active_menu is not None
+                    self.wait_for(active_menu.isVisible)
+                    active_action = next(
+                        action for action in active_menu.actions()
+                        if action.text() == 'Watcher already uses this gallery'
+                    )
+                    self.assertFalse(active_action.isEnabled())
+                    active_menu.close()
+
+                    another_row = tree.visualItemRect(
+                        photos._gallery_items[another.gallery_id],
+                    )
+                    self.assertTrue(another_row.isValid())
+                    photos._tree_context_menu(another_row.center())
+                    other_menu = photos._active_gallery_menu
+                    assert other_menu is not None
+                    self.wait_for(other_menu.isVisible)
+                    switch_action = next(
+                        action for action in other_menu.actions()
+                        if action.text() == 'Switch Watcher to this gallery'
+                    )
+                    self.assertTrue(switch_action.isEnabled())
+                    photos.set_capture_target((issuer, 1, root.gallery_id))
+                    switch_action.trigger()
+                    photos.start_contextual.assert_not_called()
+                    self.assertEqual(
+                        'The Watcher target changed. Reopen this gallery menu.',
+                        photos.status.text(),
+                    )
+                finally:
+                    self.exit_window_and_drain_profile(window)
+
     def test_photos_load_simbrief_is_independent_of_gallery_menu_context(self) -> None:
         """Expose the load-only action for eligible linked Photos grids.
 
@@ -8532,10 +9401,39 @@ class QtBackendTests(_NativeQtAppFixture):
             mode = mock.MagicMock(spec=MAIN.GuiModeOwner)
             with mock.patch.object(watcher_state, 'CONFIG_DIR', profile):
                 owner = MAIN.DesktopCapture(store, lambda: config, mode, lambda: target)
+            old_source = profile / 'old-watch-folder'
+            old_source.mkdir()
+            old_journal = WatchQueueStore(
+                profile / 'prior-capture' / 'watch-drain.json',
+                'a' * 32 + 'b' * 32, old_source, False,
+            )
+            old_journal.initialize([])
+            old_cutoff = time.time()
             old_stopped = Event()
+            old_publication = Event()
             old_worker = mock.Mock()
+            old_worker._queue = old_journal
+            old_worker.drain_manifest = old_journal.path
+            old_worker._retained_stop_publishing = Event()
+            old_worker._retained_stop_publication_done = old_publication
+            old_worker._retained_stop_cutoff = old_cutoff
+            old_worker._retained_stop_durable = False
+            old_worker._retained_stop_publication_error = ''
             old_worker.is_alive.side_effect = lambda: not old_stopped.is_set()
-            old_worker.request_factory_reset_stop.side_effect = old_stopped.set
+
+            def stop_old_capture() -> bool:
+                """Publish the old queue's real cutoff before handing over the target.
+
+                Returns:
+                    bool: True after the simulated writer exits with retained work.
+                """
+                old_journal.stop_and_retain(old_cutoff)
+                old_worker._retained_stop_durable = True
+                old_publication.set()
+                old_stopped.set()
+                return True
+
+            old_worker.start_retained_stop_publication.side_effect = stop_old_capture
             owner.worker = old_worker
             start = mock.Mock(wraps=owner.start_contextual)
             select = mock.Mock()
@@ -8604,7 +9502,10 @@ class QtBackendTests(_NativeQtAppFixture):
                         session, issuer, 1, session.approved_scope(), target.gallery_id, mock.ANY,
                     )
                     session.open_watch_key.assert_called_once_with(target.gallery_id, cancelled=mock.ANY)
-                    old_worker.request_factory_reset_stop.assert_called_once_with()
+                    old_worker.start_retained_stop_publication.assert_called_once_with()
+                    retained = WatchQueueStore.read_journal(old_journal.path)
+                    self.assertIs(retained['retained_stop'], True)
+                    self.assertEqual(old_cutoff, retained['cutoff'])
                     question.assert_not_called()
                     select.assert_called_once_with(target)
                     self.assertIsNone(select.call_args.args[0].watch_key)
@@ -8924,6 +9825,69 @@ class QtBackendTests(_NativeQtAppFixture):
                     self.assertFalse(playback.start_slideshow_music())
                 finally:
                     window.exit_window()
+
+    def test_gallery_presentation_failures_keep_safe_response_diagnostics(self) -> None:
+        """Classify one settings read without retrying or leaking its exception.
+
+        Returns:
+            None: Access denial, unsupported response, transport and cancellation
+                remain distinguishable; manual interval and single-read behavior
+                survive every outcome without entering Watcher.
+        """
+        cases = (
+            (
+                LinkingResponseError(
+                    'media', 'app_linking_media', 403, 'json', 'http_status',
+                ),
+                'access_denied', 'audio_consent', ('http=403', 'reason=http_status'),
+            ),
+            (
+                LinkingResponseError(
+                    'media', 'app_linking_media', 200, 'json', 'invalid_shape',
+                ),
+                'unsupported_response', 'audio_error', ('http=200', 'reason=invalid_shape'),
+            ),
+            (
+                LinkingResponseError(
+                    'media', 'app_linking_media', None, 'other', 'timeout',
+                ),
+                'transport', 'audio_error', ('http=none', 'reason=timeout'),
+            ),
+            (ReadCancelled(), 'cancelled', '', ()),
+        )
+        secret = 'https://private.example.test/path?token=never-log response body'
+        for error, category, expected_label, diagnostic_facts in cases:
+            with self.subTest(category=category):
+                playback = GalleryPlayback('en')
+                self.addCleanup(playback.deleteLater)
+                session = mock.create_autospec(
+                    LinkingSession, instance=True, spec_set=True,
+                )
+                session.can_read_presentation.return_value = True
+                if isinstance(error, LinkingResponseError):
+                    error.args = (secret,)
+                session.media_presentation.side_effect = error
+                intervals: list[int] = []
+                log_level = 'WARNING' if category != 'cancelled' else 'INFO'
+                with self.assertLogs('uploader.qt_gallery_playback', level=log_level) as captured:
+                    playback.bind(session, 7)
+                    playback.interval_changed.connect(intervals.append)
+                    self.wait_for(lambda: not playback._settings_lane.busy())
+                output = '\n'.join(captured.output)
+                self.assertIn(f'category={category}', output)
+                for fact in diagnostic_facts:
+                    self.assertIn(fact, output)
+                self.assertNotIn(secret, output)
+                session.media_presentation.assert_called_once_with(7, mock.ANY)
+                session.media_track.assert_not_called()
+                if category == 'cancelled':
+                    self.assertEqual([], intervals)
+                else:
+                    self.assertEqual(MEDIA_SLIDESHOW_DEFAULT_SECONDS, intervals[-1])
+                if expected_label:
+                    self.assertEqual(playback._text(expected_label), playback._feedback.text())
+                else:
+                    self.assertNotEqual(playback._text('audio_error'), playback._feedback.text())
 
     def test_photos_authorization_uses_shared_recent_address_history(self) -> None:
         """Use the bounded profile history without changing active grants.
@@ -9277,7 +10241,7 @@ class QtBackendTests(_NativeQtAppFixture):
                 self.assertIs(writer, connections.active())
                 select.assert_not_called()
             finally:
-                window.exit_window()
+                self.exit_window_and_drain_profile(window)
 
     def test_photos_restores_browsing_site_and_saved_pairs_after_restart(self) -> None:
         """Resume the last viewed site ahead of an independent upload selection.
@@ -9459,7 +10423,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     browser.assert_not_called()
                     session.close.assert_not_called()
             finally:
-                window.exit_window()
+                self.exit_window_and_drain_profile(window)
 
     def test_saved_browse_reuses_exact_live_watcher_grant_after_restart(self) -> None:
         """Use Watcher's already restored exact grant for Photos browsing.

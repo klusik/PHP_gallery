@@ -23,6 +23,10 @@ def apply_photos_detail_translation_catalog(translations: dict[str, dict[str, st
             "watcher_menu": "Gallery actions",
             "refresh": "Refresh photos",
             "start_watcher": "Use this gallery for Watcher",
+            "switch_watcher": "Switch Watcher to this gallery",
+            "watcher_already_uses_gallery": "Watcher already uses this gallery",
+            "watcher_already_uses_gallery_hint": "Open Watcher to manage this capture.",
+            "watcher_target_changed": "The Watcher target changed. Reopen this gallery menu.",
             "watcher_unavailable": (
                 "This gallery or its upload access is no longer current. "
                 "Reconnect or refresh Photos, then reopen the gallery action."
@@ -77,6 +81,10 @@ def apply_photos_detail_translation_catalog(translations: dict[str, dict[str, st
             "watcher_menu": "Akce galerie",
             "refresh": "Obnovit fotky",
             "start_watcher": "Spustit watcher pro tuto galerii",
+            "switch_watcher": "Přepnout Sledovátko na tuto galerii",
+            "watcher_already_uses_gallery": "Sledovátko tuto galerii už používá",
+            "watcher_already_uses_gallery_hint": "Toto nahrávání spravujte v Sledovátku.",
+            "watcher_target_changed": "Cíl Sledovátka se změnil. Znovu otevřete nabídku galerie.",
             "watcher_unavailable": (
                 "Galerie nebo oprávnění k nahrávání už nejsou aktuální. "
                 "Obnovte propojení nebo Fotky a znovu otevřete akci galerie."
@@ -131,6 +139,10 @@ def apply_photos_detail_translation_catalog(translations: dict[str, dict[str, st
             "watcher_menu": "Galerieaktionen",
             "refresh": "Fotos aktualisieren",
             "start_watcher": "Ordnerüberwachung für diese Galerie starten",
+            "switch_watcher": "Überwachung auf diese Galerie umstellen",
+            "watcher_already_uses_gallery": "Die Überwachung nutzt bereits diese Galerie",
+            "watcher_already_uses_gallery_hint": "Verwalten Sie diese Aufnahme in der Überwachung.",
+            "watcher_target_changed": "Das Überwachungsziel hat sich geändert. Öffnen Sie das Galeriemenü erneut.",
             "watcher_unavailable": (
                 "Diese Galerie oder ihre Uploadberechtigung ist nicht mehr "
                 "aktuell. Verbinden oder laden Sie Fotos neu und öffnen Sie "
@@ -186,6 +198,10 @@ def apply_photos_detail_translation_catalog(translations: dict[str, dict[str, st
             "watcher_menu": "Galleriåtgärder",
             "refresh": "Uppdatera foton",
             "start_watcher": "Starta mappbevakning för det här galleriet",
+            "switch_watcher": "Byt bevakning till det här galleriet",
+            "watcher_already_uses_gallery": "Bevakningen använder redan det här galleriet",
+            "watcher_already_uses_gallery_hint": "Hantera den här inspelningen i bevakaren.",
+            "watcher_target_changed": "Bevakningsmålet ändrades. Öppna gallerimenyn igen.",
             "watcher_unavailable": (
                 "Galleriet eller dess uppladdningsbehörighet är inte längre aktuellt. "
                 "Anslut eller uppdatera Foton och öppna sedan galleriåtgärden igen."
