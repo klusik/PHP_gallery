@@ -39,18 +39,19 @@ namespace Gallery\Views;
 use function Gallery\Core\e;
 
 /**
- * Render retention controls and bounded archive-maintenance status.
+ * Render a compact policy summary/editor and optional bounded diagnostics.
  *
  * @param array<string,mixed> $viewModel Prepared policy, status, labels and URLs.
- * @return void Emits the policy/status section.
+ * @param bool $includeDiagnostics Whether to include technical diagnostics in this section.
+ * @return void Emits the policy controls and, when requested, diagnostics.
  */
-function view_render_admin_log_archive_policy(array $viewModel): void
+function view_render_admin_log_archive_policy(
+    array $viewModel,
+    bool $includeDiagnostics = true,
+): void
 {
     $settings = is_array($viewModel['settings'] ?? null)
         ? $viewModel['settings']
-        : [];
-    $status = is_array($viewModel['status'] ?? null)
-        ? $viewModel['status']
         : [];
     $labels = is_array($viewModel['labels'] ?? null)
         ? $viewModel['labels']
@@ -61,28 +62,51 @@ function view_render_admin_log_archive_policy(array $viewModel): void
     $archiveOptions = is_array($viewModel['archive_retention_options'] ?? null)
         ? $viewModel['archive_retention_options']
         : [];
-    $parts = is_array($viewModel['plan_parts'] ?? null)
-        ? $viewModel['plan_parts']
-        : [];
     $actionUrl = (string) ($viewModel['action_url'] ?? '');
     $csrfHtml = (string) ($viewModel['csrf_html'] ?? '');
     $mode = (string) ($settings['processing_mode'] ?? 'archive');
     $cleanupEnabled = !empty($settings['archive_cleanup_enabled']);
 
-    echo '<section class="panel admin-log-archive-policy" aria-labelledby="admin-log-archive-policy-title">';
-    echo '<h2 id="admin-log-archive-policy-title">'
-        . e((string) ($labels['title'] ?? 'Maintenance & archives'))
-        . '</h2>';
+    echo '<section class="admin-log-archive-policy" aria-label="'
+        . e((string) ($labels['retention_title'] ?? 'Retention policy')) . '">';
     if (!empty($viewModel['notice'])) {
         echo '<p class="muted">' . e((string) $viewModel['notice']) . '</p>';
     }
-    echo '<details class="admin-log-archive-policy-help"><summary aria-label="'
-        . e((string) ($labels['policy_help'] ?? 'Policy help'))
-        . '">?</summary><p class="muted">'
-        . e((string) ($labels['policy_help_text'] ?? 'Live log retention, old-log processing, and completed archive retention are separate policies. Direct deletion is irreversible and only applies after explicit selection and confirmation.'))
-        . '</p></details>';
-
-    echo '<form method="post" action="' . e($actionUrl) . '" class="admin-log-archive-policy-form">'
+    $liveLabel = view_admin_log_policy_option_label(
+        $liveOptions,
+        (string) ($settings['live_retention_days'] ?? '30'),
+    );
+    $archiveLabel = view_admin_log_policy_option_label(
+        $archiveOptions,
+        (string) ($settings['archive_retention_days'] ?? '30'),
+    );
+    $summary = is_array($viewModel['summary'] ?? null)
+        ? $viewModel['summary']
+        : [];
+    $liveLabel = (string) ($summary['live_retention'] ?? $liveLabel);
+    $archiveLabel = (string) ($summary['archive_retention'] ?? $archiveLabel);
+    $processingLabel = (string) ($summary['processing_mode']
+        ?? $labels[$mode === 'delete' ? 'mode_delete' : 'mode_archive']
+        ?? 'Archive to ZIP');
+    $cleanupLabel = (string) ($summary['cleanup_enabled']
+        ?? $labels[$cleanupEnabled ? 'enabled' : 'disabled']
+        ?? ($cleanupEnabled ? 'Enabled' : 'Disabled'));
+    $editLabel = (string) ($labels['edit_policy'] ?? 'Retention policy');
+    echo '<details class="admin-log-archive-policy-editor" data-admin-log-policy-editor'
+        . (!empty($viewModel['editing']) ? ' open' : '') . '><summary title="' . e($editLabel) . '">'
+        . '<span class="admin-log-archive-edit-policy">'
+        . '<span class="admin-log-archive-mobile">' . view_admin_menu_icon('settings') . '</span>'
+        . '<span class="admin-log-archive-control-label">' . e($editLabel) . '</span>'
+        . '</span><span class="admin-log-policy-current">'
+        . e((string) ($labels['live_retention'] ?? 'Keep live logs')) . ': ' . e($liveLabel)
+        . ' · ' . e((string) ($labels['processing_mode'] ?? 'Process expired logs'))
+        . ': ' . e($processingLabel)
+        . ' · ' . e((string) ($labels['archive_retention'] ?? 'Keep completed archives')) . ': ' . e($archiveLabel)
+        . ' · ' . e((string) ($labels['cleanup_enabled'] ?? 'Automatic archive cleanup'))
+        . ': ' . e($cleanupLabel)
+        . '</span></summary>';
+    echo '<form method="post" action="' . e($actionUrl) . '" class="admin-log-archive-policy-form" data-saved-mode="'
+        . e($mode) . '">'
         . $csrfHtml
         . '<input type="hidden" name="archive_action" value="save_retention">';
     echo '<div class="admin-log-archive-policy-settings">';
@@ -115,29 +139,55 @@ function view_render_admin_log_archive_policy(array $viewModel): void
         (string) ($settings['archive_retention_days'] ?? '30'),
     );
     echo '</div>';
-    echo '<label class="admin-log-archive-delete-confirm"><input type="checkbox" name="confirm_direct_delete" value="1"><span>'
-        . e((string) ($labels['delete_confirmation'] ?? 'I understand that this confirmation is required only when selecting Delete without archiving.'))
-        . '</span></label>';
+    if ($mode !== 'delete') {
+        echo '<label class="admin-log-archive-delete-confirm"><input type="checkbox" name="confirm_direct_delete" value="1"><span>'
+            . e((string) ($labels['delete_confirmation'] ?? 'I understand this irreversible choice deletes expired live logs without an archive.'))
+            . '</span></label>';
+    }
     echo '<button type="submit" class="secondary">'
         . e((string) ($labels['save_policy'] ?? 'Save retention policy'))
-        . '</button></form>';
-    echo '<form method="post" action="' . e($actionUrl) . '" class="admin-log-archive-policy-run-form">'
-        . $csrfHtml
-        . '<input type="hidden" name="archive_action" value="run_now">'
-        . '<button type="submit" class="secondary">'
-        . e((string) ($labels['run_cleanup'] ?? 'Run safe cleanup now'))
-        . '</button></form>';
+        . '</button></form></details>';
+    if ($includeDiagnostics) {
+        view_render_admin_log_archive_policy_diagnostics($viewModel);
+    }
+    echo '</section>';
+}
 
-    echo '<dl class="admin-log-archive-policy-status">';
-    view_render_admin_log_archive_policy_metric($labels, 'completed_zip_count', $status['completed_zip_count'] ?? null);
-    view_render_admin_log_archive_policy_metric($labels, 'completed_zip_bytes', $status['completed_zip_bytes'] ?? null);
+/**
+ * Render technical maintenance state below the archive workspace.
+ *
+ * @param array<string,mixed> $viewModel Prepared maintenance diagnostics and labels.
+ * @return void Emits a collapsed diagnostics disclosure.
+ */
+function view_render_admin_log_archive_policy_diagnostics(array $viewModel): void
+{
+    $status = is_array($viewModel['status'] ?? null) ? $viewModel['status'] : [];
+    $labels = is_array($viewModel['labels'] ?? null) ? $viewModel['labels'] : [];
+    $parts = is_array($viewModel['plan_parts'] ?? null) ? $viewModel['plan_parts'] : [];
+    $actionUrl = (string) ($viewModel['action_url'] ?? '');
+    $csrfHtml = (string) ($viewModel['csrf_html'] ?? '');
+    echo '<section class="panel admin-log-archive-diagnostics-panel">'
+        . '<details class="admin-log-archive-diagnostics"><summary>'
+        . e((string) ($labels['diagnostics'] ?? 'Advanced maintenance diagnostics'))
+        . '</summary><dl class="admin-log-archive-policy-status">';
     view_render_admin_log_archive_policy_metric($labels, 'inventory_state', $status['inventory_state'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'completed_zip_count', $status['completed_zip_count'] ?? null);
     view_render_admin_log_archive_policy_metric($labels, 'active_work_bytes', $status['active_work_bytes'] ?? null);
     view_render_admin_log_archive_policy_metric($labels, 'orphan_work_bytes', $status['orphan_work_bytes'] ?? null);
     view_render_admin_log_archive_policy_metric($labels, 'unknown_bytes', $status['unknown_bytes'] ?? null);
     view_render_admin_log_archive_policy_metric($labels, 'eligible_bytes', $status['eligible_bytes'] ?? null);
     view_render_admin_log_archive_policy_metric($labels, 'confirmed_removed_files', $status['confirmed_removed_files'] ?? null);
     view_render_admin_log_archive_policy_metric($labels, 'confirmed_removed_bytes', $status['confirmed_removed_bytes'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'expired_archives_removed', $status['expired_archives_removed'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'expired_archive_bytes_removed', $status['expired_archive_bytes_removed'] ?? null);
+    echo '</dl><form method="post" action="' . e($actionUrl)
+        . '" class="admin-log-archive-policy-run-form">' . $csrfHtml
+        . '<input type="hidden" name="archive_action" value="run_now">'
+        . '<button type="submit" class="secondary">'
+        . e((string) ($labels['run_cleanup'] ?? 'Run safe cleanup now'))
+        . '</button><span class="admin-log-archive-run-effect">'
+        . e((string) ($viewModel['run_effect'] ?? ''))
+        . '</span></form><dl class="admin-log-archive-policy-status">';
     view_render_admin_log_archive_policy_metric($labels, 'last_cleanup_at', $status['last_cleanup_at'] ?? null);
     view_render_admin_log_archive_policy_metric($labels, 'next_check_at', $status['next_check_at'] ?? null);
     view_render_admin_log_archive_policy_metric($labels, 'backlog_rows', $status['backlog_rows'] ?? null);
@@ -207,7 +257,24 @@ function view_render_admin_log_archive_policy(array $viewModel): void
         }
         echo '</ul></div>';
     }
-    echo '</section>';
+    echo '</details></section>';
+}
+
+/**
+ * Resolve a prepared option label for a compact policy summary.
+ *
+ * @param array<int,mixed> $options Prepared value and label records.
+ * @param string $selectedValue Current stored value.
+ * @return string The matching label, or the selected value when unavailable.
+ */
+function view_admin_log_policy_option_label(array $options, string $selectedValue): string
+{
+    foreach ($options as $option) {
+        if (is_array($option) && (string) ($option['value'] ?? '') === $selectedValue) {
+            return (string) ($option['label'] ?? $selectedValue);
+        }
+    }
+    return $selectedValue;
 }
 
 /**

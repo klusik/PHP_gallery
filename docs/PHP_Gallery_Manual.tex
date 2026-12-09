@@ -65,7 +65,7 @@
 \definecolor{GalleryRed}{HTML}{8A2F2F}
 
 % Edition metadata lives here so a release update requires one version edit.
-\newcommand{\version}{1.11.3}
+\newcommand{\version}{1.11.4}
 \newcommand{\manualdate}{9 December 2026}
 
 \hypersetup{
@@ -8216,21 +8216,26 @@ event.
 In~\ui{Maintenance \& Archives}, live-log retention, handling of~expired live
 rows, and~completed-archive retention are~independent choices. Live history can
 be~kept for~2, 7, 30, or~90~days, or~\emph{Forever}. Expired rows are~archived
-to~ZIP by~default. The~separate \ui{Delete without archiving} choice removes
-expired database rows without creating an~archive; it~is~irreversible and
-requires an~explicit confirmation when first enabled. Archive failures never
-switch this policy automatically. Completed ZIP cleanup is~enabled by~default
-with a~30-day period; choose 7, 14, 30, 60, 90, 180~days, or~\emph{Forever}.
-Age begins when the~archive is~successfully published. Cleanup retains unknown
-or~unverified data and~archives still needed for~recovery.
+to~ZIP by~default. The~separate \ui{Delete without archiving} choice permanently
+removes expired database rows and~requires explicit confirmation when first
+enabled. Archive failures preserve the~saved policy. Completed ZIPs are~kept
+until automatic archive cleanup is~explicitly enabled. The~retention period
+can be~7, 14, 30, 60, 90, 180~days, or~\emph{Forever}. The~period starts at
+verified publication. Cleanup retains unknown data, unverified data and
+archives still needed for~recovery.
 
-The~maintenance section reports observed completed ZIPs, active and~orphaned
-work files, unknown data, cleanup eligibility, confirmed removals, backlog,
-current phase, next check, and~any safe deferral reason. Filesystem inventory
-is~bounded and~may be~marked partial while it~continues. \ui{Run safe cleanup
-now} uses the~same retention and~safety rules as automatic maintenance; it~does
-not bypass them. Keep database and~archive files in~coordinated backups. Never
-remove unknown work files by~filename alone.
+The~archive list shows days as~the~application discovers them. Use the~date
+filter and~pagination to~find older archives. Expand a~day to~open or~download
+its~parts. Discovery updates the~overview while preserving your current work.
+Partial totals describe archives already found. Use \ui{Edit retention}
+to~change policy and~\ui{Advanced maintenance diagnostics} for~the~cleanup
+and~recovery details. \ui{Run maintenance step} applies the~saved policy and
+can permanently remove eligible history when expiry is~enabled. Keep database
+and~archive files in~coordinated backups.
+
+On mobile, tap the~archive date to~open it or~the~download icon to~save the ZIP.
+Use the~calendar to~filter dates, the~settings icon to~edit retention and
+the~three-dot menu for~archive details and~additional operations.
 
 \subsection{Complete current feature reference}
 \label{sec:complete-feature-reference}

@@ -31,7 +31,7 @@
  *   - Log rows and pagination are trusted fragments prepared by controller-owned compatibility renderers until their dedicated Stage 3 extraction.
  *
  * Last Updated:
- *   2026-09-13
+ *   2026-12-09
  */
 
 declare(strict_types=1);
@@ -51,13 +51,18 @@ function view_render_admin_log_page_heading(array $viewModel): void
     $labels = (array) ($viewModel['labels'] ?? []);
     $urls = (array) ($viewModel['urls'] ?? []);
     $activeSection = (string) ($viewModel['active_section'] ?? 'logs');
+    $maintenance = $activeSection === 'maintenance';
 
     echo
-        '<section class="hero"><h1>'
-            . e((string) ($labels['title'] ?? 'Admin log'))
-            . '</h1><p>'
-            . e((string) ($labels['intro'] ?? ''))
-            . '</p><nav class="nav">';
+        '<section class="hero' . ($maintenance ? ' admin-log-archive-page-heading' : '') . '"><h1>'
+            . e((string) ($maintenance
+                ? ($labels['section_maintenance'] ?? 'Maintenance & archives')
+                : ($labels['title'] ?? 'Admin log')))
+            . '</h1>';
+    if (!$maintenance) {
+        echo '<p>' . e((string) ($labels['intro'] ?? '')) . '</p>';
+    }
+    echo '<nav class="nav">';
     echo
         '<a class="button secondary" href="'
             . e((string) ($urls['admin'] ?? ''))
@@ -1045,118 +1050,297 @@ function view_render_admin_log_archive_panel(array $viewModel): void
 {
     $labels = (array) ($viewModel['labels'] ?? []);
     $metrics = (array) ($viewModel['metrics'] ?? []);
-    $retentionOptions = (array) ($viewModel['retention_options'] ?? []);
-    $items = (array) ($viewModel['items'] ?? []);
-    $maintenanceUrl = (string) ($viewModel['maintenance_url'] ?? '');
-    $csrfHtml = (string) ($viewModel['csrf_html'] ?? '');
-    $paginationHtml = (string) ($viewModel['pagination_html'] ?? '');
-    $retentionDays = (int) ($viewModel['retention_days'] ?? 30);
     $notice = (string) ($viewModel['notice'] ?? '');
+    $inventoryLabel = (string) ($viewModel['inventory_label'] ?? '');
+    $pollState = (string) ($viewModel['archive_poll'] ?? 'idle');
 
     if ($notice !== '') {
         echo '<div class="notice">' . e($notice) . '</div>';
     }
 
-    echo '<div class="admin-log-archive-workspace">';
+    echo '<div class="admin-log-archive-workspace" data-archive-workspace'
+        . ' data-archive-refresh-url="' . e((string) ($viewModel['archive_refresh_url'] ?? '')) . '"'
+        . ' data-archive-revision="' . e((string) ($viewModel['archive_revision'] ?? '')) . '"'
+        . ' data-archive-poll="' . e($pollState) . '">';
+    echo '<div class="admin-log-archive-controls"><dl class="admin-log-archive-overview">';
+    foreach ([
+        'storage' => ['storage', $labels['storage'] ?? 'Archive storage'],
+        'days' => ['archive', $labels['days'] ?? 'Archived days'],
+        'backlog' => ['logs', $labels['backlog'] ?? 'Logs to archive'],
+        'maintenance' => ['clock', $labels['maintenance'] ?? 'Automatic maintenance'],
+    ] as $key => [$icon, $label]) {
+        $metricValue = array_key_exists($key, $metrics)
+            ? $metrics[$key]
+            : ($labels['unknown'] ?? 'Unknown');
+        echo '<div class="admin-log-archive-metric-' . e($key) . '"><dt title="' . e((string) $label) . '">'
+            . '<span class="admin-log-archive-mobile">' . view_admin_menu_icon($icon) . '</span>'
+            . '<span class="admin-log-archive-control-label">' . e((string) $label) . '</span>'
+            . '</dt><dd data-archive-metric="' . e($key) . '">'
+            . e((string) ($metricValue ?? $labels['unknown'] ?? 'Unknown')) . '</dd></div>';
+    }
+    echo '</dl><p class="admin-log-maintenance-note" data-archive-maintenance-note>'
+        . e((string) ($viewModel['maintenance_note'] ?? '')) . '</p>';
+    $policy = is_array($viewModel['policy'] ?? null) ? $viewModel['policy'] : [];
+    view_render_admin_log_archive_policy($policy, false);
+    echo '</div>';
     echo '<section class="panel admin-log-archive-files">';
     echo
-        '<div class="admin-log-archive-files-header"><h2>'
+        '<div class="admin-log-archive-files-header"><div><h2 id="admin-log-archive-list-title">'
             . e((string) ($labels['files_title'] ?? 'Archived logs'))
-            . '</h2>';
-    echo $paginationHtml;
+            . '</h2><p class="admin-log-archive-inventory" data-archive-inventory aria-busy="'
+            . (!empty($viewModel['inventory_busy']) ? 'true' : 'false') . '">'
+            . '<span data-archive-inventory-label aria-live="polite" aria-atomic="true">' . e($inventoryLabel) . '</span>'
+            . '<span class="admin-log-archive-activity" data-archive-activity aria-hidden="true"></span>'
+            . '</p></div>';
+    $search = is_array($viewModel['search'] ?? null) ? $viewModel['search'] : [];
+    echo '<div class="admin-log-archive-toolbar">';
+    if ((string) ($search['action_url'] ?? '') !== '') {
+        echo '<div class="admin-log-archive-desktop-search">';
+        view_render_admin_log_archive_search($search, $labels);
+        echo '</div>';
+        $dateLabel = (string) ($labels['search_date'] ?? 'Archive date');
+        echo '<details class="admin-log-archive-search-disclosure admin-log-archive-mobile"'
+            . ' data-admin-log-archive-details data-archive-date-filter><summary title="' . e($dateLabel) . '">'
+            . view_admin_menu_icon('calendar') . '<span class="visually-hidden">' . e($dateLabel) . '</span>';
+        if ((string) ($search['value'] ?? '') !== '') {
+            echo '<span>' . e((string) $search['value']) . '</span>';
+        }
+        echo '</summary>';
+        view_render_admin_log_archive_search($search, $labels);
+        echo '</details>';
+    }
+    echo '<div class="admin-log-archive-desktop-pagination" data-archive-pagination>'
+        . (string) ($viewModel['pagination_html'] ?? '') . '</div>';
+    echo '<div class="admin-log-archive-new-results-slot" data-archive-show-results-slot>'
+        . '<button type="button" class="admin-log-archive-new-results" data-archive-show-results hidden>'
+        . '<span class="admin-log-archive-mobile">' . view_admin_menu_icon('update') . '</span>'
+        . e((string) ($labels['show_new_results'] ?? 'New archives are available'))
+        . '</button></div></div>';
     echo '</div>';
-    echo
-        '<details class="admin-log-archive-help"><summary>'
-            . e((string) ($labels['details'] ?? 'Details'))
-            . '</summary><p class="muted">'
-            . e((string) ($labels['files_intro'] ?? ''))
-            . '</p></details>';
+    echo '<div data-archive-results>';
+    echo view_render_admin_log_archive_results($viewModel);
+    echo '</div>';
+    echo '<div class="admin-log-archive-mobile admin-log-archive-mobile-pagination" data-archive-pagination>'
+        . (string) ($viewModel['pagination_html'] ?? '') . '</div>';
+    echo '</section>';
+    view_render_admin_log_archive_policy_diagnostics($policy);
+
+    echo '</div>';
+}
+
+/**
+ * Render the same date filter in the desktop toolbar and mobile disclosure.
+ *
+ * @param array{action_url?:string,value?:string,clear_url?:string} $search Filter route, current date or prefix and reset URL.
+ * @param array{search_date?:string,search_placeholder?:string,search?:string,clear_search?:string} $labels Localized form copy.
+ * @return void Emits the server-backed GET form.
+ */
+function view_render_admin_log_archive_search(array $search, array $labels): void
+{
+    $value = $search['value'] ?? '';
+    $clearUrl = $search['clear_url'] ?? '';
+    echo '<form method="get" action="' . e($search['action_url'] ?? '')
+        . '" class="admin-log-archive-search"><input type="hidden" name="page" value="admin_logs">'
+        . '<input type="hidden" name="section" value="maintenance"><label><span>'
+        . e($labels['search_date'] ?? 'Find date') . '</span><input type="text" name="archive_date" placeholder="'
+        . e($labels['search_placeholder'] ?? 'YYYY, YYYY-MM or YYYY-MM-DD') . '" value="'
+        . e($value) . '"></label><button type="submit" class="secondary">'
+        . e($labels['search'] ?? 'Find') . '</button>';
+    if ($value !== '' && $clearUrl !== '') {
+        echo '<a href="' . e($clearUrl) . '">' . e($labels['clear_search'] ?? 'Clear') . '</a>';
+    }
+    echo '</form>';
+}
+
+/**
+ * Render the replaceable archive list.
+ *
+ * @param array<string,mixed> $viewModel Controller-prepared archive presentation model.
+ * @return string The archive result fragment without its owning wrapper.
+ */
+function view_render_admin_log_archive_results(array $viewModel): string
+{
+    $labels = (array) ($viewModel['labels'] ?? []);
+    $items = (array) ($viewModel['items'] ?? []);
+    $maintenanceUrl = (string) ($viewModel['maintenance_url'] ?? '');
+    $csrfHtml = (string) ($viewModel['csrf_html'] ?? '');
+    ob_start();
     if ($items === []) {
         echo
             '<p class="muted">'
-                . e(
-                    (string) (
-                        $labels['none_yet']
-                        ?? 'No Admin log ZIP archives exist yet.'
-                    ),
-                )
+                . e((string) ($viewModel['empty_message'] ?? 'Archive availability is being checked.'))
                 . '</p>';
     } else {
         echo
-            '<div class="admin-log-table-wrap"><table class="admin-log-archive-table"><thead><tr>';
-        echo '<th>' . e((string) ($labels['date'] ?? 'Date')) . '</th>';
-        echo '<th>' . e((string) ($labels['records'] ?? 'Records')) . '</th>';
-        echo '<th>' . e((string) ($labels['zip_size'] ?? 'ZIP size')) . '</th>';
-        echo '<th>' . e((string) ($labels['created'] ?? 'Created')) . '</th>';
-        echo '<th>' . e((string) ($labels['actions'] ?? 'Actions')) . '</th>';
-        echo '</tr></thead><tbody>';
+            '<div class="admin-log-table-wrap"><table class="admin-log-archive-table" role="table" aria-labelledby="admin-log-archive-list-title"><thead role="rowgroup"><tr role="row">';
+        echo '<th scope="col" role="columnheader">' . e((string) ($labels['date'] ?? 'Date')) . '</th>';
+        echo '<th scope="col" role="columnheader">' . e((string) ($labels['records'] ?? 'Records')) . '</th>';
+        echo '<th scope="col" role="columnheader">' . e((string) ($labels['zip_size'] ?? 'ZIP size')) . '</th>';
+        echo '<th scope="col" role="columnheader">' . e((string) ($labels['created'] ?? 'Created')) . '</th>';
+        echo '<th scope="col" role="columnheader">' . e((string) ($labels['actions'] ?? 'Actions')) . '</th>';
+        echo '</tr></thead><tbody role="rowgroup">';
         foreach ($items as $item) {
             if (!is_array($item)) {
                 continue;
             }
+            $date = (string) ($item['date'] ?? '');
+            $records = (string) ($item['manifest_value'] ?? '');
+            $size = (string) ($item['size_label'] ?? '');
+            $created = (string) ($item['created_at_label'] ?? '');
+            $isSegmentOnly = !empty($item['segmented']) && empty($item['legacy']);
+            $openLabel = (string) ($isSegmentOnly
+                ? ($labels['open_first_part'] ?? 'Open first part')
+                : ($labels['view_html'] ?? 'View HTML'));
+            $downloadLabel = (string) ($isSegmentOnly
+                ? ($labels['download_first_part'] ?? 'Download first part')
+                : ($labels['download_zip'] ?? 'Download ZIP'));
+            $moreLabel = (string) ($labels['more_actions'] ?? 'More actions');
             echo
-                '<tr><td><strong>'
-                    . e((string) ($item['date'] ?? ''))
-                    . '</strong><div class="muted">'
-                    . e((string) ($item['file_name'] ?? ''))
-                    . '</div></td>';
-            echo '<td>' . e((string) ($item['manifest_value'] ?? '')) . '</td>';
-            echo '<td>' . e((string) ($item['size_label'] ?? '')) . '</td>';
-            echo
-                '<td>'
-                    . e((string) ($item['created_at_label'] ?? ''))
-                    . '</td>';
-            echo '<td><div class="admin-log-archive-actions">';
-            echo
-                '<a class="button secondary" target="_blank" rel="noopener" href="'
-                    . e((string) ($item['html_url'] ?? ''))
-                    . '">'
-                    . e((string) ($labels['view_html'] ?? 'View HTML'))
-                    . '</a>';
-            echo
-                '<a class="button secondary" target="_blank" rel="noopener" href="'
-                    . e((string) ($item['json_url'] ?? ''))
-                    . '">'
-                    . e((string) ($labels['view_json'] ?? 'View JSON'))
-                    . '</a>';
-            echo
-                '<a class="button secondary" href="'
-                    . e((string) ($item['download_url'] ?? ''))
-                    . '">'
-                    . e((string) ($labels['download_zip'] ?? 'Download ZIP'))
-                    . '</a>';
-            if (!empty($item['segmented'])) {
-                echo '<a class="button secondary" href="'
-                    . e((string) ($item['browse_segments_url'] ?? ''))
-                    . '">' . e((string) ($labels['browse_segments'] ?? 'Browse segments'))
-                    . ' (' . max(0, (int) ($item['segment_count'] ?? 0)) . ')</a>';
-            } else {
-                echo
-                    '<form method="post" action="'
-                        . e($maintenanceUrl)
-                        . '" class="admin-log-archive-delete-form">'
-                        . $csrfHtml;
-                echo
-                    '<input type="hidden" name="action" value="delete_archive"><input type="hidden" name="date" value="'
-                        . e((string) ($item['date'] ?? ''))
-                        . '">';
-                echo
-                    '<button type="submit" class="secondary danger" onclick="return confirm('
-                        . e((string) ($item['delete_confirm_json'] ?? '""'))
-                        . ');">'
-                        . e((string) ($labels['delete'] ?? 'Delete'))
-                        . '</button>';
-                echo '</form>';
+                '<tr role="row" id="archive-' . e($date) . '" data-archive-row data-archive-key="' . e($date) . '">'
+                    . '<td class="admin-log-archive-day" role="cell">'
+                    . '<strong class="admin-log-archive-desktop">' . e($date) . '</strong>'
+                    . '<a class="admin-log-archive-mobile admin-log-archive-date-link" data-archive-focus-key="date-'
+                    . e($date) . '" target="_blank" rel="noopener" href="' . e((string) ($item['html_url'] ?? ''))
+                    . '" title="' . e($openLabel) . '" aria-label="' . e($openLabel . ': ' . $date)
+                    . '" aria-describedby="archive-meta-' . e($date) . '"><strong>' . e($date) . '</strong>'
+                    . '<span class="admin-log-archive-mobile-meta" id="archive-meta-' . e($date) . '"><span>'
+                    . e((string) ($labels['records'] ?? 'Records')) . ' ' . e($records) . '</span>'
+                    . '<span><span class="visually-hidden">' . e((string) ($labels['zip_size'] ?? 'ZIP size'))
+                    . ' </span>' . e($size) . '</span>';
+            if (!empty($item['segment_url'])) {
+                echo '<span>' . e((string) ($item['segment_count_label'] ?? $labels['parts'] ?? 'Parts')) . '</span>';
             }
+            echo '</span></a>';
+            if (!empty($item['segmented'])) {
+                echo view_render_admin_log_archive_day_segments($item, $labels);
+            }
+            echo '</td>';
+            echo '<td class="admin-log-archive-desktop" role="cell">' . e($records) . '</td>';
+            echo '<td class="admin-log-archive-desktop" role="cell">' . e($size) . '</td>';
+            echo '<td class="admin-log-archive-desktop" role="cell">' . e($created) . '</td>';
+            echo '<td role="cell" data-label="' . e((string) ($labels['actions'] ?? 'Actions'))
+                . '"><div class="admin-log-archive-actions">';
+            echo
+                '<a class="button secondary admin-log-archive-desktop" data-archive-focus-key="open-'
+                    . e($date) . '" target="_blank" rel="noopener" href="'
+                    . e((string) ($item['html_url'] ?? ''))
+                    . '">' . e($openLabel)
+                    . '</a>';
+            echo
+                '<a class="button secondary admin-log-archive-download" data-archive-focus-key="download-'
+                    . e($date) . '" href="'
+                    . e((string) ($item['download_url'] ?? ''))
+                    . '" title="' . e($downloadLabel) . '" aria-label="' . e($downloadLabel . ': ' . $date) . '">'
+                    . '<span class="admin-log-archive-mobile">' . view_render_admin_log_icon('save') . '</span>'
+                    . '<span class="admin-log-archive-control-label">' . e($downloadLabel) . '</span>'
+                    . '</a>';
+            echo '<details class="admin-log-archive-more" data-admin-log-archive-details data-archive-key="'
+                . e($date) . '"'
+                . (!empty($item['details_open']) ? ' open' : '')
+                . ' aria-label="' . e($moreLabel . ': ' . $date) . '"><summary data-archive-focus-key="more-'
+                . e($date) . '" title="' . e($moreLabel) . '">'
+                . '<span class="admin-log-archive-mobile">' . view_admin_menu_icon('more') . '</span>'
+                . '<span class="admin-log-archive-control-label">' . e($moreLabel) . '</span>'
+                . '</summary><div class="admin-log-archive-more-panel" data-archive-more-panel>';
+            if (!empty($item['segment_url'])) {
+                echo '<a class="admin-log-archive-mobile" href="' . e((string) $item['segment_url']) . '">'
+                    . e((string) ($item['segment_count_label'] ?? $labels['parts'] ?? 'Parts')) . '</a>';
+            }
+            echo '<a target="_blank" rel="noopener" href="'
+                . e((string) ($item['json_url'] ?? '')) . '">'
+                . e((string) ($labels['view_json'] ?? 'View JSON')) . '</a>';
+            echo '<span class="admin-log-archive-mobile muted">'
+                . e((string) ($labels['created'] ?? 'Created')) . ' ' . e($created) . '</span>';
+            if (!empty($item['legacy'])) {
+                echo '<span class="admin-log-archive-filename">'
+                    . e((string) ($item['file_name'] ?? '')) . '</span>';
+                echo '<form method="post" action="' . e($maintenanceUrl)
+                    . '" class="admin-log-archive-delete-form" data-admin-log-archive-delete-form>' . $csrfHtml
+                    . '<input type="hidden" name="action" value="delete_archive">'
+                    . '<input type="hidden" name="date" value="'
+                    . e($date) . '">'
+                    . '<label class="admin-log-archive-delete-confirm"><input type="checkbox" name="confirm_archive_delete" value="1" required><span>'
+                    . e((string) ($item['delete_confirmation'] ?? $labels['confirm_delete'] ?? 'Permanently delete this archive'))
+                    . '</span></label>'
+                    . '<button type="submit" class="secondary danger">'
+                    . e((string) ($labels['delete'] ?? 'Delete'))
+                    . '</button></form>';
+            }
+            echo '</div></details>';
             echo '</div></td></tr>';
         }
         echo '</tbody></table></div>';
     }
-    echo $paginationHtml;
-    echo '</section>';
-    view_render_admin_log_archive_policy(
-        (array) ($viewModel['policy'] ?? []),
-    );
+    return (string) ob_get_clean();
+}
 
-    echo '</div>';
+/**
+ * Render the bounded segments for one archived day.
+ *
+ * @param array<string,mixed> $item Prepared archive-day record and current part page.
+ * @param array<string,mixed> $labels Localized archive actions and labels.
+ * @return string Inline disclosure with authorized per-part links.
+ */
+function view_render_admin_log_archive_day_segments(array $item, array $labels): string
+{
+    $segments = is_array($item['segment_items'] ?? null)
+        ? $item['segment_items']
+        : [];
+    if ($segments === []) {
+        return '';
+    }
+    $date = (string) ($item['date'] ?? '');
+    ob_start();
+    echo '<details class="admin-log-archive-segments" data-admin-log-archive-segments data-archive-key="'
+        . e($date) . '"' . (!empty($item['segments_open']) ? ' open' : '')
+        . '><summary>'
+        . e((string) ($item['segment_count_label'] ?? $labels['parts'] ?? 'Parts'))
+        . '</summary><ul>';
+    foreach ($segments as $segment) {
+        if (!is_array($segment)) {
+            continue;
+        }
+        echo '<li><span>' . e((string) ($segment['label'] ?? '')) . '</span>';
+        $metadata = array_values(array_filter([
+            (string) ($segment['records_label'] ?? ''),
+            (string) ($segment['size_label'] ?? ''),
+        ], static fn(string $value): bool => $value !== ''));
+        if ($metadata !== []) {
+            echo '<span class="muted">' . e(implode(' · ', $metadata)) . '</span>';
+        }
+        echo '<span class="admin-log-archive-part-actions">';
+        if ((string) ($segment['view_url'] ?? '') !== '') {
+            echo '<a target="_blank" rel="noopener" href="'
+                . e((string) $segment['view_url']) . '">'
+                . e((string) ($labels['view_html'] ?? 'View HTML')) . '</a>';
+        }
+        if ((string) ($segment['json_url'] ?? '') !== '') {
+            echo ' <a target="_blank" rel="noopener" href="'
+                . e((string) $segment['json_url']) . '">'
+                . e((string) ($labels['view_json'] ?? 'View JSON')) . '</a>';
+        }
+        if ((string) ($segment['download_url'] ?? '') !== '') {
+            echo ' <a href="' . e((string) $segment['download_url']) . '">'
+                . e((string) ($labels['download_zip'] ?? 'Download ZIP')) . '</a>';
+        }
+        echo '</span></li>';
+    }
+    $previousUrl = (string) ($item['segment_previous_url'] ?? '');
+    $nextUrl = (string) ($item['segment_next_url'] ?? '');
+    if ($previousUrl !== '' || $nextUrl !== '') {
+        echo '</ul><nav aria-label="' . e((string) ($labels['parts'] ?? 'Parts')) . '">';
+        if ($previousUrl !== '') {
+            echo '<a href="' . e($previousUrl) . '">'
+                . e((string) ($labels['previous'] ?? 'Previous')) . '</a> ';
+        }
+        if ($nextUrl !== '') {
+            echo '<a href="' . e($nextUrl) . '">'
+                . e((string) ($labels['next'] ?? 'Next')) . '</a>';
+        }
+        echo '</nav>';
+    } else {
+        echo '</ul>';
+    }
+    echo '</details>';
+    return (string) ob_get_clean();
 }

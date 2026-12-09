@@ -33,8 +33,8 @@ $checks = [
         str_contains($model, 'WHERE created_at < ?')
         && str_contains($model, 'ORDER BY created_at ASC, id ASC LIMIT ')
         && str_contains($model, 'max(1, min(2000, $limit))'),
-    'Completed ZIP cleanup defaults on and offers reviewed retention periods.' =>
-        str_contains($service, "app_setting('admin_log_archive_cleanup_enabled', '1')")
+    'Completed ZIP cleanup requires explicit enablement and offers reviewed retention periods.' =>
+        str_contains($service, "app_setting('admin_log_archive_cleanup_enabled', '0')")
         && str_contains($service, '[7, 14, 30, 60, 90, 180, 0]'),
     'Archive expiry requires canonical daily identity, no live rows, and verified completion.' =>
         str_contains($service, 'admin_log_archive_model_day_has_live_rows($date)')

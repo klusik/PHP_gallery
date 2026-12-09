@@ -27,8 +27,7 @@
 .admin-page .site-main:has(.admin-log-section-tabs) > .hero,
 .admin-page .admin-log-filters-panel,
 .admin-page [data-admin-log-results],
-.admin-page .admin-log-archive-files,
-.admin-page .admin-log-archive-panel {
+.admin-page .admin-log-archive-files {
     padding: .75rem .9rem;
     margin-bottom: .65rem;
     min-width: 0;
@@ -63,8 +62,7 @@
 }
 
 .admin-page .admin-log-filters-panel h2,
-.admin-page [data-admin-log-results] h2,
-.admin-page .admin-log-archive-panel h2 {
+.admin-page [data-admin-log-results] h2 {
     margin: 0 0 .35rem;
     font-size: 1.1rem;
 }
@@ -456,12 +454,12 @@
     overflow-wrap: anywhere;
 }
 
-/* Keep archives at the top; maintenance settings occupy only a narrow adjacent panel. */
+/* Archive rows use the full Admin content width. */
 .admin-page .admin-log-archive-workspace {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 19rem;
+    grid-template-columns: minmax(0, 1fr);
     align-items: start;
-    gap: .65rem;
+    gap: .5rem;
     min-width: 0;
 }
 
@@ -488,78 +486,7 @@
     padding: .3rem .55rem;
 }
 
-.admin-page .admin-log-archive-files > .admin-log-archive-pagination {
-    margin-top: .5rem;
-}
-
-.admin-page .admin-log-archive-sidebar {
-    gap: .75rem;
-}
-
-.admin-page .admin-log-archive-sidebar h2 {
-    font-size: 1rem;
-    line-height: 1.35;
-    margin: 0;
-}
-
-.admin-page .admin-log-archive-controls {
-    display: grid;
-    gap: .5rem;
-}
-
-.admin-page .admin-log-archive-retention-form {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: end;
-    gap: .4rem;
-}
-
-.admin-page .admin-log-archive-retention-form label {
-    grid-template-columns: minmax(0, 1fr);
-    min-width: 0;
-    margin: 0;
-    gap: .25rem;
-}
-
-.admin-page .admin-log-archive-run-form {
-    display: flex;
-}
-
-.admin-page .admin-log-archive-run-form button {
-    width: 100%;
-}
-
-.admin-page .admin-log-archive-metrics {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-}
-
-.admin-page .admin-log-archive-metrics > div {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: baseline;
-    gap: .5rem;
-    padding: .4rem 0;
-    border: 0;
-    border-bottom: 1px solid var(--border);
-    border-radius: 0;
-    background: transparent;
-}
-
-.admin-page .admin-log-archive-metrics dt {
-    text-transform: none;
-    font-weight: 500;
-    font-size: .8rem;
-    margin: 0;
-}
-
-.admin-page .admin-log-archive-metrics dd {
-    font-size: .85rem;
-    font-variant-numeric: tabular-nums;
-}
-
-.admin-page .admin-log-archive-help,
-.admin-page .admin-log-archive-last-result {
+.admin-page .admin-log-archive-help {
     font-size: .8rem;
     line-height: 1.45;
 }
@@ -573,42 +500,15 @@
     margin: .5rem 0 0;
 }
 
-.admin-page .admin-log-archive-files > .admin-log-archive-help {
-    margin: .25rem 0 .5rem;
-}
-
 .admin-page .admin-log-archive-table {
-    min-width: 40rem;
+    width: 100%;
+    min-width: 0;
 }
 
 .admin-page .admin-log-archive-table th,
 .admin-page .admin-log-archive-table td {
     padding: .45rem .5rem;
     font-size: .85rem;
-}
-
-.admin-page .admin-log-archive-actions {
-    gap: .3rem;
-}
-
-.admin-page .admin-log-archive-actions .button,
-.admin-page .admin-log-archive-actions button {
-    padding: .3rem .45rem;
-    font-size: .8rem;
-    white-space: nowrap;
-}
-
-@media (min-width: 1101px) and (max-width: 1450px) {
-    .admin-page .admin-log-archive-actions {
-        display: grid;
-        grid-template-columns: repeat(2, max-content);
-    }
-}
-
-@media (max-width: 1100px) {
-    .admin-page .admin-log-archive-workspace {
-        grid-template-columns: minmax(0, 1fr);
-    }
 }
 
 @media (max-width: 1350px) {
@@ -666,19 +566,13 @@
     }
 }
 
-.admin-page .admin-log-archive-policy {
-    display: grid;
-    gap: .65rem;
-}
-
-.admin-page .admin-log-archive-policy > h2 {
-    font-size: .95rem;
-    margin: 0;
-}
-
 .admin-page .admin-log-archive-policy-form {
     display: grid;
     gap: .55rem;
+}
+
+.admin-page .admin-log-archive-policy {
+    color: var(--ink);
 }
 
 .admin-page .admin-log-archive-policy-settings {
@@ -775,50 +669,19 @@
     }
 }
 
-.admin-page .admin-log-archive-policy-help {
-    justify-self: start;
-    position: relative;
-    font-size: .82rem;
-}
-
-.admin-page .admin-log-archive-policy-help summary {
-    color: var(--muted);
-    cursor: pointer;
-    list-style: none;
-}
-
-.admin-page .admin-log-archive-policy-help summary::-webkit-details-marker {
-    display: none;
-}
-
-.admin-page .admin-log-archive-policy-help p {
-    max-width: 34rem;
-    margin: .35rem 0 0;
-}
-
-.admin-page .admin-log-archive-policy-help {
-    justify-self: start;
-    position: relative;
-    font-size: .82rem;
-}
-
-.admin-page .admin-log-archive-policy-help summary {
-    color: var(--muted);
-    cursor: pointer;
-    list-style: none;
-}
-
-.admin-page .admin-log-archive-policy-help summary::-webkit-details-marker {
-    display: none;
-}
-
-.admin-page .admin-log-archive-policy-help p {
-    max-width: 34rem;
-    margin: .35rem 0 0;
-}
-
 .admin-page .admin-log-archive-policy-run-form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .45rem .7rem;
     margin: 0;
+}
+
+.admin-page .admin-log-archive-run-effect {
+    flex: 1 1 18rem;
+    font-size: .78rem;
+    line-height: 1.4;
+    color: color-mix(in srgb, var(--ink) 72%, var(--panel));
 }
 
 .admin-page .admin-log-archive-policy-run-form button {
@@ -868,4 +731,751 @@
 
 .admin-page .admin-log-archive-segment-number input {
     width: 7rem;
+}
+
+.admin-page .site-main:has(.admin-log-section-tabs):has([data-archive-workspace]) {
+    min-width: 0;
+}
+
+.admin-page .site-main:has([data-archive-workspace]) > .hero {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: .2rem .65rem;
+    padding: .45rem .7rem;
+    margin-bottom: .35rem;
+}
+
+.admin-page .site-main:has([data-archive-workspace]) > .hero h1 {
+    font-size: 1rem;
+}
+
+.admin-page .site-main:has([data-archive-workspace]) > .hero p {
+    font-size: .78rem;
+}
+
+.admin-page .site-main:has([data-archive-workspace]) > .hero .nav {
+    grid-row: 1;
+}
+
+.admin-page .admin-log-archive-overview {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: .7rem 1rem;
+    min-width: 0;
+    margin: 0;
+    padding: .3rem .6rem;
+    border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+    background: color-mix(in srgb, var(--panel) 42%, transparent);
+    backdrop-filter: blur(12px);
+}
+
+.admin-page .admin-log-archive-overview dt {
+    color: color-mix(in srgb, var(--ink) 82%, var(--panel));
+    font-size: .875rem;
+    font-weight: 500;
+}
+
+.admin-page .admin-log-archive-overview > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: flex-start;
+    gap: .2rem .4rem;
+    min-width: 0;
+}
+
+.admin-page .admin-log-archive-overview dd {
+    margin: 0;
+    color: var(--ink);
+    font-size: .9rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+}
+
+.admin-page .admin-log-maintenance-note,
+.admin-page .admin-log-archive-inventory {
+    margin: 0;
+    font-size: .8rem;
+    color: color-mix(in srgb, var(--ink) 76%, var(--panel));
+}
+
+.admin-page .admin-log-archive-inventory {
+    display: flex;
+    align-items: center;
+    gap: .4rem;
+}
+
+.admin-page .admin-log-archive-activity {
+    width: .75rem;
+    height: .75rem;
+    border: 2px solid color-mix(in srgb, var(--ink) 25%, transparent);
+    border-right-color: var(--accent);
+    border-radius: 50%;
+    animation: admin-log-archive-spin .8s linear infinite;
+}
+
+.admin-page [data-archive-inventory][aria-busy="false"] .admin-log-archive-activity {
+    display: none;
+}
+
+@keyframes admin-log-archive-spin {
+    to { transform: rotate(360deg); }
+}
+
+.admin-page .admin-log-archive-files {
+    width: 100%;
+    padding: .45rem .6rem;
+    color: var(--ink);
+    background: color-mix(in srgb, var(--panel) 94%, transparent);
+}
+
+.admin-page .admin-log-archive-workspace :is(h2, h3) {
+    white-space: normal;
+}
+
+.admin-page .admin-log-archive-files-header {
+    align-items: end;
+}
+
+.admin-page .admin-log-archive-files-header > div:first-child {
+    flex: 1 1 12rem;
+}
+
+.admin-page .admin-log-archive-files-header h2 {
+    margin: 0;
+    color: var(--ink);
+}
+
+.admin-page .admin-log-archive-search {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .35rem .55rem;
+    margin: 0;
+}
+
+.admin-page .admin-log-archive-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: .35rem .55rem;
+}
+
+.admin-page .admin-log-archive-toolbar > [data-archive-pagination] {
+    flex: 0 1 auto;
+}
+
+.admin-page .admin-log-archive-search input {
+    min-width: 10rem;
+    width: 13rem;
+}
+
+.admin-page .admin-log-archive-new-results-slot {
+    display: flex;
+    align-items: center;
+    min-width: 10rem;
+    min-height: 32px;
+}
+
+.admin-page .admin-log-archive-new-results[hidden] {
+    display: none;
+}
+
+.admin-page .admin-log-archive-search label {
+    display: grid;
+    grid-template-columns: max-content minmax(8rem, 13rem);
+    align-items: center;
+    gap: .35rem;
+    margin: 0;
+    font-size: .78rem;
+}
+
+.admin-page .admin-log-archive-search input,
+.admin-page .admin-log-archive-search button {
+    min-height: 30px;
+}
+
+.admin-page .admin-log-archive-new-results {
+    margin: .3rem 0;
+}
+
+.admin-page .admin-log-archive-table td:first-child {
+    min-width: 10rem;
+}
+
+.admin-page .admin-log-archive-table {
+    color: var(--ink);
+    font-size: .875rem;
+}
+
+.admin-page .admin-log-archive-actions {
+    display: flex;
+    align-items: start;
+    flex-wrap: wrap;
+}
+
+.admin-page .admin-log-archive-actions > a:first-child {
+    font-weight: 600;
+}
+
+.admin-page .admin-log-archive-actions .button.secondary,
+.admin-page .admin-log-archive-actions button.secondary,
+.admin-page .admin-log-archive-policy button.secondary {
+    min-height: 30px;
+    padding: .25rem .45rem;
+    border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent);
+    border-radius: min(var(--radius, 8px), 8px);
+    background: color-mix(in srgb, var(--panel) 42%, transparent);
+    color: var(--ink);
+    font-size: .875rem;
+    box-shadow: none;
+}
+
+.admin-page .admin-log-archive-actions a,
+.admin-page .admin-log-archive-more-panel a,
+.admin-page .admin-log-archive-search a {
+    text-decoration: none;
+}
+
+.admin-page .admin-log-archive-more {
+    position: relative;
+}
+
+.admin-page .admin-log-archive-more[open] {
+    z-index: 21;
+}
+
+.admin-page .admin-log-archive-more > summary,
+.admin-page .admin-log-archive-segments > summary,
+.admin-page .admin-log-archive-edit-policy,
+.admin-page .admin-log-archive-diagnostics > summary {
+    cursor: pointer;
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: .25rem .4rem;
+    min-height: 30px;
+    padding: .15rem .45rem;
+    border: 1px solid color-mix(in srgb, var(--admin-ink) 50%, var(--admin-surface));
+    border-radius: min(var(--radius, 8px), 8px);
+    background: color-mix(in srgb, var(--panel) 34%, transparent);
+    color: var(--ink);
+    font-size: .875rem;
+    font-weight: 550;
+    list-style: none;
+}
+
+.admin-page .admin-log-archive-more > summary::-webkit-details-marker,
+.admin-page .admin-log-archive-segments > summary::-webkit-details-marker,
+.admin-page .admin-log-archive-policy-editor > summary::-webkit-details-marker,
+.admin-page .admin-log-archive-diagnostics > summary::-webkit-details-marker {
+    display: none;
+}
+
+.admin-page .admin-log-archive-more > summary::after,
+.admin-page .admin-log-archive-segments > summary::after,
+.admin-page .admin-log-archive-edit-policy::after,
+.admin-page .admin-log-archive-diagnostics > summary::after {
+    content: "";
+    inline-size: .4rem;
+    block-size: .4rem;
+    margin-inline-start: .2rem;
+    border-inline-end: 1px solid currentColor;
+    border-block-end: 1px solid currentColor;
+    transform: translateY(-.1rem) rotate(45deg);
+}
+
+.admin-page .admin-log-archive-more[open] > summary::after,
+.admin-page .admin-log-archive-segments[open] > summary::after,
+.admin-page .admin-log-archive-policy-editor[open] .admin-log-archive-edit-policy::after,
+.admin-page .admin-log-archive-diagnostics[open] > summary::after {
+    transform: translateY(.1rem) rotate(225deg);
+}
+
+.admin-page .admin-log-archive-more > summary {
+    width: max-content;
+    max-width: 100%;
+    justify-content: space-between;
+}
+
+.admin-page .admin-log-archive-policy-editor > summary {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: .3rem .6rem;
+    cursor: pointer;
+    list-style: none;
+}
+
+.admin-page .admin-log-archive-diagnostics > summary {
+    width: max-content;
+    max-width: 100%;
+    justify-content: space-between;
+}
+
+.admin-page .admin-log-archive-more-panel {
+    display: grid;
+    gap: .35rem;
+    min-width: 14rem;
+    max-width: min(28rem, calc(100vw - 2rem));
+    padding: .45rem .55rem;
+    border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+    border-radius: min(var(--radius, 8px), 8px);
+    background: color-mix(in srgb, var(--panel) 88%, transparent);
+    backdrop-filter: blur(12px);
+    overflow-wrap: anywhere;
+}
+
+.admin-page .admin-log-archive-filename {
+    color: color-mix(in srgb, var(--ink) 68%, var(--panel));
+    font-size: .75rem;
+}
+
+.admin-page .admin-log-archive-segments ul {
+    margin: .25rem 0;
+    padding-inline-start: 1.1rem;
+}
+
+.admin-page .admin-log-archive-part-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem .55rem;
+}
+
+.admin-page .admin-log-archive-segments li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: .2rem .65rem;
+    padding: .25rem 0;
+}
+
+.admin-page .admin-log-archive-segments li > span:last-child {
+    grid-column: 1 / -1;
+}
+
+.admin-page .admin-log-archive-delete-form {
+    display: grid;
+    gap: .3rem;
+    padding-top: .35rem;
+    border-top: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+}
+
+.admin-page .admin-log-archive-delete-confirm {
+    font-size: .78rem;
+}
+
+.admin-page .admin-log-policy-current {
+    display: inline;
+    font-size: .875rem;
+    font-weight: 400;
+    color: color-mix(in srgb, var(--ink) 72%, var(--panel));
+}
+
+.admin-page .admin-log-archive-policy-editor > summary,
+.admin-page .admin-log-archive-diagnostics-panel {
+    color: var(--ink);
+}
+
+.admin-page .admin-log-archive-policy-form[data-saved-mode="archive"] .admin-log-archive-delete-confirm {
+    display: none;
+}
+
+.admin-page .admin-log-archive-policy-form[data-saved-mode="archive"]:has(select[name="processing_mode"] option[value="delete"]:checked) .admin-log-archive-delete-confirm {
+    display: flex;
+}
+
+.admin-page .admin-log-archive-diagnostics > summary {
+    color: color-mix(in srgb, var(--ink) 72%, var(--panel));
+    font-size: .875rem;
+}
+
+.admin-page .admin-log-archive-policy-status {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+
+.admin-page .admin-log-archive-workspace :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+.admin-page .admin-log-archive-controls,
+.admin-page .admin-log-archive-desktop-search {
+    display: contents;
+}
+
+.admin-page .admin-log-archive-mobile {
+    display: none;
+}
+
+@media (min-width: 641px) and (max-width: 760px) {
+    .admin-page .admin-log-archive-overview {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 640px) {
+    .admin-page:has(.admin-log-archive-page-heading) .site-header {
+        margin-bottom: 0;
+        border-radius: 0;
+        box-shadow: none;
+    }
+
+    .admin-page .admin-shell:has(.admin-log-archive-page-heading) {
+        gap: .25rem;
+        margin-top: .3rem;
+    }
+
+    .admin-page .admin-shell.admin-navigation-ready:has(.admin-log-archive-page-heading) .admin-sidebar {
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: var(--admin-canvas);
+        box-shadow: none;
+    }
+
+    /* The existing Admin menu exposes Overview and Telemetry on narrow screens. */
+    .admin-page .site-main:has(.admin-log-archive-page-heading) > .admin-log-archive-page-heading,
+    .admin-page .admin-log-archive-workspace .admin-log-archive-control-label,
+    .admin-page .admin-log-archive-table thead {
+        position: absolute;
+        inline-size: 1px;
+        block-size: 1px;
+        margin: -1px;
+        padding: 0;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+        border: 0;
+    }
+
+    .admin-page .admin-log-archive-page-heading .nav,
+    .admin-page .admin-log-archive-workspace .admin-log-archive-desktop,
+    .admin-page .admin-log-archive-desktop-search,
+    .admin-page .admin-log-archive-desktop-pagination,
+    .admin-page .admin-log-archive-policy-editor .admin-log-policy-current,
+    .admin-page .admin-log-archive-segments:not([open]) {
+        display: none;
+    }
+
+    .admin-page .admin-log-archive-mobile {
+        display: revert;
+    }
+
+    .admin-page .site-main:has(.admin-log-archive-page-heading) .admin-log-section-tabs {
+        margin: 0 0 .25rem;
+        padding: 0;
+        border: 0;
+        background: transparent;
+    }
+
+    .admin-page .site-main:has(.admin-log-archive-page-heading) .admin-subtab {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+    }
+
+    .admin-page .admin-log-archive-workspace {
+        gap: .35rem;
+    }
+
+    .admin-page .admin-log-archive-controls {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: .25rem .4rem;
+        align-items: center;
+        padding: .3rem .25rem;
+        border-block: 1px solid var(--admin-border);
+    }
+
+    .admin-page .admin-log-archive-overview {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .2rem .75rem;
+        grid-row: 1;
+        grid-column: 1;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        backdrop-filter: none;
+    }
+
+    .admin-page .admin-log-archive-overview > div {
+        flex-wrap: nowrap;
+        align-items: center;
+        gap: .25rem;
+    }
+
+    .admin-page .admin-log-archive-overview .admin-log-archive-metric-maintenance {
+        flex-basis: 100%;
+        align-items: baseline;
+    }
+
+    .admin-page .admin-log-archive-overview dd {
+        text-align: start;
+    }
+
+    .admin-page .admin-log-maintenance-note {
+        grid-column: 1 / -1;
+    }
+
+    .admin-page .admin-log-maintenance-note:empty {
+        display: none;
+    }
+
+    .admin-page .admin-log-archive-policy {
+        grid-column: 2;
+        grid-row: 1;
+    }
+
+    .admin-page .admin-log-archive-policy:has(details[open], p) {
+        grid-column: 1 / -1;
+        grid-row: auto;
+    }
+
+    .admin-page .admin-log-archive-policy-editor[open] > summary {
+        margin-bottom: .35rem;
+    }
+
+    .admin-page .admin-log-archive-files.panel {
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: var(--admin-surface);
+        box-shadow: none;
+    }
+
+    .admin-page .admin-log-archive-files-header {
+        align-items: center;
+        padding-inline: .25rem;
+        border-bottom: 1px solid var(--admin-border);
+    }
+
+    .admin-page .admin-log-archive-files-header > div:first-child {
+        flex-basis: 0;
+    }
+
+    .admin-page .admin-log-archive-search-disclosure {
+        position: relative;
+        z-index: 25;
+    }
+
+    .admin-page .admin-log-archive-search-disclosure > summary {
+        gap: .35rem;
+        list-style: none;
+    }
+
+    .admin-page .admin-log-archive-search-disclosure > summary::-webkit-details-marker {
+        display: none;
+    }
+
+    .admin-page .admin-log-archive-search-disclosure > form {
+        position: absolute;
+        inset: calc(100% + .25rem) 0 auto auto;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: end;
+        width: min(21rem, calc(100vw - 1.5rem));
+        padding: .55rem;
+        border: 1px solid var(--admin-border);
+        border-radius: 8px;
+        background: var(--admin-surface);
+        box-shadow: var(--admin-shadow);
+    }
+
+    .admin-page .admin-log-archive-search label {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .admin-page .admin-log-archive-search input {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .admin-page .admin-log-archive-search :is(input, button, a) {
+        min-height: 44px;
+    }
+
+    .admin-page .admin-log-archive-search a {
+        display: inline-flex;
+        align-items: center;
+    }
+
+    .admin-page .admin-log-archive-new-results-slot {
+        position: fixed;
+        inset: auto auto calc(1rem + env(safe-area-inset-bottom)) 50%;
+        z-index: 90;
+        width: max-content;
+        max-width: calc(100vw - 2rem);
+        transform: translateX(-50%);
+        min-height: 0;
+        padding: .35rem;
+        border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+        border-radius: 8px;
+        background: var(--admin-surface);
+    }
+
+    .admin-page .admin-log-archive-new-results-slot:has([hidden]) {
+        display: none;
+    }
+
+    .admin-page .admin-log-archive-new-results,
+    .admin-page .admin-log-archive-segments > summary,
+    .admin-page .admin-log-archive-diagnostics > summary,
+    .admin-page .admin-log-archive-more-panel a,
+    .admin-page .admin-log-archive-part-actions a,
+    .admin-page .admin-log-archive-delete-form button,
+    .admin-page .admin-log-archive-delete-confirm,
+    .admin-page .admin-log-archive-mobile-pagination .pagination-link {
+        min-height: 44px;
+    }
+
+    .admin-page .admin-log-archive-files .admin-log-table-wrap,
+    .admin-page .admin-log-archive-table {
+        overflow: visible;
+    }
+
+    .admin-page .admin-log-archive-table,
+    .admin-page .admin-log-archive-table tbody {
+        display: block;
+        border: 0;
+        background: transparent;
+    }
+
+    .admin-page .admin-log-archive-table tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: start;
+        gap: .2rem;
+        padding: .2rem .25rem;
+        border-bottom: 1px solid var(--admin-border);
+    }
+
+    .admin-page .admin-log-archive-table td {
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        font-size: .875rem;
+    }
+
+    .admin-page .admin-log-archive-table tr:hover td {
+        background: transparent;
+    }
+
+    .admin-page .admin-log-archive-date-link {
+        display: grid;
+        align-content: center;
+        gap: .1rem;
+        min-height: 44px;
+        color: color-mix(in srgb, var(--accent) 70%, var(--ink));
+        text-decoration: none;
+        line-height: 1.3;
+    }
+
+    .admin-page .admin-log-archive-mobile-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: .15rem .55rem;
+        color: var(--admin-muted-text);
+    }
+
+    .admin-page .admin-log-archive-mobile-meta > span {
+        white-space: nowrap;
+    }
+
+    .admin-page .admin-log-archive-actions {
+        flex-wrap: nowrap;
+        gap: .15rem;
+    }
+
+    .admin-page .admin-log-archive-actions .admin-log-archive-download.button,
+    .admin-page .admin-log-archive-more > summary,
+    .admin-page .admin-log-archive-edit-policy,
+    .admin-page .admin-log-archive-search-disclosure > summary {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 44px;
+        min-height: 44px;
+        margin: 0;
+        padding: 0 .35rem;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--ink);
+        cursor: pointer;
+    }
+
+    .admin-page .admin-log-archive-edit-policy,
+    .admin-page .admin-log-archive-search-disclosure > summary {
+        border-color: color-mix(in srgb, var(--admin-ink) 48%, var(--admin-surface));
+    }
+
+    .admin-page .admin-log-archive-workspace .admin-menu-icon {
+        margin: 0;
+    }
+
+    .admin-page .admin-log-archive-actions svg,
+    .admin-page .admin-log-archive-edit-policy svg,
+    .admin-page .admin-log-archive-search-disclosure > summary svg {
+        width: 20px;
+        height: 20px;
+    }
+
+    .admin-page .admin-log-archive-edit-policy::after,
+    .admin-page .admin-log-archive-more > summary::after {
+        display: none;
+    }
+
+    .admin-page .admin-log-archive-more-panel {
+        position: absolute;
+        z-index: 20;
+        inset: calc(100% + .2rem) 0 auto auto;
+        width: min(18rem, calc(100vw - 1.5rem));
+        min-width: 0;
+        background: var(--admin-surface);
+        box-shadow: var(--admin-shadow);
+    }
+
+    .admin-page .admin-log-archive-more-panel a,
+    .admin-page .admin-log-archive-part-actions a {
+        display: inline-flex;
+        align-items: center;
+    }
+}
+
+@media (min-width: 641px) {
+    .admin-page .admin-log-table-wrap:has(.admin-log-archive-more[open]),
+    .admin-page .admin-log-archive-table:has(.admin-log-archive-more[open]) {
+        overflow: visible;
+    }
+
+    .admin-page .admin-log-archive-more-panel {
+        position: absolute;
+        z-index: 20;
+        inset-inline-end: 0;
+        top: calc(100% + .2rem);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .admin-page .admin-log-archive-activity {
+        animation: none;
+    }
+}
+
+@media (pointer: coarse) {
+    .admin-page .admin-log-archive-more > summary,
+    .admin-page .admin-log-archive-segments > summary,
+    .admin-page .admin-log-archive-policy-editor > summary,
+    .admin-page .admin-log-archive-diagnostics > summary,
+    .admin-page .admin-log-archive-actions .button.secondary,
+    .admin-page .admin-log-archive-more-panel a,
+    .admin-page .admin-log-archive-part-actions a,
+    .admin-page .admin-log-archive-delete-form button,
+    .admin-page .admin-log-archive-pagination .pagination-link {
+        min-height: 44px;
+    }
 }

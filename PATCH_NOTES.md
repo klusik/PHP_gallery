@@ -1,5 +1,50 @@
 # Patch notes
 
+## Version 1.11.4
+
+PHP Gallery 1.11.4 restores access to historical Admin log archives and makes
+archive discovery, retention and maintenance status easier to understand.
+
+### Highlights
+
+#### Maintenance & archives
+
+- Brought historical daily ZIPs and segmented archives into one date-filterable
+  list. Available entries appear as discovery progresses.
+  [#487](https://github.com/klusik/PHP_gallery/issues/487)
+- Added compact status and retention controls, distinct automatic maintenance
+  states, and clearly marked archive actions. The list uses the available
+  Admin width and follows the configured Theme palette and font.
+- Made archive dates the primary open action on phones, with compact download
+  and contextual controls and date filtering and retention editing on demand.
+- Kept the archive page, open controls, keyboard focus and unsaved retention
+  settings stable while the background status refreshes.
+
+### Technical Details
+
+#### Archive inventory and retention
+
+- Reused the bounded directory scan and archive lease for a resumable read-only
+  catalog. The inventory distinguishes partial observations, confirmed zero and
+  verified totals for archived days and ZIP bytes.
+  [#487](https://github.com/klusik/PHP_gallery/issues/487)
+- Made automatic expiry of completed archives opt-in when an installation has
+  no saved preference. Existing explicit retention choices are preserved.
+- Kept inventory refresh separate from archive creation, row deletion and
+  temporary-file cleanup. Added focused catalog and browser regressions for
+  interrupted discovery, historical archives and refresh during interaction.
+
+### User Impact
+
+#### For administrators
+
+- Browse, open and download older archives from the archive list, including
+  archives created before upgrading. Scan progress explains when the visible
+  counts are still provisional.
+- Review or edit live-log and completed-archive retention in one place. The
+  maintenance summary explains when the site will check automatically and
+  when an administrator needs to act.
+
 ## Version 1.11.3
 
 PHP Gallery 1.11.3 makes Admin log exports and archive maintenance resumable

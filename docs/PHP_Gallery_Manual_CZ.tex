@@ -65,7 +65,7 @@
 
 % Metadata vydání jsou zde, takže aktualizace vydání vyžaduje jedinou úpravu
 % verze.
-\newcommand{\version}{1.11.3}
+\newcommand{\version}{1.11.4}
 \newcommand{\manualdate}{9.~prosince~2026}
 
 \hypersetup{
@@ -8210,21 +8210,25 @@ V~části \ui{Údržba a~archivy} jsou uchovávání živých logů, zpracován�
 expirovaných živých řádků a~uchovávání dokončených archivů samostatné volby.
 Živá historie může být uchovávána 2, 7, 30 nebo 90~dní, případně \emph{Navždy}.
 Expirované řádky se~ve~výchozím stavu archivují do ZIPu. Samostatná volba
-\ui{Smazat bez archivace} odstraní expirované databázové řádky bez vytvoření
-archivu; je nevratná a~při prvním zapnutí vyžaduje výslovné potvrzení. Selhání
-archivace tuto zásadu nikdy automaticky nezmění. Automatické čištění dokončených
-ZIPů je ve~výchozím stavu zapnuté s~dobou 30~dní; lze zvolit 7, 14, 30, 60, 90,
-180~dní nebo \emph{Navždy}. Stáří se počítá od úspěšného zveřejnění archivu.
-Čištění zachovává neznámá či neověřená data a~archivy potřebné k~obnovení.
+\ui{Smazat bez archivace} nevratně odstraní expirované databázové řádky a~při
+prvním zapnutí vyžaduje výslovné potvrzení. Selhání archivace zachová uloženou
+politiku. Dokončené ZIPy se uchovávají až do výslovného zapnutí automatického
+čištění archivů. Doba uchování může být 7, 14, 30, 60, 90, 180~dní nebo
+\emph{Navždy}. Stáří se počítá od ověřeného zveřejnění archivu. Čištění
+zachovává neznámá či neověřená data a~archivy potřebné k~obnovení.
 
-Část údržby zobrazuje zjištěné dokončené ZIPy, aktivní a~opuštěné pracovní
-soubory, neznámá data, způsobilost k~čištění, potvrzená odstranění, nevyřízené
-záznamy, aktuální fázi, další kontrolu a~důvod bezpečného odložení. Inventura
-souborů je omezená a~během pokračování může být označena jako částečná. Volba
-\ui{Spustit bezpečné čištění} používá stejné zásady uchovávání a~bezpečnostní
-pravidla jako automatická údržba; neobchází je. Databázi a~archivní soubory
-zahrnujte do souběžných záloh. Neznámé pracovní soubory nikdy nemažte pouze
-podle názvu.
+Seznam zobrazuje archivované dny postupně, jak je aplikace nachází. Starší
+archivy najdete filtrem podle data a~stránkováním. Rozbalením dne můžete
+otevřít nebo stáhnout jeho části. Přehled se aktualizuje a~zachovává rozdělanou
+práci. Částečné součty zahrnují dosud zjištěné archivy. Zásady změníte volbou
+\ui{Upravit uchovávání}. Podrobnosti o~čištění a~obnově nabízí \ui{Rozšířená
+diagnostika údržby}. Volba \ui{Spustit krok údržby} uplatní uložené zásady
+a~při zapnuté expiraci může nevratně odstranit starší data. Databázi
+a~archivní soubory zahrnujte do souběžných záloh.
+
+Na mobilu archiv otevřete klepnutím na datum a~ZIP uložíte ikonou stažení.
+Kalendář otevře filtr data, ikona nastavení zásady uchovávání a~nabídka se
+třemi tečkami podrobnosti a~další operace s~archivem.
 
 \subsection{Úplný přehled současných funkcí}
 \label{sec:complete-feature-reference}

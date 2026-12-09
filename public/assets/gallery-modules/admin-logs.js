@@ -43,6 +43,233 @@ import { i18n } from './admin-core.js?v=20260512-modular-admin-v1-20261203-r1';
 const ADMIN_LOG_FILTER_DEBOUNCE_MILLISECONDS = 250;
 
 /**
+ * Poll interval while archive discovery or cleanup is active.
+ * Type: number. Units: milliseconds. Scope: one maintenance page.
+ * Consumers: setupAdminLogArchiveRefresh(). Rationale: show progress promptly
+ * without overlapping requests. Value: 5000.
+ */
+const ADMIN_LOG_ARCHIVE_ACTIVE_POLL_MILLISECONDS = 5000;
+
+/**
+ * Poll interval while archive discovery is waiting for its next bounded batch.
+ * Type: number. Units: milliseconds. Scope: one maintenance page.
+ * Consumers: setupAdminLogArchiveRefresh(). Rationale: reduce idle traffic.
+ * Value: 15000.
+ */
+const ADMIN_LOG_ARCHIVE_WAIT_POLL_MILLISECONDS = 15000;
+
+/**
+ * Bind the low-frequency, non-mutating maintenance workspace refresh.
+ *
+ * Status text updates independently. New result rows are applied automatically
+ * only while the result list is empty; otherwise the admin chooses when to move
+ * the current listing.
+ *
+ * @returns {void} Installs one visibility-aware refresh sequence when available.
+ */
+function setupAdminLogArchiveRefresh() {
+    const workspace = document.querySelector('[data-archive-workspace]');
+    if (!workspace || workspace.dataset.archiveRefreshReady === '1') return;
+    workspace.dataset.archiveRefreshReady = '1';
+    const refreshUrl = workspace.dataset.archiveRefreshUrl || '';
+    const label = workspace.querySelector('[data-archive-inventory-label]');
+    const metrics = Array.from(workspace.querySelectorAll('[data-archive-metric]'));
+    const maintenanceNote = workspace.querySelector('[data-archive-maintenance-note]');
+    const results = workspace.querySelector('[data-archive-results]');
+    const showResults = workspace.querySelector('[data-archive-show-results]');
+    setupAdminLogArchiveInteractions(workspace);
+    if (!refreshUrl || !results) return;
+
+    let timer = 0;
+    let request = null;
+    let pendingResults = null;
+    let stopped = false;
+    const activity = workspace.querySelector('[data-archive-activity]');
+    const schedule = () => {
+        window.clearTimeout(timer);
+        if (stopped || document.hidden || !['active', 'waiting'].includes(workspace.dataset.archivePoll || '')) return;
+        const delay = workspace.dataset.archivePoll === 'active'
+            ? ADMIN_LOG_ARCHIVE_ACTIVE_POLL_MILLISECONDS
+            : ADMIN_LOG_ARCHIVE_WAIT_POLL_MILLISECONDS;
+        timer = window.setTimeout(refresh, delay);
+    };
+    const updateInventory = result => {
+        const inventory = workspace.querySelector('[data-archive-inventory]');
+        const busy = result.inventory_busy === true || result.poll === 'active';
+        if (inventory && (typeof result.inventory_busy === 'boolean' || typeof result.poll === 'string')) {
+            inventory.setAttribute('aria-busy', busy ? 'true' : 'false');
+        }
+        if (activity) activity.hidden = !busy;
+        if (label && typeof result.inventory_label === 'string' && label.textContent !== result.inventory_label) {
+            label.textContent = result.inventory_label;
+        }
+        for (const metric of metrics) {
+            const value = result.metrics?.[metric.dataset.archiveMetric];
+            if (typeof value === 'string') metric.textContent = value;
+        }
+        if (maintenanceNote && typeof result.maintenance_note === 'string') {
+            maintenanceNote.textContent = result.maintenance_note;
+        }
+    };
+    const applyResults = () => {
+        if (!pendingResults || typeof pendingResults !== 'object') return;
+        const active = document.activeElement;
+        const focusWasInsideResults = active instanceof Node && results.contains(active);
+        const focusKey = active instanceof HTMLElement
+            ? active.getAttribute('data-archive-focus-key') : null;
+        /** @type {Array<{selector: string, key: string}>} Open disclosure types and archive keys. */
+        const expanded = [];
+        for (const selector of ['[data-admin-log-archive-details]', '[data-admin-log-archive-segments]']) {
+            results.querySelectorAll(`${selector}[open]`).forEach(details => {
+                if (details.dataset.archiveKey) expanded.push({selector, key: details.dataset.archiveKey});
+            });
+        }
+        const scrollX = window.scrollX;
+        const scrollY = window.scrollY;
+        if (typeof pendingResults.resultsHtml === 'string') results.innerHTML = pendingResults.resultsHtml;
+        if (typeof pendingResults.paginationHtml === 'string') {
+            workspace.querySelectorAll('[data-archive-pagination]').forEach(slot => {
+                slot.innerHTML = pendingResults.paginationHtml;
+            });
+        }
+        pendingResults = null;
+        setupAdminLogStatusForms();
+        for (const item of expanded) {
+            /** @param {HTMLDetailsElement} details Candidate archive disclosure. */
+            const details = Array.from(results.querySelectorAll(item.selector))
+                .find(candidate => candidate.dataset.archiveKey === item.key);
+            if (details) details.open = true;
+        }
+        if (showResults) showResults.hidden = true;
+        const controls = Array.from(results.querySelectorAll('[data-archive-focus-key]'))
+            .filter(control => control instanceof HTMLElement && control.getClientRects().length > 0);
+        const restore = focusKey
+            ? controls.find(control => control.getAttribute('data-archive-focus-key') === focusKey)
+            : null;
+        if (restore instanceof HTMLElement) restore.focus({preventScroll: true});
+        else if (focusWasInsideResults || active === showResults) {
+            const reopened = active === showResults
+                ? results.querySelector('[data-admin-log-archive-details][open] summary') : null;
+            const nextControl = reopened instanceof HTMLElement ? reopened : controls[0];
+            if (nextControl) nextControl.focus({preventScroll: true});
+            else {
+                results.setAttribute('tabindex', '-1');
+                results.focus({preventScroll: true});
+            }
+        }
+        window.scrollTo(scrollX, scrollY);
+    };
+    const refresh = async () => {
+        if (stopped || document.hidden || request || !['active', 'waiting'].includes(workspace.dataset.archivePoll || '')) return;
+        const controller = new AbortController();
+        request = controller;
+        const url = new URL(refreshUrl, window.location.href);
+        url.searchParams.set('archive_revision', workspace.dataset.archiveRevision || '');
+        try {
+            const response = await fetch(url.toString(), {
+                headers: {'Accept': 'application/json'},
+                credentials: 'same-origin',
+                cache: 'no-store',
+                signal: controller.signal,
+            });
+            if (response.status === 401 || response.status === 403) {
+                stopped = true;
+                workspace.dataset.archivePoll = 'blocked';
+                if (activity) activity.hidden = true;
+                const inventory = workspace.querySelector('[data-archive-inventory]');
+                if (inventory) inventory.setAttribute('aria-busy', 'false');
+                if (label) {
+                    const expired = i18n('admin.logs.archive.refresh_auth_failed', 'Session expired. Reload the page to continue.');
+                    if (label.textContent !== expired) label.textContent = expired;
+                }
+                return;
+            }
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const result = await response.json();
+            if (!result.ok || stopped || controller.signal.aborted) throw new Error('Invalid archive refresh response.');
+            workspace.dataset.archivePoll = ['active', 'waiting', 'idle'].includes(result.poll) ? result.poll : 'idle';
+            updateInventory(result);
+            if (typeof result.revision === 'string') workspace.dataset.archiveRevision = result.revision;
+            if (typeof result.results_html === 'string' || typeof result.pagination_html === 'string') {
+                const hasRows = results.querySelector('[data-archive-row]') !== null;
+                pendingResults = {
+                    resultsHtml: typeof result.results_html === 'string' ? result.results_html : null,
+                    paginationHtml: typeof result.pagination_html === 'string' ? result.pagination_html : null,
+                };
+                if (!hasRows) {
+                    applyResults();
+                } else {
+                    if (showResults) showResults.hidden = false;
+                }
+            }
+            if (workspace.dataset.archivePoll === 'idle') stopped = true;
+        } catch (error) {
+            if (!controller.signal.aborted) {
+                // A transient read failure does not alter the last confirmed state.
+            }
+        } finally {
+            if (request === controller) request = null;
+            schedule();
+        }
+    };
+    if (showResults) {
+        /** @param {MouseEvent} event User request to apply newly discovered archive results. */
+        showResults.addEventListener('click', event => {
+            event.preventDefault();
+            applyResults();
+        });
+    }
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) {
+            window.clearTimeout(timer);
+            if (request) request.abort();
+        } else {
+            stopped = workspace.dataset.archivePoll === 'idle';
+            schedule();
+        }
+    });
+    schedule();
+}
+
+/**
+ * Give archive contextual actions and date search outside-click and Escape behavior.
+ *
+ * @param {Element} workspace Root element for one archive workspace.
+ * @returns {void} Installs delegated dismissal handlers once.
+ */
+function setupAdminLogArchiveInteractions(workspace) {
+    if (workspace.dataset.archiveInteractionsReady === '1') return;
+    workspace.dataset.archiveInteractionsReady = '1';
+    /** @param {Element|null} except Disclosure that should remain open, if any. */
+    const closeMore = except => {
+        workspace.querySelectorAll('[data-admin-log-archive-details][open]').forEach(details => {
+            if (details !== except) details.open = false;
+        });
+    };
+    /** @param {MouseEvent} event Pointer action that may dismiss open contextual actions. */
+    document.addEventListener('click', event => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (target?.closest('[data-archive-show-results]')) return;
+        const clickedMore = target?.closest('[data-admin-log-archive-details]') || null;
+        if (clickedMore && !workspace.contains(clickedMore)) {
+            closeMore(null);
+            return;
+        }
+        closeMore(clickedMore);
+    });
+    /** @param {KeyboardEvent} event Keyboard command to dismiss an open contextual disclosure. */
+    document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape') return;
+        const openMore = Array.from(workspace.querySelectorAll('[data-admin-log-archive-details][open]'));
+        if (openMore.length === 0) return;
+        const summary = openMore[0].querySelector('summary');
+        closeMore(null);
+        event.preventDefault();
+        if (summary instanceof HTMLElement) summary.focus({preventScroll: true});
+    });
+}
+
+/**
  * Bind delegated copy, scoped TXT downloads and page selection for live log fragments.
  * @returns {void} Installs one workspace listener set and refreshes current controls.
  */
@@ -238,6 +465,7 @@ function setupAdminLogExports() {
  * @return {void} Attaches status-select and live-filter handlers to current log forms.
  */
 export function setupAdminLogStatusForms() {
+    setupAdminLogArchiveRefresh();
     document.querySelectorAll('[data-admin-log-status-select]').forEach((select) => {
         if (select.dataset.adminLogStatusReady === '1') {
             return;

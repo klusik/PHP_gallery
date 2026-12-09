@@ -68,7 +68,7 @@
 
 % Ausgabenmetadaten stehen hier, damit eine Versionsaktualisierung nur eine
 % Versionsänderung benötigt.
-\newcommand{\version}{1.11.3}
+\newcommand{\version}{1.11.4}
 \newcommand{\manualdate}{9.~Dezember~2026}
 
 \hypersetup{
@@ -9123,22 +9123,27 @@ die Verarbeitung abgelaufener Live-Zeilen und die Aufbewahrung fertiger Archive
 genau getrennte Einstellungen. Der Live-Verlauf bleibt 2, 7, 30 oder 90~Tage
 oder \emph{Für immer} erhalten. Abgelaufene Zeilen werden standardmäßig als ZIP
 archiviert. Die separate Wahl \ui{Ohne Archiv löschen} entfernt abgelaufene
-Datenbankzeilen ohne ein Archiv zu erstellen; sie ist unumkehrbar und muss beim
-erstmaligen Aktivieren ausdrücklich bestätigt werden. Ein Archivfehler ändert
-diese Richtlinie niemals automatisch. Die automatische Bereinigung fertiger
-ZIPs ist standardmäßig mit 30~Tagen aktiviert; verfügbar sind 7, 14, 30, 60, 90,
-180~Tage oder \emph{Für immer}. Die Frist beginnt mit der erfolgreichen
-Veröffentlichung des Archivs. Unbekannte oder nicht verifizierte Daten sowie
-für die Wiederherstellung benötigte Archive bleiben erhalten.
+Datenbankzeilen endgültig und muss beim erstmaligen Aktivieren ausdrücklich
+bestätigt werden. Ein Archivfehler lässt die gespeicherte Richtlinie bestehen.
+Fertige ZIPs bleiben erhalten, bis die automatische Archivbereinigung
+ausdrücklich aktiviert wird. Die Frist kann 7, 14, 30, 60, 90, 180~Tage oder
+\emph{Für immer} betragen. Sie beginnt mit der geprüften Veröffentlichung.
+Unbekannte oder nicht verifizierte Daten sowie für die Wiederherstellung
+benötigte Archive bleiben erhalten.
 
-Der Wartungsbereich zeigt erfasste fertige ZIPs, aktive und verwaiste
-Arbeitsdateien, unbekannte Daten, Bereinigungseignung, bestätigte Löschungen,
-Rückstand, aktuelle Phase, nächste Prüfung und den Grund für eine sichere
-Zurückstellung. Die Dateiinventur ist begrenzt und kann während ihrer Fortsetzung
-als unvollständig markiert sein. \ui{Sichere Bereinigung starten} befolgt dieselben
-Aufbewahrungs- und Sicherheitsregeln wie die automatische Wartung und umgeht
-sie nicht. Datenbank und Archivdateien gehören in abgestimmte Sicherungen.
-Unbekannte Arbeitsdateien niemals allein anhand des Dateinamens löschen.
+Die Liste zeigt archivierte Tage, sobald die Anwendung sie findet. Mit
+Datumsfilter und Seitenwechsel finden Sie ältere Archive. Klappen Sie einen
+Tag auf, um seine Teile zu öffnen oder herunterzuladen. Die Übersicht wird
+aktualisiert und die laufende Arbeit bleibt erhalten. Teilergebnisse umfassen
+die bisher gefundenen Archive. Nutzen Sie \ui{Aufbewahrung bearbeiten} für
+Änderungen und \ui{Erweiterte Wartungsdiagnose} für Details zur Bereinigung und
+Wiederherstellung. \ui{Wartungsschritt ausführen} wendet die gespeicherte
+Richtlinie an und kann bei aktivierter Bereinigung ältere Daten endgültig
+entfernen. Datenbank und Archivdateien gehören in abgestimmte Sicherungen.
+
+Tippen Sie mobil auf das Archivdatum zum Öffnen oder auf das Downloadsymbol
+zum Speichern der ZIP-Datei. Der Kalender öffnet den Datumsfilter, das
+Einstellungssymbol die Aufbewahrung und das Dreipunktmenü weitere Aktionen.
 
 \subsection{Vollständige aktuelle Funktionsreferenz}
 \label{sec:complete-feature-reference}

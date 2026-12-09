@@ -16,7 +16,7 @@
  *   - Confirm archive creation is streamed, verified, and published before DB cleanup
  *   - Confirm authenticated Admin page loads use a lightweight 24-hour request counter and lock
  *   - Confirm the Admin Logs page exposes retention, manual maintenance, and archive-file actions
- *   - Confirm archive ZIPs are never automatically deleted
+ *   - Confirm archive browsing has a passive refresh path and manual deletion requires consent
  *
  * Author:
  *   Rudolf Klusal
@@ -39,7 +39,11 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/support/php_source.php';
 
+use function Gallery\Controllers\admin_log_archive_activity_view_model;
 use function Gallery\Services\admin_log_archive_day_bounds;
+use function Gallery\Services\admin_log_archive_catalog_current;
+use function Gallery\Services\admin_log_archive_catalog_empty;
+use function Gallery\Services\admin_log_archive_catalog_summary;
 use function Gallery\Services\admin_log_archive_file_name;
 use function Gallery\Services\admin_log_archive_normalize_retention_days;
 use function Gallery\Services\admin_log_archive_retention_options;
@@ -49,6 +53,7 @@ use const Gallery\Services\ADMIN_LOG_ARCHIVE_SINGLE_FILE_BYTES;
 
 require_once __DIR__ . '/../app/services/logs.php';
 require_once __DIR__ . '/../app/services/admin_log_archives.php';
+require_once __DIR__ . '/../app/controllers/admin_logs.php';
 
 /**
  * Throw when an Admin log archive maintenance expectation fails.
@@ -78,7 +83,8 @@ $controllerSource = (string) file_get_contents(__DIR__
     . '/../app/controllers/admin_logs.php');
 $viewSource = (string) file_get_contents(__DIR__
     . '/../app/views/admin_logs.php');
-$presentationSource = $controllerSource . "\n" . $viewSource;
+$policyViewSource = (string) file_get_contents(__DIR__ . '/../app/views/admin_log_archive_policy.php');
+$presentationSource = $controllerSource . "\n" . $viewSource . "\n" . $policyViewSource;
 $bootstrapSource =
     (string) file_get_contents(__DIR__ . '/../app/bootstrap.php')
     . (string) file_get_contents(__DIR__ . '/../app/bootstrap/maintenance.php')
@@ -162,6 +168,56 @@ assert_admin_log_archive_maintenance(
         'end' => '2026-08-11 00:00:00',
     ],
     'One archive must cover exactly one completed local calendar day.',
+);
+
+$emptyCatalog = admin_log_archive_catalog_empty();
+$confirmedEmpty = admin_log_archive_catalog_summary(admin_log_archive_catalog_current([
+    'catalog' => $emptyCatalog,
+]));
+assert_admin_log_archive_maintenance(
+    $confirmedEmpty['state'] === 'complete'
+        && $confirmedEmpty['unique_days'] === 0
+        && $confirmedEmpty['zip_bytes'] === 0,
+    'A verified empty catalog must report confirmed zero days and ZIP bytes.',
+);
+$damagedCatalog = array_replace($emptyCatalog, ['observed_zip_bytes' => 'unknown']);
+foreach ([
+    [],
+    ['catalog' => $damagedCatalog],
+    ['catalog' => $emptyCatalog, 'completed_archive_cleanup' => ['removed_files' => 1]],
+] as $unconfirmedState) {
+    $summary = admin_log_archive_catalog_summary(admin_log_archive_catalog_current($unconfirmedState));
+    assert_admin_log_archive_maintenance(
+        $summary['state'] === 'unknown'
+            && $summary['unique_days'] === null
+            && $summary['zip_bytes'] === null,
+        'Absent, invalid or superseded catalog evidence must remain unknown.',
+    );
+}
+
+$policy = ['settings' => ['live_retention_days' => 7, 'processing_mode' => 'archive']];
+$firstCheck = admin_log_archive_activity_view_model(['zip_available' => true], $policy);
+$caughtUp = admin_log_archive_activity_view_model([
+    'zip_available' => true,
+    'last_result' => ['ok' => true, 'reason' => 'caught_up'],
+], $policy);
+$unavailable = admin_log_archive_activity_view_model([
+    'zip_available' => true,
+    'last_result' => ['ok' => false, 'reason' => 'schema_unavailable'],
+], $policy);
+$nextCheck = strtotime('tomorrow noon');
+$scheduled = admin_log_archive_activity_view_model([
+    'zip_available' => true,
+    'next_run_at' => $nextCheck,
+    'last_result' => ['ok' => true, 'reason' => 'previous_attempt_cooldown', 'has_more' => true],
+], $policy);
+assert_admin_log_archive_maintenance(
+    $firstCheck['label'] === 'First automatic check pending'
+        && $scheduled['label'] === 'Next automatic check ' . date('Y-m-d H:i', $nextCheck)
+        && $caughtUp['label'] === 'Up to date'
+        && $unavailable['label'] === 'Needs attention'
+        && str_contains($unavailable['note'], 'Check database health'),
+    'The archive overview must distinguish an unobserved schedule, a finished cycle and an actionable problem.',
 );
 
 assert_admin_log_archive_maintenance(
@@ -301,7 +357,7 @@ assert_admin_log_archive_maintenance(
     'Admin archive maintenance, view, and ZIP download endpoints must be routed.',
 );
 assert_admin_log_archive_maintenance(
-    php_source_contains($presentationSource, 'Run maintenance cycle now')
+    php_source_contains($presentationSource, 'Run maintenance step')
         && php_source_contains($presentationSource, 'Keep live logs')
         && php_source_contains($presentationSource, 'View HTML')
         && php_source_contains($presentationSource, 'View JSON')
@@ -311,6 +367,19 @@ assert_admin_log_archive_maintenance(
             'name="action" value="delete_archive"',
         ),
     'Admin Logs must expose retention, force-run, view, download, and manual archive deletion controls.',
+);
+assert_admin_log_archive_maintenance(
+    php_source_contains($controllerSource, "'ajax' => 'archive_status'")
+        && php_source_contains($bootstrapSource, "isset(\$_GET['ajax'])")
+        && php_source_contains($controllerSource, 'admin_log_archive_catalog_refresh()')
+        && php_source_contains($controllerSource, "header('Cache-Control: private, no-store');")
+        && php_source_contains($controllerSource, "(\$_POST['confirm_archive_delete'] ?? null) !== '1'")
+        && strpos($controllerSource, 'confirm_archive_delete') < strpos(
+            $controllerSource,
+            'admin_log_archive_delete_file($date)',
+        )
+        && str_contains($viewSource, 'name="confirm_archive_delete"'),
+    'Archive refresh must be a passive private read and permanent deletion must require explicit consent.',
 );
 assert_admin_log_archive_maintenance(
     php_source_contains(

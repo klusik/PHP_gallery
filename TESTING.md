@@ -1882,7 +1882,7 @@ migration ledger, administrator password verification, fresh layout defaults,
 lock release, and HTTP 403 after completion. The disposable workflow wrapper
 requires its PASS; an ordinary audit without that fixture reports explicit SKIP.
 
-This guide applies to PHP Gallery Version 1.11.3. Release verification uses the
+This guide applies to PHP Gallery Version 1.11.4. Release verification uses the
 central audit runner's `release` profile as the single authoritative automated
 qualification pass, plus any material environment-dependent/manual coverage
 reported by that profile and the retained Version 0.97 coverage: recoverable
@@ -5154,6 +5154,22 @@ archive-first deletion boundary. The Admin log archive maintenance test covers
 protected day archive paths, self-describing JSON/HTML output, row-count
 verification, interrupted-work recovery, resumable state, and retention cleanup
 without exposing archive data publicly.
+
+The archive discovery regression exercises the shared directory traversal in
+read-only mode, including more than a recent index's worth of archived days and
+a day with both an older daily ZIP and published parts. It removes consumed
+work entries between discovery slices and checks the resumed scan finds the
+same archive days. The central
+`admin_log_archive_refresh_browser_test.mjs` fixture delays the passive status
+response and checks request overlap, polling completion, focus, scroll, the
+retention editor and open archive disclosures. Use an isolated installation
+to check the rendered inventory states and archive actions. Compare identical
+datasets and viewports across versions and record visible rows and workspace
+geometry. At 390 × 844 and 100% zoom, record the first row position, row height,
+fully visible rows, width and touch targets in both themes and all four
+languages. Exercise the archive date link, download, More, calendar filter,
+retention editor and segment navigation. The ordinary regression fixtures use
+small representative archives.
 
 The ordinary archive scheduler regression provisions its own migrated database,
 archive tree and PHP workers. Its 1,001- and 501-row historical dates cross the

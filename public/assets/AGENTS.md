@@ -17,6 +17,18 @@ notifications/help open in a small panel beside their trigger, without a modal
 backdrop. A centered blocking dialog requires an explicit task requirement.
 Inspect the real desktop/narrow rendering and computed cascade before handoff;
 legacy global styles and a passing source check do not prove visual compliance.
+For Admin layouts, use the available desktop and ultrawide width for working
+content. Group related metrics, settings and actions in compact wrapping rows.
+Keep text readable and retain keyboard focus and touch targets. Compare the
+same before/after content and actual viewport at 100% zoom. Measure work rows
+visible without scrolling, control and header heights, and effective content
+width. Verify the computed foreground, surface and font with the configured
+Theme in light and dark. Fix wasted space and redundant framing, headings and
+controls at their source.
+Design mobile views for the primary mobile workflow with compact navigation,
+functional project icons and secondary controls on demand. Use visible focus,
+localized accessible names and tooltips, and retain touch targets of at least
+44 px for compact icon actions.
 Use the approved visitor notification panel in `styles/public-shared.css` and
 `Gallery\Views\view_render_gallery_visit_notifications()` as the default small
 panel pattern: 42% Theme surface, readable blur, quiet line separators, small
@@ -56,6 +68,10 @@ Capture the request URL once and commit rows/counts/history only for the current
 response, checking again after JSON parsing. Extend the existing fixture for an
 old response arriving during debounce and a stale body finishing after newer
 data.
+
+Routine refresh keeps the viewport, scroll, page selection, expanded details,
+open action menus, keyboard focus and unsaved controls stable. Offer updated
+results explicitly when applying them would move content under the user.
 
 ## Public Thumbnail Renderer Guidelines
 Both public thumbnail renderers are permanent supported pipelines. `progressive`

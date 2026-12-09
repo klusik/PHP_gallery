@@ -28,18 +28,20 @@ recovery on your installation.
 ## Verify after deployment
 
 1. Sign in as an administrator and open **Logs → Maintenance & archives**.
-   Record the displayed completed ZIP candidates, active/orphan/unknown work
-   bytes, cleanup eligibility, confirmed removed files and bytes, current phase,
-   next check, and any safe deferral reason. Compare complete inventories
-   after each bounded scan reports completion.
+   Existing archive days appear as discovery finds them. Browse by date with
+   the list pagination and open a day's parts in place. Compare storage totals
+   once discovery completes. Use **Advanced maintenance diagnostics** to
+   record active work, observed orphans, eligible files, unknown data, confirmed
+   removals, timing and reasons for deferral.
 2. Keep the archive and database backup until the maintenance status is clear.
-   The automatic cleanup preference defaults to ON with 30-day archive
-   retention. It counts from successful publication. The live log retention
-   and expired-row processing mode remain separate settings.
+   The installed retention and cleanup choices continue to apply. Where no
+   completed-archive cleanup preference was saved, expiration stays disabled.
+   Archive age is measured from verified publication. Live log retention and
+   expired-row processing remain separate settings.
 3. Let normal maintenance ticks continue and observe the next status. Use
-   **Run safe cleanup now** only when an administrator intends to request a
-   bounded maintenance slice. It applies the configured retention policy and
-   does not force direct database deletion or remove unknown files.
+   **Run maintenance step** to request a bounded maintenance opportunity. Review
+   the displayed effects first. The step can expire verified ZIPs or delete
+   expired live logs when the corresponding policy has been explicitly enabled.
 4. When the backlog reaches `caught_up`, check that the eligible row count
    is zero and the scheduler has returned to regular maintenance. Re-record
    the file count, logical bytes and any available free-space measurement
@@ -58,9 +60,10 @@ are archived to ZIP by default. **Delete without archiving** is a separate,
 irreversible opt-in and requires its confirmation when first enabled. Archive
 failure, invalid settings, or missing ZIP support never selects direct deletion.
 
-Automatic cleanup of completed archives defaults to ON with 30-day retention.
-Choices are 7, 14, 30, 60, 90, 180 days or Forever. Unverifiable archives,
-unknown files and archives needed by active reconciliation remain protected.
+Automatic cleanup of completed archives takes effect when explicitly enabled.
+The inactive period offered for a missing preference is 30 days. Choices are
+7, 14, 30, 60, 90, 180 days or Forever. Unverifiable archives, unknown files
+and archives needed by active reconciliation remain protected.
 The cleanup status aggregates ordinary progress; it does not create one warning
 per removed file.
 
@@ -93,11 +96,13 @@ scratch and expire completed files whose receipts independently prove their
 identity and age.
 
 Inventory classifies active or recoverable work, confirmed obsolete leftovers,
-unknown files and files protected for reconciliation separately. The view
-combines completed ZIP observations from a bounded scan with newer publication
-receipts. Progress and safe deferrals are aggregated. A blocked cleanup records
-its reason and retry time and holds the workspace. Count logical bytes as
-confirmed removed after unlink succeeds and the expected path is absent.
+unknown files and files protected for reconciliation separately. The archive
+browser advances a read-only discovery checkpoint through the same bounded
+traversal. Status requests are passive with respect to the maintenance
+scheduler. Catalog reads validate the visible records against archive storage.
+Authorized links use the normal archive artifact checks. A blocked cleanup
+records its reason and retry time and holds the workspace. Count logical bytes
+as confirmed removed after unlink succeeds and the expected path is absent.
 Filesystem allocation and other writers can change the independently measured
 free-space delta.
 

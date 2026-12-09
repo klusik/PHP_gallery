@@ -46,13 +46,13 @@
     border: 0;
     border-radius: 999px;
     background: transparent;
-    color: #f4f7fa;
+    color: var(--admin-ink);
     font-size: 0.86rem;
 }
 
 .admin-page .site-header .nav .admin-language-option.is-active {
-    background: #f4f7fa;
-    color: #101820;
+    background: var(--admin-brand-soft);
+    color: var(--admin-ink);
     font-weight: 800;
 }
 

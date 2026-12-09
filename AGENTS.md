@@ -8,6 +8,10 @@ technical implementation.** All developers and agents must apply the
 implementation, and review across the web, Admin, WinApp (Qt-only),
 and future apps. Define intent, the mental model, invariants and UX evidence.
 Recover safe work automatically and preserve authorization and data.
+Apply the [Admin density contract](docs/ADMIN_DESIGN.md#admin-information-density)
+to every Admin screen. Design narrow workflows around the mobile user's primary
+task. Use compact functional icons, contextual actions and progressive disclosure.
+Compare changed layouts at matched viewports before handoff.
 
 ## WinApp Qt-only (Binding)
 

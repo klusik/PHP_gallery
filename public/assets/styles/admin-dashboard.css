@@ -610,28 +610,6 @@
     background: #f8fafc;
 }
 
-.admin-page table {
-    overflow: hidden;
-    border-color: var(--admin-border);
-    background: #fff;
-}
-
-.admin-page th {
-    background: #edf2f7;
-}
-
-.admin-page td {
-    border-bottom: 1px solid #edf0f3;
-}
-
-.admin-page tr:hover td {
-    background: #f7fbff;
-}
-
-.admin-page tr.is-subgallery td {
-    background: #fcfdff;
-}
-
 .admin-devmode-panel--secondary {
     border-radius: 14px;
     background: #fbfcfd;
