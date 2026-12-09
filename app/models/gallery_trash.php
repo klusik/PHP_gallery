@@ -48,6 +48,25 @@ final class GalleryTrashCommitOutcomeUnknownException extends
     RuntimeException {}
 
 /**
+ * Require the exact live subtree row count to be removed transactionally.
+ *
+ * @param int $deletedRows Number of gallery rows the database removed.
+ * @param int $expectedRows Number of selected subtree rows expected to vanish.
+ * @return void Returns only when all selected rows were removed.
+ * @throws RuntimeException When concurrent data drift leaves any selected row.
+ */
+function gallery_trash_model_assert_complete_delete_count(
+    int $deletedRows,
+    int $expectedRows,
+): void {
+    if ($deletedRows !== $expectedRows) {
+        throw new RuntimeException(
+            'The live gallery subtree changed during trash finalization.',
+        );
+    }
+}
+
+/**
  * Refresh purge deadlines for entries that may return to the trashed state.
  *
  * @param string $deadline SQL timestamp used as the new retention deadline.
@@ -327,6 +346,10 @@ function gallery_trash_model_finalize_preparing_delete(
                 $availableDependencies,
             )
             : 0;
+        gallery_trash_model_assert_complete_delete_count(
+            $deletedRows,
+            count($galleryIds),
+        );
         gallery_trash_model_transition_in_transaction(
             $trashToken,
             'preparing',

@@ -70,7 +70,6 @@ use function Gallery\Services\translation_interpolate;
 use function Gallery\Services\translation_load_language;
 
 require_once dirname(__DIR__) . '/policy_constants.php';
-
 use const Gallery\Core\ADMIN_LOG_GROUP_MEMBER_PAGE_SIZE;
 use const Gallery\Core\ADMIN_LOG_EXPORT_BATCH_SIZE;
 use const Gallery\Core\ADMIN_LOG_DEFAULT_RETENTION_DAYS;
@@ -277,7 +276,8 @@ function admin_log_severity_options(): array
 function admin_log_current_route_name(): string
 {
     // $page stores the current route key without query parameters.
-    $page = (string) (request_data('query')['page'] ?? 'unknown');
+    $page = request_data('query')['page'] ?? 'unknown';
+    $page = is_string($page) ? substr($page, 0, 80) : 'unknown';
     $page = preg_replace('/[^a-zA-Z0-9_.:-]/', '_', $page) ?? 'unknown';
     return substr($page, 0, 80);
 }
@@ -299,7 +299,7 @@ function ensure_admin_log_status_schema(): bool
  * @param string $eventKey Stable owner-qualified event key.
  * @param string $message Human-readable safe event explanation.
  * @param array<string,mixed> $context Event-owned JSON fields, such as run_id:string, stage:string and removed:int; nested shapes remain the emitting owner's contract.
- * @param array{severity?:string,category?:string,subject_type?:string,subject_id?:int,request_id?:string,route_name?:string,actor_user_id?:?int} $options Presentation and correlation metadata. An explicit actor ID or null uses the caller's resolved identity without consulting the browser session.
+ * @param array{severity?:string,category?:string,subject_type?:string,subject_id?:int,request_id?:string,route_name?:string,actor_user_id?:?int,initial_status?:string} $options Presentation and correlation metadata. An explicit actor ID or null uses the caller's resolved identity without consulting the browser session. Completed events can explicitly request initial status `done`.
  * @return void Attempts persistence without making a caller's operation depend on logging.
  */
 function admin_log_event(
@@ -318,7 +318,7 @@ function admin_log_event(
  * @param string $eventKey Stable owner-qualified event key.
  * @param string $message Safe human-readable event explanation.
  * @param array<string,mixed> $context Owner-defined JSON fields; cache events document run_id, stage, counters and failure enums at their emitting owner.
- * @param array{severity?:string,category?:string,subject_type?:string,subject_id?:int,request_id?:string,route_name?:string,actor_user_id?:?int} $options Presentation and correlation metadata. An explicit actor ID or null uses the caller's resolved identity without consulting the browser session.
+ * @param array{severity?:string,category?:string,subject_type?:string,subject_id?:int,request_id?:string,route_name?:string,actor_user_id?:?int,initial_status?:string} $options Presentation and correlation metadata. An explicit actor ID or null uses the caller's resolved identity without consulting the browser session. Completed events can explicitly request initial status `done`.
  * @return array{ok:bool,failure_code?:string,exception_class?:string,sqlstate?:string,driver_code?:int,field?:string} Confirmed insertion or safe failure; field is an approved log-column identifier, never raw SQL/PDO text.
  */
 function admin_log_event_result(
@@ -327,6 +327,51 @@ function admin_log_event_result(
     string $message,
     array $context = [],
     array $options = [],
+): array {
+    static $writing = false;
+    if ($writing) {
+        return ['ok' => false, 'failure_code' => 'log_reentrant'];
+    }
+    $writing = true;
+    $observerAvailable = function_exists(__NAMESPACE__ . '\\telemetry_database_observer_state');
+    $previousSuppression = false;
+    if ($observerAvailable) {
+        $observer = &telemetry_database_observer_state();
+        $previousSuppression = (bool) ($observer['suppressed'] ?? false);
+        $observer['suppressed'] = true;
+    }
+
+    try {
+        return admin_log_persist_event($level, $eventKey, $message, $context, $options);
+    } catch (Throwable $exception) {
+        return [
+            'ok' => false,
+            'failure_code' => 'log_service_exception',
+            'exception_class' => $exception::class,
+        ];
+    } finally {
+        if ($observerAvailable) {
+            $observer['suppressed'] = $previousSuppression;
+        }
+        $writing = false;
+    }
+}
+
+/**
+ * Persist one event inside the guarded log writer.
+ * @param string $level Event level: info, warning or error.
+ * @param string $eventKey Stable owner-qualified key.
+ * @param string $message Safe human-readable explanation.
+ * @param array<string,mixed> $context Event-owned, JSON-serializable metadata.
+ * @param array{severity?:string,category?:string,subject_type?:string,subject_id?:int,request_id?:string,route_name?:string,actor_user_id?:?int,initial_status?:string} $options Typed event attribution, severity, correlation and optional completed status.
+ * @return array{ok:bool,failure_code?:string,exception_class?:string,sqlstate?:string,driver_code?:int,field?:string} Confirmed insertion or safe storage failure.
+ */
+function admin_log_persist_event(
+    string $level,
+    string $eventKey,
+    string $message,
+    array $context,
+    array $options,
 ): array {
     if (!admin_log_schema_ready()) {
         return ['ok' => false, 'failure_code' => 'log_schema_unavailable'];
@@ -395,6 +440,9 @@ function admin_log_event_result(
                 : null,
             'created_at' => now_sql(),
         ];
+        if (($options['initial_status'] ?? null) === 'done') {
+            $values['status'] = 'done';
+        }
         $diagnostic = [];
         $ok = admin_log_model_insert_available($values, $diagnostic);
         return ['ok' => $ok] + $diagnostic;
@@ -1438,6 +1486,9 @@ function admin_log_export_text(array $entry): string
  */
 function admin_log_export_selection(array $tokens): array
 {
+    if ($tokens === [] || count($tokens) > 500) {
+        throw new RuntimeException('Invalid log selection.');
+    }
     $resolved = [];
     $groups = [];
     foreach (array_unique($tokens) as $token) {

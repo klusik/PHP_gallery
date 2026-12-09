@@ -1297,6 +1297,7 @@ function gallery_trash_cover_relative_path(array $gallery): ?string
  * @param array<int,int> $galleryIds Gallery identifiers selected by the administrator.
  * @param array{user_id?:int,deleted_from?:string} $options Administrator and origin.
  * @return array{requested_root_count:int,root_count:int,row_count:int,
+ *     expected_row_count:int,
  *     image_count:int,missing_folders:int,failed_root_count:int,
  *     entries:list<string>,failures:list<array{gallery_id:int,error:string}>}
  *     Recoverable Trash tokens and independent per-root failures.
@@ -1315,6 +1316,34 @@ function move_gallery_subtrees_to_trash(
 }
 
 /**
+ * Decide whether a trash result accounts for every expected root and row.
+ *
+ * @param array{requested_root_count?:int,root_count?:int,row_count?:int,
+ *     expected_row_count?:int,missing_folders?:int,failed_root_count?:int,
+ *     entries?:list<string>,failures?:list<array<string,mixed>>} $result
+ *     Service result from one trash operation.
+ * @param int $expectedRoots Number of selected roots whose completion is required.
+ * @return bool True only when every expected root has a durable, complete entry.
+ */
+function gallery_trash_result_complete(array $result, int $expectedRoots): bool
+{
+    $entries = $result['entries'] ?? null;
+    $failures = $result['failures'] ?? null;
+    return $expectedRoots > 0
+        && (int) ($result['requested_root_count'] ?? -1) === $expectedRoots
+        && (int) ($result['root_count'] ?? -1) === $expectedRoots
+        && (int) ($result['expected_row_count'] ?? 0) > 0
+        && (int) ($result['row_count'] ?? -1)
+            === (int) $result['expected_row_count']
+        && (int) ($result['missing_folders'] ?? -1) === 0
+        && (int) ($result['failed_root_count'] ?? -1) === 0
+        && is_array($entries)
+        && count($entries) === $expectedRoots
+        && is_array($failures)
+        && $failures === [];
+}
+
+/**
  * Move selected gallery trees into recoverable Trash.
  *
  * Internal implementation: enter through move_gallery_subtrees_to_trash() so
@@ -1322,7 +1351,7 @@ function move_gallery_subtrees_to_trash(
  *
  * @param list<int|string> $galleryIds Selected gallery roots; nested selections are collapsed.
  * @param array{user_id?:int,deleted_from?:string} $options Deleting administrator identity and bounded origin label.
- * @return array{requested_root_count:int,root_count:int,row_count:int,image_count:int,missing_folders:int,failed_root_count:int,entries:list<string>,failures:list<array<string,mixed>>} Successful Trash tokens and independent per-root failure details.
+ * @return array{requested_root_count:int,root_count:int,row_count:int,expected_row_count:int,image_count:int,missing_folders:int,failed_root_count:int,entries:list<string>,failures:list<array<string,mixed>>} Successful Trash tokens, accounted gallery rows, and independent per-root failure details.
  * @author Rudolf Klusal
  */
 function move_gallery_subtrees_to_trash_owned(
@@ -1339,6 +1368,7 @@ function move_gallery_subtrees_to_trash_owned(
             'requested_root_count' => count($rootIds),
             'root_count' => 0,
             'row_count' => 0,
+            'expected_row_count' => 0,
             'image_count' => 0,
             'missing_folders' => 0,
             'failed_root_count' => 0,
@@ -1362,6 +1392,7 @@ function move_gallery_subtrees_to_trash_owned(
             'requested_root_count' => count($rootIds),
             'root_count' => 0,
             'row_count' => 0,
+            'expected_row_count' => 0,
             'image_count' => 0,
             'missing_folders' => 0,
             'failed_root_count' => 0,
@@ -1385,6 +1416,8 @@ function move_gallery_subtrees_to_trash_owned(
     $failures = [];
     // $rowCount stores how many gallery rows were removed across all roots.
     $rowCount = 0;
+    // $expectedRowCount stores the exact subtree rows committed to Trash.
+    $expectedRowCount = 0;
     // $imageCount stores how many image rows travelled into the trash snapshot.
     $imageCount = 0;
     // $missingFolders stores metadata-only roots whose folder was already absent on disk.
@@ -1493,6 +1526,7 @@ function move_gallery_subtrees_to_trash_owned(
             app_settings_reset_request_cache();
 
             $rowCount += $deletedRows;
+            $expectedRowCount += count($subtreeIds);
             $imageCount += (int) ($snapshot['image_count'] ?? 0);
             $entries[] = $trashToken;
             $visitScopes = array_merge($visitScopes, $subtreeIds,
@@ -1583,6 +1617,7 @@ function move_gallery_subtrees_to_trash_owned(
         'requested_root_count' => count($rootIds),
         'root_count' => count($entries),
         'row_count' => $rowCount,
+        'expected_row_count' => $expectedRowCount,
         'image_count' => $imageCount,
         'missing_folders' => $missingFolders,
         'failed_root_count' => count($failures),

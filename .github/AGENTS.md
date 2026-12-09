@@ -21,6 +21,52 @@ suite before the retained BASIC profile; both must pass. Preserve its separate
 JSON evidence and keep the shared FULL source-contract owner blocking. Do not
 allowlist retired imports, weaken coverage or change historic report identities.
 
+## Capacity qualification admission and evidence
+
+Use the central audit registry as the sole workload classifier and executor.
+Ordinary FULL requires its bounded source, unit, functional, security and
+integration regressions; it must not start full-scale capacity, stress, soak
+or benchmark workloads directly or through nested wrappers. Add no workflow
+YAML filename inventory. The central audit must validate effective discovery,
+delegated owners, child arguments and profile admission, and fail closed for
+unknown/conflicting classes or capacity execution from a non-capacity profile.
+
+Admin log full-scale tests remain independently dispatchable through the
+central `log-archive-capacity` and `log-export-capacity` profiles. Each profile
+uses the original test owner with its explicit `--capacity` mode and preserves
+the established complete assertions. Ordinary FULL executes each owner's
+short default regression. Dispatch capacity work only on the exact prepared
+candidate SHA after comparing it with the immutable base.
+
+The qualification decision follows the changed dependency and ownership
+closure, including services, models, SQL/schema, scheduling, persistence,
+filesystem, compression, integrity, locking, shared runtime, test/config and
+file add/remove effects. Do not select all PHP capacity tests for every PHP
+edit; do not rely on filename patterns alone. An ambiguous impact is required
+or must receive an explicit reviewed resolution. A disjoint candidate records
+an authenticated `not_applicable` result for each capacity profile; this is a
+decision, not SKIP, PASS, a waiver or missing evidence.
+
+Required evidence is immutable and binds the base SHA, candidate SHA, workflow
+revision, central classification/admission policy, owner-selected dispatch,
+effective test inventory and arguments, required platform matrix, run/attempt,
+and the original per-test outcomes and artifacts. Integration verifies that
+the decision is current for the exact candidate and policy, every required
+profile/test/platform passed when relevant, and the original evidence is
+authenticated. Invalid, stale, incomplete or mismatched evidence blocks the
+protected integration. Reuse is allowed only after verifying identical
+relevant source/test/policy inputs and complete artifact identity; otherwise
+rerun the selected qualification. Cost exceptions require named owner review,
+workload measurements and a documented reason, and cannot waive correctness
+or security coverage.
+
+Audit all effective owners across PHP, Node, Chromium, WinApp, build/install
+and benchmark workflows. Retain required lifecycle, compatibility and
+security checks. Any reclassification must update the central audit owner,
+dispatch/evidence validation and negative admission tests together. Never make
+a capacity profile merely advisory while its result remains required for
+relevant changes.
+
 ## Current operational sequence
 
 1. Finish source, tests, permanent docs and membership staging; commit and push

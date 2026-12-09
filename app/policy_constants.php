@@ -39,6 +39,69 @@ const GALLERY_MIGRATION_TEMPORARY_PREFIXES = [
 ];
 
 /**
+ * Fixed event scopes that may own durable Admin log incident checkpoints.
+ * @var array<string,list<string>>
+ * Units: event keys and scopes. Scope: one installation-local incident ledger.
+ * Consumers: incident checkpoint path admission and persisted-state loading.
+ * Rationale: share one finite slot authority between the lazy loader and ledger.
+ */
+const ADMIN_LOG_INCIDENT_SLOT_SCOPES = [
+    'auth.schema_inspection_unavailable' => ['default', 'other'],
+    'seo.request_guard_rejected' => ['default'],
+    'telemetry.database_observer_flush_failed' => ['default'],
+    'admin_log.archive_maintenance_failed' => ['default'],
+];
+
+/**
+ * Resolve one admitted incident slot.
+ * @param string $eventKey Fixed event key.
+ * @param string $scope Fixed scope.
+ * @return string|null Safe checkpoint stem, or null for an unadmitted slot.
+ */
+function admin_log_incident_slot(string $eventKey, string $scope): ?string
+{
+    return in_array($scope, ADMIN_LOG_INCIDENT_SLOT_SCOPES[$eventKey] ?? [], true)
+        ? $eventKey . '-' . $scope : null;
+}
+
+/**
+ * Build the checkpoint path after slot admission.
+ * @param string $slot Fixed stem from the incident slot policy.
+ * @param string|null $directory Optional fixture directory. Null uses the installation cache.
+ * @return string Path of the admitted checkpoint.
+ */
+function admin_log_incident_slot_path(string $slot, ?string $directory = null): string
+{
+    $directory ??= dirname(__DIR__) . '/cache/.admin-log-incidents';
+    return rtrim($directory, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR . $slot . '.json';
+}
+
+/**
+ * Load the existing incident owner at a failure or explicit Admin boundary.
+ * @return void Runtime kernels defer the shared owner; the legacy full bootstrap loads it eagerly.
+ */
+function admin_log_incident_load(): void
+{
+    if (function_exists(__NAMESPACE__ . '\\cms_runtime_kernel')) {
+        cms_runtime_kernel()->load('request-diagnostics');
+    }
+}
+
+/**
+ * Load the incident owner only when one admitted checkpoint already exists.
+ * @param string $eventKey Fixed event key.
+ * @param string $scope Fixed scope.
+ * @return void Returns after loading any admitted persisted state owner.
+ */
+function admin_log_incident_load_if_present(string $eventKey, string $scope = 'default'): void
+{
+    $slot = admin_log_incident_slot($eventKey, $scope);
+    if ($slot !== null && is_file(admin_log_incident_slot_path($slot))) {
+        admin_log_incident_load();
+    }
+}
+
+/**
  * Prefix requested for an exclusively allocated WebDAV request-body file.
  * @var string
  * Units: filename prefix. Scope: WebDAV staging. Consumers: mobile_webdav stream service.

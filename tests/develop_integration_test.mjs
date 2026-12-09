@@ -1034,6 +1034,17 @@ function preparedBasicFixture() {
     assert.equal(selected.sourceSha,sourceSha);
     assert.equal(selected.basicRunId,'801');
     assert.equal(selected.basicRunAttempt,'1');
+    let initiallyMissing=true;
+    elapsed=0;
+    const visibleAfterDispatch=await waitForPreparedBasic(waitRequest,context,(path,...args)=>{
+        if (initiallyMissing && path==='repos/'+repository+'/actions/runs/801') {
+            initiallyMissing=false;
+            throw new Error('GitHub API request failed: gh: Not Found (HTTP 404)');
+        }
+        return f.call(path,...args);
+    },async milliseconds=>{elapsed+=milliseconds;},()=>elapsed);
+    assert.equal(visibleAfterDispatch.basicRunId,'801','a delayed API read must keep the original dispatched BASIC run');
+    assert.equal(elapsed,5000,'a transient 404 is retried within the bounded wait');
     for (const patch of [
         {head_sha:candidateSha},{head_branch:'feature/other'},{run_attempt:2},
         {path:'.github/workflows/other.yml'},{status:'completed',conclusion:'failure'},

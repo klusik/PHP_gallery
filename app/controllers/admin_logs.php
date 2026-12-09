@@ -13,6 +13,7 @@
  * Responsibilities:
  *   - Validate and route incoming request data
  *   - Call service-layer functions where possible
+ *   - Save explicit archive retention policies and authorize bounded archive parts
  *   - Return redirects, rendered views, or HTTP responses
  *
  * Author:
@@ -61,23 +62,32 @@ use function Gallery\Views\view_render_admin_log_empty;
 use function Gallery\Views\view_render_admin_log_page_heading;
 use function Gallery\Views\view_render_admin_log_section_tabs;
 use function Gallery\Views\view_render_admin_logs_live;
+use function Gallery\Views\view_render_admin_log_incidents;
+use function Gallery\Services\admin_log_incident_buffer;
+use Gallery\Services\AdminLogIncidents;
 use function Gallery\Views\view_render_admin_log_group_member_rows;
 use function Gallery\Views\view_render_admin_log_table_rows;
 use function Gallery\Views\view_render_admin_log_legacy_row;
 use function Gallery\Views\view_render_admin_log_pagination;
 use function Gallery\Views\view_render_admin_log_archive_pagination;
 use function Gallery\Views\view_render_admin_log_archive_panel;
+use function Gallery\Views\view_render_admin_log_archive_segment_picker;
 use function Gallery\Services\admin_log_archive_delete_file;
 use function Gallery\Services\admin_log_archive_file_name;
 use function Gallery\Services\admin_log_archive_list;
 use function Gallery\Services\admin_log_archive_maintenance_run;
 use function Gallery\Services\admin_log_archive_path;
 use function Gallery\Services\admin_log_archive_retention_options;
-use function Gallery\Services\admin_log_archive_set_retention_days;
+use function Gallery\Services\admin_log_archive_save_policy;
+use function Gallery\Services\admin_log_archive_retention_mode;
+use function Gallery\Services\admin_log_completed_archive_cleanup_enabled;
+use function Gallery\Services\admin_log_completed_archive_retention_days;
+use function Gallery\Services\admin_log_completed_archive_retention_options;
 use function Gallery\Services\admin_log_archive_status;
 use function Gallery\Services\admin_log_archive_member_chunks;
-use function Gallery\Services\admin_log_archive_stream_zip;
+use function Gallery\Services\admin_log_archive_open_zip;
 use function Gallery\Services\admin_log_archive_valid_date;
+use function Gallery\Services\admin_log_archive_job_published_index;
 use function Gallery\Services\admin_dashboard_format_bytes;
 use function Gallery\Services\admin_log_event;
 use function Gallery\Services\admin_log_category_options;
@@ -85,6 +95,8 @@ use function Gallery\Services\admin_log_context_array;
 use function Gallery\Services\admin_log_count;
 use function Gallery\Services\admin_log_create_export_zip_streamed;
 use function Gallery\Services\admin_log_export_group_header_text;
+use function Gallery\Services\admin_log_diagnostic_write_export;
+use function Gallery\Services\admin_log_diagnostic_write_selection_export;
 use function Gallery\Services\admin_log_export_temp_path;
 use function Gallery\Services\admin_log_export_text;
 use function Gallery\Services\admin_log_export_selection;
@@ -739,6 +751,7 @@ function admin_log_export_labels(): array
         'save_group' => 'Save entire group',
         'copy_logs' => 'Copy logs',
         'save_logs' => 'Save logs',
+        'save_diagnostic' => 'Save diagnostic summary',
         'selected' => 'Selected',
         'this_page' => 'This page',
         'all_filtered' => 'All filtered',
@@ -918,6 +931,242 @@ function render_admin_log_archive_pagination(int $page, int $pages): string
 }
 
 /**
+ * Prepare localized retention settings and archive observability for the view.
+ *
+ * @param array<string,mixed> $status Prepared bounded archive status.
+ * @return array<string,mixed> Policy view model with formatted metric values.
+ */
+function admin_log_archive_policy_view_model(array $status): array
+{
+    $orphan = is_array($status['orphan_cleanup'] ?? null)
+        ? $status['orphan_cleanup']
+        : [];
+    $orphanInventory = is_array($orphan['inventory'] ?? null)
+        ? $orphan['inventory']
+        : (is_array($orphan['cursor']['inventory'] ?? null)
+            ? $orphan['cursor']['inventory']
+            : []);
+    $job = is_array($status['job_progress'] ?? null)
+        ? $status['job_progress']
+        : (is_array($status['last_result'] ?? null)
+            ? $status['last_result']
+            : []);
+    $completedInventory = (array) ($status['inventory'] ?? []);
+    $completedCleanup = is_array($status['completed_archive_cleanup'] ?? null)
+        ? $status['completed_archive_cleanup']
+        : [];
+    $analysis = is_array($status['backlog'] ?? null)
+        ? $status['backlog']
+        : admin_log_archive_maintenance_analysis();
+    $liveDays = max(0, (int) ($status['retention_days'] ?? 30));
+    $cleanupEnabled = admin_log_completed_archive_cleanup_enabled();
+    $archiveDays = admin_log_completed_archive_retention_days();
+    $nextRunAt = max(0, (int) ($status['next_run_at'] ?? 0));
+    $orphanNextAt = max(0, (int) ($orphan['next_scan_at'] ?? 0));
+    if ($orphanNextAt > 0 && ($nextRunAt === 0 || $orphanNextAt < $nextRunAt)) {
+        $nextRunAt = $orphanNextAt;
+    }
+    $cleanupTimestamps = array_values(array_filter([
+        (string) ($orphan['last_cleanup_at'] ?? ''),
+        (string) ($completedCleanup['last_cleanup_at'] ?? ''),
+    ], static fn(string $timestamp): bool => $timestamp !== ''));
+    rsort($cleanupTimestamps, SORT_STRING);
+    $lastCleanupAt = $cleanupTimestamps[0] ?? null;
+    $blockedReason = (string) (
+        $status['blocked_reason'] ?? $status['safe_reason'] ?? ''
+    );
+    if ($blockedReason === '') {
+        $blockedReason = (string) ($job['safe_reason'] ?? '');
+    }
+    if (
+        $blockedReason === ''
+        && (array_key_exists('ok', $job) && empty($job['ok']) || !empty($job['busy']))
+    ) {
+        $blockedReason = (string) ($job['reason'] ?? '');
+    }
+
+    $liveOptions = [];
+    foreach (admin_log_archive_retention_options() as $days) {
+        $liveOptions[] = [
+            'value' => (string) $days,
+            'label' => $days === 0
+                ? admin_log_english_t('common.forever', 'Forever')
+                : admin_log_english_t('common.days_count', '{count} days', [
+                    'count' => (string) $days,
+                ]),
+        ];
+    }
+    $archiveOptions = [];
+    foreach (admin_log_completed_archive_retention_options() as $days) {
+        $archiveOptions[] = [
+            'value' => (string) $days,
+            'label' => $days === 0
+                ? admin_log_english_t('common.forever', 'Forever')
+                : admin_log_english_t('common.days_count', '{count} days', [
+                    'count' => (string) $days,
+                ]),
+        ];
+    }
+
+    $planParts = [];
+    $jobDate = (string) ($job['date'] ?? $job['archive_date'] ?? '');
+    if (admin_log_archive_valid_date($jobDate)) {
+        $date = $jobDate;
+        $published = admin_log_archive_job_published_index((string) $date);
+        if (!empty($published['ok']) && !in_array(
+            $published['retirement']['state'] ?? '',
+            ['retiring', 'retired'],
+            true,
+        )) {
+            foreach ((array) ($published['index']['segments'] ?? []) as $segment) {
+                if (!is_array($segment)) {
+                    continue;
+                }
+                $part = max(0, (int) ($segment['segment_number'] ?? 0));
+                if ($part < 1) {
+                    continue;
+                }
+                $planParts[] = [
+                    'label' => admin_log_english_t(
+                        'admin.logs.archive_policy.part_label',
+                        '{date}, part {part}',
+                        ['date' => $date, 'part' => (string) $part],
+                    ),
+                    'view_url' => url_for('admin_log_archive_view', [
+                        'date' => $date,
+                        'part' => $part,
+                        'kind' => 'html',
+                    ]),
+                    'download_url' => url_for('admin_log_archive_download', [
+                        'date' => $date,
+                        'part' => $part,
+                    ]),
+                'browse_url' => url_for('admin_log_archive_view', [
+                    'date' => $date,
+                    'kind' => 'html',
+                ]),
+                'part_count' => count((array) ($published['index']['segments'] ?? [])),
+                ];
+            break;
+            }
+        }
+    }
+
+    $statusValues = [
+        'completed_zip_count' => isset($completedInventory['count'])
+            ? (string) max(0, (int) $completedInventory['count'])
+            : null,
+        'completed_zip_bytes' => isset($completedInventory['total_bytes'])
+            ? admin_dashboard_format_bytes(max(0, (int) $completedInventory['total_bytes']))
+            : null,
+        'inventory_state' => array_key_exists('complete', $orphanInventory)
+            ? admin_log_english_t(
+                !empty($orphanInventory['complete'])
+                    ? 'admin.logs.archive_policy.inventory_complete'
+                    : 'admin.logs.archive_policy.inventory_partial',
+                !empty($orphanInventory['complete']) ? 'Complete' : 'Partial',
+            )
+            : null,
+        'active_work_bytes' => isset($status['active_work_bytes'])
+            ? admin_dashboard_format_bytes(max(0, (int) $status['active_work_bytes']))
+            : (isset($job['active_work_bytes'])
+                ? admin_dashboard_format_bytes(max(0, (int) $job['active_work_bytes']))
+                : null),
+        'orphan_work_bytes' => isset($orphanInventory['orphan_bytes'])
+            ? admin_dashboard_format_bytes(max(0, (int) $orphanInventory['orphan_bytes']))
+            : null,
+        'unknown_bytes' => isset($orphanInventory['unknown_bytes'])
+            ? admin_dashboard_format_bytes(max(0, (int) $orphanInventory['unknown_bytes']))
+            : null,
+        'eligible_bytes' => isset($orphanInventory['eligible_bytes'])
+            ? admin_dashboard_format_bytes(max(0, (int) $orphanInventory['eligible_bytes']))
+            : null,
+        'confirmed_removed_files' => isset($orphan['removed_files'])
+            || isset($completedCleanup['removed_files'])
+            ? (string) (
+                max(0, (int) ($orphan['removed_files'] ?? 0))
+                + max(0, (int) ($completedCleanup['removed_files'] ?? 0))
+            )
+            : null,
+        'confirmed_removed_bytes' => isset($orphan['removed_bytes'])
+            || isset($completedCleanup['removed_bytes'])
+            ? admin_dashboard_format_bytes(
+                max(0, (int) ($orphan['removed_bytes'] ?? 0))
+                + max(0, (int) ($completedCleanup['removed_bytes'] ?? 0)),
+            )
+            : null,
+        'last_cleanup_at' => $lastCleanupAt,
+        'next_check_at' => $nextRunAt > 0
+            ? date('Y-m-d H:i:s', $nextRunAt)
+            : null,
+        'backlog_rows' => ($analysis['available'] ?? true) !== false
+            && isset($analysis['eligible_rows'])
+            ? (string) max(0, (int) $analysis['eligible_rows'])
+            : null,
+        'job_progress' => $job,
+        'reconciled_rows' => isset($job['reconciled_rows'])
+            ? (string) max(0, (int) $job['reconciled_rows'])
+            : null,
+        'phase' => (string) ($status['phase'] ?? $job['worker_state'] ?? $job['reason'] ?? $orphan['phase'] ?? ''),
+        'blocked_reason' => $blockedReason,
+    ];
+
+    $labels = [
+        'title' => admin_log_english_t('admin.logs.archive_policy.title', 'Maintenance & archives'),
+        'live_retention' => admin_log_english_t('admin.logs.archive_policy.live_retention', 'Keep live logs'),
+        'processing_mode' => admin_log_english_t('admin.logs.archive_policy.processing_mode', 'Process expired logs'),
+        'mode_archive' => admin_log_english_t('admin.logs.archive_policy.mode_archive', 'Archive to ZIP'),
+        'mode_delete' => admin_log_english_t('admin.logs.archive_policy.mode_delete', 'Delete without archiving'),
+        'cleanup_enabled' => admin_log_english_t('admin.logs.archive_policy.cleanup_enabled', 'Automatic archive cleanup'),
+        'archive_retention' => admin_log_english_t('admin.logs.archive_policy.archive_retention', 'Keep completed archives'),
+        'delete_confirmation' => admin_log_english_t('admin.logs.archive_policy.delete_confirmation', 'I understand this irreversible choice deletes expired live logs without an archive; required only for Delete without archiving.'),
+        'save_policy' => admin_log_english_t('admin.logs.archive_policy.save_policy', 'Save policy'),
+        'run_cleanup' => admin_log_english_t('admin.logs.archive_policy.run_cleanup', 'Run safe cleanup now'),
+        'policy_help' => admin_log_english_t('admin.logs.archive_policy.help', 'Policy help'),
+        'policy_help_text' => admin_log_english_t('admin.logs.archive_policy.help_text', 'Live-log retention, expired-log processing and completed-archive retention are separate settings. Direct deletion is irreversible and only applies after explicit selection and confirmation.'),
+        'completed_zip_count' => admin_log_english_t('admin.logs.archive_policy.completed_zip_count', 'Completed ZIPs observed'),
+        'completed_zip_bytes' => admin_log_english_t('admin.logs.archive_policy.completed_zip_bytes', 'Observed completed ZIP size'),
+        'inventory_state' => admin_log_english_t('admin.logs.archive_policy.inventory_state', 'Inventory status'),
+        'active_work_bytes' => admin_log_english_t('admin.logs.archive_policy.active_work_bytes', 'Active work files'),
+        'orphan_work_bytes' => admin_log_english_t('admin.logs.archive_policy.orphan_work_bytes', 'Orphan work files'),
+        'unknown_bytes' => admin_log_english_t('admin.logs.archive_policy.unknown_bytes', 'Unknown or unverified data'),
+        'eligible_bytes' => admin_log_english_t('admin.logs.archive_policy.eligible_bytes', 'Eligible orphan work files'),
+        'confirmed_removed_files' => admin_log_english_t('admin.logs.archive_policy.confirmed_removed_files', 'Confirmed removed files'),
+        'confirmed_removed_bytes' => admin_log_english_t('admin.logs.archive_policy.confirmed_removed_bytes', 'Confirmed removed bytes'),
+        'last_cleanup_at' => admin_log_english_t('admin.logs.archive_policy.last_cleanup_at', 'Last successful cleanup'),
+        'next_check_at' => admin_log_english_t('admin.logs.archive_policy.next_check_at', 'Next scheduled check'),
+        'backlog_rows' => admin_log_english_t('admin.logs.archive_policy.backlog_rows', 'Eligible live-log backlog'),
+        'current_job' => admin_log_english_t('admin.logs.archive_policy.current_job', 'Current archive job'),
+        'reconciled_prefix' => admin_log_english_t('admin.logs.archive_policy.reconciled_prefix', 'Confirmed processed prefix'),
+        'blocked_reason' => admin_log_english_t('admin.logs.archive_policy.blocked_reason', 'Safely deferred'),
+        'plan_parts' => admin_log_english_t('admin.logs.archive_policy.plan_parts', 'Archive segments'),
+        'browse_segments' => admin_log_english_t('admin.logs.archive_policy.browse_segments', 'Browse segments'),
+        'view_part' => admin_log_english_t('admin.logs.archive_policy.view_part', 'View'),
+        'download_part' => admin_log_english_t('admin.logs.archive_policy.download_part', 'Download'),
+        'part_label' => admin_log_english_t('admin.logs.archive_policy.part_label', '{date}, part {part}'),
+        'rows' => admin_log_english_t('admin.logs.archive_policy.rows', 'rows'),
+        'idle' => admin_log_english_t('admin.logs.archive_policy.idle', 'Idle'),
+        'unknown' => admin_log_english_t('common.unknown', 'Unknown'),
+    ];
+
+    return [
+        'settings' => [
+            'live_retention_days' => $liveDays,
+            'processing_mode' => admin_log_archive_retention_mode(),
+            'archive_cleanup_enabled' => $cleanupEnabled,
+            'archive_retention_days' => $archiveDays,
+        ],
+        'status' => $statusValues,
+        'labels' => $labels,
+        'live_retention_options' => $liveOptions,
+        'archive_retention_options' => $archiveOptions,
+        'plan_parts' => $planParts,
+        'action_url' => url_for('admin_log_archive_maintenance'),
+        'csrf_html' => csrf_field(),
+    ];
+}
+
+/**
  * Build filesystem-backed Admin log archive presentation state.
  *
  * @param array<string,mixed> $status Archive-maintenance status.
@@ -1031,6 +1280,8 @@ function admin_log_archive_panel_view_model(
         $fileName = (string) (
             $item['file_name'] ?? admin_log_archive_file_name($date)
         );
+        $segmentCount = max(0, (int) ($item['segment_count'] ?? 0));
+        $partParams = $segmentCount > 0 ? ['part' => 1] : [];
         $deleteConfirm = admin_log_english_t(
             'admin.logs.archive.delete_confirm',
             'Permanently delete {file}? This archived log data cannot be recovered from PHP Gallery.',
@@ -1056,17 +1307,25 @@ function admin_log_archive_panel_view_model(
                     ? $item['created_at']
                     : admin_log_english_t('common.unknown', 'unknown')
             ),
+            'segment_count' => $segmentCount,
+            'segmented' => $segmentCount > 0,
             'html_url' => url_for('admin_log_archive_view', [
                 'date' => $date,
                 'kind' => 'html',
-            ]),
+            ] + $partParams),
             'json_url' => url_for('admin_log_archive_view', [
                 'date' => $date,
                 'kind' => 'json',
-            ]),
+            ] + $partParams),
             'download_url' => url_for('admin_log_archive_download', [
                 'date' => $date,
-            ]),
+            ] + $partParams),
+            'browse_segments_url' => $segmentCount > 0
+                ? url_for('admin_log_archive_view', [
+                    'date' => $date,
+                    'kind' => 'html',
+                ])
+                : '',
             'delete_confirm_json' => (string) json_encode(
                 $deleteConfirm,
                 JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
@@ -1076,6 +1335,7 @@ function admin_log_archive_panel_view_model(
 
     return [
         'notice' => $notice,
+        'policy' => admin_log_archive_policy_view_model($status),
         'zip_available' => !empty($status['zip_available']),
         'retention_days' => $retentionDays,
         'retention_options' => $retentionOptions,
@@ -1182,6 +1442,10 @@ function admin_log_archive_panel_view_model(
             'view_json' => admin_log_english_t(
                 'admin.logs.archive.view_json',
                 'View JSON',
+            ),
+            'browse_segments' => admin_log_english_t(
+                'admin.logs.archive_policy.browse_segments',
+                'Browse segments',
             ),
             'download_zip' => admin_log_english_t(
                 'admin.logs.archive.download_zip',
@@ -1322,6 +1586,9 @@ function render_admin_log_page_heading(string $activeSection): void
  */
 function cms_admin_logs(): void
 {
+    if (function_exists('Gallery\\Core\\admin_log_incident_load')) {
+        \Gallery\Core\admin_log_incident_load();
+    }
     require_admin();
     // $section stores the server-backed Admin Logs subsection selected by the user.
     $section = admin_log_section($_GET['section'] ?? 'logs');
@@ -1425,6 +1692,13 @@ function cms_admin_logs(): void
 
     // Prepare the live-log presentation model after all filtering/query work is complete.
     $nextTimeSort = $timeSort === 'desc' ? 'asc' : 'desc';
+    $diagnosticExportParams = [
+        'diagnostic' => '1',
+        'category' => $category,
+        'severities' => $selectedSeverities,
+        'q' => $query,
+        'time_sort' => $timeSort,
+    ];
     $liveViewModel = [
         'notice' => $notice,
         'category' => $category,
@@ -1439,6 +1713,10 @@ function cms_admin_logs(): void
         'current_page' => $currentPage,
         'count_text' => $countText,
         'has_logs' => $logs !== [],
+        'export_jobs' => \Gallery\Services\admin_log_export_job_list(
+            (int) (\Gallery\Core\current_user()['id'] ?? 0),
+        ),
+        'export_job_download_url' => url_for('admin_log_export'),
         'pagination_html' => $paginationHtml,
         'rows_html' => render_admin_log_table_rows($logs, $query),
         'export_tokens' => array_column(
@@ -1457,6 +1735,10 @@ function cms_admin_logs(): void
             'live' => url_for('admin_logs'),
             'export_all_zip' => url_for('admin_logs_export_zip'),
             'export_text' => url_for('admin_log_export'),
+            'export_diagnostic' => url_for(
+                'admin_log_export',
+                $diagnosticExportParams,
+            ),
             'reset_severity' => url_for('admin_logs', [
                 'reset_severity' => '1',
             ]),
@@ -1467,6 +1749,10 @@ function cms_admin_logs(): void
             'update' => url_for('admin_log_update'),
         ],
         'labels' => array_merge(admin_log_export_labels(), [
+            'complete_export' => admin_log_english_t(
+                'admin.logs.complete_export',
+                'Queue complete TXT export',
+            ),
             'filters' => admin_log_english_t('admin.logs.filters', 'Filters'),
             'filters_intro' => admin_log_english_t(
                 'admin.logs.filters_intro',
@@ -1475,6 +1761,10 @@ function cms_admin_logs(): void
             'export_all_zip' => admin_log_english_t(
                 'admin.logs.export_all_zip',
                 'Export all logs ZIP',
+            ),
+            'export_diagnostic' => admin_log_english_t(
+                'admin.logs.export_diagnostic',
+                'Download diagnostic summary',
             ),
             'searching' => admin_log_english_t(
                 'admin.logs.searching',
@@ -1589,6 +1879,23 @@ function cms_admin_logs(): void
 
     render_header(admin_log_english_t('admin.logs.title', 'Admin log'));
     render_admin_log_page_heading($section);
+    $incidents = admin_log_incident_buffer()->snapshots();
+    foreach ($incidents as &$incident) {
+        $incident['correlation'] = AdminLogIncidents::correlation($incident);
+    }
+    unset($incident);
+    view_render_admin_log_incidents($incidents, [
+        'heading' => admin_log_english_t('admin.logs.incident.heading', 'Incident status'),
+        'active' => admin_log_english_t('admin.logs.incident.active', 'Active · review'),
+        'recovered' => admin_log_english_t('admin.logs.incident.recovered', 'Recovered'),
+        'observed' => admin_log_english_t('admin.logs.incident.observed', 'Expected security traffic'),
+        'count' => admin_log_english_t('admin.logs.incident.count', 'Recorded occurrences (lower bound)'),
+        'first' => admin_log_english_t('admin.logs.first_seen', 'First seen'),
+        'last' => admin_log_english_t('admin.logs.incident.last', 'Last sampled'),
+        'reason' => admin_log_english_t('admin.logs.incident.reason', 'Sampled reasons'),
+        'reference' => admin_log_english_t('admin.logs.request_id', 'Reference'),
+        'severity' => admin_log_english_t('admin.logs.severity', 'Severity'),
+    ]);
     view_render_admin_logs_live($liveViewModel);
     render_footer();
 }
@@ -1669,20 +1976,46 @@ function cms_admin_log_archive_maintenance(): void
 {
     require_admin();
     verify_csrf();
-    $action = trim((string) ($_POST['action'] ?? ''));
+    $action = trim((string) (
+        $_POST['archive_action'] ?? $_POST['action'] ?? ''
+    ));
 
     if ($action === 'save_retention') {
-        $days = admin_log_archive_set_retention_days(
+        $policy = admin_log_archive_save_policy(
             (int) ($_POST['retention_days'] ?? 30),
+            isset($_POST['processing_mode']) && is_string($_POST['processing_mode'])
+                ? $_POST['processing_mode'] : null,
+            ($_POST['confirm_direct_delete'] ?? '') === '1',
+            isset($_POST['archive_retention_days'])
+                ? ($_POST['archive_cleanup_enabled'] ?? '') === '1' : null,
+            isset($_POST['archive_retention_days'])
+                ? (int) $_POST['archive_retention_days'] : null,
         );
+        if ($policy['reason'] === 'confirmation_required') {
+            flash_message('admin_notice', admin_log_english_t(
+                'admin.logs.archive_policy.delete_confirmation_required',
+                'Select the confirmation checkbox before enabling irreversible deletion without an archive.',
+            ));
+            redirect_to(url_for('admin_logs', ['section' => 'maintenance']));
+            return;
+        }
+        if (!$policy['ok']) {
+            flash_message('admin_notice', admin_log_english_t(
+                'admin.logs.archive.already_running',
+                'Admin log archive maintenance is already running in another request.',
+            ));
+            redirect_to(url_for('admin_logs', ['section' => 'maintenance']));
+            return;
+        }
+        $days = (int) $policy['retention_days'];
         $label = $days === 0
             ? admin_log_english_t('common.forever', 'Forever')
             : admin_log_english_t('common.days_count', '{count} days', [
                 'count' => (string) $days,
             ]);
         flash_message('admin_notice', admin_log_english_t(
-            'admin.logs.archive.retention_saved',
-            'Admin log live retention saved: {retention}. Archived ZIP files are never deleted automatically.',
+            'admin.logs.archive_policy.saved',
+            'Admin log retention policy saved. Live log retention: {retention}.',
             [
                 'retention' => $label,
             ],
@@ -1719,6 +2052,16 @@ function cms_admin_log_archive_maintenance(): void
             flash_message('admin_notice', admin_log_english_t(
                 'admin.logs.archive.disabled_forever',
                 'Admin log archive maintenance is disabled because live retention is set to Forever.',
+            ));
+        } elseif (
+            !empty($result['worker_state'])
+            || in_array($result['reason'] ?? '', [
+                'orphan_cleanup_progress', 'completed_archive_cleanup_progress', 'expired_live_rows_deleted',
+            ], true)
+        ) {
+            flash_message('admin_notice', admin_log_english_t(
+                'admin.logs.archive_policy.slice_finished',
+                'The maintenance step finished. The panel shows the confirmed progress.',
             ));
         } elseif (!empty($result['archive_date'])) {
             $message = admin_log_english_t(
@@ -1820,8 +2163,21 @@ function cms_admin_log_archive_maintenance(): void
 function cms_admin_log_archive_view(): void
 {
     require_admin();
-    $date = trim((string) ($_GET['date'] ?? ''));
-    $kind = strtolower(trim((string) ($_GET['kind'] ?? 'html')));
+    $dateValue = $_GET['date'] ?? '';
+    $kindValue = $_GET['kind'] ?? 'html';
+    if (!is_scalar($dateValue) || !is_scalar($kindValue)) {
+        cms_not_found();
+        return;
+    }
+    $date = trim((string) $dateValue);
+    $kind = strtolower(trim((string) $kindValue));
+    $hasPart = array_key_exists('part', $_GET);
+    $partValue = $_GET['part'] ?? '0';
+    if (!is_scalar($partValue) || preg_match('/\A[0-9]{1,6}\z/D', (string) $partValue) !== 1) {
+        cms_not_found();
+        return;
+    }
+    $part = (int) $partValue;
     if (
         !admin_log_archive_valid_date($date)
         || !in_array($kind, ['html', 'json'], true)
@@ -1829,8 +2185,78 @@ function cms_admin_log_archive_view(): void
         cms_not_found();
         return;
     }
-    $path = admin_log_archive_path($date);
-    if (!is_file($path)) {
+    if (!$hasPart) {
+        $published = admin_log_archive_job_published_index($date);
+        $segments = (array) ($published['index']['segments'] ?? []);
+        if (!empty($published['ok']) && $segments !== [] && !in_array(
+            $published['retirement']['state'] ?? '',
+            ['retiring', 'retired'],
+            true,
+        )) {
+            while (ob_get_level() > 0) {
+                ob_end_clean();
+            }
+            header('Content-Type: text/html; charset=utf-8');
+            header('Cache-Control: private, no-store');
+            header('X-Content-Type-Options: nosniff');
+            $pickerTitle = admin_log_english_t(
+                'admin.logs.archive_policy.segment_picker_title',
+                'Segmented Admin log archive',
+            );
+            render_header($pickerTitle, null, false);
+            view_render_admin_log_archive_segment_picker([
+                'date' => $date,
+                'kind' => $kind,
+                'segment_count' => count($segments),
+                'view_action' => url_for('admin_log_archive_view'),
+                'download_action' => url_for('admin_log_archive_download'),
+                'labels' => [
+                    'title' => admin_log_english_t(
+                        'admin.logs.archive_policy.segment_picker_title',
+                        'Segmented Admin log archive',
+                    ),
+                    'date_label' => admin_log_english_t(
+                        'admin.logs.archive_policy.segment_picker_date',
+                        'Archive date',
+                    ),
+                    'kind_label' => admin_log_english_t(
+                        'admin.logs.archive_policy.segment_picker_kind',
+                        'Format',
+                    ),
+                    'part_label' => admin_log_english_t(
+                        'admin.logs.archive_policy.segment_picker_part',
+                        'Part number',
+                    ),
+                    'part_count' => admin_log_english_t(
+                        'admin.logs.archive_policy.segment_picker_count',
+                        'Parts',
+                    ),
+                    'view_part' => admin_log_english_t(
+                        'admin.logs.archive_policy.view_part',
+                        'View part',
+                    ),
+                    'download_part' => admin_log_english_t(
+                        'admin.logs.archive_policy.download_part',
+                        'Download part',
+                    ),
+                    'html' => admin_log_english_t(
+                        'admin.logs.archive_policy.html_format',
+                        'HTML report',
+                    ),
+                    'json' => admin_log_english_t(
+                        'admin.logs.archive_policy.json_format',
+                        'JSON data',
+                    ),
+                ],
+            ]);
+            render_footer();
+            return;
+        }
+    }
+    try {
+        $chunks = admin_log_archive_member_chunks($date, $kind, $part);
+        $chunks->rewind();
+    } catch (RuntimeException) {
         cms_not_found();
         return;
     }
@@ -1846,6 +2272,7 @@ function cms_admin_log_archive_view(): void
     header(
         'Content-Disposition: inline; filename="admin-logs-'
             . $date
+            . ($part > 0 ? '-part-' . sprintf('%06d', $part) : '')
             . '.'
             . $kind
             . '"',
@@ -1858,7 +2285,7 @@ function cms_admin_log_archive_view(): void
         );
     }
     try {
-        foreach (admin_log_archive_member_chunks($date, $kind) as $chunk) {
+        foreach ($chunks as $chunk) {
             echo $chunk;
             if (connection_aborted()) {
                 break;
@@ -1877,13 +2304,24 @@ function cms_admin_log_archive_view(): void
 function cms_admin_log_archive_download(): void
 {
     require_admin();
-    $date = trim((string) ($_GET['date'] ?? ''));
+    $dateValue = $_GET['date'] ?? '';
+    $partValue = $_GET['part'] ?? '0';
+    if (
+        !is_scalar($dateValue)
+        || !is_scalar($partValue)
+        || preg_match('/\A[0-9]{1,6}\z/D', (string) $partValue) !== 1
+    ) {
+        cms_not_found();
+        return;
+    }
+    $date = trim((string) $dateValue);
     if (!admin_log_archive_valid_date($date)) {
         cms_not_found();
         return;
     }
-    $path = admin_log_archive_path($date);
-    if (!is_file($path)) {
+    $part = (int) $partValue;
+    $descriptor = admin_log_archive_open_zip($date, $part);
+    if ($descriptor === null) {
         cms_not_found();
         return;
     }
@@ -1894,13 +2332,17 @@ function cms_admin_log_archive_download(): void
     header('Content-Type: application/zip');
     header(
         'Content-Disposition: attachment; filename="'
-            . admin_log_archive_file_name($date)
+            . (string) $descriptor['file_name']
             . '"',
     );
-    header('Content-Length: ' . max(0, (int) filesize($path)));
+    header('Content-Length: ' . max(0, (int) $descriptor['bytes']));
     header('Cache-Control: private, no-store');
     header('X-Content-Type-Options: nosniff');
-    admin_log_archive_stream_zip($date);
+    try {
+        fpassthru($descriptor['handle']);
+    } finally {
+        fclose($descriptor['handle']);
+    }
 }
 
 /**
@@ -2004,7 +2446,27 @@ function cms_admin_log_export(): void
 {
     require_admin();
     if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+        if (is_string($_POST['diagnostic'] ?? null)
+            && $_POST['diagnostic'] === 'selection') {
+            cms_admin_log_diagnostic_selection_export();
+            return;
+        }
+        if (is_string($_POST['complete_export'] ?? null)
+            && $_POST['complete_export'] === '1') {
+            cms_admin_log_complete_export_selection();
+            return;
+        }
         cms_admin_log_export_selection();
+        return;
+    }
+    if (is_string($_GET['job_id'] ?? null)
+        && preg_match('/^[a-f0-9]{32}$/D', $_GET['job_id']) === 1) {
+        cms_admin_log_export_job_download($_GET['job_id']);
+        return;
+    }
+    if (is_string($_GET['diagnostic'] ?? null)
+        && $_GET['diagnostic'] === '1') {
+        cms_admin_log_diagnostic_export();
         return;
     }
     // $logId stores the requested admin log identifier from the query string.
@@ -2124,6 +2586,273 @@ function cms_admin_log_export(): void
 }
 
 /**
+ * Stage and send a bounded sampled diagnostic for the active Admin log filters.
+ * @return void Sends the complete sampled TXT file or a generic failure response.
+ */
+function cms_admin_log_diagnostic_export(): void
+{
+    $filePath = '';
+    try {
+        $filters = [
+            'category' => is_string($_GET['category'] ?? null)
+                ? $_GET['category']
+                : '',
+            'severities' => admin_log_normalize_severity_filter(
+                $_GET['severities'] ?? [],
+            ),
+            'q' => is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '',
+            'time_sort' => admin_log_normalize_time_sort(
+                is_string($_GET['time_sort'] ?? null)
+                    ? $_GET['time_sort']
+                    : null,
+            ),
+        ];
+        $filePath = admin_log_export_temp_path();
+        $size = admin_log_diagnostic_write_export($filePath, $filters);
+        $handle = @fopen($filePath, 'rb');
+        if (!is_resource($handle)) {
+            throw new RuntimeException('Unable to open staged diagnostic export.');
+        }
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('Content-Type: text/plain; charset=utf-8');
+        header(
+            'Content-Disposition: attachment; filename="php-gallery-log-diagnostic.txt"',
+        );
+        header('Content-Length: ' . $size);
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: no-store');
+        fpassthru($handle);
+        fclose($handle);
+        \Gallery\Services\admin_log_export_release($filePath);
+    } catch (Throwable) {
+        \Gallery\Services\admin_log_export_release($filePath);
+        http_response_code(503);
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Cache-Control: no-store');
+        echo 'Unable to prepare the diagnostic export. Please try again.';
+    }
+}
+
+/**
+ * Validate and stage a diagnostic for selected rows, groups, or current filters.
+ * @return void Sends the sampled attachment or a generic validation failure.
+ */
+function cms_admin_log_diagnostic_selection_export(): void
+{
+    verify_csrf();
+    $scope = is_string($_POST['export_scope'] ?? null)
+        ? $_POST['export_scope']
+        : 'selected';
+    $selection = [];
+    try {
+        if (!in_array($scope, ['selected', 'page', 'filtered'], true)) {
+            throw new RuntimeException('Invalid diagnostic scope.');
+        }
+        if ($scope !== 'filtered') {
+            $decoded = json_decode(
+                is_string($_POST['export_tokens_json'] ?? null)
+                    ? $_POST['export_tokens_json']
+                    : '{}',
+                true,
+            );
+            $mapping = is_array($decoded) ? $decoded : [];
+            $values = $scope === 'page' ? array_values($mapping) : [];
+            if ($scope === 'selected') {
+                foreach ((array) ($_POST['log_ids'] ?? []) as $selectedId) {
+                    if (!is_string($selectedId)) {
+                        throw new RuntimeException('Invalid diagnostic selection.');
+                    }
+                    $values[] = $mapping[$selectedId] ?? $selectedId;
+                }
+                array_push(
+                    $values,
+                    ...(array) ($_POST['export_members'] ?? []),
+                );
+            }
+            $tokens = [];
+            foreach ($values as $value) {
+                if (!is_string($value)) {
+                    throw new RuntimeException('Invalid diagnostic selection.');
+                }
+                $tokens[] = $value;
+            }
+            if ($tokens === []) {
+                throw new RuntimeException('Empty diagnostic selection.');
+            }
+            $selection = admin_log_export_selection($tokens);
+        }
+    } catch (RuntimeException) {
+        http_response_code(422);
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Cache-Control: no-store');
+        echo 'Unable to prepare the diagnostic export. Please try again.';
+        return;
+    }
+
+    $filters = [
+        'category' => is_string($_POST['category'] ?? null)
+            ? $_POST['category']
+            : '',
+        'severities' => admin_log_normalize_severity_filter(
+            $_POST['severities'] ?? [],
+        ),
+        'q' => is_string($_POST['q'] ?? null) ? trim($_POST['q']) : '',
+        'time_sort' => admin_log_normalize_time_sort(
+            is_string($_POST['time_sort'] ?? null)
+                ? $_POST['time_sort']
+                : null,
+        ),
+    ];
+    $filePath = '';
+    try {
+        $filePath = admin_log_export_temp_path();
+        $size = $scope === 'filtered'
+            ? admin_log_diagnostic_write_export($filePath, $filters)
+            : admin_log_diagnostic_write_selection_export(
+                $filePath,
+                $selection,
+            );
+        $handle = @fopen($filePath, 'rb');
+        if (!is_resource($handle)) {
+            throw new RuntimeException('Unable to open staged diagnostic export.');
+        }
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Content-Disposition: attachment; filename="php-gallery-log-diagnostic.txt"');
+        header('Content-Length: ' . $size);
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: no-store');
+        fpassthru($handle);
+        fclose($handle);
+        \Gallery\Services\admin_log_export_release($filePath);
+    } catch (Throwable) {
+        \Gallery\Services\admin_log_export_release($filePath);
+        http_response_code(503);
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Cache-Control: no-store');
+        echo 'Unable to prepare the diagnostic export. Please try again.';
+    }
+}
+
+/**
+ * Queue a complete export using the same validated filter and selector tokens
+ * as the existing TXT download action.
+ * @return void Redirects to the Admin logs page with an owner-scoped receipt.
+ */
+function cms_admin_log_complete_export_selection(): void
+{
+    verify_csrf();
+    $scope = is_string($_POST['export_scope'] ?? null)
+        ? $_POST['export_scope']
+        : 'selected';
+    $selection = null;
+    try {
+        if (!in_array($scope, ['selected', 'page', 'filtered'], true)) {
+            throw new RuntimeException('Invalid export scope.');
+        }
+        if ($scope !== 'filtered') {
+            $decoded = json_decode(
+                is_string($_POST['export_tokens_json'] ?? null)
+                    ? $_POST['export_tokens_json']
+                    : '{}',
+                true,
+            );
+            $mapping = is_array($decoded) ? $decoded : [];
+            $values = $scope === 'page' ? array_values($mapping) : [];
+            if ($scope === 'selected') {
+                foreach ((array) ($_POST['log_ids'] ?? []) as $selectedId) {
+                    if (!is_string($selectedId)) {
+                        throw new RuntimeException('Invalid export selection.');
+                    }
+                    $values[] = $mapping[$selectedId] ?? $selectedId;
+                }
+                array_push($values, ...(array) ($_POST['export_members'] ?? []));
+            }
+            $tokens = [];
+            foreach ($values as $value) {
+                if (!is_string($value)) {
+                    throw new RuntimeException('Invalid export selection.');
+                }
+                $tokens[] = $value;
+            }
+            if ($tokens === []) {
+                throw new RuntimeException('Empty export selection.');
+            }
+            $selection = admin_log_export_selection($tokens);
+        }
+        $filters = [
+            'category' => is_string($_POST['category'] ?? null)
+                ? $_POST['category']
+                : '',
+            'severities' => admin_log_normalize_severity_filter(
+                $_POST['severities'] ?? [],
+            ),
+            'q' => is_string($_POST['q'] ?? null) ? trim($_POST['q']) : '',
+        ];
+        $job = \Gallery\Services\admin_log_export_job_create(
+            $filters,
+            (int) (\Gallery\Core\current_user()['id'] ?? 0),
+            $selection,
+        );
+        flash_message('success', admin_log_english_t(
+            'admin.logs.export_job_started',
+            'Complete export queued. This page will show its progress and download when ready.',
+        ));
+        redirect_to(url_for('admin_logs', ['export_job' => $job['id']]));
+    } catch (Throwable) {
+        http_response_code(503);
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Cache-Control: no-store');
+        echo admin_log_english_t(
+            'admin.logs.export_job_failed',
+            'Unable to queue the complete export. Please try again or use the sampled diagnostic summary.',
+        );
+    }
+}
+
+/**
+ * Stream only a completed, owner-authorized and digest-verified job artifact.
+ * @param string $jobId Validated runner-generated identifier.
+ * @return void Sends the complete TXT attachment or a generic unavailable response.
+ */
+function cms_admin_log_export_job_download(string $jobId): void
+{
+    try {
+        $descriptor = \Gallery\Services\admin_log_export_job_download_descriptor(
+            $jobId,
+            (int) (\Gallery\Core\current_user()['id'] ?? 0),
+        );
+        if (!is_array($descriptor)) {
+            cms_not_found();
+            return;
+        }
+        $handle = @fopen((string) $descriptor['path'], 'rb');
+        if (!is_resource($handle)) {
+            throw new RuntimeException('Export artifact is unavailable.');
+        }
+        while (ob_get_level() > 0) {
+            ob_end_clean();
+        }
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Content-Disposition: attachment; filename="php-gallery-logs-complete.txt"');
+        header('Content-Length: ' . (int) $descriptor['size']);
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: no-store');
+        fpassthru($handle);
+        fclose($handle);
+    } catch (Throwable) {
+        http_response_code(503);
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Cache-Control: no-store');
+        echo 'The complete log export is not ready or is unavailable.';
+    }
+}
+
+/**
  * Stream the selected logs or all filtered raw records through the existing export route.
  * @return void Sends complete text, or a localized validation error before streaming.
  */
@@ -2191,6 +2920,37 @@ function cms_admin_log_export_selection(): void
             is_string($_POST['time_sort'] ?? null) ? $_POST['time_sort'] : null,
         ),
     ];
+    $selectedGroups = array_filter(
+        $selection,
+        static fn(array $item): bool => !empty($item['group']),
+    );
+    $matchingCount = $scope === 'filtered'
+        ? admin_log_count(null, $filters)
+        : 0;
+    if ($matchingCount > 1000 || $selectedGroups !== []) {
+        try {
+            $job = \Gallery\Services\admin_log_export_job_create(
+                $filters,
+                (int) (\Gallery\Core\current_user()['id'] ?? 0),
+                $selection,
+            );
+            flash_message('success', admin_log_english_t(
+                'admin.logs.export_job_started',
+                'Complete export queued. This page will show its progress and download when ready.',
+            ));
+            redirect_to(url_for('admin_logs', ['export_job' => $job['id']]));
+            return;
+        } catch (Throwable) {
+            http_response_code(503);
+            header('Content-Type: text/plain; charset=utf-8');
+            header('Cache-Control: no-store');
+            echo admin_log_english_t(
+                'admin.logs.export_job_failed',
+                'Unable to queue the complete export. Please try again or use the sampled diagnostic summary.',
+            );
+            return;
+        }
+    }
     while (ob_get_level() > 0) {
         ob_end_clean();
     }
@@ -2220,6 +2980,16 @@ function cms_admin_log_export_selection(): void
 function cms_admin_logs_export_zip(): void
 {
     require_admin();
+    if (admin_log_count() > 1000) {
+        http_response_code(413);
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Cache-Control: no-store');
+        echo admin_log_english_t(
+            'admin.logs.export_zip_too_large',
+            'The full ZIP is too large for a single request. Use a complete TXT export job or a sampled diagnostic summary.',
+        );
+        return;
+    }
     $filePath = '';
     try {
         // $filePath stores only the finished ZIP; CSV and JSON rows are streamed through temporary files.

@@ -40,6 +40,18 @@ use Throwable;
 use function Gallery\Core\now_sql;
 use function Gallery\Core\request_data;
 use function Gallery\Models\telemetry_model_upsert_db_query_metric_aggregates;
+use const Gallery\Models\TELEMETRY_MODEL_QUERY_METRIC_BATCH_ROWS;
+
+/**
+ * Bound persisted database driver codes in observer diagnostics.
+ * Type: integer.
+ * Units: maximum driver error code.
+ * Scope: database-observer incident diagnostics.
+ * Consumers: telemetry_database_observer_failure_diagnostics().
+ * Rationale: driver codes are small standardized integers; clamp malformed
+ * exception metadata before it reaches the incident aggregation contract.
+ */
+const TELEMETRY_DATABASE_OBSERVER_DRIVER_CODE_MAX = 999_999;
 
 /**
  * Return a privacy-safe SQL operation bucket.
@@ -212,6 +224,70 @@ function telemetry_database_observer_internal_table(string $tableName): bool
 }
 
 /**
+ * Normalize a telemetry persistence exception into bounded operational diagnostics.
+ *
+ * @param Throwable $exception Failure raised while persisting one observer flush.
+ * @return array{reason:string,diagnostics:array<string,int|string>} Fixed incident
+ *     reason and privacy-safe PDO codes; exception text is never included.
+ */
+function telemetry_database_observer_failure_diagnostics(
+    Throwable $exception,
+): array {
+    $sqlState = '';
+    $driverCode = 0;
+    if ($exception instanceof \PDOException) {
+        $errorInfo = $exception->errorInfo;
+        if (is_array($errorInfo)) {
+            if (is_string($errorInfo[0] ?? null)) {
+                $sqlState = $errorInfo[0];
+            }
+            if (is_numeric($errorInfo[1] ?? null)) {
+                $driverCode = min(
+                    TELEMETRY_DATABASE_OBSERVER_DRIVER_CODE_MAX,
+                    max(0, (int) $errorInfo[1]),
+                );
+            }
+        }
+        if ($sqlState === '' && is_string($exception->getCode())) {
+            $sqlState = $exception->getCode();
+        }
+    }
+    if (preg_match('/^[A-Za-z0-9]{5}$/', $sqlState) !== 1) {
+        $sqlState = '';
+    } else {
+        $sqlState = strtoupper($sqlState);
+    }
+
+    $category = match (true) {
+        $driverCode === 1213 || $sqlState === '40001' => 'deadlock',
+        $driverCode === 1205 => 'lock_timeout',
+        in_array($driverCode, [1054, 1146], true)
+            || in_array($sqlState, ['42S02', '42S22'], true)
+            => 'schema',
+        str_starts_with($sqlState, '08')
+            || in_array($driverCode, [2002, 2003, 2006, 2013], true)
+            => 'connection',
+        default => 'unknown',
+    };
+
+    $diagnostics = [
+        'failure_category' => $category,
+        'driver_code' => min(
+            TELEMETRY_DATABASE_OBSERVER_DRIVER_CODE_MAX,
+            max(0, $driverCode),
+        ),
+    ];
+    if ($sqlState !== '') {
+        $diagnostics['sqlstate'] = $sqlState;
+    }
+
+    return [
+        'reason' => 'write_failed_' . $category,
+        'diagnostics' => $diagnostics,
+    ];
+}
+
+/**
  * Observe one executed SQL statement without persisting raw SQL.
  *
  * @param string $sql SQL text used only transiently to derive safe buckets.
@@ -353,17 +429,51 @@ function telemetry_flush_db_query_buffer(): void
             ];
         }
         telemetry_model_upsert_db_query_metric_aggregates($rows);
+        if (function_exists('Gallery\\Core\\admin_log_incident_load_if_present')) {
+            \Gallery\Core\admin_log_incident_load_if_present(
+                'telemetry.database_observer_flush_failed',
+            );
+        }
+        if (
+            function_exists(__NAMESPACE__ . '\\admin_log_incident_recover')
+        ) {
+            try {
+                admin_log_incident_recover(
+                    'telemetry.database_observer_flush_failed',
+                );
+            } catch (Throwable) {
+                // Recovery logging cannot turn a successful telemetry write into a failed flush.
+            }
+        }
     } catch (Throwable $exception) {
-        if (function_exists(__NAMESPACE__ . '\\admin_log_event')) {
+        if (function_exists('Gallery\\Core\\admin_log_incident_load')) {
+            \Gallery\Core\admin_log_incident_load();
+        }
+        $failure = telemetry_database_observer_failure_diagnostics($exception);
+        $diagnostics = $failure['diagnostics'];
+        $diagnostics['aggregate_count'] = count($buffer);
+        $diagnostics['batch_count'] = (int) ceil(
+            count($buffer) / TELEMETRY_MODEL_QUERY_METRIC_BATCH_ROWS,
+        );
+        if (function_exists(__NAMESPACE__ . '\\admin_log_incident_observe')) {
+            try {
+                admin_log_incident_observe(
+                    'telemetry.database_observer_flush_failed',
+                    $failure['reason'],
+                    $diagnostics,
+                    'warning',
+                    'default',
+                );
+            } catch (Throwable) {
+                // Observability failure remains fail-open even when operational logging is unavailable.
+            }
+        } elseif (function_exists(__NAMESPACE__ . '\\admin_log_event')) {
             try {
                 admin_log_event(
                     'warning',
                     'telemetry.database_observer_flush_failed',
                     'Database telemetry aggregates could not be stored.',
-                    [
-                        'aggregate_count' => count($buffer),
-                        'error_kind' => get_class($exception),
-                    ],
+                    $diagnostics,
                     [
                         'category' => 'telemetry',
                         'severity' => 'warning',

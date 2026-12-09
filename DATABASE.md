@@ -154,7 +154,7 @@ retain the resulting visibility and existing access settings, rather than
 silently importing an old pending deadline into a different installation.
 
 This document describes the database schema used by PHP Gallery as of
-application version 1.11.2. Version 0.97 adds the recoverable gallery-trash
+application version 1.11.3. Version 0.97 adds the recoverable gallery-trash
 state machine through migrations `202609070001_gallery_trash_bin.php` and
 `202609070002_gallery_trash_state_machine.php`; Versions 0.96.1 through 0.96.6
 introduced no schema changes. The source of truth remains the migration files in
@@ -1411,7 +1411,7 @@ available` precedence.
 | `gallery_access` | `galleries.access_mode`, `access_listing`, `access_password_hash`, `access_token_hash`, `access_token_expires_at` | Legacy compatibility only when all five columns are absent | Public access/listing policy and related mutations fail closed |
 | `gallery_visibility` | `galleries.visibility`, plus definition support for `unpublished` | Historical enum vocabulary uses `draft` for canonical unpublished | Storage/public policy is refused until the enum can be inspected |
 | `gallery_share_token` | `galleries.access_share_token` | Generation/display-token use unavailable; validating hash may still be revoked | Generation/use unavailable; validating hash may still be revoked when core access schema is verified |
-| `auth_persistent_login` | `admin_remember_tokens` | Ordinary PHP-session login continues without durable browser token | Token issue/use is refused; session authentication remains independent |
+| `auth_persistent_login` | `admin_remember_tokens` | Ordinary PHP-session login continues without durable browser token | Token issue/use is refused; session authentication remains independent. A valid remember cookie is retained for retry, but grants no identity until a fresh schema check succeeds. |
 | `auth_user_email` | `users.email` | Username-only login/account compatibility remains available | Email identity/recovery operations are not guessed as absent |
 | `auth_password_reset` | `password_reset_tokens` and `users.email` | Reset issue/consume requires migration | Reset issue/consume is temporarily refused |
 | `auth_external_identity` | `user_google_accounts` | Google link/login storage requires migration | Linked-account lookup/login/link/disconnect is temporarily refused |
@@ -1422,6 +1422,15 @@ The gallery-access legacy rule is intentionally stronger than aggregate
 `gallery_access_schema_is_confirmed_legacy()` therefore requires every one of
 the five core access columns to be confirmed absent before the application may
 substitute historical `normal`/`listed` behavior.
+
+Persistent-login restoration parses the selector/verifier format before any
+schema lookup, so absent or malformed cookies do not query `information_schema`.
+An unknown schema result or transient token-table query failure never restores
+an identity and preserves a syntactically valid cookie for a later bounded
+recovery probe. A verified missing table remains session-only compatibility;
+it does not authenticate from an old schema cache. Verified invalid, expired,
+wrong-role, or revoked credentials continue to be cleared under the ordinary
+token policy.
 
 `access_share_token` is not part of that five-column core decision because it is
 optional encrypted/display storage for the raw share token. Authorization is
@@ -1907,15 +1916,33 @@ when available the registered scope, loopback IP family and short attempt
 or exchange reference. Authentication codes, tokens, handles, session IDs,
 CSRF values, verifier text and request bodies are excluded. The log service
 can use an already-resolved Admin ID or explicitly record an anonymous event.
+A browser GET that simply opens the pairing page without a live request is
+ordinary navigation and produces no individual warning. A submitted claim
+without the session-bound handle remains a classified refusal. A confirmed
+single-gallery move to Trash retains its individual `gallery.public_trashed`
+audit receipt with informational severity and completed status only when the
+service reports its durable entry, rows, and files accounted for; partial or
+uncertain outcomes remain reviewable.
 
-Admin logs remain the live operational history and are not removed by generic
-database cleanup. Version 0.87 adds indexed age and grouping access paths so
-Admin browsing, grouped summaries, and bounded retention work do not require an
-avoidable full-table scan. The explicit Admin log archive workflow moves
-complete older calendar days into protected filesystem archives before removing
-their live rows. Archive manifests identify the application version, date, row
-count, and export format; the archive service verifies the expected row count
-before deletion and keeps recoverable state when work is interrupted.
+Admin logs remain the live operational history. Generic database cleanup
+excludes them. The existing age and grouping indexes support bounded retention
+and list queries. Archive mode selects a historical calendar day and captures
+its date bounds and high-water ID. Each published segment identifies its exact
+row IDs and fingerprints. The model locks and rechecks the represented live
+rows before deleting them in an InnoDB transaction. A surviving archived row
+that changed after the snapshot blocks that segment's deletion. A retry can
+recognize rows already removed. Existing verified daily ZIPs retain their
+compatibility path.
+
+The existing `admin_log_retention_days` setting and its saved values still
+control the live cutoff. Archive mode is the default. The separate
+`admin_log_retention_mode` setting enables direct expiry only when an Admin
+explicitly saves that policy. `admin_log_archive_cleanup_enabled` and
+`admin_log_archive_retention_days` independently govern completed archive
+expiry. The policies use the existing settings table. Checkpoints, export
+artifacts, and segment cleanup receipts live in protected filesystem state.
+The [archive recovery guide](docs/ADMIN_LOG_ARCHIVE_RECOVERY.md) describes the
+operating and compatibility contracts.
 
 ## Authentication and Account Security
 

@@ -228,7 +228,9 @@ function application_update_archive_metadata_failure(
     return new ApplicationUpdateFailure(
         'Pinned update release metadata is unavailable.',
         $status === 403 || $status === 429
-            ? 'rate_limited' : 'metadata_unavailable',
+            ? 'rate_limited'
+            : ($status === null && $code > 0
+                ? 'transport' : 'metadata_unavailable'),
         array_filter([
             'endpoint' => $endpoint,
             'http_status' => $status,
@@ -2383,7 +2385,7 @@ function application_update_job_extract_slice(array &$job, array $budget): bool
                         'Extracted update file failed size verification.',
                     );
                 }
-                if (!rename($temporary, $target)) {
+                if (!@rename($temporary, $target)) {
                     @unlink($temporary);
                     throw new RuntimeException(
                         'Could not commit an extracted update file.',

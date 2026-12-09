@@ -3,10 +3,11 @@
  * Repository: https://github.com/klusik/PHP_gallery
  * File: public/assets/styles/admin-logs.css
  * Module Type: Stylesheet
- * Purpose: Keep Admin log filters, records, and archive controls compact and readable.
+ * Purpose: Keep Admin log filters, archive policy, records, and segment controls compact and readable.
  * Responsibilities:
  *   - Reduce spacing around filters without hiding active search controls.
  *   - Balance log table columns and preserve accessible expanded details.
+ *   - Style archive policy status and bounded segment selection.
  * Author:
  *   Rudolf Klusal
  * Notes: Presentation only; live filtering, exports, and mutations keep their existing owners.
@@ -663,4 +664,208 @@
     .admin-page .admin-log-severity-filter .button {
         margin-left: 0;
     }
+}
+
+.admin-page .admin-log-archive-policy {
+    display: grid;
+    gap: .65rem;
+}
+
+.admin-page .admin-log-archive-policy > h2 {
+    font-size: .95rem;
+    margin: 0;
+}
+
+.admin-page .admin-log-archive-policy-form {
+    display: grid;
+    gap: .55rem;
+}
+
+.admin-page .admin-log-archive-policy-settings {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    align-items: end;
+    gap: .55rem .75rem;
+}
+
+.admin-page .admin-log-archive-policy-settings label {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .25rem;
+    margin: 0;
+    min-width: 0;
+}
+
+.admin-page .admin-log-archive-policy-switch,
+.admin-page .admin-log-archive-delete-confirm {
+    display: flex;
+    align-items: center;
+    gap: .45rem;
+    min-height: 32px;
+    margin: 0;
+    font-size: .82rem;
+}
+
+.admin-page .admin-log-archive-policy-form > button {
+    justify-self: start;
+}
+
+.admin-page .admin-log-archive-policy-status {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+    gap: 0 .85rem;
+    margin: 0;
+}
+
+.admin-page .admin-log-archive-policy-status > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: .5rem;
+    padding: .35rem 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.admin-page .admin-log-archive-policy-status dt {
+    font-size: .8rem;
+    font-weight: 500;
+    text-transform: none;
+}
+
+.admin-page .admin-log-archive-policy-status dd {
+    margin: 0;
+    font-size: .82rem;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+
+.admin-page .admin-log-archive-policy-progress,
+.admin-page .admin-log-archive-policy-blocked {
+    margin: 0;
+    font-size: .82rem;
+}
+
+.admin-page .admin-log-archive-plan-parts h3 {
+    font-size: .85rem;
+    margin: 0 0 .3rem;
+}
+
+.admin-page .admin-log-archive-plan-parts ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35rem .75rem;
+    margin: 0;
+    padding-inline-start: 1.1rem;
+}
+
+@media (max-width: 640px) {
+    .admin-page .admin-log-archive-policy-form > button {
+        width: 100%;
+        min-height: 44px;
+    }
+
+    .admin-page .admin-log-archive-policy-settings select {
+        min-height: 44px;
+    }
+
+    .admin-page .admin-log-archive-segment-forms select,
+    .admin-page .admin-log-archive-segment-forms input,
+    .admin-page .admin-log-archive-segment-forms button {
+        min-height: 44px;
+    }
+}
+
+.admin-page .admin-log-archive-policy-help {
+    justify-self: start;
+    position: relative;
+    font-size: .82rem;
+}
+
+.admin-page .admin-log-archive-policy-help summary {
+    color: var(--muted);
+    cursor: pointer;
+    list-style: none;
+}
+
+.admin-page .admin-log-archive-policy-help summary::-webkit-details-marker {
+    display: none;
+}
+
+.admin-page .admin-log-archive-policy-help p {
+    max-width: 34rem;
+    margin: .35rem 0 0;
+}
+
+.admin-page .admin-log-archive-policy-help {
+    justify-self: start;
+    position: relative;
+    font-size: .82rem;
+}
+
+.admin-page .admin-log-archive-policy-help summary {
+    color: var(--muted);
+    cursor: pointer;
+    list-style: none;
+}
+
+.admin-page .admin-log-archive-policy-help summary::-webkit-details-marker {
+    display: none;
+}
+
+.admin-page .admin-log-archive-policy-help p {
+    max-width: 34rem;
+    margin: .35rem 0 0;
+}
+
+.admin-page .admin-log-archive-policy-run-form {
+    margin: 0;
+}
+
+.admin-page .admin-log-archive-policy-run-form button {
+    min-height: 32px;
+}
+
+@media (max-width: 640px) {
+    .admin-page .admin-log-archive-policy-run-form button {
+        width: 100%;
+        min-height: 44px;
+    }
+}
+
+.admin-page .admin-log-archive-segment-picker {
+    display: grid;
+    gap: .65rem;
+}
+
+.admin-page .admin-log-archive-segment-picker h1 {
+    margin: 0;
+    font-size: 1rem;
+}
+
+.admin-page .admin-log-archive-segment-picker p {
+    margin: 0;
+    font-size: .85rem;
+}
+
+.admin-page .admin-log-archive-segment-forms {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .65rem 1rem;
+}
+
+.admin-page .admin-log-archive-segment-forms form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: .5rem;
+}
+
+.admin-page .admin-log-archive-segment-forms label {
+    display: grid;
+    gap: .25rem;
+    margin: 0;
+}
+
+.admin-page .admin-log-archive-segment-number input {
+    width: 7rem;
 }

@@ -36,6 +36,15 @@ namespace Gallery\Core {
 }
 
 namespace {
+    /**
+     * Bound worker opportunities for one in-memory complete export fixture.
+     * Type: int. Units: maintenance slices. Scope: one isolated export job test.
+     * Consumers: complete log export worker regression.
+     * Rationale: this is far above the expected slice count for 520 fixture rows.
+     * Value: 100 worker calls before the fixture treats a job as stalled.
+     */
+    const ADMIN_LOG_EXPORT_JOB_TEST_MAX_SLICES = 100;
+
     /** Adapt the model's MySQL column inventory to the disposable SQLite schema. */
     final class AdminLogExportFixturePdo extends \PDO
     {
@@ -49,6 +58,21 @@ namespace {
                 \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
                 \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC,
             ]);
+            $this->sqliteCreateFunction(
+                'CONCAT_WS',
+                static fn(string $separator, mixed ...$values): string =>
+                    implode($separator, array_map(
+                        static fn(mixed $value): string => (string) $value,
+                        $values,
+                    )),
+                -1,
+            );
+            $this->sqliteCreateFunction(
+                'SHA2',
+                static fn(string $value, int $bits): string =>
+                    $bits === 256 ? hash('sha256', $value) : '',
+                2,
+            );
         }
 
         /**
@@ -86,6 +110,31 @@ namespace {
     }
 
     /**
+     * Advance one isolated complete export until it reaches a terminal state.
+     * @param string $jobId Generated test job identifier.
+     * @return array<string,mixed> Safe owner-scoped terminal status.
+     */
+    function finish_admin_log_export_job(string $jobId): array
+    {
+        for ($slice = 0; $slice < ADMIN_LOG_EXPORT_JOB_TEST_MAX_SLICES; $slice++) {
+            $status = \Gallery\Services\admin_log_export_job_status(
+                $jobId,
+                7,
+            );
+            if (is_array($status)
+                && in_array(
+                    (string) ($status['status'] ?? ''),
+                    ['completed', 'failed'],
+                    true,
+                )) {
+                return $status;
+            }
+            \Gallery\Services\admin_log_export_job_process_one($jobId);
+        }
+        throw new \RuntimeException('Complete export fixture exceeded its slice bound.');
+    }
+
+    /**
      * Read emitted diagnostic IDs without depending on translated report labels.
      * @param string $text Complete diagnostic export.
      * @return array<int,int> Ordered emitted log IDs.
@@ -97,7 +146,24 @@ namespace {
     }
 
     require_once __DIR__ . '/../app/models/admin_logs.php';
+    require_once __DIR__ . '/../app/models/admin_log_exports.php';
+    require_once __DIR__ . '/../app/models/admin_log_export_jobs.php';
     require_once __DIR__ . '/../app/services/logs.php';
+    require_once __DIR__ . '/../app/services/admin_log_exports.php';
+    $jobRoot = sys_get_temp_dir()
+        . '/admin-log-export-jobs-'
+        . bin2hex(random_bytes(12));
+    if (!mkdir($jobRoot, 0700)) {
+        throw new \RuntimeException('Could not allocate isolated export state.');
+    }
+    /**
+     * Route export job storage into a newly created selection fixture.
+     * Type: string. Units: absolute path. Scope: this selection test process.
+     * Consumers: production export storage policy and fixture cleanup.
+     * Rationale: private storage keeps selection fixtures outside installation data.
+     */
+    define('ADMIN_LOG_EXPORT_JOB_TEST_ROOT', $jobRoot);
+    require_once __DIR__ . '/../app/services/admin_log_export_jobs.php';
     require_once __DIR__ . '/../app/views/admin_logs.php';
 
     $database = new AdminLogExportFixturePdo();
@@ -107,10 +173,10 @@ namespace {
     );
     $database->exec("INSERT INTO users VALUES (1, 'operator')");
     $database->exec(
-        'CREATE TABLE admin_logs (id INTEGER PRIMARY KEY, user_id INTEGER, created_at TEXT, status TEXT, event_key TEXT, level TEXT, severity TEXT, category TEXT, message TEXT, context_json TEXT, request_id TEXT, route_name TEXT)',
+        'CREATE TABLE admin_logs (id INTEGER PRIMARY KEY, user_id INTEGER, created_at TEXT, status TEXT, event_key TEXT, level TEXT, severity TEXT, category TEXT, message TEXT, context_json TEXT, request_id TEXT, route_name TEXT, status_updated_at TEXT)',
     );
     $insert = $database->prepare(
-        'INSERT INTO admin_logs VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO admin_logs VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)',
     );
     for ($id = 1; $id <= 520; $id++) {
         $firstGroup = $id <= 260;
@@ -222,6 +288,156 @@ namespace {
         'Conflicting filters must not export unrelated records.',
     );
 
+    $diagnosticFilters = [
+        'category' => 'system',
+        'severities' => ['info'],
+        'q' => 'Příliš',
+        'time_sort' => 'asc',
+    ];
+    $diagnosticText = implode(
+        '',
+        iterator_to_array(
+            \Gallery\Services\admin_log_diagnostic_text_chunks(
+                $diagnosticFilters,
+            ),
+        ),
+    );
+    assert_log_export(
+        str_contains($diagnosticText, 'Report type: SAMPLED (not a complete export)')
+            && str_contains($diagnosticText, 'Matching groups at report start: 1')
+            && str_contains($diagnosticText, 'Matching records at report start: 260')
+            && str_contains($diagnosticText, 'Total records in group: 260')
+            && str_contains($diagnosticText, 'Individual records exported for this group: 4')
+            && str_contains($diagnosticText, 'Total individual records exported in this report: 4'),
+        'Diagnostic export must identify sampling and report source and emitted counts.',
+    );
+    assert_log_export(
+        log_export_ids($diagnosticText) === [260, 259, 258, 257],
+        'Diagnostic export must sample a deterministic bounded set from each matching group.',
+    );
+    $diagnosticFilters['q'] = 'Message 260';
+    $filteredDiagnostic = implode(
+        '',
+        iterator_to_array(
+            \Gallery\Services\admin_log_diagnostic_text_chunks(
+                $diagnosticFilters,
+            ),
+        ),
+    );
+    assert_log_export(
+        log_export_ids($filteredDiagnostic) === [260]
+            && str_contains($filteredDiagnostic, 'Matching records at report start: 1'),
+        'Each diagnostic sample must continue to satisfy the active search filter.',
+    );
+    $selectedGroupDiagnostic = implode(
+        '',
+        iterator_to_array(
+            \Gallery\Services\admin_log_diagnostic_selection_text_chunks(
+                \Gallery\Services\admin_log_export_selection([
+                    '260:' . $hash,
+                ]),
+            ),
+        ),
+    );
+    assert_log_export(
+        str_contains($selectedGroupDiagnostic, 'Selection type: group')
+            && str_contains($selectedGroupDiagnostic, 'Total records represented: 260')
+            && str_contains($selectedGroupDiagnostic, 'Individual records exported for this selection: 4')
+            && count(log_export_ids($selectedGroupDiagnostic)) === 4,
+        'Explicit group diagnostics must preserve the whole group summary and identify bounded samples.',
+    );
+    $selectedRowsDiagnostic = implode(
+        '',
+        iterator_to_array(
+            \Gallery\Services\admin_log_diagnostic_selection_text_chunks(
+                \Gallery\Services\admin_log_export_selection(['1', '520']),
+            ),
+        ),
+    );
+    assert_log_export(
+        log_export_ids($selectedRowsDiagnostic) === [1, 520]
+            && str_contains($selectedRowsDiagnostic, 'Total individual records exported in this report: 2'),
+        'Explicit individual selections must be represented exactly in the diagnostic report.',
+    );
+    $completeFilters = [
+        'category' => 'system',
+        'severities' => ['info'],
+        'q' => 'Příliš',
+    ];
+    $completeJob = \Gallery\Services\admin_log_export_job_create(
+        $completeFilters,
+        7,
+    );
+    $completeJobId = (string) $completeJob['id'];
+    assert_log_export(
+        ($completeJob['status'] ?? '') === 'queued'
+            && (int) ($completeJob['expected_rows'] ?? 0) === 260,
+        'Complete export admission must capture the filtered count and queued state.',
+    );
+    assert_log_export(
+        \Gallery\Services\admin_log_export_job_status($completeJobId, 8)
+            === null,
+        'A different administrator must not observe another owner’s job.',
+    );
+    $completeStatus = finish_admin_log_export_job($completeJobId);
+    $completeDownload =
+        \Gallery\Services\admin_log_export_job_download_descriptor(
+            $completeJobId,
+            7,
+        );
+    assert_log_export(
+        ($completeStatus['status'] ?? '') === 'completed'
+            && is_array($completeDownload)
+            && (int) $completeDownload['size'] > 0,
+        'Complete export must publish only after the row verification and artifact digest phases.',
+    );
+    $completeText = (string) file_get_contents($completeDownload['path']);
+    assert_log_export(
+        log_export_ids($completeText) === range(1, 260)
+            && !str_contains($completeText, 'Report type: SAMPLED'),
+        'The resumable TXT artifact must include each selected row exactly once and never claim sampling.',
+    );
+    $groupJob = \Gallery\Services\admin_log_export_job_create(
+        [],
+        7,
+        \Gallery\Services\admin_log_export_selection(['260:' . $hash]),
+    );
+    $groupJobStatus = finish_admin_log_export_job((string) $groupJob['id']);
+    $groupDownload =
+        \Gallery\Services\admin_log_export_job_download_descriptor(
+            (string) $groupJob['id'],
+            7,
+        );
+    assert_log_export(
+        ($groupJobStatus['status'] ?? '') === 'completed'
+            && is_array($groupDownload)
+            && log_export_ids(
+                (string) file_get_contents($groupDownload['path']),
+            ) === range(1, 260),
+        'A complete job created from a validated group token must export every member exactly once.',
+    );
+    $oversizedDiagnosticEntry = \Gallery\Services\admin_log_diagnostic_bounded_entry([
+        'id' => 999,
+        'message' => 'remember_token=message-secret ' . str_repeat('m', 5000),
+        'resolution_note' => str_repeat('n', 5000),
+        'context_json' => json_encode([
+            'remember_token' => 'context-secret',
+            'detail' => str_repeat('x', 5000),
+        ]),
+    ]);
+    $safeDiagnosticEntry = \Gallery\Services\admin_log_export_text(
+        $oversizedDiagnosticEntry,
+    );
+    assert_log_export(
+        strlen((string) $oversizedDiagnosticEntry['message']) < 1100
+            && strlen((string) $oversizedDiagnosticEntry['resolution_note']) < 1100
+            && strlen((string) $oversizedDiagnosticEntry['context_json']) < 200
+            && !str_contains($safeDiagnosticEntry, 'message-secret')
+            && !str_contains($safeDiagnosticEntry, 'context-secret')
+            && str_contains($safeDiagnosticEntry, '[REDACTED]'),
+        'Diagnostic sample fields must be bounded and redact credential-shaped legacy content.',
+    );
+
     $labels = [
         'copy' => 'Copy log',
         'save' => 'Save log',
@@ -252,6 +468,14 @@ namespace {
         str_contains($html, 'download target="_blank" rel="noopener"'),
         'Row exports must retain an authenticated native HTTP download path.',
     );
+    $logPageHtml = (string) file_get_contents(
+        __DIR__ . '/../app/views/admin_logs.php',
+    );
+    assert_log_export(
+        str_contains($logPageHtml, 'name="diagnostic" value="selection"')
+            && str_contains($logPageHtml, "labels['save_diagnostic']"),
+        'The Admin Logs export toolbar must expose an explicit row/group diagnostic action.',
+    );
     $contextRow = array_merge($row, [
         'event_key' => 'migrations.ran',
         'message' => 'Admin ran migrations.',
@@ -280,5 +504,10 @@ namespace {
         ),
         'A visible event-name match needs no hidden-context explanation.',
     );
+    foreach ([$completeJobId, (string) $groupJob['id']] as $jobId) {
+        \Gallery\Services\admin_log_export_job_remove_tree($jobId);
+    }
+    @unlink($jobRoot . DIRECTORY_SEPARATOR . '.htaccess');
+    @rmdir($jobRoot);
     fwrite(STDOUT, "Admin log scoped export tests passed.\n");
 }

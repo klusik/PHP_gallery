@@ -50,7 +50,7 @@ use Throwable;
  * Rationale: require fresh approval before the music task removes proven
  *     unbacked logical song records after preserving existing local originals.
  */
-const MAINTENANCE_CENTER_REGISTRY_REVISION = '2026-10-24.music-orphans';
+const MAINTENANCE_CENTER_REGISTRY_REVISION = '2026-12-09.log-export-jobs';
 
 /** Bound diagnostic identifiers without retaining raw exception messages.
  * Type: int. Units: ASCII characters. Scope: one maintenance failure event.

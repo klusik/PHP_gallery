@@ -27,6 +27,15 @@ namespace Gallery\Core {
      */
     function current_user(): array
     {
+        if (!empty($GLOBALS['cache_diagnostic_check_recursion'])) {
+            $GLOBALS['cache_diagnostic_nested_receipt'] = \Gallery\Services\admin_log_event_result(
+                'warning',
+                'fixture.nested_diagnostic',
+                'Nested test event.',
+                [],
+                ['route_name' => 'fixture', 'actor_user_id' => null],
+            );
+        }
         return ['id' => 1];
     }
 
@@ -123,6 +132,20 @@ namespace {
             && $safe['exception_site'] === 'external'
             && !str_contains(json_encode($safe), 'PRIVATE_PATH'),
         'Exception classification exposed private details.',
+    );
+    $previousWrites = count($GLOBALS['cache_diagnostic_rows']);
+    $GLOBALS['cache_diagnostic_check_recursion'] = true;
+    $outer = \Gallery\Services\admin_log_event_result(
+        'warning',
+        'fixture.outer_diagnostic',
+        'Outer test event.',
+        [],
+        ['route_name' => 'fixture'],
+    );
+    assert_cache_diagnostic(
+        $outer['ok'] && count($GLOBALS['cache_diagnostic_rows']) === $previousWrites + 1
+            && ($GLOBALS['cache_diagnostic_nested_receipt']['failure_code'] ?? '') === 'log_reentrant',
+        'Resolving an actor caused nested diagnostics to write.',
     );
     echo
         "PASS safe cache-cleanup diagnostics and installed log schema compatibility\n";

@@ -213,10 +213,61 @@ namespace Gallery\Services {
     require_once __DIR__ . '/../app/services/gallery_trash.php';
 }
 
+namespace Gallery\Models {
+    require_once __DIR__ . '/../app/models/gallery_trash.php';
+}
+
 namespace {
     $root = dirname(__DIR__);
     $GLOBALS['gallery_trash_test_settings'] = [];
     $GLOBALS['gallery_trash_test_columns'] = [];
+
+    \Gallery\Models\gallery_trash_model_assert_complete_delete_count(2, 2);
+    $partialDeleteRejected = false;
+    try {
+        \Gallery\Models\gallery_trash_model_assert_complete_delete_count(1, 2);
+    } catch (RuntimeException) {
+        $partialDeleteRejected = true;
+    }
+    gallery_trash_assert(
+        $partialDeleteRejected,
+        'A partial row delete is rejected before the Trash transition can commit.',
+    );
+
+    $completeTrashResult = [
+        'requested_root_count' => 1,
+        'root_count' => 1,
+        'row_count' => 1,
+        'expected_row_count' => 1,
+        'missing_folders' => 0,
+        'failed_root_count' => 0,
+        'entries' => ['durable-entry'],
+        'failures' => [],
+    ];
+    gallery_trash_assert(
+        \Gallery\Services\gallery_trash_result_complete(
+            $completeTrashResult,
+            1,
+        ),
+        'A durable single-root result with rows and files is complete.',
+    );
+    foreach ([
+        ['missing_folders' => 1],
+        ['failed_root_count' => 1],
+        ['root_count' => 0],
+        ['row_count' => 0],
+        ['expected_row_count' => 2],
+        ['entries' => []],
+        ['failures' => [['gallery_id' => 1, 'error' => 'partial']]],
+    ] as $incompleteFields) {
+        gallery_trash_assert(
+            !\Gallery\Services\gallery_trash_result_complete(
+                array_replace($completeTrashResult, $incompleteFields),
+                1,
+            ),
+            'Missing files, rows, durable entries, or any failed root prevent completion.',
+        );
+    }
 
     // ---------------------------------------------------------------------
     // 1. Retention model
@@ -634,6 +685,9 @@ namespace {
         . '/app/services/gallery_trash.php');
     $trashModel = (string) file_get_contents($root
         . '/app/models/gallery_trash.php');
+    $trashFinalize = gallery_writer_functions($trashModel)[
+        'gallery_trash_model_finalize_preparing_delete'
+    ]['body'] ?? '';
     $bulk = (string) file_get_contents($root
         . '/app/controllers/admin_galleries_bulk.php');
     $inline = (string) file_get_contents($root
@@ -710,6 +764,11 @@ namespace {
         strpos($trashFunction, 'gallery_trash_move_directory')
             < $finalRowDeletion,
         'The folder move happens before row deletion so a failed database step can put the gallery back.',
+    );
+    gallery_trash_assert(
+        strpos($trashFinalize, 'gallery_trash_model_assert_complete_delete_count')
+            < strpos($trashFinalize, 'gallery_trash_model_transition_in_transaction('),
+        'The Trash state transition cannot commit unless every selected gallery row was deleted.',
     );
     gallery_trash_assert(
         php_source_contains(

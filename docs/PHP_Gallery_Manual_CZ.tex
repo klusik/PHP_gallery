@@ -65,7 +65,7 @@
 
 % Metadata vydání jsou zde, takže aktualizace vydání vyžaduje jedinou úpravu
 % verze.
-\newcommand{\version}{1.11.2}
+\newcommand{\version}{1.11.3}
 \newcommand{\manualdate}{9.~prosince~2026}
 
 \hypersetup{
@@ -7603,8 +7603,8 @@ zůstává hlavní cestou rozsáhlých oprav.
 \index{k00061@kanonická URL}
 
 Oblast údržby obsahuje volitelnou ochranu veřejných požadavků SEO, ve výchozím
-stavu povolenou. Pro anonymní veřejné požadavky GET udržuje výslovný seznam
-povolených parametrů dotazu pro každou trasu. Známé analytické parametry,
+stavu povolenou. Pro anonymní veřejné požadavky GET a~HEAD udržuje výslovný
+seznam povolených parametrů dotazu pro každou trasu. Známé analytické parametry,
 například pole UTM a~běžné identifikátory kliknutí na reklamu, ignoruje, protože
 nemění vykreslený obsah. Neočekávané parametry se před běžným veřejným
 vykreslovačem odmítají odpovědí 404, \codeword{noindex,nofollow} a~zákazem
@@ -7615,10 +7615,21 @@ Trasy administrace a~strojové koncové body, například nastavení, WebDAV,
 automatizace nahrávání, přijímače migrací galerií a~koncový bod cronu údržby,
 jsou mimo tuto ochranu veřejných dotazů. Přihlášení správci mají také výjimku,
 aby pravidla veřejných robotů neblokovala diagnostické a~správcovské postupy.
-Protokolování odmítnutých dotazů lze povolit nezávisle a~má vzorkovací limit na
-den UTC, aby záplava robotů nezaplnila protokol administrace. Stejná služba
-dodává náhradní kanonické URL, pokud veřejná stránka ještě nevytvořila vlastní
-kanonickou značku.
+Stránkování štítků přijímá jedinou kanonickou desítkovou hodnotu
+\codeword{tag\_gallery\_page} od~1 do~1\,000\,000. První stránka parametr
+vynechává a~kanonické URL dalších stránek obsahují účinné číslo stránky.
+Hodnoty nad poslední stránkou se omezí na~poslední účinnou stránku. Při vypnutém
+stránkování používá celý seznam štítků základní kanonickou URL. Neplatné nebo
+opakované klíče stránky se odmítají. Stejná služba dodává náhradní kanonické
+URL, pokud veřejná stránka ještě nevytvořila vlastní kanonickou značku.
+
+Jsou-li povoleny souhrny odmítnutí, očekávaná odmítnutí se zaznamenávají
+s~úrovní \codeword{info} a~pevnými kódy důvodů. Sdílená služba incidentů je
+agreguje a~publikuje nejvýše jeden záznam na rozsah zásady za~24~hodin. Počty
+na řídicím panelu jsou dolní odhady, protože souběžné nebo nedostupné
+kontrolní body mohou sloučit pozorování. Panel zobrazuje počty podle důvodů
+a~souhrny se zobrazují v~protokolech administrace. Vypnutí souhrnů pozorování
+odmítá; řetězce a~hodnoty dotazů návštěvníků se nezaznamenávají.
 
 \subsection{Údržba databáze}
 
@@ -7967,7 +7978,7 @@ nikoli okamžité smazání. Stávající limit spravovaných ZIPů zůstává;
 celková kvóta cache se~nezavádí. Živé inventární záznamy nejsou v~měření
 payloadů.
 
-Sdílený hosting, například WEDOS, může zakázat \codeword{disk_free_space()}.
+Sdílený hosting může zakázat \codeword{disk_free_space()}.
 Automatické čištění pokračuje s~výslovně neznámou volnou kapacitou, úspěšně
 zapsanými checkpointy plánovače a~kandidátů a~stejnými limity žurnálů. Naměřená
 kapacita pod 16~MiB stále blokuje novou práci; skutečné selhání zápisu
@@ -8085,7 +8096,9 @@ první a~poslední výskyt i~jednotlivé členy skupiny; ikona kódu u~zprávy z
 strukturovaný kontext. Ikony kopírování a~stažení mají popisné nápovědy
 a~přístupné názvy. Akce řádku exportují jeden záznam nebo celou skupinu uvedenou
 v~řádku; uvnitř skupiny lze také kopírovat, ukládat a~označovat jednotlivé
-členy. Export vždy obsahuje úplný diagnostický text a~kontext.
+členy. Úplné exporty surových dat zachovávají vybrané záznamy a~jejich
+kontext. Samostatný \ui{Stáhnout diagnostický souhrn} je omezený a~vzorkovaný;
+neobsahuje každý záznam.
 
 Hledání zahrnuje názvy událostí, zprávy, kontext JSON a~údaje požadavku
 či~routy. Řádek označený \ui{Shoda v~podrobnostech} odpovídá hledání uvnitř
@@ -8111,11 +8124,35 @@ zachovávají svůj význam. Panel nabízí tyto rozsahy pro kopírování i~ulo
 souboru TXT v~UTF-8. Výběr skupiny zahrne všechny její výskyty včetně dosud
 nenačtených; souběžně označený jednotlivý člen se neopakuje. \ui{Vše dle filtrů}
 exportuje odpovídající jednotlivé události ze všech stránek ve zvoleném časovém
-pořadí. Výběr se vymaže při nahrazení řádků filtrováním nebo stránkováním. PHP
-čte velké exporty po dávkách; kopírování potřebuje celý zvolený text v~paměti
-prohlížeče, proto pro rozsáhlou historii upřednostněte uložení. Při nedostupné
-schránce dialog označí úplný text pro ruční kopírování. Stahování TXT funguje
-i~bez JavaScriptu; původní úplný export ZIP s~CSV/JSON zůstává dostupný.
+pořadí. Výběr se vymaže při nahrazení řádků filtrováním nebo stránkováním. Běžné
+cesty TXT a~CSV/JSON-ZIP zpracovávají záznamy po dávkách, ale u~velké historie
+stále drží otevřený jediný HTTP požadavek. Kopírování také vyžaduje celý
+vybraný text v~paměti prohlížeče. Pro rychlé předání podpoře zvolte \ui{Označené}, \ui{Tato stránka} nebo
+\ui{Vše dle filtrů} a~použijte \ui{Stáhnout diagnostický souhrn}. Souhrn
+uvádí každou odpovídající skupinu, její
+celkový počet a~časové rozmezí a~až čtyři nedávné reprezentativní záznamy
+na~skupinu. Výslovně jej označuje za vzorek, uvádí počet zahrnutých záznamů
+a~netvrdí, že je úplný. Je omezen na~16 MiB. Zprávy mají nejvýše 1024 znaků
+a~kontext 4096 bajtů na~vzorek. Hodnoty připomínající přihlašovací údaje se
+redigují, vnořený kontext je omezen a~neobsahuje se surové SQL, soukromé cesty
+ani přihlašovací údaje. Počty incidentů jsou dolní meze: vzorkování checkpointů,
+konflikty zámků, chyby zápisu a~přerušení mohou zanechat mezery. Není-li
+dostupná schránka, dialog označí vybraný text pro ruční kopírování. Stahování
+TXT funguje i~bez JavaScriptu.
+
+Pro rozsáhlou historii používá úplný export TXT obnovitelnou úlohu v~existující
+administrátorské trase protokolů. Zvolte \ui{Označené}, \ui{Tato stránka} nebo
+\ui{Vše dle filtrů}; rozsah označených přijímá záznamy i~skupiny, rozsah
+stránky a~filtrů se řídí aktuální stránkou, respektive filtry. Současně běží
+nejvýše jedna úloha; výběr přijímá nejvýše 500 položek nebo skupin a~uchovávají
+se nejvýše tři soukromé soubory úloh. Obrazovka protokolů administrace zobrazuje její postup
+a~stav. Stav vidí pouze přihlášený správce, který úlohu zahájil; TXT lze
+stáhnout pouze po ověření zachycené datové sady a~integrity souboru a~pouze
+tímto vlastníkem. Změněná datová sada úlohu ukončí chybou místo publikování
+neodpovídajícího souboru.
+Soukromé soubory úlohy se uchovávají 24~hodin a~poté se uklidí. Velké exporty
+CSV/JSON-ZIP zůstávají jednorázovým požadavkem; pro velmi rozsáhlou historii
+použijte obnovitelný export TXT.
 
 Každodenní správa vytváří užitečnou historii: nahrávání, změny galerií,
 bezpečnostní rozhodnutí, výsledky údržby, upozornění a~další provozní události
@@ -8125,6 +8162,14 @@ Na aktivní instalaci je také běžné, že se tabulka značně zvětší.
 Verze~\version{} proto zachází s~péčí o~protokoly jako se samostatným výslovným
 úkolem údržby místo umožnění neočekávaného odstranění auditní historie obecným
 úklidem databáze.
+
+Aktuální souhrny incidentů zobrazují stav checkpointu vedle historických řádků.
+Zaznamenané počty jsou dolní meze, protože souběžné požadavky, konflikty zámků,
+chyby úložiště a~přerušení mohou zanechat mezery. Zotavení potvrzuje až živá
+kontrola; samotný klid incident neuzavírá. Řádky potvrzení mohou opakovat tentýž
+kumulativní snímek; opakované snímky nesčítejte. Očekávaná bezpečnostní odmítnutí se
+vzorkují jako informativní souhrny, zatímco úspěšné operace koše zachovávají
+jednotlivé auditní záznamy.
 
 Obrazovka protokolu administrace může zobrazovat jednotlivé položky nebo sbalit
 opakované události do shrnutí. Skupina může představovat opakovaná upozornění
@@ -8160,6 +8205,27 @@ obsahuje nedávnou provozní historii, zatímco archivní adresář obsahuje sta
 historii vybranou výslovnými pravidly uchování. Zachování obou poskytuje
 vlastníkovi souvislý záznam a~usnadňuje zkoumání obnovené instalace po
 aktualizaci, migraci nebo neočekávané události.
+\paragraph{Zásady uchovávání a~čištění.}
+V~části \ui{Údržba a~archivy} jsou uchovávání živých logů, zpracování
+expirovaných živých řádků a~uchovávání dokončených archivů samostatné volby.
+Živá historie může být uchovávána 2, 7, 30 nebo 90~dní, případně \emph{Navždy}.
+Expirované řádky se~ve~výchozím stavu archivují do ZIPu. Samostatná volba
+\ui{Smazat bez archivace} odstraní expirované databázové řádky bez vytvoření
+archivu; je nevratná a~při prvním zapnutí vyžaduje výslovné potvrzení. Selhání
+archivace tuto zásadu nikdy automaticky nezmění. Automatické čištění dokončených
+ZIPů je ve~výchozím stavu zapnuté s~dobou 30~dní; lze zvolit 7, 14, 30, 60, 90,
+180~dní nebo \emph{Navždy}. Stáří se počítá od úspěšného zveřejnění archivu.
+Čištění zachovává neznámá či neověřená data a~archivy potřebné k~obnovení.
+
+Část údržby zobrazuje zjištěné dokončené ZIPy, aktivní a~opuštěné pracovní
+soubory, neznámá data, způsobilost k~čištění, potvrzená odstranění, nevyřízené
+záznamy, aktuální fázi, další kontrolu a~důvod bezpečného odložení. Inventura
+souborů je omezená a~během pokračování může být označena jako částečná. Volba
+\ui{Spustit bezpečné čištění} používá stejné zásady uchovávání a~bezpečnostní
+pravidla jako automatická údržba; neobchází je. Databázi a~archivní soubory
+zahrnujte do souběžných záloh. Neznámé pracovní soubory nikdy nemažte pouze
+podle názvu.
+
 \subsection{Úplný přehled současných funkcí}
 \label{sec:complete-feature-reference}
 \index{p00171@přehled funkcí}

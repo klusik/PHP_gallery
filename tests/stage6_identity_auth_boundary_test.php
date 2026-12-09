@@ -289,6 +289,7 @@ if (
         $securitySource,
         'function admin_auth_apply_remember_cookie_instruction(',
     )
+    || !str_contains($securitySource, 'return is_string($value) ? $value :')
 ) {
     $violations[] = 'Core Admin identity request/cookie adapter is incomplete';
 }

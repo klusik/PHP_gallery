@@ -28,9 +28,20 @@ import {qualifyCiInstallation} from '../.github/scripts/ci-installation.mjs';
         status:'completed',conclusion:'success'};
     const skipped={...mandatory,name:'Issue 445 exact prepared WinApp evidence',
         conclusion:'skipped'};
-    const expected=new Set([mandatory.name]);
-    verifyFeatureJobInventory([mandatory],expected,runId,attempt);
-    verifyFeatureJobInventory([mandatory,skipped],expected,runId,attempt);
+    const capacityGate={...mandatory,name:'Verify applicable log capacity'};
+    const skippedCapacity=[
+        'Develop integration / Validate isolated capacity dispatch',
+        'Develop integration / Log capacity ${{ matrix.owner }} / ${{ matrix.engine.slug }}',
+    ].map(name=>({...skipped,name}));
+    const expected=new Set([mandatory.name,capacityGate.name]);
+    verifyFeatureJobInventory([mandatory,capacityGate],expected,runId,attempt);
+    verifyFeatureJobInventory([mandatory,capacityGate,skipped,...skippedCapacity],expected,runId,attempt);
+    for (const placeholder of skippedCapacity) {
+        assert.throws(()=>verifyFeatureJobInventory([mandatory,capacityGate,{...placeholder,conclusion:'success'}],
+            expected,runId,attempt),/BLOCKED unexpected native feature qualification job/);
+        assert.throws(()=>verifyFeatureJobInventory([mandatory,capacityGate,placeholder,placeholder],
+            expected,runId,attempt),/BLOCKED unexpected native feature qualification job/);
+    }
     for (const patch of [
         {name:'Unexpected optional workflow'},
         {status:'queued',conclusion:null},

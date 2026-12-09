@@ -237,6 +237,174 @@ function cache_lifecycle_catalog(
 }
 
 /**
+ * Continue a bounded top-level cache catalog using a verified replay cursor.
+ * @param string $destination Private completed journal destination.
+ * @param float $deadline Admission deadline in microtime(true) seconds.
+ * @param array{dir_offset:int,journal_offset:int,names:int,identity:string} $checkpoint Last committed directory and journal fences.
+ * @param int $maxBytes Maximum private journal bytes.
+ * @param int $maxNames Maximum admitted root names.
+ * @return array{ok:bool,checkpoint:array{dir_offset:int,journal_offset:int,names:int,identity:string},reason:string} A complete atomic journal, a resumable deadline yield, or a bounded refusal; only complete journals authorize absence.
+ */
+function cache_lifecycle_catalog_resume(
+    string $destination,
+    float $deadline,
+    array $checkpoint,
+    int $maxBytes,
+    int $maxNames,
+): array {
+    $root = cache_lifecycle_path('');
+    cache_lifecycle_assert_path($destination);
+    cache_lifecycle_assert_path($destination . '.partial');
+    $stat = @stat($root);
+    if ($stat === false)
+        return ['ok' => false, 'checkpoint' => $checkpoint, 'reason' => 'unreadable'];
+    $identity = hash('sha256', implode(':', [
+        (string) $stat['dev'],
+        (string) $stat['ino'],
+        (string) $stat['mtime'],
+    ]));
+    if (($checkpoint['identity'] ?? '') !== $identity) {
+        $checkpoint = [
+            'dir_offset' => 0,
+            'journal_offset' => 0,
+            'names' => 0,
+            'identity' => $identity,
+        ];
+    }
+    $handle = @opendir($root);
+    if ($handle === false)
+        return ['ok' => false, 'checkpoint' => $checkpoint, 'reason' => 'unreadable'];
+    $journalPath = $destination . '.partial';
+    $journal = @fopen($journalPath, 'c+b');
+    if ($journal === false) {
+        closedir($handle);
+        throw new \RuntimeException('Cache discovery journal is unavailable.');
+    }
+    $ok = false;
+    $reason = 'deadline';
+    try {
+        $journalSize = fstat($journal)['size'] ?? 0;
+        if ($journalSize < (int) $checkpoint['journal_offset']) {
+            $checkpoint['dir_offset'] = 0;
+            $checkpoint['journal_offset'] = 0;
+            $checkpoint['names'] = 0;
+        }
+        if (fseek($journal, 0) !== 0)
+            throw new \RuntimeException('Cache discovery cursor is unavailable.');
+        // PHP does not expose a portable durable directory cookie. Replay the
+        // bounded registry prefix and verify it against the committed journal.
+        // This keeps progress resumable across requests and detects mutations.
+        // One new entry is always admitted after replay, even if replay used the
+        // time slice; the count cap bounds this finite recovery work.
+        for ($entry = 0; $entry < (int) $checkpoint['dir_offset']; $entry++) {
+            $name = readdir($handle);
+            if ($name === false) {
+                $checkpoint = [
+                    'dir_offset' => 0,
+                    'journal_offset' => 0,
+                    'names' => 0,
+                    'identity' => $identity,
+                ];
+                ftruncate($journal, 0);
+                return ['ok' => false, 'checkpoint' => $checkpoint, 'reason' => 'changed'];
+            }
+            if ($name !== '.' && $name !== '..') {
+                $line = fgets($journal, 8192);
+                $expected = $line === false
+                    ? null
+                    : json_decode($line, true, 2, JSON_THROW_ON_ERROR);
+                if ($expected !== $name) {
+                    $checkpoint = [
+                        'dir_offset' => 0,
+                        'journal_offset' => 0,
+                        'names' => 0,
+                        'identity' => $identity,
+                    ];
+                    ftruncate($journal, 0);
+                    return ['ok' => false, 'checkpoint' => $checkpoint, 'reason' => 'changed'];
+                }
+            }
+        }
+        if (!ftruncate($journal, (int) $checkpoint['journal_offset'])
+            || fseek($journal, (int) $checkpoint['journal_offset']) !== 0
+        )
+            throw new \RuntimeException('Cache discovery journal cursor is unavailable.');
+        $buffer = '';
+        $firstEntry = true;
+        while ($firstEntry || microtime(true) < $deadline) {
+            $firstEntry = false;
+            $name = readdir($handle);
+            if ($name === false) {
+                $ok = true;
+                $reason = '';
+                break;
+            }
+            $checkpoint['dir_offset']++;
+            if ($name === '.' || $name === '..') {
+                continue;
+            }
+            $line = json_encode($name, JSON_THROW_ON_ERROR) . "\n";
+            $nextNames = (int) $checkpoint['names'] + 1;
+            $nextOffset = (int) $checkpoint['journal_offset'] + strlen($line);
+            if ($nextNames > $maxNames) {
+                $checkpoint['dir_offset']--;
+                $reason = 'density';
+                break;
+            }
+            if ($nextOffset > $maxBytes) {
+                $checkpoint['dir_offset']--;
+                $reason = 'metadata_limit';
+                break;
+            }
+            $buffer .= $line;
+            $checkpoint['journal_offset'] = $nextOffset;
+            $checkpoint['names'] = $nextNames;
+            if (strlen($buffer) >= CACHE_LIFECYCLE_CATALOG_BUFFER_BYTES) {
+                cache_lifecycle_catalog_flush($journal, $buffer);
+                $buffer = '';
+            }
+        }
+        if ($buffer !== '')
+            cache_lifecycle_catalog_flush($journal, $buffer);
+        if ($ok) {
+            if (!fflush($journal) || !rename($journalPath, $destination))
+                throw new \RuntimeException('Cache discovery journal commit failed.');
+        }
+    } catch (\JsonException) {
+        return [
+            'ok' => false,
+            'checkpoint' => $checkpoint,
+            'reason' => 'integrity',
+        ];
+    } catch (\RuntimeException) {
+        return [
+            'ok' => false,
+            'checkpoint' => $checkpoint,
+            'reason' => 'io',
+        ];
+    } finally {
+        closedir($handle);
+        if (is_resource($journal))
+            fclose($journal);
+    }
+    return ['ok' => $ok, 'checkpoint' => $checkpoint, 'reason' => $reason];
+}
+
+/**
+ * Persist one bounded root catalog buffer before its checkpoint is committed.
+ * @param resource $journal Private partial catalog stream.
+ * @param string $buffer Encoded JSONL names within the configured bounded buffer.
+ * @return void Flushes and synchronizes the journal; failure aborts discovery and leaves the prior database checkpoint authoritative.
+ */
+function cache_lifecycle_catalog_flush(mixed $journal, string $buffer): void
+{
+    if (fwrite($journal, $buffer) !== strlen($buffer) || !fflush($journal))
+        throw new \RuntimeException('Cache discovery journal write failed.');
+    if (function_exists('fsync') && !fsync($journal))
+        throw new \RuntimeException('Cache discovery journal sync failed.');
+}
+
+/**
  * Append one whole-subtree producer-approved preview without retaining an unbounded candidate list in memory.
  * @param CacheLifecycleCheckpoint $state Current lifecycle schema, updated candidate counts and category reclaimable bytes.
  * @param array{path:string,offset:int,catalog:string,catalog_ok:bool,catalog_attempts:int,bytes:int,files:int,dirs:int,newest:int,pinned:bool,unsafe:bool} $frame Fully measured traversal frame.

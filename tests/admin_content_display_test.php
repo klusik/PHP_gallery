@@ -568,6 +568,32 @@ namespace {
             'Content preference changed its existing submitted field name.',
         );
     }
+    ob_start();
+    \Gallery\Views\view_render_admin_dashboard_seo_guard_card(
+        'admin-content-row',
+        [
+            'seo_guard_status' => [
+                'enabled' => true,
+                'logging_enabled' => true,
+                'observed_lower_bound' => 17,
+                'reason_counts' => [
+                    'unexpected_parameter' => 9,
+                    'invalid_tag_gallery_page' => 5,
+                    'duplicate_tag_gallery_page' => 3,
+                ],
+            ],
+        ],
+    );
+    $seoGuardHtml = (string) ob_get_clean();
+    content_display_assert(
+        str_contains($seoGuardHtml, 'At least 17 expected refusal(s)')
+            && str_contains($seoGuardHtml, 'Unexpected parameters: 9')
+            && str_contains($seoGuardHtml, 'invalid tag pages: 5')
+            && str_contains($seoGuardHtml, 'duplicate tag page keys: 3')
+            && str_contains($seoGuardHtml, 'lower bounds')
+            && str_contains($seoGuardHtml, 'name="seo_request_guard_logging_enabled"'),
+        'SEO guard status must show lower-bound fixed reason counts and preserve its logging preference control.',
+    );
     content_display_assert(
         $dom->query('//details//*[contains(@class,"is-alert")]')->length === 0,
         'Unsupported rewrite guidance must remain outside collapsed details.',

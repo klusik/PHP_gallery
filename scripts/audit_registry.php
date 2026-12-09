@@ -161,6 +161,36 @@ $registry = [
     'hosted_full_required_php_tests' => [
         'runtime_module_plan_test.php',
     ],
+    // Require actual bounded lifecycle PASS on each disposable database owner.
+    'hosted_full_required_database_php_tests' => [
+        'admin_log_archive_crash_recovery_test.php',
+        'admin_log_archive_retention_db_test.php',
+        'admin_log_archive_scheduler_database_test.php',
+        'admin_log_export_job_load_test.php',
+    ],
+
+    // These are explicit suites. Conventional test discovery only runs their
+    // short no-argument operation. Each capacity owner has an independent DB lane.
+    // Workload type: int. Units: eligible rows. Scope: one complete capacity case.
+    // Timeout type: int. Units: seconds. Scope: one independent owner. Consumers:
+    // capacity admission, the central child scheduler and trusted attestation.
+    // Rationale: preserve the qualified workloads and their existing watchdogs.
+    'log_capacity_tests' => [
+        'log-archive-capacity' => [
+            'test' => 'admin_log_archive_scheduler_database_test.php',
+            'owner' => 'archive',
+            'workload' => 200000,
+            'routine_workload' => 1502,
+            'timeout' => 1200,
+        ],
+        'log-export-capacity' => [
+            'test' => 'admin_log_export_job_load_test.php',
+            'owner' => 'export',
+            'workload' => 200000,
+            'routine_workload' => 240,
+            'timeout' => 1200,
+        ],
+    ],
 
     // Expected database-lane skips retain their exact test output and reason.
     // MySQL must execute both real Chromium children; MariaDB disables only those browser children.
@@ -190,6 +220,48 @@ $registry = [
 
     // Most PHP tests are self-contained. Keep only true environment exceptions here.
     'php_test_requirements' => [
+        'admin_log_archive_crash_recovery_test.php' => [
+            'extensions' => ['pdo_mysql', 'zip'],
+            'missing_status' => 'BLOCKED',
+            // Type: int. Units: seconds. Scope: one isolated hard-kill fixture.
+            // Consumers: central PHP child scheduler. Rationale: 120 seconds
+            // cover all process barriers and bounded database teardown.
+            'timeout' => 120,
+            'reason' => 'Verifies actual archive publication and deletion-receipt recovery after hard process loss.',
+        ],
+        'admin_log_archive_legacy_exact_ids_test.php' => [
+            'extensions' => ['zip', 'pdo_sqlite'],
+            'missing_status' => 'BLOCKED',
+            'reason' => 'Legacy archive reconciliation validates a real ZIP and exercises exact deletes against disposable SQLite.',
+        ],
+        'admin_log_archive_retention_db_test.php' => [
+            'extensions' => ['pdo_mysql'],
+            'missing_status' => 'BLOCKED',
+            'reason' => 'Independent retention exercises an isolated real database in a child without ZipArchive.',
+        ],
+        'admin_log_archive_pipeline_test.php' => [
+            'extensions' => ['zip'],
+            'missing_status' => 'BLOCKED',
+            // Type: int. Units: seconds. Scope: one archive fault fixture.
+            // Consumers: central PHP child scheduler. Rationale: 120 seconds
+            // cover 1,000 controlled retries and an isolated process termination.
+            'timeout' => 120,
+            'reason' => 'The archive fault fixture verifies actual ZIP creation, corruption, and workspace recovery.',
+        ],
+        'admin_log_archive_scheduler_database_test.php' => [
+            'extensions' => ['pdo_mysql', 'zip'],
+            'missing_status' => 'BLOCKED',
+            // Type: int. Units: seconds. Scope: short real archive lifecycle.
+            // Consumers: PHP worker scheduler. Rationale: bound isolated PHP
+            // process startup and disposable DB cleanup on all hosts.
+            'timeout' => 120,
+            'reason' => 'Processes and verifies multiple historical days through the real request scheduler.',
+        ],
+        'admin_log_export_job_load_test.php' => [
+            'extensions' => ['pdo_mysql'],
+            'missing_status' => 'BLOCKED',
+            'reason' => 'Verifies all selected rows and response bounds across the real complete TXT export lifecycle.',
+        ],
         'app_linking_gallery_edit_test.php' => [
             'extensions' => ['pdo_sqlite'],
             'missing_status' => 'BLOCKED',
@@ -392,6 +464,8 @@ $registry = [
         'coverage_artifacts_test.mjs' => [],
         'release_qualification_record_test.mjs' => [],
         'hosted_release_policy_test.mjs' => [],
+        'develop_log_capacity_test.mjs' => [],
+        'log_capacity_policy_test.mjs' => [],
         'release_reconciliation_test.mjs' => [],
         'release_origin_test.mjs' => [],
         'linear_release_graph_test.mjs' => [],

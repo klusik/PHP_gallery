@@ -142,7 +142,8 @@ function admin_auth_remember_cookie_value(): string
         return '';
     }
     $name = \Gallery\Services\auth_remember_cookie_name();
-    return (string) ($_COOKIE[$name] ?? '');
+    $value = $_COOKIE[$name] ?? null;
+    return is_string($value) ? $value : '';
 }
 
 /**
@@ -324,7 +325,7 @@ function current_user(): ?array
     // Never trust a cached Admin identity for delegated sessions.
     // A grant is live only when its database row remains live.
     $supportGrant = null;
-    if (array_key_exists('admin_support', $_SESSION)) {
+    if (is_array($_SESSION ?? null) && array_key_exists('admin_support', $_SESSION)) {
         $supportSession = $_SESSION['admin_support'];
         try {
             require_once __DIR__ . '/models/auth_persistence.php';
@@ -462,7 +463,7 @@ function admin_support_forbid(string $code): void
  */
 function admin_support_assert_session(): ?array
 {
-    if (!array_key_exists('admin_support', $_SESSION)) {
+    if (!is_array($_SESSION ?? null) || !array_key_exists('admin_support', $_SESSION)) {
         return null;
     }
     $user = current_user();

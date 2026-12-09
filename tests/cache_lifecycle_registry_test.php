@@ -216,6 +216,137 @@ namespace {
                 'dirs' => 2,
             ]],
         ]);
+        // Force a real discovery catalog to yield, then prove the committed
+        // directory and journal fences resume without replay or loss.
+        $catalogFiles = [];
+        for ($entry = 0; $entry < 1500; $entry++) {
+            $path = $root . '/cache/catalog-fixture-' . $entry;
+            file_put_contents($path, '');
+            $catalogFiles[] = $path;
+        }
+        $catalogPath = \Gallery\Services\cache_lifecycle_control_directory()
+            . '/discovery-resume-test.jsonl';
+        $catalogState = [
+            'dir_offset' => 0,
+            'journal_offset' => 0,
+            'names' => 0,
+            'identity' => '',
+        ];
+        $catalogDensityFiles = [];
+        for ($entry = 0; $entry < 3000; $entry++) {
+            $path = $root . '/cache/catalog-density-fixture-' . $entry;
+            file_put_contents($path, '');
+            $catalogDensityFiles[] = $path;
+        }
+        $catalog = \Gallery\Services\cache_lifecycle_catalog_resume(
+            $catalogPath,
+            microtime(true) + \Gallery\Services\CACHE_LIFECYCLE_CATALOG_MIN_SECONDS / 1000,
+            $catalogState,
+            \Gallery\Services\CACHE_LIFECYCLE_METADATA_BYTES,
+            \Gallery\Services\CACHE_LIFECYCLE_DIRECTORY_NAMES,
+        );
+        cache_registry_assert(
+            !$catalog['ok']
+                && $catalog['reason'] === 'deadline'
+                && $catalog['checkpoint']['dir_offset'] > 0,
+            'Root discovery did not preserve positive progress when its slice ended.',
+        );
+        $firstCatalogNames = $catalog['checkpoint']['names'];
+        $catalog = \Gallery\Services\cache_lifecycle_catalog_resume(
+            $catalogPath,
+            microtime(true) + \Gallery\Services\CACHE_LIFECYCLE_CATALOG_SECONDS * 2,
+            $catalog['checkpoint'],
+            \Gallery\Services\CACHE_LIFECYCLE_METADATA_BYTES,
+            \Gallery\Services\CACHE_LIFECYCLE_DIRECTORY_NAMES,
+        );
+        cache_registry_assert(
+            $catalog['ok']
+                && $catalog['checkpoint']['names'] > $firstCatalogNames
+                && count(file($catalogPath, FILE_IGNORE_NEW_LINES))
+                    === $catalog['checkpoint']['names'],
+            'Root discovery did not resume and commit its exact bounded journal.',
+        );
+        unlink($catalogPath);
+        $catalogState = [
+            'dir_offset' => 0,
+            'journal_offset' => 0,
+            'names' => 0,
+            'identity' => '',
+        ];
+        $catalog = \Gallery\Services\cache_lifecycle_catalog_resume(
+            $catalogPath,
+            microtime(true) + \Gallery\Services\CACHE_LIFECYCLE_CATALOG_SECONDS * 2,
+            $catalogState,
+            \Gallery\Services\CACHE_LIFECYCLE_METADATA_BYTES,
+            \Gallery\Services\CACHE_REGISTRY_REGION_LIMIT - 3,
+        );
+        cache_registry_assert(
+            !$catalog['ok'] && $catalog['reason'] === 'density',
+            'Root density refusal was confused with an ordinary time-budget yield.',
+        );
+        unlink($catalogPath . '.partial');
+        foreach ($catalogDensityFiles as $path)
+            unlink($path);
+        $catalog = \Gallery\Services\cache_lifecycle_catalog_resume(
+            $catalogPath,
+            microtime(true) + \Gallery\Services\CACHE_LIFECYCLE_CATALOG_SECONDS,
+            $catalogState,
+            1,
+            \Gallery\Services\CACHE_LIFECYCLE_DIRECTORY_NAMES,
+        );
+        cache_registry_assert(
+            !$catalog['ok'] && $catalog['reason'] === 'metadata_limit',
+            'Root metadata exhaustion was not reported distinctly.',
+        );
+        unlink($catalogPath . '.partial');
+        $savedCacheRoot = $root . '/cache-catalog-test-saved';
+        rename($root . '/cache', $savedCacheRoot);
+        try {
+            $catalog = \Gallery\Services\cache_lifecycle_catalog_resume(
+                $catalogPath,
+                microtime(true) + \Gallery\Services\CACHE_LIFECYCLE_CATALOG_SECONDS,
+                $catalogState,
+                \Gallery\Services\CACHE_LIFECYCLE_METADATA_BYTES,
+                \Gallery\Services\CACHE_LIFECYCLE_DIRECTORY_NAMES,
+            );
+            cache_registry_assert(
+                !$catalog['ok'] && $catalog['reason'] === 'unreadable',
+                'An unavailable cache root was not identified as unreadable.',
+            );
+        } finally {
+            rename($savedCacheRoot, $root . '/cache');
+        }
+        $mutationPath = \Gallery\Services\cache_lifecycle_control_directory()
+            . '/discovery-mutation-test.jsonl';
+        $catalog = \Gallery\Services\cache_lifecycle_catalog_resume(
+            $mutationPath,
+            microtime(true) - \Gallery\Services\CACHE_LIFECYCLE_CATALOG_SECONDS,
+            $catalogState,
+            \Gallery\Services\CACHE_LIFECYCLE_METADATA_BYTES,
+            \Gallery\Services\CACHE_LIFECYCLE_DIRECTORY_NAMES,
+        );
+        file_put_contents($root . '/cache/catalog-fixture-mutation', '');
+        for ($attempt = 0; $attempt < 3 && !$catalog['ok']; $attempt++)
+            $catalog = \Gallery\Services\cache_lifecycle_catalog_resume(
+                $mutationPath,
+                microtime(true) + \Gallery\Services\CACHE_LIFECYCLE_CATALOG_SECONDS * 2,
+                $catalog['checkpoint'],
+                \Gallery\Services\CACHE_LIFECYCLE_METADATA_BYTES,
+                \Gallery\Services\CACHE_LIFECYCLE_DIRECTORY_NAMES,
+            );
+        cache_registry_assert(
+            $catalog['ok']
+                && in_array(
+                    json_encode('catalog-fixture-mutation', JSON_THROW_ON_ERROR),
+                    file($mutationPath, FILE_IGNORE_NEW_LINES),
+                    true,
+                ),
+            'A root mutation across discovery slices was silently omitted.',
+        );
+        unlink($mutationPath);
+        unlink($root . '/cache/catalog-fixture-mutation');
+        foreach ($catalogFiles as $path)
+            unlink($path);
         $transition = \Gallery\Services\cache_lifecycle_status();
         cache_registry_assert(
             $transition['bytes'] === 900000000 && $transition['partial'],
@@ -694,6 +825,30 @@ namespace {
                 )) !== null,
             'Retention removed a recent or unfinished identity.',
         );
+        $discoveryRow = \Gallery\Models\cache_registry_model_find(
+            hash('sha256', '@discovery'),
+        );
+        $discoveryCheckpoint = \Gallery\Services\cache_lifecycle_registry_decode(
+            (string) $discoveryRow['checkpoint_json'],
+        );
+        $discoveryCheckpoint['phase'] = 'inventory';
+        $discoveryCheckpoint['catalog_ready'] = true;
+        $discoveryCheckpoint['catalog_cursor']['journal_offset']++;
+        $database->prepare(
+            'UPDATE cache_lifecycle_regions SET checkpoint_json = ? WHERE region_key = ?',
+        )->execute([
+            json_encode($discoveryCheckpoint, JSON_THROW_ON_ERROR),
+            hash('sha256', '@discovery'),
+        ]);
+        $GLOBALS['cache_lifecycle_registry_context'] = $discoveryRow;
+        $rebuild = \Gallery\Services\cache_lifecycle_registry_discover(0.1);
+        unset($GLOBALS['cache_lifecycle_registry_context']);
+        cache_registry_assert(
+            $rebuild['reason'] === 'cache_discovery_rebuilding'
+                && empty($rebuild['catalog_ready'])
+                && $rebuild['catalog_cursor']['names'] === 0,
+            'A missing catalog after a persisted ready checkpoint did not recover by rebuilding safely.',
+        );
         $database
             ->prepare(
                 'UPDATE cache_lifecycle_regions SET checkpoint_json = ?, next_due_at = 0, retry_at = 0 WHERE region_key = ?',
@@ -817,6 +972,41 @@ namespace {
                 && $manualStatus['bytes'] === $retainedBytes
                 && $manualStatus['bytes_removed'] > 0,
             'Current manual-cycle progress was replaced with retained regional observations or lifetime removal receipts.',
+        );
+        $historicalFinding = [
+            'phase' => 'complete',
+            'partial' => false,
+            'errors' => 0,
+            'blocked' => 0,
+            'active_errors' => 0,
+            'active_blocked' => 0,
+            'historical_errors' => 1,
+            'historical_blocked' => 0,
+        ];
+        $resolvedFinding = [
+            'phase' => 'complete',
+            'partial' => false,
+            'errors' => 0,
+            'blocked' => 0,
+            'active_errors' => 0,
+            'active_blocked' => 0,
+        ];
+        $database->prepare(
+            'UPDATE cache_lifecycle_regions SET failures = 0, retry_at = 0, finding_json = ?',
+        )->execute([json_encode($resolvedFinding, JSON_THROW_ON_ERROR)]);
+        $database->prepare(
+            'UPDATE cache_lifecycle_regions SET failures = 0, retry_at = 0, finding_json = ?, last_completed_at = ? WHERE region_key = ?',
+        )->execute([
+            json_encode($historicalFinding, JSON_THROW_ON_ERROR),
+            \Gallery\Services\cache_lifecycle_now(),
+            hash('sha256', '@discovery'),
+        ]);
+        $recoveredStatus = \Gallery\Services\cache_lifecycle_status();
+        cache_registry_assert(
+            $recoveredStatus['errors'] === 0
+                && $recoveredStatus['blocked'] === 0
+                && $recoveredStatus['historical_errors'] >= 1,
+            'A resolved historical discovery error remained an active warning or vanished from history.',
         );
         echo
             "Persistent rotating cache registry scheduling, checkpoints, findings, discovery and safe retry: PASS\n";

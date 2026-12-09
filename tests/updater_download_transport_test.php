@@ -232,6 +232,7 @@ namespace {
     require_once __DIR__ . '/../app/services/updates.php';
 
     use function Gallery\Services\application_update_create_job;
+    use function Gallery\Services\application_update_archive_metadata_failure;
     use function Gallery\Services\application_update_download_select_release;
     use function Gallery\Services\application_update_extracted_root;
     use function Gallery\Services\application_update_job_dir;
@@ -295,6 +296,33 @@ namespace {
     $GLOBALS['download_short_write'] = false;
     $GLOBALS['download_transport'] = 'curl';
     $GLOBALS['download_api_calls'] = [];
+    $transportFailure = application_update_archive_metadata_failure(
+        new RuntimeException('cURL timeout detail must remain private.', 28),
+        'legacy_commit_version',
+    );
+    download_assert(
+        $transportFailure->classification === 'transport'
+            && $transportFailure->details === [
+                'endpoint' => 'legacy_commit_version',
+                'transport_code' => 28,
+            ]
+            && !str_contains($transportFailure->getMessage(), 'timeout detail'),
+        'A numeric GitHub transport failure lost its safe retry evidence.',
+    );
+    foreach ([403, 429] as $status) {
+        $rateFailure = application_update_archive_metadata_failure(
+            new RuntimeException('Provider response detail.', $status),
+            'legacy_release_tag',
+        );
+        download_assert(
+            $rateFailure->classification === 'rate_limited'
+                && $rateFailure->details === [
+                    'endpoint' => 'legacy_release_tag',
+                    'http_status' => $status,
+                ],
+            'A GitHub rate-limit status lost its retry category or safe status.',
+        );
+    }
     // Forty hexadecimal characters are the provider's full commit wire identity.
     $commit = str_repeat('a', 40);
     try {

@@ -40,6 +40,75 @@ declare(strict_types=1);
 namespace PhpGallery\Audit;
 
 /**
+ * Bound routine PHP test watchdogs by the longest existing reviewed browser fixture.
+ * Type: int. Units: seconds. Scope: a routine PHP test process.
+ * Consumers: central test admission. Rationale: a larger watchdog changes routine
+ * CI cost and requires a separately reviewed owner policy change.
+ */
+const ROUTINE_PHP_TEST_TIMEOUT_LIMIT = 300;
+
+/**
+ * Admit large database work only through one explicitly selected capacity suite.
+ * @param array<string,mixed> $registry Central audit profiles and capacity cases.
+ * @param list<string> $suites Suite identifiers actually selected for execution.
+ * @param ?string $explicitSuite Exact suite argument, or null for a profile.
+ * @param string|false $parentClass Existing child context, or false at a new invocation.
+ * @return ?array{test:string,owner:string,workload:int,routine_workload:int,timeout:int} Admitted case, or null for routine work.
+ * @throws \RuntimeException When the case catalog is inconsistent or a wrapper attempts capacity work.
+ */
+function audit_log_capacity_admission(
+    array $registry,
+    array $suites,
+    ?string $explicitSuite,
+    string|false $parentClass,
+): ?array {
+    $catalog = $registry['log_capacity_tests'] ?? [];
+    if (!is_array($catalog)) {
+        throw new \RuntimeException('The log capacity case catalog is invalid.');
+    }
+    $seen = [];
+    foreach ($catalog as $suite => $case) {
+        $test = $case['test'] ?? null;
+        $owner = $case['owner'] ?? null;
+        if (!is_string($test) || preg_match('/^[a-z0-9_]+_test[.]php$/D', $test) !== 1
+            || !in_array($owner, ['archive', 'export'], true)
+            || $suite !== 'log-' . $owner . '-capacity'
+            || !is_int($case['workload'] ?? null) || $case['workload'] < 1
+            || !is_int($case['routine_workload'] ?? null) || $case['routine_workload'] < 1
+            || $case['routine_workload'] >= $case['workload']
+            || !is_int($case['timeout'] ?? null) || $case['timeout'] < 1
+            || isset($seen[$test])) {
+            throw new \RuntimeException('The log capacity case catalog contains an invalid or duplicate case.');
+        }
+        $seen[$test] = true;
+    }
+    foreach ($registry['php_test_requirements'] ?? [] as $test => $requirement) {
+        $timeout = $requirement['timeout'] ?? null;
+        if ($timeout === null) {
+            continue;
+        }
+        if (!is_int($timeout) || $timeout < 1 || $timeout > ROUTINE_PHP_TEST_TIMEOUT_LIMIT
+            || trim((string) ($requirement['reason'] ?? $requirement['serial_reason'] ?? '')) === '') {
+            throw new \RuntimeException('Unreviewed routine PHP watchdog for ' . $test . '.');
+        }
+    }
+    $reserved = array_keys($catalog);
+    foreach ($registry['profiles'] ?? [] as $name => $profile) {
+        if (array_intersect($profile, $reserved) !== []) {
+            throw new \RuntimeException('Capacity suites cannot be included in the ' . $name . ' profile.');
+        }
+    }
+    if (array_intersect($suites, $reserved) === []) {
+        return null;
+    }
+    if ($explicitSuite === null || $suites !== [$explicitSuite]
+        || !isset($catalog[$explicitSuite]) || $parentClass !== false) {
+        throw new \RuntimeException('Log capacity requires a standalone explicit suite.');
+    }
+    return $catalog[$explicitSuite];
+}
+
+/**
  * Mark an audit task whose required operation completed successfully.
  * Type: string. Units: normalized audit status token.
  * Scope: central audit task and suite reports.
@@ -1115,22 +1184,23 @@ function task_result(
  * Required disposable-database coverage must instead have an individual PASS,
  * a zero child exit code, and no timeout in the structured report.
  *
- * @param array{id?:string,status?:string,counts?:array<string,int>,details?:array{tests?:list<array{name?:string,status?:string,exit_code?:int,timed_out?:bool}>}} $regression Structured PHP regression, fast-feedback, focused gallery-request or packaging evidence; incomplete/malformed evidence is rejected.
+ * @param array{id?:string,status?:string,counts?:array<string,int>,details?:array{tests?:list<array{name?:string,status?:string,exit_code?:int,timed_out?:bool}>}} $regression Structured evidence from an admitted PHP audit suite.
  * @param list<string> $requiredTests Mandatory standalone PHP test basenames.
+ * @param ?string $expectedSuite Exact suite selected by the central capacity registry, or null for a routine suite.
  * @return list<string> Names without verified PASS, or all required names for malformed evidence.
  */
 function missing_required_php_test_passes(
     array $regression,
     array $requiredTests,
+    ?string $expectedSuite = null,
 ): array {
     $tests = $regression['details']['tests'] ?? null;
     $reportedCounts = $regression['counts'] ?? null;
+    $suiteIds = $expectedSuite === null
+        ? ['php-fast', 'php-regression', 'packaging', 'gallery-request']
+        : [$expectedSuite];
     if (
-        !in_array(
-            $regression['id'] ?? null,
-            ['php-fast', 'php-regression', 'packaging', 'gallery-request'],
-            true,
-        )
+        !in_array($regression['id'] ?? null, $suiteIds, true)
         || ($regression['status'] ?? null) !== STATUS_PASS
         || !is_array($tests)
         || !array_is_list($tests)

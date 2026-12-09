@@ -33,7 +33,7 @@
  *   - The source test tree is intentionally absent from normal production deployment packages.
  *   - CI-first agents qualify the prepared SHA through hosted GitHub Actions; local profiles are exceptional diagnostics.
  *
- * @phpstan-type AuditPhpRegistry array{packaging_tests:list<string>,php_fast_tests:list<string>,thumbnail_batch_tests:list<string>,gallery_request_tests:list<string>,php_test_requirements:array<string,array{extensions?:list<string>,reason?:string,timeout?:int,serial?:bool,serial_reason?:string,missing_status?:string}>,hosted_full_required_php_tests:list<string>,hosted_full_php_shard_count:int,hosted_full_database_allowed_skips:array<string,array<string,string>>}
+ * @phpstan-type AuditPhpRegistry array{packaging_tests:list<string>,php_fast_tests:list<string>,thumbnail_batch_tests:list<string>,gallery_request_tests:list<string>,php_test_requirements:array<string,array{extensions?:list<string>,reason?:string,timeout?:int,serial?:bool,serial_reason?:string,missing_status?:string}>,hosted_full_required_php_tests:list<string>,hosted_full_required_database_php_tests:list<string>,hosted_full_php_shard_count:int,hosted_full_database_allowed_skips:array<string,array<string,string>>}
  * @phpstan-type AuditPhpChild array{name:string,status:string,exit_code:?int,timed_out:bool,duration_seconds:float,serial:bool,metrics?:array<string,int|float>,metrics_error?:string}
  * @phpstan-type AuditPhpTask array{id:string,label:string,status:string,duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array{problems?:list<string>,gaps?:list<string>,workers?:int,serial_tests?:int,tests?:list<AuditPhpChild>,shard?:array{index:int,total:int,selected_tests:int}}}
  * @phpstan-type AuditBuilderReport array{schema_version:int,file_count:int,directory:?string,zip:?string,archive_sha256:?string,timestamp:int,timings:array{source_validation_seconds:float,copy_seconds:float,zip_seconds:float,verification_seconds:float,total_seconds:float}}
@@ -97,6 +97,15 @@ require_once __DIR__ . '/source_contracts/debt_ratchet.php';
  * complete without a separate deadline per task.
  */
 const AUDIT_PHP_COMMAND_TIMEOUT_SECONDS = 45;
+
+/**
+ * Limit the explicit child deadlines for registered PHP regressions.
+ * Type: int. Units: seconds. Scope: one central PHP regression child.
+ * Consumers: PHP child scheduler through its registry timeout entries.
+ * Rationale: allow 1200 seconds for sequential load and crash recovery
+ * scenarios while keeping a hard watchdog. Ordinary tests retain 45 seconds.
+ */
+const AUDIT_PHP_REGRESSION_MAX_TIMEOUT_SECONDS = 1200;
 
 /**
  * Bound publication of one complete immutable-tree readability report.
@@ -288,6 +297,8 @@ if ($options['help']) {
       winapp-simbrief-preview  Exact Qt Photos before-and-after SimBrief preview.
       winapp-watcher-liveness  Exact Qt Watcher liveness and admission regressions.
       winapp-watcher-capacity  Opt-in hosted Watcher journal scaling benchmark.
+      log-archive-capacity  Explicit 200,000-row archive capacity qualification.
+      log-export-capacity  Explicit 200,000-row export capacity qualification.
       winapp-command-help  Exact Qt command discovery and offline Help regressions.
       issue-362-c1-tree-http Current-SHA disposable gallery tree diagnostics.
       winapp-qt-interactions Exact-SHA native Qt workspace and Photos benchmarks.
@@ -353,6 +364,8 @@ $knownSuites = [
     'winapp-frozen-installer',
     'thumbnail-batch',
     'gallery-request',
+    'log-archive-capacity',
+    'log-export-capacity',
     'php-regression',
     'php-fast',
     'packaging',
@@ -393,6 +406,18 @@ foreach ($suiteIds as $suiteId) {
         exit(2);
     }
 }
+try {
+    $logCapacity = \PhpGallery\Audit\audit_log_capacity_admission(
+        $registry,
+        $suiteIds,
+        $options['suite'],
+        getenv('PHP_GALLERY_AUDIT_CLASS'),
+    );
+} catch (RuntimeException $exception) {
+    fwrite(STDERR, 'BLOCKED ' . $exception->getMessage() . PHP_EOL);
+    exit(2);
+}
+putenv('PHP_GALLERY_AUDIT_CLASS=' . ($logCapacity === null ? 'routine' : 'capacity'));
 
 $startedAt = new DateTimeImmutable('now');
 $startedClock = microtime(true);
@@ -695,7 +720,7 @@ function audit_process_output(array $process): string
  *
  * @param AuditPhpRegistry $registry Central child registries, extension requirements, isolation settings and mandatory child names.
  * @param string $suiteId Complete regression, fast feedback, thumbnail batch
- *     fixtures, focused gallery request paths or database-independent packaging; defaults to complete regression.
+ *     fixtures, focused gallery request paths, packaging or an explicit log capacity suite.
  * @param array{valid:bool,index:?int,total:?int,owner:?string,candidate:?string,error:?string}|null $shard Validated hosted FULL shard context, or null for an unsharded suite.
  * @return AuditPhpTask Normalized child counts, individual timed outcomes and actionable failures; missing requirements block the suite.
  */
@@ -712,6 +737,8 @@ function audit_run_php_regression(
         'gallery-request' => 'Gallery request-path PHP regression',
         'php-fast' => 'PHP regression (fast)',
         'packaging' => 'Production packaging policy and smoke',
+        'log-archive-capacity' => 'Admin log archive capacity',
+        'log-export-capacity' => 'Admin log TXT export capacity',
         default => 'PHP regression',
     };
     if (!is_dir($testDirectory)) {
@@ -730,7 +757,12 @@ function audit_run_php_regression(
     }
 
     $packagingNames = $registry['packaging_tests'] ?? [];
+    $capacity = $registry['log_capacity_tests'][$suiteId] ?? null;
+    $routineWorkloads = array_column($registry['log_capacity_tests'] ?? [], 'routine_workload', 'test');
     $files = match ($suiteId) {
+        'log-archive-capacity', 'log-export-capacity' => [
+            $testDirectory . '/' . $capacity['test'],
+        ],
         'gallery-request' => array_map(
             static fn(string $name): string => $testDirectory . '/' . $name,
             $registry['gallery_request_tests'] ?? [],
@@ -852,11 +884,14 @@ function audit_run_php_regression(
             ];
             continue;
         }
-        $timeout = max(1, min(600, (int) ($requirement['timeout'] ?? 45)));
+        $timeout = max(1, min(
+            AUDIT_PHP_REGRESSION_MAX_TIMEOUT_SECONDS,
+            (int) ($capacity['timeout'] ?? $requirement['timeout'] ?? AUDIT_PHP_COMMAND_TIMEOUT_SECONDS),
+        ));
         $serial = !empty($requirement['serial']);
         $serialCount += $serial ? 1 : 0;
         $jobs[$name] = [
-            'command' => [PHP_BINARY, $file],
+            'command' => $capacity === null ? [PHP_BINARY, $file] : [PHP_BINARY, $file, '--capacity'],
             'timeout' => $timeout,
             'serial' => $serial,
         ];
@@ -883,6 +918,13 @@ function audit_run_php_regression(
         $metricRecord = \PhpGallery\Audit\parse_php_audit_metrics(
             (string) $process['stdout'],
         );
+        if ($capacity !== null && $status === STATUS_PASS
+            && ($metricRecord['metrics']['verified_capacity_rows'] ?? null) !== $capacity['workload']) {
+            $metricRecord = array_replace($metricRecord, [
+                'valid' => false,
+                'error' => 'capacity-verified-row-count',
+            ]);
+        }
         if (!$metricRecord['valid']) {
             $status = STATUS_FAIL;
         }
@@ -973,6 +1015,15 @@ function audit_run_php_regression(
         'workers' => $workers,
         'serial_tests' => $serialCount,
         'tests' => $testResults,
+        'execution_inventory' => array_map(
+            static fn(string $name): array => [
+                'test' => $name,
+                'classification' => $capacity === null ? 'routine' : 'capacity',
+                'arguments' => array_slice($jobs[$name]['command'], 2),
+                'workload' => $capacity['workload'] ?? $routineWorkloads[$name] ?? null,
+            ],
+            array_keys($jobs),
+        ),
     ];
     if ($shard !== null) {
         $details['shard'] = [
@@ -996,7 +1047,8 @@ function audit_run_php_regression(
     // optional SKIPs cannot hide their required individual PASS evidence.
     if (
         (
-            $suiteId === 'packaging'
+            $capacity !== null
+            || $suiteId === 'packaging'
             || $suiteId === 'gallery-request'
             || (
                 $suiteId === 'php-regression'
@@ -1005,11 +1057,16 @@ function audit_run_php_regression(
         )
         && $status === STATUS_PASS
     ) {
-        $required = $suiteId === 'packaging'
+        $required = $capacity !== null ? [$capacity['test']] : ($suiteId === 'packaging'
             ? $packagingNames
             : ($suiteId === 'gallery-request'
                 ? $registry['gallery_request_tests'] ?? null
-                : $registry['hosted_full_required_php_tests'] ?? null);
+                : $registry['hosted_full_required_php_tests'] ?? null));
+        if ($suiteId === 'php-regression' && getenv('GALLERY_WORKFLOW_REQUIRED') === '1') {
+            $databaseRequired = $registry['hosted_full_required_database_php_tests'] ?? null;
+            $required = is_array($required) && is_array($databaseRequired)
+                ? array_merge($required, $databaseRequired) : null;
+        }
         $validRequired =
             is_array($required) && array_is_list($required) && $required !== [];
         if ($validRequired) {
@@ -1040,7 +1097,11 @@ function audit_run_php_regression(
             : (
                 $ownedRequired === []
                     ? []
-                    : missing_required_php_test_passes($task, $ownedRequired)
+                    : missing_required_php_test_passes(
+                        $task,
+                        $ownedRequired,
+                        $capacity === null ? null : $suiteId,
+                    )
             );
         if ($missing !== []) {
             $reason =
@@ -3646,6 +3707,8 @@ function audit_suite_console_label(string $suiteId): string
         'php-regression' => 'PHP regression',
         'thumbnail-batch' => 'Thumbnail batch PHP regression',
         'gallery-request' => 'Gallery request-path PHP regression',
+        'log-archive-capacity' => 'Admin log archive capacity',
+        'log-export-capacity' => 'Admin log TXT export capacity',
         'php-fast' => 'PHP regression (fast)',
         'packaging' => 'Production packaging policy and smoke',
         'production-package' => 'Required production packaging',
@@ -3772,6 +3835,7 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
         'php-fast' => audit_run_php_regression($registry, 'php-fast'),
         'thumbnail-batch' => audit_run_php_regression($registry, 'thumbnail-batch'),
         'gallery-request' => audit_run_php_regression($registry, 'gallery-request'),
+        'log-archive-capacity', 'log-export-capacity' => audit_run_php_regression($registry, $suiteId),
         'packaging' => audit_run_php_regression($registry, 'packaging'),
         'production-package' => audit_run_production_package($registry),
         'runtime-performance' => audit_run_runtime_performance($registry),

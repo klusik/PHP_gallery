@@ -4456,7 +4456,10 @@ recipients, so the parser keeps the compatibility path permanently.
   publication becoming available later, exact lightweight and annotated tag
   identities, byte/digest and release-version binding, same/older stable
   availability, retry checkpoint retention, provider waits and untouched-state
-  release. No test or hosted qualification result is claimed by this record.
+  release. Numeric cURL transport codes remain bounded retry evidence while
+  raw transport messages stay private; 403/429 responses retain their rate-limit
+  classification and provider wait headers. No test or hosted qualification
+  result is claimed by this record.
 - **Usage / support rationale:** Installed-client frequency and host behavior
   are unknown. The 1.8.10 first hop may require a complete published package
   overlay by FTP followed by **Finish FTP update**, preserving configuration,
@@ -5615,6 +5618,10 @@ Evidence owners and live acceptance limits are in
 [ADMIN_IMAGES_PRELOAD.md](ADMIN_IMAGES_PRELOAD.md).
 
 ## Manual cache diagnostic logging (#212)
+
+The historical hosting report for this incident cited 988 GB of disk use.
+That total was supplied by the provider. Category ownership required separate
+filesystem measurements.
 
 Updater status JSON gains an additive diagnostic field with a nonblocking probe
 of the existing worker lock and server-clock checkpoint age. Existing clients

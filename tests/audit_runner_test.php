@@ -92,6 +92,7 @@ use function PhpGallery\Audit\audit_required_suite_pass;
 use function PhpGallery\Audit\audit_delegated_checkout_integrity;
 use function PhpGallery\Audit\render_console_problems;
 use function PhpGallery\Audit\render_markdown_report;
+use function PhpGallery\Audit\audit_log_capacity_admission;
 
 /**
  * Throw when an audit-runner contract is not satisfied.
@@ -106,6 +107,158 @@ function audit_test_assert(bool $condition, string $message): void
         throw new RuntimeException($message);
     }
 }
+
+$capacityCatalog = $registry['log_capacity_tests'] ?? [];
+$profiles = $registry['profiles'] ?? [];
+$root = dirname(__DIR__);
+$capacitySuites = array_keys($capacityCatalog);
+foreach ($capacitySuites as $capacitySuite) {
+    audit_test_assert(
+        audit_log_capacity_admission($registry, [$capacitySuite], $capacitySuite, false)
+            === $capacityCatalog[$capacitySuite],
+        'Each exact standalone log capacity suite must admit only its registered case.',
+    );
+}
+audit_test_assert(
+    ($capacityCatalog['log-archive-capacity']['test'] ?? null)
+        === 'admin_log_archive_scheduler_database_test.php'
+        && ($capacityCatalog['log-export-capacity']['test'] ?? null)
+            === 'admin_log_export_job_load_test.php',
+    'Capacity ownership must retain the exact short archive and export fixture names.',
+);
+foreach ($profiles as $profileName => $profileSuites) {
+    audit_test_assert(
+        array_intersect($profileSuites, $capacitySuites) === [],
+        'Normal profile ' . $profileName . ' must not contain a log capacity suite.',
+    );
+    foreach ($capacitySuites as $capacitySuite) {
+        $profileWithCapacity = $registry;
+        $profileWithCapacity['profiles'][$profileName][] = $capacitySuite;
+        try {
+            audit_log_capacity_admission(
+                $profileWithCapacity,
+                $profileWithCapacity['profiles'][$profileName],
+                null,
+                false,
+            );
+            audit_test_assert(false, 'Registering a capacity suite in any profile must fail.');
+        } catch (RuntimeException $exception) {
+            audit_test_assert(
+                str_contains($exception->getMessage(), 'cannot be included'),
+                'Capacity profile rejection must identify the profile ownership violation.',
+            );
+        }
+    }
+}
+
+$capacityAdmissionMustReject = static function (
+    array $catalog,
+    array $suites,
+    ?string $explicitSuite,
+    string|false $parentClass,
+    string $reason,
+) use ($registry): void {
+    $rejected = false;
+    try {
+        audit_log_capacity_admission(
+            array_replace($registry, ['log_capacity_tests' => $catalog]),
+            $suites,
+            $explicitSuite,
+            $parentClass,
+        );
+    } catch (RuntimeException) {
+        // The malformed or nested request must stop before any child can be scheduled.
+        $rejected = true;
+    }
+    audit_test_assert($rejected, $reason);
+};
+$duplicatedCapacityCatalog = $capacityCatalog;
+$duplicatedCapacityCatalog['log-export-capacity']['test'] =
+    $duplicatedCapacityCatalog['log-archive-capacity']['test'];
+$capacityAdmissionMustReject(
+    $duplicatedCapacityCatalog,
+    ['log-archive-capacity'],
+    'log-archive-capacity',
+    false,
+    'Duplicate capacity fixture ownership must be rejected.',
+);
+$malformedCapacityCatalog = $capacityCatalog;
+$malformedCapacityCatalog['log-archive-capacity']['test'] = '../admin_log_archive_test.php';
+$capacityAdmissionMustReject(
+    $malformedCapacityCatalog,
+    ['log-archive-capacity'],
+    'log-archive-capacity',
+    false,
+    'Malformed capacity fixture names must be rejected.',
+);
+foreach (['routine', 'capacity', 'unknown-class'] as $nestedClass) {
+    $capacityAdmissionMustReject(
+        $capacityCatalog,
+        ['log-archive-capacity'],
+        'log-archive-capacity',
+        $nestedClass,
+        'Nested or malformed audit classes must not admit explicit capacity work.',
+    );
+}
+
+$previousAuditClass = getenv('PHP_GALLERY_AUDIT_CLASS');
+try {
+    putenv('PHP_GALLERY_AUDIT_CLASS=routine');
+    foreach ([
+        ['log-archive-capacity', 'admin_log_archive_scheduler_database_test.php'],
+        ['log-export-capacity', 'admin_log_export_job_load_test.php'],
+    ] as [$capacitySuite, $fixtureName]) {
+        $blockedAudit = \PhpGallery\Audit\run_process(
+            [PHP_BINARY, $root . '/scripts/audit.php', '--suite=' . $capacitySuite, '--no-report'],
+            $root,
+            10,
+        );
+        audit_test_assert(
+            $blockedAudit['exit_code'] === 2
+                && str_contains($blockedAudit['stderr'], 'BLOCKED Log capacity requires'),
+            'Routine audit invocation must reject ' . $capacitySuite . ' before scheduling its fixture.',
+        );
+        $blockedFixture = \PhpGallery\Audit\run_process(
+            [PHP_BINARY, $root . '/tests/' . $fixtureName, '--capacity'],
+            $root,
+            10,
+        );
+        audit_test_assert(
+            $blockedFixture['exit_code'] === 2
+                && str_contains($blockedFixture['stderr'], 'unavailable inside a routine audit child'),
+            'Routine class marker must reject ' . $fixtureName . ' --capacity before database setup.',
+        );
+    }
+} finally {
+    putenv($previousAuditClass === false
+        ? 'PHP_GALLERY_AUDIT_CLASS'
+        : 'PHP_GALLERY_AUDIT_CLASS=' . $previousAuditClass);
+}
+
+$workflowSource = str_replace(
+    "\r\n",
+    "\n",
+    (string) file_get_contents($root . '/.github/workflows/gallery-workflows.yml'),
+);
+$auditRunnerSource = str_replace(
+    "\r\n",
+    "\n",
+    (string) file_get_contents($root . '/scripts/audit.php'),
+);
+audit_test_assert(
+    str_contains($auditRunnerSource, "'classification' => \$capacity === null ? 'routine' : 'capacity'")
+        && str_contains($auditRunnerSource, "'arguments' => array_slice(\$jobs[\$name]['command'], 2)"),
+    'Execution inventory must retain the effective child classification and exact arguments.',
+);
+audit_test_assert(
+    str_contains($workflowSource, "group: gallery-qualification-\${{ github.workflow }}-\${{ github.ref }}-\${{ inputs.log_capacity != '' && format('log-capacity-{0}', inputs.log_capacity) || inputs.advisory_macos && 'macos-advisory' || 'required' }}")
+        && str_contains($workflowSource, "  log-capacity:\n    needs: capacity-input-check")
+        && str_contains($workflowSource, "if report.get('status') != 'PASS':")
+        && str_contains($workflowSource, "inventory = (task.get('details') or {}).get('execution_inventory')")
+        && str_contains($workflowSource, "child.get('classification') != 'capacity'")
+        && str_contains($workflowSource, "child.get('arguments') != ['--capacity']"),
+    'Protected capacity workflow must own a distinct joined job and verify the actual PASS report evidence.',
+);
 
 $actualNodeFiles = glob(__DIR__ . '/*_test.mjs') ?: [];
 $actualNodeNames = array_map('basename', $actualNodeFiles);
@@ -1234,6 +1387,35 @@ audit_test_assert(
     missing_required_php_test_passes($galleryRequestFixture, $galleryRequestNames) === [],
     'The focused suite ID must accept complete individual PASS evidence.',
 );
+foreach ($capacityCatalog as $capacitySuite => $case) {
+    $capacityChild = $case['test'];
+    $capacityFixture = $mandatoryFixture;
+    $capacityFixture['id'] = $capacitySuite;
+    $capacityFixture['details']['tests'] = [[
+        'name' => $capacityChild,
+        'status' => 'PASS',
+        'exit_code' => 0,
+        'timed_out' => false,
+    ]];
+    $capacityFixture['counts']['passed'] = 1;
+    $capacityFixture['counts']['total'] = 1;
+    audit_test_assert(
+        missing_required_php_test_passes($capacityFixture, [$capacityChild], $capacitySuite) === [],
+        'The registered capacity suite must accept a verified PASS from its mandatory child.',
+    );
+    audit_test_assert(
+        missing_required_php_test_passes($capacityFixture, [$capacityChild]) === [$capacityChild]
+            && missing_required_php_test_passes($capacityFixture, [$capacityChild], 'php-regression')
+                === [$capacityChild],
+        'A capacity result cannot satisfy routine coverage or a different suite identity.',
+    );
+    $capacityFixture['details']['tests'][0]['exit_code'] = 1;
+    audit_test_assert(
+        missing_required_php_test_passes($capacityFixture, [$capacityChild], $capacitySuite)
+            === [$capacityChild],
+        'A capacity child must exit successfully even when its report claims PASS.',
+    );
+}
 $missingGalleryRequest = $galleryRequestFixture;
 array_pop($missingGalleryRequest['details']['tests']);
 $missingGalleryRequest['counts']['passed']--;
@@ -1273,6 +1455,15 @@ $generalRequired = $registry['hosted_full_required_php_tests'] ?? null;
 audit_test_assert(
     $generalRequired === ['runtime_module_plan_test.php'],
     'Hosted PHP regressions must retain their required PHP-specific module owner after independent packaging moves.',
+);
+audit_test_assert(
+    ($registry['hosted_full_required_database_php_tests'] ?? null) === [
+        'admin_log_archive_crash_recovery_test.php',
+        'admin_log_archive_retention_db_test.php',
+        'admin_log_archive_scheduler_database_test.php',
+        'admin_log_export_job_load_test.php',
+    ] && php_source_contains($runnerSource, "getenv('GALLERY_WORKFLOW_REQUIRED') === '1'"),
+    'Hosted database workflows must require real archive and full export results.',
 );
 $generalFixture = $mandatoryFixture;
 $generalFixture['details']['tests'] = [$generalFixture['details']['tests'][0]];
@@ -1328,7 +1519,7 @@ audit_test_assert(
         && php_source_contains(
             $runnerSource,
             $isParallelAuditContract
-                ? 'missing_required_php_test_passes($task, $ownedRequired)'
+                ? 'missing_required_php_test_passes($task, $ownedRequired, $capacity === null ? null : $suiteId,)'
                 : 'missing_required_php_test_passes($task, $required)',
         ),
     'The existing central hosted full PHP runner must enforce structured required general child PASS.',

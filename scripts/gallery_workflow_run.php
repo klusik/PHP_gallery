@@ -50,8 +50,13 @@ $exit = 0;
 $stage = 'prerequisites';
 try {
     $mode = (string) ($argv[1] ?? '');
+    $capacitySuite = match ($mode) {
+        '--log-capacity=archive' => 'log-archive-capacity',
+        '--log-capacity=export' => 'log-export-capacity',
+        default => null,
+    };
     check(
-        in_array(
+        $capacitySuite !== null || in_array(
             $mode,
             [
                 '--development',
@@ -64,7 +69,7 @@ try {
             ],
             true,
         ),
-        'Choose development checks, route probes, or a central audit profile.',
+        'Choose development checks, route probes, a central audit profile, or an explicit log capacity suite.',
     );
     $routeProbeLabel = '';
     if ($mode === '--route-probes') {
@@ -163,18 +168,21 @@ try {
             'Every selected gallery request-path child must produce an unambiguous PASS.',
         );
         echo "PASS gallery workflow central gallery request-path suite completed\n";
-    } elseif ($mode === '--audit-php-regression') {
+    } elseif ($mode === '--audit-php-regression' || $capacitySuite !== null) {
         // A missing owned DB fixture must fail rather than silently skip its
         // required workflow children. The central audit remains the only
         // selector and reporter; this mode never selects the WinApp suite.
         putenv('GALLERY_WORKFLOW_REQUIRED=1');
-        $stage = 'central PHP regression suite';
+        $suite = $capacitySuite ?? 'php-regression';
+        $stage = 'central ' . $suite . ' suite';
         $fixture->run(
-            [PHP_BINARY, __DIR__ . '/audit.php', '--suite=php-regression'],
+            [PHP_BINARY, __DIR__ . '/audit.php', '--suite=' . $suite],
             GALLERY_WORKFLOW_CENTRAL_AUDIT_TIMEOUT_SECONDS,
             $stage,
         );
-        echo "PASS gallery workflow central PHP regression completed\n";
+        echo $capacitySuite === null
+            ? "PASS gallery workflow central PHP regression completed\n"
+            : 'PASS gallery workflow central ' . $suite . " completed\n";
     } else {
         // The existing PHP regression suite discovers the PHP workflow tests and the real DB races.
         // No parallel test orchestrator and no direct invocation of the existing concurrency suite.

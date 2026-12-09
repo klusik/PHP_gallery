@@ -109,19 +109,21 @@ export function verifyFeatureOwners(repository,execution,retained,call) {
  * @param {Set<string>} expected Expected required and control job names.
  * @param {number} runId Current authenticated integration run ID.
  * @param {number} attempt Current authenticated integration run attempt.
- * @returns {void} Admits the known skipped optional job and rejects any other unexpected row.
+ * @returns {void} Admits known skipped placeholders and rejects any unexpected execution.
  */
 export function verifyFeatureJobInventory(jobs,expected,runId,attempt) {
     const unexpected=jobs.filter(job=>!expected.has(job.name));
-    if (unexpected.length===0) return;
-
-    // An unselected #445 workflow call leaves one skipped provider row.
-    const [optional]=unexpected;
-    if (unexpected.length!==1 || optional.name!=='Issue 445 exact prepared WinApp evidence'
-        || optional.run_id!==runId || optional.run_attempt!==attempt
-        || optional.workflow_name!=='Integrate into develop'
-        || optional.status!=='completed' || optional.conclusion!=='skipped') {
-        throw new Error('BLOCKED unexpected native feature qualification job.');
+    const skippedPlaceholders=new Set([
+        'Issue 445 exact prepared WinApp evidence',
+        'Develop integration / Validate isolated capacity dispatch',
+        'Develop integration / Log capacity ${{ matrix.owner }} / ${{ matrix.engine.slug }}',
+    ]);
+    for (const job of unexpected) {
+        if (!skippedPlaceholders.delete(job.name) || job.run_id!==runId || job.run_attempt!==attempt
+            || job.workflow_name!=='Integrate into develop'
+            || job.status!=='completed' || job.conclusion!=='skipped') {
+            throw new Error('BLOCKED unexpected native feature qualification job: '+job.name);
+        }
     }
 }
 

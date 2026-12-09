@@ -14,7 +14,7 @@ namespace Gallery\Services;
 
 /**
  * Report actual automatic progress or a safe deferral without per-file or idle log noise.
- * @param array{phase?:string,bytes?:int,removed?:int,bytes_removed?:int,pending_bytes?:int,errors?:int,blocked?:int|bool,regions_total?:int,regions_completed?:int,regions_working?:int} $state Committed aggregate evidence; omitted fields stay absent for an admission refusal.
+ * @param array{phase?:string,bytes?:int,removed?:int,bytes_removed?:int,pending_bytes?:int,errors?:int,blocked?:int|bool,historical_errors?:int,historical_blocked?:int,regions_total?:int,regions_completed?:int,regions_working?:int} $state Committed active and historical aggregate evidence; omitted fields stay absent for an admission refusal.
  * @param bool $progressed Whether this burst changed a durable cursor, observation, phase or removal receipt.
  * @param string $reason Owner-controlled outcome enum, never an exception message or request value.
  * @return void Publishes at most one status attempt per five minutes; logging cannot alter the worker outcome or authorize deletion.
@@ -67,6 +67,8 @@ function cache_lifecycle_log_activity(
             'pending_bytes',
             'errors',
             'blocked',
+            'historical_errors',
+            'historical_blocked',
             'regions_total',
             'regions_completed',
             'regions_working',

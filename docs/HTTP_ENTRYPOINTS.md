@@ -22,7 +22,7 @@
 #   MIT License (see LICENSE file in repository)
 #
 # Last Updated:
-#   2026-10-05
+#   2026-12-09
 
 # HTTP entrypoints and internal paths
 
@@ -113,6 +113,22 @@ trees. A later public route component with one of those words, such as
 URL
 rewrites continues to support direct query-string requests through `index.php`.
 
+## Generated public SEO URLs
+
+The public query allowlist and generated URL details are maintained in
+[`SEO_PUBLIC_URL_CONTRACTS.md`](SEO_PUBLIC_URL_CONTRACTS.md). In particular,
+tag pagination emits one canonical `tag_gallery_page` value for pages above 1,
+omits it on page 1, and accepts only decimal values from 1 through 1,000,000.
+The public request guard applies the same query decision to GET and HEAD.
+`source_gallery_id` belongs to Smart Gallery filtering and its related map and
+lightbox data routes; it is not a public physical-gallery query parameter.
+
+The contracts reference also records how path/query builders and HTML, JSON-LD
+and sitemap output are encoded. Dashboard expected-refusal counts are explicit
+lower bounds from bounded incident summaries, with fixed reason counters and
+an opt-out preference. Raw visitor query strings are not recorded, so current
+telemetry cannot establish the historical source of malformed parameter names.
+
 The updater's standalone CLI entrypoint may be scheduled by an external
 hosting cron at five-minute intervals. It honors the interval persisted in
 Admin > Updates (300 seconds by default; choices: 300/900/1800/3600), skips
@@ -120,8 +136,8 @@ disabled or beta automatic discovery, and continues bounded background work
 without treating every invocation as a new GitHub API check. A sample crontab
 entry is
 `*/5 * * * * /path/to/php /path/to/gallery/scripts/application_update.php --time-budget=8`.
-The hosting provider must supply the real PHP path and support cron; the CLI
-script is not a public HTTP endpoint.
+Verify that cron is available and use the PHP executable configured for the
+job. Run the script through PHP CLI.
 
 The production/operator CLI commands include `scripts/application_update.php`,
 `scripts/create_admin.php`, `scripts/generate_manifest.php`,

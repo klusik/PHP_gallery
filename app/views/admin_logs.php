@@ -8,11 +8,12 @@
  * Module Type: View
  *
  * Purpose:
- *   Renders Admin log page chrome and the live-log filter/results workspace.
+ *   Renders Admin log pages, archive policy/status and live-log workspaces.
  *
  * Responsibilities:
  *   - Render the shared Admin log heading and subsection navigation
  *   - Render controller-prepared live-log filters and result table shell
+ *   - Render bounded archive policy status and segment navigation
  *   - Render presentation-only empty state markup for AJAX responses
  *
  * Author:
@@ -276,6 +277,39 @@ function view_render_admin_logs_live(array $viewModel): void
         echo '<div class="notice">' . e($notice) . '</div>';
     }
 
+    $exportJobs = array_values((array) ($viewModel['export_jobs'] ?? []));
+    if ($exportJobs !== []) {
+        echo '<section class="panel admin-log-export-jobs"><h2>'
+            . e((string) ($labels['complete_exports'] ?? 'Complete TXT exports'))
+            . '</h2><ul>';
+        foreach ($exportJobs as $job) {
+            if (!is_array($job)) {
+                continue;
+            }
+            $jobId = (string) ($job['id'] ?? '');
+            $jobStatus = (string) ($job['status'] ?? 'unknown');
+            $progress = max(0, (int) ($job['written_rows'] ?? 0));
+            $expected = max(0, (int) ($job['expected_rows'] ?? 0));
+            echo '<li><strong>' . e(ucfirst($jobStatus)) . '</strong> — '
+                . e((string) $progress) . ' / ' . e((string) $expected)
+                . ' records';
+            if (!empty($job['download_ready'])
+                && preg_match('/^[a-f0-9]{32}$/D', $jobId) === 1) {
+                echo ' <a href="'
+                    . e((string) ($viewModel['export_job_download_url'] ?? ''))
+                    . (str_contains((string) ($viewModel['export_job_download_url'] ?? ''), '?') ? '&' : '?')
+                    . 'job_id=' . rawurlencode($jobId) . '">'
+                    . e((string) ($labels['download_complete'] ?? 'Download complete TXT'))
+                    . '</a>';
+            } elseif (($job['error_code'] ?? '') !== '') {
+                echo ' <span class="muted">'
+                    . e((string) ($job['error_code'] ?? '')) . '</span>';
+            }
+            echo '</li>';
+        }
+        echo '</ul></section>';
+    }
+
     echo
         '<section class="panel admin-log-filters-panel"><div class="admin-log-filters-header"><h2>'
             . e((string) ($labels['filters'] ?? 'Filters'))
@@ -283,6 +317,10 @@ function view_render_admin_logs_live(array $viewModel): void
             . e((string) ($urls['export_all_zip'] ?? ''))
             . '">'
             . e((string) ($labels['export_all_zip'] ?? 'Export all logs ZIP'))
+            . '</a><a class="button secondary" href="'
+            . e((string) ($urls['export_diagnostic'] ?? ''))
+            . '">'
+            . e((string) ($labels['export_diagnostic'] ?? 'Download diagnostic summary'))
             . '</a><span class="admin-log-filter-state" data-admin-log-live-state aria-live="polite"></span></div></div><form method="get" action="'
             . e((string) ($urls['index'] ?? ''))
             . '" class="admin-log-filter-grid" data-admin-log-filter-form data-admin-log-live-url="'
@@ -496,6 +534,24 @@ function view_render_admin_logs_live(array $viewModel): void
             . e($labels['save_logs'])
             . '" aria-label="'
             . e($labels['save_logs'])
+            . '">'
+            . view_render_admin_log_icon('save')
+            . '</button>';
+    echo
+        '<button type="submit" name="complete_export" value="1" form="admin-log-bulk-form" formaction="'
+            . e((string) ($urls['export_text'] ?? ''))
+            . '" class="button secondary" data-admin-log-save-selection title="'
+            . e((string) ($labels['complete_export'] ?? 'Queue complete TXT export'))
+            . '">'
+            . e((string) ($labels['complete_export'] ?? 'Queue complete TXT export'))
+            . '</button>';
+    echo
+        '<button type="submit" name="diagnostic" value="selection" form="admin-log-bulk-form" formaction="'
+            . e((string) ($urls['export_text'] ?? ''))
+            . '" formtarget="_blank" class="admin-log-icon-button secondary" data-admin-log-save-selection title="'
+            . e((string) ($labels['save_diagnostic'] ?? 'Save diagnostic summary'))
+            . '" aria-label="'
+            . e((string) ($labels['save_diagnostic'] ?? 'Save diagnostic summary'))
             . '">'
             . view_render_admin_log_icon('save')
             . '</button>';
@@ -1069,149 +1125,38 @@ function view_render_admin_log_archive_panel(array $viewModel): void
                     . '">'
                     . e((string) ($labels['download_zip'] ?? 'Download ZIP'))
                     . '</a>';
-            echo
-                '<form method="post" action="'
-                    . e($maintenanceUrl)
-                    . '" class="admin-log-archive-delete-form">'
-                    . $csrfHtml;
-            echo
-                '<input type="hidden" name="action" value="delete_archive"><input type="hidden" name="date" value="'
-                    . e((string) ($item['date'] ?? ''))
-                    . '">';
-            echo
-                '<button type="submit" class="secondary danger" onclick="return confirm('
-                    . e((string) ($item['delete_confirm_json'] ?? '""'))
-                    . ');">'
-                    . e((string) ($labels['delete'] ?? 'Delete'))
-                    . '</button>';
-            echo '</form></div></td></tr>';
+            if (!empty($item['segmented'])) {
+                echo '<a class="button secondary" href="'
+                    . e((string) ($item['browse_segments_url'] ?? ''))
+                    . '">' . e((string) ($labels['browse_segments'] ?? 'Browse segments'))
+                    . ' (' . max(0, (int) ($item['segment_count'] ?? 0)) . ')</a>';
+            } else {
+                echo
+                    '<form method="post" action="'
+                        . e($maintenanceUrl)
+                        . '" class="admin-log-archive-delete-form">'
+                        . $csrfHtml;
+                echo
+                    '<input type="hidden" name="action" value="delete_archive"><input type="hidden" name="date" value="'
+                        . e((string) ($item['date'] ?? ''))
+                        . '">';
+                echo
+                    '<button type="submit" class="secondary danger" onclick="return confirm('
+                        . e((string) ($item['delete_confirm_json'] ?? '""'))
+                        . ');">'
+                        . e((string) ($labels['delete'] ?? 'Delete'))
+                        . '</button>';
+                echo '</form>';
+            }
+            echo '</div></td></tr>';
         }
         echo '</tbody></table></div>';
     }
     echo $paginationHtml;
     echo '</section>';
-
-    echo
-        '<aside class="panel admin-log-archive-panel admin-log-archive-sidebar">';
-    echo
-        '<h2>'
-            . e(
-                (string) (
-                    $labels['maintenance_title']
-                    ?? 'Planned Admin log maintenance'
-                ),
-            )
-            . '</h2>';
-
-    if (empty($viewModel['zip_available'])) {
-        echo
-            '<div class="notice">'
-                . e((string) ($labels['zip_unavailable'] ?? ''))
-                . '</div>';
-    }
-
-    echo '<div class="admin-log-archive-controls">';
-    echo
-        '<form method="post" action="'
-            . e($maintenanceUrl)
-            . '" class="admin-log-archive-retention-form">'
-            . $csrfHtml;
-    echo '<input type="hidden" name="action" value="save_retention">';
-    echo
-        '<label><span>'
-            . e((string) ($labels['keep_live_logs'] ?? 'Keep live logs'))
-            . '</span><select name="retention_days">';
-    foreach ($retentionOptions as $option) {
-        if (!is_array($option)) {
-            continue;
-        }
-        $days = (int) ($option['days'] ?? 0);
-        echo
-            '<option value="'
-                . $days
-                . '"'
-                . ($retentionDays === $days ? ' selected' : '')
-                . '>'
-                . e((string) ($option['label'] ?? ''))
-                . '</option>';
-    }
-    echo
-        '</select></label><button type="submit" class="secondary">'
-            . e((string) ($labels['save_retention'] ?? 'Save retention'))
-            . '</button></form>';
-
-    echo
-        '<form method="post" action="'
-            . e($maintenanceUrl)
-            . '" class="admin-log-archive-run-form">'
-            . $csrfHtml;
-    echo '<input type="hidden" name="action" value="run_now">';
-    echo
-        '<button type="submit">'
-            . e((string) ($labels['run_now'] ?? 'Run maintenance cycle now'))
-            . '</button>';
-    echo '</form>';
-    echo '</div>';
-
-    echo '<dl class="admin-log-archive-metrics">';
-    echo
-        '<div><dt>'
-            . e((string) ($labels['live_retention'] ?? 'Live retention'))
-            . '</dt><dd>'
-            . e((string) ($metrics['retention'] ?? ''))
-            . '</dd></div>';
-    echo
-        '<div><dt>'
-            . e((string) ($labels['archived_zips'] ?? 'Archived ZIPs'))
-            . '</dt><dd>'
-            . e((string) ($metrics['count'] ?? '0'))
-            . '</dd></div>';
-    echo
-        '<div><dt>'
-            . e((string) ($labels['storage'] ?? 'Archive storage'))
-            . '</dt><dd>'
-            . e((string) ($metrics['storage'] ?? ''))
-            . '</dd></div>';
-    echo
-        '<div><dt>'
-            . e((string) ($labels['oldest'] ?? 'Oldest archive'))
-            . '</dt><dd>'
-            . e((string) ($metrics['oldest'] ?? ''))
-            . '</dd></div>';
-    echo
-        '<div><dt>'
-            . e((string) ($labels['newest'] ?? 'Newest archive'))
-            . '</dt><dd>'
-            . e((string) ($metrics['newest'] ?? ''))
-            . '</dd></div>';
-    echo
-        '<div><dt>'
-            . e((string) ($labels['next_check'] ?? 'Next automatic check'))
-            . '</dt><dd>'
-            . e((string) ($metrics['next_check'] ?? ''))
-            . '</dd></div>';
-    echo '</dl>';
-
-    if (!empty($viewModel['last_summary'])) {
-        echo
-            '<p class="muted admin-log-archive-last-result">'
-                . e((string) $viewModel['last_summary'])
-                . '</p>';
-    }
-
-    echo
-        '<details class="admin-log-archive-help"><summary>'
-            . e((string) ($labels['details'] ?? 'Details'))
-            . '</summary>';
-    echo
-        '<p class="muted">'
-            . e((string) ($labels['maintenance_intro'] ?? ''))
-            . '</p>';
-    echo
-        '<p class="muted">'
-            . e((string) ($labels['policy'] ?? ''))
-            . '</p></details>';
-    echo '</aside>';
+    view_render_admin_log_archive_policy(
+        (array) ($viewModel['policy'] ?? []),
+    );
 
     echo '</div>';
 }

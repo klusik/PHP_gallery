@@ -42,16 +42,16 @@ namespace Gallery\Services;
 
 use function Gallery\Core\request_data;
 use function Gallery\Models\admin_log_archive_model_day_snapshot;
-use function Gallery\Models\admin_log_archive_model_delete_verified_batch;
 use function Gallery\Models\admin_log_archive_model_oldest_eligible_created_at;
 use function Gallery\Models\admin_log_archive_model_eligible_summary;
-use function Gallery\Models\admin_log_archive_model_remaining_rows;
 use function Gallery\Models\admin_log_archive_model_row_batch;
 use DateTimeImmutable;
 use RuntimeException;
 use Throwable;
 use ZipArchive;
 use function Gallery\Core\now_sql;
+
+require_once __DIR__ . '/admin_log_archive_admission.php';
 
 /**
  * Select the default live-retention period for Admin logs.
@@ -79,6 +79,14 @@ const ADMIN_LOG_ARCHIVE_RETENTION_OPTIONS = [2, 7, 30, 90, 0];
  * Rationale: keep routine archival checks on a daily cadence.
  */
 const ADMIN_LOG_ARCHIVE_INTERVAL_SECONDS = 86400;
+
+/**
+ * Limit the maintenance work requested by one archive opportunity.
+ * Type: float. Units: seconds. Scope: a direct Admin archive opportunity.
+ * Consumers: orphan scan, archive work and verified deletion.
+ * Rationale: share a short budget across cleanup and archive phases.
+ */
+const ADMIN_LOG_ARCHIVE_MAINTENANCE_SLICE_SECONDS = 5.0;
 
 /**
  * Retry soon when eligible archive backlog remains after a bounded slice.
@@ -126,6 +134,14 @@ const ADMIN_LOG_ARCHIVE_DELETE_BATCH_SIZE = 2000;
 const ADMIN_LOG_ARCHIVE_LIST_PAGE_SIZE = 50;
 
 /**
+ * Bound the number of dates retained for the archive browser.
+ * Type: int. Units: indexed days. Scope: the cached Admin archive browser.
+ * Consumers: last-pass archive listing and newly published day receipts.
+ * Rationale: let Admin browse approximately a year of recent history without scanning large directories.
+ */
+const ADMIN_LOG_ARCHIVE_INDEX_DAYS = 366;
+
+/**
  * Name the exclusive lock file used by archive maintenance.
  * Type: string. Units: filename within the service state directory.
  * Scope: one installation's Admin log archive worker.
@@ -142,6 +158,14 @@ const ADMIN_LOG_ARCHIVE_LOCK_FILE = 'admin-log-archive-maintenance.lock';
  * Rationale: retain scheduling progress across PHP requests.
  */
 const ADMIN_LOG_ARCHIVE_STATE_FILE = 'admin-log-archive-maintenance-state.json';
+
+/**
+ * Bound the bytes of durable archive scheduler metadata.
+ * Type: int. Units: bytes. Scope: one maintenance checkpoint and scratch.
+ * Consumers: Admin status, scheduler and recovery.
+ * Rationale: hold bounded job/cursor evidence without admitting unbounded control data.
+ */
+const ADMIN_LOG_ARCHIVE_STATE_BYTES = 262144;
 
 /**
  * Identify the archive manifest format written by this service.
@@ -198,16 +222,11 @@ function admin_log_archive_retention_days(): int
  */
 function admin_log_archive_set_retention_days(int $days): int
 {
-    $normalized = admin_log_archive_normalize_retention_days($days);
-    set_app_setting('admin_log_retention_days', (string) $normalized);
-
-    $state = admin_log_archive_state();
-    $state['next_run_at'] = $normalized === 0
-        ? time() + ADMIN_LOG_ARCHIVE_INTERVAL_SECONDS
-        : 0;
-    $state['retention_days'] = $normalized;
-    admin_log_archive_write_state($state);
-    return $normalized;
+    $result = admin_log_archive_save_policy($days, null, false, null, null);
+    if (!$result['ok']) {
+        throw new RuntimeException('Admin log archive policy is busy.');
+    }
+    return (int) $result['retention_days'];
 }
 
 /**
@@ -237,6 +256,9 @@ function admin_log_archive_root_dir(): string
 function admin_log_archive_ensure_root_dir(): string
 {
     $root = admin_log_archive_root_dir();
+    if (is_link(dirname($root)) || is_link($root)) {
+        throw new RuntimeException('Admin log archive storage path is redirected.');
+    }
     if (!is_dir($root) && !@mkdir($root, 0775, true) && !is_dir($root)) {
         throw new RuntimeException(
             'Unable to create the Admin log archive directory.',
@@ -305,8 +327,8 @@ function admin_log_archive_state(): array
         return [];
     }
 
-    $json = @file_get_contents($path);
-    if (!is_string($json) || trim($json) === '') {
+    $json = @file_get_contents($path, false, null, 0, ADMIN_LOG_ARCHIVE_STATE_BYTES + 1);
+    if (!is_string($json) || strlen($json) > ADMIN_LOG_ARCHIVE_STATE_BYTES || trim($json) === '') {
         return [];
     }
     $decoded = json_decode($json, true);
@@ -322,23 +344,28 @@ function admin_log_archive_state(): array
 function admin_log_archive_write_state(array $state): void
 {
     $path = admin_log_archive_state_path();
-    $directory = dirname($path);
-    $temporary = tempnam($directory, 'admin-log-archive-state-');
-    if ($temporary === false) {
+    $temporary = $path . '.tmp';
+    $lockPath = $path . '.lock';
+    if (is_link($path) || is_link($temporary) || is_link($lockPath)) {
+        throw new RuntimeException('Archive maintenance state path is redirected.');
+    }
+    $lock = @fopen($lockPath, 'c');
+    if ($lock === false) {
         throw new RuntimeException(
-            'Unable to allocate the Admin log archive maintenance state file.',
+            'Unable to open the Admin log archive maintenance state lock.',
         );
     }
 
     try {
+        if (!@flock($lock, LOCK_EX | LOCK_NB)) {
+            throw new RuntimeException('Archive maintenance state is busy.');
+        }
         $json = json_encode(
             $state,
             JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
         );
-        if (
-            $json === false
-            || @file_put_contents($temporary, $json . "\n", LOCK_EX) === false
-        ) {
+        if ($json === false || strlen($json) + 1 > ADMIN_LOG_ARCHIVE_STATE_BYTES
+            || @file_put_contents($temporary, $json . "\n") !== strlen($json) + 1) {
             throw new RuntimeException(
                 'Unable to write the Admin log archive maintenance state.',
             );
@@ -349,9 +376,7 @@ function admin_log_archive_write_state(array $state): void
             );
         }
     } finally {
-        if (is_file($temporary)) {
-            @unlink($temporary);
-        }
+        fclose($lock);
     }
 }
 
@@ -410,6 +435,11 @@ function admin_log_archive_path(
         . substr($date, 0, 4)
         . DIRECTORY_SEPARATOR
         . substr($date, 5, 2);
+    if (is_link($root) || is_link(dirname($root))
+        || is_link(dirname($directory)) || is_link($directory)
+    ) {
+        throw new RuntimeException('Admin log archive date path is redirected.');
+    }
     if (
         $ensureDirectory
         && !is_dir($directory)
@@ -574,25 +604,25 @@ function admin_log_archive_write_html_header(
         'PHP Gallery Admin Logs {date}',
         ['date' => (string) ($snapshot['date'] ?? '')],
     );
-    fwrite(
+    admin_log_archive_write_bounded_fragment(
         $handle,
         '<!doctype html><html lang="'
             . admin_log_archive_html_escape($language)
             . '"><head><meta charset="utf-8">',
     );
-    fwrite(
+    admin_log_archive_write_bounded_fragment(
         $handle,
         '<meta name="viewport" content="width=device-width,initial-scale=1">',
     );
-    fwrite(
+    admin_log_archive_write_bounded_fragment(
         $handle,
         '<title>' . admin_log_archive_html_escape($title) . '</title>',
     );
-    fwrite(
+    admin_log_archive_write_bounded_fragment(
         $handle,
         '<style>body{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;margin:0;background:#f4f5f7;color:#17191c}main{max-width:1400px;margin:0 auto;padding:24px}header{margin-bottom:24px}.meta{color:#5b616b}.log{background:#fff;border:1px solid #d9dde3;border-radius:10px;padding:16px;margin:0 0 14px}.log h2{font-size:1rem;margin:0 0 10px;overflow-wrap:anywhere}.fields{display:grid;grid-template-columns:minmax(150px,220px) minmax(0,1fr);gap:6px 14px;margin:0}.fields dt{font-weight:700}.fields dd{margin:0;overflow-wrap:anywhere}.message,.context{white-space:pre-wrap;overflow-wrap:anywhere;background:#f7f8fa;border:1px solid #e2e5e9;border-radius:7px;padding:10px}.context{overflow:auto}code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}@media(max-width:700px){main{padding:12px}.fields{grid-template-columns:1fr}.fields dd{margin-bottom:8px}}</style>',
     );
-    fwrite(
+    admin_log_archive_write_bounded_fragment(
         $handle,
         '</head><body><main><header><h1>'
             . admin_log_archive_html_escape(t(
@@ -602,7 +632,7 @@ function admin_log_archive_write_html_header(
             ))
             . '</h1>',
     );
-    fwrite(
+    admin_log_archive_write_bounded_fragment(
         $handle,
         '<p class="meta">'
             . admin_log_archive_html_escape(t(
@@ -645,7 +675,7 @@ function admin_log_archive_write_html_entry(
         $contextJson = (string) ($entry['context_json'] ?? '');
     }
 
-    fwrite(
+    admin_log_archive_write_bounded_fragment(
         $handle,
         '<article class="log"><h2>#'
             . $index
@@ -692,7 +722,7 @@ function admin_log_archive_write_html_entry(
             $entry['resolution_note'] ?? '',
     ];
     foreach ($fields as $label => $value) {
-        fwrite(
+        admin_log_archive_write_bounded_fragment(
             $handle,
             '<dt>'
                 . admin_log_archive_html_escape($label)
@@ -701,7 +731,7 @@ function admin_log_archive_write_html_entry(
                 . '</dd>',
         );
     }
-    fwrite(
+    admin_log_archive_write_bounded_fragment(
         $handle,
         '</dl><h3>'
             . admin_log_archive_html_escape(t(
@@ -734,8 +764,8 @@ function admin_log_archive_write_day_files(
     string $jsonPath,
     string $htmlPath,
 ): int {
-    $jsonHandle = fopen($jsonPath, 'wb');
-    $htmlHandle = fopen($htmlPath, 'wb');
+    $jsonHandle = @fopen($jsonPath, 'wb');
+    $htmlHandle = @fopen($htmlPath, 'wb');
     if ($jsonHandle === false || $htmlHandle === false) {
         if (is_resource($jsonHandle)) {
             fclose($jsonHandle);
@@ -770,7 +800,7 @@ function admin_log_archive_write_day_files(
                 'Unable to encode Admin log archive metadata.',
             );
         }
-        fwrite(
+        admin_log_archive_write_bounded_fragment(
             $jsonHandle,
             "{\n  \"archive\": " . $metadataJson . ",\n  \"logs\": [",
         );
@@ -799,7 +829,7 @@ function admin_log_archive_write_day_files(
                             . json_last_error_msg(),
                     );
                 }
-                fwrite(
+                admin_log_archive_write_bounded_fragment(
                     $jsonHandle,
                     ($firstJsonRow ? "\n" : ",\n") . '    ' . $encoded,
                 );
@@ -817,8 +847,8 @@ function admin_log_archive_write_day_files(
             }
         }
 
-        fwrite($jsonHandle, ($firstJsonRow ? '' : "\n") . "  ]\n}\n");
-        fwrite($htmlHandle, '</main></body></html>');
+        admin_log_archive_write_bounded_fragment($jsonHandle, ($firstJsonRow ? '' : "\n") . "  ]\n}\n");
+        admin_log_archive_write_bounded_fragment($htmlHandle, '</main></body></html>');
     } finally {
         fclose($jsonHandle);
         fclose($htmlHandle);
@@ -896,6 +926,9 @@ function admin_log_archive_manifest(
  */
 function admin_log_archive_create_day_zip(array $snapshot): array
 {
+    if ((int) ($snapshot['row_count'] ?? 0) > ADMIN_LOG_ARCHIVE_SINGLE_FILE_ROWS) {
+        throw new RuntimeException('Archive day requires resumable processing.');
+    }
     if (!class_exists(ZipArchive::class)) {
         throw new RuntimeException(
             'ZipArchive is not available. Admin logs cannot be archived safely.',
@@ -909,20 +942,11 @@ function admin_log_archive_create_day_zip(array $snapshot): array
         );
     }
 
-    $directory = dirname($finalPath);
-    $jsonPath = tempnam($directory, '.admin-log-json-');
-    $htmlPath = tempnam($directory, '.admin-log-html-');
-    $zipPath = tempnam($directory, '.admin-log-zip-');
-    if ($jsonPath === false || $htmlPath === false || $zipPath === false) {
-        foreach ([$jsonPath, $htmlPath, $zipPath] as $temporary) {
-            if (is_string($temporary) && is_file($temporary)) {
-                @unlink($temporary);
-            }
-        }
-        throw new RuntimeException(
-            'Unable to allocate temporary Admin log archive files.',
-        );
-    }
+    admin_log_archive_admission_begin($snapshot);
+    $directory = admin_log_archive_prepare_single_file_workspace();
+    $jsonPath = $directory . '/records.json';
+    $htmlPath = $directory . '/report.html';
+    $zipPath = $directory . '/archive.zip';
 
     $zip = null;
     try {
@@ -947,13 +971,6 @@ function admin_log_archive_create_day_zip(array $snapshot): array
             );
         }
 
-        // tempnam() creates an empty file. Remove that placeholder so ZipArchive creates
-        // a fresh archive instead of relying on platform-specific empty-file handling.
-        if (is_file($zipPath) && !@unlink($zipPath)) {
-            throw new RuntimeException(
-                'Unable to prepare the temporary Admin log ZIP archive.',
-            );
-        }
         $zip = new ZipArchive();
         if (
             $zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE)
@@ -974,7 +991,7 @@ function admin_log_archive_create_day_zip(array $snapshot): array
                 'Unable to add files to the Admin log daily ZIP archive.',
             );
         }
-        if (!$zip->close()) {
+        if (!@$zip->close()) {
             throw new RuntimeException(
                 'Unable to finalize the Admin log daily ZIP archive.',
             );
@@ -994,6 +1011,7 @@ function admin_log_archive_create_day_zip(array $snapshot): array
             );
         }
         $zipPath = '';
+        admin_log_archive_admission_complete();
 
         return [
             'date' => $date,
@@ -1005,7 +1023,7 @@ function admin_log_archive_create_day_zip(array $snapshot): array
         ];
     } finally {
         if ($zip instanceof ZipArchive) {
-            $zip->close();
+            @$zip->close();
         }
         foreach ([$jsonPath, $htmlPath, $zipPath] as $temporary) {
             if (
@@ -1035,6 +1053,11 @@ function admin_log_archive_read_manifest(string $path): array
         return [];
     }
     try {
+        $member = $zip->statName('manifest.json');
+        if (!is_array($member)
+            || (int) $member['size'] > ADMIN_LOG_ARCHIVE_JOB_MAX_SEGMENT_MANIFEST_BYTES) {
+            return [];
+        }
         $json = $zip->getFromName('manifest.json');
         if (!is_string($json) || $json === '') {
             return [];
@@ -1102,6 +1125,17 @@ function admin_log_archive_verify_file(
         ];
     }
     try {
+        $manifestStat = $zip->statName('manifest.json');
+        if (!is_array($manifestStat)
+            || (int) ($manifestStat['size'] ?? PHP_INT_MAX)
+                > ADMIN_LOG_ARCHIVE_SINGLE_FILE_BYTES
+        ) {
+            return [
+                'ok' => false,
+                'error' => 'Archive manifest exceeds its bounded size.',
+                'manifest' => [],
+            ];
+        }
         $manifestJson = $zip->getFromName('manifest.json');
         $manifest = is_string($manifestJson)
             ? json_decode($manifestJson, true)
@@ -1145,6 +1179,21 @@ function admin_log_archive_verify_file(
             return [
                 'ok' => false,
                 'error' => 'Archive JSON or HTML member is missing.',
+                'manifest' => $manifest,
+            ];
+        }
+        $jsonStat = $zip->statName($jsonName);
+        $htmlStat = $zip->statName($htmlName);
+        if (!is_array($jsonStat)
+            || !is_array($htmlStat)
+            || (int) ($jsonStat['size'] ?? PHP_INT_MAX)
+                > ADMIN_LOG_ARCHIVE_SINGLE_FILE_BYTES
+            || (int) ($htmlStat['size'] ?? PHP_INT_MAX)
+                > ADMIN_LOG_ARCHIVE_SINGLE_FILE_BYTES
+        ) {
+            return [
+                'ok' => false,
+                'error' => 'Archive JSON or HTML member exceeds its bounded size.',
                 'manifest' => $manifest,
             ];
         }
@@ -1193,59 +1242,281 @@ function admin_log_archive_verify_file(
 }
 
 /**
- * Count database rows still represented by one verified archive manifest.
- *
- * @param array<string,mixed> $manifest Verified archive manifest.
- * @return int Remaining represented rows.
+ * Stream and validate the exact legacy v1 log IDs from a verified ZIP member.
+ * @param string $path Canonical daily ZIP path.
+ * @param array<string,mixed> $manifest Previously verified outer ZIP manifest.
+ * @return array{ok:bool,ids:list<int>,reason:string} Bounded exact ID set or a
+ *     stable refusal reason; rows are in strict ascending archive order.
  */
-function admin_log_archive_remaining_database_rows(array $manifest): int
-{
-    return admin_log_archive_model_remaining_rows($manifest);
+function admin_log_archive_legacy_verified_ids(
+    string $path,
+    array $manifest,
+): array {
+    $refusal = ['ok' => false, 'ids' => []];
+    $date = (string) ($manifest['date'] ?? '');
+    $rowLimit = ADMIN_LOG_ARCHIVE_SINGLE_FILE_ROWS;
+    $byteLimit = ADMIN_LOG_ARCHIVE_SINGLE_FILE_BYTES;
+    $expectedRows = (int) ($manifest['row_count'] ?? -1);
+    $expectedBytes = (int) ($manifest['json_bytes'] ?? -1);
+    $expectedHash = strtolower((string) ($manifest['json_sha256'] ?? ''));
+    $jsonName = (string) ($manifest['json_file'] ?? '');
+    if (!admin_log_archive_valid_date($date)
+        || (int) ($manifest['archive_version'] ?? 0) !== 1
+        || (string) ($manifest['schema'] ?? '') !== ADMIN_LOG_ARCHIVE_SCHEMA
+        || $expectedRows < 1
+        || $expectedRows > $rowLimit
+        || $expectedBytes < 1
+        || $expectedBytes > $byteLimit
+        || preg_match('/^[a-f0-9]{64}$/D', $expectedHash) !== 1
+        || $jsonName !== 'admin-logs-' . $date . '.json'
+    ) {
+        return $refusal + ['reason' => 'legacy_manifest_out_of_bounds'];
+    }
+    $bounds = admin_log_archive_day_bounds($date);
+    if ((string) ($manifest['period_start'] ?? '') !== $bounds['start']
+        || (string) ($manifest['period_end'] ?? '') !== $bounds['end']
+        || (int) ($manifest['first_log_id'] ?? 0) < 1
+        || (int) ($manifest['last_log_id'] ?? 0)
+            < (int) ($manifest['first_log_id'] ?? 0)
+    ) {
+        return $refusal + ['reason' => 'legacy_manifest_identity_invalid'];
+    }
+
+    $zip = new ZipArchive();
+    if ($zip->open($path, ZipArchive::RDONLY) !== true) {
+        return $refusal + ['reason' => 'legacy_zip_unavailable'];
+    }
+    $stream = false;
+    try {
+        $embeddedManifestStat = $zip->statName('manifest.json');
+        if (!is_array($embeddedManifestStat)
+            || (int) ($embeddedManifestStat['size'] ?? PHP_INT_MAX) > $byteLimit
+        ) {
+            return $refusal + ['reason' => 'legacy_manifest_out_of_bounds'];
+        }
+        $embeddedJson = $zip->getFromName('manifest.json');
+        $embedded = is_string($embeddedJson)
+            ? json_decode($embeddedJson, true)
+            : null;
+        if (!is_array($embedded)) {
+            return $refusal + ['reason' => 'legacy_manifest_invalid'];
+        }
+        foreach ([
+            'schema',
+            'archive_version',
+            'date',
+            'period_start',
+            'period_end',
+            'row_count',
+            'first_log_id',
+            'last_log_id',
+            'json_file',
+            'json_bytes',
+            'json_sha256',
+        ] as $field) {
+            if (($embedded[$field] ?? null) !== ($manifest[$field] ?? null)) {
+                return $refusal + ['reason' => 'legacy_manifest_identity_invalid'];
+            }
+        }
+        $member = $zip->statName($jsonName);
+        if (!is_array($member)
+            || (int) ($member['size'] ?? PHP_INT_MAX) !== $expectedBytes
+            || (int) ($member['size'] ?? PHP_INT_MAX) > $byteLimit
+        ) {
+            return $refusal + ['reason' => 'legacy_json_member_out_of_bounds'];
+        }
+        $stream = $zip->getStream($jsonName);
+        if (!is_resource($stream)) {
+            return $refusal + ['reason' => 'legacy_json_member_unavailable'];
+        }
+        $context = hash_init('sha256');
+        $bytes = 0;
+        $ids = [];
+        $previousId = 0;
+        $insideLogs = false;
+        $closedLogs = false;
+        while (!feof($stream)) {
+            $line = fgets($stream, $byteLimit + 1);
+            if (!is_string($line)) {
+                break;
+            }
+            $lineBytes = strlen($line);
+            $bytes += $lineBytes;
+            if ($lineBytes > $byteLimit || $bytes > $byteLimit) {
+                return $refusal + ['reason' => 'legacy_json_member_out_of_bounds'];
+            }
+            hash_update($context, $line);
+            $trimmed = trim($line);
+            if (!$insideLogs) {
+                if (preg_match('/^"logs"\s*:\s*\[\s*$/D', $trimmed) === 1) {
+                    $insideLogs = true;
+                }
+                continue;
+            }
+            if ($closedLogs || $trimmed === '') {
+                continue;
+            }
+            if ($trimmed === ']') {
+                $closedLogs = true;
+                continue;
+            }
+            if (str_ends_with($trimmed, ',')) {
+                $trimmed = rtrim(substr($trimmed, 0, -1));
+            }
+            $row = json_decode($trimmed, true);
+            $id = is_array($row) ? ($row['id'] ?? null) : null;
+            $createdAt = is_array($row) ? ($row['created_at'] ?? null) : null;
+            if (!is_int($id)
+                || $id <= $previousId
+                || !is_string($createdAt)
+                || preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/D', $createdAt) !== 1
+                || substr($createdAt, 0, 10) !== $date
+            ) {
+                return $refusal + ['reason' => 'legacy_archive_rows_invalid'];
+            }
+            $ids[] = $id;
+            $previousId = $id;
+            if (count($ids) > $rowLimit) {
+                return $refusal + ['reason' => 'legacy_archive_rows_out_of_bounds'];
+            }
+        }
+        $actualHash = hash_final($context);
+        if (!$insideLogs || !$closedLogs
+            || $bytes !== $expectedBytes
+            || count($ids) !== $expectedRows
+            || $ids === []
+            || $ids[0] !== (int) $manifest['first_log_id']
+            || $ids[array_key_last($ids)] !== (int) $manifest['last_log_id']
+            || !hash_equals($expectedHash, $actualHash)
+        ) {
+            return $refusal + ['reason' => 'legacy_archive_rows_or_digest_invalid'];
+        }
+        return ['ok' => true, 'ids' => $ids, 'reason' => ''];
+    } finally {
+        if (is_resource($stream)) {
+            fclose($stream);
+        }
+        $zip->close();
+    }
 }
 
 /**
- * Delete only rows already preserved by a verified immutable archive.
- *
- * Cleanup is intentionally chunked. If a request stops between batches, the next
- * maintenance call verifies the same ZIP and safely continues deleting the remainder.
- *
+ * Delete only exact IDs represented by a verified immutable legacy archive.
  * @param array<string,mixed> $manifest Verified archive manifest.
  * @param ?float $deadline Optional runtime deadline.
- * @return array<string,mixed> Cleanup result.
+ * @return array{deleted_rows:int,remaining_rows:int,complete:bool,remaining_live_rows:bool,safe_reason:string} Bounded exact cleanup receipt.
  */
 function admin_log_archive_delete_verified_rows(
     array $manifest,
     ?float $deadline = null,
 ): array {
     $expectedRows = max(0, (int) ($manifest['row_count'] ?? 0));
-    $remainingBefore = admin_log_archive_remaining_database_rows($manifest);
-    if ($remainingBefore > $expectedRows) {
-        throw new RuntimeException(
-            'Database rows no longer match the verified Admin log archive. Cleanup was stopped.',
-        );
-    }
-
-    $deleted = 0;
-    while (true) {
-        if ($deadline !== null && microtime(true) >= ($deadline - 0.25)) {
-            break;
-        }
-        $batchDeleted = admin_log_archive_model_delete_verified_batch(
-            $manifest,
-            ADMIN_LOG_ARCHIVE_DELETE_BATCH_SIZE,
-        );
-        $deleted += $batchDeleted;
-        if ($batchDeleted < ADMIN_LOG_ARCHIVE_DELETE_BATCH_SIZE) {
-            break;
-        }
-    }
-
-    $remaining = admin_log_archive_remaining_database_rows($manifest);
-    return [
-        'deleted_rows' => $deleted,
-        'remaining_rows' => $remaining,
-        'complete' => $remaining === 0,
+    $result = [
+        'deleted_rows' => 0,
+        'remaining_rows' => $expectedRows,
+        'complete' => false,
+        'remaining_live_rows' => false,
+        'safe_reason' => '',
     ];
+    $date = (string) ($manifest['date'] ?? '');
+    if (!admin_log_archive_valid_date($date)) {
+        $result['safe_reason'] = 'legacy_manifest_identity_invalid';
+        return $result;
+    }
+    $path = admin_log_archive_path($date);
+    $verification = admin_log_archive_verify_file($path, $date);
+    if (empty($verification['ok'])) {
+        $result['safe_reason'] = 'legacy_archive_verification_failed';
+        return $result;
+    }
+    $currentManifest = (array) ($verification['manifest'] ?? []);
+    foreach ([
+        'json_sha256',
+        'json_bytes',
+        'json_file',
+        'row_count',
+        'first_log_id',
+        'last_log_id',
+        'period_start',
+        'period_end',
+        'schema',
+        'archive_version',
+    ] as $field) {
+        if (($currentManifest[$field] ?? null) !== ($manifest[$field] ?? null)) {
+            $result['safe_reason'] = 'legacy_manifest_changed';
+            return $result;
+        }
+    }
+    $idRead = admin_log_archive_legacy_verified_ids($path, $currentManifest);
+    if (empty($idRead['ok'])) {
+        $result['safe_reason'] = (string) ($idRead['reason'] ?? 'legacy_ids_invalid');
+        return $result;
+    }
+    $ids = (array) ($idRead['ids'] ?? []);
+    $periodStart = (string) $currentManifest['period_start'];
+    $periodEnd = (string) $currentManifest['period_end'];
+    $deleted = 0;
+    $remaining = 0;
+    $safeReason = '';
+    try {
+        foreach (array_chunk($ids, ADMIN_LOG_ARCHIVE_DELETE_BATCH_SIZE) as $batch) {
+            if ($deadline !== null && microtime(true) >= $deadline - 0.25) {
+                break;
+            }
+            $existing = \Gallery\Models\admin_log_archive_model_existing_legacy_ids($batch);
+            $deleteIds = [];
+            foreach ($existing as $row) {
+                if (substr($row['created_at'], 0, 10) !== $date
+                    || $row['created_at'] < $periodStart
+                    || $row['created_at'] >= $periodEnd
+                ) {
+                    $safeReason = 'legacy_archive_row_date_changed';
+                    break 2;
+                }
+                $deleteIds[] = $row['id'];
+            }
+            if ($deleteIds !== []) {
+                $deleted += \Gallery\Models\admin_log_archive_model_delete_verified_ids_batch(
+                    $deleteIds,
+                    $periodStart,
+                    $periodEnd,
+                );
+            }
+        }
+        foreach (array_chunk($ids, ADMIN_LOG_ARCHIVE_DELETE_BATCH_SIZE) as $batch) {
+            $existing = \Gallery\Models\admin_log_archive_model_existing_legacy_ids($batch);
+            foreach ($existing as $row) {
+                if (substr($row['created_at'], 0, 10) !== $date
+                    || $row['created_at'] < $periodStart
+                    || $row['created_at'] >= $periodEnd
+                ) {
+                    $safeReason = 'legacy_archive_row_date_changed';
+                    break 2;
+                }
+            }
+            $remaining += count($existing);
+        }
+        $complete = $safeReason === '' && $remaining === 0;
+        $remainingLiveRows = false;
+        if ($complete) {
+            $dayRows = \Gallery\Models\admin_log_archive_model_count_day_rows(
+                $periodStart,
+                $periodEnd,
+            );
+            $remainingLiveRows = $dayRows > 0;
+        }
+        $result['deleted_rows'] = $deleted;
+        $result['remaining_rows'] = $remaining;
+        $result['complete'] = $complete;
+        $result['remaining_live_rows'] = $remainingLiveRows;
+        $result['safe_reason'] = $safeReason;
+        return $result;
+    } catch (Throwable) {
+        $result['deleted_rows'] = $deleted;
+        $result['remaining_rows'] = max($remaining, $expectedRows - $deleted);
+        $result['safe_reason'] = 'legacy_cleanup_unavailable';
+        return $result;
+    }
 }
 
 /**
@@ -1262,10 +1533,18 @@ function admin_log_archive_reconcile_existing(
     $path = admin_log_archive_path($date);
     $verification = admin_log_archive_verify_file($path, $date);
     if (empty($verification['ok'])) {
-        throw new RuntimeException(
-            'Existing Admin log archive failed verification: '
-                . (string) ($verification['error'] ?? 'unknown error'),
-        );
+        return [
+            'archive_created' => false,
+            'archive_reused' => true,
+            'archive_date' => $date,
+            'archived_rows' => 0,
+            'deleted_rows' => 0,
+            'cleanup_remaining_rows' => 0,
+            'cleanup_complete' => false,
+            'remaining_live_rows' => false,
+            'safe_reason' => 'legacy_archive_verification_failed',
+            'archive_path' => $path,
+        ];
     }
     $manifest = (array) ($verification['manifest'] ?? []);
     $cleanup = admin_log_archive_delete_verified_rows($manifest, $deadline);
@@ -1277,6 +1556,8 @@ function admin_log_archive_reconcile_existing(
         'deleted_rows' => (int) ($cleanup['deleted_rows'] ?? 0),
         'cleanup_remaining_rows' => (int) ($cleanup['remaining_rows'] ?? 0),
         'cleanup_complete' => !empty($cleanup['complete']),
+        'remaining_live_rows' => !empty($cleanup['remaining_live_rows']),
+        'safe_reason' => (string) ($cleanup['safe_reason'] ?? ''),
         'archive_path' => $path,
     ];
 }
@@ -1293,23 +1574,29 @@ function admin_log_archive_acquire_lock(): mixed
         admin_log_archive_cache_dir()
         . DIRECTORY_SEPARATOR
         . ADMIN_LOG_ARCHIVE_LOCK_FILE;
+    if (is_link($path)) {
+        throw new RuntimeException('Admin log archive maintenance lock is redirected.');
+    }
     $handle = @fopen($path, 'c+');
     if (!is_resource($handle)) {
         throw new RuntimeException(
             'Unable to open the Admin log archive maintenance lock.',
         );
     }
+    clearstatcache(true, $path);
+    $current = @lstat($path);
+    $opened = fstat($handle);
+    if (!is_array($current) || !is_array($opened)
+        || ($current['mode'] & 0170000) !== 0100000
+        || $current['nlink'] !== 1
+        || $opened['dev'] !== $current['dev'] || $opened['ino'] !== $current['ino']) {
+        fclose($handle);
+        throw new RuntimeException('Admin log archive maintenance lock identity is invalid.');
+    }
     if (!@flock($handle, LOCK_EX | LOCK_NB)) {
         fclose($handle);
         return false;
     }
-    ftruncate($handle, 0);
-    fwrite($handle, json_encode([
-        'pid' => getmypid(),
-        'started_at' => now_sql(),
-    ], JSON_UNESCAPED_SLASHES)
-        . "\n");
-    fflush($handle);
     return $handle;
 }
 
@@ -1342,15 +1629,14 @@ function admin_log_archive_schedule_after_result(
     int $retentionDays,
 ): void {
     $now = time();
-    if ($retentionDays === 0) {
-        $nextRun = $now + ADMIN_LOG_ARCHIVE_INTERVAL_SECONDS;
+    if (empty($result['ok'])) {
+        $nextRun = $now + ADMIN_LOG_ARCHIVE_FAILURE_RETRY_SECONDS;
     } elseif (!empty($result['busy']) || !empty($result['has_more'])) {
         $nextRun = $now + ADMIN_LOG_ARCHIVE_BACKLOG_RETRY_SECONDS;
-    } elseif (empty($result['ok'])) {
-        $nextRun = $now + ADMIN_LOG_ARCHIVE_FAILURE_RETRY_SECONDS;
     } else {
         $nextRun = $now + ADMIN_LOG_ARCHIVE_INTERVAL_SECONDS;
     }
+    $nextRun = max($nextRun, (int) ($result['next_run_at'] ?? 0));
 
     $state = admin_log_archive_state();
     $state['retention_days'] = $retentionDays;
@@ -1360,7 +1646,125 @@ function admin_log_archive_schedule_after_result(
     }
     $state['next_run_at'] = $nextRun;
     $state['last_result'] = $result;
+    if (isset($result['reconciled_rows']) || isset($result['confirmed_rows'])) {
+        $state['last_segment_progress'] = array_intersect_key($result, array_flip([
+            'archive_date', 'confirmed_rows', 'total_rows', 'reconciled_rows', 'active_work_bytes',
+        ]));
+    }
+    if (!empty($result['archive_created']) || ($result['worker_state'] ?? '') === 'published') {
+        $dates = (array) ($state['recent_published_dates'] ?? []);
+        $date = (string) ($result['archive_date'] ?? '');
+        if (admin_log_archive_valid_date($date)) {
+            $dates[] = $date;
+            $dates = array_values(array_unique($dates));
+            rsort($dates, SORT_STRING);
+            $state['recent_published_dates'] = array_slice($dates, 0, ADMIN_LOG_ARCHIVE_INDEX_DAYS);
+            if (!empty($result['archive_created']) && !empty($result['published_segment_count'])) {
+                $recent = (array) ($state['recent_segmented_publications'] ?? []);
+                $recent[$date] = [
+                    'count' => (int) $result['published_segment_count'],
+                    'bytes' => (int) ($result['published_zip_bytes'] ?? 0),
+                ];
+                $state['recent_segmented_publications'] = array_slice($recent, -ADMIN_LOG_ARCHIVE_INDEX_DAYS, null, true);
+            }
+        }
+    }
     admin_log_archive_write_state($state);
+    if (empty($result['ok'])
+        && function_exists('Gallery\\Core\\admin_log_incident_load')
+    ) {
+        \Gallery\Core\admin_log_incident_load();
+    } elseif (($result['reason'] ?? '') === 'caught_up'
+        && function_exists('Gallery\\Core\\admin_log_incident_load_if_present')
+    ) {
+        \Gallery\Core\admin_log_incident_load_if_present('admin_log.archive_maintenance_failed');
+    }
+    if (function_exists(__NAMESPACE__ . '\\admin_log_incident_observe') && empty($result['ok'])) {
+        $reason = (string) ($result['reason'] ?? '');
+        admin_log_incident_observe(
+            'admin_log.archive_maintenance_failed',
+            $reason === 'orphan_cleanup_blocked' ? $reason : (
+                str_contains($reason, 'blocked') ? 'workspace_blocked' : 'worker_error'
+            ),
+            [],
+            'error',
+        );
+    } elseif (function_exists(__NAMESPACE__ . '\\admin_log_incident_recover')
+        && ($result['reason'] ?? '') === 'caught_up'
+    ) {
+        admin_log_incident_recover('admin_log.archive_maintenance_failed');
+    }
+}
+
+/**
+ * Drain abandoned legacy work in a bounded pass under the archive worker lease.
+ * @param float $deadline Absolute microtime deadline for the cleanup opportunity.
+ * @param bool $force Whether an explicit Admin opportunity may start a fresh scan.
+ * @return array<string,mixed>|null Progress or refusal while cleanup owns the next slice, otherwise null.
+ */
+function admin_log_archive_drain_orphans(float $deadline, bool $force): ?array
+{
+    $state = admin_log_archive_state();
+    $prior = is_array($state['orphan_cleanup'] ?? null) ? $state['orphan_cleanup'] : [];
+    if (!$force && (int) ($prior['next_scan_at'] ?? 0) > time()) {
+        return null;
+    }
+    $rootPath = admin_log_archive_root_dir();
+    if (is_link($rootPath) || is_link(dirname($rootPath))) {
+        return [
+            'ok' => false, 'busy' => false, 'enabled' => true,
+            'has_more' => true, 'reason' => 'archive_root_redirected',
+        ];
+    }
+    $root = realpath($rootPath);
+    if ($root === false) {
+        return null;
+    }
+    $cleanup = admin_log_archive_orphans_run(
+        $root,
+        $deadline,
+        true,
+        is_array($prior['cursor'] ?? null) ? $prior['cursor'] : null,
+    );
+    $complete = !empty($cleanup['complete']);
+    $errors = (int) ($cleanup['errors'] ?? 0);
+    $sweepErrors = $errors + (is_array($prior['cursor'] ?? null)
+        ? (int) ($prior['sweep_errors'] ?? 0) : 0);
+    $removed = (int) ($cleanup['removed'] ?? 0);
+    $sweepRemoved = $removed + (is_array($prior['cursor'] ?? null)
+        ? (int) ($prior['sweep_removed'] ?? 0) : 0);
+    // Recheck the directory from a clean cursor after mutations, including
+    // reordering of directory entries that cannot be observed by a read offset.
+    $verifyAfterRemoval = $complete && $sweepErrors === 0 && $sweepRemoved > 0;
+    $state['orphan_cleanup'] = [
+        'phase' => $verifyAfterRemoval ? 'verifying_cleanup' : (string) ($cleanup['phase'] ?? 'unknown'),
+        'cursor' => $complete ? null : $cleanup['cursor'],
+        'inventory' => is_array($cleanup['inventory'] ?? null) ? $cleanup['inventory'] : [],
+        'sweep_errors' => $sweepErrors,
+        'sweep_removed' => $sweepRemoved,
+        'last_cleanup_at' => empty($cleanup['removed']) ? ($prior['last_cleanup_at'] ?? null) : now_sql(),
+        'removed_files' => (int) ($prior['removed_files'] ?? 0) + (int) ($cleanup['removed'] ?? 0),
+        'removed_bytes' => (int) ($prior['removed_bytes'] ?? 0) + (int) ($cleanup['bytes_removed'] ?? 0),
+        'next_scan_at' => $complete && !$verifyAfterRemoval
+            ? time() + ($sweepErrors === 0 ? ADMIN_LOG_ARCHIVE_INTERVAL_SECONDS : ADMIN_LOG_ARCHIVE_FAILURE_RETRY_SECONDS)
+            : 0,
+    ];
+    if ($complete && !$verifyAfterRemoval) {
+        // The scan replaces the previously observed totals and the newer
+        // publication receipts. Maintenance owns both under the same lease.
+        unset($state['recent_segmented_publications']);
+    }
+    admin_log_archive_write_state($state);
+    if ($complete && $sweepErrors === 0 && !$verifyAfterRemoval) {
+        return null;
+    }
+    return [
+        'ok' => !$complete || $sweepErrors === 0,
+        'busy' => false,
+        'enabled' => true,
+        'has_more' => !$complete || $verifyAfterRemoval || $sweepErrors > 0,
+        'reason' => $complete && !$verifyAfterRemoval ? 'orphan_cleanup_blocked' : 'orphan_cleanup_progress',
+    ];
 }
 
 /**
@@ -1375,54 +1779,26 @@ function admin_log_archive_schedule_after_result(
  */
 function admin_log_archive_maintenance_run(array $options = []): array
 {
+    if (function_exists('Gallery\\Core\\admin_log_incident_load')) {
+        \Gallery\Core\admin_log_incident_load();
+    }
+    if (function_exists(__NAMESPACE__ . '\\admin_log_incident_buffer')) {
+        admin_log_incident_buffer()->flush();
+    }
     $source = trim((string) ($options['source'] ?? 'automatic'));
     $force = !empty($options['force']);
     $deadline = isset($options['deadline'])
         ? (float) $options['deadline']
         : null;
-    $retentionDays = admin_log_archive_retention_days();
-
-    if ($retentionDays === 0 && !$force) {
-        $result = [
-            'ok' => true,
-            'busy' => false,
-            'enabled' => false,
-            'retention_days' => 0,
-            'has_more' => false,
-            'reason' => 'disabled',
-            'source' => $source,
+    $retentionDays = ADMIN_LOG_ARCHIVE_DEFAULT_RETENTION_DAYS;
+    try {
+        $lock = admin_log_archive_acquire_lock();
+    } catch (RuntimeException) {
+        return [
+            'ok' => false, 'busy' => false, 'enabled' => true, 'has_more' => true,
+            'reason' => 'archive_maintenance_lock_unavailable', 'source' => $source,
         ];
-        admin_log_archive_schedule_after_result($result, $retentionDays);
-        return $result;
     }
-    if ($retentionDays === 0 && $force) {
-        $result = [
-            'ok' => true,
-            'busy' => false,
-            'enabled' => false,
-            'retention_days' => 0,
-            'has_more' => false,
-            'reason' => 'retention_forever',
-            'source' => $source,
-        ];
-        admin_log_archive_schedule_after_result($result, $retentionDays);
-        return $result;
-    }
-    if (!admin_log_schema_ready()) {
-        $result = [
-            'ok' => false,
-            'busy' => false,
-            'enabled' => true,
-            'retention_days' => $retentionDays,
-            'has_more' => false,
-            'reason' => 'schema_unavailable',
-            'source' => $source,
-        ];
-        admin_log_archive_schedule_after_result($result, $retentionDays);
-        return $result;
-    }
-
-    $lock = admin_log_archive_acquire_lock();
     if ($lock === false) {
         $result = [
             'ok' => true,
@@ -1433,14 +1809,127 @@ function admin_log_archive_maintenance_run(array $options = []): array
             'reason' => 'already_running',
             'source' => $source,
         ];
-        admin_log_archive_schedule_after_result($result, $retentionDays);
         return $result;
     }
 
     try {
+        app_settings_reset_request_cache();
+        $retentionDays = admin_log_archive_retention_days();
+        $deadline = min($deadline ?? INF, microtime(true) + ADMIN_LOG_ARCHIVE_MAINTENANCE_SLICE_SECONDS);
+        $singleFileWork = admin_log_archive_root_dir() . '/.single-file-work';
+        if (is_dir($singleFileWork) || is_link($singleFileWork)) {
+            // The archive lease also owned the earlier single-file writer. Its
+            // interrupted payloads must be reconciled before any new admission.
+            $reconciled = admin_log_archive_prepare_single_file_workspace();
+            if (!@unlink($reconciled . '/.owner') || !@rmdir($reconciled)) {
+                throw new RuntimeException('The obsolete single-file workspace could not be retired.');
+            }
+            admin_log_archive_admission_complete();
+        }
+        $orphans = admin_log_archive_drain_orphans($deadline, $force);
+        if ($orphans !== null) {
+            $result = $orphans + ['retention_days' => $retentionDays, 'source' => $source];
+            admin_log_archive_schedule_after_result($result, $retentionDays);
+            return $result;
+        }
+        $completedCleanup = admin_log_archive_completed_cleanup($deadline, $force);
+        if ($completedCleanup !== null && microtime(true) >= $deadline) {
+            $result = $completedCleanup + ['retention_days' => $retentionDays, 'source' => $source];
+            admin_log_archive_schedule_after_result($result, $retentionDays);
+            return $result;
+        }
+        $mode = admin_log_archive_retention_mode();
         $eligibleBefore = admin_log_archive_eligible_before($retentionDays);
-        $date = admin_log_archive_oldest_eligible_date($eligibleBefore);
+        $active = admin_log_archive_job_read_state(admin_log_archive_job_workspace());
+        $activeDate = $active['date'] ?? null;
+        if ($retentionDays === 0 || $mode === 'delete'
+            || (is_string($activeDate) && admin_log_archive_valid_date($activeDate)
+                && admin_log_archive_day_bounds($activeDate)['end'] > $eligibleBefore)) {
+            $workspace = admin_log_archive_job_prepare_policy_change(
+                $retentionDays > 0 && $mode === 'delete' ? 'reset' : 'preserve',
+            );
+            if (empty($workspace['ok'])) {
+                $result = [
+                    'ok' => false, 'enabled' => true, 'has_more' => true,
+                    'retention_days' => $retentionDays, 'source' => $source,
+                    'reason' => (string) $workspace['safe_reason'],
+                ];
+                admin_log_archive_schedule_after_result($result, $retentionDays);
+                return $result;
+            }
+        }
+        if ($retentionDays === 0 || !admin_log_schema_ready()) {
+            $result = [
+                'ok' => $retentionDays === 0,
+                'busy' => false,
+                'enabled' => $retentionDays !== 0,
+                'retention_days' => $retentionDays,
+                'has_more' => $completedCleanup !== null,
+                'reason' => $retentionDays === 0
+                    ? ($force ? 'retention_forever' : 'disabled') : 'schema_unavailable',
+                'source' => $source,
+            ];
+            admin_log_archive_schedule_after_result($result, $retentionDays);
+            return $result;
+        }
+        $reconciliation = admin_log_archive_state()['segment_cleanup'] ?? [];
+        $pendingDate = empty($reconciliation['complete'])
+            ? ($reconciliation['date'] ?? null) : null;
+        if ($mode === 'delete') {
+            $cleanupDate = $pendingDate ?? admin_log_archive_oldest_eligible_date($eligibleBefore);
+            if (is_string($cleanupDate) && admin_log_archive_valid_date($cleanupDate)
+                && admin_log_archive_day_bounds($cleanupDate)['end'] <= $eligibleBefore) {
+                $published = admin_log_archive_job_published_index($cleanupDate);
+                if (!empty($published['ok'])
+                    && count($published['cleanup']['completed_segments'] ?? [])
+                        < count($published['index']['segments'] ?? [])) {
+                    $result = admin_log_archive_segmented_slice(['date' => $cleanupDate], $deadline)
+                        + ['enabled' => true, 'retention_days' => $retentionDays, 'source' => $source];
+                    admin_log_archive_schedule_after_result($result, $retentionDays);
+                    return $result;
+                }
+            }
+            $deleted = admin_log_archive_delete_expired_live_batch(new DateTimeImmutable());
+            $result = [
+                'ok' => true, 'busy' => false, 'enabled' => true,
+                'retention_days' => $retentionDays,
+                'has_more' => $deleted > 0 || $completedCleanup !== null,
+                'reason' => $deleted > 0
+                    ? 'expired_live_rows_deleted' : ($completedCleanup['reason'] ?? 'caught_up'),
+                'deleted_rows' => $deleted,
+                'source' => $source,
+            ];
+            admin_log_archive_schedule_after_result($result, $retentionDays);
+            return $result;
+        }
+        $date = null;
+        foreach ([$pendingDate, $activeDate] as $pending) {
+            if (is_string($pending) && admin_log_archive_valid_date($pending)
+                && admin_log_archive_day_bounds($pending)['end'] <= $eligibleBefore
+            ) {
+                $date = $pending;
+                break;
+            }
+        }
+        $date ??= admin_log_archive_oldest_eligible_date($eligibleBefore);
         if ($date === null) {
+            $workspace = admin_log_archive_job_prepare_policy_change('preserve');
+            if (empty($workspace['ok']) || ($workspace['worker_state'] ?? '') !== 'idle') {
+                $result = [
+                    'ok' => !empty($workspace['ok']), 'enabled' => true,
+                    'has_more' => empty($workspace['ok']),
+                    'retention_days' => $retentionDays, 'source' => $source,
+                    'reason' => empty($workspace['ok'])
+                        ? (string) $workspace['safe_reason'] : 'archive_workspace_waiting_for_live_retention',
+                ];
+                admin_log_archive_schedule_after_result($result, $retentionDays);
+                return $result;
+            }
+            if ($completedCleanup !== null) {
+                $result = $completedCleanup + ['retention_days' => $retentionDays, 'source' => $source];
+                admin_log_archive_schedule_after_result($result, $retentionDays);
+                return $result;
+            }
             $result = [
                 'ok' => true,
                 'busy' => false,
@@ -1456,84 +1945,48 @@ function admin_log_archive_maintenance_run(array $options = []): array
         }
 
         $path = admin_log_archive_path($date);
-        if (is_file($path)) {
-            $dayResult = admin_log_archive_reconcile_existing($date, $deadline);
-        } else {
-            $snapshot = admin_log_archive_day_snapshot($date);
-            if ((int) ($snapshot['row_count'] ?? 0) <= 0) {
-                throw new RuntimeException(
-                    'The selected Admin log archive day contains no rows.',
-                );
-            }
-            $created = admin_log_archive_create_day_zip($snapshot);
-            $verification = admin_log_archive_verify_file(
-                (string) $created['path'],
-                $date,
-            );
-            if (empty($verification['ok'])) {
-                throw new RuntimeException(
-                    'Published Admin log archive failed final verification.',
-                );
-            }
-            $cleanup = admin_log_archive_delete_verified_rows(
-                (array) $verification['manifest'],
-                $deadline,
-            );
-            $dayResult = [
-                'archive_created' => true,
-                'archive_reused' => false,
-                'archive_date' => $date,
-                'archived_rows' => (int) ($created['row_count'] ?? 0),
-                'archive_bytes' => (int) ($created['zip_bytes'] ?? 0),
-                'deleted_rows' => (int) ($cleanup['deleted_rows'] ?? 0),
-                'cleanup_remaining_rows' => (int) (
-                    $cleanup['remaining_rows'] ?? 0
-                ),
-                'cleanup_complete' => !empty($cleanup['complete']),
-                'archive_path' => (string) ($created['path'] ?? ''),
-            ];
+        $published = admin_log_archive_job_published_index($date);
+        if (!empty($published['ok']) || ($published['reason'] ?? '') !== 'index_missing') {
+            $result = admin_log_archive_segmented_slice(['date' => $date], $deadline)
+                + ['busy' => false, 'enabled' => true, 'retention_days' => $retentionDays, 'source' => $source];
+            admin_log_archive_schedule_after_result($result, $retentionDays);
+            return $result;
+        }
+        $legacyFollowupDate = admin_log_archive_state()['legacy_segmented_followup_date'] ?? null;
+        if (!is_file($path) || $activeDate === $date || $legacyFollowupDate === $date) {
+            $snapshot = $activeDate === $date && is_array($active['snapshot'] ?? null)
+                ? $active['snapshot'] : admin_log_archive_day_snapshot($date);
+            $result = admin_log_archive_segmented_slice($snapshot, $deadline)
+                + ['busy' => false, 'enabled' => true, 'retention_days' => $retentionDays, 'source' => $source];
+            admin_log_archive_schedule_after_result($result, $retentionDays);
+            return $result;
+        }
+        $dayResult = admin_log_archive_reconcile_existing($date, $deadline);
+        if (!empty($dayResult['remaining_live_rows'])) {
+            $state = admin_log_archive_state();
+            $state['legacy_segmented_followup_date'] = $date;
+            admin_log_archive_write_state($state);
         }
 
-        $hasMore = empty($dayResult['cleanup_complete']);
+        $legacyReason = (string) ($dayResult['safe_reason'] ?? '');
+        $hasMore = empty($dayResult['cleanup_complete']) || $completedCleanup !== null;
         if (!$hasMore) {
             $hasMore =
                 admin_log_archive_oldest_eligible_date($eligibleBefore)
                 !== null;
         }
         $result = array_merge($dayResult, [
-            'ok' => true,
+            'ok' => $legacyReason === '',
             'busy' => false,
             'enabled' => true,
             'retention_days' => $retentionDays,
             'eligible_before' => $eligibleBefore,
             'has_more' => $hasMore,
-            'reason' => $hasMore ? 'backlog_remaining' : 'caught_up',
+            'reason' => $legacyReason !== '' ? $legacyReason : ($hasMore ? 'backlog_remaining' : 'caught_up'),
             'source' => $source,
         ]);
         admin_log_archive_schedule_after_result($result, $retentionDays);
 
-        admin_log_event(
-            'info',
-            'admin_log.archive_maintenance_completed',
-            'Admin log archive maintenance cycle completed.',
-            [
-                'source' => $source,
-                'retention_days' => $retentionDays,
-                'archive_date' => (string) ($result['archive_date'] ?? ''),
-                'archive_created' => !empty($result['archive_created']),
-                'archive_reused' => !empty($result['archive_reused']),
-                'archived_rows' => (int) ($result['archived_rows'] ?? 0),
-                'deleted_rows' => (int) ($result['deleted_rows'] ?? 0),
-                'cleanup_remaining_rows' => (int) (
-                    $result['cleanup_remaining_rows'] ?? 0
-                ),
-                'has_more' => $hasMore,
-            ],
-            [
-                'severity' => 'info',
-                'category' => 'admin',
-            ],
-        );
         return $result;
     } catch (Throwable $exception) {
         $result = [
@@ -1544,27 +1997,10 @@ function admin_log_archive_maintenance_run(array $options = []): array
             'has_more' => true,
             'reason' => 'failed',
             'source' => $source,
-            'error' => $exception->getMessage(),
+            'error' => 'Archive maintenance could not complete its current checkpoint.',
         ];
         try {
             admin_log_archive_schedule_after_result($result, $retentionDays);
-        } catch (Throwable) {
-        }
-        try {
-            admin_log_event(
-                'error',
-                'admin_log.archive_maintenance_failed',
-                'Admin log archive maintenance failed.',
-                [
-                    'source' => $source,
-                    'retention_days' => $retentionDays,
-                    'error' => $exception->getMessage(),
-                ],
-                [
-                    'severity' => 'error',
-                    'category' => 'admin',
-                ],
-            );
         } catch (Throwable) {
         }
         return $result;
@@ -1591,19 +2027,6 @@ function admin_log_archive_request_trigger_due(?int $now = null): bool
         return false;
     }
 
-    $retentionDays = admin_log_archive_retention_days();
-    if ($retentionDays === 0) {
-        admin_log_archive_schedule_after_result([
-            'ok' => true,
-            'busy' => false,
-            'enabled' => false,
-            'retention_days' => 0,
-            'has_more' => false,
-            'reason' => 'disabled',
-            'source' => 'request_counter',
-        ], 0);
-        return false;
-    }
     return true;
 }
 
@@ -1814,6 +2237,49 @@ function admin_log_archive_inventory(): array
 }
 
 /**
+ * Read the last bounded storage inventory without traversing archive directories.
+ * @param array<string,mixed> $state Scheduler state and its orphan-scan receipt.
+ * @return array{count:int,total_bytes:int,newest_date:string,oldest_date:string,complete:bool} Last observed completed ZIP totals and scan coverage.
+ */
+function admin_log_archive_cached_inventory(array $state): array
+{
+    $inventory = (array) ($state['orphan_cleanup']['inventory'] ?? []);
+    $dates = admin_log_archive_indexed_dates($state);
+    $recent = (array) ($state['recent_segmented_publications'] ?? []);
+    return [
+        'count' => (int) ($inventory['ready_zip_count'] ?? 0)
+            + (int) ($inventory['ready_segment_count'] ?? 0)
+            + (int) array_sum(array_column($recent, 'count')),
+        'total_bytes' => (int) ($inventory['ready_zip_bytes'] ?? 0)
+            + (int) ($inventory['ready_segment_bytes'] ?? 0)
+            + (int) array_sum(array_column($recent, 'bytes')),
+        'newest_date' => $dates[0] ?? '',
+        'oldest_date' => $dates === [] ? '' : $dates[count($dates) - 1],
+        'complete' => !empty($inventory['complete']),
+    ];
+}
+
+/**
+ * Get bounded recent archive dates from observed and confirmed publication receipts.
+ * @param array<string,mixed> $state Scheduler state and its bounded directory inventory.
+ * @return list<string> Valid indexed dates in descending chronological order.
+ */
+function admin_log_archive_indexed_dates(array $state): array
+{
+    $observed = (array) ($state['orphan_cleanup']['inventory']['recent_archive_dates'] ?? []);
+    $dates = array_merge(
+        (array) ($state['recent_published_dates'] ?? []),
+        array_column($observed, 'date'),
+    );
+    $dates = array_values(array_unique(array_filter(
+        $dates,
+        static fn (mixed $date): bool => is_string($date) && admin_log_archive_valid_date($date),
+    )));
+    rsort($dates, SORT_STRING);
+    return array_slice($dates, 0, ADMIN_LOG_ARCHIVE_INDEX_DAYS);
+}
+
+/**
  * Return one paginated filesystem-backed archive listing.
  *
  * Only visible ZIP manifests are opened, keeping the archive browser inexpensive
@@ -1827,23 +2293,45 @@ function admin_log_archive_list(
     int $page = 1,
     int $perPage = ADMIN_LOG_ARCHIVE_LIST_PAGE_SIZE,
 ): array {
-    $paths = admin_log_archive_paths();
+    $dates = admin_log_archive_indexed_dates(admin_log_archive_state());
     $safePerPage = max(10, min(100, $perPage));
-    $total = count($paths);
+    $total = count($dates);
     $pages = max(1, (int) ceil($total / $safePerPage));
     $safePage = max(1, min($pages, $page));
-    $slice = array_slice($paths, ($safePage - 1) * $safePerPage, $safePerPage);
+    $slice = array_slice($dates, ($safePage - 1) * $safePerPage, $safePerPage);
     $items = [];
-    foreach ($slice as $path) {
-        $fileName = basename($path);
-        $date = substr($fileName, 11, 10);
-        if (!admin_log_archive_valid_date($date)) {
+    foreach ($slice as $date) {
+        $published = admin_log_archive_job_published_index($date);
+        if (!empty($published['ok']) && !in_array(
+            $published['retirement']['state'] ?? '',
+            ['retiring', 'retired'],
+            true,
+        )) {
+            $index = $published['index'];
+            $items[] = [
+                'date' => $date,
+                'file_name' => admin_log_archive_file_name($date),
+                'path' => (string) $published['path'],
+                'bytes' => (int) array_sum(array_column($index['segments'], 'bytes')),
+                'row_count' => (int) $index['row_count'],
+                'created_at' => (string) $index['published_at'],
+                'manifest_available' => true,
+                'segment_count' => count($index['segments']),
+            ];
+            continue;
+        }
+        try {
+            $path = admin_log_archive_path($date);
+        } catch (RuntimeException) {
+            continue;
+        }
+        if (!is_file($path) || is_link($path)) {
             continue;
         }
         $manifest = admin_log_archive_read_manifest($path);
         $items[] = [
             'date' => $date,
-            'file_name' => $fileName,
+            'file_name' => basename($path),
             'path' => $path,
             'bytes' => max(0, (int) (filesize($path) ?: 0)),
             'row_count' => max(0, (int) ($manifest['row_count'] ?? 0)),
@@ -1865,21 +2353,28 @@ function admin_log_archive_list(
  *
  * @param string $date Canonical archive date.
  * @param string $kind html or json.
+ * @param int $part Verified segment number, or zero for the historical daily ZIP.
  * @return \Generator<int, string> Archive member chunks.
  */
-function admin_log_archive_member_chunks(string $date, string $kind): \Generator
+function admin_log_archive_member_chunks(string $date, string $kind, int $part = 0): \Generator
 {
     if (!class_exists(ZipArchive::class)) {
         throw new RuntimeException('ZipArchive is not available.');
     }
-    $path = admin_log_archive_path($date);
-    if (!is_file($path)) {
+    $descriptor = admin_log_archive_zip_descriptor($date, $part);
+    if ($descriptor === null) {
         throw new RuntimeException('Admin log archive not found.');
     }
-    $manifest = admin_log_archive_read_manifest($path);
-    $memberName = $kind === 'json'
-        ? (string) ($manifest['json_file'] ?? '')
-        : (string) ($manifest['html_file'] ?? '');
+    $path = $descriptor['path'];
+    $segmentJson = $part > 0 && $kind === 'json';
+    if ($part > 0) {
+        $memberName = $segmentJson ? 'logs.jsonl' : 'report.html';
+    } else {
+        $manifest = admin_log_archive_read_manifest($path);
+        $memberName = $kind === 'json'
+            ? (string) ($manifest['json_file'] ?? '')
+            : (string) ($manifest['html_file'] ?? '');
+    }
     if ($memberName === '') {
         throw new RuntimeException(
             'Admin log archive member metadata is missing.',
@@ -1896,6 +2391,22 @@ function admin_log_archive_member_chunks(string $date, string $kind): \Generator
         throw new RuntimeException('Unable to read Admin log archive member.');
     }
     try {
+        if ($segmentJson) {
+            yield '[';
+            $separator = '';
+            while (($line = fgets($stream, ADMIN_LOG_ARCHIVE_JOB_MAX_ROW_BYTES + 2)) !== false) {
+                if (!str_ends_with($line, "\n")) {
+                    throw new RuntimeException('Unable to stream the complete Admin log record.');
+                }
+                yield $separator . rtrim($line, "\r\n");
+                $separator = ",\n";
+            }
+            if (!feof($stream)) {
+                throw new RuntimeException('Unable to stream Admin log archive records.');
+            }
+            yield "]\n";
+            return;
+        }
         while (!feof($stream)) {
             $chunk = fread($stream, 65536);
             if ($chunk === false) {
@@ -1914,28 +2425,54 @@ function admin_log_archive_member_chunks(string $date, string $kind): \Generator
 }
 
 /**
- * Stream one immutable archive ZIP to the authenticated administrator.
+ * Resolve one immutable Admin archive artifact for a controller.
+ * @param string $date Canonical archive date identifying the day.
+ * @param int $part Verified segment number, or zero for a historical daily ZIP.
+ * @return array{path:string,file_name:string,bytes:int}|null Existing authorized-artifact metadata, or null when unavailable.
+ */
+function admin_log_archive_zip_descriptor(string $date, int $part = 0): ?array
+{
+    if ($part > 0) {
+        $verified = admin_log_archive_job_verify_published_segment($date, $part);
+        if (empty($verified['ok'])) {
+            return null;
+        }
+        $path = (string) $verified['path'];
+        $name = sprintf('admin-logs-%s-part-%06d.zip', $date, $part);
+    } else {
+        $path = admin_log_archive_path($date);
+        $name = basename($path);
+    }
+    if (is_link($path) || !is_file($path)) {
+        return null;
+    }
+    $size = @filesize($path);
+    return is_int($size) && $size > 0 ? ['path' => $path, 'file_name' => $name, 'bytes' => $size] : null;
+}
+
+/**
+ * Open one immutable archive ZIP before committing download headers.
  *
  * @param string $date Canonical archive date identifying the ZIP to send.
- * @return void Sends the archive ZIP as the HTTP response body.
+ * @param int $part Verified segment number, or zero for a historical daily ZIP.
+ * @return array{handle:resource,file_name:string,bytes:int}|null Open artifact or absence.
  */
-function admin_log_archive_stream_zip(string $date): void
+function admin_log_archive_open_zip(string $date, int $part = 0): ?array
 {
-    $path = admin_log_archive_path($date);
-    if (!is_file($path)) {
-        throw new RuntimeException('Admin log archive not found.');
+    $descriptor = admin_log_archive_zip_descriptor($date, $part);
+    if ($descriptor === null) {
+        return null;
     }
-    $handle = fopen($path, 'rb');
+    $handle = @fopen($descriptor['path'], 'rb');
     if ($handle === false) {
-        throw new RuntimeException(
-            'Unable to open Admin log archive for download.',
-        );
+        return null;
     }
-    try {
-        fpassthru($handle);
-    } finally {
+    $opened = fstat($handle);
+    if (!is_array($opened) || (int) $opened['size'] !== $descriptor['bytes']) {
         fclose($handle);
+        return null;
     }
+    return ['handle' => $handle, 'file_name' => $descriptor['file_name'], 'bytes' => $descriptor['bytes']];
 }
 
 /**
@@ -1949,16 +2486,28 @@ function admin_log_archive_stream_zip(string $date): void
  */
 function admin_log_archive_delete_file(string $date): bool
 {
-    $path = admin_log_archive_path($date);
-    if (!is_file($path)) {
+    $lock = admin_log_archive_acquire_lock();
+    if ($lock === false) {
         return false;
     }
-    if (!@unlink($path)) {
-        throw new RuntimeException(
-            'Unable to delete the selected Admin log archive file.',
-        );
+    try {
+        $path = admin_log_archive_path($date);
+        if (!is_file($path) || is_link($path)
+            || \Gallery\Models\admin_log_archive_model_day_has_live_rows($date) !== false
+        ) {
+            return false;
+        }
+        if (!@unlink($path)) {
+            throw new RuntimeException('Unable to delete the selected Admin log archive file.');
+        }
+        $receipt = $path . '.verified.json';
+        if (is_file($receipt) && !is_link($receipt)) {
+            @unlink($receipt);
+        }
+        return true;
+    } finally {
+        admin_log_archive_release_lock($lock);
     }
-    return true;
 }
 
 /**
@@ -1970,6 +2519,7 @@ function admin_log_archive_status(): array
 {
     $retentionDays = admin_log_archive_retention_days();
     $state = admin_log_archive_state();
+    $last = is_array($state['last_result'] ?? null) ? $state['last_result'] : [];
     return [
         'retention_days' => $retentionDays,
         'enabled' => $retentionDays !== 0,
@@ -1977,10 +2527,12 @@ function admin_log_archive_status(): array
         'next_run_at' => max(0, (int) ($state['next_run_at'] ?? 0)),
         'last_attempt_at' => (string) ($state['last_attempt_at'] ?? ''),
         'last_success_at' => (string) ($state['last_success_at'] ?? ''),
-        'last_result' => is_array($state['last_result'] ?? null)
-            ? $state['last_result']
-            : [],
-        'inventory' => admin_log_archive_inventory(),
+        'last_result' => $last,
+        'job_progress' => $last + (array) ($state['last_segment_progress'] ?? []),
+        'inventory' => admin_log_archive_cached_inventory($state),
+        'orphan_cleanup' => (array) ($state['orphan_cleanup'] ?? []),
+        'completed_archive_cleanup' => (array) ($state['completed_archive_cleanup'] ?? []),
+        'backlog' => admin_log_archive_maintenance_analysis(),
         'zip_available' => class_exists(ZipArchive::class),
     ];
 }

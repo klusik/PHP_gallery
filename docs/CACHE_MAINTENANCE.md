@@ -83,6 +83,14 @@ includes three reserved identities; capacity overflow is visible and preserves
 unseen content. Reused paths receive fresh producer validation, never inherited
 deletion authority.
 
+Root discovery retains a private JSONL journal and its committed byte and entry
+fences. After a deadline yield the worker reopens the directory, validates the
+bounded saved prefix, and appends fresh entries. A changed root or journal
+resets the partial catalog. Only a complete readable catalog establishes
+absence. Density, metadata, unreadable-root, integrity and I/O outcomes have
+separate diagnostic reasons. A complete successful discovery clears active
+warnings and preserves the cumulative history.
+
 Passive Admin evidence retains the last completed regional measurements during
 later partial work and labels them as historical, with coverage and the oldest
 completion time. Smaller completed measurements replace larger ones directly;
@@ -363,9 +371,8 @@ request-local, not a live polling monitor; counters describe the bounded slice.
 Cron retains its existing JSON/checkpoint evidence and does not emit this manual
 per-stage trace on every idle tick.
 
-1. Obtain read-only production category sizes before attributing WEDOS's
-   reported
-   988 GB to any owner. That number remains provider evidence.
+1. Measure read-only storage totals by category before attributing reported
+   disk use to a cache owner.
 2. Review Maintenance Center analysis and approve its existing cache cleanup
    task.
    It can reclaim already-approved prune trash without a broad delete-cache
@@ -848,9 +855,8 @@ Measure counter deltas and elapsed time on the target filesystem before choosing
 a budget. Estimate drain time from remaining file/directory counts divided by
 measured net removal rate, then account for concurrent arrivals, leases, pins
 and
-blocked owners. Nine hundred GB alone says nothing about the number of
-operations
-or the time to drain it. Five-minute invocations provide roughly one fifth the
+blocked owners. Use the entry count to estimate filesystem operations.
+Five-minute invocations provide roughly one fifth the
 minute-based opportunities; hourly invocations offer fewer backlog opportunities
 than visitor traffic or minute-based scheduling.
 
@@ -858,7 +864,7 @@ Private metadata is capped at 64 MiB per cycle, plus bounded atomic-control
 temporary files and one bounded catalog temporary. Admission requires 16 MiB of
 reported free space when the host exposes a valid measurement; known-low
 capacity
-blocks new scheduled work. WEDOS and other shared hosts may disable
+blocks new scheduled work. A hosting environment can disable
 `disk_free_space()`. Missing, failed or invalid probes remain explicitly unknown
 and permit the already checkpoint-validated worker. The scheduler record commits
 before admission and each detached candidate cursor commits before unlink.
@@ -866,7 +872,7 @@ Failed journal/checkpoint writes stop work under the same metadata bounds.
 Unknown space is neither a measured reserve nor evidence of an account quota.
 The private scheduler record retains `free_space_known`, nullable `free_bytes`
 and an exception class without messages or credentials. Payload
-detachment is a same-filesystem rename, not a second 900-GB copy. Retired
+detachment uses a rename within the same filesystem. Retired
 journals
 are reclaimed in short slices alongside ongoing work; a new completed cycle
 waits for old journal debt to drain, preventing indefinite accumulation. Keep at

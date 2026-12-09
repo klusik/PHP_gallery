@@ -20,6 +20,46 @@ require_once __DIR__ . '/support/gallery_edit_writer_source.php';
 require_once __DIR__ . '/support/php_source.php';
 require_once __DIR__ . '/support/gallery_edit_writer_inventory.php';
 
+$galleryMutationSource = module_source(
+    dirname(__DIR__) . '/app/services/gallery_mutations.php',
+);
+$folderMoveControllerSource = file_get_contents(
+    dirname(__DIR__) . '/app/controllers/admin_galleries_edit_actions.php',
+);
+gallery_writer_check(
+    str_contains($galleryMutationSource, 'final class GalleryFolderMoveConflict')
+        && substr_count(
+            $galleryMutationSource,
+            'throw new GalleryFolderMoveConflict(',
+        ) === 3
+        && str_contains(
+            $galleryMutationSource,
+            'Destination folder appeared on disk during the move.',
+        )
+        && str_contains(
+            $galleryMutationSource,
+            'if ($exception instanceof GalleryFolderMoveConflict && !$moved)',
+        ),
+    'Known catalog and disk target collisions, including a failed-race recheck, must have a distinct type.',
+);
+gallery_writer_check(
+    is_string($folderMoveControllerSource)
+        && ($conflictCatch = strpos(
+            $folderMoveControllerSource,
+            'instanceof GalleryFolderMoveConflict',
+        )) !== false
+        && ($failureLog = strpos(
+            $folderMoveControllerSource,
+            "admin_log_event(\n                    'error',\n                    'gallery.folder_move_failed'",
+        )) !== false
+        && $conflictCatch < $failureLog
+        && str_contains(
+            $folderMoveControllerSource,
+            "t('admin.galleries.reorder_error_destination_exists')",
+        ),
+    'Expected target conflicts must get actionable feedback before error logging.',
+);
+
 // Constructors in separate class scopes are legal; namespace functions remain
 // uniquely indexed. Class-name constants must not open a declaration scope.
 $scopeFunctions = gallery_writer_functions('<?php

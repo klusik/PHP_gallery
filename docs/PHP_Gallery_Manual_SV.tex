@@ -66,7 +66,7 @@
 
 % Utgåvemetadata finns här så att en utgåveuppdatering kräver en enda
 % versionsändring.
-\newcommand{\version}{1.11.2}
+\newcommand{\version}{1.11.3}
 \newcommand{\manualdate}{9~december~2026}
 
 \hypersetup{
@@ -7901,8 +7901,8 @@ administrationsunderhåll förblir huvudvägen för storskalig reparation.
 \index{k00132@kanonisk URL}
 
 Underhållsområdet innehåller ett valfritt offentligt SEO-begärandeskydd,
-aktiverat som standard. För anonyma offentliga GET-begäranden håller det en
-uttrycklig lista över tillåtna frågeparametrar per rutt. Kända analysparametrar
+aktiverat som standard. För anonyma offentliga GET- och HEAD-begäranden håller
+det en uttrycklig lista över tillåtna frågeparametrar per rutt. Kända analysparametrar
 såsom UTM-fält och vanliga annonsklickidentifierare ignoreras eftersom de inte
 ändrar renderat innehåll. Oväntade parametrar avvisas före den vanliga
 offentliga renderaren med 404, \codeword{noindex,nofollow} och ett svar utan
@@ -7913,11 +7913,23 @@ Administrationsrutter och maskinadresser såsom installation, WebDAV,
 uppladdningsautomatisering, mottagare för gallerimigrering och underhållets
 cron-adress ligger utanför detta offentliga frågeskydd. Inloggade
 administratörer är också undantagna så att diagnostik- och administrationsflöden
-inte blockeras av offentliga sökrobotregler. Loggning av avvisade frågor kan
-aktiveras oberoende och har en provtagningsgräns per UTC-dygn för att förhindra
-att en sökrobotöversvämning fyller administrationsloggen. Samma tjänst ger
-kanoniska reserv-URL:er när en offentlig sida inte redan har skickat en egen
-kanonisk tagg.
+inte blockeras av offentliga sökrobotregler. Taggsidornas sidindelning
+accepterar exakt ett kanoniskt decimalt värde för \codeword{tag\_gallery\_page}
+från~1 till~1\,000\,000. Sida~1 utelämnar parametern, och senare sidors
+kanoniska URL:er innehåller det effektiva sidnumret. Värden över den sista sidan
+begränsas till den sista effektiva sidan. När sidindelningen är avstängd använder
+hela tagglistan taggens bas-URL som canonical. Ogiltiga eller upprepade sidnycklar
+avvisas. Samma tjänst ger kanoniska reserv-URL:er när en offentlig sida inte
+redan har skickat en egen kanonisk tagg.
+
+När sammanfattningar för avvisningar är aktiverade registreras förväntade
+avvisningar med allvarlighetsgraden \codeword{info} och fasta orsakskoder. Den
+delade incidenttjänsten aggregerar dem och publicerar högst en loggpost per
+policyomfång var 24:e timme. Instrumentpanelens antal är nedre gränser eftersom
+samtidiga eller otillgängliga kontrollpunkter kan slå samman observationer.
+Instrumentpanelen visar antal per orsak, och sammanfattningar visas i
+Admin-loggar. När registreringen stängs av undertrycks observationerna.
+Besökarnas frågesträngar och värden sparas inte.
 
 \subsection{Databasunderhåll}
 
@@ -8249,7 +8261,7 @@ består;
 ingen global cachekvot införs. Aktiva inventeringsjournaler räknas inte som
 payload.
 
-Delade webbhotell som WEDOS kan inaktivera \codeword{disk_free_space()}.
+På delade webbhotell kan \codeword{disk_free_space()} vara inaktiverad.
 Automatisk rensning fortsätter med uttryckligen okänd ledig kapacitet,
 framgångsrikt skrivna kontrollpunkter för schemaläggare och kandidater samt
 samma journalgränser. Uppmätt kapacitet under 16~MiB blockerar fortfarande nytt
@@ -8369,9 +8381,11 @@ tidsstämplar och antal förekomster. Öppna händelsenamnet för ID,
 begärans-/ruttmetadata, första och senaste förekomst samt enskilda
 gruppmedlemmar; kodikonen vid meddelandet visar strukturerad kontext. Ikonerna
 för kopiering och nedladdning har beskrivande verktygstips och tillgängliga
-namn. Radåtgärder exporterar en post eller hela gruppen på raden; inne i gruppen
-kan enskilda medlemmar kopieras, sparas och markeras. Varje export innehåller
-fullständig diagnostiktext och kontext.
+namn. Radåtgärder kan spara en post eller hela gruppen på raden; inne i gruppen
+kan enskilda medlemmar kopieras, sparas och markeras. Fullständiga råexporter
+behåller valda poster och deras kontext. Den separata
+\ui{Hämta diagnostisk sammanfattning} är begränsad och samplad; den innehåller
+inte varje post.
 
 Sökning omfattar händelsenamn, meddelanden, JSON-kontext
 och~begärans-/ruttmetadata. En~rad med~\ui{Träff i~detaljerna} matchar i~den
@@ -8398,11 +8412,35 @@ både kopiering och sparande av en UTF-8-TXT-fil. En markerad grupp omfattar all
 förekomster, även de som ännu inte laddats; överlappande enskilda markeringar
 förekommer bara en gång. \ui{Alla filtrerade} exporterar matchande råhändelser
 från alla sidor i vald tidsordning. Markeringar rensas när filtrering eller
-sidbyte ersätter raderna. PHP läser stora exporter i omgångar; kopiering behöver
-hela den valda texten i webbläsarminnet, så välj sparande för stora historiker.
-Om urklipp inte är tillgängligt markerar en dialog hela texten för manuell
-kopiering. TXT-nedladdning fungerar även utan JavaScript; den befintliga
-fullständiga CSV/JSON-ZIP-exporten finns kvar.
+sidbyte ersätter raderna. De vanliga TXT- och CSV/JSON-ZIP-vägarna bearbetar poster i omgångar,
+men varje stor hämtning håller fortfarande en enda HTTP-begäran öppen. Kopiering
+kräver också hela den valda texten i webbläsarminnet. För snabb överlämning till
+support väljer du \ui{Markerade}, \ui{Denna sida} eller \ui{Alla filtrerade}
+och använder \ui{Hämta diagnostisk sammanfattning}. Sammanfattningen visar
+varje matchande grupp, dess totalantal och tidsintervall samt upp till fyra aktuella
+representativa poster per grupp. Rapporten är märkt som samplad, anger antalet
+poster som ingår och påstår inte att vara fullständig. Den är begränsad till
+16 MiB. Meddelanden begränsas till 1024 tecken och kontext till 4096 byte per
+prov. Värden som liknar inloggningsuppgifter maskeras, nästlad kontext begränsas,
+och rå SQL, privata sökvägar och inloggningsuppgifter tas inte med. Visade
+incidentantal är undre gränser: kontrollpunktsprovtagning, låskonflikter,
+skrivfel och avbrott kan ge luckor. Om urklipp inte är tillgängligt markerar en
+dialog den valda texten för manuell kopiering. TXT-hämtning fungerar även utan
+JavaScript.
+
+För stora historiker använder den fullständiga TXT-exporten ett återupptagbart
+jobb via den befintliga Admin-loggrutten. Välj \ui{Markerade}, \ui{Denna sida}
+eller \ui{Alla filtrerade}; markerade omfattar poster och grupper, medan
+sid- och filteromfång följer aktuell sida respektive filter. Högst ett jobb
+körs åt gången; ett urval omfattar högst 500 poster eller grupper, och högst tre
+privata jobbfiler behålls. Admin-loggskärmen visar förlopp och status. Endast den inloggade
+administratör som startade jobbet kan se status, och TXT-filen kan hämtas först
+efter kontroll av den fångade datamängden och filens integritet och endast av
+ägaren. En ändrad datamängd gör att jobbet misslyckas i stället för att
+publicera en felaktig fil. Privata
+jobb-filer behålls i 24 timmar och rensas sedan. Stora CSV/JSON-ZIP-exporter är
+fortfarande en enda begäran; använd den återupptagbara TXT-vägen för mycket
+stora historiker.
 
 Dagligt administrationsarbete skapar användbar historik: uppladdningar,
 galleriändringar, säkerhetsbeslut, underhållsresultat, varningar och andra
@@ -8412,6 +8450,15 @@ begäran som var inblandad. Det är också normalt att tabellen blir stor i en
 aktiv installation. Version~\version{} behandlar därför loggskötsel som en egen
 uttrycklig underhållsuppgift i stället för att låta generell databasrensning
 oväntat ta bort granskningshistorik.
+
+Aktuella incidentsammanfattningar visar kontrollpunktsläget
+bredvid de historiska raderna. Observerade antal är undre gränser eftersom
+samtidiga begäranden, låskonflikter, lagringsfel och avbrott kan ge luckor.
+Endast en bekräftad livekontroll kan visa återhämtning; tystnad ensam stänger
+inte en incident. Loggrader kan upprepa samma kumulativa ögonblicksbild; lägg
+inte ihop upprepade kvitton. Förväntade säkerhetsavslag visas som samplade
+informationssammanfattningar, medan lyckade papperskorgsåtgärder behåller
+enskilda granskningsposter.
 
 Administrationsloggskärmen kan visa enskilda poster eller samla upprepade
 händelser i en sammanfattning. En grupp kan representera upprepade
@@ -8449,6 +8496,28 @@ databasen innehåller ny drifthistorik, medan arkivmappen innehåller äldre
 historik som valts enligt den uttryckliga lagringspolicyn. Att behålla båda ger
 ägaren en obruten historik och gör en återställd installation lättare att
 undersöka efter en uppdatering, migrering eller oväntad händelse.
+\paragraph{Lagrings- och rensningspolicy.}
+Under \ui{Underhåll och arkiv} är lagring av aktiva loggar, hantering av
+utgångna aktiva rader och lagring av färdiga arkiv separata inställningar.
+Aktiv historik kan behållas i 2, 7, 30 eller 90~dagar eller \emph{För alltid}.
+Utgångna rader arkiveras som ZIP som standard. Det separata valet
+\ui{Ta bort utan arkivering} tar bort utgångna databasrader utan att skapa ett
+arkiv; det kan inte ångras och kräver en uttrycklig bekräftelse första gången
+det aktiveras. Arkiveringsfel ändrar aldrig policyn automatiskt. Automatisk
+rensning av färdiga ZIP-filer är aktiverad som standard med 30~dagars lagring;
+välj 7, 14, 30, 60, 90, 180~dagar eller \emph{För alltid}. Tiden räknas från
+att arkivet har publicerats. Okända eller overifierade data och arkiv som behövs
+för återställning behålls.
+
+Underhållsdelen visar observerade färdiga ZIP-filer, aktiva och övergivna
+arbetsfiler, okända data, vad som kan rensas, bekräftade borttagningar, kö,
+aktuell fas, nästa kontroll och orsaken till eventuell säker uppskjutning.
+Filinventeringen är begränsad och kan vara markerad som ofullständig medan den
+fortsätter. \ui{Kör säker rensning nu} följer samma lagrings- och säkerhetsregler
+som automatiskt underhåll och kringgår dem inte. Ta med databasen och arkivfiler
+i samordnade säkerhetskopior. Ta aldrig bort okända arbetsfiler enbart utifrån
+filnamnet.
+
 \subsection{Fullständig referens för aktuella funktioner}
 \label{sec:complete-feature-reference}
 \index{f00090@funktionsreferens}

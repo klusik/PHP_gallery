@@ -1882,7 +1882,7 @@ migration ledger, administrator password verification, fresh layout defaults,
 lock release, and HTTP 403 after completion. The disposable workflow wrapper
 requires its PASS; an ordinary audit without that fixture reports explicit SKIP.
 
-This guide applies to PHP Gallery Version 1.11.2. Release verification uses the
+This guide applies to PHP Gallery Version 1.11.3. Release verification uses the
 central audit runner's `release` profile as the single authoritative automated
 qualification pass, plus any material environment-dependent/manual coverage
 reported by that profile and the retained Version 0.97 coverage: recoverable
@@ -5154,6 +5154,54 @@ archive-first deletion boundary. The Admin log archive maintenance test covers
 protected day archive paths, self-describing JSON/HTML output, row-count
 verification, interrupted-work recovery, resumable state, and retention cleanup
 without exposing archive data publicly.
+
+The ordinary archive scheduler regression provisions its own migrated database,
+archive tree and PHP workers. Its 1,001- and 501-row historical dates cross the
+500-row segment boundary on both days, with current-day inserts running
+concurrently. Independent calls to the `logs` owner check the durable retry
+clock, verify every archived identity and hash, finish exact database cleanup,
+and reach `caught_up`. A further due run verifies an empty workset, zero
+eligible work and an unchanged archive hash map.
+
+The isolated pipeline and admission fixtures cover deterministic scratch
+reconciliation and repeated interrupted work. The pipeline fixture records
+workspace bytes and checks 1,000 controlled failures. The orphan scan fixture
+uses sparse files to represent a large historical tree. The retention fixture
+checks the safety boundary in a child without ZipArchive. The child retains
+other extensions from the runtime's primary or scanned PHP configuration.
+
+The disposable archive crash fixture stops owned PHP workers with `SIGKILL`
+around publication and after the database commits before the deletion receipt
+is written. It then uses actual maintenance to verify the retained ZIPs, recover
+the durable receipt, and establish idempotent exact-row cleanup.
+
+The ordinary complete TXT case crosses the 200-row worker boundary with 240
+matching entries, three excluded entries and an independent 201-row mutation
+case. It checks ordered output identities, authorization, cursor recovery,
+competing-job admission, mutation refusal and a private bounded artifact.
+Hosted database owners require individual PASS results for ordinary archive,
+TXT, crash recovery and no-ZIP retention tests. The central routine audit
+uses the existing 1,200-second watchdog.
+
+Each of these same two fixtures accepts an explicit `--capacity` argument for
+the original 200,000-row workload. The central suites are `log-archive-capacity`
+and `log-export-capacity`. Both retain all identity and resource assertions.
+The central execution inventory records the actual command arguments, class
+and capacity workload. A routine profile or nested audit cannot admit an
+explicit capacity suite.
+
+Run an independent capacity owner with
+`php scripts/gallery_workflow_run.php --log-capacity=archive` or
+`php scripts/gallery_workflow_run.php --log-capacity=export` against the existing
+disposable database setup. The **Isolated gallery workflows** dispatch accepts
+`log_capacity: archive`, `export` or `all`, the exact prepared `checkout_ref`
+and `source_base`. It runs each selected owner independently on MariaDB 10.11,
+MariaDB 11.4 and MySQL 8.4. Protected integration derives the selection from
+the immutable base/candidate diff, authenticates the separate run and accepts
+only complete exact PASS evidence. An unrelated change receives an explicit
+`not_applicable` decision and ordinary FULL coverage. See the
+[CI coverage contract](docs/CI_COVERAGE_REUSE_CONTRACT.md).
+
 The database maintenance schema-repair test uses a mutable PDO fixture to verify
 audit-table creation, absent thumbnail tables, partially compacted schemas,
 geometry migration before destructive DDL, obsolete index/foreign-key cleanup,
@@ -6716,9 +6764,9 @@ require successful mocked CSS Save to preserve the disabled visual launcher.
 For deployment diagnosis, distinguish an absent server-rendered editor subtab
 from a disabled launcher and from a post-launch iframe refusal. Inspect only
 sanitized reason categories and failed asset status/MIME/redirects. Hosted
-fixtures do not establish the affected WEDOS installation's deployed bytes,
-OPcache, proxy/session or asset delivery; production confirmation remains
-manual.
+fixtures establish behavior for their isolated installation. Verify deployed
+bytes, OPcache, proxy/session handling and asset delivery in the target
+environment.
 
 Use a disposable installation with a public gallery, at least one private or
 password-gated gallery, representative photographs, and an administrator
@@ -7416,8 +7464,8 @@ explicit Admin check-due produce no duplicate ordinary discovery. Verify
 GitHub `Retry-After`, primary reset and 403/429 backoff in controlled HTTP
 fixtures or logs without exhausting a real shared-host quota. Inspect output
 for credential/header leakage and confirm anonymous ETag/304 is not treated
-as a guaranteed zero-cost request. WEDOS PHP executable path and cron feature
-availability are environment-specific and require deployment verification.
+as a guaranteed zero-cost request. Verify the PHP executable and cron
+availability on the deployed environment.
 
 For side-panel work, full-page POST/redirect behavior is a fallback test, not
 the expected JavaScript behavior. Test the in-panel path first. A panel action
@@ -8786,8 +8834,8 @@ pagehide/pageshow lifecycle, detachment during pending work, Escape/focus
 recovery and unresolved classic retry protection. `admin_operation_keys.html`
 adds repeated clipboard paste and explicit queue reordering to the existing real
 Worker/ZIP pipeline; lost acknowledgments preserve the exact ZIP/session/batch
-identity and do not duplicate previously committed images. Its synthetic server
-still does not qualify a real WEDOS installation or server authorization.
+identity and do not duplicate previously committed images. Verify server
+authorization in the target environment.
 
 Measured URL/decode maxima are resource-accounting evidence, not a
 browser-process memory measurement. Whole-process RSS, OS clipboard

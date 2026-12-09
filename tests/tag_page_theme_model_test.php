@@ -64,6 +64,7 @@ namespace {
 
     require_once __DIR__ . '/../app/services/pagination.php';
     require_once __DIR__ . '/../app/services/gallery_description_layout.php';
+    require_once __DIR__ . '/../app/services/seo_request_guard.php';
 
     /**
      * Fail the script when two focused values differ.
@@ -157,6 +158,46 @@ namespace {
             "['description_layout' => \$tagCardLayout]",
         ),
         'Tag page applies its card design',
+    );
+    assert_tag_page_same(
+        true,
+        php_source_contains($publicTagsSource, "'tag_gallery_page='"),
+        'Tag pagination links emit the page key accepted by the request guard',
+    );
+    assert_tag_page_same(
+        true,
+        php_source_contains(
+            $publicTagsSource,
+            "(int) \$tagPagination['current_page'] > 1",
+        ),
+        'Tag canonical URLs distinguish page two while page one stays clean',
+    );
+
+    $generatedTagPagination = \Gallery\Services\pagination_model(
+        24,
+        1,
+        3,
+        4,
+        'tag_gallery_page',
+        null,
+        static fn(int $pageNumber): string => '/tags/aviation?tag_gallery_page='
+            . $pageNumber,
+    );
+    $generatedNextUrl = (string) $generatedTagPagination['next_url'];
+    $generatedNextParts = parse_url($generatedNextUrl);
+    $generatedNextQuery = [];
+    parse_str(
+        (string) ($generatedNextParts['query'] ?? ''),
+        $generatedNextQuery,
+    );
+    assert_tag_page_same(
+        [],
+        \Gallery\Services\seo_request_guard_unexpected_query_parameters(
+            'tag',
+            $generatedNextQuery,
+            (string) ($generatedNextParts['query'] ?? ''),
+        ),
+        'Anonymous generated tag next-page URL matches the guard schema',
     );
 
     echo "Tag page Theme model tests passed.\n";

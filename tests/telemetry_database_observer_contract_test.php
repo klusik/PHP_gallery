@@ -73,6 +73,15 @@ namespace Gallery\Core {
             $GLOBALS['telemetry_db_observer_fixture_sql'][] = $query;
             return new TelemetryObserverFixtureStatement();
         }
+
+        /**
+         * Report that the isolated autocommit fixture owns no transaction.
+         * @return bool False because this fixture never starts transactions.
+         */
+        public function inTransaction(): bool
+        {
+            return false;
+        }
     }
 
     /** Record real model execution parameters and exercise observer suppression. */
@@ -93,6 +102,13 @@ namespace Gallery\Core {
          */
         public function execute(?array $params = null): bool
         {
+            $failures = &$GLOBALS['telemetry_db_observer_fixture_failures'];
+            if (is_array($failures) && $failures !== []) {
+                $failure = array_shift($failures);
+                if ($failure instanceof \Throwable) {
+                    throw $failure;
+                }
+            }
             if (!empty($GLOBALS['telemetry_db_observer_fixture_fail'])) {
                 throw new \RuntimeException('private driver error');
             }
@@ -165,6 +181,48 @@ namespace Gallery\Services {
         $text = trim((string) $value);
         return $text === '' ? null : substr($text, 0, $maxLength);
     }
+
+    /** Capture centralized incident observations without database or log writes.
+     *
+     * @param string $eventKey Bounded operational incident key.
+     * @param string $reason Fixed incident reason code.
+     * @param array<string,int|string> $diagnostics Privacy-safe scalar diagnostics.
+     * @param string $severity Incident severity.
+     * @param string $scope Stable bounded incident scope.
+     * @return void Records the call in the isolated fixture.
+     */
+    function admin_log_incident_observe(
+        string $eventKey,
+        string $reason,
+        array $diagnostics = [],
+        string $severity = 'warning',
+        string $scope = 'default',
+    ): void {
+        $GLOBALS['telemetry_db_observer_incident_active'] = true;
+        $GLOBALS['telemetry_db_observer_incidents'][] = [
+            $eventKey,
+            $reason,
+            $diagnostics,
+            $severity,
+            $scope,
+        ];
+    }
+
+    /** Capture centralized incident recovery without database or log writes.
+     *
+     * @param string $eventKey Bounded operational incident key.
+     * @param string $scope Stable bounded incident scope.
+     * @return void Records the call in the isolated fixture.
+     */
+    function admin_log_incident_recover(
+        string $eventKey,
+        string $scope = 'default',
+    ): void {
+        if (!empty($GLOBALS['telemetry_db_observer_incident_active'])) {
+            $GLOBALS['telemetry_db_observer_incident_active'] = false;
+            $GLOBALS['telemetry_db_observer_recoveries'][] = [$eventKey, $scope];
+        }
+    }
 }
 
 namespace {
@@ -196,6 +254,10 @@ namespace {
 
     unset($GLOBALS['cms_telemetry_database_observer_state']);
     $GLOBALS['telemetry_db_observer_fixture_writes'] = [];
+    $GLOBALS['telemetry_db_observer_fixture_failures'] = [];
+    $GLOBALS['telemetry_db_observer_incidents'] = [];
+    $GLOBALS['telemetry_db_observer_recoveries'] = [];
+    $GLOBALS['telemetry_db_observer_incident_active'] = false;
     $GLOBALS['telemetry_db_observer_fixture_settings'] = [
         'telemetry_enabled' => '1',
         'telemetry_database_enabled' => '1',
@@ -365,13 +427,128 @@ namespace {
         $rejected && count($GLOBALS['telemetry_db_observer_fixture_sql']) === $beforeEmpty,
         'Empty batches perform no SQL and malformed later rows must reject before any write.',
     );
-    telemetry_observe_db_query('SELECT id FROM images', 1.0, true);
-    $GLOBALS['telemetry_db_observer_fixture_fail'] = true;
-    telemetry_flush_db_query_buffer();
-    $GLOBALS['telemetry_db_observer_fixture_fail'] = false;
+
+    $makePdoFailure = static function (
+        string $sqlState,
+        int $driverCode,
+    ): \PDOException {
+        $exception = new \PDOException('private driver details');
+        $exception->errorInfo = [$sqlState, $driverCode, 'private driver details'];
+        return $exception;
+    };
+    $writesBeforeRetry = count($GLOBALS['telemetry_db_observer_fixture_writes']);
+    $statementsBeforeRetry = count($GLOBALS['telemetry_db_observer_fixture_sql']);
+    $GLOBALS['telemetry_db_observer_fixture_failures'] = [
+        $makePdoFailure('40001', 1213),
+    ];
+    \Gallery\Models\telemetry_model_upsert_db_query_metric_aggregates(
+        [$batchRow],
+    );
     telemetry_database_observer_contract_assert(
-        $state['buffer'] === [] && $state['suppressed'] === false,
-        'Failed persistence must remain fail-open, discard the flushed buffer and release suppression.',
+        count($GLOBALS['telemetry_db_observer_fixture_sql'])
+            === $statementsBeforeRetry + 2
+            && count($GLOBALS['telemetry_db_observer_fixture_writes'])
+                === $writesBeforeRetry + 1,
+        'A known deadlock must retry only its atomic statement once and persist one copy.',
+    );
+
+    $statementsBeforeExhaustion = count($GLOBALS['telemetry_db_observer_fixture_sql']);
+    $GLOBALS['telemetry_db_observer_fixture_failures'] = [
+        $makePdoFailure('40001', 1213),
+        $makePdoFailure('40001', 1213),
+    ];
+    $retryExhausted = false;
+    try {
+        \Gallery\Models\telemetry_model_upsert_db_query_metric_aggregates(
+            [$batchRow],
+        );
+    } catch (\PDOException) {
+        $retryExhausted = true;
+    }
+    telemetry_database_observer_contract_assert(
+        $retryExhausted
+            && count($GLOBALS['telemetry_db_observer_fixture_sql'])
+                === $statementsBeforeExhaustion + 2,
+        'Repeated deadlocks must stop after the single allowed retry.',
+    );
+
+    $writesBeforeChunks = count($GLOBALS['telemetry_db_observer_fixture_writes']);
+    $statementsBeforeChunks = count($GLOBALS['telemetry_db_observer_fixture_sql']);
+    $GLOBALS['telemetry_db_observer_fixture_failures'] = [
+        null,
+        $makePdoFailure('HY000', 1205),
+    ];
+    \Gallery\Models\telemetry_model_upsert_db_query_metric_aggregates(
+        array_fill(0, $batchLimit + 1, $batchRow),
+    );
+    telemetry_database_observer_contract_assert(
+        count($GLOBALS['telemetry_db_observer_fixture_sql'])
+            === $statementsBeforeChunks + 3
+            && count($GLOBALS['telemetry_db_observer_fixture_writes'])
+                === $writesBeforeChunks + $batchLimit + 1,
+        'A later chunk retry must not replay a previously committed 64-row chunk.',
+    );
+
+    $writesBeforePermanent = count($GLOBALS['telemetry_db_observer_fixture_writes']);
+    $statementsBeforePermanent = count($GLOBALS['telemetry_db_observer_fixture_sql']);
+    $GLOBALS['telemetry_db_observer_fixture_failures'] = [
+        $makePdoFailure('42S02', 1146),
+    ];
+    $permanentFailurePropagated = false;
+    try {
+        \Gallery\Models\telemetry_model_upsert_db_query_metric_aggregates(
+            [$batchRow],
+        );
+    } catch (\PDOException) {
+        $permanentFailurePropagated = true;
+    }
+    telemetry_database_observer_contract_assert(
+        $permanentFailurePropagated
+            && count($GLOBALS['telemetry_db_observer_fixture_sql'])
+                === $statementsBeforePermanent + 1
+            && count($GLOBALS['telemetry_db_observer_fixture_writes'])
+                === $writesBeforePermanent,
+        'A missing telemetry table must not be retried or counted as persisted.',
+    );
+
+    telemetry_observe_db_query('SELECT id FROM images', 1.0, true);
+    $statementsBeforeAmbiguous = count($GLOBALS['telemetry_db_observer_fixture_sql']);
+    $GLOBALS['telemetry_db_observer_fixture_failures'] = [
+        $makePdoFailure('08S01', 2013),
+    ];
+    telemetry_flush_db_query_buffer();
+    telemetry_database_observer_contract_assert(
+        $state['buffer'] === []
+            && $state['suppressed'] === false,
+        'Ambiguous persistence failure must be dropped, fail open and release suppression.',
+    );
+    telemetry_database_observer_contract_assert(
+        count($GLOBALS['telemetry_db_observer_fixture_sql'])
+            === $statementsBeforeAmbiguous + 1,
+        'A lost connection reply must not be retried because commit outcome is ambiguous.',
+    );
+    $incident = $GLOBALS['telemetry_db_observer_incidents'][0] ?? null;
+    telemetry_database_observer_contract_assert(
+        is_array($incident)
+            && $incident[1] === 'write_failed_connection'
+            && ($incident[2]['sqlstate'] ?? null) === '08S01'
+            && ($incident[2]['driver_code'] ?? null) === 2013
+            && !isset($incident[2]['exception'], $incident[2]['message']),
+        'Failure diagnostics must expose bounded PDO codes without exception text.',
+    );
+
+    // A later PHP request gets fresh request-local state but must still recover
+    // the incident that the central checkpoint persisted in the prior request.
+    unset($GLOBALS['cms_telemetry_database_observer_state']);
+    telemetry_observe_db_query('SELECT id FROM images WHERE id = 2', 1.0, true);
+    telemetry_flush_db_query_buffer();
+    $recoveredState = &telemetry_database_observer_state();
+    telemetry_database_observer_contract_assert(
+        $recoveredState['suppressed'] === false
+            && $GLOBALS['telemetry_db_observer_incident_active'] === false
+            && $GLOBALS['telemetry_db_observer_recoveries']
+                === [['telemetry.database_observer_flush_failed', 'default']],
+        'A later request must close a persisted incident after a successful flush.',
     );
 
     unset($GLOBALS['cms_telemetry_database_observer_state']);
