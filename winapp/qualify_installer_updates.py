@@ -25,9 +25,11 @@ from uuid import uuid4
 
 from qt_installer_tools import (
     INSTALLED_SMOKE_SECONDS, PREDECESSOR_QT_CHILD_OPTION,
-    PREDECESSOR_QT_STARTUP_DIRECTORY, observe_qt_start, install_setup,
+    PREDECESSOR_QT_STARTUP_DIRECTORY, exercise_frozen_update_helper,
+    install_setup, installed_product_version, observe_qt_start,
     seed_predecessor_qt_profile, system_only_environment,
 )
+from uploader.config import save_ui_language
 from uploader.credential_store import WindowsCredentialStore
 from uploader.dependency_versions import dependency_versions
 from uploader.gallery_catalogue_cache import (
@@ -52,13 +54,29 @@ from uploader.flight_jobs import (
 from uploader.watcher.profile import WATCHER_PREFERENCE_TYPES, WatcherProfile
 
 
-# Purpose: Identify the latest released Qt WinApp baseline for in-place qualification.
+# Purpose: Identify the released Qt WinApp baseline for in-place qualification.
 # Type: str. Units: GitHub release tag, exact commit and setup asset.
 PUBLIC_REPOSITORY_API = "https://api.github.com/repos/klusik/PHP_gallery/"
 PUBLIC_CURRENT_ONEDIR_TAG = "v_1.10.1"
 PUBLIC_CURRENT_ONEDIR_COMMIT = "1888993de210d998c9ce11a31b3b2f2064b4df78"
 PUBLIC_CURRENT_ONEDIR_VERSION = "2.1.2"
 PUBLIC_CURRENT_ONEDIR_ASSET = "PHPGalleryUploader-2.1.2-Setup.exe"
+# Purpose: Reproduce the reported upgrade from the authentic installed version.
+# Type: str. Units: pinned public release identity and installer asset.
+# Scope: independent 2.2.1 in-place upgrade journey.
+# Consumers: _qualify_reported_predecessor.
+# Rationale: reproduce the reported upgrade from the exact published bytes.
+PUBLIC_STALE_SLOT_ONEDIR_TAG = "v_1.11.1"
+PUBLIC_STALE_SLOT_ONEDIR_COMMIT = "a4db2c0821f3eda9cd816010155485ee17ae8a93"
+PUBLIC_STALE_SLOT_ONEDIR_VERSION = "2.2.1"
+PUBLIC_STALE_SLOT_ONEDIR_ASSET = "PHPGalleryUploader-2.2.1-Setup.exe"
+# Purpose: Pin the 55,758,576-byte published setup asset before installation.
+# Type: int. Units: bytes. Scope: authenticated WinApp 2.2.1 Setup.
+# Consumers: _qualify_reported_predecessor. Rationale: pin the released size.
+PUBLIC_STALE_SLOT_ONEDIR_SIZE = 55_758_576
+PUBLIC_STALE_SLOT_ONEDIR_SHA256 = (
+    "2d80fa39397d7033130b9b740f0de5b3147ea93a170510f31d40661c87d81b6b"
+)
 # Historical onefile input retained by packaging metrics; it is not an active
 # frontend migration journey.
 PUBLIC_STABLE_TAG = "v_1.7.1"
@@ -72,7 +90,11 @@ HTTP_TIMEOUT_SECONDS = 45
 RELEASE_METADATA_MAX_BYTES = 4 * 1024 * 1024
 PUBLIC_ONEDIR_MAX_BYTES = 64 * 1024 * 1024
 QUALIFICATION_REPORT_MAX_BYTES = 16 * 1024
-WINDOWS_QUERY_TIMEOUT_SECONDS = 20
+# Purpose: Identify a real Inno Setup refusal before files are replaced.
+# Type: int. Units: process exit code. Scope: the disposable ownership check.
+# Consumers: qualify_updates. Rationale: exit 7 marks Preparing to Install
+# refusal without a requested Windows restart.
+SETUP_PREPARATION_REFUSED_EXIT = 7
 SYNTHETIC_WATCHER_URL = "http://localhost:9/index.php?page=upload_automation_upload"
 SYNTHETIC_WATCHER_KEY = "F3_SYNTHETIC_ONLY_NO_GALLERY_ACCESS"
 # Purpose: Size the random non-secret Credential Manager sentinel.
@@ -308,26 +330,6 @@ def _run_setup(setup: Path, install: Path, work: Path) -> None:
     ], cwd=work, check=True, timeout=INSTALLED_SMOKE_SECONDS)
 
 
-def _installed_version(executable: Path) -> str:
-    """Read the product version from one exact installed executable.
-
-    Args:
-        executable (Path): Registered setup target whose PE resource is read.
-    Returns:
-        str: Three-component product version.
-    Raises:
-        subprocess.SubprocessError: Windows could not read the PE resource.
-    """
-    value = subprocess.run(
-        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-         "(Get-Item -LiteralPath '" + str(executable).replace("'", "''")
-         + "').VersionInfo.ProductVersion"],
-        check=True, capture_output=True, text=True,
-        timeout=WINDOWS_QUERY_TIMEOUT_SECONDS,
-    ).stdout.strip()
-    return ".".join(value.split(".")[:3])
-
-
 def _mark_evidence(
     evidence: list[dict[str, str]], name: str, status: str, detail: str,
 ) -> None:
@@ -339,7 +341,7 @@ def _mark_evidence(
         status (str): RUNNING, PASS, or FAIL.
         detail (str): Short non-sensitive evidence summary.
     Returns:
-        None: Replaces the matching running row or appends a new scenario row.
+        None: Replaces the matching scenario row or appends a new one.
     Raises:
         ValueError: A report field does not match its bounded schema.
     """
@@ -348,12 +350,10 @@ def _mark_evidence(
             or len(detail) > 240 or "\\" in detail or ":\\" in detail):
         raise ValueError("Qualification evidence fields are invalid.")
     row = {"name": name, "status": status, "detail": detail}
-    if status != "RUNNING":
-        for index in range(len(evidence) - 1, -1, -1):
-            prior = evidence[index]
-            if prior["name"] == name and prior["status"] == "RUNNING":
-                evidence[index] = row
-                return
+    for index, previous in enumerate(evidence):
+        if previous["name"] == name:
+            evidence[index] = row
+            return
     evidence.append(row)
 
 
@@ -615,13 +615,12 @@ def _assert_durable_profile_preserved(
 def qualify_updates(
     target_installer: Path, target_version: str, work: Path,
     evidence: list[dict[str, str]], diagnostic_directory: Path,
-) -> tuple[int, str]:
-    """Upgrade one authenticated released Qt installation in place.
+) -> tuple[tuple[int, str], tuple[int, str]]:
+    """Upgrade two authenticated published Qt installations in place.
 
-    The hosted Windows journey installs the latest published Qt onedir setup,
-    seeds an isolated profile with durable history, cache and a vault sentinel,
-    then installs the candidate over the same directory and verifies the Qt
-    startup/close handshake and preserved state.
+    The baseline exercises refusal and retry with durable history, cache and a
+    vault sentinel. A second isolated installation reproduces the reported
+    upgrade from 2.2.1 and verifies its startup and preserved state.
 
     Args:
         target_installer (Path): Candidate onedir setup executable to install.
@@ -630,15 +629,16 @@ def qualify_updates(
         evidence (list[dict[str, str]]): Mutable scenario results for the report.
         diagnostic_directory (Path): Retained native startup evidence directory.
     Returns:
-        tuple[int, str]: Published predecessor byte count and verified SHA-256 digest.
+        tuple[tuple[int, str], tuple[int, str]]: Tuples of verified Setup bytes
+            and SHA-256 digest, for the historical baseline then WinApp 2.2.1.
     """
     if os.name != "nt" or work.exists():
         raise RuntimeError("Update qualification needs a new Windows-owned work root.")
     diagnostic_directory.mkdir(parents=True, exist_ok=True)
     if (not re.fullmatch(r"\d+\.\d+\.\d+", target_version)
             or tuple(map(int, target_version.split(".")))
-            <= tuple(map(int, PUBLIC_CURRENT_ONEDIR_VERSION.split(".")))):
-        raise RuntimeError("Candidate setup version must increase above the released Qt baseline.")
+            <= tuple(map(int, PUBLIC_STALE_SLOT_ONEDIR_VERSION.split(".")))):
+        raise RuntimeError("Candidate Setup must increase above both published Qt versions.")
     _require_standard_setup(target_installer, target_version, "Target-version")
     work.mkdir(parents=True)
     assets = work / "published-assets"
@@ -666,7 +666,7 @@ def qualify_updates(
     install = work / "installed-qt"
     _run_setup(predecessor, install, work / "predecessor-setup")
     executable = install / "PHPGalleryUploader.exe"
-    if _installed_version(executable) != PUBLIC_CURRENT_ONEDIR_VERSION:
+    if installed_product_version(executable) != PUBLIC_CURRENT_ONEDIR_VERSION:
         raise RuntimeError("Published Qt predecessor installed with an unexpected version.")
 
     profile = roaming / "PHPGalleryUploader"
@@ -697,10 +697,66 @@ def qualify_updates(
     _mark_evidence(evidence, "qt-baseline-lifecycle", "PASS", "Published Qt predecessor reached rendered readiness and closed normally.")
     before = _snapshot_durable_profile_state(profile, local_profile)
 
+    # Model the exact residue left by an interrupted prior Qt cleanup: a
+    # partial plugin subtree with no runtime ownership manifest or base archive.
+    stale_runtime = install / "_internal.winapp-previous"
+    stale_platforms = stale_runtime / "PySide6" / "plugins" / "platforms"
+    stale_styles = stale_runtime / "PySide6" / "plugins" / "styles"
+    stale_platforms.mkdir(parents=True)
+    stale_styles.mkdir(parents=True)
+    stale_files = {
+        Path("PySide6/plugins/platforms/qwindows.dll"):
+            b"qualification stale Qt platform sentinel\x00",
+        Path("PySide6/plugins/styles/qmodernwindowsstyle.dll"):
+            b"qualification stale Qt style sentinel\x00",
+    }
+    for relative_path, payload in stale_files.items():
+        (stale_runtime / relative_path).write_bytes(payload)
+
+    version_file = install / "_internal" / "VERSION"
+    original_version_bytes = version_file.read_bytes()
+    version_file.write_bytes(b"unverified qualification runtime\n")
+    refusal_log = work / "unowned-runtime-setup" / "desktop-setup.log"
+    try:
+        try:
+            install_setup(
+                target_installer, install, work / "unowned-runtime-setup", environment,
+            )
+        except subprocess.CalledProcessError as error:
+            if error.returncode != SETUP_PREPARATION_REFUSED_EXIT:
+                raise RuntimeError("Setup returned an unexpected unowned-runtime refusal code.") from error
+        else:
+            raise RuntimeError("Setup accepted an unverified registered runtime.")
+        if not refusal_log.is_file() or "runtime-version-unverified" not in refusal_log.read_text(
+            encoding="utf-8-sig", errors="replace",
+        ):
+            raise RuntimeError("Setup refusal did not retain its fixed runtime ownership reason.")
+        if installed_product_version(executable) != PUBLIC_CURRENT_ONEDIR_VERSION:
+            raise RuntimeError("Refused Setup changed the registered predecessor launcher.")
+        if any((stale_runtime / path).read_bytes() != payload
+               for path, payload in stale_files.items()):
+            raise RuntimeError("Refused Setup changed stale Qt plugin sentinel bytes.")
+    finally:
+        version_file.write_bytes(original_version_bytes)
+    _mark_evidence(
+        evidence, "unowned-runtime-refused", "PASS",
+        "Setup refused an unverified registered runtime before changing its launcher or stale residue.",
+    )
+
     _mark_evidence(evidence, "qt-in-place-upgrade", "RUNNING", "Installing candidate over the same registered Qt installation.")
     install_setup(target_installer, install, work / "candidate-setup", environment)
-    if _installed_version(executable) != target_version:
+    if installed_product_version(executable) != target_version:
         raise RuntimeError("Candidate setup did not replace the registered Qt application.")
+    retained_stale = sorted(install.glob("_internal.winapp-previous-retained-*"))
+    if len(retained_stale) != 1 or (install / "_internal.winapp-previous").exists():
+        raise RuntimeError("Setup did not preserve stale runtime residue in one retained slot.")
+    if any((retained_stale[0] / path).read_bytes() != payload
+           for path, payload in stale_files.items()):
+        raise RuntimeError("Setup changed stale runtime sentinel bytes during recovery.")
+    _mark_evidence(
+        evidence, "stale-runtime-preserved", "PASS",
+        "Partial prior Qt plugin residue was retained byte-for-byte outside the rollback slot.",
+    )
     fresh_roaming = work / "candidate-fresh-roaming"
     fresh_local = work / "candidate-fresh-local"
     fresh_roaming.mkdir()
@@ -740,7 +796,128 @@ def qualify_updates(
     _mark_evidence(evidence, "qt-in-place-upgrade", "PASS",
                    "Same-path Qt upgrade retained profile bytes, Import/Activity history, cache and vault credential.")
     vault.delete(issuer, account)
-    return size, digest
+    reported = _qualify_reported_predecessor(
+        target_installer, target_version, work, evidence, api_token,
+    )
+    return (size, digest), reported
+
+
+def _qualify_reported_predecessor(
+    target_installer: Path, target_version: str, work: Path,
+    evidence: list[dict[str, str]], api_token: str,
+) -> tuple[int, str]:
+    """Verify the shipped 2.2.1 helper upgrade in a second path and profile.
+
+    Args:
+        target_installer (Path): Exact candidate Setup executable.
+        target_version (str): Expected installed version after transition.
+        work (Path): Private directory for separate installation and profile.
+        evidence (list[dict[str, str]]): Mutable rows with name, status and detail.
+        api_token (str): Token for release and tag metadata in this repository.
+    Returns:
+        tuple[int, str]: Verified bytes and SHA-256 digest of the 2.2.1 Setup.
+    """
+    _mark_evidence(
+        evidence, "published-2-2-1-predecessor", "RUNNING",
+        "Verifying the published 2.2.1 release, update metadata and Setup bytes.",
+    )
+    predecessor_221 = work / "published-assets" / PUBLIC_STALE_SLOT_ONEDIR_ASSET
+    size_221, digest_221 = fetch_public_release_asset(
+        predecessor_221, tag=PUBLIC_STALE_SLOT_ONEDIR_TAG,
+        expected_commit=PUBLIC_STALE_SLOT_ONEDIR_COMMIT,
+        version=PUBLIC_STALE_SLOT_ONEDIR_VERSION,
+        asset_name=PUBLIC_STALE_SLOT_ONEDIR_ASSET,
+        maximum_bytes=PUBLIC_ONEDIR_MAX_BYTES,
+        expected_size=PUBLIC_STALE_SLOT_ONEDIR_SIZE,
+        expected_sha256=PUBLIC_STALE_SLOT_ONEDIR_SHA256,
+        api_token=api_token,
+    )
+    _require_standard_setup(
+        predecessor_221, PUBLIC_STALE_SLOT_ONEDIR_VERSION,
+        "Published 2.2.1 Qt predecessor",
+    )
+    _mark_evidence(
+        evidence, "published-2-2-1-predecessor", "PASS",
+        f"{PUBLIC_STALE_SLOT_ONEDIR_VERSION} {PUBLIC_STALE_SLOT_ONEDIR_TAG} "
+        f"{PUBLIC_STALE_SLOT_ONEDIR_COMMIT} {PUBLIC_STALE_SLOT_ONEDIR_ASSET} "
+        f"{size_221} bytes sha256={digest_221}",
+    )
+    install_221 = work / "installed-qt-2.2.1"
+    _run_setup(predecessor_221, install_221, work / "predecessor-2.2.1-setup")
+    executable_221 = install_221 / "PHPGalleryUploader.exe"
+    if (installed_product_version(executable_221)
+            != PUBLIC_STALE_SLOT_ONEDIR_VERSION):
+        raise RuntimeError("Published 2.2.1 predecessor installed with an unexpected version.")
+
+    roaming_221 = work / "roaming-2.2.1"
+    local_221 = work / "local-2.2.1"
+    roaming_221.mkdir()
+    local_221.mkdir()
+    environment_221 = system_only_environment({
+        **os.environ, "APPDATA": str(roaming_221), "LOCALAPPDATA": str(local_221),
+        "PYINSTALLER_RESET_ENVIRONMENT": "1",
+    })
+    profile_221 = roaming_221 / "PHPGalleryUploader"
+    local_profile_221 = local_221 / "PHPGalleryUploader"
+    account_221 = int(uuid4().hex[:15], 16)
+    binding_221 = connection_binding(SYNTHETIC_WATCHER_URL, SYNTHETIC_WATCHER_KEY)
+    job_id_221, cache_key_221 = _seed_durable_profile_state(
+        profile_221, local_profile_221,
+        roaming_221 / "synthetic-watch-folder", binding_221, account_221,
+    )
+    save_ui_language(profile_221, "en")
+    before_221 = _snapshot_durable_profile_state(profile_221, local_profile_221)
+
+    stale_runtime_221 = install_221 / "_internal.winapp-previous"
+    stale_platforms_221 = stale_runtime_221 / "PySide6" / "plugins" / "platforms"
+    stale_styles_221 = stale_runtime_221 / "PySide6" / "plugins" / "styles"
+    stale_platforms_221.mkdir(parents=True)
+    stale_styles_221.mkdir(parents=True)
+    stale_files_221 = {
+        Path("PySide6/plugins/platforms/qwindows.dll"):
+            b"qualification 2.2.1 stale Qt platform sentinel\x00",
+        Path("PySide6/plugins/styles/qmodernwindowsstyle.dll"):
+            b"qualification 2.2.1 stale Qt style sentinel\x00",
+    }
+    for relative_path, payload in stale_files_221.items():
+        (stale_runtime_221 / relative_path).write_bytes(payload)
+
+    _mark_evidence(
+        evidence, "published-2-2-1-upgrade", "RUNNING",
+        "Installing candidate over the authenticated 2.2.1 setup with partial Qt residue.",
+    )
+    _mark_evidence(
+        evidence, "published-2-2-1-helper", "RUNNING",
+        "Handing candidate Setup to the frozen helper copied from 2.2.1.",
+    )
+    exercise_frozen_update_helper(
+        executable_221, PUBLIC_STALE_SLOT_ONEDIR_VERSION, target_installer,
+        target_version, environment_221, work,
+    )
+    _mark_evidence(
+        evidence, "published-2-2-1-helper", "PASS",
+        f"Frozen 2.2.1 helper ran Setup successfully. Installed {target_version} "
+        "reached its visible Qt window and closed normally.",
+    )
+    retained_221 = sorted(install_221.glob("_internal.winapp-previous-retained-*"))
+    if len(retained_221) != 1 or (install_221 / "_internal.winapp-previous").exists():
+        raise RuntimeError("The 2.2.1 upgrade did not retain stale residue in one archive slot.")
+    if any((retained_221[0] / path).read_bytes() != payload
+           for path, payload in stale_files_221.items()):
+        raise RuntimeError("The 2.2.1 upgrade changed stale Qt sentinel bytes.")
+    _assert_durable_profile_preserved(before_221, profile_221, local_profile_221)
+    state_221 = JobStateStore(profile_221 / "upload_state.json")
+    media_221 = GalleryMediaCache(
+        local_profile_221 / "photo-cache", MEDIA_CACHE_MAX_BYTES, thumbnails=True,
+    )
+    if (state_221.get_job(job_id_221) is None
+            or media_221.read(cache_key_221) is None):
+        raise RuntimeError("The 2.2.1 upgrade lost profile history or cached media.")
+    _mark_evidence(
+        evidence, "published-2-2-1-upgrade", "PASS",
+        "Candidate startup succeeded; seeded profile and both stale Qt plugin sentinels survived.",
+    )
+    return size_221, digest_221
 
 
 def main() -> int:
@@ -767,11 +944,18 @@ def main() -> int:
         "version": PUBLIC_CURRENT_ONEDIR_VERSION,
         "asset": PUBLIC_CURRENT_ONEDIR_ASSET,
     }
+    reported_predecessor: dict[str, JsonValue] = {
+        "tag": PUBLIC_STALE_SLOT_ONEDIR_TAG,
+        "commit": PUBLIC_STALE_SLOT_ONEDIR_COMMIT,
+        "version": PUBLIC_STALE_SLOT_ONEDIR_VERSION,
+        "asset": PUBLIC_STALE_SLOT_ONEDIR_ASSET,
+    }
     report: dict[str, object] = {
         "schema_version": 2, "status": "RUNNING",
         "source_sha": arguments.source_sha,
         "target_version": arguments.target_version,
         "predecessor": predecessor, "scenarios": evidence,
+        "reported_predecessor": reported_predecessor,
         "dependencies": dependency_versions(),
         "startup_diagnostics": [],
     }
@@ -779,13 +963,16 @@ def main() -> int:
     try:
         with arguments.target_installer.open("rb") as setup:
             report["target_setup_sha256"] = hashlib.file_digest(setup, "sha256").hexdigest()
-        size, digest = qualify_updates(
+        (size, digest), (reported_size, reported_digest) = qualify_updates(
             arguments.target_installer, arguments.target_version, arguments.work, evidence,
             arguments.report.parent / "startup-diagnostics",
         )
         predecessor["size"] = size
         predecessor["sha256"] = digest
         predecessor["authenticated"] = True
+        reported_predecessor["size"] = reported_size
+        reported_predecessor["sha256"] = reported_digest
+        reported_predecessor["authenticated"] = True
         report["status"] = "PASS"
         status = 0
     except Exception as exc:

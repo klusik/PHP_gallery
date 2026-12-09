@@ -3081,6 +3081,14 @@ technické podrobnosti jsou v~běžném logu bez zapínání ladicího režimu.
 zachová; změna schváleného aktivního propojení přehled chyb Fotek vymaže.
 Diagnostika podpory v~Qt ukáže aktuální fázi aktualizace, její dobu trvání
 a~poslední zaznamenaný krok připojení nebo instalace i~během čekání.
+Offline report podpory uchovává výsledky posledních pokusů pomocníka
+i~po restartu WinAppu. Uvádí, zda se podařilo ověřit instalátor, ve které fázi
+pokus skončil a~jaký kód vrátil Setup nebo Windows, pokud je k~dispozici.
+Jakmile se WinApp ukončí a~Setup ověří stávající instalaci, může před
+aktualizací zachovat zbylou složku ze starší verze pod jiným názvem.
+Pokud se aktualizace z~WinApp 2.2.1 zastaví před otevřením instalátoru,
+ukončete WinApp i~v~oznamovací oblasti a~spusťte ověřený instalátor novější verze
+do~stávající instalační složky.
 Qt lze zavřít během úklidu starší stažené aktualizace. Příští stahování
 prověří starší označené složky. Instalátor otevřený mimo WinApp zůstane dostupný.
 Chyby preloadu se také zapisují do běžného logu, viditelného Logu

@@ -170,6 +170,21 @@ An updater may restart the previous version after a definitive setup failure
 only if the complete runtime still matches. A partial or unverified
 installation remains stopped for repair.
 
+A Windows upgrade from 2.2.1 to 2.3.0 refused Setup before file replacement.
+The verified installer log identified an occupied previous-runtime slot.
+The installed launcher matched the current runtime marker, and the previous
+directory contained only remnants of Qt plugin cleanup. Setup may preserve
+an earlier ordinary directory under a separate name inside the registered
+installation after it verifies the current runtime and confirms shutdown.
+Unverified current installations, unsafe paths and unavailable preservation
+targets keep the refusal. The helper records a bounded result for Support
+before its private session is cleaned up. A process that exits during path
+inspection is accepted as exited only with native termination evidence.
+The installed Windows upgrade check uses published 2.2.1 and 2.1.2 installers
+in separate registered locations. The copy of the helper shipped with an older
+version can still refuse before Setup opens. Running the verified replacement
+installer after closing WinApp uses the same registered path and profile.
+
 The Qt decoded thumbnail cache is scoped to its authorized catalogue.
 The normal gallery transport remains the disk-cache owner. A remote decoded
 frame can return to the viewport only with independent RAM reuse permission

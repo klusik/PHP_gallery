@@ -33,12 +33,12 @@ APP_PROFILE_NAME = "PHPGalleryUploader"
 
 # Purpose: Share the established worker admission limits and preset counts.
 # Type: int and tuple[int, ...]. Units: workers. Scope: WinApp import settings.
-# Consumers: Tk and Qt worker selectors and upload/thumbnail policy.
+# Consumers: Qt worker selectors and upload/thumbnail policy.
 # Rationale: Thumbnail preparation can use up to 32 workers while FIFO sends
-# one upload at a time. These are the existing Tk choices within those bounds.
+# one upload at a time. Preserve the established presets within those bounds.
 MAX_THUMBNAIL_WORKERS = 32
 # Purpose: Keep each serial upload worker group's concurrency at one.
-# Type: int. Units: upload workers. Scope: Tk and Qt upload admission.
+# Type: int. Units: upload workers. Scope: Qt upload admission.
 # Consumers: WatcherConfig editors, worker-choice widgets and manual uploader.
 # Rationale: FIFO upload order and transport ownership remain serial by design.
 MAX_UPLOAD_WORKERS = 1
@@ -74,7 +74,7 @@ def ai_backend_labels() -> dict[str, str]:
     }
 
 # Purpose: Convert user-facing archive size limits to their durable byte values.
-# Type: int. Units: bytes per GiB. Scope: both WinApp Settings forms.
+# Type: int. Units: bytes per GiB. Scope: WinApp Qt Settings.
 # Consumers: WatcherConfig editors. Rationale: IEC binary units match legacy preferences.
 BYTES_PER_GIB = 1024 ** 3
 LANGUAGE_FILE = "ui-language.json"

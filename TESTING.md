@@ -2228,11 +2228,21 @@ off by default. When selected, the workflow builds a pristine setup from the
 exact candidate using Python 3.14.10 and `winapp/requirements-build.txt`, then
 authenticates its descriptor and SHA before running
 `qualify_installer_updates.py`. The current qualification authenticates the
-published WinApp 2.1.2 setup from Gallery release `v_1.10.1`, installs it in a
-disposable profile and verifies the 2.1.2-to-candidate Qt in-place upgrade,
-baseline lifecycle and refusal/retry behavior, including the active Watcher.
-The report binds the exact candidate SHA, target version and setup hash to all
-three Qt scenarios. The current WinApp target is 2.2.0. Both jobs check the
+published WinApp 2.1.2 Setup from Gallery release `v_1.10.1` and verifies the
+baseline lifecycle, refusal and retry, including the active Watcher. It also
+installs the published 2.2.1 Setup from Gallery release `v_1.11.1` into a separate
+registered path and profile, pinning its release commit, size and digest.
+Both upgrades seed the partial Qt plugin tree left by interrupted cleanup and
+check installed startup, preserved profile data, and archived plugin bytes.
+The 2.2.1 journey stages the frozen helper shipped in that installation,
+uses its ready and proceed markers, and verifies the candidate window and
+orderly close of the helper's relaunched application.
+The older baseline checks that Setup refuses to write while the active runtime
+version marker cannot prove ownership. Unit cases exercise a process
+exiting during native path lookup, refusal for a live unverified process, and
+the bounded updater history printed in an offline Support report after restart.
+The report binds the exact candidate SHA, target version and setup hash to its
+Qt scenarios. Both jobs check the
 event SHA and immutable `origin/main` merge-base. Selecting both inputs runs
 the before/after Qt capture and installed-upgrade lane; selecting only
 `installed_updates` runs the candidate setup build and installed lifecycle.
@@ -2253,9 +2263,11 @@ the diagnostic artifact is retained. The suite also retains native Settings
 captures and covers Qt Quick rendering, JPEG/WebP decoding, stale authorization,
 cache reentry, slideshow, preference rollback and application readiness.
 Startup crash, hang, invalid preferences and retained-work protection use
-isolated profiles and subprocesses. Linux software rendering and advisory
-macOS source execution are reported separately. Issue 446 documented the
-historical Tk-to-Qt transition; its cross-backend switch and fallback checks
+isolated profiles and subprocesses. The saved-browse restart fixtures use the
+shared Qt profile drain so deferred close, window layout and Activity writers
+finish before their temporary profile is removed. Linux software rendering
+and advisory macOS source execution are reported separately. Issue 446
+documented the historical Tk-to-Qt transition; its cross-backend switch and fallback checks
 are retired with the removed Tk implementation. WinApp now has one supported
 Qt interface.
 Historical pre-2.2.0 benchmark and visual-parity record (not a current
@@ -2309,9 +2321,9 @@ tray scenarios independently of the longer worker-event soak.
 The installed update lane also verifies a native linked profile. A disposable
 loopback owner grants the test account through the normal linking, credential
 and upload-mode services. The qualification drives the installed app's native
-controls to reconnect the exact upload target in each frontend. It checks that
-browsing-grant restoration and upload-target admission remain separate, and
-disposes only of the fixture's vault entries.
+controls to reconnect the exact upload target in the installed Qt workspace.
+It checks that browsing-grant restoration and upload-target admission remain
+separate and disposes only of the fixture's vault entries.
 The installed test authenticates GitHub repository metadata with the runner's
 read-only token, then removes it from the environment before launching Setup or
 WinApp. Release assets still require their original checked size and digest.

@@ -1,6 +1,6 @@
 {
     "version": "1.11.2",
-    "generated_at": "2026-12-09T10:07:59+00:00",
+    "generated_at": "2026-12-09T11:36:37+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
@@ -257,7 +257,7 @@
         "app/models/viewer_tokens.php": "sha256:4ff816c58b35c7c0961b5e6b5a43d7b89bef67f41c25f89a8817260b4369b009",
         "app/models/votes.php": "sha256:bc624baed3d20a6f54ba749f449a7d2e06b660a47e51a675dbb1a2e3a44f1c14",
         "app/policy_constants.php": "sha256:4f422ef6af974418bc42106dcb61da72659982b85d3bc290475a38155b09abde",
-        "app/production-files.json": "sha256:20860d748a383c97673c3fe9f2d7fda539900d78873fc5a867920ba1d036a22d",
+        "app/production-files.json": "sha256:f3e8ab4b0b57dac7edfa92d4eee8328cf6feaf2bd4a2e77cb095e2d741dc09c8",
         "app/release_file_policy.php": "sha256:2b1172a281482bf9a20b53bd829ecfe2804f1de1cfd2d240cfab0bbc67604eb0",
         "app/request_data.php": "sha256:2adbeafcdca483d5e2aeba4f8b8463a2940ff214e8f04c77ac1ced687f078de7",
         "app/runtime/Kernel.php": "sha256:346e119e66b56095e6a52514387ad1ace5c2b42a04caafd12b70aa1532f8d5ea",
@@ -981,7 +981,7 @@
         "scripts/AGENTS.md": "sha256:8e4ec5703060433c7d4ed9d79eae75e42c70107900401a3fe0317646215b36e1",
         "scripts/admin_import_contracts.php": "sha256:6b7e026e6c95bc0079d65639cee6843522f1957cae9eb3e7b6d1cc7c61861402",
         "scripts/application_update.php": "sha256:f25b8bee1823cdf213eb695824b89292ec968c85a273f424820c2002e8dadea3",
-        "scripts/audit.php": "sha256:ab41bab021f296ffea46f2573c5eea0065854f791abb83b21cb2c621595b6bae",
+        "scripts/audit.php": "sha256:b57561f2626ccef2e174c14f7d3d605b5d7421a4436d3b97d1200ba4eca00057",
         "scripts/audit_lib.php": "sha256:46a0102fe1af1c2065113b060204dbcbd1a557fa7fa85a1b50e4791d2f0a4471",
         "scripts/audit_loader_benchmark.php": "sha256:19bd7120b80efb1a4f13fba1470117a466f5be157d951fa2951bd4a5dcf07778",
         "scripts/audit_performance.php": "sha256:f300ae6d1ad8a3fc96050d4f3a4b12213784f32328ee3ac7e9c1e7c8dd1641cc",

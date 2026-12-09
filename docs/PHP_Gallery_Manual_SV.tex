@@ -3222,6 +3222,15 @@ Albumbyten bevarar uppgifterna; ett byte av godkänd aktiv länk återställer
 översikten över fotofel.
 Qt:s supportdiagnostik visar den aktuella uppdateringsfasen, hur länge den har
 pågått och det senast observerade nätverks- eller installationssteget under väntan.
+Den lokala supportrapporten behåller uppdateringshjälpens senaste resultat
+efter omstart av WinApp. Rapporten visar om installationsprogrammet
+verifierades, var försöket stannade och tillgängliga felkoder från Setup
+eller Windows. När WinApp har stängts och den aktuella installationen
+verifierats kan Setup spara en äldre körmiljö under ett separat namn före
+uppdateringen.
+Om uppdateringen från WinApp 2.2.1 stannar innan installationsprogrammet
+öppnas, avsluta WinApp även i meddelandefältet. Kör det verifierade
+installationsprogrammet för den nyare versionen i den befintliga mappen.
 Qt kan stängas medan en äldre privat hämtning rensas. Nästa hämtning kontrollerar
 äldre märkta mappar. Ett installationsprogram som redan öppnats externt finns kvar.
 Preload-fel visas även i den vanliga loggen, den synliga Log-vyn och kopierbar

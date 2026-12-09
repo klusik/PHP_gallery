@@ -1364,6 +1364,7 @@
         "winapp/uploader/ui_layout.py",
         "winapp/uploader/ui_palette.py",
         "winapp/uploader/update_helper.py",
+        "winapp/uploader/update_incidents.py",
         "winapp/uploader/upload_mode.py",
         "winapp/uploader/viewport_performance.py",
         "winapp/uploader/watcher/__init__.py",

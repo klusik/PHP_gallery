@@ -40,7 +40,9 @@ from uploader.qt_startup import (
     QT_STARTUP_RESPONSE,
 )
 from uploader.state_store import atomic_write_json, linked_upload_state_path
+from uploader.update_incidents import read_setup_refusal
 from uploader.watcher.queue import WatchQueueStore, observe_watch_source
+from uploader.update_helper import stage_update_helper_runtime
 
 # The published 2.1.2 predecessor used these names to supervise its Qt child.
 # Keep them only in this qualification adapter; current product startup stays
@@ -92,6 +94,56 @@ def seed_predecessor_qt_profile(profile: Path) -> Path:
 # Consumers: verify_installation and the installed GUI lifecycle observers.
 # Rationale: 60 accommodates cold setup and GUI loading on Windows runners.
 INSTALLED_SMOKE_SECONDS = 60
+# Purpose: Bound the complete legacy self-update helper install and relaunch.
+# Type: int. Units: seconds. Scope: one isolated frozen-helper compatibility run.
+# Consumers: exercise_frozen_update_helper. Rationale: Setup plus one Qt launch
+# needs a larger budget than the ordinary startup-only smoke.
+FROZEN_HELPER_UPDATE_SECONDS = 180
+# Purpose: Bound one Windows PE ProductVersion query.
+# Type: int. Units: seconds. Scope: one qualified executable or setup image.
+# Consumers: installed_product_version. Rationale: A blocked shell query must
+# not hang the hosted lifecycle report.
+WINDOWS_QUERY_TIMEOUT_SECONDS = 20
+# Purpose: Bound polling for one helper marker or owned relaunched process.
+# Type: float. Units: seconds between observations. Scope: frozen helper smoke.
+# Consumers: exercise_frozen_update_helper. Rationale: Avoid busy polling while
+# preserving prompt failure detection on the hosted Windows desktop.
+FROZEN_HELPER_POLL_SECONDS = 0.1
+# Purpose: Allow a completed helper's terminal dialog to close normally.
+# Type: float. Units: seconds. Scope: one frozen helper process.
+# Consumers: exercise_frozen_update_helper. Rationale: The helper auto-closes
+# success; failure shows an enabled Close button requiring a native request.
+FROZEN_HELPER_DIALOG_GRACE_SECONDS = 10.0
+# Purpose: Bound setup executable bytes copied into one old-helper session.
+# Type: int. Units: bytes. Scope: one compatibility install ticket.
+# Consumers: exercise_frozen_update_helper. Rationale: Match the updater's
+# strict ticket ceiling without permitting an unbounded copy.
+FROZEN_HELPER_SETUP_MAX_BYTES = 1024 * 1024 * 1024
+# Purpose: Bound one title string read from a candidate desktop window.
+# Type: int. Units: characters. Scope: one exact owned Qt window.
+# Consumers: _window_title. Rationale: Product titles are short and native
+# windows must not induce unbounded fixture allocations.
+FROZEN_HELPER_WINDOW_TITLE_MAX_CHARS = 512
+# Purpose: Permit exact image-path queries during native process observation.
+# Type: int. Units: process access mask. Scope: one enumerated candidate PID.
+# Consumers: _process_image_rows. Rationale: QueryFullProcessImageNameW needs
+# limited query rights; synchronization verifies the same handle on query race.
+_PROCESS_QUERY_LIMITED_INFORMATION = 0x00001000
+# Purpose: Request one complete Tool Help process snapshot.
+# Type: int. Units: snapshot flag. Scope: one candidate process observation.
+# Consumers: _process_image_rows. Rationale: TH32CS_SNAPPROCESS includes the
+# parent IDs needed to diagnose and constrain process ownership.
+_PROCESS_SNAPSHOT_FLAG = 0x00000002
+# Purpose: Recognize normal completion of Tool Help process enumeration.
+# Type: int. Units: Win32 error code. Scope: one complete process snapshot.
+# Consumers: _process_image_rows. Rationale: ERROR_NO_MORE_FILES is the documented
+# terminal result for Process32FirstW/Process32NextW.
+_PROCESS_ERROR_NO_MORE_FILES = 18
+# Purpose: Bound a fresh snapshot after an enumerated candidate PID vanishes.
+# Type: int. Units: complete snapshots. Scope: one image-path observation.
+# Consumers: _process_image_rows. Rationale: Resolve one ordinary exit race while
+# repeated unverifiable state remains fail-closed.
+_PROCESS_SNAPSHOT_RETRIES = 2
 # Purpose: Load Win32 window APIs only from the trusted native directory.
 # Type: int. Units: Windows loader flag. Scope: hosted smoke window lookup.
 # Consumers: request_window_close. Rationale: documented system-directory flag.
@@ -375,6 +427,345 @@ def wait_for_desktop_exit(pid: int) -> None:
             raise RuntimeError('The hosted desktop process did not finish unloading its image.')
     finally:
         kernel.CloseHandle(handle)
+
+
+def _process_image_rows(executable: Path) -> tuple[int, ...]:
+    """Snapshot PIDs whose native image matches executable.
+
+    Args:
+        executable (Path): Exact candidate launcher image to identify.
+    Returns:
+        tuple[int, ...]: Matching PIDs from one complete Tool Help process
+            snapshot.
+    Raises:
+        OSError: Snapshot, enumeration, process access or image verification
+            failed while a matching process may still be alive.
+    """
+    class ProcessEntry(ctypes.Structure):
+        """Represent the pointer-aligned PROCESSENTRY32W record."""
+
+        _fields_ = [
+            ('size', wintypes.DWORD), ('usage', wintypes.DWORD),
+            ('pid', wintypes.DWORD), ('heap', ctypes.c_size_t),
+            ('module', wintypes.DWORD), ('threads', wintypes.DWORD),
+            ('parent', wintypes.DWORD), ('priority', wintypes.LONG),
+            ('flags', wintypes.DWORD), ('exe', wintypes.WCHAR * 260),
+        ]
+
+    kernel = ctypes.WinDLL('kernel32.dll', use_last_error=True, winmode=SYSTEM32_LIBRARY_FLAG)
+    kernel.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry)]
+    kernel.Process32FirstW.restype = wintypes.BOOL
+    kernel.Process32NextW.argtypes = [wintypes.HANDLE, ctypes.POINTER(ProcessEntry)]
+    kernel.Process32NextW.restype = wintypes.BOOL
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    kernel.QueryFullProcessImageNameW.restype = wintypes.BOOL
+    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    expected = os.path.normcase(os.path.abspath(executable))
+    for snapshot_number in range(_PROCESS_SNAPSHOT_RETRIES):
+        snapshot = kernel.CreateToolhelp32Snapshot(_PROCESS_SNAPSHOT_FLAG, 0)
+        if snapshot == ctypes.c_void_p(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        rows: list[int] = []
+        retry_snapshot = False
+        try:
+            entry = ProcessEntry()
+            entry.size = ctypes.sizeof(entry)
+            more = kernel.Process32FirstW(snapshot, ctypes.byref(entry))
+            if not more:
+                error = ctypes.get_last_error()
+                if error == _PROCESS_ERROR_NO_MORE_FILES:
+                    return ()
+                raise ctypes.WinError(error)
+            while more:
+                if entry.exe.casefold() == executable.name.casefold():
+                    handle = kernel.OpenProcess(
+                        _PROCESS_QUERY_LIMITED_INFORMATION | _SYNCHRONIZE_PROCESS,
+                        False, entry.pid,
+                    )
+                    if not handle:
+                        error = ctypes.get_last_error()
+                        if error == _ERROR_INVALID_PARAMETER:
+                            retry_snapshot = True
+                            break
+                        raise ctypes.WinError(error)
+                    try:
+                        buffer = ctypes.create_unicode_buffer(32768)
+                        length = wintypes.DWORD(len(buffer))
+                        if not kernel.QueryFullProcessImageNameW(
+                            handle, 0, buffer, ctypes.byref(length),
+                        ):
+                            error = ctypes.get_last_error()
+                            if kernel.WaitForSingleObject(handle, 0) == _WAIT_OBJECT_0:
+                                more = kernel.Process32NextW(snapshot, ctypes.byref(entry))
+                                continue
+                            raise ctypes.WinError(error)
+                        actual = os.path.normcase(os.path.abspath(buffer.value))
+                        if actual == expected:
+                            rows.append(int(entry.pid))
+                    finally:
+                        kernel.CloseHandle(handle)
+                more = kernel.Process32NextW(snapshot, ctypes.byref(entry))
+            if retry_snapshot:
+                if snapshot_number + 1 < _PROCESS_SNAPSHOT_RETRIES:
+                    continue
+                raise ctypes.WinError(_ERROR_INVALID_PARAMETER)
+            error = ctypes.get_last_error()
+            if error != _PROCESS_ERROR_NO_MORE_FILES:
+                raise ctypes.WinError(error)
+            return tuple(rows)
+        finally:
+            kernel.CloseHandle(snapshot)
+    raise ctypes.WinError(_ERROR_INVALID_PARAMETER)
+
+
+def installed_product_version(executable: Path) -> str:
+    """Read an exact PE ProductVersion using the hosted Windows shell API.
+
+    Args:
+        executable (Path): Candidate executable or authenticated setup image.
+    Returns:
+        str: Canonical three-part ProductVersion from the PE resource.
+    Raises:
+        RuntimeError: PowerShell could not read a valid three-part version.
+    """
+    command = (
+        "(Get-Item -LiteralPath '" + str(executable).replace("'", "''")
+        + "').VersionInfo.ProductVersion"
+    )
+    try:
+        value = subprocess.run(
+            ['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', command],
+            check=True, capture_output=True, text=True,
+            timeout=WINDOWS_QUERY_TIMEOUT_SECONDS,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        raise RuntimeError('The Windows PE version could not be verified.') from None
+    version = '.'.join(value.split('.')[:3])
+    if re.fullmatch(r'\d+\.\d+\.\d+', version) is None:
+        raise RuntimeError('The Windows PE version is not canonical.')
+    return version
+
+
+def _window_title(pid: int) -> str:
+    """Read the bounded title of one visible window owned by pid.
+
+    Args:
+        pid (int): Exact candidate process selected by a fresh image-path snapshot.
+    Returns:
+        str: Visible window title, or an empty string when no window exists.
+    """
+    window = installed_window(pid)
+    if window is None:
+        return ''
+    user = ctypes.WinDLL('user32.dll', use_last_error=True, winmode=SYSTEM32_LIBRARY_FLAG)
+    user.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user.GetWindowTextW.restype = ctypes.c_int
+    title = ctypes.create_unicode_buffer(FROZEN_HELPER_WINDOW_TITLE_MAX_CHARS)
+    length = user.GetWindowTextW(window, title, len(title))
+    return title.value[:max(0, length)]
+
+
+def exercise_frozen_update_helper(
+    installed_executable: Path, predecessor_version: str,
+    candidate_setup: Path, target_version: str,
+    environment: dict[str, str], work: Path,
+) -> None:
+    """Run an installed predecessor's real helper through an isolated update.
+
+    The fixture stages the exact registered onedir predecessor into the same
+    private session shape used by self-update, admits it through ``ready`` and
+    ``proceed``, and lets that frozen helper install the candidate. The
+    candidate restart is accepted only when its visible Qt window belongs to
+    the exact registered image, which was absent before the helper launched,
+    and its PE version matches the isolated installation. The fixture then
+    requests normal window close and waits for complete snapshots to show that
+    no process for the exact candidate image remains.
+
+    Args:
+        installed_executable (Path): Exact registered predecessor launcher
+            already installed beneath the disposable qualification work root.
+        predecessor_version (str): Expected predecessor PE product version.
+        candidate_setup (Path): Authenticated candidate Inno Setup executable.
+        target_version (str): Expected candidate PE product version.
+        environment (dict[str, str]): System-only environment with isolated
+            APPDATA and LOCALAPPDATA roots beneath the work directory.
+        work (Path): Existing qualification root containing the isolated
+            installation and APPDATA/LOCALAPPDATA fixture profiles.
+    Returns:
+        None: The exact helper completed Setup, relaunched the verified
+            installation and the candidate process closed normally.
+    Raises:
+        OSError: Native process observation, filesystem staging or process
+            launch failed.
+        RuntimeError: The old helper, candidate Setup or owned Qt lifecycle
+            failed its bounded verification.
+        ValueError: Inputs are not confined to the disposable work directory.
+    """
+    if os.name != 'nt':
+        raise RuntimeError('Frozen helper compatibility requires Windows.')
+    root = Path(work).resolve()
+    executable = Path(installed_executable).resolve(strict=True)
+    setup = Path(candidate_setup).resolve(strict=True)
+    if not root.is_dir() or not executable.is_relative_to(root):
+        raise ValueError('Predecessor is outside the disposable qualification root.')
+    if (executable.name != 'PHPGalleryUploader.exe' or not executable.is_file()
+            or not setup.is_file()):
+        raise ValueError('Frozen helper inputs are not the expected application files.')
+    if (re.fullmatch(r'\d+\.\d+\.\d+', predecessor_version) is None
+            or re.fullmatch(r'\d+\.\d+\.\d+', target_version) is None):
+        raise ValueError('Frozen helper versions are not canonical.')
+    if any(not Path(environment.get(name, '')).is_absolute()
+           for name in ('APPDATA', 'LOCALAPPDATA')):
+        raise ValueError('Frozen helper profiles are not isolated absolute paths.')
+    for name in ('APPDATA', 'LOCALAPPDATA'):
+        if not Path(environment[name]).resolve().is_relative_to(root):
+            raise ValueError('Frozen helper profile escapes the qualification root.')
+    if installed_product_version(executable) != predecessor_version:
+        raise RuntimeError('The registered predecessor version does not match.')
+    if installed_product_version(setup) != target_version:
+        raise RuntimeError('The candidate setup version does not match.')
+    if _process_image_rows(executable):
+        raise RuntimeError('The disposable predecessor is already running.')
+
+    helper_environment = dict(environment)
+    helper_environment['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
+    session_id = uuid4().hex
+    updates = Path(helper_environment['LOCALAPPDATA']) / APP_PROFILE_NAME / 'updates'
+    updates.mkdir(parents=True, exist_ok=True)
+    session = updates / session_id
+    session.mkdir()
+    setup_copy = session / 'setup.exe'
+    setup_size = setup.stat().st_size
+    if not 0 < setup_size <= FROZEN_HELPER_SETUP_MAX_BYTES:
+        raise RuntimeError('The candidate setup exceeds the frozen helper ticket bound.')
+    with setup.open('rb') as source:
+        digest = hashlib.file_digest(source, 'sha256').hexdigest()
+    shutil.copyfile(setup, setup_copy)
+    with setup_copy.open('rb') as staged:
+        staged_digest = hashlib.file_digest(staged, 'sha256').hexdigest()
+    if setup_copy.stat().st_size != setup_size or staged_digest != digest:
+        raise RuntimeError('The staged candidate setup changed during copying.')
+    helper_path = session / 'helper.exe'
+    stage_update_helper_runtime(executable, helper_path)
+    ticket_path = session / 'ticket.json'
+    ticket_path.write_text(json.dumps({
+        'session_id': session_id,
+        'target_version': target_version,
+        'expected_sha256': digest,
+        'expected_size': setup_size,
+        'installer_path': str(setup_copy.resolve()),
+        'installed_executable': str(executable),
+        'schema': 1,
+        'resume_capture': False,
+    }), encoding='utf-8')
+
+    helper_process: subprocess.Popen[bytes] | None = None
+    closed_normally = False
+    try:
+        try:
+            helper_process = subprocess.Popen(
+                [str(helper_path), '--self-update-helper', str(ticket_path)],
+                cwd=str(session), env=helper_environment,
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError as error:
+            raise RuntimeError(
+                'The exact frozen predecessor helper could not be started.'
+            ) from error
+        deadline = time.monotonic() + FROZEN_HELPER_UPDATE_SECONDS
+        ready = session / 'ready'
+        completed = session / 'completed'
+        while not ready.is_file() and time.monotonic() < deadline:
+            if helper_process.poll() is not None:
+                raise RuntimeError('The frozen predecessor helper exited before readiness.')
+            time.sleep(FROZEN_HELPER_POLL_SECONDS)
+        if not ready.is_file():
+            raise RuntimeError('The frozen predecessor helper readiness timed out.')
+        (session / 'proceed').write_text('1', encoding='ascii')
+        while not completed.is_file() and time.monotonic() < deadline:
+            if helper_process.poll() is not None:
+                raise RuntimeError('The frozen predecessor helper exited before completion.')
+            time.sleep(FROZEN_HELPER_POLL_SECONDS)
+        if not completed.is_file():
+            raise RuntimeError('The frozen predecessor helper update timed out.')
+        remaining = max(
+            FROZEN_HELPER_POLL_SECONDS,
+            min(FROZEN_HELPER_DIALOG_GRACE_SECONDS, deadline - time.monotonic()),
+        )
+        try:
+            helper_exit = helper_process.wait(timeout=remaining)
+        except subprocess.TimeoutExpired:
+            request_window_close(helper_process.pid)
+            helper_exit = helper_process.wait(
+                timeout=max(
+                    FROZEN_HELPER_POLL_SECONDS, deadline - time.monotonic(),
+                ),
+            )
+        if helper_exit != 0:
+            refusal = read_setup_refusal(session / 'setup.log')
+            if refusal:
+                raise RuntimeError(f'The frozen helper reached a Setup refusal: {refusal}.')
+            raise RuntimeError(
+                f'The frozen predecessor helper exited with code {helper_exit}.'
+            )
+        if installed_product_version(executable) != target_version:
+            raise RuntimeError('The frozen helper did not install the candidate version.')
+
+        visible_pid: int | None = None
+        title_deadline = min(deadline, time.monotonic() + INSTALLED_SMOKE_SECONDS)
+        while time.monotonic() < title_deadline:
+            candidate_pids = set(_process_image_rows(executable))
+            for pid in sorted(candidate_pids):
+                if _window_title(pid) == f'PHP Gallery uploader {target_version}':
+                    visible_pid = pid
+                    break
+            if visible_pid is not None:
+                break
+            time.sleep(FROZEN_HELPER_POLL_SECONDS)
+        if visible_pid is None:
+            raise RuntimeError('The candidate Qt process did not reach its visible window.')
+        if not request_window_close(visible_pid):
+            raise RuntimeError('The owned candidate window rejected normal close.')
+        while time.monotonic() < deadline:
+            candidate_pids = set(_process_image_rows(executable))
+            if not candidate_pids:
+                closed_normally = True
+                break
+            time.sleep(FROZEN_HELPER_POLL_SECONDS)
+        if not closed_normally:
+            raise RuntimeError('The candidate process tree did not close normally.')
+    finally:
+        if not closed_normally:
+            cleanup_deadline = (
+                time.monotonic() + FROZEN_HELPER_DIALOG_GRACE_SECONDS
+            )
+            while time.monotonic() < cleanup_deadline:
+                try:
+                    current_pids = set(_process_image_rows(executable))
+                except OSError:
+                    break
+                if not current_pids:
+                    break
+                for pid in current_pids:
+                    request_window_close(pid)
+                time.sleep(FROZEN_HELPER_POLL_SECONDS)
+            if helper_process is not None and helper_process.poll() is None:
+                request_window_close(helper_process.pid)
+                try:
+                    helper_process.wait(timeout=FROZEN_HELPER_DIALOG_GRACE_SECONDS)
+                except subprocess.TimeoutExpired:
+                    pass
 
 
 def observe_qt_start(

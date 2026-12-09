@@ -3112,6 +3112,13 @@ successful checks. It~also includes current-session Photos failures,
 distinguishing catalogue reads, thumbnail transfer and~image decoding.
 Qt Support shows the~current updater phase, how long it~has been running,
 and~the~last observed network or~installation step while the~update waits.
+The~offline Support report also keeps recent results from the~separate update
+helper across WinApp restarts. It~shows whether Setup was verified, where
+the~attempt stopped, and~any available installer or~Windows error code.
+When Setup verifies the~current installation and~confirms it~has closed,
+it~can preserve an~older runtime folder under a~separate name before updating.
+If the~updater in~WinApp 2.2.1 stops before Setup opens, quit WinApp including
+its~tray icon. Run the~verified newer installer in~the~existing directory.
 Qt can close during cleanup of~an older private download. A later download
 checks older marked folders. An installer already opened externally is~kept.
 Album changes retain those facts; changing the~approved live session resets

@@ -10478,8 +10478,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     self.assertIs(target, connections.active())
                     session.close.assert_not_called()
             finally:
-                window.exit_window()
-                window.shutdown()
+                self.exit_window_and_drain_profile(window)
 
     def test_saved_browse_retries_once_when_watcher_target_arrives_late(self) -> None:
         """Recover browse after a saved refresh races Watcher restoration.
@@ -10570,8 +10569,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     self.assertIs(saved, connections.saved())
             finally:
                 release_restore.set()
-                window.exit_window()
-                window.shutdown()
+                self.exit_window_and_drain_profile(window)
 
     def test_saved_browse_retries_when_watcher_target_arrives_after_failure(self) -> None:
         """Recover when Watcher publishes after Photos has shown its failure.
@@ -10631,8 +10629,7 @@ class QtBackendTests(_NativeQtAppFixture):
                     read_tree.assert_called_once_with(session, mock.ANY)
                     self.assertEqual((issuer, account_id), photos._identity)
             finally:
-                window.exit_window()
-                window.shutdown()
+                self.exit_window_and_drain_profile(window)
 
     def test_saved_browse_late_target_does_not_restore_after_disconnect(self) -> None:
         """Fence a late Watcher event after the saved link is disconnected.

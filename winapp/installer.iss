@@ -92,6 +92,11 @@ const
   RuntimeDirectory = '\_internal';
   LegacyQtDirectory = '\qt';
   RetiredSuffix = '.winapp-previous';
+  { Purpose: Bound the search for an unused stale-runtime archive name.
+    Type: Integer. Units: Candidate names. Scope: Retained stale-runtime archives.
+    Consumers: FindStaleRuntimeArchive. Rationale: Bound setup work and path probes. }
+  StaleRuntimeArchiveLimit = 32;
+  StaleRuntimeArchiveSuffix = '.winapp-previous-retained-';
 
 var
   PreviousLauncherDigest: String;
@@ -117,8 +122,8 @@ begin
   Result := ExpandConstant('{param:SELFUPDATE|0}') = '1';
 end;
 
-{ The running app owns graceful shutdown for either backend. Setup only
-  observes the registered path and refuses writes until the owner exits. }
+{ The running application owns graceful shutdown. Setup observes the
+  registered path and refuses writes until the owner exits. }
 procedure WriteUpdateStatus(Phase, Percent: Integer);
 var
   SessionName: String;
@@ -205,11 +210,45 @@ begin
     (Version = Trim(String(VersionBytes)) + '.0');
 end;
 
+{ Accept only an ordinary local directory as recoverable stale data. }
+function IsOrdinaryRuntimeDirectory(const Directory: String): Boolean;
+var
+  Attributes: LongWord;
+begin
+  Result := False;
+  if not RuntimePathIsLocal(Directory) then Exit;
+  Attributes := GetFileAttributesW(Directory);
+  Result := (Attributes <> $FFFFFFFF) and
+    ((Attributes and $10) <> 0) and ((Attributes and $400) = 0);
+end;
+
+{ Find a free same-root archive name without replacing any existing path. }
+function FindStaleRuntimeArchive(const Root: String; var Archive: String): Boolean;
+var
+  Index: Integer;
+  Candidate: String;
+begin
+  Result := False;
+  Archive := '';
+  for Index := 1 to StaleRuntimeArchiveLimit do
+  begin
+    Candidate := Root + RuntimeDirectory + StaleRuntimeArchiveSuffix + IntToStr(Index);
+    if RuntimePathIsLocal(Candidate) and not FileOrDirExists(Candidate) then
+    begin
+      Archive := Candidate;
+      Result := True;
+      Exit;
+    end;
+  end;
+end;
+
 { A current onefile installation has no app-local runtime to retire. Both
   recognized onedir slots must belong to this exact registered installation. }
 function RuntimeLayoutIsOwned(const Root: String): Boolean;
 var
   Registered, RegisteredRoot, InstallRoot: String;
+  StaleRuntime: String;
+  RecoverableStaleRuntime: Boolean;
 begin
   Result := False;
   if not RuntimePathIsLocal(Root + '\PHPGalleryUploader.exe') or
@@ -221,8 +260,11 @@ begin
     Log('WinApp preflight rejected: redirected-runtime-path');
     Exit;
   end;
-  { An interrupted or unknown staging slot needs separate verification. }
-  if FileOrDirExists(Root + RuntimeDirectory + RetiredSuffix) or
+  { A stale unified slot is recoverable only after the registered active
+    runtime proves ownership. It is archived later, immediately before writes. }
+  RecoverableStaleRuntime := FileOrDirExists(Root + RuntimeDirectory + RetiredSuffix);
+  if (RecoverableStaleRuntime and
+      (not IsOrdinaryRuntimeDirectory(Root + RuntimeDirectory + RetiredSuffix))) or
      FileOrDirExists(Root + LegacyQtDirectory + RetiredSuffix) or
      FileExists(Root + RuntimeDirectory) or FileExists(Root + LegacyQtDirectory) then
   begin
@@ -231,6 +273,11 @@ begin
   end;
   if not DirExists(Root + RuntimeDirectory) and not DirExists(Root + LegacyQtDirectory) then
   begin
+    if RecoverableStaleRuntime then
+    begin
+      Log('WinApp preflight rejected: stale-unified-runtime-owner-unverified');
+      Exit;
+    end;
     Result := True;
     Exit;
   end;
@@ -257,6 +304,19 @@ begin
     Log('WinApp preflight rejected: runtime-version-unverified');
     Exit;
   end;
+  if RecoverableStaleRuntime then
+  begin
+    if not DirExists(Root + RuntimeDirectory) then
+    begin
+      Log('WinApp preflight rejected: stale-unified-runtime-owner-unverified');
+      Exit;
+    end;
+    if not FindStaleRuntimeArchive(Root, StaleRuntime) then
+    begin
+      Log('WinApp preflight rejected: stale-unified-runtime-archive-unavailable');
+      Exit;
+    end;
+  end;
   Result := FileExists(Root + '\PHPGalleryUploader.exe');
 end;
 
@@ -280,16 +340,40 @@ end;
 procedure RetireOwnedRuntimes;
 var
   Root: String;
+  StaleRuntime, StaleArchive: String;
 begin
   Root := RemoveBackslashUnlessRoot(ExpandConstant('{app}'));
-  if not RuntimeLayoutIsOwned(Root) or
-     not LauncherAllowsReplacement(Root + '\PHPGalleryUploader.exe') or
+  if not RuntimeLayoutIsOwned(Root) then
+    RaiseException(CustomMessage('UploaderRuntimeUnverified'));
+  if not LauncherAllowsReplacement(Root + '\PHPGalleryUploader.exe') or
      not LauncherAllowsReplacement(Root + LegacyQtDirectory + '\PHPGalleryUploader.exe') then
   begin
     Log('WinApp runtime retirement refused: owner-recheck');
     RaiseException(CustomMessage('UploaderRuntimeUnverified'));
   end;
   if not DirExists(Root + RuntimeDirectory) and not DirExists(Root + LegacyQtDirectory) then Exit;
+  StaleRuntime := Root + RuntimeDirectory + RetiredSuffix;
+  if FileOrDirExists(StaleRuntime) then
+  begin
+    if not IsOrdinaryRuntimeDirectory(StaleRuntime) or
+       not DirExists(Root + RuntimeDirectory) or not IsOwnedRuntime(Root) then
+    begin
+      Log('WinApp runtime retirement refused: stale-unified-runtime-owner-recheck');
+      RaiseException(CustomMessage('UploaderRuntimeMigrationFailed'));
+    end;
+    if not FindStaleRuntimeArchive(Root, StaleArchive) then
+    begin
+      Log('WinApp runtime retirement refused: stale-unified-runtime-archive-unavailable');
+      RaiseException(CustomMessage('UploaderRuntimeMigrationFailed'));
+    end;
+    if not RenameFile(StaleRuntime, StaleArchive) or
+       FileOrDirExists(StaleRuntime) or not IsOrdinaryRuntimeDirectory(StaleArchive) then
+    begin
+      Log('WinApp runtime retirement refused: stale-unified-runtime-archive-failed');
+      RaiseException(CustomMessage('UploaderRuntimeMigrationFailed'));
+    end;
+    Log('WinApp runtime retirement preserved stale unified slot: stale-unified-runtime-archived');
+  end;
   PreviousLauncherDigest := GetSHA256OfFile(Root + '\PHPGalleryUploader.exe');
   if DirExists(Root + RuntimeDirectory) then
   begin
@@ -371,7 +455,7 @@ begin
   end;
 end;
 
-{ Both backends and the startup supervisor share the same installed path.
+{ The desktop launcher and startup supervisor share the installed executable.
   Inspect every exact match, including a legacy onefile parent and child.
   An unavailable path cannot prove that the installed runtime has stopped. }
 function InspectUploaderProcesses(const Services: Variant; const TargetPath, LegacyQtPath: String): Integer;
@@ -406,8 +490,10 @@ var
   Locator, Services: Variant;
   TargetPath, LegacyQtPath: String;
   Attempt: Integer;
+  ShutdownVerified: Boolean;
 begin
   Result := CustomMessage('UploaderShutdownFailed');
+  ShutdownVerified := False;
   try
     TargetPath := ExpandFileName(ExpandConstant('{app}\PHPGalleryUploader.exe'));
     LegacyQtPath := ExpandFileName(ExpandConstant('{app}') + LegacyQtDirectory + '\PHPGalleryUploader.exe');
@@ -418,6 +504,7 @@ begin
     begin
       if InspectUploaderProcesses(Services, TargetPath, LegacyQtPath) = 0 then
       begin
+        ShutdownVerified := True;
         Result := CustomMessage('UploaderRuntimeUnverified');
         if not RuntimeLayoutIsOwned(ExpandConstant('{app}')) then Exit;
         if not LauncherAllowsReplacement(TargetPath) or not LauncherAllowsReplacement(LegacyQtPath) then
@@ -431,8 +518,11 @@ begin
       if Attempt < 30 then
         Sleep(100);
     end;
-    Log('Uploader shutdown verification timed out; installation refused');
+    Log('WinApp preflight rejected: uploader-shutdown-timeout');
   except
-    Log('Uploader shutdown verification unavailable; installation refused');
+    if ShutdownVerified then
+      Log('WinApp preflight rejected: runtime-preflight-unavailable')
+    else
+      Log('WinApp preflight rejected: uploader-shutdown-unavailable');
   end;
 end;

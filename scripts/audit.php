@@ -175,6 +175,15 @@ const AUDIT_WINAPP_FROZEN_GIT_TIMEOUT_SECONDS = 30;
 const AUDIT_WINAPP_UPDATE_QUALIFICATION_TIMEOUT_SECONDS = 1200;
 
 /**
+ * Require the complete 55,758,576-byte published WinApp 2.2.1 Setup.
+ * @var int
+ * Units: bytes. Scope: authenticated 2.2.1 installer upgrade evidence.
+ * Consumers: audit_run_winapp_update_qualification().
+ * Rationale: independently pin the published asset size.
+ */
+const AUDIT_WINAPP_REPORTED_PREDECESSOR_SETUP_SIZE = 55_758_576;
+
+/**
  * Bound native packaging comparison on a disposable hosted Windows runner.
  * Type: int. Units: seconds. Scope: three exact installer layouts in sequence.
  * Consumers: audit_run_winapp_packaging_metrics. Rationale: 1200 accommodates
@@ -2216,25 +2225,30 @@ function audit_run_winapp_update_qualification(
     if (
         $status === STATUS_PASS
         && (!is_array($evidence) || ($evidence['status'] ?? null) !== 'PASS'
+            || ($evidence['schema_version'] ?? null) !== 2
             || ($evidence['source_sha'] ?? null) !== $candidate
             || $currentTargetSha256 !== $asset['sha256']
             || ($evidence['target_setup_sha256'] ?? null) !== $currentTargetSha256)
     ) {
         $status = STATUS_FAIL;
     }
-    $currentPredecessorVersion = '2.1.2';
-    $requiresCurrentMigration = version_compare($targetVersion, $currentPredecessorVersion, '>');
+    $baselinePredecessorVersion = '2.1.2';
+    $reportedPredecessorVersion = '2.2.1';
     if ($status === STATUS_PASS) {
         $predecessor = $evidence['predecessor'] ?? null;
+        $reportedPredecessor = $evidence['reported_predecessor'] ?? null;
         $scenarios = $evidence['scenarios'] ?? null;
         $scenarioStatuses = is_array($scenarios)
             ? array_column($scenarios, 'status', 'name')
             : [];
         if (
-            !$requiresCurrentMigration
+            !version_compare($targetVersion, $reportedPredecessorVersion, '>')
             || !is_array($predecessor)
+            || !is_array($reportedPredecessor)
             || !is_array($scenarios)
-            || ($predecessor['version'] ?? null) !== $currentPredecessorVersion
+            || !array_is_list($scenarios)
+            || count(array_keys($scenarioStatuses, 'PASS', true)) !== count($scenarios)
+            || ($predecessor['version'] ?? null) !== $baselinePredecessorVersion
             || ($predecessor['tag'] ?? null) !== 'v_1.10.1'
             || ($predecessor['commit'] ?? null) !== '1888993de210d998c9ce11a31b3b2f2064b4df78'
             || ($predecessor['asset'] ?? null) !== 'PHPGalleryUploader-2.1.2-Setup.exe'
@@ -2243,16 +2257,29 @@ function audit_run_winapp_update_qualification(
             || ($predecessor['size'] ?? 0) <= 0
             || !is_string($predecessor['sha256'] ?? null)
             || preg_match('/^[a-f0-9]{64}$/D', $predecessor['sha256']) !== 1
+            || ($reportedPredecessor['version'] ?? null) !== $reportedPredecessorVersion
+            || ($reportedPredecessor['tag'] ?? null) !== 'v_1.11.1'
+            || ($reportedPredecessor['commit'] ?? null) !== 'a4db2c0821f3eda9cd816010155485ee17ae8a93'
+            || ($reportedPredecessor['asset'] ?? null) !== 'PHPGalleryUploader-2.2.1-Setup.exe'
+            || ($reportedPredecessor['authenticated'] ?? null) !== true
+            || ($reportedPredecessor['size'] ?? null) !== AUDIT_WINAPP_REPORTED_PREDECESSOR_SETUP_SIZE
+            || ($reportedPredecessor['sha256'] ?? null)
+                !== '2d80fa39397d7033130b9b740f0de5b3147ea93a170510f31d40661c87d81b6b'
             || ($evidence['target_version'] ?? null) !== $targetVersion
             || ($scenarioStatuses['public-qt-predecessor'] ?? null) !== 'PASS'
             || ($scenarioStatuses['qt-baseline-lifecycle'] ?? null) !== 'PASS'
+            || ($scenarioStatuses['unowned-runtime-refused'] ?? null) !== 'PASS'
+            || ($scenarioStatuses['stale-runtime-preserved'] ?? null) !== 'PASS'
             || ($scenarioStatuses['qt-in-place-upgrade'] ?? null) !== 'PASS'
+            || ($scenarioStatuses['published-2-2-1-predecessor'] ?? null) !== 'PASS'
+            || ($scenarioStatuses['published-2-2-1-helper'] ?? null) !== 'PASS'
+            || ($scenarioStatuses['published-2-2-1-upgrade'] ?? null) !== 'PASS'
         ) {
             $status = STATUS_FAIL;
         }
     }
     $summary = $status === STATUS_PASS
-        ? 'Authenticated published 2.1.2 to candidate Qt in-place upgrade passed.'
+        ? 'Authenticated published 2.1.2 and 2.2.1 Qt in-place upgrades passed.'
         : 'Qt in-place update qualification did not establish all required evidence.';
     return task_result($id, $label, $status, (float) $process['duration'], [], $summary, $log, [
         'problems' => $status === STATUS_PASS ? [] : [$summary],
