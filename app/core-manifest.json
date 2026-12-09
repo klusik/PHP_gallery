@@ -1,13 +1,13 @@
 {
     "version": "1.11.5",
-    "generated_at": "2026-12-09T21:41:21+00:00",
+    "generated_at": "2026-12-09T21:44:26+00:00",
     "algorithm": "sha256",
     "hash_mode": "normalized-text-sha256",
     "files": {
         ".htaccess": "sha256:fc45f05fd94eada6e672e55e009d9620faed35c2943cce896f91e6277f9cd990",
-        "ARCHITECTURE.md": "sha256:40c6feea9b1c0e02bd58613536cecdda013f0a89fadc109d466ce01b1e0d202e",
+        "ARCHITECTURE.md": "sha256:ff74e8be2afa4edb3a49cdb1a386750f32f64010fd832d5fd9eaf37a6ef0235b",
         "PATCH_NOTES.md": "sha256:63048f4e9e214c49b0de9bcfc2b5f34ecca3a53d49aec196c17e56216665b4b9",
-        "README.md": "sha256:556aedafda1b6bbe65c48c48804ed92a968f3d493cdfe8a23ffdb82daade31ab",
+        "README.md": "sha256:d03c957d4c8469496ea63a5b23f5240aa6a921132ca35ac0188b765896a5f7e9",
         "app/.htaccess": "sha256:cce70f33421dfe50446174ff091977c2a967772eaa3a030b46a06d19c4ce7485",
         "app/AGENTS.md": "sha256:7ef668c28d5a42512b1a9259ae433eb0110f1256a22779f71074e96933915b4f",
         "app/bootstrap.php": "sha256:ff92bcf3a3937327bc09c29755eab9b7de2a329cdf9b7c0d9dea575a221abef0",
