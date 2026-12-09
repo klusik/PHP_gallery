@@ -65,6 +65,16 @@ use function Gallery\Models\gallery_mutation_model_subtree_rows;
 use function Gallery\Models\gallery_mutation_model_sync_parent_map;
 use function Gallery\Models\gallery_mutation_model_update_gallery_paths;
 
+/**
+ * Expected, non-destructive conflict while selecting a gallery folder target.
+ *
+ * This typed exception marks an existing destination before any filesystem or
+ * database state changes, so callers can report it as a correctable conflict.
+ */
+final class GalleryFolderMoveConflict extends RuntimeException
+{
+}
+
 require_once __DIR__ . '/gallery_image_move_journal.php';
 
 /** Carry a physical receipt until the caller confirms its database rollback. */
@@ -2073,7 +2083,7 @@ function move_gallery_folder_to_parent_owned(
     }
     if (find_gallery_by_folder_path($newPath, true)) {
         if (!$numberTitleCollision || $title === null) {
-            throw new RuntimeException(
+            throw new GalleryFolderMoveConflict(
                 'Another gallery already uses the destination folder path.',
             );
         }
@@ -2139,12 +2149,28 @@ function move_gallery_folder_to_parent_owned(
     $newAbs = gallery_target_abs_path($newPath);
     if (is_link($newAbs) || (file_exists($newAbs)
         && realpath($oldAbs) !== realpath($newAbs))) {
-        throw new RuntimeException('Destination folder already exists on disk.');
+        throw new GalleryFolderMoveConflict(
+            'Destination folder already exists on disk.',
+        );
     }
     // $moved stores whether the filesystem rename must be rolled back after a persistence failure.
     $moved = false;
     try {
+        /*
+         * The MySQL writer lease serializes every application-owned gallery
+         * writer before this final path check. PHP has no portable directory
+         * rename-with-NOREPLACE primitive: an independent process with write
+         * access to the storage parent can still create an empty directory in
+         * the check-to-rename gap on POSIX. Do not emulate this with a temporary
+         * directory or marker; a crash could strand or partially move data.
+         */
         if (!rename($oldAbs, $newAbs)) {
+            clearstatcache(true, $newAbs);
+            if (is_link($newAbs) || file_exists($newAbs)) {
+                throw new GalleryFolderMoveConflict(
+                    'Destination folder appeared on disk during the move.',
+                );
+            }
             throw new RuntimeException(
                 'Could not move gallery folder on disk.',
             );
@@ -2156,6 +2182,9 @@ function move_gallery_folder_to_parent_owned(
             smart_gallery_graph_cache_clear();
         }
     } catch (Throwable $exception) {
+        if ($exception instanceof GalleryFolderMoveConflict && !$moved) {
+            throw $exception;
+        }
         if ($deferCompletion && $moved) {
             throw new DeferredGalleryFolderMoveFailure([
                 'moved' => true, 'from' => $oldPath, 'to' => $newPath,

@@ -1421,6 +1421,35 @@ function maintenance_center_execute_logs(array $context): array
     ];
 }
 
+/** Advance one bounded resumable Admin log export worker opportunity.
+ * @param array<string,mixed> $context Shared task context containing prior analysis results and job state.
+ * @return array<string,mixed> Continuation receipt for the active export job.
+ */
+function maintenance_center_execute_log_exports(array $context): array
+{
+    $result = \Gallery\Services\admin_log_export_jobs_maintenance_run(
+        microtime(true) + 2.0,
+    );
+    if (empty($result['ok']) && empty($result['busy'])) {
+        throw new RuntimeException('Complete Admin log export worker failed.');
+    }
+    $taskState = (array) ($context['task_state'] ?? []);
+    $taskState['slices'] = max(0, (int) ($taskState['slices'] ?? 0)) + 1;
+    $done = empty($result['has_more']) && empty($result['busy']);
+    return [
+        'done' => $done,
+        'fraction' => $done ? 1.0 : min(0.95, $taskState['slices'] / ($taskState['slices'] + 1)),
+        'task_state' => $taskState,
+        'metrics' => ['rows_written' => max(0, (int) ($result['rows_written'] ?? 0))],
+        'activity' => maintenance_center_runtime_text(
+            'admin.maintenance_center.runtime.log_export_progress',
+            $done
+                ? 'Complete Admin log export worker found no remaining work.'
+                : 'Advanced a bounded complete Admin log export slice.',
+        ),
+    ];
+}
+
 /** Purge only policy-expired Trash entries, never Empty Trash.
  * @param array<string,mixed> $context Shared task context containing prior analysis results and job state.
  * @return array<string,mixed> Structured result for this operation following the Maintenance Center state or plan contract.

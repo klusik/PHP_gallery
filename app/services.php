@@ -161,9 +161,17 @@ require_once __DIR__ . '/services/download_artifact_cache.php';
 // Load media renaming after downloads so stale ZIP archives can be invalidated.
 require_once __DIR__ . '/services/media_renamer.php';
 require_once __DIR__ . '/services/logs.php';
+// Legacy full bootstrap retains its eager incident helpers; runtime modules load them on demand.
+if (!function_exists(__NAMESPACE__ . '\\cms_runtime_kernel')) {
+    require_once __DIR__ . '/services/log_incidents.php';
+}
 require_once __DIR__ . '/services/admin_diagnostic_logs.php';
 // Load filesystem-backed Admin log archiving after log export helpers are available.
 require_once __DIR__ . '/services/admin_log_archives.php';
+require_once __DIR__ . '/services/admin_log_archive_retention.php';
+require_once __DIR__ . '/services/admin_log_archive_orphans.php';
+require_once __DIR__ . '/services/admin_log_archive_jobs.php';
+require_once __DIR__ . '/services/admin_log_archive_scheduler.php';
 // Load gallery benchmark helpers after logs so benchmark runs can be recorded as support artifacts.
 require_once __DIR__ . '/services/gallery_benchmark.php';
 // Load opt-in full Admin test-run diagnostics after benchmark/log helpers and before maintenance triggers.

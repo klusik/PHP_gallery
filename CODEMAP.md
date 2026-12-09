@@ -690,10 +690,13 @@ so mock seams stay beside the behavior under test.
 | Task | Files |
 | --- | --- |
 | Write structured admin events | `app/services/logs.php` |
+| Aggregate operational incidents and coordinate live recovery probes | `app/services/log_incidents.php`, private fixed slots under `cache/.admin-log-incidents/` |
 | Display logs | `app/controllers/admin_logs.php` |
 | Update log status | `app/controllers/admin_logs.php`, handler `cms_admin_log_update` |
-| Export logs | `app/controllers/admin_logs.php`, handlers `cms_admin_log_export`, `cms_admin_logs_export_zip` |
-| Archive and retain logs | `app/services/admin_log_archives.php`, `app/controllers/admin_logs.php`, `app/controllers/site_maintenance.php` |
+| Export logs | `app/controllers/admin_logs.php` serves diagnostic TXT and bounded ZIP. `app/services/admin_log_export_jobs.php` and `app/models/admin_log_export_jobs.php` own resumable complete TXT jobs. |
+| Archive and reconcile older live logs | `app/services/admin_log_archives.php`, `app/services/admin_log_archive_scheduler.php`, and the service and model `admin_log_archive_jobs.php` own the maintenance lease, segmented checkpoints, verification, and exact row cleanup. |
+| Recover orphan files and expire completed archives | `app/services/admin_log_archive_orphans.php`, `app/services/admin_log_archive_retention.php`, and `app/services/admin_log_archive_segment_retention.php` own bounded scans, retention policy, and deletion receipts. |
+| Admin archive policy, progress, and protected downloads | `app/controllers/admin_logs.php`, `app/views/admin_log_archive_policy.php`, and `app/views/admin_logs.php`. See [Admin log archive recovery](docs/ADMIN_LOG_ARCHIVE_RECOVERY.md). |
 | Archive protection | `data/admin-log-archives/.htaccess` |
 | Table | `admin_logs` |
 
@@ -931,7 +934,9 @@ source-review mode; source archives remain a separate Git distribution surface.
 | `tests/presentation_schema_policy_test.php` | Final Phase 11 optional presentation/reporting state policy, lazy health registry, query-budget, redaction, write-boundary, source-audit, and diagnostics contracts. |
 | `tests/admin_log_severity_filter_test.php` | Log filtering behavior. |
 | `tests/admin_log_scaling_test.php` | Indexed grouped browsing, bounded exports, and retention contracts. |
-| `tests/admin_log_archive_maintenance_test.php` | Protected day archives, resumable archive state, row-count safety, and archive cleanup behavior. |
+| `tests/admin_log_archive_maintenance_test.php`, `tests/admin_log_archive_orphans_test.php`, `tests/admin_log_archive_pipeline_test.php`, `tests/admin_log_archive_retention_test.php` | Protected archives, owned workspace recovery and budgets, orphan cleanup, exact row deletion, and independent retention. |
+| `tests/admin_log_archive_scheduler_database_test.php`, `tests/admin_log_export_job_load_test.php` | Complete historical backlog recovery through the real scheduler and complete TXT export using separate 200,000-row disposable database fixtures. |
+| `tests/admin_log_archive_crash_recovery_test.php` | Actual process loss after archive publication and between SQL commit and the cleanup receipt, followed by scheduler recovery and idempotent replay. |
 | `tests/gallery_branding_model_test.php` | Gallery branding model. |
 | `tests/gallery_dates_model_test.php` | Gallery date range normalization and renderer behavior. |
 | `tests/duplicate_photo_detector_test.php` | Duplicate checksum/EXIF matching, pair expansion and ledger filtering, selected-gallery branch/global scope, deterministic ordering, linked-context rendering, delete/ledger scope validation, detector-job pruning, and AJAX side-panel integration contracts. |

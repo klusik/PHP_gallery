@@ -46,6 +46,7 @@ use function Gallery\Core\render_footer;
 use function Gallery\Core\request_method;
 use function Gallery\Core\current_user;
 use function Gallery\Core\csrf_token;
+use function Gallery\Core\cms_runtime_kernel;
 use function Gallery\Core\require_admin;
 use function Gallery\Core\run_migrations;
 use function Gallery\Core\url_for;
@@ -436,6 +437,10 @@ function cms_admin_storage_statistics(): void
         : null;
     $databaseMaintenance = [];
     if ($activeTab === 'maintenance') {
+        if (!function_exists('Gallery\\Views\\view_render_admin_database_maintenance_panel')
+            && function_exists('Gallery\\Core\\cms_runtime_kernel')) {
+            cms_runtime_kernel()->load('domain-admin-database-maintenance');
+        }
         $databaseMaintenance = [
             'report' => function_exists(
                 'Gallery\\Services\\database_maintenance_load_report',

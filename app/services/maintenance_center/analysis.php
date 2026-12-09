@@ -791,6 +791,24 @@ function maintenance_center_analyze_logs(array $context): array
         ];
 }
 
+/** Read-only observation of resumable complete Admin log export work.
+ * @param array<string,mixed> $context Shared task context containing prior analysis results and job state.
+ * @return array<string,mixed> Safe marker-based work estimate.
+ */
+function maintenance_center_analyze_log_exports(array $context): array
+{
+    $receipt = \Gallery\Services\admin_log_export_jobs_scheduler_status();
+    $active = !empty($receipt['enabled']);
+    return [
+        'available' => true,
+        'has_work' => $active,
+        'affected_rows' => $active ? 1 : 0,
+        'estimated_bytes' => 0,
+        'work_units' => $active ? 1 : 0,
+        'summary' => ['active' => $active],
+    ];
+}
+
 /**
  * Read-only normal Trash retention analyzer.
  *

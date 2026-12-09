@@ -1,5 +1,65 @@
 # Patch notes
 
+## Version 1.11.3
+
+PHP Gallery 1.11.3 makes Admin log exports and archive maintenance resumable
+and reports confirmed maintenance progress. It includes WinApp 2.3.1 with
+improved installer recovery and offline update diagnostics.
+
+### Highlights
+
+#### Admin Logs
+
+- Added sampled diagnostic reports and resumable complete TXT exports for
+  large log selections.
+- Added independent live-log and completed-archive retention settings, with
+  explicit confirmation for direct expiry of live records.
+- Added archive backlog, confirmed progress, and reclaimed-file counts to the
+  Maintenance & Archives panel.
+  [#487](https://github.com/klusik/PHP_gallery/issues/487)
+
+#### WinApp updates
+
+- Preserved the verified local installation during interrupted updates and
+  carried the installer outcome forward for Support after a restart.
+  [WinApp 2.3.1 changes](https://github.com/klusik/PHP_gallery/commit/44b5b80b9ef9831e5393ad24b6e54088b5928df1)
+
+### Technical Details
+
+#### Archive maintenance and web reliability
+
+- Added bounded, verified archive segments and exact-row reconciliation.
+  Interrupted attempts reuse an owned workspace after it has been checked and
+  cleaned. Older daily ZIPs remain readable. Expiry of verified completed
+  archives defaults to 30 days. The scheduler continues safe cleanup when
+  PHP's ZIP support is unavailable.
+  [#487](https://github.com/klusik/PHP_gallery/issues/487)
+- Bounded repeated authentication, SEO, database-observer, and archive
+  failure receipts. Preserved security checks on each admitted recovery probe.
+  [#487](https://github.com/klusik/PHP_gallery/issues/487)
+- Corrected public tag pagination, updater transport diagnostics, cache
+  failure reporting, gallery collision responses, idle browser linking, and
+  Trash audit completion. [PR #488](https://github.com/klusik/PHP_gallery/pull/488)
+- Separated routine log lifecycle regressions from archive and export capacity
+  qualification. Protected integration checks applicable capacity evidence
+  against the exact candidate. [#490](https://github.com/klusik/PHP_gallery/issues/490)
+
+#### WinApp installer recovery
+
+- Verified installer identity, recorded Setup and Windows failure codes, and
+  qualified upgrades from WinApp 2.1.2 and 2.2.1 with the local profile intact.
+  [WinApp 2.3.1 changes](https://github.com/klusik/PHP_gallery/commit/44b5b80b9ef9831e5393ad24b6e54088b5928df1)
+
+### User Impact
+
+- Visitors can follow generated tag pagination links. Temporary remember-me
+  failures preserve the cookie for a later verified recovery.
+- Administrators can follow archive recovery across maintenance runs and
+  retrieve large log exports after verification.
+  [#487](https://github.com/klusik/PHP_gallery/issues/487)
+- WinApp users can retain update diagnostics across restarts and share the
+  recorded installer outcome with Support offline.
+
 ## Version 1.11.2
 
 PHP Gallery 1.11.2 includes WinApp 2.3.0 with a simpler Watcher workspace,

@@ -548,10 +548,13 @@ function cms_github_api_raw_get(
         $status = (int) curl_getinfo($handle, CURLINFO_RESPONSE_CODE);
         // $error stores the cURL transport error when the request failed before a valid response body.
         $error = curl_error($handle);
+        // $transportCode stores the numeric cURL failure without persisting its private message.
+        $transportCode = curl_errno($handle);
         curl_close($handle);
         if ($body === false) {
             throw new RuntimeException(
                 $error !== '' ? $error : 'GitHub API HTTP request failed.',
+                $transportCode,
             );
         }
         return [

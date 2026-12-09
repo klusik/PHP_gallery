@@ -91,6 +91,7 @@ function request_scheduler_task_names(): array
     return [
         'updates' => 'Update check / continuation',
         'logs' => 'Log archival',
+        'log_exports' => 'Admin log export jobs',
         'site' => 'Site maintenance',
         'cache' => 'Cache maintenance',
         'update_cache' => 'Updater cache cleanup',
@@ -173,8 +174,13 @@ function request_scheduler_observe_task(string $id, int $now): array
         case 'logs':
             $state = request_scheduler_read_scalars(
                 'cache/admin-log-archive-maintenance-state.json');
+            // Existing storage needs maintenance independently of live retention
+            // and of the ZIP extension. An uninitialized site has no files to scan.
+            $archiveRoot = defined('CACHE_LIFECYCLE_TEST_ROOT')
+                ? (string) constant('CACHE_LIFECYCLE_TEST_ROOT') . '/data/admin-log-archives'
+                : dirname(__DIR__, 3) . '/data/admin-log-archives';
             $row['enabled'] = admin_log_archive_retention_days() !== 0
-                && class_exists(\ZipArchive::class);
+                || (!is_link($archiveRoot) && is_dir($archiveRoot));
             $row['cadence'] = ADMIN_LOG_ARCHIVE_INTERVAL_SECONDS;
             $row['next_at'] = (int) ($state['next_run_at'] ?? 0);
             $row['last_at'] = request_scheduler_timestamp($state['last_attempt_at'] ?? null);
@@ -183,6 +189,20 @@ function request_scheduler_observe_task(string $id, int $now): array
                 : ($row['last_at'] === null ? 'never'
                     : (($state['result_ok'] ?? null) === true
                         || $success !== null && $success >= $row['last_at'] ? 'idle' : 'unknown'));
+            break;
+        case 'log_exports':
+            // This passive receipt is intentionally tiny: discovering a due
+            // export must not load the worker or enumerate its job directory.
+            $marker = request_scheduler_read_scalars(
+                'cache/admin-log-export-job.json',
+            );
+            $jobId = (string) ($marker['job_id'] ?? '');
+            $row['enabled'] = preg_match('/^[a-f0-9]{32}$/D', $jobId) === 1;
+            $row['cadence'] = 0;
+            $row['next_at'] = $row['enabled']
+                ? max(0, (int) ($marker['next_run_at'] ?? $now))
+                : null;
+            $row['state'] = $row['enabled'] ? 'running' : 'idle';
             break;
         case 'site':
             $row['enabled'] = site_maintenance_enabled()

@@ -1050,6 +1050,20 @@ namespace {
         'A saturated diagnostic budget must refuse additional records.',
     );
     $GLOBALS['app_link_test_log_allowed'] = true;
+    app_linking_log_attempt('browser', 'browser_page_opened', 200);
+    app_link_test_check(
+        $GLOBALS['app_link_test_log_entries'] === $entries,
+        'Opening the pairing page without an active request is benign and is not logged as an incident.',
+    );
+    app_linking_log_attempt('claim', 'browser_request_missing', 400);
+    app_link_test_check(
+        count($GLOBALS['app_link_test_log_entries']) === count($entries) + 1
+            && $GLOBALS['app_link_test_log_entries'][2][0] === 'warning'
+            && $GLOBALS['app_link_test_log_entries'][2][1]
+                === 'app_linking.claim.browser_request_missing',
+        'A submitted claim without a session-bound request remains a warning.',
+    );
+    $entries = $GLOBALS['app_link_test_log_entries'];
     $GLOBALS['app_link_test_log_unavailable'] = true;
     ob_start();
     \Gallery\Controllers\cms_app_linking_start();

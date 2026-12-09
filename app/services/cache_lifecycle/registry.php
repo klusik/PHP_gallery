@@ -68,11 +68,18 @@ function cache_lifecycle_registry_initialize(array $legacy): void
 /**
  * Discover top-level directories with a durable root catalog and one root-files region.
  * @param float $seconds Remaining filesystem admission, capped by the ordinary inventory slice.
+ * @param float $catalogDeadline Absolute deadline for the existing background catalog allowance. Zero uses the ordinary slice.
  * @return CacheLifecycleCheckpoint Committed discovery checkpoint or a busy marker; only a complete readable catalog establishes absence.
  */
-function cache_lifecycle_registry_discover(float $seconds): array
+function cache_lifecycle_registry_discover(
+    float $seconds,
+    float $catalogDeadline = 0.0,
+): array
 {
-    return cache_lifecycle_with_lock(static function () use ($seconds): array {
+    return cache_lifecycle_with_lock(static function () use (
+        $seconds,
+        $catalogDeadline,
+    ): array {
         $directory = cache_lifecycle_job_directory();
         $state = cache_lifecycle_registry_checkpoint();
         $before = $state;
@@ -86,10 +93,25 @@ function cache_lifecycle_registry_discover(float $seconds): array
                 'observation_round' =>
                     (int) ($state['observation_round'] ?? 0) + 1,
                 'catalog_ready' => false,
+                'catalog_cursor' => [
+                    'dir_offset' => 0,
+                    'journal_offset' => 0,
+                    'names' => 0,
+                    'identity' => '',
+                ],
+                'active_errors' => (int) ($state['active_errors'] ?? 0),
+                'active_blocked' => (int) ($state['active_blocked'] ?? 0),
+                'deferred' => 0,
+                'last_error' => (string) ($state['last_error'] ?? ''),
                 'started_at' => $now,
                 'last_observed_at' => 0,
                 'errors' => 0,
                 'blocked' => 0,
+                'historical_errors' => (int) ($state['historical_errors'] ?? 0)
+                    + (int) ($state['errors'] ?? 0),
+                'historical_blocked' => (int) ($state['historical_blocked'] ?? 0)
+                    + (int) ($state['blocked'] ?? 0),
+                'cycle_errors' => 0,
                 'removed' => 0,
                 'bytes_removed' => 0,
                 'totals' => [],
@@ -99,31 +121,83 @@ function cache_lifecycle_registry_discover(float $seconds): array
             ];
             cache_lifecycle_registry_store($state);
         }
-        $deadline =
-            microtime(true)
+        $sliceDeadline = microtime(true)
             + max(0.01, min(CACHE_LIFECYCLE_SLICE_SECONDS, $seconds));
+        $deadline = $catalogDeadline > microtime(true)
+            ? max(
+                $sliceDeadline,
+                min(
+                    $catalogDeadline,
+                    microtime(true) + CACHE_LIFECYCLE_CATALOG_SECONDS,
+                ),
+            )
+            : $sliceDeadline;
         $catalogPath = $directory . '/discovery.jsonl';
         if (!$state['catalog_ready']) {
-            $catalog = cache_lifecycle_catalog(
-                '',
+            $catalog = cache_lifecycle_catalog_resume(
                 $catalogPath,
                 $deadline,
+                $state['catalog_cursor'],
                 CACHE_LIFECYCLE_METADATA_BYTES,
                 CACHE_REGISTRY_REGION_LIMIT - 3,
             );
-            if (!$catalog['ok'])
-                throw new \RuntimeException(
-                    'Cache root discovery is incomplete.',
-                );
+            $state['catalog_cursor'] = $catalog['checkpoint'];
+            if (!$catalog['ok']) {
+                $state['last_error'] = $catalog['reason'];
+                if (in_array($catalog['reason'], ['deadline', 'changed'], true)) {
+                    $state['deferred']++;
+                    cache_lifecycle_registry_store($state);
+                    return [
+                        'ok' => true,
+                        'registry' => true,
+                        'reason' => 'cache_discovery_' . $catalog['reason'],
+                        'registry_progressed' => $state['catalog_cursor']['dir_offset']
+                                > ($before['catalog_cursor']['dir_offset'] ?? 0)
+                            || $state['catalog_cursor']['names']
+                                > ($before['catalog_cursor']['names'] ?? 0),
+                    ] + $state;
+                }
+                $state['errors']++;
+                $state['cycle_errors']++;
+                $state['active_errors'] = 1;
+                $state['blocked']++;
+                $state['active_blocked'] = 1;
+                $state['last_error'] = 'catalog_' . $catalog['reason'];
+                cache_lifecycle_registry_store($state);
+                return [
+                    'ok' => false,
+                    'registry' => true,
+                    'reason' => 'cache_discovery_' . $catalog['reason'],
+                ] + $state;
+            }
             $state['catalog_ready'] = true;
             cache_lifecycle_registry_store($state);
         }
         cache_lifecycle_assert_path($catalogPath);
-        $stream = fopen($catalogPath, 'rb');
-        if ($stream === false || fseek($stream, $state['offset']) !== 0)
-            throw new \RuntimeException(
-                'Cache discovery catalog is unavailable.',
+        $catalogSize = is_file($catalogPath) && !is_link($catalogPath)
+            ? @filesize($catalogPath)
+            : false;
+        if (
+            !is_int($catalogSize)
+            || $catalogSize !== (int) $state['catalog_cursor']['journal_offset']
+        )
+            return cache_lifecycle_registry_rebuild_catalog(
+                $state,
+                'catalog_integrity',
             );
+        $stream = fopen($catalogPath, 'rb');
+        if ($stream === false)
+            return cache_lifecycle_registry_rebuild_catalog(
+                $state,
+                'catalog_io',
+            );
+        if (fseek($stream, $state['offset']) !== 0) {
+            fclose($stream);
+            return cache_lifecycle_registry_rebuild_catalog(
+                $state,
+                'catalog_integrity',
+            );
+        }
         $done = false;
         try {
             while (microtime(true) < $deadline) {
@@ -171,9 +245,14 @@ function cache_lifecycle_registry_discover(float $seconds): array
                                 $now,
                             );
                         }
-                    } catch (\Throwable) {
+                    } catch (\Throwable $failure) {
                         // Unsafe or unreadable roots remain unknown; a partial discovery cannot establish disappearance.
                         $state['errors']++;
+                        $state['cycle_errors']++;
+                        $state['active_errors'] = 1;
+                        $state['last_error'] = cache_lifecycle_registry_failure_reason(
+                            $failure,
+                        );
                     }
                 }
                 $offset = ftell($stream);
@@ -183,6 +262,11 @@ function cache_lifecycle_registry_discover(float $seconds): array
                     );
                 $state['offset'] = $offset;
             }
+        } catch (\JsonException) {
+            return cache_lifecycle_registry_rebuild_catalog(
+                $state,
+                'catalog_integrity',
+            );
         } finally {
             if (is_resource($stream))
                 fclose($stream);
@@ -190,7 +274,20 @@ function cache_lifecycle_registry_discover(float $seconds): array
         $state['last_observed_at'] = $now;
         if ($done) {
             $state['phase'] = 'complete';
-            if (empty($state['errors']))
+            $hadActiveIssue = (int) $state['active_errors'] > 0
+                || (int) $state['active_blocked'] > 0;
+            if ($state['cycle_errors'] === 0) {
+                $state['active_errors'] = 0;
+                $state['active_blocked'] = 0;
+                $state['last_error'] = '';
+                $state['reason'] = $hadActiveIssue
+                    ? 'cache_discovery_recovered'
+                    : '';
+            } else {
+                $state['reason'] = 'cache_discovery_'
+                    . ($state['last_error'] ?: 'root_unverified');
+            }
+            if ($state['cycle_errors'] === 0)
                 \Gallery\Models\cache_registry_model_mark_missing(
                     $state['id'],
                     $now,
@@ -236,7 +333,13 @@ function cache_lifecycle_registry_discover(float $seconds): array
         }
         cache_lifecycle_registry_store($state);
         $progressed = false;
-        foreach (['id', 'offset', 'phase', 'catalog_ready'] as $field) {
+        foreach ([
+            'id',
+            'offset',
+            'phase',
+            'catalog_ready',
+            'catalog_cursor',
+        ] as $field) {
             if (($before[$field] ?? null) !== ($state[$field] ?? null))
                 $progressed = true;
         }
@@ -246,6 +349,64 @@ function cache_lifecycle_registry_discover(float $seconds): array
             'registry_progressed' => $progressed,
         ] + $state;
     });
+}
+
+/**
+ * Classify root registration failures without retaining exception messages.
+ * @param \Throwable $failure Failure raised while validating or registering one root.
+ * @return string Fixed diagnostic reason that distinguishes capacity, database, integrity and filesystem failures.
+ */
+function cache_lifecycle_registry_failure_reason(\Throwable $failure): string
+{
+    if ($failure instanceof \PDOException)
+        return 'database_error';
+    if ($failure instanceof \JsonException)
+        return 'catalog_integrity';
+    $message = $failure->getMessage();
+    if (str_contains($message, 'registry admission is full'))
+        return 'registry_limit';
+    if (str_contains($message, 'Cache registry region limit exceeded'))
+        return 'registry_integrity';
+    if (str_contains($message, 'symbolic link')
+        || str_contains($message, 'unsafe relative path')
+        || str_contains($message, 'redirected path')
+    )
+        return 'unsafe_root';
+    return 'root_io';
+}
+
+/**
+ * Rebuild a missing or corrupt complete root catalog through the normal bounded scanner.
+ * @param CacheLifecycleCheckpoint $state Current discovery checkpoint and historical counters.
+ * @param string $reason Fixed catalog_integrity or catalog_io diagnostic reason.
+ * @return CacheLifecycleCheckpoint Safe retry outcome; a corrupt catalog is never interpreted as an empty inventory.
+ */
+function cache_lifecycle_registry_rebuild_catalog(
+    array $state,
+    string $reason,
+): array {
+    $state['catalog_ready'] = false;
+    $state['offset'] = 0;
+    $state['catalog_cursor'] = [
+        'dir_offset' => 0,
+        'journal_offset' => 0,
+        'names' => 0,
+        'identity' => '',
+    ];
+    $state['errors']++;
+    $state['blocked']++;
+    $state['active_errors'] = 1;
+    $state['active_blocked'] = 1;
+    $state['last_error'] = $reason;
+    // A rebuilt complete catalog is positive recovery evidence for this state.
+    $state['cycle_errors'] = 0;
+    cache_lifecycle_registry_store($state);
+    return [
+        'ok' => true,
+        'registry' => true,
+        'reason' => 'cache_discovery_rebuilding',
+        'registry_progressed' => true,
+    ] + $state;
 }
 
 /**
@@ -319,7 +480,7 @@ function cache_lifecycle_registry_slice(
             return [
                 'registry' => true,
                 'region_key' => $row['region_key'],
-            ] + cache_lifecycle_registry_discover($seconds);
+            ] + cache_lifecycle_registry_discover($seconds, $catalogDeadline);
         }
         $state = cache_lifecycle_registry_checkpoint();
         $before = $state;

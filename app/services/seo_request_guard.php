@@ -30,28 +30,28 @@
  *   - Prefer small, readable changes over broad rewrites.
  *
  * Last Updated:
- *   2026-10-09
+ *   2026-12-09
  */
 
 declare(strict_types=1);
 
 namespace Gallery\Services;
 
-use Throwable;
 use function Gallery\Core\absolute_public_url;
 use function Gallery\Core\canonical_url_for_gallery;
 use function Gallery\Core\public_base_url;
 use function Gallery\Core\url_for;
 
 /**
+ * Bound accepted pagination keys for public tag galleries.
  * Type: int
- * Units: sampled rejection events per UTC day
- * Scope: SEO request guard Admin log emissions
- * Consumers: seo_request_guard_log_rejection
- * Rationale: prevent repeated rejected query traffic from filling the Admin log.
- * Value: 25 events
+ * Units: tag result pages
+ * Scope: accepted public tag pagination query values
+ * Consumers: seo_request_guard_tag_page_is_valid
+ * Rationale: bound page arithmetic and reject unreasonable crawler inputs.
+ * Value: 1,000,000 pages
  */
-const CMS_SEO_REQUEST_GUARD_LOG_LIMIT_PER_DAY = 25;
+const CMS_SEO_REQUEST_GUARD_TAG_PAGE_MAX = 1000000;
 
 /**
  * Return whether public query-string spam protection is active.
@@ -96,21 +96,41 @@ function set_seo_request_guard_logging_enabled(bool $enabled): void
 }
 
 /**
- * Return a compact status model for Admin dashboard rendering.
+ * Return the lower-bound expected-refusal summary for Admin dashboard rendering.
  *
- * @return array{enabled:bool,logging_enabled:bool,log_day:string,log_count:int,log_limit:int} Current enforcement and bounded logging status for Admin.
+ * @return array{enabled:bool,logging_enabled:bool,observed_lower_bound:int,reason_counts:array{unexpected_parameter:int,invalid_tag_gallery_page:int,duplicate_tag_gallery_page:int}} Current enforcement and bounded expected-refusal summary for Admin.
  */
 function seo_request_guard_status(): array
 {
+    $reasons = [
+        'unexpected_parameter' => 0,
+        'invalid_tag_gallery_page' => 0,
+        'duplicate_tag_gallery_page' => 0,
+    ];
+    $observed = 0;
+    if (function_exists('Gallery\\Core\\admin_log_incident_load_if_present')) {
+        \Gallery\Core\admin_log_incident_load_if_present('seo.request_guard_rejected');
+    }
+    if (function_exists(__NAMESPACE__ . '\\admin_log_incident_buffer')) {
+        foreach (admin_log_incident_buffer()->snapshots() as $snapshot) {
+            if (($snapshot['event_key'] ?? '') !== 'seo.request_guard_rejected') {
+                continue;
+            }
+            $observed = max(0, (int) ($snapshot['occurrences'] ?? 0));
+            foreach ($reasons as $reason => $_count) {
+                $reasons[$reason] = max(
+                    0,
+                    (int) ($snapshot['reasons'][$reason] ?? 0),
+                );
+            }
+            break;
+        }
+    }
     return [
         'enabled' => seo_request_guard_enabled(),
         'logging_enabled' => seo_request_guard_logging_enabled(),
-        'log_day' => (string) app_setting('seo_request_guard_log_day', ''),
-        'log_count' => max(
-            0,
-            (int) app_setting('seo_request_guard_log_count', '0'),
-        ),
-        'log_limit' => CMS_SEO_REQUEST_GUARD_LOG_LIMIT_PER_DAY,
+        'observed_lower_bound' => $observed,
+        'reason_counts' => $reasons,
     ];
 }
 
@@ -282,7 +302,7 @@ function seo_request_guard_allowed_parameters_for_page(string $page): array
             'presentation_fullscreen',
             'presentation_exclusive',
         ],
-        'tag' => ['slug', 'view_as'],
+        'tag' => ['slug', 'view_as', 'tag_gallery_page'],
         'public_search' => ['q', 'context_only', 'gallery_id', 'phase'],
         'gallery_lightbox_data' => [
             'id',
@@ -367,11 +387,13 @@ function seo_request_guard_allowed_parameters_for_page(string $page): array
  *
  * @param string $page Normalized public route identifier.
  * @param array<array-key,scalar|array<array-key,mixed>|null> $query Parsed request query values; bracket-syntax arrays are not valid notice tokens.
+ * @param string $rawQueryString Raw query component used to detect repeated tag pagination keys.
  * @return list<string> Unexpected parameter names, including invalid fallback-notice values.
  */
 function seo_request_guard_unexpected_query_parameters(
     string $page,
     array $query,
+    string $rawQueryString = '',
 ): array {
     $allowed = array_fill_keys(
         seo_request_guard_allowed_parameters_for_page($page),
@@ -399,8 +421,63 @@ function seo_request_guard_unexpected_query_parameters(
         $unexpected[] = $name;
     }
 
+    if (
+        $page === 'tag'
+        && array_key_exists('tag_gallery_page', $query)
+        && !seo_request_guard_tag_page_is_valid($query['tag_gallery_page'])
+    ) {
+        $unexpected[] = 'tag_gallery_page';
+    }
+    if (
+        $page === 'tag'
+        && seo_request_guard_tag_page_is_duplicated($rawQueryString)
+    ) {
+        $unexpected[] = 'tag_gallery_page';
+    }
+
     sort($unexpected, SORT_STRING);
-    return $unexpected;
+    return array_values(array_unique($unexpected));
+}
+
+/**
+ * Validate the scalar, canonical positive page syntax used by tag pagination.
+ *
+ * @param scalar|array<array-key,mixed>|null $value Parsed tag page query value.
+ * @return bool Whether the value is one canonical decimal page from 1 through 1,000,000.
+ */
+function seo_request_guard_tag_page_is_valid(mixed $value): bool
+{
+    if (!is_string($value) && !is_int($value)) {
+        return false;
+    }
+    $text = (string) $value;
+    if (!preg_match('/^[1-9][0-9]{0,6}$/D', $text)) {
+        return false;
+    }
+    return (int) $text <= CMS_SEO_REQUEST_GUARD_TAG_PAGE_MAX;
+}
+
+/**
+ * Detect repeated tag pagination keys in the raw query string.
+ *
+ * @param string $rawQueryString Raw query component supplied by the request adapter.
+ * @return bool Whether the tag page key occurs more than once, including encoded key spellings.
+ */
+function seo_request_guard_tag_page_is_duplicated(string $rawQueryString): bool
+{
+    $matches = 0;
+    foreach (preg_split('/[&;]/', $rawQueryString) ?: [] as $pair) {
+        $separator = strpos($pair, '=');
+        $rawName = $separator === false ? $pair : substr($pair, 0, $separator);
+        if (rawurldecode(str_replace('+', ' ', $rawName)) !== 'tag_gallery_page') {
+            continue;
+        }
+        $matches++;
+        if ($matches > 1) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**
@@ -413,6 +490,7 @@ function seo_request_guard_unexpected_query_parameters(
  * @param string $requestUri Raw request URI used only for redacted sampled logging.
  * @param string $remoteAddress Remote address used only for sampled security logging.
  * @param string $userAgent User-Agent used only for sampled security logging.
+ * @param string $rawQueryString Raw query component used to detect duplicate tag page keys.
  * @return array{action:string,status?:int,location?:string,headers?:array<string,string>,body?:string} Allow, redirect or reject decision with only the response fields required by that action.
  */
 function seo_request_guard_enforcement_decision(
@@ -423,15 +501,23 @@ function seo_request_guard_enforcement_decision(
     string $requestUri = '',
     string $remoteAddress = '',
     string $userAgent = '',
+    string $rawQueryString = '',
 ): array {
-    if (strtoupper($method) !== 'GET' || !seo_request_guard_enabled()) {
+    if (
+        !in_array(strtoupper($method), ['GET', 'HEAD'], true)
+        || !seo_request_guard_enabled()
+    ) {
         return ['action' => 'allow'];
     }
     if (seo_request_guard_route_is_exempt($page)) {
         return ['action' => 'allow'];
     }
 
-    $unexpected = seo_request_guard_unexpected_query_parameters($page, $query);
+    $unexpected = seo_request_guard_unexpected_query_parameters(
+        $page,
+        $query,
+        $rawQueryString,
+    );
     if ($page === 'home' && $unexpected !== []) {
         return [
             'action' => 'redirect',
@@ -439,7 +525,15 @@ function seo_request_guard_enforcement_decision(
             'location' => seo_request_guard_home_redirect_location($query),
         ];
     }
-    if ($authenticated || $unexpected === []) {
+    $invalidTagPage = $page === 'tag'
+        && (
+            (array_key_exists('tag_gallery_page', $query)
+                && !seo_request_guard_tag_page_is_valid(
+                    $query['tag_gallery_page'],
+                ))
+            || seo_request_guard_tag_page_is_duplicated($rawQueryString)
+        );
+    if (($authenticated && !$invalidTagPage) || $unexpected === []) {
         return ['action' => 'allow'];
     }
 
@@ -449,6 +543,7 @@ function seo_request_guard_enforcement_decision(
         $requestUri,
         $remoteAddress,
         $userAgent,
+        $rawQueryString,
     );
     return [
         'action' => 'reject',
@@ -536,8 +631,9 @@ function seo_request_guard_safe_request_target_for_log(string $requestUri): stri
  * @param list<string> $unexpected Unexpected query parameter names.
  * @param string $requestUri Original request URI; query values are redacted.
  * @param string $remoteAddress Client address truncated for sampled security logs.
- * @param string $userAgent Client User-Agent truncated for sampled security logs.
- * @return void Records a rate-limited rejection event when logging is enabled.
+ * @param string $userAgent Client User-Agent retained only for legacy sampling compatibility.
+ * @param string $rawQueryString Raw query component used to select a bounded reason code.
+ * @return void Records a bounded rejection event when logging is enabled.
  */
 function seo_request_guard_log_rejection(
     string $page,
@@ -545,69 +641,30 @@ function seo_request_guard_log_rejection(
     string $requestUri = '',
     string $remoteAddress = '',
     string $userAgent = '',
+    string $rawQueryString = '',
 ): void {
-    if (
-        !seo_request_guard_logging_enabled()
-        || !function_exists('Gallery\\Services\\admin_log_event')
-    ) {
+    if (!seo_request_guard_logging_enabled()) {
         return;
     }
-
-    $today = gmdate('Y-m-d');
-    $storedDay = (string) app_setting('seo_request_guard_log_day', '');
-    $count = max(0, (int) app_setting('seo_request_guard_log_count', '0'));
-    try {
-        if ($storedDay !== $today) {
-            set_app_setting('seo_request_guard_log_day', $today);
-            set_app_setting('seo_request_guard_log_count', '0');
-            $count = 0;
-        }
-
-        $limit = CMS_SEO_REQUEST_GUARD_LOG_LIMIT_PER_DAY;
-        if ($count > $limit) {
-            return;
-        }
-
-        set_app_setting('seo_request_guard_log_count', (string) ($count + 1));
-    } catch (Throwable) {
-        return;
+    if (function_exists('Gallery\\Core\\admin_log_incident_load')) {
+        \Gallery\Core\admin_log_incident_load();
     }
-    if ($count === $limit) {
-        admin_log_event(
-            'warning',
-            'seo.request_guard_log_limit_reached',
-            'SEO request guard reached its daily sampled log limit.',
-            [
-                'day' => $today,
-                'limit' => $limit,
-            ],
-            [
-                'category' => 'security',
-                'severity' => 'warning',
-                'route_name' => $page,
-            ],
+    if (function_exists('Gallery\\Services\\admin_log_incident_observe')) {
+        $reason = $page === 'tag'
+            && in_array('tag_gallery_page', $unexpected, true)
+                ? (seo_request_guard_tag_page_is_duplicated(
+                    $rawQueryString,
+                )
+                    ? 'duplicate_tag_gallery_page'
+                    : 'invalid_tag_gallery_page')
+                : 'unexpected_parameter';
+        \Gallery\Services\admin_log_incident_observe(
+            'seo.request_guard_rejected',
+            $reason,
+            [],
+            'info',
         );
-        return;
     }
-
-    admin_log_event(
-        'warning',
-        'seo.request_guard_rejected',
-        'Rejected suspicious public query string before rendering.',
-        [
-            'page' => $page,
-            'unexpected_parameters' => $unexpected,
-            'request_uri' =>
-                seo_request_guard_safe_request_target_for_log($requestUri),
-            'remote_addr' => substr($remoteAddress, 0, 80),
-            'user_agent' => substr($userAgent, 0, 300),
-        ],
-        [
-            'category' => 'security',
-            'severity' => 'warning',
-            'route_name' => $page,
-        ],
-    );
 }
 
 /**
@@ -640,7 +697,16 @@ function seo_request_guard_public_canonical_url(
     if ($page === 'tag') {
         $slug = trim((string) ($query['slug'] ?? ''));
         if ($slug !== '') {
-            return absolute_public_url(url_for('tag', ['slug' => $slug]));
+            $canonical = url_for('tag', ['slug' => $slug]);
+            $tagPage = $query['tag_gallery_page'] ?? null;
+            if (
+                seo_request_guard_tag_page_is_valid($tagPage)
+                && (int) $tagPage > 1
+            ) {
+                $canonical .= str_contains($canonical, '?') ? '&' : '?';
+                $canonical .= 'tag_gallery_page=' . (int) $tagPage;
+            }
+            return absolute_public_url($canonical);
         }
     }
 

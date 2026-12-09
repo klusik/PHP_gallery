@@ -747,7 +747,16 @@ function view_render_admin_dashboard_maintenance_panel(array $model): void
         $activeMaintenanceTab === 'admin-maintenance-system',
     );
 
-    echo '</div>';
+    echo
+        '<label class="admin-compact-toggle"><input class="ui-switch" type="checkbox" name="seo_request_guard_logging_enabled" value="1"';
+    view_render_admin_dashboard_factory_attributes($model, 'seo_request_guard_logging_enabled');
+    echo (!empty($status['logging_enabled']) ? ' checked' : '')
+            . '> <span>'
+            . e(t(
+                'admin.dashboard.seo_guard_logging_enable',
+                'Record rejection summaries',
+            ))
+            . '</span></label></div>';
 }
 
 /**
@@ -3281,11 +3290,11 @@ function view_render_admin_dashboard_public_paths_card(string $className): void
  *
  * @param string $className Row presentation class supplied by the owning dashboard group.
  * @param array{seo_guard_status?:array{enabled?:bool,logging_enabled?:bool,
- *     log_day?:string,log_count?:int,log_limit?:int},
+ *     observed_lower_bound?:int,reason_counts?:array<string,int>},
  *     admin_settings_urls?:array{privacy?:string},
  *     content_factory_defaults?:array<string,bool>} $model Prepared protection
- *     preferences, bounded sampling counters and canonical Settings destination.
- * @return void Emit safety/logging switches, bounded diagnostics and matching
+ *     preferences, bounded refusal summary and canonical Settings destination.
+ * @return void Emit safety controls, bounded diagnostics and matching
  *     title/shortcut links to the prepared privacy Settings destination.
  */
 function view_render_admin_dashboard_seo_guard_card(
@@ -3300,26 +3309,27 @@ function view_render_admin_dashboard_seo_guard_card(
         : [
             'enabled' => true,
             'logging_enabled' => true,
-            'log_day' => '',
-            'log_count' => 0,
-            'log_limit' => 25,
+            'observed_lower_bound' => 0,
+            'reason_counts' => [],
         ];
-    $logDay = trim((string) ($status['log_day'] ?? ''));
-    $logCount = max(0, (int) ($status['log_count'] ?? 0));
-    $logLimit = max(1, (int) ($status['log_limit'] ?? 25));
-    $logStatus = $logDay !== ''
-        ? t(
-            'admin.dashboard.seo_guard_log_status',
-            'Today logged {count}/{limit} sampled rejection event(s).',
-            [
-                'count' => (string) min($logCount, $logLimit),
-                'limit' => (string) $logLimit,
-            ],
-        )
-        : t(
-            'admin.dashboard.seo_guard_log_status_empty',
-            'No sampled rejection event has been logged today.',
-        );
+    $observed = max(0, (int) ($status['observed_lower_bound'] ?? 0));
+    $reasonCounts = is_array($status['reason_counts'] ?? null)
+        ? $status['reason_counts']
+        : [];
+    $logStatus = t(
+        'admin.dashboard.seo_guard_log_status',
+        'At least {count} expected refusal(s) have been observed. Counts are lower bounds; summaries are reviewed in Admin Logs.',
+        ['count' => (string) $observed],
+    );
+    $reasonStatus = t(
+        'admin.dashboard.seo_guard_reason_status',
+        'Unexpected parameters: {unexpected}; invalid tag pages: {invalid}; duplicate tag page keys: {duplicate}.',
+        [
+            'unexpected' => (string) max(0, (int) ($reasonCounts['unexpected_parameter'] ?? 0)),
+            'invalid' => (string) max(0, (int) ($reasonCounts['invalid_tag_gallery_page'] ?? 0)),
+            'duplicate' => (string) max(0, (int) ($reasonCounts['duplicate_tag_gallery_page'] ?? 0)),
+        ],
+    );
 
     echo
         '<form method="post" action="'
@@ -3340,7 +3350,7 @@ function view_render_admin_dashboard_seo_guard_card(
         [t(
             'admin.dashboard.seo_guard_hint',
             'Reject public URLs with unknown query parameters before they render as duplicate gallery pages. Suspicious requests return 404 with X-Robots-Tag: noindex, nofollow.',
-        ), $logStatus],
+        ), $logStatus, $reasonStatus],
     );
     echo '</div>';
     echo
@@ -3359,8 +3369,8 @@ function view_render_admin_dashboard_seo_guard_card(
     echo (!empty($status['logging_enabled']) ? ' checked' : '')
             . '> <span>'
             . e(t(
-                'admin.dashboard.content_crawler_logging',
-                'Sample rejection logs',
+                'admin.dashboard.seo_guard_logging_enable',
+                'Record rejection summaries',
             ))
             . '</span></label></div>';
     echo

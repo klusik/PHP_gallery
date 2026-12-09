@@ -61,7 +61,8 @@ from .qt_update import QtUpdater
 from .state_store import ActivityWriter, JobStateStore
 from .support_report import (
     build_support_report, format_live_support_snapshot,
-    format_utc_preference_support, format_watch_incident_support,
+    format_support_incidents, format_utc_preference_support,
+    format_watch_incident_support,
     redact_support_text, save_support_report,
 )
 from .translation_catalog.watcher_translation_catalog import recovery_text
@@ -2610,7 +2611,7 @@ class QtWindow(QMainWindow):
         diagnostic = self._current_live_support_diagnostic(
             include_incident_history=False,
         )
-        cached_incidents = format_watch_incident_support(self.profile)
+        cached_incidents = format_support_incidents(self.profile)
         preview_diagnostic = '\n'.join((diagnostic, cached_incidents))
         runtime = self._support_runtime_snapshot()
         if self._support_status is not None:
@@ -2632,7 +2633,7 @@ class QtWindow(QMainWindow):
             if cancelled.is_set():
                 return
             values = self._runtime_settings.load() if self._runtime_settings is not None else {}
-            incidents = format_watch_incident_support(
+            incidents = format_support_incidents(
                 self.profile, include_disk=True,
             )
             report = build_support_report(

@@ -38,6 +38,7 @@ declare(strict_types=1);
 namespace Gallery\Services;
 
 use RuntimeException;
+use PDOException;
 use Throwable;
 use function Gallery\Core\cms_config;
 use function Gallery\Core\now_sql;
@@ -45,7 +46,7 @@ use function Gallery\Models\auth_persistence_model_prune;
 use function Gallery\Models\auth_persistence_model_issue_token;
 use function Gallery\Models\auth_persistence_model_find_active;
 use function Gallery\Models\auth_persistence_model_revoke_id;
-use function Gallery\Models\auth_persistence_model_touch;
+use function Gallery\Models\auth_persistence_model_finalize_restore;
 use function Gallery\Models\auth_persistence_model_revoke_selector;
 use function Gallery\Models\auth_persistence_model_revoke_user;
 use function Gallery\Models\admin_support_model_active_session;
@@ -66,6 +67,15 @@ use function Gallery\Models\admin_support_model_touch;
  * Value: 10.
  */
 const AUTH_PERSISTENT_LOGIN_ACTIVE_TOKEN_LIMIT = 10;
+
+/**
+ * Bound a diagnostic database driver code to a portable signed integer.
+ * Type: integer. Units: diagnostic driver-code maximum. Scope: auth incidents.
+ * Consumers: auth_log_schema_unavailable().
+ * Rationale: signed 32-bit codes are sufficient and stable across PDO drivers.
+ * Value: 2147483647.
+ */
+const AUTH_SCHEMA_DRIVER_CODE_MAX = 2147483647;
 
 /**
  * Raised when authentication policy cannot safely determine required schema state.
@@ -179,9 +189,16 @@ function auth_schema_assert_known(array $status, string $feature): void
  *
  * @param string $feature Bounded capability key.
  * @param string $operation Fixed operation identifier.
+ * @param string $reason Allowlisted schema or database failure category.
+ * @param ?PDOException $exception Transient database failure, when available.
  * @return void Writes a warning event with sanitized feature and operation identifiers when logging is available.
  */
-function auth_log_schema_unavailable(string $feature, string $operation): void
+function auth_log_schema_unavailable(
+    string $feature,
+    string $operation,
+    string $reason = 'schema_unknown',
+    ?PDOException $exception = null,
+): void
 {
     $safeFeature = preg_match('/^[a-z0-9_]+$/', $feature) === 1
         ? $feature
@@ -189,20 +206,113 @@ function auth_log_schema_unavailable(string $feature, string $operation): void
     $safeOperation = preg_match('/^[a-z0-9_.]+$/', $operation) === 1
         ? $operation
         : 'operation';
+    $diagnostics = [
+        'feature' => $safeFeature,
+        'operation' => $safeOperation,
+    ];
+    $safeReason = in_array(
+        $reason,
+        ['schema_unknown', 'database_unavailable'],
+        true,
+    ) ? $reason : 'schema_unknown';
+    if ($exception !== null) {
+        $sqlState = is_array($exception->errorInfo ?? null)
+            ? (string) ($exception->errorInfo[0] ?? '')
+            : (string) $exception->getCode();
+        $driverCode = is_array($exception->errorInfo ?? null)
+            ? ($exception->errorInfo[1] ?? null)
+            : null;
+        if (preg_match('/^[A-Z0-9]{5}$/D', $sqlState) === 1) {
+            $diagnostics['sqlstate'] = $sqlState;
+        }
+        if (
+            (is_int($driverCode) || (is_string($driverCode)
+                && preg_match('/^[0-9]{1,10}$/D', $driverCode) === 1))
+            && (int) $driverCode >= 0
+            && (int) $driverCode <= AUTH_SCHEMA_DRIVER_CODE_MAX
+        ) {
+            $diagnostics['driver_code'] = (int) $driverCode;
+        }
+    } elseif ($safeFeature === 'auth_persistent_login') {
+        $status = auth_persistent_login_schema_status();
+        $requirement = $status['requirements'][0] ?? [];
+        $errorCode = (string) ($requirement['error_code'] ?? '');
+        $diagnostics['sqlstate'] = preg_match(
+            '/^[A-Z0-9]{5}$/D',
+            $errorCode,
+        ) === 1 ? $errorCode : 'inspection_failed';
+    }
     try {
-        if (function_exists('Gallery\\Services\\admin_log_event')) {
+        if (function_exists('Gallery\\Core\\admin_log_incident_load')) {
+            \Gallery\Core\admin_log_incident_load();
+        }
+        if (function_exists(
+            'Gallery\\Services\\admin_log_incident_observe',
+        )) {
+            admin_log_incident_observe(
+                'auth.schema_inspection_unavailable',
+                $safeReason,
+                $diagnostics,
+                'warning',
+                $safeOperation === 'restore' ? 'default' : 'other',
+            );
+        } elseif (function_exists('Gallery\\Services\\admin_log_event')) {
             admin_log_event(
                 'warning',
                 'auth.schema_inspection_unavailable',
                 'Authentication schema inspection unavailable.',
-                [
-                    'feature' => $safeFeature,
-                    'operation' => $safeOperation,
-                ],
+                $diagnostics + ['reason' => $safeReason],
             );
         }
     } catch (Throwable) {
         // Logging must never hide the original authentication policy result.
+    }
+}
+
+/**
+ * Ask the central incident owner whether a transient probe is due.
+ *
+ * @return bool True when probing should proceed, including when telemetry is unavailable.
+ */
+function auth_persistent_login_incident_probe_allowed(): bool
+{
+    if (function_exists('Gallery\\Core\\admin_log_incident_load_if_present')) {
+        \Gallery\Core\admin_log_incident_load_if_present('auth.schema_inspection_unavailable');
+    }
+    if (!function_exists('Gallery\\Services\\admin_log_incident_probe')) {
+        return true;
+    }
+    try {
+        return admin_log_incident_probe(
+            'auth.schema_inspection_unavailable',
+            'default',
+        );
+    } catch (Throwable) {
+        // The authoritative schema and token checks still guard any identity.
+        return true;
+    }
+}
+
+/**
+ * Mark the restore incident recovered without coupling authentication to logging.
+ *
+ * @return void Records recovery when the central incident owner is available.
+ */
+function auth_persistent_login_mark_incident_recovered(): void
+{
+    if (function_exists('Gallery\\Core\\admin_log_incident_load_if_present')) {
+        \Gallery\Core\admin_log_incident_load_if_present('auth.schema_inspection_unavailable');
+    }
+    if (!function_exists('Gallery\\Services\\admin_log_incident_recover')) {
+        return;
+    }
+    try {
+        admin_log_incident_recover(
+            'auth.schema_inspection_unavailable',
+            'default',
+        );
+    } catch (Throwable) {
+        // Logging must not alter the authoritative token decision.
     }
 }
 
@@ -418,8 +528,8 @@ function auth_parse_remember_cookie(string $cookie): ?array
 
     [$selector, $validator] = explode(':', $cookie, 2);
     if (
-        !preg_match('/^[a-f0-9]{36}$/', $selector)
-        || !preg_match('/^[a-f0-9]{64}$/', $validator)
+        !preg_match('/\A[a-f0-9]{36}\z/D', $selector)
+        || !preg_match('/\A[a-f0-9]{64}\z/D', $validator)
     ) {
         return null;
     }
@@ -435,26 +545,50 @@ function auth_parse_remember_cookie(string $cookie): ?array
  */
 function auth_restore_persistent_login(string $cookieValue): array
 {
-    try {
-        if (!auth_persistent_login_operation_available('restore')) {
-            return ['user' => null, 'clear_cookie' => false];
-        }
-    } catch (AuthenticationSchemaUnavailableException) {
-        return ['user' => null, 'clear_cookie' => true];
-    }
-
     // $cookie stores validated persistent cookie parts.
     $cookie = auth_parse_remember_cookie($cookieValue);
     if ($cookie === null) {
         return ['user' => null, 'clear_cookie' => false];
     }
 
+    $settings = auth_persistence_config();
+    if (!(bool) $settings['persistent_login_enabled']) {
+        return ['user' => null, 'clear_cookie' => false];
+    }
+    if (!auth_persistent_login_incident_probe_allowed()) {
+        return ['user' => null, 'clear_cookie' => false];
+    }
+
+    $status = auth_persistent_login_schema_status();
+    if (schema_inspection_is_unknown($status)) {
+        auth_log_schema_unavailable(
+            'auth_persistent_login',
+            'restore',
+        );
+        return ['user' => null, 'clear_cookie' => false];
+    }
+    if (!schema_inspection_is_available($status)) {
+        auth_persistent_login_mark_incident_recovered();
+        return ['user' => null, 'clear_cookie' => false];
+    }
+
     // $row stores the matched remember token and user data returned by the persistence model.
-    $row = auth_persistence_model_find_active(
-        (string) $cookie['selector'],
-        now_sql(),
-    );
+    try {
+        $row = auth_persistence_model_find_active(
+            (string) $cookie['selector'],
+            now_sql(),
+        );
+    } catch (PDOException $exception) {
+        auth_log_schema_unavailable(
+            'auth_persistent_login',
+            'restore',
+            'database_unavailable',
+            $exception,
+        );
+        return ['user' => null, 'clear_cookie' => false];
+    }
     if (!$row) {
+        auth_persistent_login_mark_incident_recovered();
         return ['user' => null, 'clear_cookie' => true];
     }
 
@@ -463,22 +597,53 @@ function auth_restore_persistent_login(string $cookieValue): array
         (string) $cookie['validator'],
     ))) {
         // A selector with a bad validator is treated as a stolen or corrupted cookie.
-        auth_persistence_model_revoke_id((int) $row['id'], now_sql());
+        try {
+            auth_persistence_model_revoke_id((int) $row['id'], now_sql());
+        } catch (PDOException $exception) {
+            auth_log_schema_unavailable(
+                'auth_persistent_login',
+                'restore',
+                'database_unavailable',
+                $exception,
+            );
+            return ['user' => null, 'clear_cookie' => true];
+        }
+        auth_persistent_login_mark_incident_recovered();
         return ['user' => null, 'clear_cookie' => true];
     }
 
     if ((string) $row['role'] !== 'admin') {
+        auth_persistent_login_mark_incident_recovered();
         return ['user' => null, 'clear_cookie' => true];
     }
 
-    auth_persistence_model_touch((int) $row['id'], now_sql());
+    try {
+        $finalizedRow = auth_persistence_model_finalize_restore(
+            (int) $row['id'],
+            (string) $cookie['selector'],
+            hash('sha256', (string) $cookie['validator']),
+            now_sql(),
+        );
+    } catch (PDOException $exception) {
+        auth_log_schema_unavailable(
+            'auth_persistent_login',
+            'restore',
+            'database_unavailable',
+            $exception,
+        );
+        return ['user' => null, 'clear_cookie' => false];
+    }
+    auth_persistent_login_mark_incident_recovered();
+    if ($finalizedRow === null) {
+        return ['user' => null, 'clear_cookie' => true];
+    }
 
     return [
         'user' => [
-            'id' => (int) $row['user_id'],
-            'username' => (string) $row['username'],
-            'email' => $row['email'] ?? null,
-            'role' => (string) $row['role'],
+            'id' => (int) $finalizedRow['user_id'],
+            'username' => (string) $finalizedRow['username'],
+            'email' => $finalizedRow['email'] ?? null,
+            'role' => (string) $finalizedRow['role'],
         ],
         'clear_cookie' => false,
     ];

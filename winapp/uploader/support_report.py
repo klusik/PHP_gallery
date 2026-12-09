@@ -6,7 +6,7 @@
 # Responsibilities:
 #   - Format current diagnostics and allowlisted runtime/settings metadata.
 #   - Expose bounded cached owner health before optional local collection.
-#   - Include bounded local Watcher incident history without touching its journal.
+#   - Include bounded Watcher and updater incident histories in offline reports.
 #   - Include a bounded tail of an existing log without reading it whole.
 #   - Save a report atomically with restrictive local file permissions.
 # Author: Rudolf Klusal
@@ -25,6 +25,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from .diagnostics import redact_text, watch_incident_history
 from .import_commands import ImportWorkerPort
+from .update_incidents import format_update_incident_support
 from .watcher.health import WatchHealthSnapshot, project_watch_health
 from .watcher.utc_preference import UtcPreference
 
@@ -271,17 +272,37 @@ def format_utc_preference_support(preference: UtcPreference | None) -> str:
 def format_watch_incident_support(
     profile: Path, *, include_disk: bool = False,
 ) -> str:
-    """Expose bounded cached Watcher incidents, optionally using the read lane.
+    """Expose bounded Watcher incidents, optionally using the read lane.
 
     Args:
         profile (Path): Existing private profile root for local incident history.
         include_disk (bool): Whether to wait briefly for persisted prior-session
-            incidents from the dedicated diagnostics read lane.
+            Watcher incidents from the dedicated diagnostics read lane.
 
     Returns:
-        str: Fixed-schema incident history safe to append to Support output.
+        str: Fixed-schema Watcher incident history safe for Support output.
     """
     return watch_incident_history(profile, include_disk=include_disk)
+
+
+def format_support_incidents(
+    profile: Path, *, include_disk: bool = False,
+) -> str:
+    """Format Watcher and updater histories for the offline report.
+
+    Args:
+        profile (Path): Existing private profile root for local histories.
+        include_disk (bool): Whether to include durable prior-session Watcher
+            and updater outcomes. False reads only the cached Watcher ring.
+
+    Returns:
+        str: Fixed-schema Watcher and updater incident history. Disk collection
+            is intended for the existing background Support read lane.
+    """
+    sections = [watch_incident_history(profile, include_disk=include_disk)]
+    if include_disk:
+        sections.append(format_update_incident_support(profile))
+    return '\n'.join(sections)
 
 
 def format_import_support_health(worker: ImportWorkerPort | None) -> str:

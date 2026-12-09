@@ -146,18 +146,85 @@ function auth_persistence_model_revoke_id(int $tokenId, string $now): void
 }
 
 /**
- * Mark one remember token as successfully used.
+ * Atomically finalize a persistent-login restore against current token/account state.
  *
- * @param int $tokenId Remember-token row identifier.
- * @param string $now Current SQL timestamp.
- * @return void Updates the token's last-used timestamp.
+ * The token and account rows are locked and revalidated together. Successful
+ * finalization commits the last-used update while those rows remain protected
+ * from a concurrent revoke or role change. A zero affected-row count from an
+ * unchanged same-second last-used value is intentionally not an auth failure.
+ *
+ * @param int $tokenId Remember-token row identifier from the initial lookup.
+ * @param string $selector Validated public remember-token selector.
+ * @param string $tokenHash SHA-256 verifier hash derived from the browser cookie.
+ * @param string $now Current SQL timestamp used for expiry and touch.
+ * @return ?array<string,mixed> Current active Admin row, or null if revoked,
+ *     expired, changed, or no longer Admin.
  */
-function auth_persistence_model_touch(int $tokenId, string $now): void
-{
-    $stmt = db()->prepare(
-        'UPDATE admin_remember_tokens SET last_used_at = ? WHERE id = ?',
-    );
-    $stmt->execute([$now, $tokenId]);
+function auth_persistence_model_finalize_restore(
+    int $tokenId,
+    string $selector,
+    string $tokenHash,
+    string $now,
+): ?array {
+    if (
+        $tokenId <= 0
+        || preg_match('/\A[a-f0-9]{36}\z/D', $selector) !== 1
+        || preg_match('/\A[a-f0-9]{64}\z/D', $tokenHash) !== 1
+    ) {
+        return null;
+    }
+
+    $pdo = db();
+    if ($pdo->inTransaction()) {
+        throw new \PDOException(
+            'Remember-token finalization cannot join an outer transaction.',
+        );
+    }
+    $pdo->beginTransaction();
+    try {
+        $stmt = $pdo->prepare(
+            'SELECT art.*, u.username, u.email, u.role
+             FROM admin_remember_tokens art
+             INNER JOIN users u ON u.id = art.user_id
+             WHERE art.id = ? AND art.selector = ?
+                 AND art.token_hash = ? AND art.revoked_at IS NULL
+                 AND art.expires_at >= ? AND u.role = ?
+             LIMIT 1 FOR UPDATE',
+        );
+        $stmt->execute([
+            $tokenId,
+            $selector,
+            $tokenHash,
+            $now,
+            'admin',
+        ]);
+        $row = $stmt->fetch();
+        if (!is_array($row)) {
+            if (!$pdo->commit()) {
+                throw new \PDOException(
+                    'Remember-token finalization could not commit.',
+                );
+            }
+            return null;
+        }
+
+        $touch = $pdo->prepare(
+            'UPDATE admin_remember_tokens SET last_used_at = ? WHERE id = ?',
+        );
+        $touch->execute([$now, $tokenId]);
+        // Do not infer rejection from rowCount(): DATETIME may already equal $now.
+        if (!$pdo->commit()) {
+            throw new \PDOException(
+                'Remember-token finalization could not commit.',
+            );
+        }
+        return $row;
+    } catch (Throwable $exception) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $exception;
+    }
 }
 
 /**

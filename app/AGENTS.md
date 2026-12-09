@@ -82,6 +82,17 @@ content route after persistence. On `Server error`, correlate its visible
 reference with the configured PHP emergency log, repair the owning state and
 repeat the browser check. CI success alone is not evidence that localhost runs.
 
+## Admin log archive work ownership
+
+Maintain zero orphaned archive artifacts. Temporary JSON, HTML and ZIP bytes
+belong to one identified, active or safely recoverable job with a deterministic
+workspace and a durable checkpoint. Reconcile under the archive lease before
+new allocation. Preserve only verified continuation data, remove invalid or
+obsolete work, and apply bounded retry when safe cleanup is blocked. Test hard
+process loss and repeated failures independently of exception cleanup. Publish
+and verify archive segments before deleting their exact represented row
+identities. [Archive recovery contract](../docs/ADMIN_LOG_ARCHIVE_RECOVERY.md)
+
 ## Translation Catalog Ownership
 
 Update user-facing keys in all EN/CS/DE/SV `app/lang/*.json` catalogs consumed

@@ -52,6 +52,7 @@ use function Gallery\Services\application_update_job_public_state;
 use function Gallery\Services\application_update_job_stages;
 use function Gallery\Services\application_update_job_transition_allowed;
 use function Gallery\Services\application_update_job_error_retryable;
+use function Gallery\Services\application_update_job_extract_slice;
 use function Gallery\Services\application_update_job_validate_archive;
 use function Gallery\Services\application_update_manifest_hash;
 use function Gallery\Services\application_update_obsolete_paths;
@@ -717,6 +718,45 @@ if (class_exists(ZipArchive::class)) {
         assert_updater_resumable(
             (int) ($sliceJob['checkpoints']['archive_entries'] ?? 0) === 620,
             'Archive validation completion metadata is incorrect.',
+        );
+
+        $blockedTarget = $sliceJobDir
+            . '/extract/repo/app/fixture-0.php';
+        mkdir($blockedTarget, 0775, true);
+        $extractJob = [
+            'id' => $sliceJobId,
+            'stage' => 'extract',
+            'checkpoints' => ['archive_entries' => 620],
+            'progress' => [],
+        ];
+        $extractFailed = false;
+        $extractWarnings = [];
+        set_error_handler(static function (
+            int $severity,
+            string $message,
+        ) use (&$extractWarnings): bool {
+            if ((error_reporting() & $severity) !== 0) {
+                $extractWarnings[] = $message;
+            }
+            return true;
+        });
+        try {
+            application_update_job_extract_slice(
+                $extractJob,
+                application_update_time_budget(12.0),
+            );
+        } catch (RuntimeException) {
+            $extractFailed = true;
+        } finally {
+            restore_error_handler();
+        }
+        assert_updater_resumable(
+            $extractFailed
+                && ($extractJob['checkpoints']['extract_index'] ?? 0) === 0
+                && is_dir($blockedTarget)
+                && !file_exists($blockedTarget . '.part')
+                && $extractWarnings === [],
+            'A failed extraction commit advanced its checkpoint or damaged existing data.',
         );
     } finally {
         remove_updater_test_tree($sliceJobDir);

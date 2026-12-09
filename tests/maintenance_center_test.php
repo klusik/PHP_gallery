@@ -318,6 +318,7 @@ namespace {
         'trash.reconcile',
         'telemetry.retention',
         'logs.retention',
+        'logs.export',
         'trash.retention',
         'security.cleanup',
         'downloads.cache',

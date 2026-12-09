@@ -65,7 +65,7 @@
 \definecolor{GalleryRed}{HTML}{8A2F2F}
 
 % Edition metadata lives here so a release update requires one version edit.
-\newcommand{\version}{1.11.2}
+\newcommand{\version}{1.11.3}
 \newcommand{\manualdate}{9 December 2026}
 
 \hypersetup{
@@ -3112,6 +3112,13 @@ successful checks. It~also includes current-session Photos failures,
 distinguishing catalogue reads, thumbnail transfer and~image decoding.
 Qt Support shows the~current updater phase, how long it~has been running,
 and~the~last observed network or~installation step while the~update waits.
+The~offline Support report also keeps recent results from the~separate update
+helper across WinApp restarts. It~shows whether Setup was verified, where
+the~attempt stopped, and~any available installer or~Windows error code.
+When Setup verifies the~current installation and~confirms it~has closed,
+it~can preserve an~older runtime folder under a~separate name before updating.
+If the~updater in~WinApp 2.2.1 stops before Setup opens, quit WinApp including
+its~tray icon. Run the~verified newer installer in~the~existing directory.
 Qt can close during cleanup of~an older private download. A later download
 checks older marked folders. An installer already opened externally is~kept.
 Album changes retain those facts; changing the~approved live session resets
@@ -7627,8 +7634,8 @@ remains the~primary large-scale repair path.
 \index{canonical URL}
 
 The~maintenance area includes an~optional public SEO request guard, enabled
-by~default. For~anonymous public GET requests it~keeps an~explicit allowlist
-of~query parameters for~each route. Known analytics parameters such as~UTM
+by~default. For~anonymous public GET and~HEAD requests it~keeps an~explicit
+allowlist of~query parameters for~each route. Known analytics parameters such as~UTM
 fields and~common ad-click identifiers are~ignored because they do~not~change
 rendered content. Unexpected parameters are~rejected before the~normal public
 renderer with~a~404, \codeword{noindex,nofollow}, and~no-cache response
@@ -7637,10 +7644,21 @@ so~crawler-generated parameter spam does~not~multiply indexable gallery URLs.
 Admin routes and~machine endpoints such as~setup, WebDAV, upload automation,
 gallery-migration receivers, and~the~maintenance cron endpoint are~outside this
 public query guard. Signed-in administrators are~also exempt so~diagnostic/admin
-workflows are~not~blocked by~public crawler rules. Rejected-query logging
-can~be~enabled independently and~is~sample-limited per~UTC day to~prevent
-a~crawler flood from~filling the~Admin log. The~same service supplies fallback
+workflows are~not~blocked by~public crawler rules. Tag pagination accepts one
+canonical decimal \codeword{tag\_gallery\_page} value from~1 through~1,000,000;
+page~1 omits the~parameter, and~later-page canonical URLs include the~effective
+page number. Values above the~last page clamp to~the~last effective page. When
+pagination is~disabled, the~full tag list uses the~base canonical URL. Invalid
+or~repeated page keys are~rejected. The~same service supplies fallback
 canonical URLs when a~public page has~not~already emitted its own canonical tag.
+
+When rejection summaries are~enabled, expected refusals are~recorded with
+\codeword{info} severity using fixed reason codes. The~shared incident observer
+aggregates them and~publishes at~most one log receipt per policy scope per
+24~hours. Dashboard counts are~lower bounds because concurrent or~unavailable
+checkpoints can~coalesce observations. The~dashboard shows reason counts, and
+summaries appear in~Admin Logs. Disabling rejection summaries suppresses these
+observations; visitor query strings and~values are~not~recorded.
 
 \subsection{Database maintenance}
 
@@ -7960,7 +7978,7 @@ deletion. The existing managed-download capacity limit remains; there is no
 global
 cache quota. Inventory controls are excluded from measured payload totals.
 
-Shared hosts such as~WEDOS may disable \codeword{disk_free_space()}. Automatic
+A~shared hosting environment may disable \codeword{disk_free_space()}. Automatic
 cleanup continues with explicitly unknown free capacity, successful scheduler
 and~candidate checkpoints, and~the~same bounded journals. Known capacity below
 16~MiB still blocks admission; actual checkpoint write failures stop work.
@@ -8079,10 +8097,12 @@ The~compact log table keeps event names, messages, severity, timestamps
 and~instance counts visible. Open the~event name for~IDs, request/route
 metadata, the~first and~latest occurrence, and~individual group members;
 the~code icon beside a~message reveals its structured context. Copy and~download
-icons have descriptive tooltips and~accessible names. Row actions export one
-event or~the~entire group indicated by~that row; inside group details you
-can~also copy, save or~select individual members. Every export includes the~full
-diagnostic text and~context.
+icons have descriptive tooltips and~accessible names. Row actions can~save
+one event or~the~entire group indicated by~that row;
+inside group details you can~also copy, save or~select individual members.
+Complete raw exports retain their selected records and~context. The~separate
+\ui{Download diagnostic summary} is~sampled and~bounded; it~does~not~represent
+every record.
 
 Search includes event names, messages, JSON context and~request/route metadata.
 A~row marked \ui{Match in~details} matches inside its collapsed context. Live
@@ -8109,11 +8129,34 @@ and~saving a~UTF-8 TXT file. Selecting a~group includes all its instances,
 including those not~yet loaded; overlapping individual selections appear only
 once. \ui{All filtered} exports matching raw events across all pages
 in~the~chosen time order. Selection clears when filters or~pagination replace
-the~rows. PHP reads large exports in~batches; copying still needs the~complete
-chosen text in~browser memory, so~prefer saving for~very large histories.
-If~clipboard access is~unavailable, a~dialog selects the~complete text
-for~manual copying. TXT downloads also work without JavaScript; the~existing
-full CSV/JSON ZIP export remains available.
+the~rows. The~ordinary raw TXT and~CSV/JSON ZIP routes process records
+in~batches, but each download still uses one HTTP request and~can~take a~long time for~a~large
+history. Copying also needs the~complete chosen text in~browser memory. For~a
+quick support handoff, choose \ui{Selected}, \ui{This page} or~\ui{All
+filtered} and~use \ui{Download diagnostic summary}. The~summary reports each
+matching group, its total count and~time span, and~up~to four recent
+representative entries per group. It~labels the~report as~sampled, states the
+number of~entries included, and~does~not~claim completeness. The~summary is
+bounded to~16~MiB total. Messages are~limited to
+1024 characters and~context to~4096 bytes per sample; credential-shaped values
+are~redacted, nested context is~bounded, and~raw SQL, private paths and
+credentials are~not~included. Counts in~incident diagnostics are~lower bounds:
+checkpoint sampling, contention, failed writes or~interruption can~leave gaps.
+If~clipboard access is~unavailable, a~dialog selects the~chosen text
+for~manual copying. TXT downloads also work without JavaScript.
+
+For~large histories, the~complete TXT export uses a~resumable job from~the
+existing Admin Logs route. Choose \ui{Selected}, \ui{This page} or~\ui{All
+filtered}; selected scope accepts rows and~groups, while page and~filtered
+scopes follow the~current page or~filters. Only one job runs at~a~time; a~selected-scope job accepts up~to 500 selected
+rows or~groups, and~up~to three private job records are~retained. The~Admin
+Logs screen reports its progress and~status. Status is~visible only
+to~the~authenticated administrator who started the~job, and~the~TXT file can~be
+downloaded only by~that owner after the~captured dataset and~artifact integrity
+have been verified. A~changed dataset fails the~job instead of publishing a
+mismatched file. Private job files are~retained for~24~hours and~then cleaned up. Large CSV/JSON
+ZIP exports remain a~single-request operation, so~use the~resumable TXT route
+for~very large histories.
 
 Everyday administrative work creates a~useful history: uploads, gallery changes,
 security decisions, maintenance results, warnings, and~other operational events
@@ -8123,6 +8166,14 @@ was~involved. It~is~also normal for~the~table to~become large on~an~active
 installation. Version~\version{} therefore treats log care as~its own explicit
 maintenance task rather than allowing generic database cleanup to~remove audit
 history unexpectedly.
+
+Current incident summaries show checkpointed state beside the
+historical rows. Their observed counts are~lower bounds because concurrent
+requests, lock contention, storage failures and~interruptions can~leave gaps.
+A~confirmed live probe can~show recovery; quiet time alone does~not~close an
+incident. Receipt rows can~repeat the~same cumulative snapshot; do~not~add
+repeated receipts together. Expected security refusals are~sampled as~informational summaries,
+while successful Trash actions retain individual audit rows.
 
 The~Admin log screen can~show individual entries or~collapse repeated events
 into a~summary. A~group may~represent repeated thumbnail warnings, upload
@@ -8160,6 +8211,26 @@ directory contains older history selected by~the~explicit retention policy.
 Keeping both gives the~owner a~continuous record and~makes a~restored
 installation easier to~investigate after an~update, migration, or~unexpected
 event.
+
+\paragraph{Retention and~cleanup policy.}
+In~\ui{Maintenance \& Archives}, live-log retention, handling of~expired live
+rows, and~completed-archive retention are~independent choices. Live history can
+be~kept for~2, 7, 30, or~90~days, or~\emph{Forever}. Expired rows are~archived
+to~ZIP by~default. The~separate \ui{Delete without archiving} choice removes
+expired database rows without creating an~archive; it~is~irreversible and
+requires an~explicit confirmation when first enabled. Archive failures never
+switch this policy automatically. Completed ZIP cleanup is~enabled by~default
+with a~30-day period; choose 7, 14, 30, 60, 90, 180~days, or~\emph{Forever}.
+Age begins when the~archive is~successfully published. Cleanup retains unknown
+or~unverified data and~archives still needed for~recovery.
+
+The~maintenance section reports observed completed ZIPs, active and~orphaned
+work files, unknown data, cleanup eligibility, confirmed removals, backlog,
+current phase, next check, and~any safe deferral reason. Filesystem inventory
+is~bounded and~may be~marked partial while it~continues. \ui{Run safe cleanup
+now} uses the~same retention and~safety rules as automatic maintenance; it~does
+not bypass them. Keep database and~archive files in~coordinated backups. Never
+remove unknown work files by~filename alone.
 
 \subsection{Complete current feature reference}
 \label{sec:complete-feature-reference}

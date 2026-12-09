@@ -806,6 +806,34 @@ class InstallerBuildTests(unittest.TestCase):
         self.assertNotIn("GetExceptionMessage", script)
         self.assertNotIn("WizardSilent", script)
 
+    def test_installer_archives_stale_runtime_only_after_registered_owner_proof(self) -> None:
+        """Preserve partial prior residue without weakening runtime ownership.
+
+        Returns:
+            None: Stale data is renamed only after exact active-runtime proof,
+                and failure paths retain fixed sanitized reason markers.
+        """
+        script = (BUILD.WINAPP_DIR / "installer.iss").read_text(encoding="utf-8")
+        for required in (
+            "StaleRuntimeArchiveLimit = 32",
+            "function IsOrdinaryRuntimeDirectory",
+            "function FindStaleRuntimeArchive",
+            "not IsOwnedRuntime(Root)",
+            "WinApp preflight rejected: stale-unified-runtime-owner-unverified",
+            "WinApp preflight rejected: stale-unified-runtime-archive-unavailable",
+            "WinApp runtime retirement refused: stale-unified-runtime-owner-recheck",
+            "WinApp runtime retirement refused: stale-unified-runtime-archive-failed",
+            "WinApp runtime retirement preserved stale unified slot: stale-unified-runtime-archived",
+        ):
+            self.assertIn(required, script)
+        retirement = script.split("procedure RetireOwnedRuntimes;", 1)[1].split(
+            "{ Remove the previous runtime only on success.", 1
+        )[0]
+        archive = retirement.index("RenameFile(StaleRuntime, StaleArchive)")
+        active_move = retirement.index("RenameFile(Root + RuntimeDirectory")
+        self.assertLess(archive, active_move)
+        self.assertIn("not RuntimePathIsLocal(Directory)", script)
+
     def test_self_update_refuses_running_uploader_and_uses_scoped_progress_pipe(self) -> None:
         """Preserve graceful self-update and scoped installer progress.
 

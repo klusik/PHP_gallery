@@ -485,6 +485,32 @@ try {
                     }
                 }
             }
+            $raceTargetRelative = $relative . '-writer-lock-race';
+            $raceTarget = $directory . '/galleries/' . $raceTargetRelative;
+            try {
+                \Gallery\Services\move_gallery_folder_to_parent(
+                    $id,
+                    (int) $seed['root_id'],
+                    basename($raceTargetRelative),
+                );
+                throw new RuntimeException(
+                    'Concurrent folder move bypassed active gallery writer ownership.',
+                );
+            } catch (GalleryEditConflict $exception) {
+                check(
+                    $exception->busy,
+                    'Concurrent folder move did not report active writer ownership.',
+                );
+            }
+            check(
+                !file_exists($raceTarget)
+                    && !is_link($raceTarget)
+                    && is_dir($folder)
+                    && row($pdo, 'SELECT * FROM galleries WHERE id = ?', [$id])
+                        === $reserved
+                    && hash_file('sha256', $folder . '/original.jpg') === $hash,
+                'Racing app-owned folder move changed the target, source or database row.',
+            );
         } finally {
             $GLOBALS['gallery_edit_fixture_connection'] = $pdo;
         }
@@ -503,6 +529,8 @@ try {
             'PASS gallery edit actual early busy refusal for '
                 . $refusedWriters
                 . " filesystem writer entry points\n";
+        echo
+            "PASS gallery workflow app-owned folder move race preserves destination source database row\n";
     } finally {
         gallery_edit_end($lease);
     }

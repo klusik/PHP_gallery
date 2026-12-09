@@ -40,6 +40,7 @@ require_once dirname(__DIR__) . '/services/gallery_edit_concurrency.php';
 
 use Gallery\Services\GalleryEditConflict;
 use Gallery\Services\GalleryEditUnavailable;
+use Gallery\Services\GalleryFolderMoveConflict;
 use function Gallery\Services\gallery_edit_begin;
 use function Gallery\Services\gallery_edit_end;
 use function Gallery\Services\gallery_edit_review_draft;
@@ -1653,6 +1654,13 @@ function admin_save_gallery_owned_input(
                 // $gallery stores an intermediate value used by the surrounding gallery workflow.
                 $gallery = find_gallery($galleryId) ?: $gallery;
             } catch (Throwable $exception) {
+                if ($exception instanceof GalleryFolderMoveConflict) {
+                    throw new RuntimeException(
+                        t('admin.galleries.reorder_error_destination_exists'),
+                        0,
+                        $exception,
+                    );
+                }
                 admin_log_event(
                     'error',
                     'gallery.folder_move_failed',

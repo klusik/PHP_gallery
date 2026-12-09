@@ -6,7 +6,7 @@
 # Responsibilities:
 #   - Verify bounded log-tail reading and explicit missing/error statuses.
 #   - Verify credentials, URL tokens, coordinates and identity redaction.
-#   - Verify Watcher incident history is redacted, bounded and result-aware.
+#   - Verify Watcher and updater histories are bounded and privacy-safe.
 #   - Verify report saving preserves the requested text.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
@@ -30,8 +30,13 @@ from uploader.support_report import (
     SUPPORT_REPORT_MAX_CHARS,
     build_support_report,
     format_live_support_snapshot,
+    format_support_incidents,
     format_utc_preference_support,
     save_support_report,
+)
+from uploader.update_incidents import (
+    read_setup_refusal,
+    record_update_incident,
 )
 import uploader.diagnostics as diagnostics
 from uploader.diagnostics import (
@@ -496,3 +501,80 @@ class SupportReportTests(unittest.TestCase):
             self.assertEqual(report, destination.read_text(encoding="utf-8"))
         self.assertIn("status: missing", report)
         self.assertIn("diagnostic detail", report)
+
+    def test_updater_history_survives_restart_without_raw_failure_data(self) -> None:
+        """Retain multiple sanitized terminal attempts across report reads.
+
+        Returns:
+            None: Support history keeps both fixed outcomes and excludes raw
+                paths, process details and exception text.
+        """
+        with tempfile.TemporaryDirectory() as directory:
+            profile = Path(directory)
+            record_update_incident(
+                profile, 'shutdown_probe', 'shutdown_probe_failed',
+                target_version='2.1.0', winerror=5,
+            )
+            record_update_incident(
+                profile, 'setup_status', 'setup_failed', target_version='2.1.0',
+                setup_exit_code=7, installer_verified=True,
+                setup_reason='occupied-runtime-slot',
+            )
+            report = format_support_incidents(profile, include_disk=True)
+        self.assertIn('attempt 1:', report)
+        self.assertIn('attempt 2:', report)
+        self.assertIn('phase=shutdown_probe; reason=shutdown_probe_failed', report)
+        self.assertIn('phase=setup_status; reason=setup_failed', report)
+        self.assertIn('setup_exit_code: 7', report)
+        self.assertIn('winerror: 5', report)
+        self.assertIn('installer_verified: True', report)
+        self.assertIn('setup_reason: occupied-runtime-slot', report)
+        self.assertNotIn('private.log', report)
+        self.assertNotIn('C:\\Users\\alice', report)
+        self.assertNotIn('Exception:', report)
+
+    def test_setup_refusal_reads_only_known_marker(self) -> None:
+        """Extract a known refusal code and reject arbitrary Setup log text.
+
+        Returns:
+            None: Only the exact allowlisted refusal marker is returned.
+        """
+        with tempfile.TemporaryDirectory() as directory:
+            log_path = Path(directory) / 'setup.log'
+            log_path.write_text(
+                'secret=C:\\Users\\alice\\private.log\n'
+                '2026-12-09 11:48:21.704   '
+                'WinApp preflight rejected: occupied-runtime-slot\n'
+                '2026-12-09 11:48:21.704   '
+                'WinApp runtime retirement refused: '
+                'stale-unified-runtime-owner-recheck\n'
+                '2026-12-09 11:48:21.704   '
+                'WinApp runtime retirement preserved stale unified slot: '
+                'stale-unified-runtime-archived\n',
+                encoding='utf-8',
+            )
+            self.assertEqual(
+                read_setup_refusal(log_path),
+                'stale-unified-runtime-owner-recheck',
+            )
+            log_path.write_text(
+                '2026-12-09 11:48:21.704   '
+                'WinApp preflight rejected: occupied-runtime-slot\n',
+                encoding='utf-8',
+            )
+            self.assertEqual(
+                read_setup_refusal(log_path), 'occupied-runtime-slot',
+            )
+            log_path.write_text(
+                '2026-12-09 11:48:21.704   '
+                'WinApp runtime retirement preserved stale unified slot: '
+                'stale-unified-runtime-archived\n',
+                encoding='utf-8',
+            )
+            self.assertIsNone(read_setup_refusal(log_path))
+            log_path.write_text(
+                '2026-12-09 11:48:21.704   '
+                'WinApp preflight rejected: raw-secret-value\n',
+                encoding='utf-8',
+            )
+            self.assertIsNone(read_setup_refusal(log_path))

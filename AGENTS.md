@@ -161,6 +161,39 @@ base, required results and missing/manual coverage. Qualification requires
 current successful mandatory checks. Distinguish BASIC, FULL, open PR, merge/tag,
 draft and publication.
 
+## Regression and capacity workload policy
+
+Classify tests through the central audit registry by owner, purpose and
+execution class: source/unit contract, functional/integration regression, or
+capacity/stress/soak/benchmark qualification. The effective workload includes
+delegated children and nested discovery; a small wrapper does not change the
+class of a large child. Unclassified, conflicting or profile-ineligible
+execution must fail its audit contract.
+
+Ordinary FULL keeps the short representative functional and security
+regressions required for the relevant behavior. It must not start a full-scale
+capacity workload implicitly or through a wrapper. Capacity tests retain their
+full workload, assertions and value, but use an explicit central capacity
+profile. For the Admin log jobs that profile is `log-archive-capacity` or
+`log-export-capacity`; the same test entrypoint may select a short default or
+explicit `--capacity` workload. Do not duplicate test registries in workflow
+YAML or hide expensive setup behind a regression label.
+
+Select capacity qualification from the immutable base-to-candidate change and
+the owning dependency/contract closure. Relevant or ambiguous changes must
+run the affected capacity profile on the exact candidate; unrelated changes
+record an authenticated `not_applicable` decision. `not_applicable` is not a
+skip, pass, waiver or missing result. Evidence and any reuse must bind the
+candidate, base, policy/workflow revision, effective test inventory, required
+platforms and every result. Stale, incomplete, unauthenticated or mismatched
+evidence blocks integration. Any cost exception requires explicit owner review
+and documented workload evidence; it cannot silently demote required coverage.
+
+Review PHP, Node, Chromium, WinApp, build/install and benchmark owners under
+the same policy. Preserve required lifecycle, security and compatibility
+coverage. A long owner is not automatically a capacity test; use its actual
+dataset, measurements, execution path and purpose to make the classification.
+
 ## Before-commit and handoff checklist
 
 - Review the whole diff/new files, tools/fixtures included; check declarations,

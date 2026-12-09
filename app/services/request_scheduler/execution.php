@@ -213,6 +213,19 @@ function request_scheduler_execute_owner(
         }
         return request_scheduler_outcome($result);
     }
+    if ($id === 'log_exports') {
+        if ($loadDependencies !== null) {
+            $loadDependencies('archive-maintenance-work');
+        }
+        $result = admin_log_export_jobs_maintenance_run(
+            microtime(true) + site_maintenance_time_budget_seconds(),
+        );
+        if (!empty($result['ok']) && empty($result['busy'])
+            && empty($result['has_more'])) {
+            return 'completed';
+        }
+        return request_scheduler_outcome($result);
+    }
     if ($id === 'updates') {
         // Domain handling has finished before this post-response owner runs.
         if ($loadDependencies !== null) {

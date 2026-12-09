@@ -15,6 +15,17 @@ declare(strict_types=1);
 
 return [
     'modules' => [
+        // The existing Admin log owner also serves public incident hooks on demand.
+        'domain-admin-logs' => [
+            'Gallery\\Services\\admin_log_incident_observe',
+            'Gallery\\Services\\admin_log_incident_recover',
+            'Gallery\\Services\\admin_log_incident_probe',
+            'Gallery\\Services\\admin_log_incident_buffer',
+        ],
+        // The authorized storage maintenance tab explicitly loads this panel owner.
+        'domain-admin-database-maintenance' => [
+            'Gallery\\Views\\view_render_admin_database_maintenance_panel',
+        ],
         // Discovery loads this existing owner only when preparing capabilities.
         // Its historical linking handlers already own the complete closure.
         'domain-admin-auth' => [
@@ -145,6 +156,8 @@ return [
         ],
         'archive-maintenance-work' => [
             'Gallery\\Services\\admin_log_archive_maintenance_run',
+            'Gallery\\Services\\admin_log_export_jobs_maintenance_run',
+            'Gallery\\Services\\admin_log_export_jobs_scheduler_status',
         ],
         'updater-work' => [
             'Gallery\\Services\\application_update_background_chain_start',
@@ -155,6 +168,12 @@ return [
             'Gallery\\Services\\application_autoupdate_run_installing_check',
         ],
         'request-diagnostics' => [
+            // Incident state shares this existing opt-in loader; ordinary requests
+            // reach it only after a persisted incident or a new diagnostic event.
+            'Gallery\\Services\\admin_log_incident_observe',
+            'Gallery\\Services\\admin_log_incident_recover',
+            'Gallery\\Services\\admin_log_incident_probe',
+            'Gallery\\Services\\admin_log_incident_buffer',
             'Gallery\\Services\\admin_test_run_bind_request_transport_context',
             'Gallery\\Services\\admin_test_run_request_begin',
             'Gallery\\Services\\admin_test_run_request_header_intents',
@@ -318,6 +337,53 @@ return [
     // Injected loaders execute before deferred worker calls. Guarded diagnostics
     // hooks are supplied by the opt-in request-diagnostics lifecycle module.
     'deferred_calls' => [
+        // The authorized storage maintenance tab loads its existing panel owner.
+        // The ordinary dashboard shares the storage view without the maintenance panel.
+        'Gallery\\Controllers\\cms_admin_storage_statistics' => [
+            'Gallery\\Core\\cms_runtime_kernel',
+            'Gallery\\Views\\view_render_admin_database_maintenance_panel',
+        ],
+        'Gallery\\Views\\view_render_admin_storage_statistics_page' => [
+            'Gallery\\Views\\view_render_admin_database_maintenance_panel',
+        ],
+        // Incident call sites load the fixed owner before using its guarded API.
+        // Preserve the error/recovery hooks without adding their implementation to ordinary closures.
+        'Gallery\\Services\\auth_log_schema_unavailable' => [
+            'Gallery\\Core\\admin_log_incident_load',
+            'Gallery\\Services\\admin_log_incident_observe',
+        ],
+        'Gallery\\Services\\auth_persistent_login_incident_probe_allowed' => [
+            'Gallery\\Core\\admin_log_incident_load_if_present',
+            'Gallery\\Services\\admin_log_incident_probe',
+        ],
+        'Gallery\\Services\\auth_persistent_login_mark_incident_recovered' => [
+            'Gallery\\Core\\admin_log_incident_load_if_present',
+            'Gallery\\Services\\admin_log_incident_recover',
+        ],
+        'Gallery\\Services\\telemetry_flush_db_query_buffer' => [
+            'Gallery\\Core\\admin_log_incident_load',
+            'Gallery\\Core\\admin_log_incident_load_if_present',
+            'Gallery\\Services\\admin_log_incident_observe',
+            'Gallery\\Services\\admin_log_incident_recover',
+        ],
+        'Gallery\\Services\\seo_request_guard_status' => [
+            'Gallery\\Core\\admin_log_incident_load_if_present',
+            'Gallery\\Services\\admin_log_incident_buffer',
+        ],
+        'Gallery\\Services\\seo_request_guard_log_rejection' => [
+            'Gallery\\Core\\admin_log_incident_load',
+            'Gallery\\Services\\admin_log_incident_observe',
+        ],
+        'Gallery\\Services\\admin_log_archive_schedule_after_result' => [
+            'Gallery\\Core\\admin_log_incident_load',
+            'Gallery\\Core\\admin_log_incident_load_if_present',
+            'Gallery\\Services\\admin_log_incident_observe',
+            'Gallery\\Services\\admin_log_incident_recover',
+        ],
+        'Gallery\\Services\\admin_log_archive_maintenance_run' => [
+            'Gallery\\Core\\admin_log_incident_load',
+            'Gallery\\Services\\admin_log_incident_buffer',
+        ],
         // Both authenticated transports load the existing attachment owner.
         // This moves the report service into that owner without adding a module
         // or eagerly loading PDF storage for account/ordinary photo requests.
@@ -462,6 +528,7 @@ return [
         ],
         'Gallery\\Services\\request_scheduler_execute_owner' => [
             'Gallery\\Services\\admin_log_archive_maintenance_run',
+            'Gallery\\Services\\admin_log_export_jobs_maintenance_run',
             'Gallery\\Services\\application_update_background_chain_start',
             'Gallery\\Services\\application_autoupdate_dry_run',
             'Gallery\\Services\\application_autoupdate_run_installing_check',
@@ -480,6 +547,12 @@ return [
         ],
         'Gallery\\Services\\maintenance_center_execute_music_repository' => [
             'Gallery\\Services\\gallery_music_migrate_repository',
+        ],
+        'Gallery\\Services\\maintenance_center_analyze_log_exports' => [
+            'Gallery\\Services\\admin_log_export_jobs_scheduler_status',
+        ],
+        'Gallery\\Services\\maintenance_center_execute_log_exports' => [
+            'Gallery\\Services\\admin_log_export_jobs_maintenance_run',
         ],
         'Gallery\\Services\\maintenance_center_execute_attachment_usage' => [
             'Gallery\\Services\\gallery_attachment_usage_reconcile_batch',

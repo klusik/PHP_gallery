@@ -38,6 +38,7 @@ declare(strict_types=1);
 namespace Gallery\Controllers;
 
 use function Gallery\Core\admin_anonymous_preview_active;
+use function Gallery\Core\append_cms_head_extras;
 use function Gallery\Core\current_user;
 use function Gallery\Core\render_footer;
 use function Gallery\Core\render_header;
@@ -50,6 +51,7 @@ use function Gallery\Services\pagination_model;
 use function Gallery\Services\pagination_slice_items;
 use function Gallery\Services\public_galleries_for_tag;
 use function Gallery\Views\view_render_pagination_controls;
+use function Gallery\Views\view_render_public_tag_canonical_link;
 use function Gallery\Services\t;
 use function Gallery\Services\tag_description_schema_ready;
 use function Gallery\Services\tag_page_gallery_description_layout;
@@ -120,6 +122,18 @@ function cms_tag(): void
     ]);
     $pagination = !empty($tagGridSettings['enabled']) ? $tagPagination : [];
     $paginationLabel = t('public.tag.pagination_label', 'Tagged gallery pages');
+    $canonicalUrl = url_for('tag', ['slug' => (string) $tag['slug']]);
+    if (
+        !empty($tagGridSettings['enabled'])
+        && (int) $tagPagination['current_page'] > 1
+    ) {
+        $canonicalUrl .= (str_contains($canonicalUrl, '?') ? '&' : '?')
+            . 'tag_gallery_page='
+            . (int) $tagPagination['current_page'];
+    }
+    ob_start();
+    view_render_public_tag_canonical_link($canonicalUrl);
+    append_cms_head_extras((string) ob_get_clean());
 
     ob_start();
     view_render_pagination_controls($pagination, $paginationLabel);
@@ -152,7 +166,7 @@ function cms_tag(): void
         ),
         'tag_id' => (int) $tag['id'],
         'gallery_count' => count($galleries),
-        'canonical_url' => url_for('tag', ['slug' => (string) $tag['slug']]),
+        'canonical_url' => $canonicalUrl,
         'admin_actions' => public_tag_admin_actions_view_model($tag),
         'description_enabled' => tag_description_schema_ready(),
         'description' => (string) ($tag['description'] ?? ''),

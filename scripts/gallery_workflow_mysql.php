@@ -268,11 +268,10 @@ try {
         $environment['PHP_GALLERY_ROUTE_PROBE_EVIDENCE'] = $routeProbeLabel;
     }
     // Purpose: Bound the owned workflow runner after private MySQL initialization.
-    // Type: integer.
-    // Units: seconds.
-    // Scope: Outer child deadline; 540 seconds for development mode and 1320 seconds for other workflow modes.
+    // Type: integer. Units: seconds. Scope: the owned workflow runner.
     // Consumers: gallery_workflow_mysql_child() supervising gallery_workflow_run.php.
-    // Rationale: Development runs the 180-second HTTP child and 300-second browser child, leaving 60 seconds for fixture setup and cleanup; route probes and central audit modes retain their larger 1320-second envelope.
+    // Rationale: 540 covers the HTTP and browser fixtures plus setup and
+    // teardown. 1320 leaves 120 seconds around the 1200-second routine audit.
     gallery_workflow_mysql_child(
         $childCommand,
         $directory,

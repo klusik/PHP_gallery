@@ -48,22 +48,24 @@ const GALLERY_WORKFLOW_CI_DATABASE_RETRY_DELAY_MICROSECONDS = 500000;
 
 try {
     $arguments = array_slice($argv, 1);
+    $logCapacity = in_array($arguments, [['--log-capacity=archive'], ['--log-capacity=export']], true);
     check($arguments === [] || $arguments === ['--php-regression']
         || $arguments === ['--gallery-request']
-        || $arguments === ['--shared-full'],
-        'Select full, shared full, isolated PHP regression, or focused gallery request coverage.');
+        || $arguments === ['--shared-full'] || $logCapacity,
+        'Select full, shared full, isolated PHP regression, gallery request coverage, or explicit log capacity.');
     $galleryRequest = $arguments === ['--gallery-request'];
     $sharedFull = $arguments === ['--shared-full'];
     $phpOnly = $arguments === ['--php-regression'] || $galleryRequest;
-    if ($sharedFull) {
+    check(!$sharedFull || getenv('GALLERY_WORKFLOW_CI_CAPACITY_POLICY') === 'log-capacity-v1',
+        'Shared FULL requires a workflow revision with the protected log capacity policy.');
+    if ($sharedFull || $logCapacity) {
         $database = getenv('GALLERY_WORKFLOW_CI_DATABASE');
         $browserRequired = getenv('GALLERY_WORKFLOW_BROWSER_REQUIRED');
         $browser = getenv('GALLERY_WORKFLOW_BROWSER');
-        check(getenv('PHP_GALLERY_AUDIT_OWNER') === 'hosted-full-db'
-            && in_array($database,
-                ['mysql:8.4', 'mariadb:10.11', 'mariadb:11.4'], true),
-            'Shared full coverage requires one registered database owner identity.');
-        check($database === 'mysql:8.4'
+        check(in_array($database, ['mysql:8.4', 'mariadb:10.11', 'mariadb:11.4'], true)
+            && (!$sharedFull || getenv('PHP_GALLERY_AUDIT_OWNER') === 'hosted-full-db'),
+            'Database coverage requires one registered database owner identity.');
+        check($sharedFull && $database === 'mysql:8.4'
                 ? $browserRequired === '1' && is_string($browser)
                     && $browser !== 'disabled' && is_executable($browser)
                 : $browserRequired === '0' && $browser === 'disabled',
@@ -73,7 +75,7 @@ try {
             && getenv('GALLERY_WORKFLOW_CI_DATABASE') === false,
             'Shared full database owner must use its dedicated invocation.');
     }
-    if ($phpOnly) {
+    if ($phpOnly || $logCapacity) {
         check(getenv('PHP_GALLERY_BROWSER') === 'disabled'
             && getenv('GALLERY_WORKFLOW_BROWSER') === 'disabled'
             && getenv('GALLERY_WORKFLOW_BROWSER_REQUIRED') !== '1',
@@ -132,6 +134,8 @@ try {
     $argv = [__FILE__, '--audit'];
     if ($phpOnly) {
         $argv[1] = $galleryRequest ? '--audit-gallery-request' : '--audit-php-regression';
+    } elseif ($logCapacity) {
+        $argv[1] = $arguments[0];
     }
     require __DIR__ . '/gallery_workflow_run.php';
 } catch (Throwable) {

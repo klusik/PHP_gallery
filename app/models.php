@@ -43,6 +43,7 @@ require_once __DIR__ . '/models/auth_persistence.php';
 require_once __DIR__ . '/models/google_auth.php';
 require_once __DIR__ . '/models/admin_logs.php';
 require_once __DIR__ . '/models/admin_log_archives.php';
+require_once __DIR__ . '/models/admin_log_archive_jobs.php';
 require_once __DIR__ . '/models/admin_dashboard.php';
 require_once __DIR__ . '/models/admin_gallery_discovery.php';
 require_once __DIR__ . '/models/admin_database_usage.php';

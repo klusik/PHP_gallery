@@ -16,6 +16,7 @@
  *   - Refuse token/link operations when metadata inspection is unknown
  *   - Verify disabled persistent login does not query its optional table
  *   - Verify request-local schema caching avoids repeated metadata queries
+ *   - Verify malformed-cookie fast rejection and transient restore recovery
  *   - Verify operational logs contain bounded capability context and no simulated secrets
  *
  * Author:
@@ -139,6 +140,89 @@ namespace Gallery\Controllers {
     }
 }
 
+namespace Gallery\Models {
+    /** Return no active token for recovery-path verification.
+     *
+     * @param string $selector Validated public selector.
+     * @param string $nowSql Current fixture timestamp.
+     * @return null No token is stored in this isolated test.
+     */
+    function auth_persistence_model_find_active(
+        string $selector,
+        string $nowSql,
+    ): ?array {
+        $GLOBALS['auth_schema_fixture_model_lookups'] =
+            ($GLOBALS['auth_schema_fixture_model_lookups'] ?? 0) + 1;
+        if (!empty($GLOBALS['auth_schema_fixture_model_unavailable'])) {
+            $exception = new \PDOException(
+                'fixture-secret database outage must not escape',
+            );
+            $exception->errorInfo = ['HY000', 2002, 'fixture-secret'];
+            throw $exception;
+        }
+        return $GLOBALS['auth_schema_fixture_model_row'] ?? null;
+    }
+
+    /** Simulate the final locked token/account assertion and last-used write.
+     *
+     * @param int $tokenId Synthetic token row identifier.
+     * @param string $selector Synthetic public selector.
+     * @param string $tokenHash Synthetic verifier digest.
+     * @param string $nowSql Fixture SQL timestamp.
+     * @return ?array<string,mixed> Current authorized row or null after a race.
+     */
+    function auth_persistence_model_finalize_restore(
+        int $tokenId,
+        string $selector,
+        string $tokenHash,
+        string $nowSql,
+    ): ?array {
+        $GLOBALS['auth_schema_fixture_model_finalizations'] =
+            ($GLOBALS['auth_schema_fixture_model_finalizations'] ?? 0) + 1;
+        if (!empty($GLOBALS['auth_schema_fixture_touch_unavailable'])) {
+            $exception = new \PDOException(
+                'fixture-secret restore finalization failure must not escape',
+            );
+            $exception->errorInfo = ['HY000', 2006, 'fixture-secret'];
+            throw $exception;
+        }
+        $row = $GLOBALS['auth_schema_fixture_model_row'] ?? null;
+        if (
+            !is_array($row)
+            || (int) ($row['id'] ?? 0) !== $tokenId
+            || (string) ($row['selector'] ?? '') !== $selector
+            || (string) ($row['token_hash'] ?? '') !== $tokenHash
+            || (string) ($row['role'] ?? '') !== 'admin'
+            || !empty($GLOBALS['auth_schema_fixture_finalized_revoked'])
+            || !empty($GLOBALS['auth_schema_fixture_finalized_demoted'])
+        ) {
+            return null;
+        }
+        $GLOBALS['auth_schema_fixture_model_touches'] =
+            ($GLOBALS['auth_schema_fixture_model_touches'] ?? 0) + 1;
+        return $row;
+    }
+
+    /** Simulate revocation of a token with a bad validator.
+     *
+     * @param int $tokenId Synthetic token row identifier.
+     * @param string $nowSql Fixture SQL timestamp.
+     * @return void Records success or throws the explicitly injected outage.
+     */
+    function auth_persistence_model_revoke_id(
+        int $tokenId,
+        string $nowSql,
+    ): void {
+        if (!empty($GLOBALS['auth_schema_fixture_revoke_unavailable'])) {
+            throw new \PDOException(
+                'fixture-secret revocation failure must not escape',
+            );
+        }
+        $GLOBALS['auth_schema_fixture_model_revocations'] =
+            ($GLOBALS['auth_schema_fixture_model_revocations'] ?? 0) + 1;
+    }
+}
+
 namespace Gallery\Services {
     /**
      * Capture safe schema-policy logs without persistent storage.
@@ -162,6 +246,73 @@ namespace Gallery\Services {
             'context',
         );
     }
+
+    /** Capture bounded auth incident observations for recovery-policy tests.
+     *
+     * @param string $eventKey Stable event identifier.
+     * @param string $reason Allowlisted incident reason.
+     * @param array<string,mixed> $diagnostics Sanitized diagnostic fields.
+     * @param string $severity Event severity.
+     * @param string $scope Bounded incident scope.
+     * @return void Appends the event to the in-memory fixture log.
+     */
+    function admin_log_incident_observe(
+        string $eventKey,
+        string $reason,
+        array $diagnostics = [],
+        string $severity = 'warning',
+        string $scope = 'default',
+    ): void {
+        $GLOBALS['auth_schema_fixture_incidents'][] = compact(
+            'eventKey',
+            'reason',
+            'diagnostics',
+            'severity',
+            'scope',
+        );
+        $GLOBALS['auth_schema_fixture_logs'][] = compact(
+            'eventKey',
+            'reason',
+            'diagnostics',
+            'severity',
+            'scope',
+        );
+    }
+
+    /** Permit every probe unless the fixture explicitly enables backoff.
+     *
+     * @param string $eventKey Incident event identifier.
+     * @param string $scope Bounded incident scope.
+     * @return bool Whether schema inspection is allowed.
+     */
+    function admin_log_incident_probe(
+        string $eventKey,
+        string $scope = 'default',
+    ): bool {
+        if (!empty($GLOBALS['auth_schema_fixture_probe_throws'])) {
+            throw new \RuntimeException('Incident probe fixture failure.');
+        }
+        return (bool) ($GLOBALS['auth_schema_fixture_probe_allowed'] ?? true);
+    }
+
+    /** Capture incident recovery transitions for the fixture.
+     *
+     * @param string $eventKey Incident event identifier.
+     * @param string $scope Bounded incident scope.
+     * @return void Appends the recovery to the in-memory fixture log.
+     */
+    function admin_log_incident_recover(
+        string $eventKey,
+        string $scope = 'default',
+    ): void {
+        if (!empty($GLOBALS['auth_schema_fixture_recovery_throws'])) {
+            throw new \RuntimeException('Incident recovery fixture failure.');
+        }
+        $GLOBALS['auth_schema_fixture_recoveries'][] = compact(
+            'eventKey',
+            'scope',
+        );
+    }
 }
 
 namespace {
@@ -174,12 +325,21 @@ namespace {
     use function Gallery\Services\auth_persistent_login_operation_available;
     use function Gallery\Services\auth_persistent_login_ready;
     use function Gallery\Services\auth_persistent_login_schema_status;
+    use function Gallery\Services\auth_restore_persistent_login;
     use function Gallery\Services\auth_user_email_schema_status;
     use function Gallery\Services\google_auth_configuration_ready;
     use function Gallery\Services\google_auth_schema_operation_available;
     use function Gallery\Services\google_auth_schema_status;
     use function Gallery\Services\schema_inspection_set_query_executor_for_tests
     ;
+
+    /** Bound malformed-cookie storm fixture volume.
+     * Type: integer. Units: restore attempts. Scope: one isolated test run.
+     * Consumers: absent/malformed remember-cookie regression below.
+     * Rationale: match the required 200,000-event storm vector.
+     * Value: 200000.
+     */
+    const AUTH_SCHEMA_POLICY_STRESS_ATTEMPTS = 200000;
 
     /**
      * Assert strict equality for one authentication schema-policy expectation.
@@ -252,6 +412,8 @@ namespace {
     ];
     $GLOBALS['auth_schema_fixture_db_touches'] = 0;
     $GLOBALS['auth_schema_fixture_logs'] = [];
+    $GLOBALS['auth_schema_fixture_incidents'] = [];
+    $GLOBALS['auth_schema_fixture_recoveries'] = [];
 
     // Verified schema keeps all DB-backed authentication capabilities available.
     $queryCounts = [];
@@ -398,6 +560,12 @@ namespace {
         AuthenticationSchemaUnavailableException::class,
         'persistent login unknown issue',
     );
+    $lastIncident = end($GLOBALS['auth_schema_fixture_incidents']);
+    auth_schema_policy_assert_same(
+        'other',
+        $lastIncident['scope'] ?? null,
+        'non-restore auth incident uses independent scope',
+    );
     $logJson = (string) json_encode($GLOBALS['auth_schema_fixture_logs']);
     auth_schema_policy_assert_same(
         true,
@@ -478,6 +646,265 @@ namespace {
         false,
         str_contains($googleLogJson, 'client_secret=do-not-log'),
         'Google log secret redaction',
+    );
+
+    // Missing and malformed cookies never need persistent-login schema evidence.
+    $GLOBALS['auth_schema_fixture_config']['auth']['persistent_login_enabled'] = true;
+    $GLOBALS['auth_schema_fixture_probe_allowed'] = true;
+    $GLOBALS['auth_schema_fixture_incidents'] = [];
+    $malformedQueries = 0;
+    schema_inspection_set_query_executor_for_tests(static function () use (
+        &$malformedQueries,
+    ): bool {
+        $malformedQueries++;
+        throw new \RuntimeException('Malformed cookie must not inspect schema.');
+    });
+    $malformedCookies = [
+        '',
+        'not-a-valid-cookie',
+        str_repeat('a', 36) . ':' . str_repeat('b', 64) . "\n",
+        str_repeat('a', 36) . "\n:" . str_repeat('b', 64),
+    ];
+    for ($attempt = 0; $attempt < AUTH_SCHEMA_POLICY_STRESS_ATTEMPTS; $attempt++) {
+        $result = auth_restore_persistent_login(
+            $malformedCookies[$attempt % count($malformedCookies)],
+        );
+        if ($result !== ['user' => null, 'clear_cookie' => false]) {
+            throw new \RuntimeException(
+                'Malformed remember cookie changed auth state.',
+            );
+        }
+    }
+    auth_schema_policy_assert_same(
+        0,
+        $malformedQueries,
+        'malformed cookie schema lookup count after 200k attempts',
+    );
+    auth_schema_policy_assert_same(
+        0,
+        count($GLOBALS['auth_schema_fixture_incidents']),
+        'malformed cookie incident observation count',
+    );
+
+    // An active-incident backoff defers the schema probe without changing cookie state.
+    $backoffQueries = 0;
+    $GLOBALS['auth_schema_fixture_probe_allowed'] = false;
+    schema_inspection_set_query_executor_for_tests(static function () use (
+        &$backoffQueries,
+    ): bool {
+        $backoffQueries++;
+        throw new \RuntimeException('Backoff must defer schema inspection.');
+    });
+    auth_schema_policy_assert_same(
+        ['user' => null, 'clear_cookie' => false],
+        auth_restore_persistent_login(
+            str_repeat('a', 36) . ':' . str_repeat('b', 64),
+        ),
+        'backoff defers restore and preserves cookie',
+    );
+    auth_schema_policy_assert_same(
+        0,
+        $backoffQueries,
+        'backoff metadata query count',
+    );
+    $GLOBALS['auth_schema_fixture_probe_allowed'] = true;
+
+    // A valid cookie plus unknown schema fails closed without deleting recovery evidence.
+    $unknownRestoreQueries = 0;
+    schema_inspection_set_query_executor_for_tests(static function () use (
+        &$unknownRestoreQueries,
+    ): bool {
+        $unknownRestoreQueries++;
+        throw new \PDOException('fixture-secret DSN and SQL must not escape');
+    });
+    $validCookie = str_repeat('a', 36) . ':' . str_repeat('b', 64);
+    auth_schema_policy_assert_same(
+        ['user' => null, 'clear_cookie' => false],
+        auth_restore_persistent_login($validCookie),
+        'unknown persistent schema preserves cookie without identity',
+    );
+    auth_schema_policy_assert_same(
+        1,
+        $unknownRestoreQueries,
+        'valid cookie performs one persistent schema lookup',
+    );
+    auth_schema_policy_assert_same(
+        1,
+        count($GLOBALS['auth_schema_fixture_incidents']),
+        'unknown restore observes one bounded incident',
+    );
+    $lastIncident = end($GLOBALS['auth_schema_fixture_incidents']);
+    auth_schema_policy_assert_same(
+        'default',
+        $lastIncident['scope'] ?? null,
+        'restore auth incident uses default scope',
+    );
+    $incidentJson = (string) json_encode(
+        $GLOBALS['auth_schema_fixture_incidents'],
+    );
+    foreach ([$validCookie, 'fixture-secret', 'DSN', 'SQL'] as $forbidden) {
+        auth_schema_policy_assert_same(
+            false,
+            str_contains($incidentJson, $forbidden),
+            'auth incident redaction ' . $forbidden,
+        );
+    }
+
+    // Once metadata becomes conclusive, restore retries and marks the incident recovered.
+    schema_inspection_set_query_executor_for_tests(static fn(): bool => true);
+    auth_schema_policy_assert_same(
+        ['user' => null, 'clear_cookie' => true],
+        auth_restore_persistent_login($validCookie),
+        'healthy schema retries lookup and rejects absent token',
+    );
+    auth_schema_policy_assert_same(
+        1,
+        count($GLOBALS['auth_schema_fixture_recoveries']),
+        'healthy schema records recovery transition',
+    );
+    auth_schema_policy_assert_same(
+        1,
+        $GLOBALS['auth_schema_fixture_model_lookups'],
+        'healthy schema reaches token lookup once',
+    );
+
+    // A transient token-table query failure also preserves cookie state and fails closed.
+    $GLOBALS['auth_schema_fixture_model_unavailable'] = true;
+    auth_schema_policy_assert_same(
+        ['user' => null, 'clear_cookie' => false],
+        auth_restore_persistent_login($validCookie),
+        'transient database outage preserves cookie without identity',
+    );
+    $lastIncident = end($GLOBALS['auth_schema_fixture_incidents']);
+    auth_schema_policy_assert_same(
+        'database_unavailable',
+        $lastIncident['reason'] ?? null,
+        'transient database outage reason code',
+    );
+    auth_schema_policy_assert_same(
+        'HY000',
+        $lastIncident['diagnostics']['sqlstate'] ?? null,
+        'transient database outage SQLSTATE',
+    );
+    auth_schema_policy_assert_same(
+        2002,
+        $lastIncident['diagnostics']['driver_code'] ?? null,
+        'transient database outage driver code',
+    );
+    $databaseIncidentJson = (string) json_encode($lastIncident);
+    auth_schema_policy_assert_same(
+        false,
+        str_contains($databaseIncidentJson, 'fixture-secret'),
+        'transient database outage diagnostic redaction',
+    );
+    $GLOBALS['auth_schema_fixture_model_unavailable'] = false;
+
+    $GLOBALS['auth_schema_fixture_model_row'] = [
+        'id' => 17,
+        'selector' => str_repeat('a', 36),
+        'user_id' => 3,
+        'username' => 'auth-fixture',
+        'email' => null,
+        'role' => 'admin',
+        'token_hash' => hash('sha256', str_repeat('b', 64)),
+    ];
+    $recoveriesBeforeTouch = count(
+        $GLOBALS['auth_schema_fixture_recoveries'],
+    );
+    $GLOBALS['auth_schema_fixture_touch_unavailable'] = true;
+    auth_schema_policy_assert_same(
+        ['user' => null, 'clear_cookie' => false],
+        auth_restore_persistent_login($validCookie),
+        'transient token touch failure denies identity and preserves cookie',
+    );
+    auth_schema_policy_assert_same(
+        $recoveriesBeforeTouch,
+        count($GLOBALS['auth_schema_fixture_recoveries']),
+        'token touch failure does not close the active incident',
+    );
+    $lastIncident = end($GLOBALS['auth_schema_fixture_incidents']);
+    auth_schema_policy_assert_same(
+        'database_unavailable',
+        $lastIncident['reason'] ?? null,
+        'token touch failure incident reason',
+    );
+    $GLOBALS['auth_schema_fixture_touch_unavailable'] = false;
+    auth_schema_policy_assert_same(
+        [
+            'user' => [
+                'id' => 3,
+                'username' => 'auth-fixture',
+                'email' => null,
+                'role' => 'admin',
+            ],
+            'clear_cookie' => false,
+        ],
+        auth_restore_persistent_login($validCookie),
+        'verified token restore succeeds after touch recovers',
+    );
+    auth_schema_policy_assert_same(
+        $recoveriesBeforeTouch + 1,
+        count($GLOBALS['auth_schema_fixture_recoveries']),
+        'successful finalization closes the active incident',
+    );
+
+    // Revocation and role demotion after prefetch are rejected at finalization.
+    $finalizedTouches = $GLOBALS['auth_schema_fixture_model_touches'];
+    $GLOBALS['auth_schema_fixture_finalized_revoked'] = true;
+    auth_schema_policy_assert_same(
+        ['user' => null, 'clear_cookie' => true],
+        auth_restore_persistent_login($validCookie),
+        'token revoked between prefetch and finalization is refused',
+    );
+    unset($GLOBALS['auth_schema_fixture_finalized_revoked']);
+    $GLOBALS['auth_schema_fixture_finalized_demoted'] = true;
+    auth_schema_policy_assert_same(
+        ['user' => null, 'clear_cookie' => true],
+        auth_restore_persistent_login($validCookie),
+        'account demoted between prefetch and finalization is refused',
+    );
+    unset($GLOBALS['auth_schema_fixture_finalized_demoted']);
+    auth_schema_policy_assert_same(
+        $finalizedTouches,
+        $GLOBALS['auth_schema_fixture_model_touches'],
+        'stale token/account finalization never performs the touch write',
+    );
+
+    // Failed revocation for a bad verifier never restores identity or keeps the bad cookie.
+    $GLOBALS['auth_schema_fixture_revoke_unavailable'] = true;
+    $wrongVerifierCookie = str_repeat('a', 36) . ':' . str_repeat('c', 64);
+    auth_schema_policy_assert_same(
+        ['user' => null, 'clear_cookie' => true],
+        auth_restore_persistent_login($wrongVerifierCookie),
+        'revocation failure still rejects and clears bad verifier',
+    );
+    $lastIncident = end($GLOBALS['auth_schema_fixture_incidents']);
+    auth_schema_policy_assert_same(
+        'database_unavailable',
+        $lastIncident['reason'] ?? null,
+        'revocation failure incident reason',
+    );
+    $GLOBALS['auth_schema_fixture_revoke_unavailable'] = false;
+
+    // Incident-storage failures cannot block a healthy authoritative token decision.
+    $GLOBALS['auth_schema_fixture_probe_throws'] = true;
+    $GLOBALS['auth_schema_fixture_recovery_throws'] = true;
+    auth_schema_policy_assert_same(
+        [
+            'user' => [
+                'id' => 3,
+                'username' => 'auth-fixture',
+                'email' => null,
+                'role' => 'admin',
+            ],
+            'clear_cookie' => false,
+        ],
+        auth_restore_persistent_login($validCookie),
+        'incident storage failure does not block authoritative token restore',
+    );
+    unset(
+        $GLOBALS['auth_schema_fixture_probe_throws'],
+        $GLOBALS['auth_schema_fixture_recovery_throws'],
     );
 
     // Configuration-disabled persistent login short-circuits before schema inspection.

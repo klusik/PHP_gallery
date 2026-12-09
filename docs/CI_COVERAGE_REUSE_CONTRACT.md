@@ -10,6 +10,72 @@ unchanged for inherited evidence readers. Failure or incomplete coverage in
 either command fails the hosted BASIC job. `scripts/audit.php` and its registries
 remain the sole test orchestrator. BASIC does not replace complete integration.
 
+## Regression and capacity qualification
+
+Every effective test owner is classified in the central audit inventory by
+owner, purpose, workload class and permitted profile. Workload classes are
+source/unit contract, functional/integration regression, and
+capacity/stress/soak/benchmark. Classification covers delegated children,
+recursive discovery, wrappers and build/install tools; an unclassified or
+conflicting execution fails its audit contract. Workflow YAML is not a second
+test registry.
+
+Ordinary FULL always runs the short, real functional and security regressions
+needed for the candidate. It must not execute a full-scale capacity workload
+directly or through an aggregate, test wrapper, discovery path, database lane,
+retry or resume. The two Admin log test files retain their complete 200,000-row
+capacity workloads and assertions. Their no-argument invocation is the short
+regression variant, and the explicit `--capacity` variant is admitted only by
+the corresponding central `log-archive-capacity` or `log-export-capacity`
+profile. Both use the production owner/entrypoint and preserve real database,
+filesystem, scheduler, process and artifact behavior. The archive and export
+regression dataset sizes follow their respective internal boundaries, not one
+shared arbitrary row count.
+
+Capacity profiles remain independently runnable on request and are mandatory
+when candidate changes can affect their contract. Compute relevance from an
+immutable base SHA to the exact candidate SHA using central dependency and
+ownership contracts. Consider service/model call paths, schema and SQL,
+scheduler/admission, checkpoint persistence, filesystem/storage, compression,
+verification/integrity, locking/concurrency, shared runtime, test/config
+changes, and path additions, renames or removals. An existing PHP view can be
+classified as disjoint when both generated plans register it and exclude it
+from the archive, maintenance and Admin Logs dependency closures. The gate
+preserves both paths of a rename and treats unresolved changes conservatively.
+When impact is unclear, require the relevant profile or record an explicit
+reviewed resolution. A disjoint candidate records authenticated
+`not_applicable` evidence per profile. That decision is distinct from SKIP,
+PASS, waiver and missing evidence.
+
+The immutable qualification evidence binds base and candidate SHAs, workflow
+revision, central policy/classifier version, authorized owner dispatch,
+effective test inventory and arguments, required platform coverage, run and
+attempt identity, and original per-test results/artifacts. Protected
+integration validates relevance, completeness, authentication, exact identity
+and required PASS results. Any relevant missing, failed, stale, invalid or
+mismatched result blocks integration. Evidence reuse requires identical
+relevant code, tests, configuration and policy inputs and verified artifact
+identity; historic success for the same test name is not sufficient. Run a
+fresh qualification when reuse cannot be proved. A capacity cost exception
+requires named owner review, measurements and documented rationale, and does
+not waive correctness, security or lifecycle coverage.
+
+An owner may supply the original capacity workflow run for an integration
+control repair. Both candidates must be single commits on the same frozen
+develop parent. The gate permits only reviewed integration-control diffs,
+derives the required owners for both candidates, and reauthenticates every
+original capacity artifact. The receipt retains both candidate SHAs and the
+change list. The prepared candidate still needs its own BASIC and FULL.
+
+Apply the same classification to PHP, Node, Chromium, WinApp, build/install
+and benchmark owners. A longer runtime alone does not make a functional,
+security or compatibility test a capacity test. Reclassification must keep
+ordinary required behavior covered and update central admission checks,
+effective-inventory validation, evidence rules and negative tests together.
+Those negative tests reject an unclassified or renamed capacity workload,
+direct or nested invocation from FULL, duplicate qualification, optionalizing a
+required profile, and missing, failed, stale or mismatched relevant evidence.
+
 Integration authenticates the exact successful BASIC check run and its
 associated suite's branch, SHA and Actions App identity. GitHub may associate a
 REST-created check with an earlier suite for that same source; that aggregate's
@@ -125,10 +191,10 @@ The read-only **Retain integration execution** job uploads the original
 `qualify_only` performs preparation and complete qualification without writing
 develop. To finish later, supply its run ID as `qualified_run`.
 
-An unselected issue 445 desktop workflow call leaves a skipped job row in
-GitHub Actions. The execution seal admits at most one such row on the current
-integration run and attempt. The required FULL inventory and the independent
-desktop qualification evidence keep their existing ownership.
+An unselected issue 445 desktop workflow or isolated capacity call can leave a
+skipped job row in GitHub Actions. The execution seal admits each known skipped
+placeholder at most once on the current run and attempt. The separate capacity
+gate must succeed and the normal FULL inventory rejects any capacity execution.
 
 Reuse requires the identical candidate SHA, complete Git input tree and develop
 base. The original native owner IDs, run/attempt, workflow revision, explicit

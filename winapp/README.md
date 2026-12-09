@@ -1231,7 +1231,12 @@ decoding. Switching albums keeps those facts; switching the approved live
 session resets the Photos snapshot. Full records remain in the log.
 The Qt Support report includes the current update phase, its age, and the last
 observed network or installer handoff step. The snapshot remains available
-while the provider is still holding that step.
+while the provider is still holding that step. The separate update helper keeps
+a short history of completed attempts for the offline Support report after a
+restart. It records the target version, failing stage, installer verification,
+and available Setup or Windows error codes. For a recognized Setup refusal it
+includes a fixed reason from the installer log. The report uses those codes
+without copying the Setup log or local paths.
 Qt can close while an old private download folder is being cleaned up. A later
 download checks for older marked folders left behind. A setup file already
 opened externally remains available to that process.
@@ -1325,10 +1330,19 @@ before the application completely exits. The helper
 waits for both PyInstaller processes from that installation to exit, invokes
 Setup with the existing installation directory, and verifies the installed
 version before restarting the app. Windows may request administrator approval.
+If the exact registered runtime is verified and closed, Setup can preserve
+an older runtime directory left by interrupted cleanup under a separate name
+before replacing the current runtime. A conflict it cannot preserve safely
+stops installation before replacing the current files.
 After the installed version is verified and the app restarts successfully,
 the helper progress window closes automatically. Installation failures and
 Windows-reboot requirements remain visible until dismissed.
 Canceling that approval keeps the old application and permits its restart.
+
+If the updater shipped with 2.2.1 refuses before Setup opens, quit the uploader
+including its tray icon and run the verified installer for the newer version.
+Keep the existing installation directory to retain the same profile and shortcuts.
+
 Source-mode Python runs can check and download updates, but offer **Open
 installer**
 for manual installation and never overwrite the Python source folder. Only a

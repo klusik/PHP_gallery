@@ -68,6 +68,7 @@ use function Gallery\Services\delete_gallery_subtrees;
 use function Gallery\Services\gallery_trash_enabled;
 use function Gallery\Services\gallery_trash_available;
 use function Gallery\Services\gallery_trash_schema_status;
+use function Gallery\Services\gallery_trash_result_complete;
 use function Gallery\Services\move_gallery_subtrees_to_trash;
 use function Gallery\Services\exif_gps_schema_ready;
 use function Gallery\Services\feature_capability_effective_enabled;
@@ -294,8 +295,13 @@ function cms_admin_public_update_gallery(): void
                     'deleted_from' => 'public_inline',
                 ])
                 : delete_gallery_subtrees([(int) $gallery['id']]);
+            // A trash receipt is complete only when this one selected root has
+            // a durable entry, all rows were removed, its files were present,
+            // and no per-root failure remains. Keep partial outcomes reviewable.
+            $trashComplete = $trashEnabled
+                && gallery_trash_result_complete($deleted, 1);
             admin_log_event(
-                'warning',
+                $trashComplete ? 'info' : 'warning',
                 $trashEnabled
                     ? 'gallery.public_trashed'
                     : 'gallery.public_deleted',
@@ -311,6 +317,13 @@ function cms_admin_public_update_gallery(): void
                         $deleted['missing_folders'] ?? 0
                     ),
                 ],
+                $trashComplete
+                    ? [
+                        'severity' => 'info',
+                        'category' => 'gallery',
+                        'initial_status' => 'done',
+                    ]
+                    : [],
             );
             if ($wantsJson) {
                 admin_public_inline_json_response(

@@ -44,6 +44,8 @@ use function Gallery\Services\admin_log_archive_file_name;
 use function Gallery\Services\admin_log_archive_normalize_retention_days;
 use function Gallery\Services\admin_log_archive_retention_options;
 use function Gallery\Services\admin_log_archive_valid_date;
+use function Gallery\Services\admin_log_archive_write_bounded_fragment;
+use const Gallery\Services\ADMIN_LOG_ARCHIVE_SINGLE_FILE_BYTES;
 
 require_once __DIR__ . '/../app/services/logs.php';
 require_once __DIR__ . '/../app/services/admin_log_archives.php';
@@ -68,6 +70,10 @@ $archiveServiceSource = (string) file_get_contents(__DIR__
     . '/../app/services/admin_log_archives.php');
 $archiveModelSource = (string) file_get_contents(__DIR__
     . '/../app/models/admin_log_archives.php');
+$archiveSchedulerSource = (string) file_get_contents(__DIR__
+    . '/../app/services/admin_log_archive_scheduler.php');
+$archiveJobSource = (string) file_get_contents(__DIR__
+    . '/../app/services/admin_log_archive_jobs.php');
 $controllerSource = (string) file_get_contents(__DIR__
     . '/../app/controllers/admin_logs.php');
 $viewSource = (string) file_get_contents(__DIR__
@@ -95,6 +101,24 @@ assert_admin_log_archive_maintenance(
     admin_log_archive_retention_options() === [2, 7, 30, 90, 0],
     'Admin log retention choices must be 2, 7, 30, 90 days, and Forever.',
 );
+$workStream = tmpfile();
+assert_admin_log_archive_maintenance(is_resource($workStream), 'Could not open private archive budget fixture.');
+try {
+    fseek($workStream, ADMIN_LOG_ARCHIVE_SINGLE_FILE_BYTES - 1);
+    admin_log_archive_write_bounded_fragment($workStream, 'a');
+    $budgetRefused = false;
+    try {
+        admin_log_archive_write_bounded_fragment($workStream, 'b');
+    } catch (RuntimeException) {
+        $budgetRefused = true;
+    }
+    assert_admin_log_archive_maintenance(
+        $budgetRefused && ftell($workStream) === ADMIN_LOG_ARCHIVE_SINGLE_FILE_BYTES,
+        'Archive payload writes must stop at the storage budget.',
+    );
+} finally {
+    fclose($workStream);
+}
 assert_admin_log_archive_maintenance(
     admin_log_archive_normalize_retention_days(2) === 2,
     'Two-day retention must be supported.',
@@ -165,7 +189,7 @@ assert_admin_log_archive_maintenance(
         $archiveServiceSource,
         'admin_log_archive_row_batch($snapshot, $afterId, ADMIN_LOG_ARCHIVE_ROW_BATCH_SIZE)',
     )
-        && php_source_contains($archiveServiceSource, "fwrite(\$jsonHandle")
+        && php_source_contains($archiveServiceSource, "admin_log_archive_write_bounded_fragment(\$jsonHandle")
         && php_source_contains(
             $archiveServiceSource,
             'admin_log_archive_write_html_entry($htmlHandle, $normalized, $written)',
@@ -183,24 +207,43 @@ assert_admin_log_archive_maintenance(
         )
         && php_source_contains(
             $archiveServiceSource,
-            'admin_log_archive_delete_verified_rows((array) $verification[\'manifest\'], $deadline)',
+            'admin_log_archive_delete_verified_rows($manifest, $deadline)',
         ),
-    'Archive maintenance must verify and atomically publish the ZIP before deleting represented DB rows.',
+    'Legacy ZIP publication and reconciliation must still verify archive content.',
 );
 assert_admin_log_archive_maintenance(
-    php_source_contains(
-        $archiveModelSource,
-        'DELETE FROM admin_logs WHERE created_at >= ? AND created_at < ? AND id >= ? AND id <= ?',
-    )
+    php_source_contains($archiveSchedulerSource, 'admin_log_archive_job_published_index($date)')
+        && php_source_contains($archiveSchedulerSource, 'admin_log_archive_job_delete_published_segment($date, $part)')
+        && php_source_contains($archiveJobSource, 'admin_log_archive_job_verify_published_segment($date, $segmentNumber)'),
+    'Segment reconciliation must work from a published, individually verified archive.',
+);
+assert_admin_log_archive_maintenance(
+    php_source_contains($archiveModelSource, 'DELETE FROM admin_logs WHERE id IN (')
+        && php_source_contains(
+            $archiveModelSource,
+            'AND created_at >= ? AND created_at < ?',
+        )
+        && !php_source_contains(
+            $archiveModelSource,
+            'DELETE FROM admin_logs WHERE created_at >= ? AND created_at < ? AND id >= ? AND id <= ?',
+        )
         && php_source_contains(
             $archiveServiceSource,
             'ADMIN_LOG_ARCHIVE_DELETE_BATCH_SIZE',
         )
         && php_source_contains(
             $archiveServiceSource,
-            'admin_log_archive_model_delete_verified_batch($manifest, ADMIN_LOG_ARCHIVE_DELETE_BATCH_SIZE)',
+            'admin_log_archive_model_delete_verified_ids_batch(',
+        )
+        && php_source_contains(
+            $archiveServiceSource,
+            'admin_log_archive_legacy_verified_ids($path, $currentManifest)',
+        )
+        && php_source_contains(
+            $archiveServiceSource,
+            "'remaining_live_rows' => !empty(\$cleanup['remaining_live_rows'])",
         ),
-    'Post-archive database cleanup must be bounded and limited to the verified day/id range.',
+    'Legacy ZIP cleanup must verify and delete explicit archive IDs in bounded date-scoped batches.',
 );
 assert_admin_log_archive_maintenance(
     php_source_contains(
@@ -209,7 +252,15 @@ assert_admin_log_archive_maintenance(
     )
         && php_source_contains(
             $archiveServiceSource,
-            'Existing Admin log archive failed verification',
+            "'safe_reason' => 'legacy_archive_verification_failed'",
+        )
+        && php_source_contains(
+            $archiveServiceSource,
+            "'archive_reused' => true",
+        )
+        && php_source_contains(
+            $archiveServiceSource,
+            "'cleanup_complete' => !empty(\$cleanup['complete'])",
         ),
     'An existing ZIP must be verified and reconciled after interrupted cleanup instead of overwritten.',
 );

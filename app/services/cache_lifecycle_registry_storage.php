@@ -18,9 +18,9 @@ require_once dirname(__DIR__) . '/models/cache_lifecycle_registry.php';
  * Describe bounded passive region evidence and retained category measurements.
  * @phpstan-type CacheRegistryOwnerTotals array{bytes:int,files:int,dirs:int,reclaimable_bytes?:int,age_24h_bytes?:int,age_7d_bytes?:int,age_older_bytes?:int,oldest?:int,newest?:int}
  * @phpstan-type CacheLifecycleFrame array{path:string,offset:int,catalog:string,catalog_ok:bool,catalog_attempts:int,bytes:int,files:int,dirs:int,newest:int,pinned:bool,unsafe:bool}
- * @phpstan-type CacheLifecycleCheckpoint array{schema?:int,id?:string,phase?:string,started_at?:int,completed_at?:int,scheduled?:bool,observation_round?:int,stack?:list<CacheLifecycleFrame>,totals?:array<string,CacheRegistryOwnerTotals>,errors?:int,blocked?:int|bool,candidates?:int,candidate_bytes?:int,plan_offset?:int,plan_write_offset?:int,current?:array{target:string,next_offset:int,bytes:int,removed_before:int,workspace_age:string,workspace_path:string}|null,cursor?:list<string>,removed?:int,bytes_removed?:int,last_removed_at?:int,skipped?:int|bool,settled_bytes?:int,settled_candidates?:int,last_manual_at?:int,last_observed_at?:int,metadata_bytes?:int,queue_index_ready?:bool,cleanup_blocked?:bool,last_error?:string,last_skip_reason?:string,superseded_manual_id?:string,superseded_manual_at?:int,next_due?:int,turn?:string,sample?:list<array{path:string,owner:string,bytes:int}>,offset?:int,catalog_ready?:bool,region_count?:int,ok?:bool,busy?:bool,reason?:string,registry?:bool,registry_progressed?:bool,region_key?:string,pending?:bool,slice_observations?:int}
+ * @phpstan-type CacheLifecycleCheckpoint array{schema?:int,id?:string,phase?:string,started_at?:int,completed_at?:int,scheduled?:bool,observation_round?:int,stack?:list<CacheLifecycleFrame>,totals?:array<string,CacheRegistryOwnerTotals>,errors?:int,blocked?:int|bool,historical_errors?:int,historical_blocked?:int,active_errors?:int,active_blocked?:int,cycle_errors?:int,deferred?:int,catalog_cursor?:array{dir_offset:int,journal_offset:int,names:int,identity:string},candidates?:int,candidate_bytes?:int,plan_offset?:int,plan_write_offset?:int,current?:array{target:string,next_offset:int,bytes:int,removed_before:int,workspace_age:string,workspace_path:string}|null,cursor?:list<string>,removed?:int,bytes_removed?:int,last_removed_at?:int,skipped?:int|bool,settled_bytes?:int,settled_candidates?:int,last_manual_at?:int,last_observed_at?:int,metadata_bytes?:int,queue_index_ready?:bool,cleanup_blocked?:bool,last_error?:string,last_skip_reason?:string,superseded_manual_id?:string,superseded_manual_at?:int,next_due?:int,turn?:string,sample?:list<array{path:string,owner:string,bytes:int}>,offset?:int,catalog_ready?:bool,region_count?:int,ok?:bool,busy?:bool,reason?:string,registry?:bool,registry_progressed?:bool,region_key?:string,pending?:bool,slice_observations?:int}
  * @phpstan-type CacheRegistryRegionEvidence array{path:string,phase:string,round:int,last_serviced_at:int,last_completed_at:int,next_due_at:int,retry_at:int,failures:int,cursor_path:string,cursor_offset:int}
- * @phpstan-type CacheRegistrySummary array{id:string,phase:string,scheduled:bool,registry:bool,measurement_available:bool,totals:array<string,CacheRegistryOwnerTotals>,regions_total:int,regions_completed:int,regions_working:int,regions_unverified:int,oldest_completed_at:int,last_observed_at:int,pending_bytes:int,pending_candidates:int,removed:int,bytes_removed:int,last_removed_at:int,errors:int,blocked:int,sample:list<array{path:string,owner:string,bytes:int}>,next_due:int,complete:bool,partial:bool,working_bytes:int,regions_sample:list<CacheRegistryRegionEvidence>,unverified_paths:list<array{path:string,reason:string}>,legacy_measurement:bool,bytes:int,files:int,dirs:int,candidates:int,candidate_bytes:int}
+ * @phpstan-type CacheRegistrySummary array{id:string,phase:string,scheduled:bool,registry:bool,measurement_available:bool,totals:array<string,CacheRegistryOwnerTotals>,regions_total:int,regions_completed:int,regions_working:int,regions_unverified:int,oldest_completed_at:int,last_observed_at:int,pending_bytes:int,pending_candidates:int,removed:int,bytes_removed:int,last_removed_at:int,errors:int,blocked:int,historical_errors:int,historical_blocked:int,sample:list<array{path:string,owner:string,bytes:int}>,next_due:int,complete:bool,partial:bool,working_bytes:int,regions_sample:list<CacheRegistryRegionEvidence>,unverified_paths:list<array{path:string,reason:string}>,legacy_measurement:bool,bytes:int,files:int,dirs:int,candidates:int,candidate_bytes:int}
  */
 
 /**
@@ -180,8 +180,9 @@ function cache_lifecycle_registry_store(array $state): void
         ['preview', 'cleanup', 'complete'],
         true,
     );
-    $successful =
-        $finished && empty($state['errors']) && empty($state['blocked']);
+    $successful = $finished
+        && (int) ($state['active_errors'] ?? $state['errors'] ?? 0) === 0
+        && (int) ($state['active_blocked'] ?? $state['blocked'] ?? 0) === 0;
     $observed = $finished && ($oldState['phase'] ?? '') === 'inventory';
     $pendingBytes = max(
         0,
@@ -203,13 +204,19 @@ function cache_lifecycle_registry_store(array $state): void
                 )),
         );
     }
+    $activeErrors = array_key_exists('active_errors', $state)
+        ? (int) $state['active_errors']
+        : (int) ($state['errors'] ?? 0);
+    $activeBlocked = array_key_exists('active_blocked', $state)
+        ? (int) $state['active_blocked']
+        : (int) ($state['blocked'] ?? 0);
     $finding = [
         'id' => $state['id'],
         'phase' => $state['phase'],
         'totals' => $state['totals'] ?? [],
         'observed_at' => (int) ($state['last_observed_at'] ?? 0),
         'started_at' => (int) ($state['started_at'] ?? 0),
-        'partial' => !empty($state['errors']) || !empty($state['blocked']),
+        'partial' => $activeErrors > 0 || $activeBlocked > 0,
         'pending_bytes' => $state['phase'] === 'complete' ? 0 : $pendingBytes,
         'pending_candidates' => $state['phase'] === 'complete'
             ? 0
@@ -222,6 +229,10 @@ function cache_lifecycle_registry_store(array $state): void
         'bytes_removed' => (int) ($state['bytes_removed'] ?? 0),
         'errors' => (int) ($state['errors'] ?? 0),
         'blocked' => (int) ($state['blocked'] ?? 0),
+        'active_errors' => $activeErrors,
+        'active_blocked' => $activeBlocked,
+        'historical_errors' => (int) ($state['historical_errors'] ?? 0),
+        'historical_blocked' => (int) ($state['historical_blocked'] ?? 0),
         'round' => (int) ($state['observation_round'] ?? 1),
         'last_error' => (string) ($state['last_error'] ?? ''),
         'cursor_path' => (string) (
@@ -334,6 +345,8 @@ function cache_lifecycle_registry_summary(): array
         'last_removed_at' => 0,
         'errors' => 0,
         'blocked' => 0,
+        'historical_errors' => 0,
+        'historical_blocked' => 0,
         'sample' => [],
         'next_due' => 0,
         'complete' => false,
@@ -360,13 +373,29 @@ function cache_lifecycle_registry_summary(): array
         }
         if ((int) $row['missing_since'] > 0)
             continue;
-        // A retained successful measurement does not erase a failed newer attempt.
-        // Exception paths preserve the checkpoint verbatim and record indexed failures.
+        // Historical counters remain visible, while warning state reflects only
+        // unresolved findings and an indexed retry failure still in backoff.
+        $result['historical_errors'] += (int) (
+            $finding['historical_errors'] ?? 0
+        ) + (int) ($finding['errors'] ?? 0);
+        $result['historical_blocked'] += (int) (
+            $finding['historical_blocked'] ?? 0
+        ) + (int) ($finding['blocked'] ?? 0);
+        $rowFailed = (int) $row['failures'] > 0;
+        $fallbackActive = !empty($finding['partial']);
+        $fallbackErrors = $fallbackActive
+            ? (int) ($finding['errors'] ?? 0)
+            : 0;
+        $fallbackBlocked = $fallbackActive
+            ? (int) ($finding['blocked'] ?? 0)
+            : 0;
         $result['errors'] += max(
-            (int) ($finding['errors'] ?? 0),
-            (int) $row['failures'] > 0 ? 1 : 0,
+            (int) ($finding['active_errors'] ?? $fallbackErrors),
+            $rowFailed ? 1 : 0,
         );
-        $result['blocked'] += (int) ($finding['blocked'] ?? 0);
+        $result['blocked'] += (int) (
+            $finding['active_blocked'] ?? $fallbackBlocked
+        );
         if (
             (
                 empty($completed['coverage_complete'])

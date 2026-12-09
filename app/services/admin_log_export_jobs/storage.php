@@ -1,0 +1,961 @@
+<?php
+/**
+ * Project: PHP Gallery
+ * Repository: https://github.com/klusik/PHP_gallery
+ * File: app/services/admin_log_export_jobs/storage.php
+ * Module Type: Service Part
+ * Purpose: Own job storage, admission, status, and scheduler receipts.
+ * Responsibilities: Implement one part of the complete log export service.
+ * Author: Rudolf Klusal
+ * License: MIT License (see LICENSE file in repository)
+ */
+declare(strict_types=1);
+namespace Gallery\Services;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use RuntimeException;
+use Throwable;
+use function Gallery\Models\admin_log_export_job_model_batch;
+use function Gallery\Models\admin_log_export_job_model_snapshot;
+
+/**
+ * Resolve the installation's private export-job root.
+ * @return string Absolute project data path or an explicit disposable fixture path.
+ */
+function admin_log_export_job_root(): string
+{
+    if (defined('ADMIN_LOG_EXPORT_JOB_TEST_ROOT')) {
+        return rtrim(
+            (string) constant('ADMIN_LOG_EXPORT_JOB_TEST_ROOT'),
+            DIRECTORY_SEPARATOR,
+        ) . DIRECTORY_SEPARATOR . 'jobs';
+    }
+    return dirname(__DIR__, 3)
+        . DIRECTORY_SEPARATOR
+        . 'data'
+        . DIRECTORY_SEPARATOR
+        . 'admin-log-exports';
+}
+
+/**
+ * Create and protect the private export root before any job state is written.
+ *
+ * @return string Canonical absolute export-job root directory.
+ * @throws RuntimeException When the root cannot be established safely.
+ */
+function admin_log_export_job_ensure_root(): string
+{
+    $root = admin_log_export_job_root();
+    if (!is_dir($root) && !@mkdir($root, 0700, true) && !is_dir($root)) {
+        throw new RuntimeException('Export job storage is unavailable.');
+    }
+    if (is_link($root)) {
+        throw new RuntimeException('Export job storage is unavailable.');
+    }
+    $real = realpath($root);
+    if (!is_string($real)) {
+        throw new RuntimeException('Export job storage is unavailable.');
+    }
+    $denyPath = $real . DIRECTORY_SEPARATOR . '.htaccess';
+    if (!is_file($denyPath)) {
+        $deny = "<IfModule mod_authz_core.c>\nRequire all denied\n</IfModule>\n"
+            . "<IfModule !mod_authz_core.c>\nOrder allow,deny\nDeny from all\n</IfModule>\n";
+        if (@file_put_contents($denyPath, $deny, LOCK_EX) === false) {
+            throw new RuntimeException('Export job storage is unavailable.');
+        }
+    }
+    return $real;
+}
+
+/**
+ * Return the fixed cache marker shared with request-scheduler observations.
+ *
+ * @return string Absolute installation-local marker path.
+ */
+function admin_log_export_job_marker_path(): string
+{
+    $applicationRoot = defined('ADMIN_LOG_EXPORT_JOB_TEST_ROOT')
+        ? (string) constant('ADMIN_LOG_EXPORT_JOB_TEST_ROOT')
+        : dirname(__DIR__, 3);
+    $cache = $applicationRoot . DIRECTORY_SEPARATOR . 'cache';
+    if (is_link($cache)
+        || (!is_dir($cache) && !@mkdir($cache, 0775, true) && !is_dir($cache))) {
+        throw new RuntimeException('Export job marker is unavailable.');
+    }
+    return $cache
+        . DIRECTORY_SEPARATOR
+        . 'admin-log-export-job.json';
+}
+
+/**
+ * Atomically publish or clear the tiny scheduler marker for an active job.
+ *
+ * @param ?string $jobId Active job identifier, or null to clear a matching marker.
+ * @param int $nextRunAt Scheduler due time in Unix seconds.
+ * @return void Writes a bounded marker or removes only the named job's marker.
+ * @throws RuntimeException When marker storage fails.
+ */
+function admin_log_export_job_marker_write(
+    ?string $jobId,
+    int $nextRunAt = 0,
+): void {
+    $path = admin_log_export_job_marker_path();
+    if ($jobId === null) {
+        return;
+    }
+    if (preg_match('/^[a-f0-9]{32}$/D', $jobId) !== 1) {
+        throw new RuntimeException('Export job marker is invalid.');
+    }
+    $json = json_encode([
+        'job_id' => $jobId,
+        'next_run_at' => max(0, $nextRunAt),
+    ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+    $temporary = tempnam(dirname($path), '.admin-log-export-marker-');
+    if ($temporary === false) {
+        throw new RuntimeException('Export job marker is unavailable.');
+    }
+    try {
+        if (@file_put_contents($temporary, $json, LOCK_EX) === false
+            || !@rename($temporary, $path)) {
+            throw new RuntimeException('Export job marker is unavailable.');
+        }
+    } finally {
+        if (is_file($temporary)) {
+            @unlink($temporary);
+        }
+    }
+}
+
+/**
+ * Clear a marker only when it still identifies the completed or failed job.
+ *
+ * @param string $jobId Terminal runner-generated job identifier.
+ * @return void Leaves a newer concurrent job marker untouched.
+ */
+function admin_log_export_job_marker_clear(string $jobId): void
+{
+    $path = admin_log_export_job_marker_path();
+    if (!is_file($path)) {
+        return;
+    }
+    $existing = json_decode((string) @file_get_contents($path), true);
+    if (is_array($existing)
+        && hash_equals($jobId, (string) ($existing['job_id'] ?? ''))) {
+        @unlink($path);
+    }
+}
+
+/**
+ * Acquire a nonblocking installation-wide job-creation lease.
+ *
+ * @return resource|false Open queue lock or false when another creator owns it.
+ */
+function admin_log_export_job_queue_lock(): mixed
+{
+    $path = admin_log_export_job_ensure_root()
+        . DIRECTORY_SEPARATOR
+        . 'queue.lock';
+    $handle = @fopen($path, 'c');
+    if (!is_resource($handle) || !@flock($handle, LOCK_EX | LOCK_NB)) {
+        if (is_resource($handle)) {
+            fclose($handle);
+        }
+        return false;
+    }
+    return $handle;
+}
+
+/**
+ * Count bytes already owned by retained export job directories.
+ *
+ * @return int Total regular-file bytes under at most two validated job trees.
+ */
+function admin_log_export_job_storage_usage(): int
+{
+    $root = admin_log_export_job_ensure_root();
+    $bytes = 0;
+    foreach (scandir($root) ?: [] as $child) {
+        if ($child === '.' || $child === '..') {
+            continue;
+        }
+        $directory = $root . DIRECTORY_SEPARATOR . $child;
+        if (is_link($directory)) {
+            return ADMIN_LOG_EXPORT_JOB_MAX_TOTAL_STORAGE_BYTES;
+        }
+        if (!is_dir($directory)) {
+            continue;
+        }
+        $resolved = realpath($directory);
+        if (!is_string($resolved) || dirname($resolved) !== $root) {
+            continue;
+        }
+        $iterator = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator(
+                $resolved,
+                RecursiveDirectoryIterator::SKIP_DOTS,
+            ),
+        );
+        foreach ($iterator as $item) {
+            if ($item->isFile() && !$item->isLink()) {
+                $size = $item->getSize();
+                $bytes += max(0, $size);
+                if ($bytes >= ADMIN_LOG_EXPORT_JOB_MAX_TOTAL_STORAGE_BYTES) {
+                    return ADMIN_LOG_EXPORT_JOB_MAX_TOTAL_STORAGE_BYTES;
+                }
+            }
+        }
+    }
+    return $bytes;
+}
+
+/**
+ * Count root entries that cannot be reconciled to valid job checkpoints.
+ * @return int Number of invalid, interrupted or unsafe direct child entries.
+ */
+function admin_log_export_job_orphan_count(): int
+{
+    $root = admin_log_export_job_ensure_root();
+    $entries = scandir($root) ?: [];
+    if (count($entries) > 40) {
+        return count($entries);
+    }
+    $orphans = 0;
+    foreach ($entries as $child) {
+        if (in_array($child, ['.', '..', '.htaccess', 'queue.lock'], true)) {
+            continue;
+        }
+        $path = $root . DIRECTORY_SEPARATOR . $child;
+        if (preg_match('/^[a-f0-9]{32}$/D', $child) !== 1
+            || is_link($path)
+            || !is_dir($path)) {
+            $orphans++;
+            continue;
+        }
+        try {
+            admin_log_export_job_read_state($child);
+        } catch (Throwable) {
+            $orphans++;
+        }
+    }
+    return $orphans;
+}
+
+/**
+ * Validate and resolve one runner-generated job directory.
+ *
+ * @param string $jobId Lowercase hexadecimal job identifier.
+ * @return string Absolute path below the canonical private export root.
+ * @throws RuntimeException When the identifier or path is invalid.
+ */
+function admin_log_export_job_directory(string $jobId): string
+{
+    if (preg_match('/^[a-f0-9]{32}$/D', $jobId) !== 1) {
+        throw new RuntimeException('Export job was not found.');
+    }
+    return admin_log_export_job_ensure_root()
+        . DIRECTORY_SEPARATOR
+        . $jobId;
+}
+
+/**
+ * Read a bounded, valid job checkpoint.
+ *
+ * @param string $jobId Runner-generated export job identifier.
+ * @return array<string,mixed> Valid checkpoint fields.
+ * @throws RuntimeException When state is missing, oversized or malformed.
+ */
+function admin_log_export_job_read_state(string $jobId): array
+{
+    $path = admin_log_export_job_directory($jobId)
+        . DIRECTORY_SEPARATOR
+        . 'state.json';
+    $size = @filesize($path);
+    if (!is_int($size) || $size < 2 || $size > ADMIN_LOG_EXPORT_JOB_STATE_BYTES) {
+        throw new RuntimeException('Export job state is unavailable.');
+    }
+    $json = @file_get_contents($path);
+    if (!is_string($json)) {
+        throw new RuntimeException('Export job state is unavailable.');
+    }
+    $state = json_decode($json, true);
+    if (!is_array($state) || ($state['id'] ?? '') !== $jobId) {
+        throw new RuntimeException('Export job state is invalid.');
+    }
+    return $state;
+}
+
+/**
+ * Atomically persist one bounded checkpoint inside its owned job directory.
+ *
+ * @param string $jobId Runner-generated export job identifier.
+ * @param array<string,mixed> $state Bounded serializable job state.
+ * @return void Replaces the checkpoint atomically after the full write.
+ * @throws RuntimeException When encoding or persistence fails.
+ */
+function admin_log_export_job_write_state(string $jobId, array $state): void
+{
+    $directory = admin_log_export_job_directory($jobId);
+    $state['updated_at'] = gmdate('Y-m-d H:i:s');
+    $json = json_encode(
+        $state,
+        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR,
+    );
+    if (strlen($json) > ADMIN_LOG_EXPORT_JOB_STATE_BYTES) {
+        throw new RuntimeException('Export job state exceeds its bound.');
+    }
+    $temporary = tempnam($directory, '.state-');
+    if ($temporary === false) {
+        throw new RuntimeException('Export job state is unavailable.');
+    }
+    try {
+        $handle = @fopen($temporary, 'wb');
+        if (!is_resource($handle)) {
+            throw new RuntimeException('Export job state is unavailable.');
+        }
+        try {
+            $offset = 0;
+            $length = strlen($json);
+            while ($offset < $length) {
+                $count = fwrite($handle, substr($json, $offset));
+                if ($count === false || $count === 0) {
+                    throw new RuntimeException('Export job state is unavailable.');
+                }
+                $offset += $count;
+            }
+            if (!fflush($handle)) {
+                throw new RuntimeException('Export job state is unavailable.');
+            }
+            if (function_exists('fsync') && !fsync($handle)) {
+                throw new RuntimeException('Export job state is unavailable.');
+            }
+        } finally {
+            fclose($handle);
+        }
+        if (!@rename(
+            $temporary,
+            $directory . DIRECTORY_SEPARATOR . 'state.json',
+        )) {
+            throw new RuntimeException('Export job state is unavailable.');
+        }
+    } finally {
+        if (is_file($temporary)) {
+            @unlink($temporary);
+        }
+    }
+}
+
+/**
+ * Remove one strictly owned job tree without following symbolic links.
+ *
+ * @param string $jobId Runner-generated child directory identifier.
+ * @return void Deletes only the direct child and descendants owned by this app.
+ */
+function admin_log_export_job_remove_tree(string $jobId): void
+{
+    $root = admin_log_export_job_ensure_root();
+    $directory = $root . DIRECTORY_SEPARATOR . $jobId;
+    if (!is_dir($directory) || is_link($directory)) {
+        return;
+    }
+    $resolved = realpath($directory);
+    if (!is_string($resolved) || dirname($resolved) !== $root) {
+        return;
+    }
+    $iterator = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator(
+            $resolved,
+            RecursiveDirectoryIterator::SKIP_DOTS,
+        ),
+        RecursiveIteratorIterator::CHILD_FIRST,
+    );
+    foreach ($iterator as $item) {
+        $path = $item->getPathname();
+        if ($item->isDir() && !$item->isLink()) {
+            @rmdir($path);
+        } else {
+            @unlink($path);
+        }
+    }
+    @rmdir($resolved);
+}
+
+/**
+ * Remove only interrupted atomic-write scratch files while holding a job lease.
+ *
+ * @param string $jobId Runner-generated job identifier.
+ * @return void Preserves published segments, checkpoint, and partial final artifact.
+ */
+function admin_log_export_job_clean_scratch(string $jobId): void
+{
+    $directory = admin_log_export_job_directory($jobId);
+    foreach (scandir($directory) ?: [] as $name) {
+        if (str_starts_with($name, '.state-')) {
+            @unlink($directory . DIRECTORY_SEPARATOR . $name);
+        }
+    }
+    $segments = $directory . DIRECTORY_SEPARATOR . 'segments';
+    if (!is_dir($segments) || is_link($segments)) {
+        return;
+    }
+    foreach (scandir($segments) ?: [] as $name) {
+        if (str_starts_with($name, '.segment-')) {
+            @unlink($segments . DIRECTORY_SEPARATOR . $name);
+        }
+    }
+}
+
+/**
+ * Reclaim expired job directories and report the remaining bounded inventory.
+ *
+ * @return list<array<string,mixed>> Recent valid job checkpoints in newest-first order.
+ */
+function admin_log_export_job_prune(): array
+{
+    $root = admin_log_export_job_ensure_root();
+    $jobs = [];
+    foreach (scandir($root) ?: [] as $child) {
+        if (preg_match('/^[a-f0-9]{32}$/D', $child) !== 1) {
+            continue;
+        }
+        $directory = $root . DIRECTORY_SEPARATOR . $child;
+        if (!is_dir($directory) || is_link($directory)) {
+            continue;
+        }
+        try {
+            $state = admin_log_export_job_read_state($child);
+        } catch (Throwable) {
+            $updated = @filemtime($directory);
+            if (is_int($updated)
+                && time() - $updated > ADMIN_LOG_EXPORT_JOB_RETENTION_SECONDS) {
+                admin_log_export_job_remove_tree($child);
+            }
+            continue;
+        }
+        $updatedAt = strtotime((string) ($state['updated_at'] ?? ''))
+            ?: (int) (@filemtime($directory) ?: 0);
+        if ($updatedAt > 0
+            && time() - $updatedAt > ADMIN_LOG_EXPORT_JOB_RETENTION_SECONDS) {
+            admin_log_export_job_remove_tree($child);
+            continue;
+        }
+        $jobs[] = $state;
+    }
+    usort(
+        $jobs,
+        static fn(array $left, array $right): int =>
+            strcmp(
+                (string) ($right['created_at'] ?? ''),
+                (string) ($left['created_at'] ?? ''),
+            ),
+    );
+    return $jobs;
+}
+
+/**
+ * Create a resumable complete TXT export for one Admin-selected filter set.
+ *
+ * @param array{category?:string,severities?:list<string>,q?:string} $filters Validated semantic filters from the authenticated controller.
+ * @param int $actorId Authenticated administrator who owns the job and result.
+ * @param list<array{entry:array<string,int|string|null>,group:bool}>|null $selection Optional server-validated individual row and complete group selection; null means all matching filters.
+ * @return array<string,mixed> Safe status summary without storage paths or raw filters.
+ * @throws RuntimeException When selection, storage, snapshot or capacity is unavailable.
+ */
+function admin_log_export_job_create(
+    array $filters,
+    int $actorId,
+    ?array $selection = null,
+): array
+{
+    $queueLock = admin_log_export_job_queue_lock();
+    if (!is_resource($queueLock)) {
+        throw new RuntimeException('Another export job is being created.');
+    }
+    try {
+        return admin_log_export_job_create_locked(
+            $filters,
+            $actorId,
+            $selection,
+        );
+    } finally {
+        @flock($queueLock, LOCK_UN);
+        fclose($queueLock);
+    }
+}
+
+/**
+ * Validate and persist a new export job while holding the creation lease.
+ *
+ * @param array{category?:string,severities?:list<string>,q?:string} $filters Validated semantic filters from the authenticated controller.
+ * @param int $actorId Authenticated administrator who owns the job and result.
+ * @param list<array{entry:array<string,int|string|null>,group:bool}>|null $selection Optional server-validated individual row and complete group selection; null means all matching filters.
+ * @return array<string,mixed> Safe status summary without storage paths or raw filters.
+ * @throws RuntimeException When selection, storage, snapshot or capacity is unavailable.
+ */
+function admin_log_export_job_create_locked(
+    array $filters,
+    int $actorId,
+    ?array $selection,
+): array
+{
+    if ($actorId <= 0) {
+        throw new RuntimeException('An administrator is required.');
+    }
+    if (admin_log_export_job_orphan_count() > 0) {
+        throw new RuntimeException('Export job storage requires recovery.');
+    }
+    $query = is_string($filters['q'] ?? null) ? trim($filters['q']) : '';
+    if (strlen($query) > 200) {
+        throw new RuntimeException('The export filter is too long.');
+    }
+    $validSeverities = array_keys(admin_log_severity_options());
+    $severities = array_values(array_intersect(
+        $validSeverities,
+        is_array($filters['severities'] ?? null)
+            ? $filters['severities']
+            : [],
+    ));
+    $normalizedFilters = [
+        'category' => is_string($filters['category'] ?? null)
+            ? $filters['category']
+            : '',
+        'severities' => $severities,
+        'q' => $query,
+    ];
+    $normalizedSelection = null;
+    if ($selection !== null) {
+        if ($selection === [] || count($selection) > 500) {
+            throw new RuntimeException('The export selection is invalid.');
+        }
+        $rowIds = [];
+        $groups = [];
+        foreach ($selection as $item) {
+            $entry = $item['entry'] ?? null;
+            if (!is_array($entry)) {
+                throw new RuntimeException('The export selection is invalid.');
+            }
+            if (!empty($item['group'])) {
+                $dimensions = [];
+                foreach (admin_log_group_columns() as $column) {
+                    $dimensions[$column] = isset($entry[$column])
+                        ? (string) $entry[$column]
+                        : '';
+                }
+                $dimensions['group_hash'] =
+                    admin_log_group_hash_for_entry($dimensions);
+                $groups[] = $dimensions;
+            } else {
+                $id = max(0, (int) ($entry['id'] ?? 0));
+                if ($id <= 0) {
+                    throw new RuntimeException('The export selection is invalid.');
+                }
+                $rowIds[] = $id;
+            }
+        }
+        $normalizedSelection = [
+            'row_ids' => array_values(array_unique($rowIds)),
+            'groups' => $groups,
+        ];
+    }
+    $jobs = admin_log_export_job_prune();
+    foreach ($jobs as $job) {
+        if (in_array(
+            (string) ($job['status'] ?? ''),
+            ['queued', 'building', 'verifying', 'assembling', 'hashing', 'publishing', 'retrying'],
+            true,
+        )) {
+            throw new RuntimeException('Another complete log export is active.');
+        }
+    }
+    if (count($jobs) >= ADMIN_LOG_EXPORT_JOB_MAX_RETAINED_JOBS) {
+        throw new RuntimeException('Export job storage is at capacity.');
+    }
+    $existingStorageBytes = admin_log_export_job_storage_usage();
+    if ($existingStorageBytes >= ADMIN_LOG_EXPORT_JOB_MAX_TOTAL_STORAGE_BYTES) {
+        throw new RuntimeException('Export job storage is at capacity.');
+    }
+
+    $snapshot = admin_log_export_job_model_snapshot(
+        $normalizedFilters,
+        array_keys(admin_log_category_options()),
+        $validSeverities,
+        $normalizedSelection,
+    );
+    if ((int) ($snapshot['max_row_bytes'] ?? 0)
+        > ADMIN_LOG_EXPORT_JOB_MAX_SOURCE_ROW_BYTES) {
+        throw new RuntimeException('An export row exceeds the complete job limit.');
+    }
+    $jobId = bin2hex(random_bytes(16));
+    $directory = admin_log_export_job_directory($jobId);
+    if (!@mkdir($directory, 0700) || is_link($directory)) {
+        throw new RuntimeException('Export job storage is unavailable.');
+    }
+    if (!@mkdir($directory . DIRECTORY_SEPARATOR . 'segments', 0700)) {
+        admin_log_export_job_remove_tree($jobId);
+        throw new RuntimeException('Export job storage is unavailable.');
+    }
+    $now = gmdate('Y-m-d H:i:s');
+    $state = [
+        'version' => 1,
+        'id' => $jobId,
+        'owner_id' => $actorId,
+        'status' => 'queued',
+        'created_at' => $now,
+        'updated_at' => $now,
+        'started_at' => $now,
+        'next_run_at' => time(),
+        'filters' => $normalizedFilters,
+        'selection' => $normalizedSelection,
+        'other_storage_bytes' => $existingStorageBytes,
+        'snapshot' => $snapshot,
+        'cursor_id' => 0,
+        'written_rows' => 0,
+        'output_bytes' => 0,
+        'manifest_bytes' => 0,
+        'segments' => [],
+        'verification_cursor_id' => 0,
+        'verification_segment' => 0,
+        'verified_rows' => 0,
+        'assembled_segment' => 0,
+        'assembled_bytes' => 0,
+        'hash_offset' => 0,
+        'hash_chain' => str_repeat('0', 64),
+    ];
+    // The marker is durable before state admission: after a crash, the worker
+    // either advances the state or clears a stale marker without losing work.
+    admin_log_export_job_marker_write($jobId, time());
+    admin_log_export_job_write_state($jobId, $state);
+    return admin_log_export_job_public_status($state);
+}
+
+/**
+ * Remove implementation-only fields before presenting job state in Admin.
+ *
+ * @param array<string,mixed> $state Full private job checkpoint.
+ * @return array<string,mixed> Bounded public status fields for its owner.
+ */
+function admin_log_export_job_public_status(array $state): array
+{
+    return [
+        'id' => (string) ($state['id'] ?? ''),
+        'status' => (string) ($state['status'] ?? 'unknown'),
+        'created_at' => (string) ($state['created_at'] ?? ''),
+        'updated_at' => (string) ($state['updated_at'] ?? ''),
+        'expected_rows' => max(
+            0,
+            (int) ($state['snapshot']['row_count'] ?? 0),
+        ),
+        'scope' => is_array($state['selection'] ?? null)
+            ? 'selected'
+            : 'filtered',
+        'selected_items' => is_array($state['selection'] ?? null)
+            ? count((array) ($state['selection']['row_ids'] ?? []))
+                + count((array) ($state['selection']['groups'] ?? []))
+            : 0,
+        'written_rows' => max(0, (int) ($state['written_rows'] ?? 0)),
+        'verified_rows' => max(0, (int) ($state['verified_rows'] ?? 0)),
+        'error_code' => (string) ($state['error_code'] ?? ''),
+        'download_ready' => ($state['status'] ?? '') === 'completed',
+    ];
+}
+
+/**
+ * List recent export jobs that belong to one authenticated administrator.
+ *
+ * @param int $actorId Authenticated administrator identity.
+ * @return list<array<string,mixed>> Public owner-scoped job status records.
+ */
+function admin_log_export_job_list(int $actorId): array
+{
+    $result = [];
+    $states = admin_log_export_job_prune();
+    foreach ($states as $state) {
+        if ((int) ($state['owner_id'] ?? 0) === $actorId) {
+            $result[] = admin_log_export_job_public_status($state);
+        }
+    }
+    foreach ($states as $state) {
+        if (in_array(
+            (string) ($state['status'] ?? ''),
+            ['queued', 'building', 'verifying', 'assembling', 'hashing', 'publishing', 'retrying'],
+            true,
+        )) {
+            admin_log_export_job_marker_write(
+                (string) $state['id'],
+                (int) ($state['next_run_at'] ?? time()),
+            );
+            break;
+        }
+    }
+    return $result;
+}
+
+/**
+ * Read one job status only when the authenticated administrator owns it.
+ *
+ * @param string $jobId Job identifier from the route.
+ * @param int $actorId Authenticated administrator identity.
+ * @return ?array<string,mixed> Safe status record, or null for unknown/foreign jobs.
+ */
+function admin_log_export_job_status(string $jobId, int $actorId): ?array
+{
+    try {
+        $state = admin_log_export_job_read_state($jobId);
+    } catch (Throwable) {
+        return null;
+    }
+    return (int) ($state['owner_id'] ?? 0) === $actorId
+        ? admin_log_export_job_public_status($state)
+        : null;
+}
+
+/**
+ * Verify the published file against its checkpointed chained SHA-256 digest.
+ *
+ * @param string $path Private completed artifact path.
+ * @param int $expectedBytes Checkpointed artifact byte count.
+ * @param string $expectedDigest Published chain digest.
+ * @return bool True only when the complete file matches its verified digest.
+ */
+function admin_log_export_job_artifact_valid(
+    string $path,
+    int $expectedBytes,
+    string $expectedDigest,
+): bool {
+    $actualBytes = @filesize($path);
+    if ($expectedBytes < 0
+        || $expectedBytes > ADMIN_LOG_EXPORT_JOB_MAX_ARTIFACT_BYTES
+        || !is_int($actualBytes)
+        || $actualBytes !== $expectedBytes) {
+        return false;
+    }
+    $handle = @fopen($path, 'rb');
+    if (!is_resource($handle)) {
+        return false;
+    }
+    $chain = str_repeat('0', 64);
+    $read = 0;
+    try {
+        while ($read < $expectedBytes) {
+            $length = min(1048576, $expectedBytes - $read);
+            $chunk = fread($handle, $length);
+            if (!is_string($chunk) || strlen($chunk) !== $length) {
+                return false;
+            }
+            $previous = hex2bin($chain);
+            $chain = hash(
+                'sha256',
+                (is_string($previous) ? $previous : str_repeat("\0", 32))
+                    . $chunk,
+            );
+            $read += strlen($chunk);
+        }
+    } finally {
+        fclose($handle);
+    }
+    return hash_equals($expectedDigest, $chain);
+}
+
+/**
+ * Return the private download descriptor only to the job's authenticated owner.
+ *
+ * @param string $jobId Runner-generated job identifier.
+ * @param int $actorId Authenticated administrator identity.
+ * @return ?array{path:string,filename:string,size:int,digest:string} Verified complete artifact metadata, or null when unavailable/unauthorized.
+ */
+function admin_log_export_job_download_descriptor(
+    string $jobId,
+    int $actorId,
+): ?array {
+    try {
+        $state = admin_log_export_job_read_state($jobId);
+        if ((int) ($state['owner_id'] ?? 0) !== $actorId
+            || ($state['status'] ?? '') !== 'completed') {
+            return null;
+        }
+        $directory = admin_log_export_job_directory($jobId);
+        $path = $directory . DIRECTORY_SEPARATOR . 'result.txt';
+        $realDirectory = realpath($directory);
+        $realPath = realpath($path);
+        $size = max(0, (int) ($state['output_bytes'] ?? 0));
+        if (!is_string($realDirectory)
+            || !is_string($realPath)
+            || dirname($realPath) !== $realDirectory
+            || is_link($path)
+            || !admin_log_export_job_artifact_valid(
+                $realPath,
+                $size,
+                (string) ($state['artifact_digest'] ?? ''),
+            )) {
+            $state['status'] = 'failed';
+            $state['error_code'] = 'integrity_failed';
+            $state['next_run_at'] = 0;
+            admin_log_export_job_write_state($jobId, $state);
+            return null;
+        }
+        return [
+            'path' => $realPath,
+            'filename' => 'php-gallery-logs-' . $jobId . '.txt',
+            'size' => $size,
+            'digest' => (string) $state['artifact_digest'],
+        ];
+    } catch (Throwable) {
+        return null;
+    }
+}
+
+/**
+ * Hash one complete row in its canonical Admin TXT-export representation.
+ *
+ * @param array<string,int|string|null> $row Raw Admin log row joined with username.
+ * @return string Stable SHA-256 fingerprint for dataset revalidation.
+ * @throws RuntimeException When the row cannot be encoded deterministically.
+ */
+function admin_log_export_job_row_fingerprint(array $row): string
+{
+    $normalized = admin_log_export_normalize_entry($row);
+    $json = json_encode(
+        $normalized,
+        JSON_UNESCAPED_UNICODE
+            | JSON_UNESCAPED_SLASHES
+            | JSON_PRESERVE_ZERO_FRACTION
+            | JSON_THROW_ON_ERROR,
+    );
+    return hash('sha256', $json);
+}
+
+/**
+ * Atomically write one immutable segment or manifest inside an owned directory.
+ *
+ * @param string $directory Owned job or segment directory.
+ * @param string $fileName Fixed internal filename with no path separators.
+ * @param string $content Complete segment bytes.
+ * @return void Publishes only after a complete flush and atomic rename.
+ * @throws RuntimeException When the write or publication fails.
+ */
+function admin_log_export_job_write_atomic(
+    string $directory,
+    string $fileName,
+    string $content,
+): void {
+    if (str_contains($fileName, '/') || str_contains($fileName, '\\')) {
+        throw new RuntimeException('Invalid export segment name.');
+    }
+    $temporary = tempnam($directory, '.segment-');
+    if ($temporary === false) {
+        throw new RuntimeException('Export job storage is unavailable.');
+    }
+    try {
+        $handle = @fopen($temporary, 'wb');
+        if (!is_resource($handle)) {
+            throw new RuntimeException('Export job storage is unavailable.');
+        }
+        try {
+            $offset = 0;
+            $length = strlen($content);
+            while ($offset < $length) {
+                $count = fwrite($handle, substr($content, $offset));
+                if ($count === false || $count === 0) {
+                    throw new RuntimeException('Export job storage is unavailable.');
+                }
+                $offset += $count;
+            }
+            if (!fflush($handle)) {
+                throw new RuntimeException('Export job storage is unavailable.');
+            }
+            if (function_exists('fsync') && !fsync($handle)) {
+                throw new RuntimeException('Export job storage is unavailable.');
+            }
+        } finally {
+            fclose($handle);
+        }
+        if (!@rename($temporary, $directory . DIRECTORY_SEPARATOR . $fileName)) {
+            throw new RuntimeException('Export job storage is unavailable.');
+        }
+    } finally {
+        if (is_file($temporary)) {
+            @unlink($temporary);
+        }
+    }
+}
+
+/**
+ * Acquire a nonblocking, per-job worker lease.
+ *
+ * @param string $jobId Runner-generated job identifier.
+ * @return resource|false Open exclusive lease handle or false when busy/unavailable.
+ */
+function admin_log_export_job_lock(string $jobId): mixed
+{
+    $path = admin_log_export_job_directory($jobId)
+        . DIRECTORY_SEPARATOR
+        . 'worker.lock';
+    $handle = @fopen($path, 'c');
+    if (!is_resource($handle) || !@flock($handle, LOCK_EX | LOCK_NB)) {
+        if (is_resource($handle)) {
+            fclose($handle);
+        }
+        return false;
+    }
+    return $handle;
+}
+
+/**
+ * Return the scheduler observation for the one active export job, if any.
+ *
+ * @return array{enabled:bool,next_at:?int,state:string} Safe bounded owner state.
+ */
+function admin_log_export_jobs_scheduler_status(): array
+{
+    $path = admin_log_export_job_marker_path();
+    $size = @filesize($path);
+    if (!is_int($size) || $size < 2 || $size > 512) {
+        return ['enabled' => false, 'next_at' => null, 'state' => 'idle'];
+    }
+    $marker = json_decode((string) @file_get_contents($path), true);
+    if (!is_array($marker)
+        || preg_match('/^[a-f0-9]{32}$/D', (string) ($marker['job_id'] ?? ''))
+            !== 1) {
+        return ['enabled' => false, 'next_at' => null, 'state' => 'idle'];
+    }
+    return [
+        'enabled' => true,
+        'next_at' => max(0, (int) ($marker['next_run_at'] ?? time())),
+        'state' => 'running',
+    ];
+}
+
+/**
+ * Return the first active job through the shared request-scheduler seam.
+ *
+ * @param float|null $deadline Optional monotonic processing deadline.
+ * @return array{ok:bool,busy?:bool,done?:bool,has_more?:bool,job_id?:string,rows_written?:int,reason?:string} Bounded owner progress receipt.
+ */
+function admin_log_export_jobs_maintenance_run(
+    ?float $deadline = null,
+): array {
+    foreach (admin_log_export_job_prune() as $state) {
+        if (!in_array(
+            (string) ($state['status'] ?? ''),
+            ['queued', 'building', 'verifying', 'assembling', 'hashing', 'publishing', 'retrying'],
+            true,
+        )) {
+            continue;
+        }
+        return admin_log_export_job_process_one(
+            (string) $state['id'],
+            $deadline,
+        );
+    }
+    $marker = admin_log_export_jobs_scheduler_status();
+    if (!empty($marker['enabled'])) {
+        $markerPath = admin_log_export_job_marker_path();
+        $markerData = json_decode((string) @file_get_contents($markerPath), true);
+        $markerId = is_array($markerData)
+            ? (string) ($markerData['job_id'] ?? '')
+            : '';
+        if ($markerId !== '') {
+            admin_log_export_job_marker_clear($markerId);
+        }
+    }
+    return ['ok' => true, 'done' => true, 'has_more' => false];
+}

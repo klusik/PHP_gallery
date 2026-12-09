@@ -906,8 +906,11 @@ function cms_app_linking_start(): void
                 $scope = $pendingConsent['scope'];
                 $outcome = 'consent_page_restored';
             } else {
+                // An ordinary page open has no request to claim and is not a
+                // failed pairing attempt. Keep the claim-specific diagnostic
+                // for POSTs that actually submit a missing or altered handle.
                 $outcome = $reference === null
-                    ? 'browser_request_missing' : 'claim_page_rendered';
+                    ? 'browser_page_opened' : 'claim_page_rendered';
             }
             return;
         }

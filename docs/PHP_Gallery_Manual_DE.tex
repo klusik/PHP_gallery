@@ -68,7 +68,7 @@
 
 % Ausgabenmetadaten stehen hier, damit eine Versionsaktualisierung nur eine
 % Versionsänderung benötigt.
-\newcommand{\version}{1.11.2}
+\newcommand{\version}{1.11.3}
 \newcommand{\manualdate}{9.~Dezember~2026}
 
 \hypersetup{
@@ -3484,6 +3484,15 @@ Ein Albumwechsel erhält diese Angaben; ein Wechsel der~genehmigten aktiven
 Verbindung setzt den~Fotofehlerüberblick zurück.
 Die Qt-Supportdiagnose zeigt während der Wartezeit die aktuelle Updatephase,
 ihre bisherige Dauer und den zuletzt beobachteten Netzwerk- oder Installationsschritt.
+Der Offline-Supportbericht behält die letzten Ergebnisse des Updatehelfers
+auch nach einem Neustart von WinApp. Er zeigt die Prüfung des Installers,
+die letzte Phase und verfügbare Fehlercodes von Setup oder Windows.
+Sobald WinApp beendet und die aktuelle Installation geprüft ist, kann Setup
+einen älteren Laufzeitordner vor dem Update unter einem separaten Namen
+aufbewahren.
+Falls das Update aus WinApp 2.2.1 vor dem Start des Installers abbricht,
+beenden Sie WinApp auch im Infobereich. Führen Sie den geprüften Installer
+der neueren Version im vorhandenen Installationsordner aus.
 Qt kann während der Bereinigung eines älteren privaten Downloads geschlossen
 werden. Ein späterer Download prüft ältere markierte Ordner. Ein bereits extern
 geöffneter Installer bleibt verfügbar.
@@ -8473,8 +8482,8 @@ Reparaturweg in großem Umfang.
 \index{k00154@kanonische URL}
 
 Der Wartungsbereich enthält einen optionalen, standardmäßig aktivierten
-öffentlichen SEO-Anfrageschutz. Für anonyme öffentliche GET-Anfragen hält er je
-Route eine ausdrückliche Positivliste von Abfrageparametern. Bekannte
+öffentlichen SEO-Anfrageschutz. Für anonyme öffentliche GET- und HEAD-Anfragen
+hält er je Route eine ausdrückliche Positivliste von Abfrageparametern. Bekannte
 Analyseparameter wie UTM-Felder und übliche Anzeigenklickkennungen werden
 ignoriert, weil sie den dargestellten Inhalt nicht verändern. Unerwartete
 Parameter werden vor dem normalen öffentlichen Renderer mit 404,
@@ -8487,11 +8496,25 @@ Uploadautomatisierung, Galeriemigrationsempfänger und Wartungs-Cron-Endpunkt
 liegen außerhalb dieses öffentlichen Abfrageschutzes. Angemeldete
 Administratoren sind ebenfalls ausgenommen, damit
 Diagnose-/Administrationsabläufe nicht von öffentlichen Crawlerregeln blockiert
-werden. Die Protokollierung abgelehnter Abfragen ist unabhängig aktivierbar und
-je UTC-Tag stichprobenbegrenzt, damit eine Crawlerflut das
-Administrationsprotokoll nicht füllt. Derselbe Dienst liefert kanonische
-Ersatz-URLs, wenn eine öffentliche Seite noch kein eigenes kanonisches Tag
-ausgegeben hat.
+werden. Die Tag-Seitennummerierung akzeptiert genau einen kanonischen
+Dezimalwert für \codeword{tag\_gallery\_page} von~1 bis~1.000.000. Seite~1
+lässt den Parameter weg; kanonische URLs späterer Seiten enthalten ihre
+effektive Seitennummer. Werte über der letzten Seite werden auf die letzte
+effektive Seite begrenzt. Bei deaktivierter Seitennummerierung verwendet die
+vollständige Tag-Liste die Basis-Canonical-URL. Ungültige oder wiederholte
+Seitenschlüssel werden abgelehnt.
+Derselbe Dienst liefert kanonische Ersatz-URLs, wenn eine öffentliche Seite
+noch kein eigenes kanonisches Tag ausgegeben hat.
+
+Wenn Ablehnungszusammenfassungen aktiviert sind, werden erwartete Ablehnungen
+mit dem Schweregrad \codeword{info} und festen Ursachencodes erfasst. Der
+gemeinsame Incident-Dienst aggregiert sie und veröffentlicht höchstens einen
+Protokolleintrag pro Richtlinienbereich in 24~Stunden. Dashboard-Zählungen
+sind Untergrenzen, da konkurrierende oder nicht verfügbare Checkpoints
+Beobachtungen zusammenfassen können. Das Dashboard zeigt Zählungen nach
+Ursache; Zusammenfassungen erscheinen in den Admin-Protokollen. Beim
+Deaktivieren werden diese Beobachtungen unterdrückt. Abfragezeichenfolgen und
+Werte der Besucher werden nicht gespeichert.
 
 \subsection{Datenbankwartung}
 
@@ -8839,7 +8862,7 @@ Eignung, keine sofortige Löschung. Das bestehende ZIP-Kapazitätslimit bleibt;
 eine globale Cache-Quote wird nicht eingeführt. Aktive Inventarjournale werden
 nicht zu den gemessenen Nutzdaten gezählt.
 
-Shared-Hosting-Anbieter wie WEDOS können \codeword{disk_free_space()} sperren.
+Bei Shared Hosting kann \codeword{disk_free_space()} deaktiviert sein.
 Die automatische Bereinigung arbeitet mit ausdrücklich unbekannter freier
 Kapazität, erfolgreich geschriebenen Scheduler- und Kandidaten-Checkpoints und
 denselben Journalgrenzen weiter. Gemessene Kapazität unter 16~MiB blockiert neue
@@ -8969,10 +8992,12 @@ und Anzahl der Vorkommen. Der aufgeklappte Ereignisname enthält IDs,
 Anfrage-/Routenmetadaten, erstes und letztes Vorkommen sowie einzelne
 Gruppenmitglieder; das Codesymbol neben einer Meldung öffnet den strukturierten
 Kontext. Kopier- und Downloadsymbole besitzen beschreibende Tooltips und
-zugängliche Namen. Zeilenaktionen exportieren einen Eintrag oder die gesamte
-angezeigte Gruppe; innerhalb der Gruppe lassen sich einzelne Mitglieder
-kopieren, speichern und auswählen. Jeder Export enthält den vollständigen
-Diagnosetext und Kontext.
+zugängliche Namen. Zeilenaktionen können einen Eintrag oder die gesamte
+angezeigte Gruppe speichern; innerhalb der Gruppe lassen sich einzelne Mitglieder kopieren,
+speichern und auswählen. Vollständige Rohdatenexporte behalten die gewählten
+Datensätze und ihren Kontext. Die separate
+\ui{Diagnoseübersicht herunterladen} ist begrenzt und stichprobenbasiert; sie
+enthält nicht jeden Datensatz.
 
 Die Suche umfasst Ereignisnamen, Meldungen, JSON-Kontext
 und~Anfrage-/Routenmetadaten. Eine Zeile mit~\ui{Treffer in~den~Details} passt
@@ -9002,12 +9027,38 @@ UTF-8-TXT-Datei. Eine ausgewählte Gruppe umfasst alle Vorkommen, auch noch nich
 geladene; zusätzlich ausgewählte Mitglieder erscheinen nur einmal. \ui{Alle
 gefilterten} exportiert passende Rohereignisse aller Seiten in der gewählten
 Zeitreihenfolge. Filterung oder Seitenwechsel löschen die Auswahl beim Ersetzen
-der Zeilen. PHP liest große Exporte stapelweise; Kopieren benötigt den
-vollständigen gewählten Text im Browserspeicher, daher empfiehlt sich für
-umfangreiche Verläufe das Speichern. Ohne Zwischenablagezugriff markiert ein
-Dialog den vollständigen Text zum manuellen Kopieren. TXT-Downloads
-funktionieren auch ohne JavaScript; der bisherige vollständige
-CSV/JSON-ZIP-Export bleibt verfügbar.
+der Zeilen. Die gewöhnlichen TXT- und CSV/JSON-ZIP-Routen verarbeiten Datensätze in
+begrenzten Stapeln, halten bei großen Verläufen aber weiterhin eine einzelne
+HTTP-Anfrage offen. Auch das Kopieren benötigt den vollständigen gewählten Text
+im Browserspeicher. Für eine schnelle Supportweitergabe wählen Sie \ui{Ausgewählte},
+\ui{Diese Seite} oder \ui{Alle gefilterten} und verwenden
+\ui{Diagnoseübersicht herunterladen}. Die Übersicht nennt jede passende
+Gruppe, ihre
+Gesamtzahl und Zeitspanne sowie bis zu vier aktuelle repräsentative Einträge je
+Gruppe. Der Bericht ist als Stichprobe gekennzeichnet, nennt die Anzahl
+enthaltener Einträge und beansprucht keine Vollständigkeit. Er ist auf 16 MiB
+begrenzt. Nachrichten sind auf 1024 Zeichen und Kontext je Stichprobe auf
+4096 Byte begrenzt. Zugangsdatenähnliche Werte werden geschwärzt, verschachtelter
+Kontext wird begrenzt; rohes SQL, private Pfade und Zugangsdaten werden nicht
+ausgegeben. Angezeigte Vorfallzahlen sind Untergrenzen: Checkpoint-Stichproben,
+Sperrkonflikte, Schreibfehler und Unterbrechungen können Lücken hinterlassen.
+Ohne Zwischenablage markiert ein Dialog den gewählten Text zum manuellen
+Kopieren. TXT-Downloads funktionieren auch ohne JavaScript.
+
+Für große Verläufe verwendet der vollständige TXT-Export einen fortsetzbaren
+Auftrag über die bestehende Admin-Protokollroute. Wählen Sie \ui{Ausgewählte},
+\ui{Diese Seite} oder \ui{Alle gefilterten}; der Bereich Ausgewählte nimmt
+Einträge und Gruppen an, die Seiten- und Filterbereiche folgen der aktuellen
+Seite beziehungsweise den Filtern. Es läuft jeweils nur ein Auftrag; eine
+Auswahl umfasst höchstens 500 Einträge oder Gruppen, und bis zu drei private
+Auftragsdateien bleiben erhalten. Die Admin-Protokollansicht zeigt Fortschritt
+und Status. Den Status kann nur der
+angemeldete Administrator sehen, der den Auftrag gestartet hat; die TXT-Datei
+kann erst nach Prüfung des erfassten Datensatzes und der Dateiintegrität von
+diesem Eigentümer heruntergeladen werden. Ein geänderter Datensatz lässt den
+Auftrag fehlschlagen, statt eine nicht passende Datei bereitzustellen. Private Auftragsdateien bleiben 24 Stunden erhalten
+und werden danach bereinigt. Große CSV/JSON-ZIP-Exporte bleiben einzelne
+Anfragen; verwenden Sie für sehr große Verläufe den fortsetzbaren TXT-Export.
 
 Alltägliche Verwaltungsarbeit erzeugt einen nützlichen Verlauf: Uploads,
 Galerieänderungen, Sicherheitsentscheidungen, Wartungsergebnisse, Warnungen und
@@ -9017,6 +9068,16 @@ welche Anfrage beteiligt war. Auf einer aktiven Installation wächst die Tabelle
 normalerweise stark. Version~\version{} behandelt Protokollpflege daher als
 eigene ausdrückliche Wartungsaufgabe, statt allgemeine Datenbankbereinigung
 unerwartet Auditverlauf entfernen zu lassen.
+
+Aktuelle Vorfallübersichten zeigen
+den bestätigten Checkpoint neben historischen Zeilen. Beobachtete Zahlen sind
+Untergrenzen, weil parallele Anfragen, Sperrkonflikte, Speicherfehler und
+Unterbrechungen Lücken hinterlassen können. Nur eine bestätigte Live-Prüfung
+kann Erholung zeigen; bloße Ruhe schließt einen Vorfall nicht. Protokollzeilen
+können denselben kumulativen Snapshot wiederholen; wiederholte Einträge dürfen
+nicht addiert werden. Erwartete
+Sicherheitsablehnungen erscheinen als abgetastete Informationssummen;
+erfolgreiche Papierkorbaktionen behalten einzelne Auditzeilen.
 
 Die Administrationsprotokollansicht kann einzelne Einträge zeigen oder
 wiederholte Ereignisse zusammenfassen. Eine Gruppe kann wiederholte
@@ -9056,6 +9117,29 @@ durch die ausdrückliche Aufbewahrungsrichtlinie ausgewählten älteren Verlauf.
 Beide zusammen bieten dem Betreiber eine durchgehende Aufzeichnung und
 erleichtern die Untersuchung einer wiederhergestellten Installation nach
 Aktualisierung, Migration oder unerwartetem Ereignis.
+\paragraph{Aufbewahrungs- und Bereinigungsrichtlinie.}
+Unter \ui{Wartung und Archive} sind die Aufbewahrung aktiver Protokolle,
+die Verarbeitung abgelaufener Live-Zeilen und die Aufbewahrung fertiger Archive
+genau getrennte Einstellungen. Der Live-Verlauf bleibt 2, 7, 30 oder 90~Tage
+oder \emph{Für immer} erhalten. Abgelaufene Zeilen werden standardmäßig als ZIP
+archiviert. Die separate Wahl \ui{Ohne Archiv löschen} entfernt abgelaufene
+Datenbankzeilen ohne ein Archiv zu erstellen; sie ist unumkehrbar und muss beim
+erstmaligen Aktivieren ausdrücklich bestätigt werden. Ein Archivfehler ändert
+diese Richtlinie niemals automatisch. Die automatische Bereinigung fertiger
+ZIPs ist standardmäßig mit 30~Tagen aktiviert; verfügbar sind 7, 14, 30, 60, 90,
+180~Tage oder \emph{Für immer}. Die Frist beginnt mit der erfolgreichen
+Veröffentlichung des Archivs. Unbekannte oder nicht verifizierte Daten sowie
+für die Wiederherstellung benötigte Archive bleiben erhalten.
+
+Der Wartungsbereich zeigt erfasste fertige ZIPs, aktive und verwaiste
+Arbeitsdateien, unbekannte Daten, Bereinigungseignung, bestätigte Löschungen,
+Rückstand, aktuelle Phase, nächste Prüfung und den Grund für eine sichere
+Zurückstellung. Die Dateiinventur ist begrenzt und kann während ihrer Fortsetzung
+als unvollständig markiert sein. \ui{Sichere Bereinigung starten} befolgt dieselben
+Aufbewahrungs- und Sicherheitsregeln wie die automatische Wartung und umgeht
+sie nicht. Datenbank und Archivdateien gehören in abgestimmte Sicherungen.
+Unbekannte Arbeitsdateien niemals allein anhand des Dateinamens löschen.
+
 \subsection{Vollständige aktuelle Funktionsreferenz}
 \label{sec:complete-feature-reference}
 \index{f00113@Funktionsreferenz}

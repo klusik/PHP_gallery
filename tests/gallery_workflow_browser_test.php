@@ -168,6 +168,110 @@ try {
         (int) $statement->fetchColumn() === 1,
         'Browser recoverable delete and restore ledger mismatch.',
     );
+
+    // Own a small anonymous tag result set after the authenticated workflow has
+    // completed. Browser edited 2 sorts before the seeded Seed gallery.
+    $seed = json_decode(
+        (string) file_get_contents($directory . '/seed.json'),
+        true,
+        512,
+        JSON_THROW_ON_ERROR,
+    );
+    $tagSlug = 'seo-tag-' . $token;
+    $pdo->prepare(
+        'INSERT INTO tags (name, slug, media_type, created_at, updated_at) '
+            . "VALUES ('SEO pagination fixture', ?, 'image', NOW(), NOW())",
+    )->execute([$tagSlug]);
+    $tagId = (int) $pdo->lastInsertId();
+    $tagLink = $pdo->prepare(
+        'INSERT INTO gallery_tags (gallery_id, tag_id) VALUES (?, ?)',
+    );
+    foreach ([(int) $rows[0]['id'], (int) $seed['root_id']] as $galleryId) {
+        $tagLink->execute([$galleryId, $tagId]);
+    }
+    $saveSetting = $pdo->prepare(
+        'INSERT INTO app_settings (setting_key, setting_value, updated_at) '
+            . 'VALUES (?, ?, NOW()) ON DUPLICATE KEY UPDATE '
+            . 'setting_value = VALUES(setting_value), updated_at = NOW()',
+    );
+    foreach ([
+        'pagination_enabled' => '1',
+        'pagination_columns' => '1',
+        'pagination_rows' => '1',
+        'tag_page_gallery_grid_columns' => '1',
+        'tag_page_gallery_grid_rows' => '1',
+    ] as $key => $value) {
+        $saveSetting->execute([$key, $value]);
+    }
+    $endpoint = (string) json_decode(
+        (string) file_get_contents($directory . '/endpoint.json'),
+        true,
+        512,
+        JSON_THROW_ON_ERROR,
+    )['url'];
+    $runSeoBrowser = static function (string $mode) use (
+        $directory,
+        $endpoint,
+        $tagSlug,
+        $rows,
+        $seed,
+        $browser,
+    ): string {
+        $seoBrowserLog = $directory . '/seo-tag-pagination-' . $mode . '.log';
+        $seoProcess = proc_open(
+            [
+                (string) (getenv('GALLERY_WORKFLOW_NODE') ?: 'node'),
+                __DIR__ . '/seo_tag_pagination_browser.mjs',
+                $endpoint,
+                $tagSlug,
+                (string) $rows[0]['id'],
+                (string) $seed['root_id'],
+                $browser,
+                $mode,
+            ],
+            [
+                0 => ['pipe', 'r'],
+                1 => ['file', $seoBrowserLog, 'w'],
+                2 => ['file', $seoBrowserLog, 'a'],
+            ],
+            $seoPipes,
+            dirname(__DIR__),
+            null,
+            ['bypass_shell' => true],
+        );
+        check(is_resource($seoProcess), 'SEO pagination browser runner unavailable.');
+        fclose($seoPipes[0]);
+        $seoStatus = proc_close($seoProcess);
+        $seoOutput = (string) @file_get_contents($seoBrowserLog);
+        $seoFailure = '';
+        foreach (explode("\n", $seoOutput) as $line) {
+            if (preg_match(
+                '/^BROWSER FAIL SEO tag pagination [a-zA-Z0-9 .:_()-]{1,300}$/D',
+                trim($line),
+            ) === 1) {
+                $seoFailure = trim($line);
+                break;
+            }
+        }
+        check(
+            $seoStatus === 0
+                && str_contains($seoOutput, 'BROWSER PASS SEO tag pagination '),
+            'Anonymous generated tag pagination browser regression failed.'
+                . ($seoFailure !== '' ? ' ' . $seoFailure : ''),
+        );
+        return $seoOutput;
+    };
+    $enabledOutput = $runSeoBrowser('enabled');
+    check(
+        str_contains($enabledOutput, 'generated next link'),
+        'Enabled tag pagination must exercise its generated next link.',
+    );
+    $saveSetting->execute(['pagination_enabled', '0']);
+    $disabledOutput = $runSeoBrowser('disabled');
+    check(
+        str_contains($disabledOutput, 'pagination disabled canonical'),
+        'Disabled tag pagination must canonicalize to the base tag URL.',
+    );
     echo "PASS gallery workflow browser database and sidecar postconditions\n";
 } catch (Throwable $exception) {
     // Assertions use authored labels. Database exceptions may contain private

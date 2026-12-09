@@ -99,6 +99,7 @@ function cms_initialize_request(?Request $request = null): string
             (string) ($_SERVER['REQUEST_URI'] ?? ''),
             (string) ($_SERVER['REMOTE_ADDR'] ?? ''),
             (string) ($_SERVER['HTTP_USER_AGENT'] ?? ''),
+            (string) ($_SERVER['QUERY_STRING'] ?? ''),
         );
         cms_apply_seo_request_guard_decision($seoDecision);
     }

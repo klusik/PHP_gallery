@@ -10,6 +10,54 @@ selection. Root CI-first rules override example commands; do not run local test
 loops by default. Cover behavior with focused existing owners where practical;
 require a browser/database only when the behavior needs one.
 
+## Workload class and fixture admission
+
+Every test owner and its effective children inherit one central audit
+classification: source/unit contract, functional/integration regression, or
+capacity/stress/soak/benchmark. State the owner, purpose and admission profile
+at the central registry; do not create a second filename list in a workflow.
+Audit discovery and wrapper tests must inspect effective execution, including
+recursive discovery, delegates, process children and build/install tools.
+Unknown, contradictory or unauthorized workload admission is a contract failure.
+
+Keep the ordinary FULL path representative and bounded while preserving real
+production entrypoints and required behavior. A short regression does not use
+mocks in place of required database, filesystem, HTTP, process, authorization,
+integrity or recovery behavior. Preserve exact identity checks, failure
+backoff, idempotence, negative cases and security boundaries.
+
+Large datasets, repeated timing samples, soak loops and resource-limit probes
+belong in explicit capacity profiles. For Admin log archive and export work,
+keep the full-scale test files and all important assertions intact; ordinary
+invocation is the short regression variant, while `--capacity` is admitted only
+by central `log-archive-capacity` or `log-export-capacity`. Keep both paths on
+the same production entrypoints and as much of the same fixture infrastructure
+as practical. Do not infer the archive and export regression sizes from one
+another; derive each from its actual boundaries. Do not nest or indirectly
+invoke a capacity path from an ordinary owner.
+
+Capacity selection is based on immutable base/candidate impact and the owning
+dependency contract. Relevant or unclear impact requires the applicable
+capacity run; unrelated changes need an authenticated `not_applicable`
+decision, which is not PASS, SKIP or a waiver. Keep the candidate, base, test
+inventory, platforms, audit policy and original results together in immutable
+evidence. Do not reuse stale, incomplete or unbound evidence. Cost exceptions
+require owner-reviewed measurements and justification; watchdog increases
+alone are not justification.
+
+Admission regressions must prove the policy is enforced against effective
+execution, including an unclassified or renamed capacity test, direct and
+wrapper/nested invocation from an ordinary profile, duplicate qualification,
+and a relevant capacity run that is skipped, fails or has stale evidence.
+Changing only a test's label or making its profile optional must not satisfy
+the contract.
+
+For other PHP, Node, Chromium, WinApp, build/install and benchmark owners,
+classify from actual workload and assertions. Preserve bounded functional,
+security and compatibility tests even when they take time. Move or re-profile
+only a workload whose purpose and execution are genuinely capacity, stress,
+soak or benchmark; length by itself is insufficient.
+
 ## WinApp Qt-only tests
 
 WinApp has one desktop GUI: Qt/PySide6. Remove discovered retired Tk fixtures,

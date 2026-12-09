@@ -195,9 +195,15 @@ check(
 check(
     php_source_contains(
         $runnerSource,
-        "[PHP_BINARY, __DIR__ . '/audit.php', '--suite=php-regression']",
-    ) && php_source_contains($runnerSource, "putenv('GALLERY_WORKFLOW_REQUIRED=1')"),
-    'The disposable PHP-only mode must require the fixture and use the central suite.',
+        "elseif (\$mode === '--audit-php-regression' || \$capacitySuite !== null) {"
+            . " putenv('GALLERY_WORKFLOW_REQUIRED=1');"
+            . " \$suite = \$capacitySuite ?? 'php-regression';"
+            . " \$stage = 'central ' . \$suite . ' suite';"
+            . " \$fixture->run([PHP_BINARY, __DIR__ . '/audit.php', '--suite=' . \$suite],"
+            . " GALLERY_WORKFLOW_CENTRAL_AUDIT_TIMEOUT_SECONDS, \$stage);",
+    ) && php_source_contains($runnerSource, "'--log-capacity=archive' => 'log-archive-capacity'")
+        && php_source_contains($runnerSource, "'--log-capacity=export' => 'log-export-capacity'"),
+    'PHP-only and explicit capacity modes must require the disposable fixture and select their respective central suites.',
 );
 check(
     php_source_contains(
@@ -212,7 +218,7 @@ check(
 );
 check(
     php_source_contains($mysqlSource, "\$mode === '--development' ? 540 : 1320"),
-    'Development and non-development workflow modes require their full timeout budgets.',
+    'Development and routine workflow modes must retain their bounded child budgets.',
 );
 
 echo

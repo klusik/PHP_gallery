@@ -40,6 +40,9 @@ declare(strict_types=1);
 namespace Gallery\Models;
 
 use InvalidArgumentException;
+use PDO;
+use PDOException;
+use Throwable;
 use function Gallery\Core\db;
 
 /**
@@ -62,6 +65,27 @@ const TELEMETRY_MODEL_DEFAULT_DELETE_BATCH = 2000;
  * historical 999-variable ceiling and MySQL/MariaDB prepared-statement limits.
  */
 const TELEMETRY_MODEL_QUERY_METRIC_BATCH_ROWS = 64;
+
+/**
+ * Bound retries for a telemetry statement known to have rolled back.
+ * Type: integer.
+ * Units: total execute attempts for one atomic batch statement.
+ * Scope: database-query telemetry UPSERT only.
+ * Consumers: telemetry_model_upsert_db_query_metric_aggregates().
+ * Rationale: one retry can recover a transient InnoDB deadlock without replaying
+ * earlier committed batches or extending a foreground request without bound.
+ */
+const TELEMETRY_MODEL_QUERY_METRIC_MAX_ATTEMPTS = 2;
+
+/**
+ * Bound the pause before retrying a rolled-back telemetry statement.
+ * Type: integer.
+ * Units: microseconds.
+ * Scope: database-query telemetry UPSERT only.
+ * Consumers: telemetry_model_upsert_db_query_metric_aggregates().
+ * Rationale: yield briefly after a known lock conflict while limiting request-tail cost.
+ */
+const TELEMETRY_MODEL_QUERY_METRIC_RETRY_DELAY_US = 5000;
 
 /**
  * Bound the default hourly table cardinality report to its busiest metrics.
@@ -1890,11 +1914,43 @@ function telemetry_model_upsert_db_query_metric_aggregate(array $params): void
 }
 
 /**
+ * Return whether a telemetry UPSERT failed with a known rollback and no open transaction.
+ *
+ * @param PDOException $exception PDO failure raised by one telemetry statement.
+ * @param PDO $pdo Connection used by that statement.
+ * @return bool True only for MySQL/MariaDB deadlock or lock-timeout rollbacks
+ *     when the connection is in autocommit mode; false for ambiguous failures.
+ */
+function telemetry_model_query_metric_failure_is_retryable(
+    PDOException $exception,
+    PDO $pdo,
+): bool {
+    try {
+        if ($pdo->inTransaction()) {
+            return false;
+        }
+    } catch (Throwable) {
+        return false;
+    }
+
+    $errorInfo = $exception->errorInfo;
+    $sqlState = is_array($errorInfo) && is_string($errorInfo[0] ?? null)
+        ? $errorInfo[0]
+        : (is_string($exception->getCode()) ? $exception->getCode() : '');
+    $driverCode = is_array($errorInfo) && is_numeric($errorInfo[1] ?? null)
+        ? (int) $errorInfo[1]
+        : 0;
+
+    return $sqlState === '40001' || in_array($driverCode, [1205, 1213], true);
+}
+
+/**
  * Persist bounded groups of privacy-safe hourly database query aggregates.
  *
  * Each statement adds every supplied count/sum and retains the greatest latency.
- * No transaction or retry is introduced: an execution failure propagates to the
- * existing fail-open observer; earlier completed batches remain persisted.
+ * One retry is limited to a known InnoDB lock/deadlock rollback on the exact
+ * statement; ambiguous outcomes propagate to the fail-open observer. Earlier
+ * completed batches are never replayed.
  * @param list<array{0:string,1:string,2:string,3:string,4:string,5:int,6:int,7:int,8:int,9:int,10:int,11:int,12:string}> $rows Ordered aggregate rows: bucket, route,
  *   operation, table, fingerprint, query/failed/slow counts, latency sum/max,
  *   returned/affected sums and update time. An empty list performs no SQL.
@@ -1911,7 +1967,8 @@ function telemetry_model_upsert_db_query_metric_aggregates(array $rows): void
         }
     }
     foreach (array_chunk($rows, TELEMETRY_MODEL_QUERY_METRIC_BATCH_ROWS) as $batch) {
-        $stmt = db()->prepare('INSERT INTO telemetry_db_query_metrics (
+        $pdo = db();
+        $sql = 'INSERT INTO telemetry_db_query_metrics (
         bucket_start, route_name, operation, table_name, query_fingerprint, query_count, failed_count,
         slow_count, latency_ms_sum, latency_ms_max, rows_returned_sum, rows_affected_sum, updated_at
     ) VALUES ' . implode(', ', array_fill(0, count($batch),
@@ -1924,12 +1981,33 @@ function telemetry_model_upsert_db_query_metric_aggregates(array $rows): void
         latency_ms_max = GREATEST(latency_ms_max, VALUES(latency_ms_max)),
         rows_returned_sum = rows_returned_sum + VALUES(rows_returned_sum),
         rows_affected_sum = rows_affected_sum + VALUES(rows_affected_sum),
-        updated_at = VALUES(updated_at)');
+        updated_at = VALUES(updated_at)';
         $params = [];
         foreach ($batch as $row) {
             array_push($params, ...$row);
         }
-        $stmt->execute($params);
+        $attempt = 0;
+        while (true) {
+            // Preparing is not retried: only a failed atomic execute can establish
+            // that MySQL/MariaDB rolled this exact batch back.
+            $stmt = $pdo->prepare($sql);
+            try {
+                $stmt->execute($params);
+                break;
+            } catch (PDOException $exception) {
+                $attempt++;
+                if (
+                    $attempt >= TELEMETRY_MODEL_QUERY_METRIC_MAX_ATTEMPTS
+                    || !telemetry_model_query_metric_failure_is_retryable(
+                        $exception,
+                        $pdo,
+                    )
+                ) {
+                    throw $exception;
+                }
+                usleep(TELEMETRY_MODEL_QUERY_METRIC_RETRY_DELAY_US);
+            }
+        }
     }
 }
 

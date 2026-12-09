@@ -42,6 +42,17 @@ use function Gallery\Core\e;
 use function Gallery\Services\t;
 
 /**
+ * Emit the tag page's escaped canonical URL for the shared layout head.
+ *
+ * @param string $canonicalUrl Server-generated canonical tag URL.
+ * @return void Writes one escaped canonical link element.
+ */
+function view_render_public_tag_canonical_link(string $canonicalUrl): void
+{
+    echo '<link rel="canonical" href="' . e($canonicalUrl) . '">' . "\n";
+}
+
+/**
  * Render the public tag landing page body.
  *
  * @param array{title?:string,breadcrumbs?:array{

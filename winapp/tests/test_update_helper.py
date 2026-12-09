@@ -7,6 +7,7 @@
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 """Verify update control without installing software or prompting for UAC."""
+import ctypes
 from dataclasses import replace
 from dataclasses import asdict
 import hashlib
@@ -19,7 +20,7 @@ import time
 import types
 import unittest
 from collections.abc import Iterator
-from typing import BinaryIO, TextIO
+from typing import Any, BinaryIO, TextIO
 from unittest import mock
 
 try:
@@ -39,6 +40,9 @@ except ImportError:
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from uploader import update_helper as helper
+
+# ctypes does not export the byref argument carrier as a named public type.
+NativeByReference = type(ctypes.byref(ctypes.c_int()))
 
 # Purpose: Make the source mutation visible to nanosecond file metadata checks.
 # Type: int. Units: nanoseconds. Scope: one staging race regression fixture.
@@ -137,10 +141,14 @@ class UpdateHelperTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
-        self.env = mock.patch.dict(helper.os.environ, {"LOCALAPPDATA": str(self.root)})
+        self.env = mock.patch.dict(helper.os.environ, {
+            "LOCALAPPDATA": str(self.root), "APPDATA": str(self.root),
+        })
         self.env.start()
         self.addCleanup(self.env.stop)
         self.session = helper.updates_root() / ("a" * 32)
+        self.profile = self.root / helper.APP_PROFILE_NAME
+        self.profile.mkdir()
         self.session.mkdir(parents=True)
         self.setup = self.session / "setup.exe"
         self.setup.write_bytes(b"verified setup")
@@ -172,6 +180,81 @@ class UpdateHelperTests(unittest.TestCase):
             for path in runtime.rglob("*") if path.is_file()
         }
         return executable, content
+
+    def _make_process_probe_backend(
+        self,
+        *,
+        entries: tuple[tuple[int, str] | None, ...],
+        open_results: tuple[int, ...],
+        query_succeeds: bool,
+        image_path: str,
+        wait_results: tuple[int, ...],
+    ) -> tuple[helper.WindowsBackend, types.SimpleNamespace]:
+        """Build a Windows process API double with controlled race evidence.
+
+        Args:
+            entries (tuple[tuple[int, str] | None, ...]): First process entry
+                for each consecutive Tool Help snapshot, or no entry.
+            open_results (tuple[int, ...]): Native process handles or open failures.
+            query_succeeds (bool): Whether the exact opened handle yields its path.
+            image_path (str): Process image path returned by successful queries.
+            wait_results (tuple[int, ...]): Same-handle lifetime statuses in call order.
+        Returns:
+            tuple[WindowsBackend, SimpleNamespace]: Backend and inspectable native
+                API mocks for exact call assertions.
+        """
+        snapshots = tuple(100 + index for index in range(len(entries)))
+        snapshot_entries = dict(zip(snapshots, entries))
+
+        def process_first(snapshot: int, pointer: NativeByReference) -> bool:
+            """Populate the first snapshot entry or report an empty snapshot.
+
+            Args:
+                snapshot (int): Tool Help snapshot handle.
+                pointer (NativeByReference): PROCESSENTRY32W reference whose
+                    backing structure receives the configured PID and image name.
+            Returns:
+                bool: Whether this snapshot contains its configured first process.
+            """
+            candidate = snapshot_entries[snapshot]
+            if candidate is None:
+                return False
+            native_entry = getattr(pointer, '_obj')
+            native_entry.pid, native_entry.exe = candidate
+            return True
+
+        def query_image(
+            handle: int, flags: int, buffer: ctypes.Array,
+            length_pointer: NativeByReference,
+        ) -> bool:
+            """Return the configured image path for one active native handle.
+
+            Args:
+                handle (int): Open process handle supplied by the probe.
+                flags (int): Native image query flags.
+                buffer (ctypes.Array): Writable wchar array with the image in
+                    its string value after a successful query.
+                length_pointer (NativeByReference): DWORD reference for
+                    native character capacity or the returned character count.
+            Returns:
+                bool: Whether the process image path query succeeds.
+            """
+            if query_succeeds:
+                buffer.value = image_path
+            return query_succeeds
+
+        kernel = types.SimpleNamespace(
+            CreateToolhelp32Snapshot=mock.Mock(side_effect=snapshots),
+            Process32FirstW=mock.Mock(side_effect=process_first),
+            Process32NextW=mock.Mock(return_value=False),
+            OpenProcess=mock.Mock(side_effect=open_results),
+            WaitForSingleObject=mock.Mock(side_effect=wait_results),
+            QueryFullProcessImageNameW=mock.Mock(side_effect=query_image),
+            CloseHandle=mock.Mock(return_value=True),
+        )
+        backend = object.__new__(helper.WindowsBackend)
+        backend.kernel = kernel
+        return backend, kernel
 
     def test_stage_update_helper_runtime_copies_complete_onedir_tree(self) -> None:
         """Copy the executable, _internal and licenses without linking source files.
@@ -641,7 +724,79 @@ class UpdateHelperTests(unittest.TestCase):
         """
         backend = FakeBackend(running=True)
         with self.assertRaisesRegex(RuntimeError, "still running"):
-            helper.perform_update(self.ticket, backend, mock.Mock(), timeout=0)
+            helper.perform_update(
+                self.ticket, backend, mock.Mock(), timeout=0,
+                incident_profile=self.profile,
+            )
+        self.assertEqual(0, backend.installs)
+        self.assertEqual([], backend.restarts)
+
+    def test_native_probe_allows_same_handle_proven_exit_during_path_query(self) -> None:
+        """Treat a signaled exact handle as proof that its owner exited.
+
+        Returns:
+            None: A path-query failure is tolerated only after the same opened
+                process handle signals termination.
+        """
+        probe, kernel = self._make_process_probe_backend(
+            entries=((431, 'PHPGalleryUploader.exe'),),
+            open_results=(701,), query_succeeds=False,
+            image_path=str(self.installed),
+            wait_results=(helper.WAIT_TIMEOUT, helper.WAIT_OBJECT_0),
+        )
+        with mock.patch.object(
+            helper.ctypes, 'get_last_error', side_effect=(5, helper.ERROR_NO_MORE_FILES),
+            create=True,
+        ):
+            self.assertFalse(probe.target_running(str(self.installed)))
+        self.assertEqual([701, 701], [call.args[0] for call in kernel.WaitForSingleObject.call_args_list])
+        self.assertEqual([701, 100], [call.args[0] for call in kernel.CloseHandle.call_args_list])
+
+    def test_native_probe_retries_fresh_snapshot_after_vanished_pid(self) -> None:
+        """Accept absence only after a fresh complete snapshot omits the PID.
+
+        Returns:
+            None: ERROR_INVALID_PARAMETER for one enumerated PID never alone
+                authorizes Setup to replace the installed runtime.
+        """
+        probe, kernel = self._make_process_probe_backend(
+            entries=((432, 'PHPGalleryUploader.exe'), None),
+            open_results=(0,), query_succeeds=False,
+            image_path=str(self.installed), wait_results=(),
+        )
+        with mock.patch.object(
+            helper.ctypes, 'get_last_error',
+            side_effect=(helper.ERROR_INVALID_PARAMETER, helper.ERROR_NO_MORE_FILES),
+            create=True,
+        ):
+            self.assertFalse(probe.target_running(str(self.installed)))
+        self.assertEqual(2, kernel.CreateToolhelp32Snapshot.call_count)
+        self.assertEqual([100, 101], [call.args[0] for call in kernel.CloseHandle.call_args_list])
+
+    def test_native_live_target_path_remains_a_fail_closed_setup_refusal(self) -> None:
+        """Never enter setup while the exact matching process handle is live.
+
+        Returns:
+            None: A live image match remains a shutdown blocker and setup is untouched.
+        """
+        probe, _kernel = self._make_process_probe_backend(
+            entries=((433, 'PHPGalleryUploader.exe'),),
+            open_results=(703,), query_succeeds=True,
+            image_path=str(self.installed),
+            wait_results=(helper.WAIT_TIMEOUT, helper.WAIT_TIMEOUT),
+        )
+        backend = FakeBackend()
+        with (
+            mock.patch.object(
+                backend, 'target_running', side_effect=probe.target_running,
+            ),
+            mock.patch.object(helper, '_record_update_incident'),
+            self.assertRaisesRegex(RuntimeError, 'still running'),
+        ):
+            helper.perform_update(
+                self.ticket, backend, mock.Mock(), timeout=0,
+                incident_profile=self.profile,
+            )
         self.assertEqual(0, backend.installs)
         self.assertEqual([], backend.restarts)
 

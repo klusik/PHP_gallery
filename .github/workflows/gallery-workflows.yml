@@ -17,7 +17,7 @@
 # A separate advisory_macos dispatch runs only macOS packaging and cannot
 # publish the required aggregate or block the caller's integration.
 name: Isolated gallery workflows
-run-name: ${{ inputs.advisory_macos && format('Advisory macOS package {0}', inputs.checkout_ref) || 'Isolated gallery workflows' }}
+run-name: ${{ inputs.log_capacity != '' && format('Log capacity {0} {1}', inputs.log_capacity, inputs.checkout_ref) || inputs.advisory_macos && format('Advisory macOS package {0}', inputs.checkout_ref) || 'Isolated gallery workflows' }}
 
 # Entry points and typed inputs: these select when this workflow can run.
 on:
@@ -42,6 +42,13 @@ on:
       # Freeze the ancestor delta; unavailable history must block the audit.
       source_base:
         description: Immutable comparison base of that prepared candidate.
+        required: false
+        type: string
+        default: ''
+
+      # Separate manual workflow path for archive/export capacity qualification.
+      log_capacity:
+        description: Optional isolated archive/export capacity suite; leave empty for normal workflow.
         required: false
         type: string
         default: ''
@@ -70,6 +77,13 @@ on:
         type: string
         default: ''
 
+      # Separate reusable workflow path; empty preserves existing full/release behavior.
+      log_capacity:
+        description: Optional isolated archive/export capacity suite; empty for normal workflow.
+        required: false
+        type: string
+        default: ''
+
 # Default GITHUB_TOKEN scope. A job-level permissions block replaces this
 # default; permissions omitted from that block receive no access.
 permissions:
@@ -81,7 +95,7 @@ permissions:
 # Separate required qualification from advisory macOS concurrency so
 # an advisory dispatch cannot cancel the caller's required matrix.
 concurrency:
-  group: gallery-qualification-${{ github.workflow }}-${{ github.ref }}-${{ inputs.advisory_macos && 'macos-advisory' || 'required' }}
+  group: gallery-qualification-${{ github.workflow }}-${{ github.ref }}-${{ inputs.log_capacity != '' && format('log-capacity-{0}', inputs.log_capacity) || inputs.advisory_macos && 'macos-advisory' || 'required' }}
   cancel-in-progress: true
 
 # The helper actions use Node 24; node-version below selects the separate test runtime.
@@ -100,7 +114,7 @@ jobs:
   # Cheap read-only safety gate: confirm the exact checkout and canonical
   # generated-state freshness before expensive dependent coverage starts.
   preflight:
-    if: ${{ !inputs.advisory_macos }}
+    if: ${{ !inputs.advisory_macos && inputs.log_capacity == '' }}
     name: Read-only generated-state and source preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -191,7 +205,7 @@ jobs:
   # Whole-tree source policy has its own native owner. It can start without
   # waiting for generated-state preflight because it inspects source contracts.
   source-contracts:
-    if: ${{ !inputs.advisory_macos }}
+    if: ${{ !inputs.advisory_macos && inputs.log_capacity == '' }}
     # Static contracts read the exact candidate independently of generated data.
     name: Shared source contracts
     runs-on: ubuntu-24.04
@@ -243,7 +257,7 @@ jobs:
   # Run registered portable Node and WinApp fixtures once for this candidate.
   # Declared image/PDF dependencies make missing capabilities fail visibly.
   portable:
-    if: ${{ !inputs.advisory_macos }}
+    if: ${{ !inputs.advisory_macos && inputs.log_capacity == '' }}
     # Portable fixtures need no disposable DB or generated-state result; start
     # beside preflight so they cannot queue behind the twenty PHP shard jobs.
     name: Portable Node and WinApp
@@ -375,6 +389,13 @@ jobs:
     timeout-minutes: 10
     steps:
 
+      # Refuse a conflicting request before checkout or package work begins.
+      - name: Reject combined advisory and capacity modes
+        if: ${{ inputs.log_capacity != '' }}
+        run: |
+          echo '::error::Capacity and advisory macOS modes are mutually exclusive.' >&2
+          exit 1
+
       # Check out the selected snapshot; with.ref pins source identity where set.
       # with: controls checkout depth and whether Git credentials remain available.
       - uses: actions/checkout@v7.0.1
@@ -416,6 +437,211 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # Independent dispatch path for explicitly selected archive/export capacity.
+  # It shares neither the normal audit matrix nor the optional macOS job.
+  capacity-input-check:
+    if: ${{ inputs.log_capacity != '' }}
+    name: Validate isolated capacity dispatch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require an exact candidate, comparison base, and one workflow mode
+        env:
+          CAPACITY_OWNER: ${{ inputs.log_capacity }}
+          ADVISORY_MACOS: ${{ inputs.advisory_macos && '1' || '0' }}
+          CANDIDATE_SHA: ${{ inputs.checkout_ref }}
+          SOURCE_BASE: ${{ inputs.source_base }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${ADVISORY_MACOS}" == '1' ]]; then
+            echo '::error::Capacity and advisory macOS modes are mutually exclusive.' >&2
+            exit 1
+          fi
+          if [[ ! "${CAPACITY_OWNER}" =~ ^(archive|export|all)$ ]]; then
+            echo '::error::log_capacity must be archive, export, or all.' >&2
+            exit 1
+          fi
+          if [[ ! "${CANDIDATE_SHA}" =~ ^[a-f0-9]{40}$ ]]; then
+            echo '::error::Capacity dispatch requires the exact 40-character checkout_ref SHA.' >&2
+            exit 1
+          fi
+          if [[ ! "${SOURCE_BASE}" =~ ^[a-f0-9]{40}$ ]]; then
+            echo '::error::Capacity dispatch requires the exact 40-character source_base SHA.' >&2
+            exit 1
+          fi
+
+  # Each owner/engine pair has its own disposable database and immutable proof.
+  log-capacity:
+    needs: capacity-input-check
+    if: ${{ inputs.log_capacity != '' && !inputs.advisory_macos }}
+    name: Log capacity ${{ matrix.owner }} / ${{ matrix.engine.slug }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        owner: ${{ inputs.log_capacity == 'all' && fromJSON('["archive","export"]') || inputs.log_capacity == 'archive' && fromJSON('["archive"]') || fromJSON('["export"]') }}
+        engine:
+          - slug: mariadb-10-11
+            image: mariadb:10.11
+          - slug: mariadb-11-4
+            image: mariadb:11.4
+          - slug: mysql-8-4
+            image: mysql:8.4
+    services:
+      database:
+        image: ${{ matrix.engine.image }}
+        env:
+          MYSQL_ROOT_PASSWORD: gallery-workflow-disposable-ci-only
+          MYSQL_ROOT_HOST: '%'
+        ports:
+          - 13316:3306
+        options: --hostname gallery-workflow-ci
+    env:
+      GALLERY_WORKFLOW_ENABLE: disposable-only
+      GALLERY_WORKFLOW_DB_HOST: 127.0.0.1
+      GALLERY_WORKFLOW_DB_PORT: '13316'
+      GALLERY_WORKFLOW_DB_USER: gallery_workflow_runner
+      GALLERY_WORKFLOW_CI_DATABASE: ${{ matrix.engine.image }}
+      GALLERY_WORKFLOW_REQUIRED: '1'
+      GALLERY_WORKFLOW_CI_ROOT_PASSWORD: gallery-workflow-disposable-ci-only
+      GALLERY_SESSION_REQUIRED: '1'
+      PHP_GALLERY_BROWSER: disabled
+      GALLERY_WORKFLOW_BROWSER: disabled
+      GALLERY_WORKFLOW_BROWSER_REQUIRED: '0'
+      PHP_GALLERY_AUDIT_CANDIDATE: ${{ inputs.checkout_ref }}
+      PHP_GALLERY_SOURCE_BASE: ${{ inputs.source_base }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ inputs.checkout_ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify exact candidate and comparison base
+        env:
+          EXPECTED_SHA: ${{ inputs.checkout_ref }}
+          EXPECTED_BASE: ${{ inputs.source_base }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          [[ "${actual}" == "${EXPECTED_SHA}" ]]
+          git cat-file -e "${EXPECTED_BASE}^{commit}"
+          git merge-base --is-ancestor "${EXPECTED_BASE}" "${actual}"
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: pdo_mysql, pdo_sqlite, curl, gd, zip, dom, mbstring
+          ini-values: error_reporting=E_ALL, display_errors=On
+          coverage: none
+
+      - name: Run one registered log capacity owner
+        env:
+          CAPACITY_OWNER: ${{ matrix.owner }}
+        run: php scripts/gallery_workflow_ci.php "--log-capacity=${CAPACITY_OWNER}"
+
+      # Report the audit outcome and child status without forwarding fixture output.
+      - name: Show structured capacity failure details
+        if: failure()
+        env:
+          CAPACITY_OWNER: ${{ matrix.owner }}
+        shell: bash
+        run: |
+          if [[ -f cache/test-audit/latest.json ]]; then
+            jq -c --arg suite "log-${CAPACITY_OWNER}-capacity" \
+              '{status, tasks: [.tasks[] | select(.id == $suite) | {id, status, counts, children: [.details.tests[]? | {name, status, exit_code, timed_out, metrics_error}]}]}' \
+              cache/test-audit/latest.json
+          else
+            echo 'The capacity runner did not produce a structured audit report.'
+          fi
+
+      # Bind a PASS-only attestation to the untouched central report and run identity.
+      - name: Verify report and write capacity attestation
+        env:
+          CAPACITY_OWNER: ${{ matrix.owner }}
+          ENGINE: ${{ matrix.engine.image }}
+          EXPECTED_SHA: ${{ inputs.checkout_ref }}
+          EXPECTED_BASE: ${{ inputs.source_base }}
+          SERVER_RUN: ${{ github.run_id }}
+          SERVER_ATTEMPT: ${{ github.run_attempt }}
+          SERVER_WORKFLOW_SHA: ${{ github.workflow_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          report_path = Path('cache/test-audit/latest.json')
+          raw = report_path.read_bytes()
+          report = json.loads(raw)
+          owner = os.environ['CAPACITY_OWNER']
+          suite = 'log-archive-capacity' if owner == 'archive' else 'log-export-capacity'
+          if report.get('status') != 'PASS':
+              raise SystemExit('Capacity report did not PASS.')
+          source = report.get('source') or {}
+          if source.get('head_sha') != os.environ['EXPECTED_SHA']:
+              raise SystemExit('Capacity report candidate SHA mismatch.')
+          if source.get('comparison_base') != os.environ['EXPECTED_BASE']:
+              raise SystemExit('Capacity report comparison base mismatch.')
+          tasks = report.get('tasks')
+          if not isinstance(tasks, list) or len(tasks) != 1:
+              raise SystemExit('Capacity report must contain exactly one task.')
+          task = tasks[0]
+          if task.get('id') != suite or task.get('status') != 'PASS':
+              raise SystemExit('Expected capacity task did not PASS.')
+          inventory = (task.get('details') or {}).get('execution_inventory')
+          if not isinstance(inventory, list) or len(inventory) != 1:
+              raise SystemExit('Capacity task must prove exactly one child.')
+          child = inventory[0]
+          if (not isinstance(child.get('test'), str) or not child['test']
+                  or child.get('classification') != 'capacity'
+                  or child.get('arguments') != ['--capacity']
+                  or child.get('workload') != 200000):
+              raise SystemExit('Capacity execution inventory did not match the contract.')
+          results = (task.get('details') or {}).get('tests') or []
+          if len(results) != 1 or (results[0].get('metrics') or {}).get('verified_capacity_rows') != 200000:
+              raise SystemExit('Capacity report must prove 200,000 verified rows.')
+          expected_sha = os.environ['EXPECTED_SHA']
+          source_base = os.environ['EXPECTED_BASE']
+          workflow_sha = os.environ['SERVER_WORKFLOW_SHA']
+          if any(len(value) != 40 for value in (expected_sha, source_base, workflow_sha)):
+              raise SystemExit('Capacity attestation identity is not a full SHA.')
+          attestation = {
+              'schema_version': 1,
+              'owner': owner,
+              'engine': os.environ['ENGINE'],
+              'source_sha': expected_sha,
+              'base_sha': source_base,
+              'workflow_run': os.environ['SERVER_RUN'],
+              'workflow_attempt': os.environ['SERVER_ATTEMPT'],
+              'workflow_sha': workflow_sha,
+              'workload': 200000,
+              'status': 'PASS',
+              'report_sha256': hashlib.sha256(raw).hexdigest(),
+          }
+          Path('cache/test-audit/log-capacity-attestation.json').write_text(
+              json.dumps(attestation, sort_keys=True, indent=2) + '\n',
+              encoding='utf-8',
+          )
+          PY
+
+      - name: Upload PASS-only capacity report and attestation
+        if: success()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: log-capacity-${{ matrix.owner }}-${{ matrix.engine.slug }}
+          path: |
+            cache/test-audit/latest.json
+            cache/test-audit/log-capacity-attestation.json
+          if-no-files-found: error
+          retention-days: 30
+
   # Qualify the complete PHP tree once per real database engine.
   # Each job owns a disposable service and application fixture; MySQL also
   # executes both real-application Chromium journeys.
@@ -423,7 +649,8 @@ jobs:
     needs: preflight
     name: PHP ${{ matrix.php }} workflows (${{ matrix.database }}, Unicode, shared fixture)
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # Allow the 40-minute central database report and runner setup/teardown.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -456,6 +683,7 @@ jobs:
       PHP_GALLERY_AUDIT_WORKERS: '4'
       PHP_GALLERY_AUDIT_CANDIDATE: ${{ inputs.checkout_ref || github.sha }}
       PHP_GALLERY_AUDIT_OWNER: hosted-full-db
+      GALLERY_WORKFLOW_CI_CAPACITY_POLICY: log-capacity-v1
       PHP_GALLERY_SOURCE_OWNER: shared-source-contracts
       PHP_GALLERY_PORTABLE_OWNER: portable-node-winapp
       # One MySQL variant adds the real-app Chromium journey; the other DB variants do not repeat it.
@@ -709,7 +937,7 @@ jobs:
   # release-audit is additionally mandatory for the release profile.
   ci-gate:
     name: ${{ inputs.advisory_macos && 'Advisory macOS matrix gate (unused)' || 'Complete required CI matrix' }}
-    if: ${{ always() && !inputs.advisory_macos }}
+    if: ${{ always() && !inputs.advisory_macos && inputs.log_capacity == '' }}
     needs: [preflight, source-contracts, portable, production-package, real-database-browser, runtime-compatibility, browser-tests, release-audit]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
