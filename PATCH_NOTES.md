@@ -1,5 +1,49 @@
 # Patch notes
 
+## Version 1.11.5
+
+PHP Gallery 1.11.5 restores access to Admin Cron Overview and limits log
+capacity qualification to changes that can affect those workloads.
+
+### Highlights
+
+#### Admin Cron Overview
+
+- Fixed a server error when Cron Overview prepared its task list. The export
+  row opens the live Admin log with job progress and completed downloads.
+  [PR #493](https://github.com/klusik/PHP_gallery/pull/493)
+
+#### Capacity qualification
+
+- Qualified archive and export independently using their workload changes,
+  dependencies and qualification rules. Unrelated changes continue through
+  the ordinary FULL matrix. [#490](https://github.com/klusik/PHP_gallery/issues/490)
+
+### Technical Details
+
+#### Integration evidence
+
+- Evaluated immutable Git changes with the classifier on the protected develop
+  base. Added a report of affected owners, dependency evidence and dispatch
+  decisions. [#490](https://github.com/klusik/PHP_gallery/issues/490)
+
+#### Tests
+
+- Added immutable Git fixtures for version changes, navigation, test ownership,
+  shared dependencies and rejected evidence. [#490](https://github.com/klusik/PHP_gallery/issues/490)
+
+### User Impact
+
+#### For administrators
+
+- Open Cron Overview to see the schedule and follow the log export task to its
+  progress and downloads. [PR #493](https://github.com/klusik/PHP_gallery/pull/493)
+
+#### For maintainers
+
+- Inspect the impact report to see which change requires each capacity profile
+  or why that profile is `not_applicable`. [#490](https://github.com/klusik/PHP_gallery/issues/490)
+
 ## Version 1.11.4
 
 PHP Gallery 1.11.4 restores access to historical Admin log archives and makes

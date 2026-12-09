@@ -47,6 +47,32 @@ reviewed resolution. A disjoint candidate records authenticated
 `not_applicable` evidence per profile. That decision is distinct from SKIP,
 PASS, waiver and missing evidence.
 
+Capacity qualification requires a demonstrated change to a workload, its
+actual runtime/test dependencies, or the qualification contract. A new release,
+version constant, ordinary application change, routine regression assertion,
+or generated integrity metadata does not establish impact. Runtime-closure
+membership alone is not evidence: compare immutable before/after content and
+explain the behavioral effect using trusted test ownership and dependency
+evidence. Keep archive and export owners independent. Resolve routine changes
+precisely while retaining fail-closed handling for genuinely unknown impact;
+do not add catch-all rules for tests, controllers, PHP files or version bumps.
+Each integration report must give the base and candidate SHAs, changed paths,
+per-owner classification and reason, dependency evidence, unresolved inputs,
+dispatch/reuse rationale and final decision for archive and export. A qualified
+change to this decision policy must be qualified once under the currently
+trusted policy; later disjoint changes use the now-trusted policy's ordinary
+impact decision. Retain the strict existing reuse limit: qualification reuse
+does not cross frozen develop parents, and no new cross-base reuse is allowed
+without explicit owner authorization.
+
+Selection and publication run the capacity evaluator from the immutable
+protected develop parent. Integrate changes to that evaluator through the
+previously trusted workflow before relying on its decisions. The
+`log-capacity-impact` Actions artifact records the Git objects behind each
+decision, including `not_applicable`, with its dispatch count and any reuse
+reason. The integration record binds the report digest and provider artifact
+identity. Publication recomputes the impact and authenticates the report bytes.
+
 The immutable qualification evidence binds base and candidate SHAs, workflow
 revision, central policy/classifier version, authorized owner dispatch,
 effective test inventory and arguments, required platform coverage, run and

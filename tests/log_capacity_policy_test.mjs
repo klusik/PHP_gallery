@@ -11,11 +11,16 @@
  * License: MIT License (see LICENSE file in repository)
  */
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {deriveRequiredCapacityOwners,verifyCapacityReports,logCapacityPolicy}
     from '../.github/scripts/log-capacity-policy.mjs';
 import {deriveRuntimeCapacityImpact}
     from '../.github/scripts/log-capacity-dependencies.mjs';
+import {readCapacityImpact,qualifyLogCapacity} from '../.github/scripts/develop-log-capacity.mjs';
 
 const policy=logCapacityPolicy();
 assert.deepEqual(policy.owners,['archive','export']);
@@ -30,7 +35,7 @@ assert.deepEqual(deriveRequiredCapacityOwners([
 ]).owners,['export']);
 assert.deepEqual(deriveRequiredCapacityOwners([
     'app/services/admin_log_archives.php',
-]).owners,['archive','export']);
+]).owners,['archive']);
 assert.deepEqual(deriveRequiredCapacityOwners([
     'app/controllers/admin_logs.php',
 ]).owners,['archive','export']);
@@ -65,7 +70,7 @@ for (const path of [
     'docs/PRODUCTION_RELIABILITY.md',
     'PATCH_NOTES.md',
     'app/lang/cs.json',
-    'app/lang/en.php',
+    'app/lang/en.json',
     'public/assets/styles/site.css',
     'public/assets/js/gallery.mjs',
 ]) {
@@ -137,6 +142,7 @@ const synthetic={schema_version:2,modules:{
     'archive-request-trigger':{depends:[],files:['app/services/archive_admission.php']},
     'request-maintenance':{depends:[],files:[]},
     'site-maintenance-work':{depends:[],files:[]},
+    'export-maintenance-work':{depends:['export-only','shared-runtime'],files:[]},
     'domain-admin-logs':{depends:['export-only','shared-runtime'],files:['app/controllers/admin_logs.php']},
     'domain-isolated':{depends:[],files:['app/views/isolated.php','app/views/now_shared.php']},
     'archive-only':{depends:[],files:['app/services/archive_capacity_policy.php']},
@@ -147,6 +153,8 @@ const afterPlan=planSource({...synthetic,modules:{...synthetic.modules,
     'archive-maintenance-work':{...synthetic.modules['archive-maintenance-work'],
         depends:['archive-only','shared-runtime','new-shared']},
     'domain-admin-logs':{...synthetic.modules['domain-admin-logs'],depends:['export-only','shared-runtime','new-shared']},
+    'export-maintenance-work':{...synthetic.modules['export-maintenance-work'],
+        depends:['export-only','shared-runtime','new-shared']},
     'new-shared':{depends:[],files:['app/services/new_shared_capacity.php','app/views/now_shared.php']},
 }});
 const graphOwners=(paths,modified=paths,prior=beforePlan,candidatePlan=afterPlan)=>
@@ -160,7 +168,7 @@ assert.deepEqual(graphOwners([
 ]),['export'],'Export implementation remains on its isolated owner scope.');
 assert.deepEqual(graphOwners([
     'app/services/shared_capacity.php','app/services/new_shared_capacity.php',
-]),['archive','export'],'Shared operational dependencies in either P/A closure require both owners.');
+]),['archive','export'],'Shared operational dependencies in both closures require both owners.');
 assert.deepEqual(graphOwners([
     'app/controllers/admin_logs.php',
 ]),['archive','export']);
@@ -183,9 +191,296 @@ assert.throws(()=>deriveRuntimeCapacityImpact(beforePlan,planSource({
 assert.throws(()=>deriveRuntimeCapacityImpact(beforePlan+'file_put_contents("/tmp/should-not-run", "x");',afterPlan,[],new Set()),/malformed|unsupported|trailing/);
 assert.throws(()=>deriveRuntimeCapacityImpact(beforePlan,afterPlan,['../escape.php'],new Set()),/paths are missing or malformed/);
 
+/** Execute one Git command in a disposable, content-addressed fixture repository.
+ * @param {string} root Temporary repository root.
+ * @param {string} file Executable name.
+ * @param {string[]} args Git command arguments.
+ * @returns {string} UTF-8 output from a successful Git command.
+ */
+function fixtureGit(root,file,args) {
+    const result=spawnSync(file,args,{cwd:root,encoding:'utf8',maxBuffer:16*1024*1024});
+    if (result.status!==0) throw new Error(`Fixture Git command failed: ${args.join(' ')}\n${result.stderr}`);
+    return result.stdout;
+}
+
+/** Read an immutable source file from the repository HEAD used by this test run.
+ * @param {string} path Canonical repository-relative path.
+ * @returns {string} Complete source blob from HEAD.
+ */
+function fixtureHeadBlob(path) {
+    const repositoryRoot=fileURLToPath(new URL('../',import.meta.url));
+    return fixtureGit(repositoryRoot,'git',['show',`HEAD:${path}`]);
+}
+
+/** Write one tracked fixture file, creating its parent directories.
+ * @param {string} root Temporary repository root.
+ * @param {string} path Canonical fixture path.
+ * @param {string} bytes File contents.
+ * @returns {void} The immutable tree input is staged by the caller.
+ */
+function fixtureWrite(root,path,bytes) {
+    const target=join(root,path);
+    mkdirSync(join(target,'..'),{recursive:true});
+    writeFileSync(target,bytes);
+}
+
+/** File replacements and source transformations for one fixture commit.
+ * @typedef {Record<string,string|function(string):string>} FixtureEdits
+ */
+
+/** Create one immutable child commit from the common fixture base.
+ * @param {string} root Temporary Git repository.
+ * @param {string} base Common immutable parent commit.
+ * @param {string} label Scenario identity in the local fixture commit message.
+ * @param {FixtureEdits} edits Path-to-content or content transform.
+ * @param {string[]} deletions Paths removed by the scenario.
+ * @returns {string} Full immutable child commit SHA.
+ */
+function fixtureCommit(root,base,label,edits={},deletions=[]) {
+    fixtureGit(root,'git',['reset','--hard',base]);
+    for (const [path,change] of Object.entries(edits)) {
+        let prior='';
+        try { prior=readFileSync(join(root,path),'utf8'); } catch { /* New path in an immutable addition or rename. */ }
+        fixtureWrite(root,path,typeof change==='function' ? change(prior) : change);
+    }
+    for (const path of deletions) fixtureGit(root,'git',['rm','--',path]);
+    fixtureGit(root,'git',['add','-A']);
+    fixtureGit(root,'git',['-c','user.name=Capacity Fixture','-c','user.email=fixture@example.invalid',
+        'commit','-m',label]);
+    return fixtureGit(root,'git',['rev-parse','HEAD']).trim();
+}
+
+const impactRoot=mkdtempSync(join(tmpdir(),'gallery-capacity-impact-'));
+try {
+    fixtureGit(impactRoot,'git',['init','-q']);
+    const fixturePaths=[
+        'app/runtime/modules.php','app/bootstrap.php','app/controllers/admin_cron.php',
+        'app/services/admin_log_archive_retention.php','app/models/admin_log_export_jobs.php',
+        'app/core-manifest.json','tests/request_scheduler_test.php',
+        'tests/gallery_publication_local_time_test.mjs',
+        'tests/admin_log_archive_scheduler_database_test.php','tests/admin_log_export_job_load_test.php',
+        'tests/support/gallery_workflow_safety.php','tests/support/gallery_workflow_fixture.php',
+        'scripts/audit_registry.php',
+        'app/views/picture_game.php','app/lang/en.php','app/lang/en.json','public/assets/styles.css',
+        'docs/PRODUCTION_RELIABILITY.md',
+    ];
+    for (const path of fixturePaths) {
+        let bytes=fixtureHeadBlob(path);
+        if (path==='app/controllers/admin_cron.php') {
+            // The immutable PR base predates #493; later checked-out candidates may already contain its arm.
+            bytes=bytes.replace(/^\s*'log_exports' => url_for\('admin_logs'\),\r?\n/m,'');
+        }
+        fixtureWrite(impactRoot,path,bytes);
+    }
+    fixtureGit(impactRoot,'git',['add','-A']);
+    fixtureGit(impactRoot,'git',['-c','user.name=Capacity Fixture','-c','user.email=fixture@example.invalid',
+        'commit','-m','immutable capacity matrix base']);
+    const fixtureBase=fixtureGit(impactRoot,'git',['rev-parse','HEAD']).trim();
+    const fixtureExecute=(file,args)=>fixtureGit(impactRoot,file,args);
+    const scenario=(label,edits={},deletions=[])=>{
+        const candidate=fixtureCommit(impactRoot,fixtureBase,label,edits,deletions);
+        const result=readCapacityImpact(fixtureBase,candidate,fixtureExecute);
+        assert.equal(result.impact.base_sha,fixtureBase,label+' reports its immutable base');
+        assert.equal(result.impact.candidate_sha,candidate,label+' reports its immutable candidate');
+        assert.equal(result.impact.schema_version,1,label+' reports the impact schema version');
+        assert.deepEqual(result.impact.required_owners,result.owners,label+' owner summary matches decision report');
+        assert.deepEqual(result.impact.decisions,{
+            archive:result.owners.includes('archive')?'required':'not_applicable',
+            export:result.owners.includes('export')?'required':'not_applicable',
+        },label+' explains the outcome independently for both owners');
+        assert.ok(result.impact.changes.every(change=>typeof change.path==='string'
+            && Array.isArray(change.statuses) && typeof change.classification==='string'
+            && typeof change.reason==='string' && Array.isArray(change.evidence)),
+        label+' records each changed path, classification, reason and dependency evidence');
+        return result;
+    };
+    const bumpVersion=source=>source.replace(/const CMS_VERSION = '(\d+)\.(\d+)\.(\d+)';/,
+        (_match,major,minor,patch)=>`const CMS_VERSION = '${major}.${minor}.${Number(patch)+1}';`);
+    const bumpManifestVersion=source=>source.replace(/"version": "(\d+)\.(\d+)\.(\d+)"/,
+        (_match,major,minor,patch)=>`"version": "${major}.${minor}.${Number(patch)+1}"`);
+    const emptyCases=[
+        ['CSS',{'public/assets/styles.css':prior=>prior+'\n/* harmless visual token */\n'}],
+        ['JSON translation',{'app/lang/en.json':prior=>prior.replace(
+            'WinApp can change gallery titles, descriptions, NSFW Guard and listing settings on this site.',
+            'WinApp can change gallery titles, descriptions, NSFW Guard and site listing settings.')}],
+        ['PHP catalog comment',{'app/lang/en.php':prior=>prior+'\n// Harmless translation catalog comment.\n'}],
+        ['documentation',{'docs/PRODUCTION_RELIABILITY.md':prior=>prior+'\nCapacity selection documentation fixture.\n'}],
+        ['CMS version only',{'app/bootstrap.php':bumpVersion}],
+        ['verified release metadata',{'app/core-manifest.json':bumpManifestVersion}],
+        ['isolated UI',{'app/views/picture_game.php':prior=>prior+'\n// isolated display assertion\n'}],
+        ['ordinary regression assertion',{'tests/request_scheduler_test.php':prior=>prior+'\n// unrelated assertion\n'}],
+        ['ordinary Node regression',{'tests/gallery_publication_local_time_test.mjs':prior=>prior+'\n// unrelated assertion\n'}],
+        ['PR 493 navigation mapping',{'app/controllers/admin_cron.php':prior=>prior.replace(
+            "        'attachments' => url_for('admin_maintenance_center'),\n",
+            "        'attachments' => url_for('admin_maintenance_center'),\n        'log_exports' => url_for('admin_logs'),\n")}],
+    ];
+    for (const [label,edits] of emptyCases) {
+        const result=scenario(label,edits);
+        assert.deepEqual(result.owners,[],label+' does not require capacity work: '
+            +JSON.stringify(result.impact.changes));
+    }
+    const dynamicArchiveBase=fixtureCommit(impactRoot,fixtureBase,
+        'trusted base with unresolved archive include',{
+            'tests/admin_log_archive_scheduler_database_test.php':prior=>prior
+                +'\nrequire_once $dynamicCapacityFixture;\n',
+        });
+    const exportOnlyCandidate=fixtureCommit(impactRoot,dynamicArchiveBase,
+        'only known export entrypoint changes',{
+            'tests/admin_log_export_job_load_test.php':prior=>prior+'\n// export regression change\n',
+        });
+    const dynamicOwnerImpact=readCapacityImpact(dynamicArchiveBase,exportOnlyCandidate,fixtureExecute);
+    assert.deepEqual(dynamicOwnerImpact.changedPaths,['tests/admin_log_export_job_load_test.php']);
+    assert.deepEqual(dynamicOwnerImpact.owners,['archive','export'],
+        'An unresolved dynamic dependency in archive ownership makes the other changed test ambiguous.');
+    assert.ok(dynamicOwnerImpact.impact.unresolved_paths.length>0,
+        'The report discloses the unresolved archive test dependency.');
+    assert.deepEqual(scenario('registered view with executable statement',{
+        'app/views/picture_game.php':prior=>prior+'\ncapacity_unreviewed_statement();\n',
+    }).owners,['archive','export'],
+    'A registered view with unmatched executable tokens is no longer treated as isolated presentation.');
+    assert.deepEqual(scenario('PHP translation with executable statement',{
+        'app/lang/en.php':prior=>prior+'\ntranslation_catalog_unreviewed_statement();\n',
+    }).owners,['archive','export'],
+    'Executable PHP added to a translation catalog is not treated as a text-only translation.');
+    const navigationEdit=emptyCases.find(([label])=>label==='PR 493 navigation mapping')[1];
+    const versionEdit=emptyCases.find(([label])=>label==='CMS version only')[1];
+    const regressionEdit=emptyCases.find(([label])=>label==='ordinary regression assertion')[1];
+    const docsEdit=emptyCases.find(([label])=>label==='documentation')[1];
+    const metadataEdit=emptyCases.find(([label])=>label==='verified release metadata')[1];
+    const fullUnrelatedDiff=scenario('complete PR 493 shape',{
+        ...versionEdit,...navigationEdit,...regressionEdit,...docsEdit,...metadataEdit,
+    });
+    assert.deepEqual(fullUnrelatedDiff.owners,[],
+        'The complete five-file PR 493 release, controller, regression, docs and metadata diff is unrelated.');
+    assert.deepEqual(fullUnrelatedDiff.impact.decisions,
+        {archive:'not_applicable',export:'not_applicable'});
+    let unrelatedApiCalls=0,unrelatedDispatchCalls=0,fullImpactReport=null;
+    const fullUnrelatedCandidate=fixtureGit(impactRoot,'git',['rev-parse','HEAD']).trim();
+    const fullUnrelatedQualification=await qualifyLogCapacity({
+        REPOSITORY:'owner/gallery',SOURCE_BRANCH:'feature/immutable-capacity-fixture',
+        CANDIDATE_SHA:fullUnrelatedCandidate,DEVELOP_SHA:fixtureBase,
+    },{
+        execute:fixtureExecute,
+        api:()=>{unrelatedApiCalls++;throw new Error('unrelated impact must not read hosted APIs');},
+        dispatch:()=>{unrelatedDispatchCalls++;throw new Error('unrelated impact must not dispatch capacity workflows');},
+        reportImpact:report=>{fullImpactReport=report;},
+    });
+    assert.equal(fullUnrelatedQualification.decision,'not_applicable');
+    assert.equal(fullUnrelatedQualification.impact.capacity_jobs_dispatched,0);
+    assert.equal(unrelatedApiCalls,0);
+    assert.equal(unrelatedDispatchCalls,0);
+    assert.deepEqual(fullImpactReport.analysis.decisions,
+        {archive:'not_applicable',export:'not_applicable'});
+    assert.ok(fullImpactReport.analysis.changes.length>=5,
+        'The impact report explains each class in the composite diff.');
+    assert.deepEqual(scenario('navigation plus routing change',{
+        'app/controllers/admin_cron.php':prior=>navigationEdit['app/controllers/admin_cron.php'](prior)
+            .replace("'updates' => url_for('admin_update'),",
+                "'updates' => url_for('admin_logs'),"),
+    }).owners,['archive','export'],
+    'The navigation proof does not hide a second routing change in the controller.');
+    assert.deepEqual(scenario('navigation plus authorization change',{
+        'app/controllers/admin_cron.php':prior=>navigationEdit['app/controllers/admin_cron.php'](prior)
+            .replace('    require_admin();\n    cms_runtime_kernel()',
+                '    require_admin();\n    require_csrf_token();\n    cms_runtime_kernel()'),
+    }).owners,['archive','export'],
+    'The navigation proof does not hide an authorization change in the controller.');
+    assert.deepEqual(scenario('different navigation target',{
+        'app/controllers/admin_cron.php':prior=>navigationEdit['app/controllers/admin_cron.php'](prior)
+            .replace("'log_exports' => url_for('admin_logs'),",
+                "'log_exports' => url_for('admin_log_exports'),"),
+    }).owners,[],
+    'A single literal Admin navigation target remains a narrow presentation-only change.');
+    assert.deepEqual(scenario('non-Admin navigation target',{
+        'app/controllers/admin_cron.php':prior=>navigationEdit['app/controllers/admin_cron.php'](prior)
+            .replace("'log_exports' => url_for('admin_logs'),",
+                "'log_exports' => url_for('log_exports'),"),
+    }).owners,['archive','export'],
+    'A non-Admin route target does not inherit the safe navigation proof.');
+    const archiveTestImpact=scenario('archive test owner',{
+        'tests/admin_log_archive_scheduler_database_test.php':prior=>prior+'\n// relevant workload assertion\n',
+    });
+    assert.deepEqual(archiveTestImpact.owners,['archive']);
+    let relevantApiCalls=0,relevantDispatchCalls=0,relevantDispatchPayload=null;
+    await assert.rejects(qualifyLogCapacity({
+        REPOSITORY:'owner/gallery',SOURCE_BRANCH:'feature/immutable-capacity-fixture',
+        CANDIDATE_SHA:archiveTestImpact.impact.candidate_sha,DEVELOP_SHA:fixtureBase,
+    },{
+        execute:fixtureExecute,
+        api:path=>{
+            relevantApiCalls++;
+            if (path.includes('/actions/workflows/gallery-workflows.yml/runs?')) {
+                return {total_count:0,workflow_runs:[]};
+            }
+            if (path.includes('/git/ref/heads/')) {
+                return {object:{sha:archiveTestImpact.impact.candidate_sha}};
+            }
+            throw new Error('Unexpected API read before fixture dispatch.');
+        },
+        dispatch:(_path,payload)=>{
+            relevantDispatchCalls++;
+            relevantDispatchPayload=payload;
+            throw new Error('Fixture stopped at dispatch boundary.');
+        },
+    }),/Fixture stopped at dispatch boundary/);
+    assert.equal(relevantApiCalls,2);
+    assert.equal(relevantDispatchCalls,1);
+    assert.equal(relevantDispatchPayload.inputs.log_capacity,'archive');
+    assert.deepEqual(scenario('export test owner',{
+        'tests/admin_log_export_job_load_test.php':prior=>prior+'\n// relevant workload assertion\n',
+    }).owners,['export']);
+    assert.deepEqual(scenario('shared registered fixture',{
+        'tests/support/gallery_workflow_safety.php':prior=>prior+'\n// shared fixture assertion\n',
+    }).owners,['archive','export']);
+    assert.deepEqual(scenario('archive worker',{
+        'app/services/admin_log_archive_retention.php':prior=>prior+'\n// archive behavior\n',
+    }).owners,['archive']);
+    const archiveWorkerCandidate=fixtureGit(impactRoot,'git',['rev-parse','HEAD']).trim();
+    assert.throws(()=>readCapacityImpact(fixtureBase,archiveWorkerCandidate,(file,args)=>{
+        const bytes=fixtureExecute(file,args);
+        return file==='git' && args[0]==='cat-file' && args[1]==='blob'
+            ? bytes+'\nforged dependency evidence\n' : bytes;
+    }),/capacity dependency blob hash differs/,
+    'Forged dependency blob bytes cannot override the immutable tree object identity.');
+    assert.deepEqual(scenario('export worker',{
+        'app/models/admin_log_export_jobs.php':prior=>prior+'\n// export behavior\n',
+    }).owners,['export']);
+    assert.deepEqual(scenario('both workload owners',{
+        'tests/admin_log_archive_scheduler_database_test.php':prior=>prior+'\n// archive workload\n',
+        'tests/admin_log_export_job_load_test.php':prior=>prior+'\n// export workload\n',
+    }).owners,['archive','export']);
+    assert.deepEqual(scenario('version plus archive behavior',{
+        'app/bootstrap.php':bumpVersion,
+        'app/services/admin_log_archive_retention.php':prior=>prior+'\n// relevant behavior change\n',
+    }).owners,['archive'],'Version exemption cannot mask a relevant adjacent change.');
+    assert.deepEqual(scenario('version plus bootstrap initialization',{
+        'app/bootstrap.php':prior=>bumpVersion(prior)+'\n\nbootstrap_initialize_capacity_runtime();\n',
+    }).owners,['archive','export'],
+    'A second semantic bootstrap edit invalidates the version-only proof.');
+    assert.deepEqual(scenario('deleted export workload dependency',{},[
+        'app/models/admin_log_export_jobs.php',
+    ]).owners,['export'],'Deletion of an export-owned production dependency keeps its owner obligation.');
+    assert.deepEqual(scenario('deleted export test entrypoint',{},[
+        'tests/admin_log_export_job_load_test.php',
+    ]).owners,['export'],'Deletion of the centrally registered export qualification entrypoint stays owner-specific.');
+    assert.deepEqual(scenario('renamed export workload dependency',{
+        'app/models/admin_log_export_jobs_renamed.php':fixtureHeadBlob(
+            'app/models/admin_log_export_jobs.php'),
+    },['app/models/admin_log_export_jobs.php']).owners,['export'],
+    'Rename evidence retains the export owner from both immutable production paths.');
+    assert.deepEqual(scenario('relevant schema',{
+        'database/migrations/202612090001_policy_change.php':'<?php return ["capacity" => true];\n',
+    }).owners,['archive','export'],'Relevant schema additions remain fail closed.');
+    assert.deepEqual(scenario('unknown semantic source',{
+        'app/controllers/new_unclassified_controller.php':'<?php function new_controller() {}\n',
+    }).owners,['archive','export'],'Unknown semantic source changes remain fail closed.');
+} finally {
+    rmSync(impactRoot,{recursive:true,force:true});
+}
+
 const actualPlan=readFileSync(new URL('../app/runtime/modules.php',import.meta.url),'utf8');
 assert.deepEqual(graphOwners(['app/services/admin_log_archives.php'],[],actualPlan,actualPlan),
-    ['archive','export'],'The checked-in generated PHP literal plan parses without PHP execution.');
+    ['archive'],'The checked-in generated PHP literal plan retains archive-only ownership.');
 assert.deepEqual(graphOwners(['app/views/picture_game.php'],['app/views/picture_game.php'],actualPlan,actualPlan),[]);
 
 process.stdout.write('PASS fail-closed archive/export impact selection and exact complete capacity evidence\n');

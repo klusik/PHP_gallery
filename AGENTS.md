@@ -183,15 +183,18 @@ profile. For the Admin log jobs that profile is `log-archive-capacity` or
 explicit `--capacity` workload. Do not duplicate test registries in workflow
 YAML or hide expensive setup behind a regression label.
 
-Select capacity qualification from the immutable base-to-candidate change and
-the owning dependency/contract closure. Relevant or ambiguous changes must
-run the affected capacity profile on the exact candidate; unrelated changes
-record an authenticated `not_applicable` decision. `not_applicable` is not a
-skip, pass, waiver or missing result. Evidence and any reuse must bind the
-candidate, base, policy/workflow revision, effective test inventory, required
-platforms and every result. Stale, incomplete, unauthenticated or mismatched
-evidence blocks integration. Any cost exception requires explicit owner review
-and documented workload evidence; it cannot silently demote required coverage.
+Select capacity qualification from immutable base-to-candidate content, the
+actual workload and its runtime/test dependencies, and the qualification
+contract. Explain the effect of changes within a loaded module. Establish
+disjointness for version-only markers, routine regressions, generated metadata
+and ordinary application changes through their ownership and contents. Keep
+archive and export independent. Qualify each affected or unresolved owner on
+the exact candidate and record authenticated `not_applicable` decisions for
+disjoint owners. Report changed inputs, reasons and unresolved dependencies.
+Qualify policy changes under the trusted develop base before using the new
+classifier. Bind evidence and same-parent reuse to candidate, base, policy,
+workflow, inventory, platforms and results. Invalid evidence blocks admission.
+Any cost exception requires explicit owner review and workload evidence.
 
 Review PHP, Node, Chromium, WinApp, build/install and benchmark owners under
 the same policy. Preserve required lifecycle, security and compatibility

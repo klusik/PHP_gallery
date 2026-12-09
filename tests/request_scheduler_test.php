@@ -96,6 +96,8 @@ namespace Gallery\Models {
 }
 namespace {
     require_once __DIR__ . '/../app/early_runtime.php';
+    require_once __DIR__ . '/../app/bootstrap/configuration.php';
+    require_once __DIR__ . '/../app/helpers_request.php';
     require_once __DIR__ . '/../app/release_file_policy.php';
     require_once __DIR__ . '/../app/services/updates_path_safety.php';
     require_once __DIR__ . '/../app/services/updates_request.php';
@@ -149,6 +151,17 @@ namespace {
             && !\Gallery\Services\request_scheduler_visit_allowed('home', 'GET', true), 'POST or passive read admitted.');
         $rows = \Gallery\Services\request_scheduler_snapshot();
         scheduler_check(count($rows) === count(\Gallery\Services\request_scheduler_task_names()), 'Automatic inventory incomplete.');
+        foreach ($rows as $row) {
+            scheduler_check(
+                \Gallery\Controllers\admin_cron_settings_url($row['id']) !== '',
+                'Missing Admin link for scheduler task ' . $row['id'],
+            );
+        }
+        scheduler_check(
+            \Gallery\Controllers\admin_cron_settings_url('log_exports')
+                === \Gallery\Core\url_for('admin_logs'),
+            'Log export jobs must link to the live Admin log.',
+        );
         scheduler_check(!is_dir($directory . '/cache') && $GLOBALS['scheduler_setting_writes'] === 0, 'Passive status created state.');
         scheduler_check(\Gallery\Services\request_scheduler_host_token() === ''
             && $GLOBALS['scheduler_setting_writes'] === 0, 'Absent-token read generated a credential.');

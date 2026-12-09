@@ -518,6 +518,8 @@ jobs:
       actions: write
     outputs:
       report: ${{ steps.qualify.outputs.report }}
+      impact_artifact_id: ${{ steps.upload-impact.outputs.artifact-id }}
+      impact_artifact_digest: sha256:${{ steps.upload-impact.outputs.artifact-digest }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -537,7 +539,24 @@ jobs:
           CANDIDATE_SHA: ${{ needs.publish-candidate.outputs.candidate_sha }}
           DEVELOP_SHA: ${{ needs.select.outputs.develop_sha }}
           CAPACITY_EVIDENCE_RUN: ${{ inputs.capacity_evidence_run }}
-        run: node .github/scripts/develop-log-capacity.mjs qualify
+          CAPACITY_IMPACT_REPORT: ${{ runner.temp }}/log-capacity-impact.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Compare P and A with the capacity evaluator already on protected P.
+          # The feature cannot supply a new rule to exempt its own changes.
+          authority="${RUNNER_TEMP}/log-capacity-authority"
+          mkdir -p "${authority}"
+          git archive "${DEVELOP_SHA}" .github/scripts | tar -x -C "${authority}"
+          node "${authority}/.github/scripts/develop-log-capacity.mjs" qualify
+      - id: upload-impact
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: log-capacity-impact
+          path: ${{ runner.temp }}/log-capacity-impact.json
+          if-no-files-found: error
+          retention-days: 90
 
   # Execute the complete shared matrix on final A against frozen P.
   # A qualified_run reuses a previously sealed identical execution instead;
@@ -609,6 +628,8 @@ jobs:
           BASIC_ARTIFACT_DIGEST: ${{ needs.inherited-basic.outputs.artifact_digest }}
           QUALIFIED_RUN: ${{ inputs.qualified_run }}
           LOG_CAPACITY_REPORT: ${{ needs.log-capacity.outputs.report }}
+          CAPACITY_IMPACT_ARTIFACT_ID: ${{ needs.log-capacity.outputs.impact_artifact_id }}
+          CAPACITY_IMPACT_ARTIFACT_DIGEST: ${{ needs.log-capacity.outputs.impact_artifact_digest }}
         run: |
           node --input-type=module <<'NODE'
           import {writeFileSync,appendFileSync} from 'node:fs';
@@ -634,6 +655,9 @@ jobs:
             throw new Error('BLOCKED log capacity evidence does not match the execution seal.');
           }
           record.log_capacity=capacity;
+          record.log_capacity_impact_artifact={
+            artifact_id:Number(e.CAPACITY_IMPACT_ARTIFACT_ID),digest:e.CAPACITY_IMPACT_ARTIFACT_DIGEST,
+          };
           // Persist original execution evidence before granting publication success.
           writeFileSync(e.RUNNER_TEMP+'/develop-execution.json',JSON.stringify(record,null,2)+'\n');
           appendFileSync(e.GITHUB_STEP_SUMMARY,`Sealed complete execution for ${record.candidate_sha}; reuse run ${e.GITHUB_RUN_ID} to publish without repeating FULL.\n`);
@@ -689,7 +713,15 @@ jobs:
           DEVELOP_SHA: ${{ needs.select.outputs.develop_sha }}
           LAST_CAPACITY_REPORT: ${{ needs.log-capacity.outputs.report }}
           CAPACITY_EVIDENCE_RUN: ${{ inputs.capacity_evidence_run }}
-        run: node .github/scripts/develop-log-capacity.mjs verify
+          CAPACITY_IMPACT_ARTIFACT_ID: ${{ needs.log-capacity.outputs.impact_artifact_id }}
+          CAPACITY_IMPACT_ARTIFACT_DIGEST: ${{ needs.log-capacity.outputs.impact_artifact_digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          authority="${RUNNER_TEMP}/log-capacity-authority"
+          mkdir -p "${authority}"
+          git archive "${DEVELOP_SHA}" .github/scripts | tar -x -C "${authority}"
+          node "${authority}/.github/scripts/develop-log-capacity.mjs" verify
 
       # Reauthenticate execution and live leases immediately before the guarded
       # non-force publication. Recovery uses the separate no-ref-write helper.
@@ -716,6 +748,8 @@ jobs:
           WORKFLOW_GIT_REF: ${{ github.ref }}
           RECORD_PATH: ${{ runner.temp }}/develop-integration.json
           LOG_CAPACITY_REPORT: ${{ needs.log-capacity.outputs.report }}
+          CAPACITY_IMPACT_ARTIFACT_ID: ${{ needs.log-capacity.outputs.impact_artifact_id }}
+          CAPACITY_IMPACT_ARTIFACT_DIGEST: ${{ needs.log-capacity.outputs.impact_artifact_digest }}
         run: |
           node --input-type=module <<'NODE'
           import {appendFileSync,writeFileSync} from 'node:fs';
@@ -743,7 +777,11 @@ jobs:
             ...(context.authorityUpdate || context.featureQualification?{basicArtifactId:Number(process.env.BASIC_ARTIFACT_ID),
               basicArtifactDigest:process.env.BASIC_ARTIFACT_DIGEST}:{})};
           const result=(process.env.RECOVERY_MODE==='true' ? recoverDevelop : integrateDevelop)(request,context,process.env.REPOSITORY,api);
-          if (process.env.RECOVERY_MODE!=='true') result.record.log_capacity=JSON.parse(process.env.LOG_CAPACITY_REPORT);
+          if (process.env.RECOVERY_MODE!=='true') {
+            result.record.log_capacity=JSON.parse(process.env.LOG_CAPACITY_REPORT);
+            result.record.log_capacity_impact_artifact={artifact_id:Number(process.env.CAPACITY_IMPACT_ARTIFACT_ID),
+              digest:process.env.CAPACITY_IMPACT_ARTIFACT_DIGEST};
+          }
           // The result records actual server state; uploading it precedes cleanup.
           writeFileSync(process.env.RECORD_PATH,JSON.stringify(result.record,null,2)+'\n');
           appendFileSync(process.env.GITHUB_STEP_SUMMARY,`${process.env.RECOVERY_MODE==='true' ? 'Recovered qualification for existing develop without a ref write' : 'Integrated exact candidate into develop'}: ${result.sha}.\n`);

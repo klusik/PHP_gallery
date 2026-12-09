@@ -49,7 +49,7 @@ function isExplicitlyUnrelated(path) {
         || /\.(?:md|mdx|tex|rst|adoc)$/i.test(path)) {
         return true;
     }
-    if (/^app\/lang\/[A-Za-z0-9_-]+\.(?:json|php)$/i.test(path)) {
+    if (/^app\/lang\/[A-Za-z0-9_-]+\.json$/i.test(path)) {
         return true;
     }
     return /^public\/assets\/.+\.(?:css|js|mjs|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf|otf)$/i.test(path);
@@ -102,72 +102,91 @@ function changedPathNames(item) {
     return {paths:[...new Set(paths)],invalid};
 }
 
+/** Record the relevant workload effect of one path and its supporting proof.
+ * @typedef {{path:string,classification:'unrelated'|'classified'|'unknown',reason:string,owners:string[],evidence:string[]}} CapacityPathDecision
+ */
+
+/** Explain one changed path using trusted, immutable dependency evidence.
+ * @param {string} path Canonical changed path.
+ * @param {Map<string,string[]>} runtimeImpact Proved runtime and fixture owners.
+ * @param {Map<string,{reason:string,evidence:string[]}>} evidence Proof details from the same resolver.
+ * @returns {CapacityPathDecision} The path classification and required owners.
+ */
+function classifyCapacityPath(path, runtimeImpact, evidence) {
+    const proof=evidence.get(path);
+    const resolved=runtimeImpact.get(path);
+    if (isExplicitlyUnrelated(path)) {
+        return {path,classification:'unrelated',reason:'documentation-catalog-or-static-asset',
+            owners:[],evidence:['path is outside the PHP and capacity test inputs']};
+    }
+    if (/^(?:database\/|migrations\/|\.github\/|scripts\/)/.test(path)
+        || /^(?:app\/runtime\/|app\/core-manifest\.json$|app\/(?:bootstrap\/|services\.php$|models\.php$|policy_constants\.php$))/.test(path)
+        || /^app\/services\/request_scheduler(?:\.php|_trigger\.php|\/)/.test(path)
+        || path==='app/bootstrap.php' && proof?.reason!=='cms-version-only') {
+        return {path,classification:'classified',reason:'shared-runtime-schema-or-qualification-contract',
+            owners:[...OWNERS],evidence:['shared source or qualification input']};
+    }
+
+    let directOwner;
+    if (/^app\/(?:services|models)\/admin_log_archives?(?:_[^/]+|\/[^/]+)*\.php$/.test(path)
+        || /^app\/views\/admin_log_archive_[^/]*\.php$/.test(path)) {
+        directOwner='archive';
+    } else if (/^app\/(?:services|models)\/admin_log_exports?(?:_[^/]+|\/[^/]+)*\.php$/.test(path)
+        || /^app\/views\/admin_log_export_[^/]*\.php$/.test(path)) {
+        directOwner='export';
+    }
+    if (directOwner) {
+        return {path,classification:'classified',reason:'owned-capacity-implementation',
+            owners:[directOwner],evidence:[`dedicated ${directOwner} worker or storage owner`]};
+    }
+    if (Array.isArray(resolved) && resolved.every(owner=>OWNERS.includes(owner))) {
+        const owners=OWNERS.filter(owner=>resolved.includes(owner));
+        return {path,classification:owners.length===0?'unrelated':'classified',
+            reason:proof?.reason ?? 'registered-runtime-dependencies',owners,
+            evidence:proof?.evidence ?? ['runtime module plan']};
+    }
+    return {path,classification:'unknown',reason:proof?.reason ?? 'unresolved-capacity-dependency',
+        owners:[...OWNERS],evidence:proof?.evidence ?? []};
+}
+
 /** Derive capacity owners from immutable source paths and trusted dependency metadata.
- * Unknown, policy, test, migration and shared-runtime changes require both owners. Only
- * explicit docs, translation catalogs and static public assets may select no owner.
+ * Unknown paths and shared contract changes retain both owners. Resolved dependencies
+ * and narrow semantic proofs establish independence for individual paths.
  *
  * @param {Array<string|{status:string,oldPath?:string,newPath?:string,path?:string}>} changedPaths Git diff paths, retaining both sides of renames/copies.
- * @param {Map<string,string[]>} runtimeImpact Per-path obligations from authenticated runtime plans, empty by default.
- * @returns {{owners:string[],classification:'unrelated'|'classified'|'unknown',paths:string[],unknownPaths:string[]}} Deterministic owner selection.
+ * @param {Map<string,string[]>} [runtimeImpact=new Map()] Obligations from the trusted resolver's Git inputs.
+ * @param {Map<string,{reason:string,evidence:string[]}>} [evidence=new Map()] Optional evidence details for the resolved paths.
+ * @returns {{owners:string[],classification:'unrelated'|'classified'|'unknown',paths:string[],unknownPaths:string[],decisions:CapacityPathDecision[]}} Deterministic owner selection and reasons.
  */
-export function deriveRequiredCapacityOwners(changedPaths, runtimeImpact=new Map()) {
-    const owners=new Set();
-    const paths=[];
-    const unknownPaths=[];
+export function deriveRequiredCapacityOwners(changedPaths, runtimeImpact=new Map(), evidence=new Map()) {
+    const paths=new Set();
+    const unknownPaths=new Set();
     if (!Array.isArray(changedPaths) || changedPaths.length===0) {
-        owners.add('archive'); owners.add('export'); unknownPaths.push('<missing-changed-path-evidence>');
+        unknownPaths.add('<missing-changed-path-evidence>');
     } else {
         for (const item of changedPaths) {
             const normalized=changedPathNames(item);
-            paths.push(...normalized.paths);
-            if (normalized.invalid) {
-                owners.add('archive'); owners.add('export');
-                unknownPaths.push('<malformed-changed-path>');
-            }
-            for (const path of normalized.paths) {
-                if (isExplicitlyUnrelated(path)) continue;
-                if (/^(?:tests\/|database\/migrations\/|migrations\/|\.github\/|scripts\/)/.test(path)
-                    || /^(?:app\/runtime\/|app\/core-manifest\.json$|app\/(?:bootstrap(?:\/|\.)|services\.php$|models\.php$|policy_constants\.php$))/.test(path)) {
-                    owners.add('archive'); owners.add('export');
-                    continue;
-                }
-                if (/^app\/(?:services|models)\/admin_log_archive_[^/]*\.php$/.test(path)
-                    || /^app\/views\/admin_log_archive_[^/]*\.php$/.test(path)) {
-                    owners.add('archive');
-                    continue;
-                }
-                if (/^app\/(?:services|models)\/admin_log_export_[^/]*\.php$/.test(path)
-                    || /^app\/views\/admin_log_export_[^/]*\.php$/.test(path)
-                    || /^app\/(?:services|models)\/admin_log_exports\.php$/.test(path)) {
-                    owners.add('export');
-                    continue;
-                }
-                if (/^app\/(?:controllers\/admin_logs\.php|views\/admin_logs\.php|models\/admin_logs\.php|services\/admin_log_archives\.php|models\/admin_log_archives\.php)$/.test(path)) {
-                    owners.add('archive'); owners.add('export');
-                    continue;
-                }
-                const resolved=runtimeImpact instanceof Map ? runtimeImpact.get(path) : undefined;
-                if (Array.isArray(resolved) && resolved.every(owner=>OWNERS.includes(owner))) {
-                    for (const owner of resolved) owners.add(owner);
-                    continue;
-                }
-                // Generic application/runtime, package, configuration and unresolved paths fail closed.
-                owners.add('archive'); owners.add('export');
-                unknownPaths.push(path);
-            }
+            for (const path of normalized.paths) paths.add(path);
+            if (normalized.invalid) unknownPaths.add('<malformed-changed-path>');
         }
     }
-
-    if (!(runtimeImpact instanceof Map)) {
-        owners.add('archive'); owners.add('export');
-        unknownPaths.push('<malformed-runtime-impact-evidence>');
+    if (!(runtimeImpact instanceof Map) || !(evidence instanceof Map)) {
+        unknownPaths.add('<malformed-runtime-impact-evidence>');
+        runtimeImpact=new Map();
+        evidence=new Map();
     }
-    const ordered=OWNERS.filter(owner=>owners.has(owner));
+    const orderedPaths=[...paths].sort();
+    const decisions=orderedPaths.map(path=>classifyCapacityPath(path,runtimeImpact,evidence));
+    for (const decision of decisions) {
+        if (decision.classification==='unknown') unknownPaths.add(decision.path);
+    }
+    const owners=OWNERS.filter(owner=>unknownPaths.size>0 || decisions.some(row=>row.owners.includes(owner)));
     return {
-        owners:ordered,
-        classification:unknownPaths.length>0 ? 'unknown' : ordered.length===0 ? 'unrelated' : 'classified',
-        paths:[...new Set(paths)].sort(),
-        unknownPaths:[...new Set(unknownPaths)].sort(),
+        owners,
+        classification:unknownPaths.size>0 ? 'unknown' : owners.length===0 ? 'unrelated' : 'classified',
+        paths:orderedPaths,
+        unknownPaths:[...unknownPaths].sort(),
+        decisions,
     };
 }
 
@@ -175,7 +194,7 @@ export function deriveRequiredCapacityOwners(changedPaths, runtimeImpact=new Map
  * Provider check/artifact provenance is intentionally verified by the protected workflow before
  * these normalized values reach this pure policy function.
  *
- * @param {{changedPaths:Array<string|object>,runtimeImpact?:Map<string,string[]>,reports:object[],sourceSha:string,baseSha:string,workflowRun:number,workflowSha:string}} evidence Caller-verified source/run identity and normalized per-owner/per-engine reports.
+ * @param {{changedPaths:Array<string|object>,runtimeImpact?:Map<string,string[]>,proofs?:Map<string,{reason:string,evidence:string[]}>,reports:object[],sourceSha:string,baseSha:string,workflowRun:number,workflowSha:string}} evidence Caller-verified source/run identity and normalized per-owner/per-engine reports.
  * @returns {{status:'not_applicable'|'verified'|'incomplete'|'failed'|'identity_mismatch'|'invalid'|'malformed',ok:boolean,requiredOwners:string[],missing:string[],invalid:string[]}} Distinct evidence disposition.
  */
 export function verifyCapacityReports(evidence) {
@@ -183,7 +202,7 @@ export function verifyCapacityReports(evidence) {
     if (!evidence || typeof evidence!=='object' || Array.isArray(evidence)) {
         return {status:'malformed',ok:false,...empty,invalid:['evidence']};
     }
-    const selection=deriveRequiredCapacityOwners(evidence.changedPaths,evidence.runtimeImpact);
+    const selection=deriveRequiredCapacityOwners(evidence.changedPaths,evidence.runtimeImpact,evidence.proofs);
     const requiredOwners=selection.owners;
     if (requiredOwners.length===0) {
         return Array.isArray(evidence.reports) && evidence.reports.length===0

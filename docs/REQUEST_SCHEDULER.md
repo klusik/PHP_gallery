@@ -19,6 +19,7 @@ owners from visitor opportunities, with one background task per tick.
 | --- | --- | --- |
 | `updates` | `updates_request.php`, `updates_job_lookup.php`, updater app settings and `cache/updates` job/chain receipts | Configured 5/15/30/60-minute discovery; active-job continuation has its own chain lease. Installer capability, automatic preference, beta dry-run policy, discovery/start locks and GitHub backoff remain authoritative. |
 | `logs` | `admin_log_archives.php`, retention setting and `cache/admin-log-archive-maintenance-state.json` | `next_run_at` includes the 24-hour cadence, one-minute backlog and one-hour failure retry. Forever disables automatic archival. One verified historical day per bounded owner invocation; only verified represented live rows may be deleted. |
+| `log_exports` | `admin_log_exports.php` and `cache/admin-log-export-job.json` | A pending export job supplies the next eligible time. The live Admin log shows export progress and completed downloads. |
 | `site` | `site_maintenance.php`, daily UTC window, app-setting checkpoint, completion date and request-attempt touch | Enablement, request-trigger preference, configured daily window and request interval remain effective. A scheduler-only slice excludes unrelated cache/telemetry work and does not launch a serial run of every owner. |
 | `cache` | Cache lifecycle visitor/scheduler owner and existing scheduler/chain receipts | Existing 30-second refresh, foreground priority, capacity and checkpoint policy, mutation/site locks and bounded worker slices. Existing cache-chain resumption remains supported. |
 | `update_cache` | `updates_jobs/cleanup.php`, `cache/updates/cache-gc.json` | Separately eligible detached updater trash, with persisted retry/idle deadline; no automatic admission when detached trash is absent. Updater start lock, safe relative paths, active-pointer refusal, deletion budget and rollback protection remain in its owner. |
@@ -73,9 +74,10 @@ running.
 Open **Maintenance → Cron Overview**. One-line desktop rows target 30–36 px;
 mobile controls retain 44 px touch targets and the table scrolls horizontally.
 Play appears immediately before each task name; there is no action column.
-Task names link to the existing owner settings/controls: Updates, log
-maintenance/archives, dashboard Media and cache, Telemetry or Maintenance Center
-for the one-shot attachment reconciliation. No second settings store is added.
+Task names link to their existing settings or controls. Log archival opens
+Maintenance & archives, and the export job link opens the live Admin log.
+The other tasks link to Updates, dashboard Media and cache, Telemetry, or
+Maintenance Center for the one-shot attachment reconciliation.
 Controls use the shared 16 px outline icons and compact rounded surfaces.
 Sort Task, Cadence, Next eligible, Last run or State. Sort keys use normalized
 values, unknown times sort after known times, and stable name/ID ties avoid
