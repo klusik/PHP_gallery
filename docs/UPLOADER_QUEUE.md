@@ -6,7 +6,7 @@ does not end capture or create a new session. Both delegated and API-key uploads
 use the same FIFO consumer. ZIP import still extracts locally; each request
 carries one original and its optional thumbnails.
 
-During a running Import, the inline status in Tk and Qt shows the current
+During a running Import, the inline status in Qt shows the current
 FIFO retry reason and any known deadline from cached owner facts. The same
 worker continues when retry is due. Clearing the wait restores ordinary
 progress and preserves explicit Pause and Cancel. A repeated unchanged
@@ -242,8 +242,8 @@ Session-level intent adds a second gate around those item transitions:
 | Completed | Durable final barrier has passed; no more admission or item transition. | Start a new session if capture is needed. |
 | Startup boundary not captured | The initial folder boundary is unknown; this session cannot safely resume as active capture. | Retry a complete initial scan or use the authorized local-close path; never promote a partial set to exclusions. |
 
-Tk and Qt retry transient reads of the single original Finish in the same
-bound workspace. An exact active-capture scope lets them recheck an absent
+Qt retries transient reads of the single original Finish in the same
+bound workspace. An exact active-capture scope permits rechecking an absent
 journal. If Qt's first-frame budget ends while the journal is unavailable,
 Photos and local history open and one background reader keeps checking the
 original profile with increasing delays. Upload commands become available in
@@ -491,7 +491,7 @@ they checked the displayed source and it is not a duplicate. It authorizes only
 the same current head to enter the ordinary FIFO upload path. The server's
 existing duplicate checks still apply; the client does not create a receipt or
 override server decisions. The exact target, session, mode, scope, source hash
-and generation are rechecked outside Tk before dispatch. The previous unknown
+and generation are rechecked off the GUI thread before dispatch. The previous unknown
 attempt remains in history. The approval is consumed once before dispatch; a
 later ambiguous result requires another user decision. The existing physical
 transport must end before this head can proceed; the review action does not
@@ -551,14 +551,14 @@ the original the operator chose to keep.
 **Force finish** closes logical capture/finalization even when graceful Finish
 times out or a worker does not return. It stops new admission and dispatch
 immediately and publishes a durable, terminal `force_finished` decision for the
-original queue and capture plan off the Tk thread. It retains the first cutoff,
+original queue and capture plan off the GUI thread. It retains the first cutoff,
 all pending generations, original files, dispositions and unknown-upload
 history. It never changes unresolved items to uploaded, skipped or successfully
 completed. Older journals without the terminal fields retain their previous
 behavior. Refresh, recovery, timeout and startup cannot resume this old session;
 a deliberate new Start uses a new session and startup boundary.
 
-Publication must not wait on the consumer's network-held recovery lock from Tk.
+Publication must not wait on the consumer's network-held recovery lock from the GUI thread.
 The UI leaves finalization only after the durable terminal intent is verified;
 a failed save stays visible with processing paused. Late events are bound to
 their original worker/session and cannot recreate an abandoned Finish or clear
@@ -637,8 +637,8 @@ reports journal bytes, verified restore, durable publication/readback,
 one-generation reconciliation, idle and publication-contended consumer head
 selection, combined-benchmark Python allocation peak and optional process
 working set. The scan observation does not decode image contents; fixture
-creation and discovery are distinct reported durations. Its Tk
-probe counts callbacks before publication entry, while the atomic write is held,
+creation and discovery are distinct reported durations. The historical Tk
+probe counted callbacks before publication entry, while the atomic write was held,
 and through readback; it also reports the longest active callback interval. The
 synthetic root runs beside the real background serializer and publisher. This
 measures event-loop dispatch and passive snapshot responsiveness, not full

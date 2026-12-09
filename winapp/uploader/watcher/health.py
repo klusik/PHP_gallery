@@ -22,6 +22,17 @@ from typing import Literal
 WATCH_HEALTH_NO_PROGRESS_SECONDS = 60.0
 
 WatchHealthStatus = Literal["healthy", "waiting", "stalled", "blocked"]
+WatchProducerPhase = Literal[
+    "starting", "waiting", "scanning", "publishing", "recovery",
+    "stopping", "stopped", "finished", "idle", "running",
+]
+WatchHealthRecoveryOwner = Literal["none", "producer", "consumer"]
+WatchConsumerProgressPhase = Literal[
+    "head_selected", "stability_verified", "source_prepared",
+    "inventory_complete", "dispatch_recorded", "receipt_confirmed",
+    "terminal_disposition",
+]
+WatchRecoveryState = Literal["retrying", "retaining_owner"]
 WatchHealthOwner = Literal[
     "none", "producer", "journal", "consumer", "transport", "lifecycle",
     "pipeline", "target",
@@ -94,12 +105,22 @@ class WatchHealthFacts:
     uses only the lease owner's verified acquisition timestamp.
     """
 
-    producer_phase: str | None = None
+    producer_phase: WatchProducerPhase | None = None
     producer_started_monotonic: float | None = None
     producer_heartbeat_monotonic: float | None = None
+    producer_phase_started_monotonic: float | None = None
+    producer_scan_started_monotonic: float | None = None
+    last_completed_scan_monotonic: float | None = None
+    last_verified_scan_monotonic: float | None = None
+    consecutive_scan_failures: int = 0
+    last_journal_publication_monotonic: float | None = None
+    last_journal_publication_wall: float | None = None
     last_successful_scan_wall: float | None = None
     last_successful_scan_monotonic: float | None = None
+    last_completed_scan_wall: float | None = None
+    last_verified_scan_wall: float | None = None
     last_admitted_wall: float | None = None
+    last_admitted_monotonic: float | None = None
     last_confirmed_upload_wall: float | None = None
     last_confirmed_upload_monotonic: float | None = None
     last_terminal_disposition_wall: float | None = None
@@ -108,6 +129,11 @@ class WatchHealthFacts:
     consumer_phase: str | None = None
     consumer_phase_started_monotonic: float | None = None
     consumer_heartbeat_monotonic: float | None = None
+    consumer_progress_monotonic: float | None = None
+    consumer_progress_wall: float | None = None
+    consumer_progress_phase: WatchConsumerProgressPhase | None = None
+    recovery_state: WatchRecoveryState | None = None
+    recovery_owner: WatchHealthRecoveryOwner = "none"
     head_state: str | None = None
     head_phase: str | None = None
     pending_count: int = 0
@@ -223,8 +249,27 @@ class WatchHealthSnapshot:
     capture_active: bool
     finish_active: bool
     retained_stop: bool
-    producer_phase: str | None
+    producer_phase: WatchProducerPhase | None
+    producer_heartbeat_age_seconds: float | None
+    producer_phase_age_seconds: float | None
+    producer_scan_age_seconds: float | None
+    last_completed_scan_monotonic: float | None
+    last_completed_scan_wall: float | None
+    last_verified_scan_wall: float | None
+    last_admitted_monotonic: float | None
+    consecutive_scan_failures: int
+    last_journal_publication_monotonic: float | None
+    last_journal_publication_wall: float | None
+    journal_publication_age_seconds: float | None
     consumer_phase: str | None
+    consumer_phase_age_seconds: float | None
+    consumer_heartbeat_age_seconds: float | None
+    consumer_progress_age_seconds: float | None
+    consumer_progress_monotonic: float | None
+    consumer_progress_wall: float | None
+    consumer_progress_phase: WatchConsumerProgressPhase | None
+    recovery_state: WatchRecoveryState | None
+    recovery_owner: WatchHealthRecoveryOwner
     available_actions: tuple[WatchHealthAction, ...]
     lifecycle_phase: WatchHealthLifecyclePhase | None
     lifecycle_active: bool
@@ -253,6 +298,142 @@ class WatchHealthCondition:
     elapsed_seconds: float | None
     deadline_wall: float | None
     actions: tuple[WatchHealthAction, ...]
+
+
+def _producer_health_ages(
+    facts: WatchHealthFacts,
+    now_monotonic: float,
+) -> tuple[float | None, float | None, float | None]:
+    """Measure heartbeat, verified-scan and current-operation ages.
+
+    Args:
+        facts (WatchHealthFacts): Immutable producer evidence from its owner.
+        now_monotonic (float): Current monotonic time for elapsed measurements.
+    Returns:
+        tuple[float | None, float | None, float | None]: Heartbeat age,
+            verified-scan age and active-operation age in that order. Missing
+            trustworthy anchors remain ``None``.
+    """
+    def elapsed(anchor: float | None) -> float | None:
+        """Measure one producer checkpoint without wall-clock dependence.
+
+        Args:
+            anchor (float | None): Monotonic checkpoint or no evidence.
+        Returns:
+            float | None: Nonnegative age, or ``None`` when unknown.
+        """
+        return None if anchor is None else max(0.0, now_monotonic - anchor)
+
+    verified_scan_anchor = facts.last_verified_scan_monotonic
+    if (verified_scan_anchor is None
+            and facts.last_completed_scan_monotonic is None):
+        # Older projections supplied only the successful-scan checkpoint.
+        # A newer returned attempt proves that this compatibility anchor is
+        # stale and must not heal a failed or unverified journal publication.
+        verified_scan_anchor = facts.last_successful_scan_monotonic
+    verified_scan_age = elapsed(verified_scan_anchor)
+    active_operation_anchor = (
+        facts.producer_scan_started_monotonic
+        if facts.producer_phase == "scanning"
+        and facts.producer_scan_started_monotonic is not None else
+        facts.producer_phase_started_monotonic
+        if facts.producer_phase == "publishing"
+        and facts.producer_phase_started_monotonic is not None else
+        verified_scan_anchor
+        if verified_scan_anchor is not None else
+        facts.producer_started_monotonic
+    )
+    return (
+        elapsed(facts.producer_heartbeat_monotonic),
+        verified_scan_age,
+        elapsed(active_operation_anchor),
+    )
+
+
+def _producer_phase_is_responsive(phase: WatchProducerPhase | None) -> bool:
+    """Return whether the phase belongs to an active capture producer.
+
+    Args:
+        phase (WatchProducerPhase | None): Shared producer phase contract.
+    Returns:
+        bool: Whether this phase can represent active capture work.
+    """
+    return phase in (
+        "starting", "waiting", "scanning", "publishing", "recovery",
+        "idle", "running",
+    )
+
+
+def _producer_health_issue(
+    facts: WatchHealthFacts,
+    now_monotonic: float,
+) -> tuple[bool, float | None, float | None]:
+    """Share producer stall detection and blocker age across health projections.
+
+    Args:
+        facts (WatchHealthFacts): Immutable producer evidence from its owner.
+        now_monotonic (float): Current monotonic time for elapsed measurements.
+    Returns:
+        tuple[bool, float | None, float | None]: Whether producer liveness is
+            impaired, blocker age (heartbeat first when stale), and useful
+            progress age from verified discovery rather than heartbeat.
+    """
+    heartbeat_age, verified_scan_age, operation_age = _producer_health_ages(
+        facts, now_monotonic,
+    )
+    startup_age = (
+        None if facts.producer_started_monotonic is None else
+        max(0.0, now_monotonic - facts.producer_started_monotonic)
+    )
+    progress_age = min(
+        (age for age in (verified_scan_age, startup_age) if age is not None),
+        default=None,
+    )
+    heartbeat_stale = (
+        heartbeat_age is not None
+        and heartbeat_age >= WATCH_HEALTH_NO_PROGRESS_SECONDS
+    )
+    progress_stale = (
+        progress_age is None
+        or progress_age >= WATCH_HEALTH_NO_PROGRESS_SECONDS
+    )
+    issue = (
+        heartbeat_stale or progress_stale
+        or not _producer_phase_is_responsive(facts.producer_phase)
+    )
+    if not issue:
+        return False, progress_age, progress_age
+    if heartbeat_stale:
+        return True, heartbeat_age, progress_age
+    if progress_stale:
+        return True, progress_age, progress_age
+    phase_age = (
+        None if facts.producer_phase_started_monotonic is None else
+        max(0.0, now_monotonic - facts.producer_phase_started_monotonic)
+    )
+    return (
+        True, phase_age if phase_age is not None else operation_age, progress_age,
+    )
+
+
+def _consumer_work_anchor(facts: WatchHealthFacts) -> float | None:
+    """Find the most recent concrete evidence that the FIFO advanced.
+
+    Args:
+        facts (WatchHealthFacts): Current queue, consumer and receipt evidence.
+    Returns:
+        float | None: Monotonic milestone or the current phase start if the
+            worker has yet to publish a milestone for its pending work.
+    """
+    return max(
+        (anchor for anchor in (
+            facts.last_confirmed_upload_monotonic,
+            facts.last_terminal_disposition_monotonic,
+            facts.consumer_progress_monotonic,
+            facts.first_pending_monotonic,
+        ) if anchor is not None),
+        default=facts.consumer_phase_started_monotonic,
+    )
 
 
 def _observed_conditions(
@@ -294,18 +475,7 @@ def _observed_conditions(
         else facts.discovery_checkpoint_monotonic,
     )
     lifecycle_age = age(facts.lifecycle_started_monotonic)
-    progress_anchor = max(
-        (anchor for anchor in (
-            facts.last_confirmed_upload_monotonic,
-            facts.last_terminal_disposition_monotonic,
-            facts.first_pending_monotonic,
-        ) if anchor is not None),
-        default=None,
-    )
-    consumer_progress_age = age(
-        progress_anchor if progress_anchor is not None
-        else facts.consumer_heartbeat_monotonic,
-    )
+    consumer_progress_age = age(_consumer_work_anchor(facts))
     if facts.journal_failure:
         conditions.append(WatchHealthCondition(
             "journal", None, "journal_unavailable", "queue", None, None,
@@ -408,35 +578,28 @@ def _observed_conditions(
             ))
         else:
             has_stalled = (
-                consumer_progress_age is None
-                or consumer_progress_age >= WATCH_HEALTH_NO_PROGRESS_SECONDS
+                consumer_progress_age is not None
+                and consumer_progress_age >= WATCH_HEALTH_NO_PROGRESS_SECONDS
             )
             conditions.append(WatchHealthCondition(
                 "consumer", facts.consumer_phase,
                 "consumer_no_progress" if has_stalled else "consumer_working",
-                "queue" if facts.pending_count > 1 else "item", phase_age,
+                "queue" if facts.pending_count > 1 else "item",
+                consumer_progress_age if consumer_progress_age is not None
+                else phase_age,
                 None,
                 ("inspect_blocker", "retry_if_safe", "retain_queue")
                 if has_stalled else ("inspect_status", "retain_queue"),
             ))
-    elif facts.capture_active:
-        producer_age = age(
-            facts.producer_heartbeat_monotonic
-            if facts.producer_heartbeat_monotonic is not None
-            else facts.last_successful_scan_monotonic
-            if facts.last_successful_scan_monotonic is not None
-            else facts.producer_started_monotonic
-        )
-        producer_responsive = facts.producer_phase in (
-            "idle", "scanning", "publishing", "running",
-        )
-        if (producer_age is None or not producer_responsive
-                or producer_age >= WATCH_HEALTH_NO_PROGRESS_SECONDS):
-            conditions.append(WatchHealthCondition(
-                "producer", facts.producer_phase, "producer_no_progress", "queue",
-                producer_age, None,
-                ("inspect_sources", "retry_discovery", "retain_queue"),
-            ))
+    producer_issue, producer_issue_age, _producer_progress_age = _producer_health_issue(
+        facts, now_monotonic,
+    )
+    if facts.capture_active and producer_issue:
+        conditions.append(WatchHealthCondition(
+            "producer", facts.producer_phase, "producer_no_progress", "queue",
+            producer_issue_age, None,
+            ("inspect_sources", "retry_discovery", "retain_queue"),
+        ))
     return tuple(conditions)
 
 
@@ -481,8 +644,24 @@ def project_watch_health(
         )
         for lease in facts.lease_facts
     )
+    conditions = _observed_conditions(
+        facts, now_monotonic=now_monotonic, now_wall=now_wall,
+        retry_at_wall=retry_at_wall,
+    )
+    heartbeat_age, verified_scan_age, _ = _producer_health_ages(
+        facts, now_monotonic,
+    )
     common = {
         "last_successful_scan_wall": facts.last_successful_scan_wall,
+        "last_completed_scan_wall": facts.last_completed_scan_wall,
+        "last_verified_scan_wall": (
+            facts.last_verified_scan_wall
+            if facts.last_verified_scan_wall is not None else
+            facts.last_successful_scan_wall
+            if facts.last_completed_scan_monotonic is None else
+            None
+        ),
+        "last_admitted_monotonic": facts.last_admitted_monotonic,
         "last_confirmed_upload_wall": facts.last_confirmed_upload_wall,
         "last_terminal_disposition_wall": facts.last_terminal_disposition_wall,
         "last_admitted_wall": facts.last_admitted_wall,
@@ -506,10 +685,7 @@ def project_watch_health(
             } or facts.transport_request_started is True else
             facts.receipt_state
         ),
-        "active_conditions": _observed_conditions(
-            facts, now_monotonic=now_monotonic, now_wall=now_wall,
-            retry_at_wall=retry_at_wall,
-        ),
+        "active_conditions": conditions,
         "producer_failure": facts.producer_failure,
         "journal_failure": facts.journal_failure,
         "pipeline_held": facts.pipeline_held,
@@ -517,7 +693,40 @@ def project_watch_health(
         "finish_active": facts.finish_active,
         "retained_stop": facts.retained_stop,
         "producer_phase": facts.producer_phase,
+        "producer_heartbeat_age_seconds": heartbeat_age,
+        "producer_phase_age_seconds": (
+            None if facts.producer_phase_started_monotonic is None else
+            max(0.0, now_monotonic - facts.producer_phase_started_monotonic)
+        ),
+        "producer_scan_age_seconds": verified_scan_age,
+        "last_completed_scan_monotonic": facts.last_completed_scan_monotonic,
+        "consecutive_scan_failures": max(0, facts.consecutive_scan_failures),
+        "last_journal_publication_monotonic": (
+            facts.last_journal_publication_monotonic
+        ),
+        "last_journal_publication_wall": facts.last_journal_publication_wall,
+        "journal_publication_age_seconds": (
+            None if facts.last_journal_publication_monotonic is None else
+            max(0.0, now_monotonic - facts.last_journal_publication_monotonic)
+        ),
         "consumer_phase": facts.consumer_phase,
+        "consumer_phase_age_seconds": (
+            None if facts.consumer_phase_started_monotonic is None else
+            max(0.0, now_monotonic - facts.consumer_phase_started_monotonic)
+        ),
+        "consumer_heartbeat_age_seconds": (
+            None if facts.consumer_heartbeat_monotonic is None else
+            max(0.0, now_monotonic - facts.consumer_heartbeat_monotonic)
+        ),
+        "consumer_progress_age_seconds": (
+            None if facts.consumer_progress_monotonic is None else
+            max(0.0, now_monotonic - facts.consumer_progress_monotonic)
+        ),
+        "consumer_progress_monotonic": facts.consumer_progress_monotonic,
+        "consumer_progress_wall": facts.consumer_progress_wall,
+        "consumer_progress_phase": facts.consumer_progress_phase,
+        "recovery_state": facts.recovery_state,
+        "recovery_owner": facts.recovery_owner,
         "lease_details": lease_details,
     }
 
@@ -551,11 +760,8 @@ def project_watch_health(
             scope=scope,
             blocked_for_seconds=age,
             blocker_age_seconds=next((
-                condition.elapsed_seconds
-                for condition in _observed_conditions(
-                    facts, now_monotonic=now_monotonic,
-                    now_wall=now_wall, retry_at_wall=retry_at_wall,
-                ) if condition.owner == owner
+                condition.elapsed_seconds for condition in conditions
+                if condition.owner == owner
             ), None),
             no_progress_seconds=no_progress_age,
             expected_deadline_wall=deadline,
@@ -589,26 +795,12 @@ def project_watch_health(
         """
         return None if anchor is None else max(0.0, now_monotonic - anchor)
 
-    progress_anchor = max(
-        (anchor for anchor in (
-            facts.last_confirmed_upload_monotonic,
-            facts.last_terminal_disposition_monotonic,
-            facts.first_pending_monotonic,
-        ) if anchor is not None),
-        default=None,
-    )
-    progress_age = elapsed(progress_anchor)
+    progress_age = elapsed(_consumer_work_anchor(facts))
     no_progress_age = progress_age
     if facts.pending_count <= 0 and facts.capture_active:
-        no_progress_age = elapsed(
-            facts.producer_heartbeat_monotonic
-            if facts.producer_heartbeat_monotonic is not None
-            else facts.last_successful_scan_monotonic
-            if facts.last_successful_scan_monotonic is not None
-            else facts.producer_started_monotonic
+        producer_issue, _producer_issue_age, no_progress_age = _producer_health_issue(
+            facts, now_monotonic,
         )
-    elif no_progress_age is None and facts.pending_count > 0:
-        no_progress_age = elapsed(facts.consumer_heartbeat_monotonic)
 
     if facts.journal_failure:
         return snapshot(
@@ -685,35 +877,29 @@ def project_watch_health(
         )
     if facts.pending_count <= 0:
         if facts.capture_active:
-            producer_anchor = (
-                facts.producer_heartbeat_monotonic
-                if facts.producer_heartbeat_monotonic is not None
-                else facts.last_successful_scan_monotonic
-                if facts.last_successful_scan_monotonic is not None
-                else facts.producer_started_monotonic
+            producer_issue, producer_age, producer_progress_age = _producer_health_issue(
+                facts, now_monotonic,
             )
-            producer_age = elapsed(producer_anchor)
-            producer_responsive = facts.producer_phase in (
-                "idle", "scanning", "publishing", "running",
-            )
-            if producer_age is None:
+            if producer_age is None and producer_issue:
                 return snapshot(
                     "waiting", "producer_no_progress", "producer", "queue",
                     None, None, ("inspect_sources", "retain_queue"),
                 )
-            if producer_age >= WATCH_HEALTH_NO_PROGRESS_SECONDS:
+            if producer_issue and producer_age is not None and (
+                    producer_age >= WATCH_HEALTH_NO_PROGRESS_SECONDS):
                 return snapshot(
                     "stalled", "producer_no_progress", "producer", "queue",
                     producer_age, None,
                     ("inspect_sources", "retry_discovery", "retain_queue"),
                 )
-            if not producer_responsive:
+            if producer_issue:
                 return snapshot(
                     "waiting", "producer_no_progress", "producer", "queue",
                     producer_age, None, ("inspect_sources", "retain_queue"),
                 )
             return snapshot(
-                "healthy", "healthy_idle", "none", "none", producer_age,
+                "healthy", "healthy_idle", "none", "none",
+                producer_progress_age,
                 None, (),
             )
         return snapshot(
@@ -766,8 +952,6 @@ def project_watch_health(
         )
 
     age = progress_age
-    if age is None:
-        age = elapsed(facts.consumer_heartbeat_monotonic)
     reason_id: WatchHealthReason = "consumer_no_progress"
     owner: WatchHealthOwner = "consumer"
     actions: tuple[WatchHealthAction, ...] = (

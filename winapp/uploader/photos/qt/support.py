@@ -849,12 +849,18 @@ class WatcherStartNotice:
         gallery (int): Selected physical gallery to retain through folder choice.
         caption (str): Localized status without raw worker or server text.
         choose_folder (bool): Whether the source folder has to be chosen.
+        menu_capture_target (tuple[str, int, int] | None): Capture target that
+            was current when the user chose this gallery action.
+        selected_target (tuple[str, int, int] | None): Exact ordinary target
+            identity carried through an optional folder chooser.
     """
 
     session: LinkingSession = field(repr=False)
     gallery: int
     caption: str
     choose_folder: bool = False
+    menu_capture_target: tuple[str, int, int] | None = None
+    selected_target: tuple[str, int, int] | None = None
 
 
 GalleryActionResult = (

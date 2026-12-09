@@ -6,6 +6,7 @@
 # Responsibilities:
 #   - Format current diagnostics and allowlisted runtime/settings metadata.
 #   - Expose bounded cached owner health before optional local collection.
+#   - Include bounded local Watcher incident history without touching its journal.
 #   - Include a bounded tail of an existing log without reading it whole.
 #   - Save a report atomically with restrictive local file permissions.
 # Author: Rudolf Klusal
@@ -22,7 +23,7 @@ from pathlib import Path
 import time
 from urllib.parse import urlsplit, urlunsplit
 
-from .diagnostics import redact_text
+from .diagnostics import redact_text, watch_incident_history
 from .import_commands import ImportWorkerPort
 from .watcher.health import WatchHealthSnapshot, project_watch_health
 from .watcher.utc_preference import UtcPreference
@@ -169,6 +170,11 @@ def format_live_support_snapshot(
     if watcher_health is None:
         lines.append('Watcher health: not_applicable')
         return '\n'.join(lines)
+    recovery_state = (
+        watcher_health.recovery_state
+        if watcher_health.recovery_state in {'retrying', 'retaining_owner'}
+        else 'none'
+    )
     lines.append('Watcher health')
     fields = (
         ('status', watcher_health.status),
@@ -179,12 +185,32 @@ def format_live_support_snapshot(
         ('transport_phase', watcher_health.transport_phase or 'none'),
         ('receipt_state', watcher_health.receipt_state),
         ('lifecycle_phase', watcher_health.lifecycle_phase or 'none'),
+        ('recovery_state', recovery_state),
     )
     for key, value in fields:
         lines.append(f'{key}: {value}')
+    lines.append(
+        'producer_phase: ' + (watcher_health.producer_phase or 'none')
+    )
     lines.append(f'pending_count: {watcher_health.pending_count}')
     for key, value in (
+        ('last_journal_publication_monotonic', getattr(
+            watcher_health, 'last_journal_publication_monotonic', None,
+        )),
+        ('consumer_progress_monotonic', getattr(
+            watcher_health, 'consumer_progress_monotonic', None,
+        )),
         ('last_successful_scan_wall', watcher_health.last_successful_scan_wall),
+        ('last_completed_scan_wall', watcher_health.last_completed_scan_wall),
+        ('last_verified_scan_wall', watcher_health.last_verified_scan_wall),
+        ('last_admitted_monotonic', watcher_health.last_admitted_monotonic),
+        ('last_admitted_wall', watcher_health.last_admitted_wall),
+        ('last_journal_publication_wall', getattr(
+            watcher_health, 'last_journal_publication_wall', None,
+        )),
+        ('consumer_progress_wall', getattr(
+            watcher_health, 'consumer_progress_wall', None,
+        )),
         ('last_confirmed_upload_wall', watcher_health.last_confirmed_upload_wall),
         ('last_terminal_disposition_wall', watcher_health.last_terminal_disposition_wall),
         ('retry_at_wall', watcher_health.retry_at_wall),
@@ -192,10 +218,24 @@ def format_live_support_snapshot(
         ('blocked_for_seconds', watcher_health.blocked_for_seconds),
         ('no_progress_seconds', watcher_health.no_progress_seconds),
         ('transport_phase_age_seconds', watcher_health.transport_phase_age_seconds),
+        ('producer_heartbeat_age_seconds', watcher_health.producer_heartbeat_age_seconds),
+        ('producer_phase_age_seconds', watcher_health.producer_phase_age_seconds),
+        ('verified_scan_age_seconds', watcher_health.producer_scan_age_seconds),
+        ('journal_publication_age_seconds', watcher_health.journal_publication_age_seconds),
+        ('consumer_phase_age_seconds', watcher_health.consumer_phase_age_seconds),
+        ('consumer_heartbeat_age_seconds', watcher_health.consumer_heartbeat_age_seconds),
+        ('consumer_progress_age_seconds', watcher_health.consumer_progress_age_seconds),
         ('lifecycle_age_seconds', watcher_health.lifecycle_age_seconds),
     ):
         if type(value) in (int, float) and math.isfinite(value) and value >= 0:
             lines.append(f'{key}: {value:.1f}')
+    progress_phase = watcher_health.consumer_progress_phase
+    if type(progress_phase) is str and progress_phase in {
+        'head_selected', 'stability_verified', 'source_prepared',
+        'inventory_complete', 'dispatch_recorded', 'receipt_confirmed',
+        'terminal_disposition',
+    }:
+        lines.append(f'consumer_progress_phase: {progress_phase}')
     for lease in watcher_health.lease_details:
         age = (
             'unknown' if lease.elapsed_seconds is None else
@@ -226,6 +266,22 @@ def format_utc_preference_support(preference: UtcPreference | None) -> str:
     if not isinstance(preference, UtcPreference):
         return 'UTC preference: unavailable'
     return preference.support_snapshot()
+
+
+def format_watch_incident_support(
+    profile: Path, *, include_disk: bool = False,
+) -> str:
+    """Expose bounded cached Watcher incidents, optionally using the read lane.
+
+    Args:
+        profile (Path): Existing private profile root for local incident history.
+        include_disk (bool): Whether to wait briefly for persisted prior-session
+            incidents from the dedicated diagnostics read lane.
+
+    Returns:
+        str: Fixed-schema incident history safe to append to Support output.
+    """
+    return watch_incident_history(profile, include_disk=include_disk)
 
 
 def format_import_support_health(worker: ImportWorkerPort | None) -> str:
@@ -402,10 +458,13 @@ def build_support_report(
         for key, value in _safe_metadata(runtime, _RUNTIME_KEYS, known_secrets)
     )
     lines.extend(["", "Settings"])
-    lines.extend(
-        f"{key}: {value}"
-        for key, value in _safe_metadata(settings, _SETTINGS_KEYS, known_secrets)
-    )
+    for key, value in _safe_metadata(settings, _SETTINGS_KEYS, known_secrets):
+        # The profile value only seeds UtcPreference when its sidecar is absent.
+        label = (
+            'sync_utc_time_legacy_seed'
+            if key == 'sync_utc_time' else key
+        )
+        lines.append(f'{label}: {value}')
     lines.extend([
         "", "Current diagnostics",
         redact_support_text(diagnostic_text, known_secrets),

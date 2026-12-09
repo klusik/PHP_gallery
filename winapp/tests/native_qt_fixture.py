@@ -44,12 +44,21 @@ NATIVE_QT_CASES_PER_DESKTOP_PROCESS = 3
 # in a shorter cohort. Each focused Windows widget case needs a fresh wrapper
 # graph. Separate jobs retain the original audit and process deadlines.
 NATIVE_QT_FOCUSED_WIDGETS_PER_DESKTOP_PROCESS = 1
-# Purpose: Keep the full Qt widget suite below the per-process fixture bound.
+# Purpose: Keep standard Linux Qt widget suites below the fixture bound.
 # Type: int. Units: exact test cases. Scope: one Linux Qt fixture process.
-# Consumers: NativeQtTestCase._run_native_group. Rationale: QtBackendTests grew
-# beyond the established 35 s child cap; deterministic 20-case cohorts retain
-# every selected ID while bounding one QApplication lifetime and child duration.
+# Consumers: NativeQtTestCase._run_native_group. Rationale: Preserve the
+# established grouping for standard Linux qualification runs.
 NATIVE_QT_CASES_PER_LINUX_PROCESS = 20
+# Purpose: Enable single-case native Qt Linux diagnostic children.
+# Type: str. Units: environment variable name. Scope: opted-in hosted Linux jobs.
+# Consumers: NativeQtTestCase._run_native_group. Rationale: Fresh QApplication
+# owners isolate observed native Qt scene teardown faults during diagnosis.
+NATIVE_QT_LINUX_SPLIT_ENV = 'PHP_GALLERY_AUDIT_WINAPP_LINUX_QT_SPLIT'
+# Purpose: Bound each opted-in Linux native Qt diagnostic child.
+# Type: int. Units: exact test cases. Scope: one opted-in Linux child.
+# Consumers: NativeQtTestCase._run_native_group. Rationale: One test owns the
+# child QApplication from setup through native teardown and process exit.
+NATIVE_QT_CASES_PER_LINUX_SPLIT_PROCESS = 1
 # Purpose: Limit macOS native Qt scene ownership per process.
 # Type: int. Units: exact tests. Scope: one macOS Qt fixture process.
 # Consumers: NativeQtTestCase._run_native_group. Rationale: Three cohorts
@@ -145,7 +154,11 @@ class NativeQtTestCase(unittest.TestCase):
                 else NATIVE_QT_CASES_PER_DESKTOP_PROCESS
             )
         elif sys.platform == 'linux':
-            cohort_size = NATIVE_QT_CASES_PER_LINUX_PROCESS
+            cohort_size = (
+                NATIVE_QT_CASES_PER_LINUX_SPLIT_PROCESS
+                if os.environ.get(NATIVE_QT_LINUX_SPLIT_ENV) == '1'
+                else NATIVE_QT_CASES_PER_LINUX_PROCESS
+            )
         else:
             return cls._run_native_child(ids)
         if len(ids) <= cohort_size:

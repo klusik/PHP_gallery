@@ -1,5 +1,151 @@
 # WinApp Watcher Liveness
 
+## Qt audit for #483
+
+The 9 December 2026 WinApp 2.2.1 report records 49 confirmed uploads in
+the original capture. The last was at 02:15:51 local time. No further
+upload attempt appears before Start at 03:51:06, although the flight
+recorder continued. Start stopped the original capture and recorder. The
+replacement excluded 37 files present at its first scan and uploaded a
+new file at 03:51:38.
+
+The report was made at 03:52:01. Its empty queue, scan time and 0.1-second
+heartbeat age describe the replacement. They do not establish the old
+producer phase, how many of the 37 files it admitted, or the cause of the
+gap. The original owner stopped promptly at 03:51:06. That does not rule
+out an earlier temporary filesystem, ownership or transport stall.
+
+| Strength | Finding |
+| --- | --- |
+| Recorded behavior | The Start command could replace an active capture, then build exclusions for a new session. |
+| Confirmed source defect | The producer uses `waiting` between scans. Both health classifications omitted it from normal phases. |
+| Confirmed source defect | The producer supervisor ran within the consumer loop and acquired the journal lock. A consumer waiting for physical completion or a stalled journal could prevent supervision. |
+| Confirmed source defect | The notification poll did not distinguish a failed rearm from a usable Windows change notification. Periodic discovery still works when the poll returns. |
+| Reproducible boundary | A blocked filesystem operation or physical transport can outlive a caller deadline. A new writer cannot safely take over until the previous one actually exits and the durable result is verified. |
+| Unconfirmed hypothesis | The original capture may have missed discovery, paused admission or stalled later in the FIFO. Its pre-restart state is absent. |
+
+Routine `waiting` between scans is healthy when the heartbeat and verified
+scan are recent. Heartbeat, phase age and discovery progress have distinct
+anchors. Repeated attempts cannot extend the verified scan age. A stale
+producer remains visible in the list of conditions when an active transport
+or an exact pending decision is shown as the primary state.
+
+Windows notifications are hints. Periodic discovery establishes identities
+within the original folder, and the producer admits eligible generations via
+the durable journal. A complete scan is separate from a heartbeat, and a
+partial scan may admit safe observations without proving absence. Publication
+uses the queue's journal lock and accepted-work owner. The producer's scan
+lock precedes journal work. The consumer coordinates the oldest item under
+the recovery gate, with exact source evidence and authorized destination.
+It records dispatch before transport. It advances on a verified terminal
+result and deletes an original only after a positive durable acknowledgement
+and revalidation of that source. Review of an uncertain transfer uses the
+same gate and cannot authorize a different target or infer a receipt from a
+hash alone.
+
+The previous stabilizations at `ea7ef7d4` and `00b055d2` established the
+receipt, physical completion and active source safeguards. Their historical
+qualification is separate from the current Qt candidate. The earlier toolkit
+and replay details below are retained as evidence from their original versions.
+The UTC Support discrepancy and Gallery Playback read warnings are tracked in
+[#484](https://github.com/klusik/PHP_gallery/issues/484) and
+[#485](https://github.com/klusik/PHP_gallery/issues/485).
+
+### Same-session progress and recovery
+
+| Checkpoint | Evidence |
+| --- | --- |
+| Producer heartbeat and phase | The producer updates a monotonic heartbeat as it returns to its loop. Scan start and phase age identify an operation that has entered but has yet to return. |
+| Completed and successful scan | A returned attempt records completion, including an incomplete or failed scan. Successful enumeration requires complete coverage of the original source folder. These observations do not imply durable admission. |
+| Verified scan and admission | A scan advances the verified checkpoint only after reconciliation against the original session and its accepted-work journal. Partial discovery can admit safe observations but cannot invalidate an absent file or settle Finish. Admission tracks new durable generations separately. |
+| Journal and consumer | The journal records publication after readback. The consumer records milestones for a particular FIFO head across stability, preparation, inventory, dispatch, receipt and terminal disposition. Revisiting the same stage or waiting on an active request does not advance that milestone. |
+| Current owner | Health retains separate evidence for the producer, journal, consumer, transport, lifecycle and leases, including waiting time and the next safe action. A new stage or recently uploaded file does not erase another owner's stall. |
+
+Monotonic checkpoints and ages drive liveness and retry. Wall timestamps help
+match scans, admissions, journal writes and upload results to the support log.
+An empty queue is healthy while full scans keep completing.
+
+The capture's producer supervisor runs independently of the upload consumer,
+the recovery gate and journal I/O. It observes bounded cached facts, records
+the original incident before acting and wakes discovery in the same capture.
+If the consumer health check raises, the supervisor records a bounded exception
+category and still checks the producer.
+If the producer actually exits, the supervisor can replace it within the
+same Watcher and wait for a fresh verified scan before marking recovery
+complete. Periodic discovery also covers unavailable Windows notifications.
+The Qt status uses the active recovery owner to distinguish folder watching
+from upload processing. It keeps the recovery caption while the replacement
+scan runs, even after the producer heartbeat becomes current again.
+Local retry backs off after repeated failures. An unreadable root is retried.
+A different physical root is refused until the original folder is restored or
+the user explicitly reviews the capture and chooses a new source. The Watcher
+keeps accepted FIFO order, original startup exclusions, the saved destination
+and scope, and the recorder. Refresh uses the same wake path. Saved retry
+deadlines and unresolved upload outcomes continue to govern dispatch.
+
+Before a new capture becomes active, a transient folder or storage failure
+retries under the same armed owner. After the first complete source scan,
+any retry of its journal publication uses that same exclusion set. If exact
+readback cannot establish the original baseline, the saved capture needs
+review before another boundary can be established.
+
+If an operation remains physically active, the Watcher preserves its owner
+and reports the wait. There is no safe timeout-based takeover for a Python
+thread inside a filesystem call or for an in-flight upload. A future isolation
+boundary for a provider that demonstrably wedges would put bounded, read-only
+enumeration in a separate process. The Watcher would still validate the
+returned generation, root identity and coverage before any admission. Moving
+journal or transport writes would additionally require physical exclusion and
+durable evidence of the original write or remote request outcome. That design
+does not follow from a timeout alone.
+
+When starting after interruption, the saved journal and the original physical
+folder witness must establish one compatible open session before Start can
+continue it. If the evidence leaves multiple possible queues, an overlapping
+capture or uncertainty about scope, the application retains the work and
+offers review. A user-selected change of gallery in Photos has a separate
+route. It stores the previous capture's cutoff, waits for its physical writer,
+and keeps earlier work bound to its original target.
+
+Support shows the current cached health and a bounded history captured before
+recovery. The history includes the original session and owner generation,
+phase and elapsed facts, safe counters, event states, recovery strategy and
+result. Stack evidence is limited to allowlisted application code locations.
+The active journal is outside the diagnostics lock order. A separate local
+lane saves up to 32 incidents per profile to `watcher-incidents.json`. Support
+can show the in-memory snapshot immediately during a storage outage, and it
+can enrich the report with verified prior records after storage responds.
+
+Current qualification runs the feature's focused native Watcher profile for
+the 840 × 620 and 1920 × 900 workspace renders and the existing receipt and
+restart regressions, including the 37-photo Qt run. Complete native discovery
+also exercises direct Start continuation, source replacement, held-journal
+Refresh and incident history. The endurance fixture uses the real Qt event
+loop and recorder with synthetic gallery and SimConnect boundaries. Physical
+stalls on the original filesystem, simulator and production site require
+evidence from those systems.
+
+### Regression coverage
+
+| Fault or user action | Reproduction and checked outcome |
+| --- | --- |
+| 1–4. Healthy waiting, hours without arrivals, stale heartbeat and unfinished scans | `test_watch_health` exercises the reported 0.1-second waiting snapshot, advances a controlled clock through healthy scans, and ages the heartbeat or verified scan independently during an active capture. |
+| 5–8. Lost Windows notifications, polling, filesystem errors and incomplete scans | `test_watch_queue` injects wait and rearm failures, an unreadable root and partial subtree coverage. Partial admission keeps the final scan barrier pending. The native Qt recovery case finds arrivals using polling with notifications silent. |
+| 9–12. Journal write failure, producer exit, live HTTP and late physical completion | `test_watch_recovery_integration` fails readback after publication and fences recovery by fault revision. `test_uploader_fifo` fails producer starts and controls physical exit. `test_watch_health` and `test_app_linking` distinguish a live transport from caller timeout and reject a late dispatch. |
+| 13. Lost upload response | `test_qt_lost_reply_retains_exact_head_after_restart` retains the uncertain head across a native restart. `test_consumer_fault_cannot_be_cleared_by_producer_or_replay_dispatching_head` exercises a failed uncertainty write while the producer safely admits the next item. |
+| 14–16, 18, 20, 22. Recorder continuity, baseline, 37 arrivals, Refresh, original incident and Qt responsiveness | `test_watcher_qt_loop_recovers_producer_and_preserves_outbreak_fifo` pins the same active capture, original exclusions, recorder and UTC owner across a producer exit. It refreshes during a held recovery scan and sees the original incident settle while Qt keeps processing events and the first confirmation is held. All 37 sources are uploaded in sequence. |
+| 17, 19, 21. Repeated failures, stale Start and held journal | `test_supervisor_retries_dead_starts_and_retains_live_stalled_owner` checks bounded backoff and one wake for the same stalled owner. The Watcher continuation and native Photos cases fence repeated or stale Start. `test_refresh_and_incident_capture_do_not_wait_for_held_journal` keeps both paths available during a held journal lock. |
+| 23–24. Explicit target change, no replay and source retention | `test_photos_watcher_transfers_only_its_confirmed_temporary_authority` checks the explicit Photos handoff. The continuation cases reject unverified cutoff or an unrelated target. FIFO, linked upload and Qt endurance cases retain original files without confirmed receipts and check the exact upload sequence. |
+
+## Historical audit
+
+**Historical audit and implementation evidence:** This record describes the
+pinned pre-2.2.0 source and later checkpoints. Tk owners, backend switches,
+fallbacks and test invocations in this record are retired. For current
+implementation and removal of discovered remnants, follow the binding
+[Qt-only policy](WINAPP_GUI_BACKENDS.md). Preserve the shared safety invariants
+and original evidence; do not restore obsolete GUI paths.
+
 ## Pinned baseline and scope
 
 This audit starts from `160c18c4f0969ba4d652880a2dfcf39f2c9c8852`, observed
@@ -18,7 +164,7 @@ transport stopped or that a server write did not commit. Safe read-only review
 must remain available while mutation authority stays with the true live owner.
 
 The ownership graph and first wait table below are a historical inventory of
-that pinned source. The consolidated current-source table records reviewed
+that pinned source. The table from that stabilization records reviewed
 owners, resources, cancellation limits, release evidence, safe responses and
 named tests. It does not claim that every reachable filesystem/native call has
 a finite bound or that a hosted fixture proves behavior on every real provider.
@@ -164,7 +310,7 @@ limits rather than missing audit rows. A named test records deterministic
 coverage, not a pass on a later unqualified feature SHA. Physical filesystem,
 native-call and live-server results remain explicitly unproven below.
 
-## Current source wait-owner checkpoints
+## Wait-owner checkpoints at the historical review
 
 | Surface / owner | Wait or admission predicate | Resource and affected operations | Cancellation and deadline | Release or readback proof | Safe response and named evidence |
 | --- | --- | --- | --- | --- | --- |
@@ -430,7 +576,7 @@ fixture-first changes after candidate `434653fa`; those later source changes
 need their own exact-SHA qualification before these interim results can be
 attributed to them.
 
-## Current A9/A10 investigation notes
+## A9/A10 investigation notes at the historical review
 
 The continuation owner is `WatcherThread.configure_drain()` plus
 `admit_continuation()` and `_run_owned()` in

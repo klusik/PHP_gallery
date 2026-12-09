@@ -1,7 +1,7 @@
 # User Experience First
 
 This is the binding product design contract for PHP Gallery. It applies to the
-public website, Admin, WinApp in both Tk and Qt, background behavior, and future
+public website, Admin, Qt-only WinApp, background behavior, and future
 applications. All developers and AI agents must follow it when proposing,
 implementing, or reviewing a change. The repository's authorization, security,
 privacy, and data integrity requirements apply throughout.
@@ -207,9 +207,9 @@ into PHP Gallery behavior. [Jakob Nielsen, Ten Usability Heuristics](https://www
 
 Every feature proposal must describe the intended user outcome and record
 measurable UX acceptance criteria before implementation. Apply them to Qt for
-new WinApp GUI journeys, to the affected shared contracts and supported
-adapters, and to each affected web or future application surface. Tk acceptance
-follows its [maintenance scope](WINAPP_GUI_BACKENDS.md#development-and-support-policy).
+all WinApp GUI journeys and maintenance, to affected shared contracts, and to
+each affected web or future application surface. WinApp is Qt-only; remove
+retired Tk remnants under the [binding policy](WINAPP_GUI_BACKENDS.md#development-and-support-policy).
 Implementations and reviews compare observed behavior with the criteria.
 
 Before a significant feature, fix, or refactor, answer these questions in the

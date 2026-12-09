@@ -8,7 +8,7 @@ packaging changes also require [.github rules](../.github/AGENTS.md) and
 For source ownership and focused test discovery, use the
 [WinApp CODEMAP](../CODEMAP.md#winapp-source-ownership).
 
-## Backend priorities
+## Qt-only desktop runtime (Binding)
 
 Internal safety mechanisms must preserve the user's ability to perform the
 application's primary function. Historical state, recoverable inconsistencies
@@ -17,11 +17,29 @@ recovery and isolation of unresolved historical work are preferred over
 transferring internal state management to the user.
 
 Follow the [Qt-only desktop runtime policy](../docs/WINAPP_GUI_BACKENDS.md#development-and-support-policy).
-Design new GUI workflows, long-running recovery and richer diagnostics for
-Qt/PySide6, the only supported desktop runtime. Implement queue, persistence,
-transport, authorization, SimConnect, AI and other domain changes in the shared
-owner and qualify behavior directly. Preserve upgrade compatibility for
-existing profile and history data without retaining retired UI runtime code.
+Qt/PySide6 (Qt Widgets and Qt Quick) is the sole supported desktop GUI, not a
+preferred alternative. Implement all GUI features, fixes, recovery and
+maintenance exclusively in Qt. Do not restore Tkinter, Tcl/Tk, ttk, legacy
+widgets, toolkit adapters, backend selectors or Tk fallback paths.
+
+For every implementation, review and refactor, inspect affected code and its
+callers for retired Tk remnants. If any are discovered, remove them in the
+same change, even if unrelated to the original feature. Remove stale imports,
+branches, modules, dependencies, packaging entries, active tests, fixtures,
+benchmarks, CI selectors, translations and misleading current instructions.
+Move still-required behavior and regression assertions to the Qt or shared
+owner before removing obsolete code. Verify affected callers and hosted tests;
+never silence a failure or drop shared behavior merely to remove Tk.
+
+Implement queue, persistence, transport, authorization, SimConnect, AI and
+other domain changes in the shared owner and qualify behavior directly.
+Preserve existing profiles, credentials, history, queue journals, historical
+evidence and negative checks that forbid Tk. Reading or ignoring old settings
+and removing obsolete installed runtime files are compatibility operations,
+not permission to retain or execute the retired GUI. Do not delete user data,
+shared services, comments or docstrings on the basis of names alone; correct
+stale descriptions in place. If safe removal is genuinely blocked, record the
+exact blocker and keep the task incomplete rather than declaring cleanup done.
 
 Never use Python `from __future__ import annotations` or function-local
 imports. Put optional or platform-specific imports in module-level guards.
@@ -48,7 +66,7 @@ Python example in
 when completing a declaration; parameter names, types and descriptions must
 match its native signature, including optional and variadic arguments.
 Describe callbacks with their `Callable` signatures, host objects with concrete
-Pillow/Tk/ctypes types, and JSON inputs with their actual elements/fields.
+Pillow/PySide6/ctypes types, and JSON inputs with their actual elements/fields.
 
 Before publishing Python source built through an API or escaped string,
 inspect the returned blob at every replaced declaration boundary. Keep physical

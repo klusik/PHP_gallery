@@ -129,7 +129,9 @@ class WatchSource:
     modified_ns: int = 0
 
 
-def observe_watch_source(path: Path, first_seen: float) -> WatchSource:
+def observe_watch_source(
+    path: Path, first_seen: float, *, info: os.stat_result | None = None,
+) -> WatchSource:
     """Read cheap source identity without hashing a possibly unfinished image.
 
     Steam's embedded local capture timestamp precedes the game-independent
@@ -139,6 +141,9 @@ def observe_watch_source(path: Path, first_seen: float) -> WatchSource:
     Args:
         path (Path): Supported source beneath the already selected folder.
         first_seen (float): Local discovery's Unix timestamp in seconds.
+        info (os.stat_result | None): Optional exact lstat result already read by
+            the caller, allowing a source signature and safe file snapshot to
+            share one observed metadata generation.
 
     Returns:
         WatchSource: Identity digest, byte size and explicit clock evidence.
@@ -146,8 +151,8 @@ def observe_watch_source(path: Path, first_seen: float) -> WatchSource:
     Raises:
         OSError: The source is missing, redirected or not a regular file.
     """
-    info = path.lstat()
-    if not stat.S_ISREG(info.st_mode) or path.is_symlink():
+    info = path.lstat() if info is None else info
+    if not stat.S_ISREG(info.st_mode):
         raise OSError('Screenshot source is not an ordinary local file.')
     # OneDrive cloud files can be regular reparse entries. Admit their metadata
     # without hydrating them; the existing same-handle upload owner verifies
@@ -349,7 +354,40 @@ class WatchQueueStore:
         self._repair_witness_pending = False
         self.last_scan_at = 0.0
         self.scan_generation = 0
+        self._last_verified_publication: tuple[float, float] | None = None
         self._capacity_warning = False
+
+    @property
+    def last_publication_monotonic(self) -> float | None:
+        """Return the latest durable publication time on the monotonic clock.
+
+        Returns:
+            float | None: Monotonic exact-readback time, or None before a write.
+        """
+        checkpoint = self._last_verified_publication
+        return checkpoint[0] if checkpoint is not None else None
+
+    @property
+    def last_publication_wall(self) -> float | None:
+        """Return the wall timestamp paired with the latest verified publication.
+
+        Returns:
+            float | None: Unix timestamp for display, or None before a write.
+        """
+        checkpoint = self._last_verified_publication
+        return checkpoint[1] if checkpoint is not None else None
+
+    @property
+    def last_verified_publication(self) -> tuple[float | None, float | None]:
+        """Return the latest exact-readback publication checkpoint from memory.
+
+        Returns:
+            tuple[float | None, float | None]: Monotonic and Unix timestamps
+                assigned only after durable bytes matched the intended journal.
+                The immutable tuple is lock-free and may be None before a write.
+        """
+        checkpoint = self._last_verified_publication
+        return checkpoint if checkpoint is not None else (None, None)
 
     @staticmethod
     def read_journal(path: Path) -> dict[str, JsonValue]:
@@ -487,6 +525,7 @@ class WatchQueueStore:
             self._disk_baseline = copy.deepcopy(row)
             self._committed_projection = self._disk_baseline
             self._repair_witness_pending = False
+            self._last_verified_publication = (time.monotonic(), time.time())
             self._capacity_warning = (
                 serialized_size >= WATCH_QUEUE_WARNING_BYTES
                 or len(row.get('items', [])) >= WATCH_QUEUE_WARNING_ITEMS

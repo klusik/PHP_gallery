@@ -3,8 +3,12 @@
 ## Current operational contract
 
 Feature pushes and the final source squash receive hosted BASIC syntax and named
-declaration checks. `scripts/audit.php` and its registries remain the sole test
-orchestrator. BASIC is feedback; it does not replace complete integration.
+declaration checks. The same fail-fast audit step first runs the complete
+`python-import-policy` suite, including Qt-only enforcement, and retains its
+separate JSON evidence. The historical central BASIC profile/task list stays
+unchanged for inherited evidence readers. Failure or incomplete coverage in
+either command fails the hosted BASIC job. `scripts/audit.php` and its registries
+remain the sole test orchestrator. BASIC does not replace complete integration.
 
 Integration authenticates the exact successful BASIC check run and its
 associated suite's branch, SHA and Actions App identity. GitHub may associate a
@@ -66,87 +70,39 @@ The zero-only policy uses frozen provenance and a reviewed classifier. Advisory
 review candidates remain visible alongside the required results.
 
 The required shared source owner runs `python-import-policy` over the complete
-admitted Python tree of candidate A. Either absolute rule, postponed annotations
-or a function-local import, fails this owner and blocks the protected
-fast-forward. This scan does not use Git history.
+admitted Python/PYW/spec tree and WinApp requirement inputs of candidate A.
+Postponed annotations, function-local imports and actual retired Tk dependencies
+fail this owner and block the protected fast-forward. This scan does not use
+Git history, changed-only scope or a debt baseline. The same policy runs before
+hosted BASIC. See [Qt-only enforcement](WINAPP_GUI_BACKENDS.md#automatic-enforcement).
 
-The WinApp partition coordinator still discovers the complete canonical
-inventory and requires the exact disjoint child-ID union. An explicitly selected
-child loads only its owned local test modules, validates every requested identity
-against standard discovery in those modules, and retains normal module/class
-fixtures and the selected-subset report marker. This removes repeated unrelated
-imports without narrowing parent coverage, adding a parallel registry or changing
-the existing 90-second child and 480-second whole-run limits. Fourteen serial
-groups give the native viewer two consecutive slices. The four measured
-filesystem and preload classes, paired native visuals and Tk shell focus each
-keep their own child. Native Watcher restart has two exact subgroups for
-late recovery and tray exit, and for ordinary retry and ambiguous upload
-recovery. Four deterministic, class-preserving children cover the canonical
-remainder. The shell class owns a real Tk
-focus operation that caused Linux/Xvfb SIGSEGVs in hosted partitions 7 on runs
-310 and 8621, losing 537 otherwise-discovered test identities. A fresh Tcl/Tk
-process preserves the actual focus assertion while limiting any native crash
-to that class. In both attempts of Windows run `46786222307`, the remainder
-child reached 90 seconds while running the last native Watcher restart case.
-The whole restart class took 39.27 seconds in complete Windows run
-`46774279089`. It gets an exclusive child so its paced restart and retry do
-not consume time assigned to unrelated tests. The coordinator weights the
-measured slower remainder classes
-using hosted Windows timings. The Qt visual-delegated suite uses the native Qt
-and wide viewport costs observed in run `45991503477`. The complete ordinary
-suite uses its own weights to cover the Tk-only Windows environment.
+The WinApp partition coordinator discovers the complete canonical current
+inventory and requires the exact disjoint child-ID union. Selected children
+load only their owned test modules, validate identities against standard
+discovery and retain module/class fixtures and selected-subset reports.
+Unknown, duplicate or missing IDs, discovery errors and incomplete
+process/report evidence remain failures. Do not relax time budgets or
+remove coverage to obtain a pass.
 
-The issue 445 Windows, Linux and macOS Qt qualification uses a registered two-suite
-split to keep the measured visual class outside the ordinary coordinator's
-unchanged 480-second ceiling. `winapp-partitioned-no-visual` discovers the same
-complete canonical inventory, reports the exact `VisualParityTests` IDs as
-delegated, and runs every other identity in ten class-preserving processes
-with the unchanged 90-second child cap. The following `winapp-visual-parity`
-suite reads that exact retained report and runs each delegated ID through
-standard unittest discovery in its own 90-second child. It rejects a different
-selected set or Python runtime. Each Qt job requires both
-central audit results on the same checkout, platform and SHA. The ordinary
-`winapp-partitioned` suite remains a complete eleven-process run for other
-callers. The split does not change visual assertions, per-test limits, or the
-ordinary suite's coverage; reports bind the nonvisual and delegated sets into
-one exact, disjoint canonical identity union.
+Current WinApp is Qt-only. The ordinary partitioned suite exercises shared
+domain behavior and supported Qt tests through the central audit. The
+portable core owner uses the constrained Python 3.14.10 dependencies; report
+dependency/platform skips separately. Native Qt qualification installs the
+declared Qt dependencies and requires the exact passing structured report
+after artifact retention. A successful portable job is not proof of native
+Qt coverage. The Windows issue 445 baseline-backed owner compares the
+pinned published 2.1.2 inventory against the current candidate using the
+explicit retired-test manifest. Preserve historical proof and verify
+replacement coverage for shared behavior. Baseline-free and
+baseline-backed report schemas retain their separate ownership checks.
 
-The optional `command-help` diagnostic runs the exact centrally selected Help
-cases on Windows and macOS with both toolkits required. The selected outcomes
-bind to the feature SHA and its `origin/main` merge-base. The complete ordinary
-inventory still discovers the same cases for integration qualification.
-
-For issue 445 visual opt-ins and prepared candidates, macOS runs the ordinary
-suite first on the existing matrix runner and uploads its exact-SHA audit
-artifact. A separate fresh `macos-15` runner downloads that artifact and runs
-only the registered visual suite with the same pinned Python/dependencies. The
-central audit verifies the ordinary artifact's clean checkout SHA, Python
-runtime and complete delegated test-ID inventory before selecting any visual
-child. This prevents earlier ordinary tests from leaving host state before the
-native capture while preserving the same-run source proof. The visual job does
-not grant, dismiss or bypass operating-system privacy prompts; a prompt remains
-visible evidence and causes the capture to fail. Without visual opt-in, the
-existing advisory macOS ordinary job remains the only macOS source run.
-
-Source/test imports
-are bootstrapped explicitly in every independent process. Unknown, unsafe,
-duplicate or missing IDs and incomplete process/report evidence remain failures.
-An import failure during canonical discovery reports the original discovery
-traceback before invalid synthetic unittest IDs can reach a child.
-The #445 Windows core-only owner also checks out the immutable Tk baseline
-under the hosted cache. A separate interpreter runs that revision's canonical
-discovery adapter. The current partition coordinator compares those IDs with
-actual child outcomes and retains the two SHAs, missing IDs and current skip
-reasons in `winapp-baseline-inventory.json`. Its result supplements the existing
-exact child union and native regression outcomes.
-The portable owner uses Python 3.14.10 and installs the constrained WinApp
-core manifest. Its workflow contract verifies the exact manifest invocation,
-the dependency check, and direct constrained Pillow, ReportLab, pypdf and
-polib coverage. Qt and frozen builder packages remain in their dedicated owners.
-Within the portable profile, the central audit runs the existing complete
-partitioned WinApp coordinator but retains the required `winapp` task identity.
-This keeps the full canonical test inventory and existing child and whole-run
-limits while avoiding the observed full-discovery timeout; no tests are skipped.
+The former Tk-only and paired visual-delegation routes, backend-switch
+fixtures and historical partition weights are not current qualification
+instructions. Preserve dated evidence and use the registered Qt-only
+owners for native visuals, Help, gallery, Watcher and installed upgrade
+checks. If obsolete Tk invocations or selectors are discovered, remove
+them in the same change; preserve useful assertions in Qt/shared tests.
+See the [Qt-only policy](WINAPP_GUI_BACKENDS.md).
 
 Contract 4 dispatches macOS packaging independently from the selected feature
 workflow after preparation, with the same exact candidate A and immutable base

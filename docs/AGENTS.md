@@ -27,6 +27,16 @@ parses them directly. Measure first-pass batches/repair commits/avoidable FULL
 starts with existing reports; do not claim effectiveness from shorter text
 alone.
 
+## WinApp Qt-only documentation (Binding)
+
+All current WinApp instructions, manuals, developer references and examples
+must describe Qt/PySide6 as the only supported desktop GUI. When any task
+uncovers a retired Tk implementation reference, remove or correct it in the
+same change. Do not recommend Tk maintenance, selectors, fallback or new Tk
+coverage. Mark dated Tk-era evidence as historical and retain its original
+measurements and provenance; do not rewrite old release facts. Keep current
+instructions aligned with the [Qt-only policy](WINAPP_GUI_BACKENDS.md).
+
 ## Continuous Documentation Synchronization
 
 Every implementation batch that materially changes product behavior,

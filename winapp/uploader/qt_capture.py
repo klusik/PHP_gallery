@@ -71,7 +71,8 @@ from .translation_catalog.watcher_translation_catalog import (
 
 # Purpose: Poll the bounded command mailbox and scalar flight instruments.
 # Type: int. Units: milliseconds. Scope: visible or tray-resident capture.
-# Consumers: QtCapture. Rationale: 200 ms matches the Tk idle event cadence.
+# Consumers: QtCapture. Rationale: 200 ms keeps status responsive without
+#   polling the worker more often than needed.
 CAPTURE_UI_POLL_MS = 200
 # Purpose: Wait briefly before one retry of a known transient local preference read.
 # Type: float. Units: seconds. Scope: one initial Qt Flight preference read.
@@ -81,8 +82,14 @@ CAPTURE_PREFERENCES_RETRY_DELAY_SECONDS = 0.1
 # Purpose: Match the narrow gutter around the reference Watcher cards.
 # Type: tuple[int, int, int, int]. Units: logical pixels per side.
 # Scope: the two Watcher workspace cards. Consumers: QtCapture.__init__.
-# Rationale: The Tk layout gives cards a 6 px horizontal and 4 px vertical inset.
+# Rationale: Six horizontal and four vertical pixels keep card content aligned.
 CAPTURE_WORKSPACE_INSETS = (6, 4, 6, 4)
+# Purpose: Keep Watcher cards practical on ultrawide desktops.
+# Type: int. Units: logical pixels. Scope: Qt Watcher page content.
+# Consumers: QtCapture's current, queue, flight and maintenance cards.
+# Rationale: 880 px keeps related actions close while leaving room for the
+#   localized labels at the supported 840 px main-window minimum.
+CAPTURE_WORKSPACE_MAX_WIDTH_PX = 880
 # Purpose: Return to paint and input events between worker mailbox batches.
 # Type: int. Units: events. Scope: one UI polling cycle.
 # Consumers: QtCapture._poll. Rationale: 64 matches the existing desktop budget.
@@ -90,7 +97,7 @@ CAPTURE_UI_EVENT_BATCH = 64
 # Purpose: Keep a successful progress result visible long enough to acknowledge.
 # Type: int. Units: seconds. Scope: one visible completed finalizer.
 # Consumers: QtCapture._refresh_progress_autoclose.
-# Rationale: Three seconds matches the Tk progress acknowledgement window.
+# Rationale: Three seconds leaves enough time to acknowledge completed work.
 SUCCESS_AUTOCLOSE_SECONDS = 3
 # Purpose: Keep the startup bar indeterminate until Watcher reports its first scan.
 # Type: tuple[int, int]. Units: Qt progress values. Scope: Watcher startup only.
@@ -242,11 +249,22 @@ def capture_presence_demanded(
     return capture_visible and window_visible and not minimized and interactive
 
 
+def capture_start_action_visible(state: CaptureStatus) -> bool:
+    """Show Start only when no live Watcher owner or verified resume is present.
+
+    Args:
+        state (CaptureStatus): Current immutable Watcher lifecycle projection.
+    Returns:
+        bool: True when a new Watcher session can be the visible primary action.
+    """
+    return not state.alive and not state.watcher_starting and not state.resume_available
+
+
 def capture_idle_connection_action(
     state: CaptureStatus, command_busy: bool, retained_pending: bool,
     protected: bool, linked_selected: bool,
 ) -> Literal['begin', 'reconnect'] | None:
-    """Select Tk's idle connection action from existing owner state only.
+    """Select the idle connection action from existing owner state only.
 
     Args:
         state (CaptureStatus): Current immutable capture and cleanup projection.
@@ -271,7 +289,7 @@ def capture_idle_connection_action(
 
 
 def capture_context_text(key: str, flight_detected: bool, language: str) -> str:
-    """Match Tk flight captions while keeping non-flight wording neutral.
+    """Match flight captions while keeping non-flight wording neutral.
 
     Args:
         key (str): Flight recording, settings or progress label identity.
@@ -376,6 +394,7 @@ class QtCapture(QWidget):
         self._reported_watcher_activity = False
         self._queue_backpressure = False
         self._queue_review_state = ''
+        self._queue_head_reason = ''
         self._queue_dispatch_active = False
         self._watcher_health: WatchHealthSnapshot | None = None
         self._latest_queue_event_applied: dict[str, object] | None = None
@@ -443,26 +462,72 @@ class QtCapture(QWidget):
         )
         layout = QVBoxLayout(self)
         layout.setContentsMargins(*CAPTURE_WORKSPACE_INSETS)
-        target_card = QFrame()
-        target_card.setProperty('workspaceCard', True)
-        target_layout = QVBoxLayout(target_card)
-        target_layout.setContentsMargins(*WORKSPACE_CARD_INSETS)
+        workspace_column = QWidget(self)
+        workspace_column.setObjectName('watcherWorkspaceColumn')
+        workspace_column.setMaximumWidth(CAPTURE_WORKSPACE_MAX_WIDTH_PX)
+        workspace_layout = QVBoxLayout(workspace_column)
+        workspace_layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(workspace_column, alignment=Qt.AlignmentFlag.AlignLeft)
+        current_card = QFrame()
+        current_card.setObjectName('watcherCurrentCard')
+        current_card.setProperty('workspaceCard', True)
+        current_layout = QVBoxLayout(current_card)
+        current_layout.setContentsMargins(*WORKSPACE_CARD_INSETS)
+        self.watcher_state = QLabel(gettext('Watcher stopped'))
+        self.watcher_state.setObjectName('heading')
+        self.watcher_state.setTextFormat(Qt.TextFormat.PlainText)
+        current_layout.addWidget(self.watcher_state)
+        self.watcher_start_progress = QProgressBar()
+        self.watcher_start_progress.setObjectName('watcherStartProgress')
+        self.watcher_start_progress.setAccessibleName(gettext('Starting Watcher…'))
+        self.watcher_start_progress.setProperty('captureProgress', True)
+        self.watcher_start_progress.setRange(*WATCHER_START_PROGRESS_RANGE)
+        self.watcher_start_progress.setTextVisible(False)
+        self.watcher_start_progress.hide()
+        current_layout.addWidget(self.watcher_start_progress)
+        self.status = QLabel()
+        self.status.setObjectName('status')
+        self.head = QLabel()
+        for label in (self.status, self.head):
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            label.setWordWrap(True)
+            label.hide()
+        current_layout.addWidget(self.status)
         self.target_display = QLabel(gettext('Upload gallery: not set'))
         self.target_display.setObjectName('heading')
         self.target_display.setTextFormat(Qt.TextFormat.PlainText)
         self.target_display.setWordWrap(True)
-        target_row = QHBoxLayout()
-        target_row.addWidget(self.target_display, stretch=1)
-        self.connection_settings_button = ActionButton(
-            gettext('Upload via API key'), self.connection_settings_requested.emit,
-            icon='settings', icon_only=True,
+        current_layout.addWidget(self.target_display)
+        folder_title = QLabel(gettext('WATCH FOLDER'))
+        folder_title.setProperty('eyebrow', True)
+        current_layout.addWidget(folder_title)
+        self.folder_display = QLabel(gettext('No watched folder selected.'))
+        self.folder_display.setTextFormat(Qt.TextFormat.PlainText)
+        self.folder_display.setWordWrap(True)
+        current_layout.addWidget(self.folder_display)
+        folder_actions = QHBoxLayout()
+        self.choose_folder_button = ActionButton(
+            gettext('Choose folder…'), self.choose_folder_requested.emit,
         )
-        target_row.addWidget(self.connection_settings_button)
-        target_layout.addLayout(target_row)
+        folder_actions.addWidget(self.choose_folder_button)
+        self.inspect_folder_button = ActionButton(
+            recovery_text(self.language, 'watch_inspection_title'),
+            self.inspect_watch_folder,
+        )
+        self.inspect_folder_button.setObjectName('watchFolderInspectionButton')
+        folder_actions.addWidget(self.inspect_folder_button)
+        folder_actions.addStretch()
+        current_layout.addLayout(folder_actions)
+        self.folder_inspection_status = QLabel()
+        self.folder_inspection_status.setObjectName('watchFolderInspectionStatus')
+        self.folder_inspection_status.setWordWrap(True)
+        self.folder_inspection_status.setTextFormat(Qt.TextFormat.PlainText)
+        self.folder_inspection_status.hide()
+        current_layout.addWidget(self.folder_inspection_status)
         self.review_button = ActionButton(
-            recovery_text(self.language, 'watch_recovery_title'), self.review,
+            tr(self.language, 'review_pending_uploads'), self.review,
         )
-        target_layout.addWidget(self.review_button, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.review_button.hide()
         self.finish_button = ActionButton(
             tr(self.language, 'finish_flight'), self.finish, icon='check',
         )
@@ -475,75 +540,9 @@ class QtCapture(QWidget):
         )
         self.connection_action_button.setObjectName('watcherConnectionAction')
         self.connection_action_button.hide()
-        target_layout.addWidget(
+        current_layout.addWidget(
             self.connection_action_button, alignment=Qt.AlignmentFlag.AlignLeft,
         )
-        flight_actions = QHBoxLayout()
-        flight_actions.addWidget(self.finish_button)
-        flight_actions.addWidget(self.abandon_button)
-        flight_actions.addStretch()
-        target_layout.addLayout(flight_actions)
-        layout.addWidget(target_card)
-
-        watch_card = QFrame()
-        watch_card.setProperty('workspaceCard', True)
-        watch_layout = QVBoxLayout(watch_card)
-        watch_layout.setContentsMargins(*WORKSPACE_CARD_INSETS)
-        folder_actions = QHBoxLayout()
-        folder_title = QLabel(gettext('WATCH FOLDER'))
-        folder_title.setProperty('eyebrow', True)
-        folder_actions.addWidget(folder_title)
-        self.choose_folder_button = ActionButton(
-            gettext('Choose folder…'), self.choose_folder_requested.emit,
-        )
-        folder_actions.addWidget(self.choose_folder_button)
-        self.folder_settings_button = ActionButton(
-            gettext('Watcher settings'), self.folder_settings_requested.emit,
-            icon='settings', icon_only=True,
-        )
-        folder_actions.addWidget(self.folder_settings_button)
-        self.reset_button = ActionButton(
-            gettext('Watcher factory reset…'), self.reset_watcher,
-            icon='refresh',
-        )
-        self.watcher_help_button = ActionButton(
-            gettext('Watcher behavior'), self._show_watcher_behavior_help,
-            icon='help', icon_only=True,
-        )
-        self.watcher_help_button.setObjectName('watcherBehaviorHelp')
-        folder_actions.addWidget(self.watcher_help_button)
-        folder_actions.addStretch()
-        folder_actions.addWidget(self.reset_button)
-        watch_layout.addLayout(folder_actions)
-        self.folder_display = QLabel(gettext('No watched folder selected.'))
-        self.folder_display.setTextFormat(Qt.TextFormat.PlainText)
-        self.folder_display.setWordWrap(True)
-        watch_layout.addWidget(self.folder_display)
-        self.watcher_state = QLabel(gettext('Watcher stopped'))
-        self.watcher_state.setObjectName('heading')
-        self.watcher_state.setTextFormat(Qt.TextFormat.PlainText)
-        watch_layout.addWidget(self.watcher_state)
-        self.watcher_start_progress = QProgressBar()
-        self.watcher_start_progress.setObjectName('watcherStartProgress')
-        self.watcher_start_progress.setAccessibleName(gettext('Starting Watcher…'))
-        self.watcher_start_progress.setProperty('captureProgress', True)
-        self.watcher_start_progress.setRange(*WATCHER_START_PROGRESS_RANGE)
-        self.watcher_start_progress.setTextVisible(False)
-        self.watcher_start_progress.hide()
-        watch_layout.addWidget(self.watcher_start_progress)
-        self.watch_details = QLabel(
-            gettext('Ignored at startup: -') + '   ' + gettext('Last scan: -'),
-        )
-        self.watch_details.setTextFormat(Qt.TextFormat.PlainText)
-        self.watch_details.setObjectName('status')
-        self._watch_details_base = self.watch_details.text()
-        watch_layout.addWidget(self.watch_details)
-        self.folder_inspection_status = QLabel()
-        self.folder_inspection_status.setObjectName('watchFolderInspectionStatus')
-        self.folder_inspection_status.setWordWrap(True)
-        self.folder_inspection_status.setTextFormat(Qt.TextFormat.PlainText)
-        self.folder_inspection_status.hide()
-        watch_layout.addWidget(self.folder_inspection_status)
         actions = QHBoxLayout()
         self.start_button = ActionButton(
             gettext('Start Watcher'), self.start, primary=True, icon='play',
@@ -561,34 +560,67 @@ class QtCapture(QWidget):
         )
         self.resume_button.setAccessibleName(gettext('Resume Watcher'))
         self.resume_button.setToolTip(gettext('Resume Watcher'))
-        self.interrupt_button = ActionButton(
-            recovery_text(self.language, 'force_stop_watch'), self.interrupt, icon='stop',
-        )
         actions.addWidget(self.start_button)
         actions.addWidget(self.cancel_start_button)
         actions.addWidget(self.resume_button)
+        actions.addStretch()
+        current_layout.addLayout(actions)
+        workspace_layout.addWidget(current_card)
+
+        queue_card = QFrame()
+        queue_card.setObjectName('watcherQueueCard')
+        queue_card.setProperty('workspaceCard', True)
+        queue_layout = QVBoxLayout(queue_card)
+        queue_layout.setContentsMargins(*WORKSPACE_CARD_INSETS)
+        queue_title = QLabel(gettext('Upload queue'))
+        queue_title.setProperty('eyebrow', True)
+        queue_layout.addWidget(queue_title)
+        self.queue_count = QLabel()
+        self.queue_count.setObjectName('status')
+        self.queue_count.setTextFormat(Qt.TextFormat.PlainText)
+        self.queue_count.setWordWrap(True)
+        queue_layout.addWidget(self.queue_count)
+        self.queue_reason = QLabel()
+        self.queue_reason.setObjectName('watchQueueReason')
+        self.queue_reason.setTextFormat(Qt.TextFormat.PlainText)
+        self.queue_reason.setWordWrap(True)
+        self.queue_reason.hide()
+        queue_layout.addWidget(self.queue_reason)
+        queue_layout.addWidget(self.head)
+        self.delete_warning = QLabel(gettext('Uploaded photos will be deleted from this PC.'))
+        self.delete_warning.setObjectName('status')
+        self.delete_warning.setWordWrap(True)
+        self.delete_warning.hide()
+        queue_layout.addWidget(self.delete_warning)
+        self.watch_details = QLabel(
+            gettext('Ignored at startup: -') + '   ' + gettext('Last scan: -'),
+        )
+        self.watch_details.setTextFormat(Qt.TextFormat.PlainText)
+        self.watch_details.setObjectName('status')
+        self.watch_details.setWordWrap(True)
+        self._watch_details_base = self.watch_details.text()
+        queue_layout.addWidget(self.watch_details)
+        queue_actions = QHBoxLayout()
+        queue_actions.addWidget(self.review_button)
         self.refresh_button = ActionButton(
             gettext('Refresh upload queue'), self.refresh,
-            icon='refresh', icon_only=True,
+            icon='refresh',
         )
-        actions.addWidget(self.refresh_button)
-        self.inspect_folder_button = ActionButton(
-            recovery_text(self.language, 'watch_inspection_title'),
-            self.inspect_watch_folder,
+        queue_actions.addWidget(self.refresh_button)
+        self.interrupt_button = ActionButton(
+            gettext('Interrupt and keep queue'), self.interrupt, icon='stop',
         )
-        self.inspect_folder_button.setObjectName('watchFolderInspectionButton')
-        actions.addWidget(self.inspect_folder_button)
-        actions.addStretch()
-        actions.addWidget(self.interrupt_button)
-        watch_layout.addLayout(actions)
-        recovery = QHBoxLayout()
+        queue_actions.addWidget(self.interrupt_button)
+        queue_actions.addStretch()
+        queue_layout.addLayout(queue_actions)
+        recovery = QVBoxLayout()
         self.close_button = ActionButton(
             recovery_text(self.language, 'watch_recovery_close'), self.close_retained,
         )
         self.retry_access_button = ActionButton(gettext('Retry'), self.retry_context_cleanup)
         self.retry_access_button.setAccessibleName(gettext('Watcher access could not be closed. Retry.'))
-        recovery.addWidget(self.close_button)
-        recovery.addWidget(self.retry_access_button)
+        recovery.addWidget(self.close_button, alignment=Qt.AlignmentFlag.AlignLeft)
+        recovery.addWidget(self.retry_access_button, alignment=Qt.AlignmentFlag.AlignLeft)
         self.retry_access_button.hide()
         self.retry_revocation_button = ActionButton(
             gettext('Retry'), self.retry_legacy_revocation_cleanup, icon='refresh',
@@ -597,35 +629,40 @@ class QtCapture(QWidget):
             'Server revocation confirmed; local key cleanup needs review.',
         ))
         self.retry_revocation_button.hide()
-        recovery.addWidget(self.retry_revocation_button)
-        recovery.addStretch()
+        recovery.addWidget(self.retry_revocation_button, alignment=Qt.AlignmentFlag.AlignLeft)
         self._recovery_row = QWidget()
         self._recovery_row.setLayout(recovery)
         self._recovery_row.hide()
-        watch_layout.addWidget(self._recovery_row)
-        self.status = QLabel()
-        self.status.setObjectName('status')
-        self.head = QLabel()
-        for label in (self.status, self.head):
-            label.setTextFormat(Qt.TextFormat.PlainText)
-            label.setWordWrap(True)
-            label.hide()
-            watch_layout.addWidget(label)
+        queue_layout.addWidget(self._recovery_row)
+        workspace_layout.addWidget(queue_card)
+
+        flight_card = QFrame()
+        flight_card.setObjectName('watcherFlightCard')
+        flight_card.setProperty('workspaceCard', True)
+        flight_layout = QVBoxLayout(flight_card)
+        flight_layout.setContentsMargins(*WORKSPACE_CARD_INSETS)
+        flight_title = QLabel(gettext('Flight'))
+        flight_title.setProperty('eyebrow', True)
+        flight_layout.addWidget(flight_title)
+        flight_actions = QHBoxLayout()
         self.record = ToggleSwitch(tr(self.language, 'record_session'))
         self.record.setObjectName('flightRecordActivity')
         self.flight_settings_button = ActionButton(
             tr(self.language, 'flight_settings'), self.show_flight_settings,
-            icon='settings', icon_only=True,
+            icon='settings',
         )
         self.flight_settings_button.setObjectName('flightSettingsButton')
+        flight_actions.addWidget(self.record)
+        flight_actions.addWidget(self.flight_settings_button)
+        flight_actions.addStretch()
+        flight_layout.addLayout(flight_actions)
         self.flight_preview = QLabel(self._telemetry_caption(None))
         self.flight_preview.setTextFormat(Qt.TextFormat.PlainText)
         self.flight_preview.setObjectName('status')
+        self.flight_preview.setWordWrap(True)
         self.instrument = self.flight_preview
-        flight_progress_row = QHBoxLayout()
-        flight_progress_row.addWidget(self.record)
-        flight_progress_row.addWidget(self.flight_settings_button)
-        flight_progress_row.addStretch()
+        flight_layout.addWidget(self.flight_preview)
+        flight_tools = QHBoxLayout()
         self.watcher_simbrief_button = ActionButton(
             tr(self.language, 'simbrief_load_quick'), self.load_simbrief,
             icon='cloud',
@@ -634,28 +671,20 @@ class QtCapture(QWidget):
         self.watcher_simbrief_button.setProperty('workspaceAction', True)
         self.watcher_simbrief_button.setMinimumHeight(WORKSPACE_COMPACT_ACTION_HEIGHT)
         self.watcher_simbrief_button.hide()
-        flight_progress_row.addWidget(self.watcher_simbrief_button)
-        flight_progress_row.addWidget(self.flight_preview)
-        self.progress_button = ActionButton(
-            tr(self.language, 'flight_progress'), self.progress_requested.emit,
-            icon='list', icon_only=True,
-        )
+        flight_tools.addWidget(self.watcher_simbrief_button)
         self.saved_reports_button = ActionButton(
-            'PDF', self.reports_requested.emit,
+            tr(self.language, 'saved_reports'), self.reports_requested.emit,
         )
         self.saved_reports_button.setAccessibleName(tr(self.language, 'saved_reports'))
         self.saved_reports_button.setToolTip(tr(self.language, 'saved_reports'))
-        for button in (
-            self.connection_action_button, self.review_button, self.finish_button,
-            self.start_button, self.resume_button, self.inspect_folder_button,
-            self.saved_reports_button,
-        ):
-            button.setMinimumHeight(WORKSPACE_ACTION_HEIGHT)
-            button.setProperty('workspaceAction', True)
-        for button in (self.choose_folder_button, self.reset_button):
-            button.setMinimumHeight(WORKSPACE_COMPACT_ACTION_HEIGHT)
-        flight_progress_row.addWidget(self.saved_reports_button)
-        watch_layout.addLayout(flight_progress_row)
+        flight_tools.addWidget(self.saved_reports_button)
+        self.progress_button = ActionButton(
+            tr(self.language, 'flight_progress'), self.progress_requested.emit,
+            icon='list',
+        )
+        flight_tools.addWidget(self.progress_button)
+        flight_tools.addStretch()
+        flight_layout.addLayout(flight_tools)
         self.utc_row = QWidget()
         utc_layout = QHBoxLayout(self.utc_row)
         utc_layout.setContentsMargins(0, 0, 0, 0)
@@ -675,14 +704,68 @@ class QtCapture(QWidget):
         self.utc_status.hide()
         utc_layout.addWidget(self.utc_status, stretch=1)
         self.utc_row.hide()
-        watch_layout.addWidget(self.utc_row)
-        self.delete_warning = QLabel(gettext('Uploaded photos will be deleted from this PC.'))
-        self.delete_warning.setObjectName('status')
-        self.delete_warning.setWordWrap(True)
-        self.delete_warning.hide()
-        watch_layout.addWidget(self.delete_warning)
+        flight_layout.addWidget(self.utc_row)
+        flight_finish = QHBoxLayout()
+        flight_finish.addWidget(self.finish_button)
+        flight_finish.addWidget(self.abandon_button)
+        flight_finish.addStretch()
+        flight_layout.addLayout(flight_finish)
+        workspace_layout.addWidget(flight_card)
+
+        maintenance_card = QFrame()
+        maintenance_card.setObjectName('watcherMaintenanceCard')
+        maintenance_card.setProperty('workspaceCard', True)
+        maintenance_layout = QVBoxLayout(maintenance_card)
+        maintenance_layout.setContentsMargins(*WORKSPACE_CARD_INSETS)
+        maintenance_title = QLabel(gettext('More Watcher options'))
+        maintenance_title.setProperty('eyebrow', True)
+        maintenance_layout.addWidget(maintenance_title)
+        maintenance_actions = QGridLayout()
+        self.connection_settings_button = ActionButton(
+            gettext('API-key connection…'), self.connection_settings_requested.emit,
+            icon='settings',
+        )
+        self.folder_settings_button = ActionButton(
+            gettext('Watcher settings'), self.folder_settings_requested.emit,
+            icon='settings',
+        )
+        maintenance_actions.addWidget(
+            self.folder_settings_button, 0, 0,
+            alignment=Qt.AlignmentFlag.AlignLeft,
+        )
+        maintenance_actions.addWidget(
+            self.connection_settings_button, 0, 1,
+            alignment=Qt.AlignmentFlag.AlignLeft,
+        )
+        self.reset_button = ActionButton(
+            gettext('Watcher factory reset…'), self.reset_watcher,
+            icon='refresh',
+        )
+        self.watcher_help_button = ActionButton(
+            gettext('Watcher behavior'), self._show_watcher_behavior_help,
+            icon='help',
+        )
+        self.watcher_help_button.setObjectName('watcherBehaviorHelp')
+        maintenance_actions.addWidget(
+            self.reset_button, 1, 0, alignment=Qt.AlignmentFlag.AlignLeft,
+        )
+        maintenance_actions.addWidget(
+            self.watcher_help_button, 1, 1,
+            alignment=Qt.AlignmentFlag.AlignLeft,
+        )
+        maintenance_layout.addLayout(maintenance_actions)
+        workspace_layout.addWidget(maintenance_card)
+        for button in (
+            self.connection_action_button, self.review_button, self.finish_button,
+            self.start_button, self.resume_button, self.inspect_folder_button,
+            self.refresh_button, self.interrupt_button, self.saved_reports_button,
+            self.flight_settings_button, self.progress_button,
+        ):
+            button.setMinimumHeight(WORKSPACE_ACTION_HEIGHT)
+            button.setProperty('workspaceAction', True)
+        for button in (self.choose_folder_button, self.reset_button):
+            button.setMinimumHeight(WORKSPACE_COMPACT_ACTION_HEIGHT)
         self.progress_requested.connect(self.show_progress)
-        layout.addWidget(watch_card)
         self.flight = QDialog(self, Qt.WindowType.Dialog)
         self.flight.setObjectName('qtFlightSettingsDialog')
         self.flight.setWindowTitle(self._capture_text('flight_settings'))
@@ -736,18 +819,17 @@ class QtCapture(QWidget):
         self.dispatch_status.setTextFormat(Qt.TextFormat.PlainText)
         self.dispatch_status.setWordWrap(True)
         flight_layout.addWidget(self.dispatch_status)
-        settings_actions = QHBoxLayout()
-        settings_actions.addWidget(self.progress_button)
-        settings_actions.addStretch()
-        flight_layout.addLayout(settings_actions)
         focus_order = (
-            self.review_button, self.record, self.flight_settings_button,
-            self.choose_folder_button, self.folder_settings_button, self.reset_button,
-            self.watcher_help_button, self.start_button, self.cancel_start_button,
-            self.resume_button,
-            self.refresh_button, self.inspect_folder_button,
-            self.finish_button, self.abandon_button, self.interrupt_button,
-            self.close_button, self.retry_access_button, self.retry_revocation_button,
+            self.choose_folder_button, self.inspect_folder_button,
+            self.connection_action_button, self.start_button,
+            self.cancel_start_button, self.resume_button, self.review_button,
+            self.refresh_button, self.interrupt_button, self.close_button,
+            self.retry_access_button, self.retry_revocation_button,
+            self.record, self.flight_settings_button, self.watcher_simbrief_button,
+            self.saved_reports_button, self.progress_button, self.utc_toggle,
+            self.finish_button, self.abandon_button, self.folder_settings_button,
+            self.connection_settings_button, self.reset_button,
+            self.watcher_help_button,
         )
         for current, following in zip(focus_order, focus_order[1:]):
             QWidget.setTabOrder(current, following)
@@ -773,9 +855,10 @@ class QtCapture(QWidget):
             None: Opens an anchored native tooltip and starts no Watcher work.
         """
         explanation = gettext(
-            'Files already present at startup are ignored. New files wait until '
-            'their size and modified time remain unchanged. Subfolders are '
-            'excluded unless enabled in Watcher settings.',
+            'A new capture skips files that are already in the folder. '
+            'Resuming a saved capture keeps its upload queue. New files wait '
+            'until their size and modified time remain unchanged. Subfolders '
+            'are excluded unless enabled in Watcher settings.',
         )
         anchor = self.watcher_help_button
         QToolTip.showText(
@@ -785,7 +868,7 @@ class QtCapture(QWidget):
     def _telemetry_caption(
         self, telemetry: tuple[float | None, float | None, float | None] | None,
     ) -> str:
-        """Format the cached recorder sample in the same compact Tk units.
+        """Format the cached recorder sample in compact readable units.
 
         Args:
             telemetry (tuple[float | None, float | None, float | None] | None):
@@ -845,7 +928,7 @@ class QtCapture(QWidget):
             publish(result)
 
     def _show_folder_inspection(self, result: WatchFolderInspection) -> None:
-        """Present Tk-compatible count or failure wording in the Watcher card.
+        """Present localized count or failure wording in the Watcher card.
 
         Args:
             result (WatchFolderInspection): Current read-only discovery summary.
@@ -1483,7 +1566,7 @@ class QtCapture(QWidget):
         self._visible_progress_actions = visible
 
     def _place_progress_summary(self, review_only: bool) -> None:
-        """Order the paused review caption, count and head like Tk recovery status.
+        """Order the paused review caption, count and head consistently.
 
         Args:
             review_only (bool): Whether the dialog shows a paused queue review.
@@ -1598,7 +1681,7 @@ class QtCapture(QWidget):
             delete_uploaded_files (bool | None): Effective preference, or None
                 when the owner could not verify its current value.
         Returns:
-            None: Shows the Tk-compatible warning only for confirmed deletion.
+            None: Shows the warning only for confirmed deletion.
         """
         self.delete_warning.setVisible(delete_uploaded_files is True)
 
@@ -1624,7 +1707,7 @@ class QtCapture(QWidget):
         self._sync_contextual_labels()
 
     def _capture_text(self, key: str) -> str:
-        """Choose Tk-compatible flight wording from cached presence only.
+        """Choose flight wording from cached presence only.
 
         Args:
             key (str): Flight settings, progress or recording caption key.
@@ -1836,7 +1919,7 @@ class QtCapture(QWidget):
     def import_capture_actions(
         self,
     ) -> tuple[str, Callable[[], None] | None, str, Callable[[], None] | None]:
-        """Project Tk's live lifecycle and legacy abandon actions into Import.
+        """Project the live lifecycle and legacy abandon actions into Import.
 
         Returns:
             tuple[str, Callable[[], None] | None, str, Callable[[], None] | None]:
@@ -1951,6 +2034,17 @@ class QtCapture(QWidget):
         Returns:
             None: Schedules an explicitly requested Start.
         """
+        state = self.commands.snapshot()
+        if not capture_start_action_visible(state):
+            message = (
+                recovery_text(self.language, 'capture_recovery_paused')
+                if state.resume_available and not state.alive
+                else gettext('Wait for the current Watcher operation to finish.')
+            )
+            self.status.setText(message)
+            self.status.show()
+            self._poll()
+            return
         self.start_requested.emit()
         self.cancel_pending_startup_finish()
         if self._watch_start_requested and self._busy:
@@ -2604,12 +2698,17 @@ class QtCapture(QWidget):
         )
         self._queue_dispatch_active = detail.get('dispatch_active') is True
         if detail.get('head_id'):
-            self.head.setText(recovery_text(self.language, 'watch_recovery_local').format(
-                sequence=detail.get('head_sequence'), name=detail.get('head_file'),
-                count=detail.get('queued_count'),
-                target=gettext(self.sanitize(str(detail.get('reason') or ''))),
+            self._queue_head_reason = gettext(self.sanitize(
+                str(detail.get('reason') or ''),
             ))
+            self.head.setText(
+                recovery_text(self.language, 'watch_queue_head').format(
+                    sequence=detail.get('head_sequence'),
+                    name=detail.get('head_file'),
+                ),
+            )
         else:
+            self._queue_head_reason = ''
             self.head.clear()
         self._watch_details_base = (
             gettext('Ignored at startup: {value}').format(
@@ -3258,12 +3357,13 @@ class QtCapture(QWidget):
             self._queued_reset = False
             self.resume_reset(preserve_queued_start=True)
             return
+        state = self.commands.snapshot()
         if (self._queued_start and not self._busy
-                and not self.protected() and not self.start_blocked()):
+                and not self.protected() and not self.start_blocked()
+                and capture_start_action_visible(state)):
             self._queued_start = False
             self.start()
             return
-        state = self.commands.snapshot()
         lifecycle_provider = getattr(self.commands, 'lifecycle_snapshot', None)
         lifecycle = lifecycle_provider() if callable(lifecycle_provider) else None
         retained_stop_pending = bool(
@@ -3273,15 +3373,48 @@ class QtCapture(QWidget):
             and not getattr(lifecycle, 'retained_stop_error', '')
         )
         health = self._watcher_health
-        health_notice = (
-            '\n' + self._health_tooltip()
-            if health is not None and health.status in {'stalled', 'blocked'}
-            else ''
+        recovery_state = health.recovery_state if health is not None else None
+        recovery_label = ''
+        if health is not None and recovery_state:
+            recovering_discovery = health.recovery_owner == 'producer'
+            prefix = 'watch_recovery_' if recovering_discovery else 'watch_queue_recovery_'
+            recovery_label = prefix + recovery_state
+        queue_count = gettext('Pending uploads: {count}').format(
+            count=self._header_count,
         )
-        watch_details = self._watch_details_base + health_notice
+        if self.queue_count.text() != queue_count:
+            self.queue_count.setText(queue_count)
+        queue_reason = ''
+        if health is not None and health.status in {'waiting', 'stalled', 'blocked'}:
+            if recovery_label and health.reason_id in {
+                'producer_failed', 'producer_no_progress',
+                'journal_unavailable', 'consumer_no_progress',
+            }:
+                queue_reason = recovery_text(
+                    self.language,
+                    'watch_recovery_retrying_detail' if recovery_state == 'retrying'
+                    else recovery_label + '_detail',
+                )
+            else:
+                queue_reason = recovery_text(
+                    self.language, 'watch_health_reason_' + health.reason_id,
+                )
+        elif self._queue_review_state == 'uncertain':
+            queue_reason = recovery_text(self.language, 'watch_needs_attention')
+        elif self._queue_review_state:
+            queue_reason = self._queue_head_reason or tr(self.language, 'phase_error')
+        elif state.error:
+            queue_reason = tr(self.language, 'phase_error')
+        if self.queue_reason.text() != queue_reason:
+            self.queue_reason.setText(queue_reason)
+        self.queue_reason.setVisible(bool(queue_reason))
+        watch_details = self._watch_details_base
         if self.watch_details.text() != watch_details:
             self.watch_details.setText(watch_details)
         watcher_starting = self._watch_start_requested or state.watcher_starting
+        start_available = (
+            capture_start_action_visible(state) and not self._watch_start_requested
+        )
         if state.dispatch_route != self._reported_dispatch_route:
             self._reported_dispatch_route = state.dispatch_route
             self.simbrief_route_changed.emit(state.dispatch_route)
@@ -3324,6 +3457,7 @@ class QtCapture(QWidget):
         if not state.alive:
             self._queue_backpressure = False
             self._queue_review_state = ''
+            self._queue_head_reason = ''
             self._queue_dispatch_active = False
         if self._reported_queue_waiting != self._queue_backpressure:
             self._reported_queue_waiting = self._queue_backpressure
@@ -3346,12 +3480,16 @@ class QtCapture(QWidget):
         if self._header_state != header:
             self._header_state = header
             self.header_changed.emit(*header)
+        review_visible = self._pending or (
+            state.alive and (health is None or health.pending_count > 0
+                             or retained_stop_pending)
+        )
         controls = (
             state, permitted, self._pending, utc_save_pending,
             self._preferences_verified,
             self._linked_upload_selection_known, self._linked_upload_selected,
             self._queue_review_state, self._queue_dispatch_active,
-            retained_stop_pending,
+            retained_stop_pending, recovery_label, review_visible,
             getattr(lifecycle, 'retained_stop_durable', False),
             getattr(lifecycle, 'retained_stop_error', ''),
             getattr(lifecycle, 'physical_transport_active', None),
@@ -3382,17 +3520,10 @@ class QtCapture(QWidget):
         self.utc_status.setVisible(
             bool(self._flight_context) and self._utc_status_active,
         )
-        needs_review = state.watcher_worker_active and bool(self._queue_review_state)
-        if needs_review:
-            watcher_status = (
-                recovery_text(self.language, 'watch_needs_attention')
-                if self._queue_review_state == 'uncertain'
-                else tr(self.language, 'phase_error')
-            )
-        elif watcher_starting:
+        if watcher_starting:
             watcher_status = gettext('Starting Watcher…')
         elif state.capturing:
-            watcher_status = gettext('Watcher is still running')
+            watcher_status = recovery_text(self.language, recovery_label or 'watch_active')
             if state.recording:
                 watcher_status += ' · ' + gettext('● REC')
         elif state.finishing:
@@ -3432,7 +3563,7 @@ class QtCapture(QWidget):
             self.watcher_state.setText(watcher_status)
         retained_only = self._retained_only(state)
         self.flight_preview.setVisible(not retained_only)
-        self.start_button.setEnabled(True)
+        self.start_button.setEnabled(start_available)
         self.retry_access_button.setVisible(state.context_cleanup_failed)
         self.retry_access_button.setEnabled(permitted and not state.alive)
         self.retry_revocation_button.setVisible(state.revocation_cleanup_pending)
@@ -3462,10 +3593,12 @@ class QtCapture(QWidget):
         self.finish_button.setVisible(state.alive or self._pending)
         self.interrupt_button.setVisible(state.interrupt_available)
         self.refresh_button.setEnabled(permitted and state.capturing)
-        self.review_button.setEnabled(state.alive or (worker_permitted and self._pending))
+        self.review_button.setEnabled(
+            review_visible and (state.alive or worker_permitted),
+        )
         self.review_button.setToolTip(self._health_tooltip())
         self.status.setToolTip(self._health_tooltip())
-        self.review_button.setVisible(state.alive or self._pending)
+        self.review_button.setVisible(review_visible)
         self._refresh_action_visibility(state)
         self.close_button.setVisible(self._pending)
         self.close_button.setEnabled(permitted and not state.alive)
@@ -3474,7 +3607,7 @@ class QtCapture(QWidget):
             or state.revocation_cleanup_pending,
         )
         self.reset_button.setEnabled(self._preferences_verified)
-        self.start_button.setVisible(True)
+        self.start_button.setVisible(start_available)
         self.resume_button.setVisible(state.resume_available)
         self.resume_button.setEnabled(permitted and not state.alive)
         if state.resume_available:

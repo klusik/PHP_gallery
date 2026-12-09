@@ -28,7 +28,9 @@ if str(WINAPP_DIR) not in sys.path:
     sys.path.insert(0, str(WINAPP_DIR))
 
 from watcher_test_support import PREPARATION_WAIT_SECONDS, load_main_module
+import uploader.diagnostics as diagnostics
 from uploader.linking import LinkingResponseError
+from uploader.diagnostics import watch_incident_history
 from uploader.linking.core import (
     UPLOAD_RETRY_AFTER_MAX_SECONDS, validated_retry_after,
 )
@@ -183,6 +185,583 @@ class WatchRecoveryIntegrationTests(unittest.TestCase):
         path = self.folder / name
         path.write_bytes(content)
         return path
+
+    def test_refresh_and_incident_capture_do_not_wait_for_held_journal(self) -> None:
+        """Accept Refresh and cache incident history during a held journal.
+
+        Returns:
+            None: The recovery control path remains independent of journal I/O;
+                Support reads the memory incident before optional disk writes.
+        """
+        worker = self.make_worker('refresh-held-journal')
+        disk_command_patch = mock.patch.object(
+            diagnostics, '_queue_watch_incident_command',
+        )
+        disk_command_patch.start()
+        self.addCleanup(disk_command_patch.stop)
+        journal = worker._queue
+        journal.lock.acquire()
+        refresh_ready = threading.Event()
+        incident_ready = threading.Event()
+        incidents: list[
+            tuple[str, int, float | None] | None | BaseException
+        ] = []
+
+        def request_refresh() -> None:
+            """Exercise the real nonblocking UI Refresh method.
+
+            Returns:
+                None: Signals whether Refresh returns while journal ownership is held.
+            """
+            worker.request_refresh()
+            refresh_ready.set()
+
+        def capture_incident() -> None:
+            """Capture the real cached worker snapshot through diagnostics.
+
+            Returns:
+                None: Stores the incident ID or exception and always signals completion.
+            """
+            try:
+                incidents.append(worker._capture_producer_incident(
+                    'restart_producer', None,
+                ))
+            except BaseException as exc:
+                incidents.append(exc)
+            finally:
+                incident_ready.set()
+
+        refresh_thread = threading.Thread(target=request_refresh, daemon=True)
+        capture_thread = threading.Thread(target=capture_incident, daemon=True)
+        try:
+            refresh_thread.start()
+            capture_thread.start()
+            self.assertTrue(
+                refresh_ready.wait(PREPARATION_WAIT_SECONDS),
+                'Refresh waited for the held journal.',
+            )
+            self.assertTrue(
+                incident_ready.wait(PREPARATION_WAIT_SECONDS),
+                'Incident capture waited for the held journal.',
+            )
+            captured = incidents[0]
+            self.assertIsInstance(captured, tuple)
+            assert isinstance(captured, tuple)
+            incident_id = captured[0]
+            self.assertIn(
+                incident_id,
+                watch_incident_history(self.profile, include_disk=False),
+            )
+        finally:
+            journal.lock.release()
+            refresh_thread.join(PREPARATION_WAIT_SECONDS)
+            capture_thread.join(PREPARATION_WAIT_SECONDS)
+            self.assertFalse(refresh_thread.is_alive())
+            self.assertFalse(capture_thread.is_alive())
+
+    def test_recovered_producer_episode_can_open_same_strategy_again(self) -> None:
+        """Start a fresh incident after verified recovery closes the prior one.
+
+        Returns:
+            None: Same owner/generation/strategy episodes remain distinguishable.
+        """
+        worker = self.make_worker('repeated-producer-episode')
+        disk_command_patch = mock.patch.object(
+            diagnostics, '_queue_watch_incident_command',
+        )
+        disk_command_patch.start()
+        self.addCleanup(disk_command_patch.stop)
+        worker._producer_generation = 1
+        first = worker._begin_producer_incident('restart_producer', None)
+        self.assertIsNotNone(first)
+        worker._last_verified_scan_monotonic = time.monotonic() + 1.0
+        worker._mark_producer_recovery_verified(1)
+        second = worker._begin_producer_incident('restart_producer', None)
+        self.assertIsNotNone(second)
+        self.assertNotEqual(first, second)
+
+    def test_changed_physical_capture_root_cannot_admit_replacement_sources(self) -> None:
+        """Retain work when the discovery root differs from its armed identity.
+
+        Returns:
+            None: A replacement directory cannot be mistaken for the original
+                session even when it occupies the same configured path.
+        """
+        worker = self.make_worker('changed-root-identity')
+        source = self.add_source('replacement-root.png', b'new physical root')
+        original = worker._armed_root_identity
+        assert original is not None
+        worker._armed_root_identity = (original[0], original[1] + 1)
+        before = worker._queue.path.read_bytes()
+        with self.assertRaises(ValueError):
+            worker._reconcile_watch_queue(self.folder)
+        self.assertEqual(before, worker._queue.path.read_bytes())
+        self.assertEqual([], worker._queue.items())
+        self.assertTrue(source.exists())
+        self.assertEqual('scan_incomplete', worker.health_snapshot().discovery_reason)
+        self.assertEqual(
+            'Reconnect the original watched folder. Pending uploads are kept.',
+            worker._producer_error,
+        )
+
+    def test_source_generation_is_rechecked_before_ordinary_dispatch(self) -> None:
+        """Fence ordinary HTTP dispatch when accepted bytes changed late.
+
+        Returns:
+            None: A changed source is durably blocked before dispatch and stays
+                on disk for review.
+        """
+        source = self.add_source('late-change.png', b'accepted bytes')
+        worker = self.make_worker('late-source-generation')
+        worker._queue.reconcile([observe_watch_source(source, 1.0)])
+        item = worker._queue.head()
+        assert item is not None
+        item = worker._queue.update(
+            item, sha256=self.main.sha256_file(source), state='preparing',
+        )
+        worker._active_queue_item = item
+        source.write_bytes(b'replaced bytes after preparation')
+        with self.assertRaises(watcher_worker.UploadPreparationError):
+            worker._mark_watch_dispatch()
+        current = worker._queue.head()
+        assert current is not None
+        self.assertEqual('blocked', current.state)
+        self.assertEqual('source', current.phase)
+        self.assertFalse(worker._watch_dispatch_started)
+        self.assertTrue(source.exists())
+
+    def test_physical_capture_root_is_rechecked_before_dispatch(self) -> None:
+        """Retain and retry the exact head after its original root returns.
+
+        Returns:
+            None: A root replacement defers dispatch, then the original source
+                can proceed after its exact physical directory is restored.
+        """
+        source = self.add_source('root-swap.png', b'accepted bytes')
+        worker = self.make_worker('root-swap-at-dispatch')
+        worker._queue.reconcile([observe_watch_source(source, 1.0)])
+        item = worker._queue.head()
+        assert item is not None
+        item = worker._queue.update(
+            item, sha256=self.main.sha256_file(source), state='preparing',
+        )
+        worker._active_queue_item = item
+        retired = self.root / 'retired-physical-root'
+        self.folder.rename(retired)
+        self.folder.mkdir()
+        replacement = self.folder / source.name
+        replacement.write_bytes(b'accepted bytes')
+        with self.assertRaises(watcher_worker.UploadPreparationError):
+            worker._mark_watch_dispatch()
+        current = worker._queue.head()
+        assert current is not None
+        self.assertEqual(item.item_id, current.item_id)
+        self.assertEqual(item.sequence, current.sequence)
+        self.assertEqual(item.source.signature, current.source.signature)
+        self.assertEqual('retry_wait', current.state)
+        self.assertEqual('source', current.phase)
+        self.assertFalse(worker._watch_dispatch_started)
+        self.assertTrue(replacement.exists())
+        self.assertEqual(b'accepted bytes', replacement.read_bytes())
+
+        replacement_root = self.root / 'replacement-physical-root'
+        self.folder.rename(replacement_root)
+        retired.rename(self.folder)
+        replacement_copy = replacement_root / source.name
+        self.assertEqual(b'accepted bytes', source.read_bytes())
+        current = worker._queue.head()
+        assert current is not None
+        retry_deadline = worker._retry_monotonic_deadlines[current.item_id]
+
+        def accepted_transfer(
+            url: str, path: Path, metadata: dict[str, str],
+            file_hash: str, size: int,
+        ) -> dict[str, JsonValue]:
+            """Record the exact original path admitted after root recovery.
+
+            Args:
+                url (str): Synthetic linked gallery endpoint.
+                path (Path): Prepared source path passed to the transport.
+                metadata (dict[str, str]): Camera fields for the source.
+                file_hash (str): Digest checked immediately before dispatch.
+                size (int): Exact source length checked before dispatch.
+            Returns:
+                dict[str, JsonValue]: Positive synthetic upload acknowledgement.
+            """
+            worker._mark_watch_dispatch()
+            self.assertEqual(source, path)
+            self.assertEqual(self.main.sha256_file(source), file_hash)
+            self.assertEqual(len(b'accepted bytes'), size)
+            return {
+                'ok': True, 'success': True, 'gallery_id': 11,
+                'uploaded': 1, 'scanned': 1, 'image_ids': [32],
+                'filenames': [path.name], 'upload_evidence': 'fresh_insert_v1',
+            }
+
+        worker.upload_watched_file = accepted_transfer
+        with mock.patch.object(
+            watcher_worker.time, 'monotonic', return_value=retry_deadline,
+        ):
+            worker._consume_head(self.folder, self.target.issuer)
+        persisted_items = worker._queue.items()
+        self.assertEqual(1, len(persisted_items))
+        acknowledged = persisted_items[0]
+        self.assertEqual(item.item_id, acknowledged.item_id)
+        self.assertEqual(item.sequence, acknowledged.sequence)
+        self.assertEqual(item.source.signature, acknowledged.source.signature)
+        self.assertEqual('acknowledged', acknowledged.state)
+        self.assertIsNone(worker._queue.head())
+        self.assertTrue(source.exists())
+        self.assertEqual(b'accepted bytes', source.read_bytes())
+        self.assertTrue(replacement_copy.exists())
+        self.assertEqual(b'accepted bytes', replacement_copy.read_bytes())
+
+    def test_consumer_restore_verifies_fail_after_replace_producer_publication(
+        self,
+    ) -> None:
+        """Restore one durable admission after producer readback failed.
+
+        Returns:
+            None: Consumer readback recovers the exact producer fault revision
+                and retains the one same-session source without a new arrival.
+        """
+        source = self.add_source('publication-retry.png', b'pending original')
+        worker = self.make_worker('publication-retry-session')
+        journal = worker._queue
+        original_read = journal.read_journal
+        read_attempts = 0
+        producer_fault = threading.Event()
+
+        def fail_post_replace_readback(path: Path) -> dict[str, JsonValue]:
+            """Lose readback and recovery reads after the atomic replacement.
+
+            Args:
+                path (Path): Exact durable queue path read by its owner.
+            Returns:
+                dict[str, JsonValue]: Exact durable queue document after failures.
+            Raises:
+                OSError: The publication read and its bounded recovery read fail.
+            """
+            nonlocal read_attempts
+            read_attempts += 1
+            if read_attempts in (2, 3):
+                raise OSError('synthetic post-replace journal readback failure')
+            return original_read(path)
+
+        journal.read_journal = fail_post_replace_readback
+        original_record_fault = worker._record_queue_persistence_fault
+
+        def capture_producer_fault(
+            message: str, *,
+            owner: watcher_worker.WatchQueueFaultOwner = 'consumer',
+        ) -> int:
+            """Signal after the producer records its publication fault.
+
+            Args:
+                message (str): Fixed local persistence explanation.
+                owner (WatchQueueFaultOwner): Queue owner recording the fault.
+            Returns:
+                int: Exact monotonically increasing fault revision.
+            """
+            revision = original_record_fault(message, owner=owner)
+            if owner == 'producer':
+                producer_fault.set()
+            return revision
+
+        worker._record_queue_persistence_fault = capture_producer_fault
+        signal = SimpleNamespace(
+            failed=False, failure_code=None,
+            changed=lambda: False, close=lambda: None,
+        )
+        worker._producer_generation = 1
+        worker._producer_stop.clear()
+        original_session_id = journal.data['session_id']
+        producer = threading.Thread(
+            target=worker._produce_photographs,
+            args=(self.folder, worker._producer_generation), daemon=True,
+        )
+        worker._producer_thread = producer
+        with mock.patch.object(
+                watcher_worker, 'WatchDirectorySignal', return_value=signal), \
+                mock.patch.object(worker, '_producer_retry_delay', return_value=30.0):
+            producer.start()
+            try:
+                self.assertTrue(
+                    producer_fault.wait(PREPARATION_WAIT_SECONDS),
+                    'Producer did not report the lost publication readback.',
+                )
+            finally:
+                worker._producer_stop.set()
+                worker._producer_wake.set()
+                producer.join(PREPARATION_WAIT_SECONDS)
+        self.assertFalse(producer.is_alive())
+        self.assertEqual(3, read_attempts)
+        self.assertEqual(original_session_id, journal.data['session_id'])
+        self.assertEqual([], journal.items())
+        self.assertTrue(journal.path.exists())
+        self.assertEqual('producer', worker._queue_persistence_fault_owner)
+        consumer_cleared_fault = threading.Event()
+        original_clear_fault = worker._clear_queue_persistence_fault
+
+        def stop_after_consumer_restore(
+            revision: int, *,
+            owner: watcher_worker.WatchQueueFaultOwner | None = None,
+        ) -> bool:
+            """Stop before queue work after the real consumer clears its fault.
+
+            Args:
+                revision (int): Exact fault revision captured before restore.
+                owner (WatchQueueFaultOwner | None): Optional clear-owner fence.
+            Returns:
+                bool: Whether strict consumer recovery cleared this revision.
+            """
+            cleared = original_clear_fault(revision, owner=owner)
+            if cleared:
+                consumer_cleared_fault.set()
+                worker.stop_event.set()
+            return cleared
+
+        worker._clear_queue_persistence_fault = stop_after_consumer_restore
+        worker._ensure_capture_producer = lambda folder: False
+        worker._start_producer_supervisor = lambda folder: None
+        worker.upload_watched_file = mock.Mock(side_effect=AssertionError(
+            'Consumer must stop after restoring the producer publication.'
+        ))
+        consumer = threading.Thread(target=worker._run_owned, daemon=True)
+        consumer.start()
+        try:
+            self.assertTrue(
+                consumer_cleared_fault.wait(PREPARATION_WAIT_SECONDS),
+                'Exact consumer restore did not clear the producer fault revision.',
+            )
+        finally:
+            worker.stop_event.set()
+            worker._consumer_wake.set()
+            consumer.join(PREPARATION_WAIT_SECONDS)
+        self.assertFalse(consumer.is_alive())
+        items = journal.items()
+        self.assertEqual(1, len(items))
+        self.assertEqual(str(source), items[0].source.path)
+        self.assertEqual(original_session_id, journal.data['session_id'])
+        worker.upload_watched_file.assert_not_called()
+        self.assertEqual('', worker._queue_persistence_error)
+        self.assertIsNone(worker._queue_persistence_fault_owner)
+        self.assertEqual(1, worker._producer_generation)
+
+    def test_consumer_fault_cannot_be_cleared_by_producer_or_replay_dispatching_head(
+        self,
+    ) -> None:
+        """Keep a lost-reply head uncertain while producer admits its successor.
+
+        Returns:
+            None: Producer progress cannot clear a consumer-owned journal fault;
+                exact consumer restore normalizes dispatching without replay.
+        """
+        first = self.add_source('lost-reply-a.png', b'first original')
+        worker = self.make_worker('lost-reply-owner-session')
+        journal = worker._queue
+        journal.reconcile([observe_watch_source(first, 1.0)])
+        dispatch_entered = threading.Event()
+        release_dispatch = threading.Event()
+        consumer_fault = threading.Event()
+        restore_entered = threading.Event()
+        release_restore = threading.Event()
+        consumer_cleared_fault = threading.Event()
+        revisited_uncertain = threading.Event()
+        dispatches: list[str] = []
+        original_publish = journal._publish
+        uncertain_write_failed = False
+
+        def fail_uncertain_publication(
+            row: dict[str, JsonValue], *,
+            expected_baseline: dict[str, JsonValue] | None = None,
+            require_absent: bool = False,
+        ) -> None:
+            """Fail only the post-dispatch uncertain-state write once.
+
+            Args:
+                row (dict[str, JsonValue]): Candidate complete queue document.
+                expected_baseline (dict[str, JsonValue] | None): Optional exact
+                    literal baseline supplied by strict queue restore.
+                require_absent (bool): Whether initialization requires no journal.
+            Returns:
+                None: All other queue state writes use the real publisher.
+            Raises:
+                OSError: The synthetic lost uncertainty-publication response.
+            """
+            nonlocal uncertain_write_failed
+            items = row.get('items')
+            if (not uncertain_write_failed and isinstance(items, list)
+                    and items and isinstance(items[0], dict)
+                    and items[0].get('state') == 'uncertain'):
+                uncertain_write_failed = True
+                raise OSError('synthetic uncertainty write failure')
+            original_publish(
+                row, expected_baseline=expected_baseline,
+                require_absent=require_absent,
+            )
+
+        journal._publish = fail_uncertain_publication
+        original_record_fault = worker._record_queue_persistence_fault
+
+        def observe_consumer_fault(
+            message: str, *,
+            owner: watcher_worker.WatchQueueFaultOwner = 'consumer',
+        ) -> int:
+            """Expose the real consumer fault transition to the fixture thread.
+
+            Args:
+                message (str): Fixed local persistence explanation.
+                owner (str): Fault owner recorded by production code.
+            Returns:
+                int: Exact monotonically increasing fault revision.
+            """
+            revision = original_record_fault(message, owner=owner)
+            if owner == 'consumer':
+                consumer_fault.set()
+            return revision
+
+        worker._record_queue_persistence_fault = observe_consumer_fault
+        original_restore = journal.restore
+
+        def pause_consumer_restore(
+            *, for_close: bool = False, read_only: bool = False,
+        ) -> None:
+            """Pause only the consumer's first fault recovery before journal I/O.
+
+            Args:
+                for_close (bool): Preserve the queue's close-verification option.
+                read_only (bool): Preserve the queue's inspection-only option.
+            Returns:
+                None: Lets producer publication race a still-owned consumer fault.
+            """
+            if worker._queue_persistence_error and not for_close and not read_only:
+                restore_entered.set()
+                if not release_restore.wait(PREPARATION_WAIT_SECONDS):
+                    raise TimeoutError('Consumer restore fixture was not released.')
+            original_restore(for_close=for_close, read_only=read_only)
+
+        journal.restore = pause_consumer_restore
+        original_clear_fault = worker._clear_queue_persistence_fault
+
+        def observe_consumer_clear(
+            revision: int, *,
+            owner: watcher_worker.WatchQueueFaultOwner | None = None,
+        ) -> bool:
+            """Signal exact consumer-owned recovery after production readback.
+
+            Args:
+                revision (int): Fault generation captured before strict restore.
+                owner (str | None): Optional exact owner constraint.
+            Returns:
+                bool: Whether production code cleared the exact current fault.
+            """
+            fault_owner = worker._queue_persistence_fault_owner
+            cleared = original_clear_fault(revision, owner=owner)
+            if cleared and fault_owner == 'consumer':
+                consumer_cleared_fault.set()
+            return cleared
+
+        worker._clear_queue_persistence_fault = observe_consumer_clear
+        original_consume = worker._consume_head
+
+        def observe_uncertain_head(folder: Path, upload_url: str) -> None:
+            """Observe the post-restore head pass without changing its behavior.
+
+            Args:
+                folder (Path): Original source folder passed to the consumer.
+                upload_url (str): Captured linked gallery issuer.
+            Returns:
+                None: Signals after the exact uncertain head is safely retained.
+            """
+            original_consume(folder, upload_url)
+            head = journal.head()
+            if head is not None and head.item_id == first_item.item_id:
+                if head.state == 'uncertain':
+                    revisited_uncertain.set()
+
+        first_item = journal.head()
+        assert first_item is not None
+        worker._consume_head = observe_uncertain_head
+
+        def lose_upload_reply(
+            url: str, path: Path, metadata: dict[str, str],
+            file_hash: str, size: int,
+        ) -> dict[str, JsonValue]:
+            """Commit write-ahead and wait while the fixture controls reply loss.
+
+            Args:
+                url (str): Synthetic gallery installation endpoint.
+                path (Path): Exact first FIFO source.
+                metadata (dict[str, str]): Camera metadata provided for upload.
+                file_hash (str): Digest pinned before dispatch.
+                size (int): Exact accepted source byte length.
+            Returns:
+                dict[str, JsonValue]: Never returns; request outcome is unknown.
+            Raises:
+                RuntimeError: Synthetic lost reply after possible server commit.
+            """
+            worker._mark_watch_dispatch()
+            dispatches.append(path.name)
+            dispatch_entered.set()
+            if not release_dispatch.wait(PREPARATION_WAIT_SECONDS):
+                raise TimeoutError('Upload fixture was not released.')
+            raise RuntimeError('synthetic lost reply after possible commit')
+
+        worker.upload_watched_file = lose_upload_reply
+        worker._ensure_capture_producer = lambda folder: False
+        worker._start_producer_supervisor = lambda folder: None
+        consumer = threading.Thread(target=worker._run_owned, daemon=True)
+        consumer.start()
+        try:
+            self.assertTrue(
+                dispatch_entered.wait(PREPARATION_WAIT_SECONDS),
+                'Consumer did not reach the synthetic upload dispatch.',
+            )
+            release_dispatch.set()
+            self.assertTrue(
+                consumer_fault.wait(PREPARATION_WAIT_SECONDS),
+                'Consumer did not retain the failed uncertainty publication.',
+            )
+            self.assertTrue(
+                restore_entered.wait(PREPARATION_WAIT_SECONDS),
+                'Consumer did not begin strict journal recovery.',
+            )
+            second = self.add_source('lost-reply-b.png', b'second original')
+            # A fresh physical discovery and verified publication by the
+            # producer still cannot clear the consumer's newer fault.
+            worker._reconcile_watch_queue(self.folder)
+            self.assertTrue(worker._queue_persistence_error)
+            self.assertEqual('consumer', worker._queue_persistence_fault_owner)
+            self.assertTrue(uncertain_write_failed)
+            self.assertEqual(2, len(journal.items()))
+            self.assertEqual(first_item.item_id, journal.items()[0].item_id)
+            self.assertEqual(second.name, Path(journal.items()[1].source.path).name)
+            release_restore.set()
+            self.assertTrue(
+                consumer_cleared_fault.wait(PREPARATION_WAIT_SECONDS),
+                'Exact consumer restore did not clear its owned fault.',
+            )
+            self.assertTrue(
+                revisited_uncertain.wait(PREPARATION_WAIT_SECONDS),
+                'Restored uncertain head was not safely revisited.',
+            )
+            head = journal.head()
+            assert head is not None
+            self.assertEqual(first_item.item_id, head.item_id)
+            self.assertEqual('uncertain', head.state)
+            self.assertEqual(['lost-reply-a.png'], dispatches)
+            self.assertEqual(
+                ['lost-reply-a.png', 'lost-reply-b.png'],
+                [Path(item.source.path).name for item in journal.items()],
+            )
+        finally:
+            release_dispatch.set()
+            release_restore.set()
+            worker.stop_event.set()
+            worker._consumer_wake.set()
+            consumer.join(PREPARATION_WAIT_SECONDS)
+        self.assertFalse(consumer.is_alive())
 
     def prepare_interrupted_approval(
         self, session_name: str,

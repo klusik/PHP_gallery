@@ -18,6 +18,8 @@ import re
 import sys
 from pathlib import Path
 
+from qt_only import qt_only_findings
+
 
 def normalize_doc(documentation: str) -> str:
     """Convert typed Google sections into the shared parameter/return contract.
@@ -421,7 +423,7 @@ def scan_sources(sources: dict[str, str]) -> dict[str, dict[str, list[dict[str, 
         scanner.visit(tree)
         result[identity] = {
             "snapshots": scanner.snapshots,
-            "import_findings": scanner.imports,
+            "import_findings": scanner.imports + qt_only_findings(tree),
         }
     return result
 

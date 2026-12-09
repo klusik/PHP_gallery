@@ -112,6 +112,47 @@ python_import_policy_assert(
     'Each import lexically inside a callable, including nested and async blocks, must be found.',
 );
 
+$retiredTk = <<<'PY'
+import tkinter as tk
+from PIL import ImageTk as image
+from tkinter import ttk
+import _tkinter
+from uploader import photos_workspace
+from .native_gallery_viewer import Viewer
+import importlib as loader
+from importlib import import_module as load
+import builtins as system
+loader.import_module("tk" + "inter")
+load(name="PIL.ImageTk")
+system.__import__("ttkbootstrap")
+import matplotlib as plotting
+plotting.use("TkAgg")
+from PyInstaller.utils.hooks import collect_all
+collect_all("tkinter")
+Analysis(hiddenimports=["PIL.ImageTk"], excludes=["tkinter"])
+PY;
+$tkFindings = python_import_findings($retiredTk);
+python_import_policy_assert(
+    array_column($tkFindings, 'line') === [1, 2, 3, 4, 5, 6, 10, 11, 12, 14, 16, 17],
+    'Actual retired imports, literal dynamic loading, backends and freezing inputs must fail.',
+);
+$allowedQt = <<<'PY'
+"""Historical tkinter and Tcl/Tk documentation."""
+# import tkinter
+from PySide6 import QtWidgets
+from PIL import Image
+from uploader.gui_backend_profile import profile
+import importlib
+negative_probe = "import tkinter"
+assert "tkinter" not in loaded_modules
+Analysis(hiddenimports=["PySide6"], excludes=["tkinter", "_tkinter", "PIL.ImageTk"])
+importlib.util.find_spec("tkinter")
+PY;
+python_import_policy_assert(
+    python_import_findings($allowedQt) === [],
+    'Qt, shared services, historic text, exclusion lists and negative probes must stay allowed.',
+);
+
 $root =
     sys_get_temp_dir()
     . '/gallery-python-import-policy-'
@@ -203,6 +244,33 @@ try {
     python_import_policy_assert(
         python_import_policy_report($root) === $strict,
         'Unchanged local imports must continue to fail every policy pass.',
+    );
+    file_put_contents($root . '/desktop.pyw', $allowedQt);
+    mkdir($root . '/winapp');
+    $directories[] = $root . '/winapp';
+    $files[] = $root . '/winapp/requirements.txt';
+    $files[] = $root . '/winapp/uploader.spec';
+    $files[] = $root . '/winapp/native_gallery_viewer.py';
+    file_put_contents($root . '/winapp/requirements.txt', "# tkinter\nPySide6\ncustomtkinter>=5\n");
+    file_put_contents($root . '/winapp/uploader.spec', "Analysis(hiddenimports=['tkinter'])\n");
+    file_put_contents($root . '/winapp/native_gallery_viewer.py', "# Retired module restored\n");
+    $qtPolicy = python_import_policy_report($root);
+    $rules = array_column($qtPolicy['findings'], 'rule');
+    sort($rules);
+    python_import_policy_assert(
+        $qtPolicy['status'] === 'FAIL' && $rules === [
+            'python.retired_tk_dependency',
+            'python.retired_tk_module',
+            'python.retired_tk_packaging',
+        ],
+        'Restored retired paths, requirement pins and hidden imports must block the whole-tree gate.',
+    );
+    unlink($root . '/winapp/native_gallery_viewer.py');
+    file_put_contents($root . '/winapp/requirements.txt', "# tkinter\nPySide6\n");
+    file_put_contents($root . '/winapp/uploader.spec', $allowedQt);
+    python_import_policy_assert(
+        python_import_policy_report($root)['status'] === 'PASS',
+        'Removing every active Tk dependency must restore PASS.',
     );
 } finally {
     foreach ($files as $path) {

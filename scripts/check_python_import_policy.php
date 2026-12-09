@@ -4,7 +4,7 @@
  * Repository: https://github.com/klusik/PHP_gallery
  * File: scripts/check_python_import_policy.php
  * Module Type: Python Import Policy CLI
- * Purpose: Forbid postponed annotations and local imports in all Python sources.
+ * Purpose: Forbid postponed annotations, local imports and retired Tk dependencies.
  * Responsibilities:
  *   - Enforce the whole-tree policy independently of Git history or legacy debt.
  *   - Reuse isolated AST parsing and discovery privacy boundaries.
@@ -22,7 +22,7 @@ require_once __DIR__ . '/source_contracts/inventory.php';
 require_once __DIR__ . '/source_contracts/python.php';
 
 /**
- * Inspect every admitted Python/PYW source for both absolute import rules.
+ * Inspect admitted Python/PYW, PyInstaller specs and WinApp dependency inputs.
  * @param string $root Repository or disposable fixture root, never request input.
  * @param list<string> $paths Optional exact admitted Python paths for regression fixtures.
  * @return array{status:string,summary:array{source_files:int,finding_count:int},findings:list<array{path:string,line:int,rule:string}>,blocked:list<array{path:string,reason:string}>,coverage:array<string,string>} Whole-tree policy status with bounded source locations.
@@ -35,16 +35,30 @@ function python_import_policy_report(string $root, array $paths = []): array
         'findings' => [],
         'blocked' => [],
         'coverage' => [
-            'scope' => 'All admitted .py/.pyw sources including scripts and tests, irrespective of Git changes; existing private/generated/vendor exclusions apply.',
-            'policy' => 'Future annotations and imports inside callables are forbidden. Module-level conditional imports are allowed. Comments and strings are inert.',
+            'scope' => 'All admitted .py/.pyw/.spec sources and WinApp requirement inputs, irrespective of Git changes; private/generated/vendor exclusions apply.',
+            'policy' => 'Future annotations, local imports and retired Tk imports, literal dynamic imports, Tk matplotlib backends and freezing inputs are forbidden. Inert text, negative assertions and exclusion lists are allowed.',
             'runtime' => 'Developer/CI audit only. Normal gallery web requests do not invoke Python. Missing Python or invalid source blocks coverage.',
         ],
     ];
     try {
         $pythonFiles = [];
-        foreach (inventory($root)['files'] as $path => $extension) {
-            if (in_array($extension, ['py', 'pyw'], true)) {
+        $dependencyFiles = [];
+        foreach (inventory($root, ['spec', 'txt'])['files'] as $path => $extension) {
+            if (in_array($extension, ['py', 'pyw', 'spec'], true)) {
                 $pythonFiles[$path] = $extension;
+                if (preg_match(
+                    '~(?:^|/)(?:native_gallery_viewer|photos_workspace|gui_backend|tkinter|_tkinter)\.(?:py|pyw)$~iD',
+                    $path,
+                ) === 1 && str_starts_with($path, 'winapp/')) {
+                    $report['findings'][] = [
+                        'path' => $path,
+                        'line' => 1,
+                        'rule' => 'python.retired_tk_module',
+                    ];
+                }
+            } elseif (str_starts_with($path, 'winapp/')
+                && preg_match('~(?:^|/)(?:requirements[^/]*|constraints[^/]*)\.txt$~iD', $path) === 1) {
+                $dependencyFiles[$path] = $extension;
             }
         }
         $selected = $paths === []
@@ -55,7 +69,28 @@ function python_import_policy_report(string $root, array $paths = []): array
                 'Selected Python source is absent or excluded.',
             );
         }
-        $report['summary']['source_files'] = count($selected);
+        if ($paths === []) {
+            foreach ($dependencyFiles as $path => $extension) {
+                $contents = file_get_contents($root . '/' . $path);
+                if (!is_string($contents)) {
+                    throw new \RuntimeException('WinApp dependency input is unreadable.');
+                }
+                foreach (preg_split('/\R/', $contents) as $index => $line) {
+                    if (preg_match(
+                        '/^\s*(?:tkinter|_tkinter|ttk|tix|customtkinter|ttkbootstrap|tkinterdnd2|tkinterweb|tk|tcl)(?=\s|[<>=!~;\[@#]|$)/i',
+                        $line,
+                    ) === 1) {
+                        $report['findings'][] = [
+                            'path' => $path,
+                            'line' => $index + 1,
+                            'rule' => 'python.retired_tk_dependency',
+                        ];
+                    }
+                }
+            }
+        }
+        $report['summary']['source_files'] = count($selected)
+            + ($paths === [] ? count($dependencyFiles) : 0);
         $sources = [];
         foreach ($selected as $path => $extension) {
             $source = file_get_contents($root . '/' . $path);

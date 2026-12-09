@@ -2,8 +2,8 @@
 # Repository: https://github.com/klusik/PHP_gallery
 # File: winapp/requirements.txt
 # Module Type: Complete source runtime requirements
-# Purpose: Install the common application and both desktop backends.
-# Responsibilities: Include shared core dependencies and optional Qt wheels.
+# Purpose: Install the common application and the Qt desktop runtime.
+# Responsibilities: Include shared core dependencies and the Qt wheels.
 # Author: Rudolf Klusal
 # License: MIT License (see LICENSE file in repository)
 

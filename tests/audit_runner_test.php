@@ -70,6 +70,7 @@ use function PhpGallery\Audit\audit_validate_winapp_report;
 use function PhpGallery\Audit\audit_evaluate_winapp_report;
 use function PhpGallery\Audit\audit_winapp_split_canonical_test_ids;
 use function PhpGallery\Audit\audit_winapp_validate_retirement_inventory;
+use const PhpGallery\Audit\AUDIT_WINAPP_QT_BACKEND_SPLIT_COUNT;
 use function PhpGallery\Audit\parse_options;
 use function PhpGallery\Audit\performance_metric_problems;
 use function PhpGallery\Audit\python_command_is_usable;
@@ -268,7 +269,7 @@ audit_test_assert(
         'js-lint',
         'source-documentation-changed',
     ],
-    'Basic must run only PHP/JavaScript syntax and changed named-declaration documentation.',
+    'The retained BASIC report must contain PHP/JavaScript syntax and changed named-declaration documentation; the hosted precheck owns the absolute Python policy.',
 );
 audit_test_assert(
     count(array_intersect($profiles['basic'], [
@@ -282,7 +283,15 @@ audit_test_assert(
         'source-policy-changed',
         'python-import-policy',
     ])) === 0,
-    'Basic must not run regression, runtime, inventory, policy, browser, WinApp, or manifest suites.',
+    'The retained BASIC profile must not run regression, runtime, inventory, policy, browser, WinApp, or manifest suites.',
+);
+$basicWorkflow = str_replace("\r\n", "\n", (string) file_get_contents(
+    dirname(__DIR__) . '/.github/workflows/candidate-preparation.yml',
+));
+audit_test_assert(
+    str_contains($basicWorkflow, "set -euo pipefail\n          php scripts/audit.php --suite=python-import-policy\n          php scripts/audit.php --profile=basic --changed")
+        && str_contains($basicWorkflow, 'cache/test-audit/**/python-import-policy.json'),
+    'Hosted BASIC must fail on the whole-tree import and Qt-only gate before publishing source qualification; retain its report.',
 );
 audit_test_assert(
     in_array('php-regression', $profiles['full'], true)
@@ -2098,10 +2107,61 @@ audit_test_assert(
     )['valid'],
     'A baseline inventory proof must match its enclosing source provenance.',
 );
+$windowsQtPlanReport = $partitionedWinappReport;
+$windowsQtClass = 'test_qt_backend.QtBackendTests';
+$windowsQtPlanReport['tests'][0]['id'] = 'test_windows_fixture.FirstTests.test_one';
+$windowsQtPlanReport['tests'][1]['id'] = 'test_windows_fixture.SecondTests.test_two';
+$windowsQtPlanReport['partition_processes'][0]['expected_test_ids'] = [
+    $windowsQtPlanReport['tests'][0]['id'],
+];
+$windowsQtPlanReport['partition_processes'][0]['observed_test_ids'] = [
+    $windowsQtPlanReport['tests'][0]['id'],
+];
+$windowsQtPlanReport['partition_processes'][1]['expected_test_ids'] = [
+    $windowsQtPlanReport['tests'][1]['id'],
+];
+$windowsQtPlanReport['partition_processes'][1]['observed_test_ids'] = [
+    $windowsQtPlanReport['tests'][1]['id'],
+];
+$windowsQtPlanReport['tests'][10]['id'] = 'test_windows_fixture.RestartA.test_ten';
+$windowsQtPlanReport['tests'][11]['id'] = 'test_windows_fixture.RestartB.test_eleven';
+$windowsQtPlanReport['partition_processes'][10]['expected_test_ids'] = [
+    $windowsQtPlanReport['tests'][10]['id'],
+];
+$windowsQtPlanReport['partition_processes'][10]['observed_test_ids'] = [
+    $windowsQtPlanReport['tests'][10]['id'],
+];
+$windowsQtPlanReport['partition_processes'][11]['expected_test_ids'] = [
+    $windowsQtPlanReport['tests'][11]['id'],
+];
+$windowsQtPlanReport['partition_processes'][11]['observed_test_ids'] = [
+    $windowsQtPlanReport['tests'][11]['id'],
+];
+for (
+    $qtIndex = 0;
+    $qtIndex < AUDIT_WINAPP_QT_BACKEND_SPLIT_COUNT;
+    $qtIndex++
+) {
+    // Keep two unrelated classes intact; following slots model Qt chunks.
+    $partitionIndex = $qtIndex + 2;
+    $qtId = $windowsQtClass . '.test_case_' . $qtIndex;
+    $windowsQtPlanReport['tests'][$partitionIndex]['id'] = $qtId;
+    $windowsQtPlanReport['partition_processes'][$partitionIndex][
+        'expected_test_ids'
+    ] = [$qtId];
+    $windowsQtPlanReport['partition_processes'][$partitionIndex][
+        'observed_test_ids'
+    ] = [$qtId];
+}
+$windowsQtIds = array_column($windowsQtPlanReport['tests'], 'id');
+$windowsQtPlanReport['partition_proof']['expected_test_ids'] = $windowsQtIds;
+$windowsQtPlanReport['partition_proof']['observed_test_ids'] = $windowsQtIds;
+$windowsQtPlanReport['plan_mode'] = 'windows-qt-split-v1';
+$windowsQtPlanReport['canonical_test_ids'] = $windowsQtIds;
 $firstSegmentCount = \PhpGallery\Audit\AUDIT_WINAPP_WINDOWS_FIRST_SEGMENT_PARTITION_COUNT;
-$firstSegmentIds = array_slice($partitionedIds, 0, $firstSegmentCount);
+$firstSegmentIds = array_slice($windowsQtIds, 0, $firstSegmentCount);
 $firstSegmentProcesses = array_slice(
-    $partitionedWinappReport['partition_processes'],
+    $windowsQtPlanReport['partition_processes'],
     0,
     $firstSegmentCount,
 );
@@ -2109,9 +2169,9 @@ $firstSegmentDuration = array_sum(array_column(
     $firstSegmentProcesses,
     'duration_seconds',
 ));
-$firstSegmentReport = $partitionedWinappReport;
+$firstSegmentReport = $windowsQtPlanReport;
 $firstSegmentReport['tests'] = array_slice(
-    $partitionedWinappReport['tests'],
+    $windowsQtPlanReport['tests'],
     0,
     $firstSegmentCount,
 );
@@ -2165,10 +2225,26 @@ audit_test_assert(
             === $firstSegmentCount,
     'A partial Windows segment requires the exact count and segment identity, distinct from full-suite proof.',
 );
+$firstSegmentMissingCanonical = $firstSegmentReport;
+unset($firstSegmentMissingCanonical['canonical_test_ids']);
+$firstSegmentMissingCanonicalResult = audit_evaluate_winapp_report(
+    json_encode($firstSegmentMissingCanonical),
+    ['exit_code' => 0, 'timed_out' => false, 'duration_seconds' => $firstSegmentDuration],
+    false,
+    true,
+    false,
+    null,
+    $firstSegmentCount,
+    'first',
+);
+audit_test_assert(
+    $firstSegmentMissingCanonicalResult['status'] !== 'PASS',
+    'Current Windows segment evidence must include its full canonical identity witness.',
+);
 $secondSegmentCount = \PhpGallery\Audit\AUDIT_WINAPP_WINDOWS_SECOND_SEGMENT_PARTITION_COUNT;
-$secondSegmentIds = array_slice($partitionedIds, $firstSegmentCount);
+$secondSegmentIds = array_slice($windowsQtIds, $firstSegmentCount);
 $secondSegmentProcesses = array_slice(
-    $partitionedWinappReport['partition_processes'],
+    $windowsQtPlanReport['partition_processes'],
     $firstSegmentCount,
 );
 foreach ($secondSegmentProcesses as $index => &$processRecord) {
@@ -2179,9 +2255,9 @@ $secondSegmentDuration = array_sum(array_column(
     $secondSegmentProcesses,
     'duration_seconds',
 ));
-$secondSegmentReport = $partitionedWinappReport;
+$secondSegmentReport = $windowsQtPlanReport;
 $secondSegmentReport['tests'] = array_slice(
-    $partitionedWinappReport['tests'],
+    $windowsQtPlanReport['tests'],
     $firstSegmentCount,
 );
 $secondSegmentReport['counts'] = array_fill_keys(
@@ -2227,14 +2303,113 @@ audit_test_assert(
         && $secondSegmentWrongCount['status'] !== 'PASS',
     'The second Windows segment requires eight local children and its exact marker/count pair.',
 );
-$restartLateId = 'test_watcher_restart_native.WatcherRestartNativeTests.test_qt_late_saved_finish_recovers_inside_responsive_shell';
-$restartOtherId = 'test_watcher_restart_native.WatcherRestartNativeTests.test_qt_saved_retry_finishes_with_zero_interaction';
+$collectedWindowsQtResult = audit_evaluate_winapp_report(
+    json_encode($windowsQtPlanReport),
+    ['exit_code' => 0, 'timed_out' => false, 'duration_seconds' => 1.4],
+    false,
+    true,
+);
+$malformedWindowsQtReport = $windowsQtPlanReport;
+$malformedWindowsQtReport['partition_processes'][3]['expected_test_ids'] = [
+    $windowsQtIds[2],
+];
+$malformedWindowsQtReport['partition_processes'][3]['observed_test_ids'] = [
+    $windowsQtIds[2],
+];
+$malformedWindowsQtResult = audit_evaluate_winapp_report(
+    json_encode($malformedWindowsQtReport),
+    ['exit_code' => 0, 'timed_out' => false, 'duration_seconds' => 1.4],
+    false,
+    true,
+);
 audit_test_assert(
-    !in_array($restartLateId, $firstSegmentIds, true)
-        && !in_array($restartOtherId, $firstSegmentIds, true)
-        && in_array($restartLateId, $secondSegmentIds, true)
-        && in_array($restartOtherId, $secondSegmentIds, true),
-    'Windows segment one excludes the restart class and segment two carries both exact groups.',
+    $collectedWindowsQtResult['status'] === 'PASS'
+        && $malformedWindowsQtResult['status'] !== 'PASS',
+    'Collection accepts the exact eight Qt chunks and rejects duplicated chunk ownership.',
+);
+$linuxQtPlanReport = $windowsQtPlanReport;
+$linuxQtPlanReport['plan_mode'] = 'linux-qt-split-v1';
+$linuxQtFullResult = audit_evaluate_winapp_report(
+    json_encode($linuxQtPlanReport),
+    ['exit_code' => 0, 'timed_out' => false, 'duration_seconds' => 1.4],
+    false,
+    true,
+);
+$linuxQtPartialResult = audit_evaluate_winapp_report(
+    json_encode($linuxQtPlanReport),
+    ['exit_code' => 0, 'timed_out' => false, 'duration_seconds' => 0.6],
+    false,
+    true,
+    false,
+    null,
+    \PhpGallery\Audit\AUDIT_WINAPP_WINDOWS_FIRST_SEGMENT_PARTITION_COUNT,
+    'first',
+);
+$linuxQtMissingClassReport = $linuxQtPlanReport;
+for (
+    $qtIndex = 0;
+    $qtIndex < AUDIT_WINAPP_QT_BACKEND_SPLIT_COUNT;
+    $qtIndex++
+) {
+    $partitionIndex = $qtIndex + 2;
+    $replacementId = 'test_linux_fixture.Replacement' . $qtIndex . '.test_case';
+    $linuxQtMissingClassReport['tests'][$partitionIndex]['id'] = $replacementId;
+    $linuxQtMissingClassReport['partition_processes'][$partitionIndex][
+        'expected_test_ids'
+    ] = [$replacementId];
+    $linuxQtMissingClassReport['partition_processes'][$partitionIndex][
+        'observed_test_ids'
+    ] = [$replacementId];
+}
+$linuxQtMissingIds = array_column($linuxQtMissingClassReport['tests'], 'id');
+$linuxQtMissingClassReport['partition_proof']['expected_test_ids'] =
+    $linuxQtMissingIds;
+$linuxQtMissingClassReport['partition_proof']['observed_test_ids'] =
+    $linuxQtMissingIds;
+$linuxQtMissingClassReport['canonical_test_ids'] = $linuxQtMissingIds;
+$linuxQtMissingClassResult = audit_evaluate_winapp_report(
+    json_encode($linuxQtMissingClassReport),
+    ['exit_code' => 0, 'timed_out' => false, 'duration_seconds' => 1.4],
+    false,
+    true,
+);
+audit_test_assert(
+    $linuxQtFullResult['status'] === 'PASS'
+        && $linuxQtPartialResult['status'] !== 'PASS'
+        && $linuxQtMissingClassResult['status'] !== 'PASS',
+    'Linux Qt-split evidence must be full-only and include the exact Qt class chunks.',
+);
+$splitCurrentRestartReport = $windowsQtPlanReport;
+$splitCurrentRestartClass = 'test_watcher_restart_native.WatcherRestartNativeTests';
+$splitCurrentRestartReport['tests'][10]['id'] = $splitCurrentRestartClass . '.test_one';
+$splitCurrentRestartReport['tests'][11]['id'] = $splitCurrentRestartClass . '.test_two';
+$splitCurrentRestartReport['partition_processes'][10]['expected_test_ids'] = [
+    $splitCurrentRestartReport['tests'][10]['id'],
+];
+$splitCurrentRestartReport['partition_processes'][10]['observed_test_ids'] = [
+    $splitCurrentRestartReport['tests'][10]['id'],
+];
+$splitCurrentRestartReport['partition_processes'][11]['expected_test_ids'] = [
+    $splitCurrentRestartReport['tests'][11]['id'],
+];
+$splitCurrentRestartReport['partition_processes'][11]['observed_test_ids'] = [
+    $splitCurrentRestartReport['tests'][11]['id'],
+];
+$splitCurrentRestartIds = array_column($splitCurrentRestartReport['tests'], 'id');
+$splitCurrentRestartReport['partition_proof']['expected_test_ids'] =
+    $splitCurrentRestartIds;
+$splitCurrentRestartReport['partition_proof']['observed_test_ids'] =
+    $splitCurrentRestartIds;
+$splitCurrentRestartReport['canonical_test_ids'] = $splitCurrentRestartIds;
+$splitCurrentRestartResult = audit_evaluate_winapp_report(
+    json_encode($splitCurrentRestartReport),
+    ['exit_code' => 0, 'timed_out' => false, 'duration_seconds' => 1.4],
+    false,
+    true,
+);
+audit_test_assert(
+    $splitCurrentRestartResult['status'] !== 'PASS',
+    'The current Windows plan rejects a split non-Qt class even with a valid Qt plan.',
 );
 $splitVisualReport = $partitionedWinappReport;
 $delegatedVisualId = $partitionedIds[13];

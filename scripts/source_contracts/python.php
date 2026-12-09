@@ -58,7 +58,11 @@ function python_source_reports(array $sources): array
             );
         }
         $process = \PhpGallery\Audit\run_process(
-            array_merge($python, [__DIR__ . '/python_scan.py', $request]),
+            array_merge($python, [
+                '-B',
+                __DIR__ . '/python_scan.py',
+                $request,
+            ]),
             dirname(__DIR__, 2),
             60,
         );
@@ -104,6 +108,10 @@ function python_source_reports(array $sources): array
                     || !in_array($finding['rule'], [
                         'python.future_annotations',
                         'python.function_local_import',
+                        'python.retired_tk_import',
+                        'python.retired_tk_dynamic_import',
+                        'python.retired_tk_backend',
+                        'python.retired_tk_packaging',
                     ], true)
                 ) {
                     throw new \RuntimeException(

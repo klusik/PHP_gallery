@@ -5,6 +5,57 @@
 WinApp ships Qt / PySide6 as its only desktop runtime. New desktop work, startup
 recovery, settings, gallery views, and update flows use the Qt application.
 There is no Tkinter runtime, selector, command-line override, or UI fallback.
+This is a binding Qt-only policy for all development and maintenance, not a
+Qt-first preference. No new or existing feature may depend on retired Tk/Tcl
+widgets, ttk, compatibility adapters or a second desktop backend.
+
+### Remove discovered Tk remnants in the same change
+
+Every implementation, fix, refactor and review must inspect affected code and
+callers. Whenever a retired Tk remnant is discovered, remove it in the same
+change, even if the original task concerns another feature. This applies to
+runtime imports, dead branches and modules, configuration selectors, build and
+installer inputs, active tests, benchmarks, CI registrations, translations and
+current instructions. Do not keep an executable obsolete path as a fallback.
+
+If a retired path still owns necessary behavior, move that behavior and its
+regression assertions to the existing Qt or toolkit-independent owner before
+removal. Preserve authorization, persistence, recovery, cancellation and data
+integrity. Verify affected callers, actual hosted Qt coverage and the shipped
+payload where applicable. A missing test report or skipped Qt case is not a
+native pass. Do not weaken tests or delete useful coverage to satisfy cleanup.
+
+Keep historical records, exact retired-test inventories, negative checks and
+predecessor upgrade fixtures that document or reject the old runtime. Preserve
+old user data and safe migration/cleanup mechanisms without executing Tk.
+Correct obsolete comments and docstrings rather than deleting them wholesale.
+If removal is genuinely blocked by a safety or compatibility dependency, record
+the exact blocker and leave the work incomplete; do not add another fallback.
+This policy supersedes every earlier Qt-first, dual-backend or Tk maintenance
+instruction in current or historical documentation.
+
+### Automatic enforcement
+
+Hosted BASIC runs the central whole-tree source policy before its retained
+syntax/declaration profile. The shared source-contracts FULL and release
+profiles also require it. Run the exact suite directly for exceptional local
+diagnosis:
+
+```sh
+php scripts/audit.php --suite=python-import-policy
+```
+
+The AST policy rejects real Tk imports, statically resolvable literal dynamic
+imports, retired desktop module imports, Tk matplotlib backends and literal
+PyInstaller collection/hidden-import inputs. It also checks restored retired
+module filenames and WinApp requirement/constraint declarations. It scans
+unchanged files too; failures and unavailable analysis block qualification.
+The report gives file, line and rule, not inspected source contents. Historical
+text, negative assertions, package exclusion lists and predecessor data are not
+violations. No general static checker proves arbitrary runtime-computed names
+or all transitive package behavior: the frozen Windows qualification inspects
+the installed payload, and the PyInstaller spec explicitly excludes Tk modules.
+Do not add debt allowances for real violations or bypass the gate.
 
 Shared upload, persistence, transport, authorization, session recovery,
 SimConnect, and AI behavior remain in their domain owners. Test those contracts

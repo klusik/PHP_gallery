@@ -65,8 +65,8 @@
 \definecolor{GalleryRed}{HTML}{8A2F2F}
 
 % Edition metadata lives here so a release update requires one version edit.
-\newcommand{\version}{1.11.1}
-\newcommand{\manualdate}{7 December 2026}
+\newcommand{\version}{1.11.2}
+\newcommand{\manualdate}{9 December 2026}
 
 \hypersetup{
   colorlinks=true,
@@ -1843,7 +1843,21 @@ historical images. Restored confirmed bytes are~deduplicated per destination;
 changed historical bytes without an~original fingerprint and~old unordered
 multi-path queues require review rather than an~invented chronology.
 
-The~compact \ui{Refresh queue} icon reconciles the~same session and~safely
+The~Watcher workspace shows the~current state beside its upload gallery
+and~watched folder. The~queue contains the~pending photo count and~review
+actions. The~Flight section groups recording, UTC, SimBrief, saved reports
+and~flight completion.
+
+\ui{Start Watcher} continues an~open capture when its original folder,
+gallery, permissions and~queue can~be~verified. It~keeps the~first scan's
+exclusions and~the~pending order. If~retained work requires a~decision,
+Watcher shows how to~review it. Choose \ui{Continue} to~resume a~verified
+restart checkpoint. The~Photos menu identifies the~gallery already in use.
+\ui{Switch Watcher to this gallery} saves a~cutoff for the~previous capture
+and~waits for its~active request to~finish. Pending photos keep their original
+gallery. If~the~cutoff cannot be verified, open Watcher and~review that queue.
+
+\ui{Refresh upload queue} reconciles the~same session and~safely
 wakes processing. Repeated requests coalesce. An~active request retains
 its~owner until it~actually ends. FIFO, target/scope, retry deadlines,
 uncertainty and~Finish cutoff remain binding. Finish persists its~first cutoff,
@@ -2599,6 +2613,8 @@ The~presentation button opens fullscreen and~loops through the~album at~the
 server's enabled interval or~a five-second default. The~authorized soundtrack
 starts with the~presentation. The~music controls play, pause and~change tracks.
 The~player reads the~local file and~prepares the~next track.
+If~the~gallery presentation cannot be~read, manual photo navigation remains
+available. Reconnect the~gallery when playback asks for~access again.
 Right-click a~gallery or~photo for information and~authorized visibility
 changes. Click outside the~panel or press Escape to close it. Admin photo
 information includes format, dimensions, stored EXIF and~GPS when allowed by
@@ -2845,9 +2861,10 @@ and~pill-button artwork. This~composited treatment simulates frosted glass
 without true alpha transparency or~operating-system backdrop blur; text stays
 sharp, and~input and~table surfaces stay solid and~high-contrast. It~uses
 no~whole-window
-opacity and~adds no~runtime dependencies. Without Pillow, readable flat ttk
-surfaces remain, and~native controls and~source-mode operation, including
-\texttt{--once}, stay supported.
+opacity. WinApp 2.2.0 and~later use Qt/PySide6 as~the~only desktop GUI.
+The~standard installer includes Qt; Tk/Tcl, backend switching and~a~Tk fallback
+are no~longer supported. Upgrades preserve existing profiles and~retained work.
+Headless source-mode operation, including \texttt{--once}, remains supported.
 Windows prefers the~installed Segoe UI Variable Text or~Segoe UI Variable
 font, with Segoe UI and~the~system font as~fallbacks. Shared text styles preserve Windows
 font smoothing; fixed-width diagnostics stay monospaced. Common control,
@@ -2940,8 +2957,17 @@ A~securely saved gallery grant or~unchanged saved API key is~required.
 Expired/revoked or~unsaved transient links need normal reconnection;
 uncertain uploads and~forced termination retain explicit recovery.
 
-After an~interrupted capture, \ui{Refresh queue} opens recovery for~the~saved
-session. The~panel shows the~unresolved photo count and~the~first pending file.
+Watcher checks the~folder regularly during an~active capture. For~temporary
+errors it restores watching within the~same capture, keeping the~upload
+gallery, pending queue, and~flight recording.
+\ui{Refresh upload queue} requests another check within that capture. If~the
+status stays on~the current folder check, verify the~folder and~local storage
+are available and~open \ui{Help > Support diagnostics…}. The~report keeps
+recent incident snapshots from before recovery attempts.
+
+After an~interrupted capture, \ui{Review pending uploads…} opens recovery
+for~the~saved session. The~panel shows the~unresolved photo count and~the~first
+pending file.
 \ui{Continue} verifies the~original site, account and~gallery before resuming
 that work. If~access cannot be~restored, \ui{Close retained capture…} can~close
 the~inactive, verified session locally after confirmation. It~preserves

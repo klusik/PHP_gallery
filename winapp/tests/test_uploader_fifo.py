@@ -11,6 +11,7 @@
 """Behavioral FIFO regressions with controlled time and simulated transport."""
 
 import gc
+import os
 import queue
 import tempfile
 import threading
@@ -19,6 +20,7 @@ import unittest
 from dataclasses import replace
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
+from typing import Callable
 from unittest import mock
 
 from watcher_test_support import load_main_module
@@ -30,6 +32,7 @@ from uploader import discovery as watch_discovery
 from uploader.watcher.queue import (
     WATCH_QUEUE_STABILITY_MIN_SECONDS, WatchSource, observe_watch_source,
 )
+from uploader.watcher.health import WatchHealthCondition
 from uploader.watcher.workers import watcher as watcher_worker
 
 # Purpose: Bound event-driven synthetic uploads without real network retries.
@@ -64,9 +67,249 @@ INVENTORY_RETRY_AFTER_FIXTURE_SECONDS = 300
 # Rationale: Four ordinary fixture windows distinguish a live read from a caller wait.
 FINGERPRINT_FIXTURE_HOLD_SECONDS = 4 * FIFO_FIXTURE_WAIT_SECONDS
 
+# Purpose: Anchor all producer-supervisor fault timing to a virtual monotonic epoch.
+# Type: float. Units: monotonic seconds. Scope: one supervisor ownership regression.
+# Consumers: test_supervisor_retries_dead_starts_and_retains_live_stalled_owner.
+# Rationale: A small synthetic epoch makes every retry boundary explicit without sleeping.
+PRODUCER_SUPERVISION_FIXTURE_EPOCH = 10.0
+# Purpose: Probe immediately before a controlled retry deadline.
+# Type: float. Units: seconds. Scope: one producer retry boundary assertion.
+# Consumers: test_supervisor_retries_dead_starts_and_retains_live_stalled_owner.
+# Rationale: Ten milliseconds distinguishes not-yet-due from due without a real wait.
+PRODUCER_SUPERVISION_DEADLINE_MARGIN_SECONDS = 0.01
+# Purpose: Model two consecutive native thread start failures before recovery.
+# Type: int. Units: start attempts. Scope: one producer supervisor fault sequence.
+# Consumers: test_supervisor_retries_dead_starts_and_retains_live_stalled_owner.
+# Rationale: Repeated dead starts prove exponential backoff advances across attempts.
+PRODUCER_SUPERVISION_FAILED_STARTS = 2
+# Purpose: Keep fake thread identities separate from normal small fixture counts.
+# Type: int. Units: thread identifier. Scope: synthetic producer owners.
+# Consumers: test_supervisor_retries_dead_starts_and_retains_live_stalled_owner.
+# Rationale: Stable positive identities model physical starts without OS threads.
+PRODUCER_SUPERVISION_SYNTHETIC_IDENT_BASE = 100
+
 
 class UploaderFifoTests(unittest.TestCase):
     """Require A to resolve durably before B can begin any network stage."""
+
+    def test_supervisor_retries_dead_starts_and_retains_live_stalled_owner(self) -> None:
+        """Back off repeated dead starts and retain a live stalled producer.
+
+        Returns:
+            None: One exact live generation is woken once and never replaced
+                until its physical exit permits a later retry.
+        """
+        clock = [PRODUCER_SUPERVISION_FIXTURE_EPOCH]
+
+        class FakeThread:
+            """Model physical producer starts and an explicitly controlled exit."""
+
+            def __init__(
+                self, target: Callable[..., None], args: tuple[Path, int],
+                name: str, daemon: bool,
+            ) -> None:
+                """Capture the requested producer generation without starting it.
+
+                Args:
+                    target (Callable[..., None]): Production producer entrypoint.
+                    args (tuple[Path, int]): Folder and producer generation.
+                    name (str): Diagnostic thread name.
+                    daemon (bool): Requested daemon ownership flag.
+
+                Returns:
+                    None: Appends this synthetic physical owner to the fixture ledger.
+                """
+                self.target = target
+                self.args = args
+                self.name = name
+                self.daemon = daemon
+                self.ident: int | None = None
+                self.alive = False
+                created_threads.append(self)
+
+            def start(self) -> None:
+                """Fail the first two starts and then retain one live owner.
+
+                Returns:
+                    None: Raises RuntimeError for configured dead starts.
+                """
+                if len(created_threads) <= PRODUCER_SUPERVISION_FAILED_STARTS:
+                    raise RuntimeError('synthetic thread start failure')
+                self.ident = (
+                    PRODUCER_SUPERVISION_SYNTHETIC_IDENT_BASE
+                    + len(created_threads)
+                )
+                self.alive = True
+
+            def is_alive(self) -> bool:
+                """Report this fixture owner's physical liveness state.
+
+                Returns:
+                    bool: Whether the synthetic producer has not exited.
+                """
+                return self.alive
+
+        created_threads: list[FakeThread] = []
+
+        condition = WatchHealthCondition(
+            owner='producer', phase='scanning',
+            reason_id='producer_no_progress', scope='queue',
+            elapsed_seconds=watcher_worker.WATCH_HEALTH_NO_PROGRESS_SECONDS,
+            deadline_wall=None,
+            actions=('inspect_sources', 'retry_discovery', 'retain_queue'),
+        )
+        supervisor_observations: list[object] = []
+        with (
+            mock.patch.object(
+                watcher_worker.time, 'monotonic',
+                side_effect=lambda: clock[0],
+            ),
+            mock.patch.object(watcher_worker.threading, 'Thread', FakeThread),
+            mock.patch.object(
+                watcher_worker, 'project_watch_health',
+                return_value=SimpleNamespace(active_conditions=(condition,)),
+            ),
+            mock.patch.object(
+                self.worker, 'health_snapshot',
+                return_value=watcher_worker.WatchHealthFacts(),
+            ),
+            mock.patch.object(
+                self.worker, '_supervise_consumer_progress',
+                side_effect=RuntimeError('synthetic private detail'),
+            ),
+            mock.patch.object(
+                self.worker, '_publish_observation',
+                side_effect=supervisor_observations.append,
+            ),
+            mock.patch.object(
+                self.worker, '_begin_producer_incident',
+                return_value='fixture-incident',
+            ),
+            mock.patch.object(self.worker, '_set_producer_incident_result'),
+            mock.patch.object(
+                self.worker, '_signal_producer_wake',
+                wraps=self.worker._signal_producer_wake,
+            ) as signal_wake,
+        ):
+            self.assertFalse(self.worker._ensure_capture_producer(self.folder))
+            self.assertEqual(1, self.worker._producer_restart_attempts)
+            first_deadline = (
+                PRODUCER_SUPERVISION_FIXTURE_EPOCH
+                + self.worker._producer_retry_delay(1)
+            )
+            self.assertEqual(first_deadline,
+                             self.worker._producer_restart_not_before_monotonic)
+
+            clock[0] = first_deadline - PRODUCER_SUPERVISION_DEADLINE_MARGIN_SECONDS
+            self.worker._supervise_capture_producer_once(
+                self.folder, now_monotonic=clock[0],
+            )
+            self.assertEqual(1, len(created_threads))
+
+            clock[0] = first_deadline
+            self.worker._supervise_capture_producer_once(
+                self.folder, now_monotonic=clock[0],
+            )
+            self.assertEqual(2, len(created_threads))
+            self.assertEqual(2, self.worker._producer_restart_attempts)
+            second_deadline = (
+                first_deadline + self.worker._producer_retry_delay(2)
+            )
+            self.assertEqual(second_deadline,
+                             self.worker._producer_restart_not_before_monotonic)
+
+            clock[0] = second_deadline - PRODUCER_SUPERVISION_DEADLINE_MARGIN_SECONDS
+            self.worker._supervise_capture_producer_once(
+                self.folder, now_monotonic=clock[0],
+            )
+            self.assertEqual(2, len(created_threads))
+
+            clock[0] = second_deadline
+            self.worker._supervise_capture_producer_once(
+                self.folder, now_monotonic=clock[0],
+            )
+            producer = created_threads[-1]
+            self.assertIs(self.worker._producer_thread, producer)
+            self.assertEqual(3, self.worker._producer_generation)
+            self.assertTrue(producer.is_alive())
+
+            self.worker._producer_wake.clear()
+            clock[0] += watcher_worker.WATCHER_PRODUCER_RETRY_BASE_SECONDS
+            self.worker._supervise_capture_producer_once(
+                self.folder, now_monotonic=clock[0],
+            )
+            self.assertTrue(self.worker._producer_wake.is_set())
+            self.assertEqual(3, self.worker._producer_recovery_wake_generation)
+            self.worker._producer_wake.clear()
+            clock[0] += watcher_worker.WATCHER_PRODUCER_RETRY_BASE_SECONDS
+            self.worker._supervise_capture_producer_once(
+                self.folder, now_monotonic=clock[0],
+            )
+            self.assertEqual(1, signal_wake.call_count)
+            self.assertEqual(3, len(created_threads))
+            self.assertIs(self.worker._producer_thread, producer)
+
+            producer.alive = False
+            clock[0] += watcher_worker.WATCHER_PRODUCER_RETRY_BASE_SECONDS
+            self.worker._supervise_capture_producer_once(
+                self.folder, now_monotonic=clock[0],
+            )
+            third_deadline = (
+                clock[0] + self.worker._producer_retry_delay(3)
+            )
+            self.assertEqual(third_deadline,
+                             self.worker._producer_restart_not_before_monotonic)
+            clock[0] = third_deadline - PRODUCER_SUPERVISION_DEADLINE_MARGIN_SECONDS
+            self.worker._supervise_capture_producer_once(
+                self.folder, now_monotonic=clock[0],
+            )
+            self.assertEqual(3, len(created_threads))
+
+            clock[0] = third_deadline
+            self.worker._supervise_capture_producer_once(
+                self.folder, now_monotonic=clock[0],
+            )
+            self.assertEqual(4, len(created_threads))
+            self.assertEqual(4, self.worker._producer_generation)
+            self.assertIs(self.worker._producer_thread, created_threads[-1])
+            self.assertTrue(self.worker._consumer_supervisor_error_reported)
+            consumer_error_messages = [
+                event[1] for event in supervisor_observations
+                if (isinstance(event, tuple) and len(event) == 2
+                    and event[0] == 'error'
+                    and isinstance(event[1], str)
+                    and event[1].startswith(
+                        'Consumer recovery supervision failed unexpectedly',
+                    ))
+            ]
+            self.assertEqual(1, len(consumer_error_messages))
+            self.assertIn('(RuntimeError)', consumer_error_messages[0])
+            self.assertNotIn(
+                'synthetic private detail', consumer_error_messages[0],
+            )
+
+    def test_stability_timer_uses_monotonic_and_physical_file_identity(self) -> None:
+        """Reset quiet time for a same-size, same-mtime replacement generation.
+
+        Returns:
+            None: Wall-clock metadata cannot age a live interval, and replaced
+                file identity cannot inherit the prior generation's timer.
+        """
+        tracker = watcher_worker.watch_common.FileStabilityTracker(1.0)
+        source = self.root / 'stability-identity.bin'
+        replacement = self.root / 'stability-replacement.bin'
+        source.write_bytes(b'old')
+        replacement.write_bytes(b'new')
+        timestamp_ns = 1_700_000_000_000_000_000
+        os.utime(source, ns=(timestamp_ns, timestamp_ns))
+        os.utime(replacement, ns=(timestamp_ns, timestamp_ns))
+        with mock.patch.object(
+                watcher_worker.watch_common.time, 'monotonic',
+                side_effect=(10.0, 20.0, 20.0)):
+            tracker.observe(source)
+            self.assertTrue(tracker.stable(source))
+            replacement.replace(source)
+            self.assertFalse(tracker.stable(source))
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -75,8 +318,7 @@ class UploaderFifoTests(unittest.TestCase):
         Returns:
             None: Retains the source module for real Watcher construction.
         """
-        # Other canonical cases own native Tk roots. Release any closed roots
-        # on this runner thread before starting the producer/consumer threads.
+        # Release closed Qt roots before starting producer/consumer threads.
         gc.collect()
         cls.main: ModuleType = load_main_module()
 
@@ -120,7 +362,7 @@ class UploaderFifoTests(unittest.TestCase):
         self.worker.remote_inventory.has_hash.return_value = False
         self.worker.remote_inventory.last_error = None
         self.worker.upload_watched_file = mock.Mock(side_effect=self.transfer)
-        discovery = watcher_worker.discover_watch_sources
+        discovery = watch_discovery.discover_watch_sources_partial
 
         def observe(
             folder: Path, suffixes: set[str], recursive: bool,
@@ -135,15 +377,13 @@ class UploaderFifoTests(unittest.TestCase):
             Returns:
                 WatchDiscoveryResult: Complete observations with controlled time evidence.
             """
+            observed = discovery(folder, suffixes, recursive)
             sources = tuple(
                 replace(item, born_at=self.births[Path(item.path).name],
                         captured_at=self.births[Path(item.path).name])
-                for item in discovery(folder, suffixes, recursive)
+                for item in observed.sources
             )
-            return watch_discovery.WatchDiscoveryResult(
-                sources=sources, complete=True, failure_counts={},
-                failure_details=(),
-            )
+            return replace(observed, sources=sources)
 
         observation = mock.patch.object(
             watcher_worker, 'discover_watch_sources_partial', side_effect=observe,

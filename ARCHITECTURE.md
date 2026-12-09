@@ -112,55 +112,46 @@ their counters do not replace central SQL observations or establish worker exit.
 
 ## WinApp desktop composition
 
-The stable `gallery_watch_upload.pyw` bootstrap handles early flags before
-desktop imports. `uploader/launcher.py` assembles CLI and backend startup, then
-reads the per-profile GUI choice before opening a desktop event loop.
-WinApp 2.0.0 defaults to Qt for profiles without a saved choice. The common
-PyInstaller onedir package includes both Qt and Legacy Tk, with one registered
-executable, interpreter, updater and profile.
-The startup supervisor starts the same executable with a backend-specific
-handshake and waits for a failed Qt startup to exit before starting Legacy Tk.
+WinApp is Qt-only. The stable `gallery_watch_upload.pyw` bootstrap handles
+early flags before desktop imports. `uploader/launcher.py` assembles CLI
+and desktop startup. `uploader/qt_startup.py` supervises the same executable's
+Qt child with a bounded nonce-bound readiness handshake. The PyInstaller
+onedir package has one executable, interpreter, updater and profile. There is
+no GUI selector or Tcl/Tk fallback. A failed Qt launch reports a repair error;
+headless commands remain independent of desktop initialization.
 
-Tk and Qt present the same profile, Watcher queue, Flight recorder, upload mode,
-credential vault, gallery transport and update owners. Watcher runtime and
-durable state live under `uploader/watcher/`; its `workers/` and `ui/` packages
-separate background execution from Tk orchestration. Configuration policy is
-owned by `uploader/watcher/configuration.py`; settings modules for preferences,
-updates and shutdown live under `uploader/watcher/ui/settings/`. Manual
-import and AI use their `uploader/imports/` and `uploader/ai/` owners. Approved
-active capture restart uses those owners' durable continuation records. Qt Widgets presents
-the shell, forms and operator tables. Its embedded Qt Quick scene virtualizes
-the photo grid and keeps its Lightbox image across layout and viewport changes.
-GPU scene-graph support depends on the host graphics device and driver.
-[WinApp backend ownership and qualification](docs/WINAPP_GUI_BACKENDS.md).
+Watcher runtime and durable state live under `uploader/watcher/`; its
+`workers/` package owns background execution. Configuration policy remains in
+`watcher/configuration.py`; `qt_application.py`, `qt_capture.py`,
+`qt_import.py` and `qt_settings.py` own current presentation. Manual
+import and AI use the existing `uploader/imports/` and `uploader/ai/`
+owners. Approved active capture restart uses durable continuation records.
+Qt Widgets presents the shell, forms and tables; Qt Quick virtualizes the
+photo grid and retains the Lightbox frame across layout changes. Scene-graph
+acceleration depends on the host device and driver.
 
-Within the Tk Watcher UI, `watcher/ui/event_pump.py` owns a single scheduled
-timer slot, stale-callback rejection and cancellation during teardown.
-`watcher/ui/event_delivery.py` owns bounded worker-event dispatch and
-presentation. The focused lifecycle and owner-contract coverage is in
-`winapp/tests/test_watcher_continuation.py` and
-`winapp/tests/test_launcher_module_contracts.py`.
+Linked-gallery transport, request attempts, media and session lifecycle are
+owned by `uploader/linking/`; `app_linking.py` remains a narrow import
+facade. Current linking and gallery presentation lives under
+`uploader/photos/qt/` and the Qt Photos modules. Report labels live in
+`uploader/translation_catalog/`, with `flight_report_translations.py`
+retaining the lookup API. Report rendering lives under
+`uploader/flight/reports/`; `flight_report.py` remains a compatibility
+import facade. `qt_operator_views.py` and `qt_flight_reports.py` own
+the Flight presentation.
 
-Linked-gallery transport, request attempts, media access and session lifecycle
-are owned by `winapp/uploader/linking/`; its `ui/` package owns the Tk manager,
-dialogs, picker and polling callbacks. The historical `app_linking.py` and
-`app_linking_ui.py` modules remain narrow import facades. Flight report labels
-are grouped by locale and interface domain in
-`winapp/uploader/translation_catalog/`, with `flight_report_translations.py`
-retaining the lookup API. Flight report implementation lives under
-`winapp/uploader/flight/reports/`; `flight_report.py` remains a legacy
-navigation/import facade. `flight_ui.py` remains the `FlightUI` composition and
-import entry, while dispatch, report actions, lifecycle, progress and ports are
-implemented under `winapp/uploader/flight/ui/`.
+Shared services and saved profile formats survive upgrades without the retired
+UI. Remove any discovered Tk remnants in the same change; preserve required
+behavior, regression coverage and historical proof. See the binding
+[Qt-only runtime policy](docs/WINAPP_GUI_BACKENDS.md#development-and-support-policy).
 
 ## WinApp updater and installed verification
 
-`self_update.py` owns release discovery and verified downloads, `update_ui.py`
-owns update notice and process-drain coordination, and `update_helper.py` owns
-the external installer handoff. Watcher settings integration is in
-`watcher/ui/settings/`. `winapp/qualify_installer_updates.py` runs the installed
-update audit; its supported hosted verification and evidence are documented in
-`TESTING.md`.
+`self_update.py` owns release discovery and verified downloads,
+`qt_update.py` owns Qt update presentation, and `update_helper.py` owns
+the external installer handoff and helper UI. `qt_settings.py` owns Settings
+presentation. `winapp/qualify_installer_updates.py` runs the installed update
+audit. Use the supported hosted verification in `TESTING.md`.
 
 ## Native gallery presentation and single-field editing
 
@@ -184,6 +175,14 @@ impact is estimated at one new service file within the existing Admin-auth
 closure; hosted preparation must verify actual counts and unchanged ratchets.
 
 ## Public native-client discovery
+
+The following implementation history includes descriptions of the pre-2.2.0
+desktop. Tk-specific owners, rendering paths, measurements and defaults in
+that history are retired, not current interfaces. For present GUI ownership
+and mandatory removal of discovered remnants, use
+[WinApp desktop composition](#winapp-desktop-composition) and the
+[Qt-only runtime policy](docs/WINAPP_GUI_BACKENDS.md). Shared protocol and
+authorization contracts remain applicable at their current owners.
 
 The public `app_linking_discovery` page uses the standard route table and
 runtime loader at `index.php?page=app_linking_discovery`. Version-1 discovery
@@ -393,23 +392,18 @@ waits for its captured plans and required final scans, rather than every live
 Watcher thread. Refresh cannot create a new empty Finish or resume a terminal
 session. See the queue contract for retained-file and late-receipt semantics.
 
-The desktop launcher selects the toolkit before creating a GUI root. Tk is
-the stable default. The optional supervised frontend uses Qt Widgets for
-forms and models and retains bounded Photos and Lightbox frames in Qt Quick.
-The Windows distribution installs one PyInstaller onedir executable, one
-Python runtime and an app-local dependency tree. The supervisor launches
-that same executable with a private nonce. Its packaged Qt runtime hook
-sets process-local paths only for the Qt child. Each process initializes
-one GUI event loop.
-The macOS Lightbox can present bounded Core Image output through a native
-EDR layer without changing ownership of the approved image or its metadata.
-Both frontends use the same layout, locale, gallery transport, native saved
-credentials and mode-admitted upload and AI workers. They use the independent
-report finalization worker. A restart settles AI and defers to any active
-Import or Flight PDF writer. Capture and installed update continuation require
-the original verified profile, target, queue and matching checkpoint. A verified
-unfinished Import is available for explicit review on the same saved binding.
-[WinApp backend ownership and parity](docs/WINAPP_GUI_BACKENDS.md).
+The desktop launcher creates only the supervised Qt frontend, using Qt Widgets
+for forms and models and Qt Quick for Photos and Lightbox. It ignores old
+desktop preferences. The app-local Qt runtime is configured in the child;
+failure does not launch a different toolkit. The macOS Lightbox can present
+bounded native EDR output without changing image or metadata ownership.
+Shared layout, locale, gallery transport, saved credentials and mode-admitted
+upload and AI workers retain their independent owners. A restart settles AI
+and defers to active Import or Flight PDF writers. Capture and installed
+update continuation require the original verified profile, target, queue and
+matching checkpoint. Verified unfinished Import remains available for review
+on the same saved binding.
+[WinApp Qt-only ownership](docs/WINAPP_GUI_BACKENDS.md).
 
 The normal WinApp launch selects Photos in the main window. Its workspace
 mounts optional last-complete metadata through `gallery_catalogue_cache.py`
@@ -956,7 +950,7 @@ every time.
 The runtime version is defined in `app/bootstrap.php`:
 
 ```php
-const CMS_VERSION = '1.11.1';
+const CMS_VERSION = '1.11.2';
 ```
 
 Update-related code uses:
@@ -5473,7 +5467,7 @@ exception attribution; it never invokes coordinate acquisition or shares the
 photo client's handle. Both 2020/2024 use one UTC strategy. No new Gallery API
 requests are introduced.
 
-Tk owns the manager; status/activity uses the existing queue. Cancelled workers
+The Qt capture owner uses the manager; status/activity uses the existing queue. Cancelled workers
 remain visible to shutdown/update drain. Cancellation and each native time send
 share a lock, preventing later writes after admission is revoked. Admission
 captures the exact active watcher. Tray start/stop uses the same window actions;
@@ -5590,7 +5584,7 @@ restart. There is no automatic
 rollback. Native Python/source mode offers a verified installer for manual
 launch.
 The helper publishes a typed verified/reboot outcome only after writing its
-durable completion marker. The Tk owner closes automatically after verified
+durable completion marker. The Qt helper closes automatically after verified
 installation and restart; failures and reboot instructions remain readable.
 
 
@@ -5846,7 +5840,7 @@ field. An uncertain response permits another conditional write only while the
 complete baseline and revision remain unchanged. Changed unknown state preserves
 an editable draft and cannot authorize replay. Editors yield to the native event
 loop while their network worker runs. Capture destination restoration performs
-the standard upload-history admission and mode publication off Tk, followed by
+the standard upload-history admission and mode publication off the GUI thread, followed by
 an exact mode/account/scope readback before updating native controls.
 
 Media-renamer filename fitting shortens descriptive placeholder expansions before

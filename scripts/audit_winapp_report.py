@@ -117,9 +117,10 @@ class CountsReport(TypedDict):
 class AuditReport(TypedDict):
     """Describe the complete schema-versioned report consumed by the PHP audit.
 
-    Optional top-level portable fields identify only the current, unsegmented
-    whole-class plan. Baseline-backed reports use the separate schema-2
-    ``source_sha`` and ``baseline_inventory`` proof instead.
+    Optional top-level fields identify either the current unsegmented portable
+    whole-class plan or a current full Windows/Linux Qt-split plan.
+    Baseline-backed reports use the separate schema-2 ``source_sha`` and
+    ``baseline_inventory`` proof instead.
     """
 
     schema_version: int

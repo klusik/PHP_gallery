@@ -11,7 +11,11 @@
 from ...gallery_preload import PHOTOS_PRELOAD_START_REFUSAL_RETRY_LIMIT
 from ...linking.core import LinkingGrantRejected
 from ...qt_theme import PENDING_FEEDBACK_INTERVAL_MS, style_photos_context_menu
-from ...watcher.capture_session import WatchFolderRequired
+from ...watcher.capture_session import (
+    ContextualWatcherTarget,
+    WatchFolderRequired,
+    WatcherSwitchNeedsReview,
+)
 
 from .support import (
     ActionButton,
@@ -528,10 +532,33 @@ class QtPhotosActionsMixin:
         if self.start_contextual is not None and self.connections is not None:
             add_menu_section(menu, gettext('Watcher'))
             if session.can_upload():
-                menu.addAction(
-                    qt_icon('play'), self._text('start_watcher'),
-                    lambda: self._start_contextual_watcher(session, gallery),
+                selected_target = (
+                    (*self._identity, gallery)
+                    if self._identity is not None else None
                 )
+                menu_capture_target = self._capture_target
+                if (selected_target is not None
+                        and selected_target == menu_capture_target):
+                    action = menu.addAction(
+                        qt_icon('play'),
+                        self._text('watcher_already_uses_gallery'),
+                    )
+                    action.setEnabled(False)
+                    action.setToolTip(
+                        self._text('watcher_already_uses_gallery_hint'),
+                    )
+                else:
+                    caption = self._text(
+                        'switch_watcher' if menu_capture_target is not None
+                        else 'start_watcher',
+                    )
+                    menu.addAction(
+                        qt_icon('play'), caption,
+                        lambda _checked=False, captured=menu_capture_target,
+                        selected=selected_target: self._start_contextual_watcher(
+                            session, gallery, captured, selected,
+                        ),
+                    )
             else:
                 menu.addAction(
                     qt_icon('play'), tr(self.language, 'linking_use_for_upload'),
@@ -800,17 +827,44 @@ class QtPhotosActionsMixin:
                 lambda: self.create_gallery(choose_parent=False),
             )
             menu.popup(anchor)
-    def _start_contextual_watcher(self, session: LinkingSession, gallery: int) -> None:
+    def _start_contextual_watcher(
+        self, session: LinkingSession, gallery: int,
+        menu_capture_target: tuple[str, int, int] | None = None,
+        selected_target: tuple[str, int, int] | None = None,
+    ) -> None:
         """Retain the latest explicit Photos Watcher request until it can start.
 
         Args:
             session (LinkingSession): Existing browser-approved Photos session.
             gallery (int): Exact physical gallery shown in the current menu.
+            menu_capture_target (tuple[str, int, int] | None): Capture target
+                observed when the menu was populated; detects stale actions.
+            selected_target (tuple[str, int, int] | None): Exact ordinary
+                issuer/account/gallery selected for this contextual Start.
         Returns:
             None: Starts or queues this gallery in place of any older request.
         """
+        current_target = (
+            (*self._identity, gallery)
+            if self._identity is not None else None
+        )
+        if (self._capture_target != menu_capture_target
+                or selected_target is not None
+                and selected_target != current_target):
+            QT_PHOTOS_LOGGER.warning('Qt Watcher Start: stage=stale_gallery_action')
+            self.status_message(self._text('watcher_target_changed'))
+            self.link_action_reported.emit(self.status.text())
+            return
+        selected_target = current_target
+        if selected_target is not None and selected_target == self._capture_target:
+            QT_PHOTOS_LOGGER.info('Qt Watcher Start: stage=already_using_gallery')
+            self.status_message(self._text('watcher_already_uses_gallery'))
+            self.link_action_reported.emit(self.status.text())
+            return
         self.watcher_start_requested.emit()
-        self._pending_contextual_watcher = session, gallery
+        self._pending_contextual_watcher = (
+            session, gallery, menu_capture_target, selected_target,
+        )
         QT_PHOTOS_LOGGER.info('Qt Watcher Start: source=photos stage=requested')
         if self.busy() or self._choosing_contextual_folder or self.contextual_watcher_blocked():
             QT_PHOTOS_LOGGER.info('Qt Watcher Start: source=photos stage=queued')
@@ -840,8 +894,19 @@ class QtPhotosActionsMixin:
                 or self.contextual_watcher_blocked()):
             return
         self._pending_contextual_watcher = None
-        session, gallery = request
+        session, gallery, menu_capture_target, selected_target = request
         start, connections, identity = self.start_contextual, self.connections, self._identity
+        current_target = (*identity, gallery) if identity is not None else None
+        if (self._capture_target != menu_capture_target
+                or selected_target != current_target):
+            QT_PHOTOS_LOGGER.warning('Qt Watcher Start: stage=stale_gallery_action')
+            self.status_message(self._text('watcher_target_changed'))
+            self.link_action_reported.emit(self.status.text())
+            return
+        if selected_target is not None and selected_target == self._capture_target:
+            self.status_message(self._text('watcher_already_uses_gallery'))
+            self.link_action_reported.emit(self.status.text())
+            return
         if start is None:
             QT_PHOTOS_LOGGER.warning('Qt Watcher Start: stage=no_capture_owner')
             self.status_message(gettext('Watcher is unavailable in this app session.'))
@@ -911,7 +976,14 @@ class QtPhotosActionsMixin:
                 WatcherStartNotice | None: Scoped refusal or successful handoff.
             """
             try:
-                start(prepare_target, cancelled)
+                if selected_target is None:
+                    raise RuntimeError(gettext(
+                        'Reconnect the linked gallery before starting Watcher.',
+                    ))
+                start(
+                    prepare_target, cancelled,
+                    ContextualWatcherTarget(menu_capture_target, selected_target),
+                )
                 QT_PHOTOS_LOGGER.info('Qt Watcher Start: stage=complete')
                 return None
             except WatchFolderRequired:
@@ -919,7 +991,14 @@ class QtPhotosActionsMixin:
                 return WatcherStartNotice(
                     session, gallery, gettext('Choose a folder to watch before starting.'),
                     choose_folder=True,
+                    menu_capture_target=menu_capture_target,
+                    selected_target=selected_target,
                 )
+            except WatcherSwitchNeedsReview:
+                QT_PHOTOS_LOGGER.warning('Qt Watcher Start: stage=previous_cutoff_unverified')
+                return WatcherStartNotice(session, gallery, gettext(
+                    'Open Watcher and review pending uploads before switching galleries.',
+                ))
             except Exception as error:
                 detail = (error.safe_summary if isinstance(error, LinkingResponseError)
                           else type(error).__name__)
@@ -951,17 +1030,32 @@ class QtPhotosActionsMixin:
             ))
             self.link_action_reported.emit(self.status.text())
 
-    def _prompt_contextual_watch_folder(self, session: LinkingSession, gallery: int) -> None:
+    def _prompt_contextual_watch_folder(
+        self, session: LinkingSession, gallery: int,
+        menu_capture_target: tuple[str, int, int] | None,
+        selected_target: tuple[str, int, int] | None,
+    ) -> None:
         """Choose a source folder and then continue the same gallery Start.
 
         Args:
             session (LinkingSession): Original still-current linked Photos session.
             gallery (int): Gallery from the command that needed a folder.
+            menu_capture_target (tuple[str, int, int] | None): Capture target
+                when the explicit menu action began.
+            selected_target (tuple[str, int, int] | None): Requested target
+                that will transfer to the lower capture owner.
         Returns:
             None: Resumes the latest gallery Start only after verified folder save.
         """
         choose = self.choose_watcher_folder
-        if choose is None or not self._owns_gallery(session, gallery):
+        current_target = (
+            (*self._identity, gallery) if self._identity is not None else None
+        )
+        capture_target = self._capture_target
+        if (choose is None or not self._owns_gallery(session, gallery)
+                or selected_target != current_target
+                or (capture_target != menu_capture_target
+                    and capture_target is not None)):
             QT_PHOTOS_LOGGER.info('Qt Watcher Start: stage=folder_picker_unavailable')
             return
         self._choosing_contextual_folder = True
@@ -979,8 +1073,20 @@ class QtPhotosActionsMixin:
                 self._pending_contextual_watcher = None
                 self.status_message(gettext('Choose a folder to watch before starting.'))
                 return
+            current_capture_target = self._capture_target
+            current_selected_target = (
+                (*self._identity, gallery) if self._identity is not None else None
+            )
+            if (current_selected_target != selected_target
+                    or (current_capture_target != menu_capture_target
+                        and current_capture_target is not None)):
+                self.status_message(self._text('watcher_target_changed'))
+                self.link_action_reported.emit(self.status.text())
+                return
             if self._pending_contextual_watcher is None:
-                self._pending_contextual_watcher = session, gallery
+                self._pending_contextual_watcher = (
+                    session, gallery, menu_capture_target, selected_target,
+                )
             self._continue_contextual_watcher()
 
         choose(folder_finished)
@@ -1601,7 +1707,7 @@ class QtPhotosActionsMixin:
             for heading, rows in groups
         ])
     def _information_rows(self, groups: list[InformationGroup]) -> str:
-        """Format the same ordered scoped groups as the existing Tk inspector.
+        """Format the same ordered scoped groups as the Qt inspector.
 
         Args:
             groups (list[InformationGroup]): Localized heading and validated nullable fields.
@@ -1837,7 +1943,10 @@ class QtPhotosActionsMixin:
         if isinstance(result, WatcherStartNotice):
             self.status_message(result.caption)
             if result.choose_folder:
-                self._contextual_folder_request = result.session, result.gallery
+                self._contextual_folder_request = (
+                    result.session, result.gallery,
+                    result.menu_capture_target, result.selected_target,
+                )
             return
         if isinstance(result, LinkedRecoveryObservation):
             if self._gallery_picker_token != result.picker_token:

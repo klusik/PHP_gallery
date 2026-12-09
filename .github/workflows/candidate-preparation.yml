@@ -116,11 +116,16 @@ jobs:
           test "$(git ls-remote --heads origin "refs/heads/${GITHUB_REF_NAME}" | cut -f1)" = "${GITHUB_SHA}"
           echo "PHP_GALLERY_SOURCE_BASE=$(git merge-base "${GITHUB_SHA}" origin/main)" >> "${GITHUB_ENV}"
 
-      # Delegate syntax and changed named-declaration documentation to the sole
-      # audit orchestrator; this profile does not execute functional FULL tests.
+      # Run the absolute whole-tree Python/Qt-only source policy before the
+      # retained BASIC profile. Keep the historical BASIC report shape intact.
+      # Both commands must pass; no functional FULL tests execute here.
       - id: audit
         name: Central BASIC syntax and declaration checks
-        run: php scripts/audit.php --profile=basic --changed
+        shell: bash
+        run: |
+          set -euo pipefail
+          php scripts/audit.php --suite=python-import-policy
+          php scripts/audit.php --profile=basic --changed
 
       # Run even after a failed audit and recheck the remote head. A newer push
       # invalidates evidence from this older event SHA.
@@ -152,7 +157,7 @@ jobs:
             conclusion:e.AUDIT_OUTCOME==='success'&&e.CURRENT_OUTCOME==='success'?'success':'failure',
             external_id:`basic:${e.GITHUB_RUN_ID}:${e.GITHUB_RUN_ATTEMPT}:${e.GITHUB_SHA}`,
             details_url:`https://github.com/${e.GITHUB_REPOSITORY}/actions/runs/${e.GITHUB_RUN_ID}`,
-            output:{title:'BASIC source checks',summary:'PHP/JavaScript syntax and named declaration documentation only; no FULL integration or generated preparation.'}};
+            output:{title:'BASIC source checks',summary:'Whole-tree Python/Qt-only policy, PHP/JavaScript syntax and named declaration documentation; no FULL integration or generated preparation.'}};
           writeFileSync(e.RUNNER_TEMP+'/basic-source-check.json',JSON.stringify(check));
           NODE
           gh api "repos/${GITHUB_REPOSITORY}/check-runs" --method POST --input "${RUNNER_TEMP}/basic-source-check.json"
@@ -167,6 +172,8 @@ jobs:
             cache/test-audit/latest.json
             cache/test-audit/latest.md
             cache/test-audit/**/source-documentation-changed.json
+            cache/test-audit/**/python-import-policy.json
+            cache/test-audit/**/python-import-policy.log
             cache/test-audit/**/source-failures.md
           if-no-files-found: error
           retention-days: 90

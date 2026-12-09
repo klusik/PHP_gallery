@@ -1,5 +1,75 @@
 # Patch notes
 
+## Version 1.11.2
+
+PHP Gallery 1.11.2 includes WinApp 2.3.0 with a simpler Watcher workspace,
+automatic recovery for interrupted photo uploads, and clearer Support reports.
+
+### Highlights
+
+#### Watcher
+
+- Reorganized the Qt workspace so the watching status, upload gallery and
+  watched folder appear first. Grouped queue actions together and gave flight
+  controls and maintenance their own sections.
+  [#483](https://github.com/klusik/PHP_gallery/issues/483)
+- Made Start follow the active capture in the workspace, menus and tray.
+  Refresh works on the current queue. A verified saved capture can be resumed,
+  and the interrupt action keeps pending uploads. [#483](https://github.com/klusik/PHP_gallery/issues/483)
+- Added automatic recovery within the same capture. It preserves the upload
+  target, pending photo order and active flight recording. When a transfer
+  needs a decision, Watcher keeps it in the queue and offers to review that
+  transfer. [#483](https://github.com/klusik/PHP_gallery/issues/483)
+
+#### Photos and Support
+
+- Labeled the old UTC setting as a legacy seed so Support can show it alongside
+  the effective and saved UTC preference. [#484](https://github.com/klusik/PHP_gallery/issues/484)
+- Preserved safe details when reading gallery presentation settings fails.
+  Photos stays usable and provides a path to retry or reconnect.
+  [#485](https://github.com/klusik/PHP_gallery/issues/485)
+
+### Technical Details
+
+#### Upload recovery
+
+- Tracked verified folder scans, queue publication and upload progress
+  independently of worker heartbeat. Added an independent supervisor and
+  periodic reconciliation for Windows notification failures. Bounded retries
+  keep the existing capture and durable FIFO order.
+  [#483](https://github.com/klusik/PHP_gallery/issues/483)
+- Guarded gallery switches, source identity and uncertain receipts. Watcher
+  retains the active writer until its operation ends and removes an original
+  only after a durable positive receipt and source revalidation.
+  [#483](https://github.com/klusik/PHP_gallery/issues/483)
+- Kept a bounded, sanitized local incident history for Support, including the
+  original worker's progress and recovery result.
+  [#483](https://github.com/klusik/PHP_gallery/issues/483)
+
+#### Installer and tests
+
+- Updated `winapp/VERSION` to `2.3.0`. Expanded the Qt-only source checks
+  and Windows installer verification to detect retired Tk/Tcl dependencies
+  and payloads.
+- Added deterministic queue, discovery and transport fault tests and native Qt
+  workspace checks at narrow and ultrawide sizes. The recovery test transferred
+  37 synthetic photos in order while the original flight recording continued.
+  [#483](https://github.com/klusik/PHP_gallery/issues/483)
+
+### User Impact
+
+#### For Windows companion users
+
+- The Watcher page puts the current gallery and the photo queue's available
+  actions within the same view. The app handles ordinary recovery while a
+  session is running and guides the user to the saved transfer when a decision
+  is required.
+
+#### For visitors and administrators
+
+- This release's workflow changes are in the Windows companion. Visitors and
+  administrators use the existing website workflows and database schema.
+
 ## Version 1.11.1
 
 Updated the WinApp Photos gallery title editor so Windows shows the photos around a compact, softly shadowed panel.

@@ -8,6 +8,18 @@ For scanner/audit/CI composition or evidence changes also read
 Do not run local audits, generators or duplicate lint by default; the root
 exceptional diagnosis/recovery rule controls every command below.
 
+## WinApp Qt-only tooling
+
+Apply the [Qt-only policy](../docs/WINAPP_GUI_BACKENDS.md) to all active WinApp
+scripts, audit selectors, packaging and performance harnesses. Remove any
+retired Tk/Tcl code or references discovered during a task in the same change;
+port still-needed checks to Qt/shared owners. Preserve immutable historical
+proof, upgrade cleanup and negative checks. Do not remove coverage to obtain a
+passing audit, or leave executable references to deleted Tk modules. Maintain
+the zero-tolerance AST/packaging checks in `python-import-policy`, invoked
+before hosted BASIC and by the shared FULL owner. Preserve exact file/line
+findings, negative fixtures and fail-closed parser coverage.
+
 ## Source, generated artifacts and inventory
 
 `scripts/audit.php` is the sole test orchestrator, including syntax, contracts,

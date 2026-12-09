@@ -636,6 +636,26 @@ def run_qt(scene: ImportPauseScene, patches: ExitStack) -> dict[str, JsonValue]:
             'owned_state_files': state['files'],
         }
 
+    def sample_after_activity_flush() -> dict[str, JsonValue]:
+        """Measure navigation resources after optional Activity writes settle.
+
+        Returns:
+            dict[str, JsonValue]: Exact resource sample after the current
+                Activity batch and atomic replacement have completed.
+        Raises:
+            AssertionError: The Activity writer failed or did not settle by the
+                existing Import fixture deadline.
+        """
+        activity_writer = window._activity_writer
+        if activity_writer is None:
+            raise AssertionError('The Qt Activity writer was not initialized.')
+        scene.observe(
+            application.processEvents,
+            lambda: activity_writer.poll_flush() is True,
+            'the settled Activity writer flush',
+        )
+        return sample_resources()
+
     held_preference_samples: list[dict[str, JsonValue]] = []
 
     def target_queue_state() -> tuple[str, int] | None:
@@ -911,7 +931,7 @@ def run_qt(scene: ImportPauseScene, patches: ExitStack) -> dict[str, JsonValue]:
             evidence['navigation_endurance'] = scene.exercise_navigation_endurance(
                 window.show_page, application.processEvents,
                 lambda callback: QTimer.singleShot(0, callback),
-                sample_resources,
+                sample_after_activity_flush,
             )
             scene.close_with_held_layout(
                 window._layout_writer, lambda: window.resize(*IMPORT_CLOSE_LAYOUT_SIZE),

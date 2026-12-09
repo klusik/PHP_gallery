@@ -65,8 +65,8 @@
 
 % Metadata vydání jsou zde, takže aktualizace vydání vyžaduje jedinou úpravu
 % verze.
-\newcommand{\version}{1.11.1}
-\newcommand{\manualdate}{7.~prosince~2026}
+\newcommand{\version}{1.11.2}
+\newcommand{\manualdate}{9.~prosince~2026}
 
 \hypersetup{
   colorlinks=true,
@@ -1854,7 +1854,22 @@ Potvrzené obnovené bytes se deduplikují podle cíle. Změněný historický
 zdroj bez původního fingerprintu a~starší neuspořádaná fronta s~více cestami
 vyžadují kontrolu, nikoli domyšlené pořadí.
 
-Kompaktní ikona \ui{Obnovit frontu} naplánuje scan stejné session a~bezpečné
+Nahoře v~Sledovátku je stav sledování, cílová galerie a~sledovaná složka.
+U~fronty je počet čekajících fotek a~volby pro jejich kontrolu. Záznam letu,
+synchronizace UTC, SimBrief, uložené reporty a~dokončení letu jsou v~části
+Let.
+
+Volba \ui{Spustit Watcher} naváže na~otevřené sledování, pokud lze ověřit
+původní složku, galerii, oprávnění a~frontu. Zachová výchozí scan i~pořadí
+čekajících fotek. Když je potřeba rozhodnutí, Sledovátko ukáže, jak uloženou
+frontu zkontrolovat. Pro ověřený bod obnovy po~restartu zvolte
+\ui{Pokračovat}. Nabídka Fotek označí právě používanou galerii.
+\ui{Přepnout Sledovátko na tuto galerii} uloží mezní čas předchozí relace
+a~počká na doběhnutí jejího právě odesílaného požadavku. Čekající fotky
+zůstanou u~původní galerie. Pokud mezní čas nelze ověřit, otevřete Watcher
+a~zkontrolujte jeho frontu.
+
+Tlačítko \ui{Obnovit frontu nahrávání} naplánuje scan stejné session a~bezpečné
 probuzení zpracování. Opakování se slučují; aktivní request drží vlastníka
 až do skutečného konce. FIFO, cíl/scope, retry termín, uncertain a~cutoff
 zůstávají závazné. Finish trvale uloží první cutoff, počká na způsobilé
@@ -2592,6 +2607,9 @@ WinApp použije stávající připojení správce. V~aplikaci potvrďte každou 
 nejvýše 64~fotek. Trvalé smazání proběhne stejnou operací jako ve webovém
 Adminu. Po přerušené odpovědi album obnovte a~zkontrolujte před potvrzením
 dalšího mazání.
+Když WinApp nemůže načíst nastavení prezentace galerie, ruční procházení
+fotek zůstane dostupné. Pokud přehrávač potřebuje znovu schválit přístup,
+galerii znovu připojte.
 V~nabídce galerie nebo Watcheru zvolte použití této galerie pro sledování.
 WinApp spustí záznam s~dočasným klíčem a~zobrazí červené REC. Zůstane přitom
 v~zobrazení Fotky. Malý displej v~hlavičce používá ikony pro stav Watcheru,
@@ -2822,9 +2840,11 @@ sklo
 bez skutečné průhlednosti alfa nebo rozostření pozadí operačního systému; text
 zůstává ostrý a~plochy polí a~tabulek zůstávají neprůhledné a~kontrastní.
 Nepoužívá se
-průhlednost celého okna a~nepřidávají se běhové závislosti. Bez Pillow zůstávají
-čitelné ploché styly ttk a~nativní ovládací prvky i~zdrojový režim včetně
-\texttt{--once} zůstávají podporované.
+průhlednost celého okna. Od~verze 2.2.0 používá WinApp výhradně grafické
+rozhraní Qt/PySide6. Standardní instalátor obsahuje Qt; Tk/Tcl, přepínání
+grafického rozhraní ani náhradní spuštění Tk už nejsou podporovány.
+Aktualizace zachovávají existující profily a~rozpracované úlohy.
+Bezobslužný zdrojový režim včetně \texttt{--once} zůstává podporovaný.
 Před skenem \texttt{--once} ověřuje uložený režim pomocí Windows Credential
 Manageru. Ověřený starší či nemigrovaný profil může použít API klíč; propojený,
 první, neznámý či nedostupný stav skončí nenulovým kódem bez skenu. Tato
@@ -2903,7 +2923,16 @@ Je nutné bezpečně uložené propojení galerie nebo nezměněný uložený AP
 Vypršelé, odvolané nebo neuložené dočasné propojení vyžaduje běžné připojení;
 nejisté přenosy a~násilné ukončení ponechávají výslovnou obnovu.
 
-Po přerušení sledování otevře \ui{Refresh queue} obnovu uložené relace.
+Watcher během aktivní relace pravidelně kontroluje složku. Po dočasné chybě
+sám obnovuje sledování v~téže relaci a~zachová cílovou galerii, frontu
+i~letový záznam. \ui{Obnovit frontu nahrávání} požádá o~další kontrolu
+v~této relaci. Pokud se stav nezmění a~Watcher stále čeká na~dokončení
+kontroly, ověřte dostupnost složky a~místního úložiště a~otevřete
+\ui{Help > Support diagnostics…}. Výpis uchovává údaje o~posledních
+výpadcích zachycené před pokusem o~obnovu.
+
+Po přerušení sledování otevře \ui{Zkontrolovat čekající nahrávání…} obnovu
+uložené relace.
 Panel ukáže počet nevyřešených snímků a~první čekající soubor.
 \ui{Continue} nejprve ověří původní web, účet a~galerii. Pokud se přístup
 nepodaří obnovit, lze neaktivní ověřenou relaci po potvrzení místně uzavřít

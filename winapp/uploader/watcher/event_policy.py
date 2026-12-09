@@ -19,7 +19,7 @@ WATCHER_EVENT_BATCH_BUDGET_MS = 8.0
 # Purpose: Bound the amount of queued watcher work handled in one event-loop turn.
 # Type: int; Units: worker events per batch; Scope: one Watcher event drain;
 # Consumers: QtCapture._drain_event_batch; Rationale: process FIFO events
-# cooperatively without allowing sustained worker output to monopolize Tk.
+# cooperatively without allowing sustained worker output to monopolize the UI.
 WATCHER_EVENT_BATCH_LIMIT = 64
 
 

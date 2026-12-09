@@ -11,11 +11,13 @@
 """Exercise the side-effect-free Watcher health projection with clock facts."""
 
 import unittest
+from dataclasses import replace
 
 from uploader.watcher.health import (
     WATCH_HEALTH_NO_PROGRESS_SECONDS,
     WatchHealthFacts,
     WatchHealthLeaseFact,
+    WatchHealthRecoveryOwner,
     WatchHealthSnapshot,
     project_watch_health,
 )
@@ -58,6 +60,27 @@ class WatchHealthTests(unittest.TestCase):
         self.assertEqual("healthy_idle", result.reason_id)
         self.assertEqual("none", result.blocking_owner)
         self.assertEqual((), result.available_actions)
+
+    def test_recovery_owner_is_projected_independently_from_blocking_owner(self) -> None:
+        """Keep the active recovery owner explicit in every health state.
+
+        Returns:
+            None: Producer, consumer and idle ownership survive projection.
+        """
+        owners: tuple[
+            WatchHealthRecoveryOwner, WatchHealthRecoveryOwner,
+            WatchHealthRecoveryOwner,
+        ] = ('producer', 'consumer', 'none')
+        for owner in owners:
+            with self.subTest(owner=owner):
+                result = self.project(WatchHealthFacts(
+                    capture_active=True,
+                    pending_count=1,
+                    first_pending_monotonic=150.0,
+                    recovery_state='retrying' if owner != 'none' else None,
+                    recovery_owner=owner,
+                ))
+                self.assertEqual(owner, result.recovery_owner)
 
     def test_active_physical_transport_never_becomes_a_failed_write(self) -> None:
         """Keep an old but physically live request in an observable wait state.
@@ -468,6 +491,27 @@ class WatchHealthTests(unittest.TestCase):
         self.assertEqual(50.0, result.blocked_for_seconds)
         self.assertEqual(9_950.0, result.last_terminal_disposition_wall)
 
+    def test_consumer_progress_can_advance_without_an_upload_result(self) -> None:
+        """Treat a concrete FIFO milestone as progress even before a receipt.
+
+        Returns:
+            None: A heartbeat alone cannot hide a stalled oldest item.
+        """
+        facts = WatchHealthFacts(
+            pending_count=1, first_pending_monotonic=100.0,
+            head_state="inventory", physical_transport_active=False,
+            consumer_phase="inventory", consumer_heartbeat_monotonic=199.9,
+        )
+        self.assertEqual("consumer_no_progress", self.project(facts).reason_id)
+        result = self.project(replace(
+            facts, consumer_progress_monotonic=198.0,
+            consumer_progress_wall=9_998.0,
+            consumer_progress_phase="source_prepared",
+        ))
+        self.assertEqual("consumer_working", result.reason_id)
+        self.assertEqual(2.0, result.consumer_progress_age_seconds)
+        self.assertEqual("source_prepared", result.consumer_progress_phase)
+
     def test_unknown_transport_ownership_is_not_reported_as_failed(self) -> None:
         """Keep dispatch uncertainty separate from a known inactive transport.
 
@@ -542,6 +586,121 @@ class WatchHealthTests(unittest.TestCase):
         self.assertEqual("producer_no_progress", result.reason_id)
         self.assertEqual("producer", result.blocking_owner)
         self.assertEqual("queue", result.scope)
+
+    def test_waiting_producer_matches_the_reported_healthy_idle_checkpoint(self) -> None:
+        """Keep the production waiting phase healthy after a verified scan.
+
+        Returns:
+            None: Heartbeat age stays separate from verified discovery progress.
+        """
+        result = self.project(WatchHealthFacts(
+            capture_active=True,
+            producer_phase="waiting",
+            producer_started_monotonic=100.0,
+            producer_heartbeat_monotonic=199.9,
+            last_successful_scan_wall=9_999.0,
+            last_successful_scan_monotonic=199.0,
+            last_verified_scan_monotonic=199.0,
+            pending_count=0,
+        ))
+        self.assertEqual("healthy", result.status)
+        self.assertEqual("healthy_idle", result.reason_id)
+        self.assertEqual("not_applicable", result.transport_state)
+        self.assertEqual(0, result.pending_count)
+        self.assertAlmostEqual(0.1, result.producer_heartbeat_age_seconds)
+        self.assertEqual(1.0, result.producer_scan_age_seconds)
+        self.assertEqual(1.0, result.no_progress_seconds)
+
+    def test_long_photo_idle_stays_healthy_when_periodic_scans_are_fresh(self) -> None:
+        """Treat fresh repeated discovery as healthy even after long photo idle.
+
+        Returns:
+            None: An empty folder does not become an error solely with elapsed time.
+        """
+        result = project_watch_health(
+            WatchHealthFacts(
+                capture_active=True,
+                producer_phase="waiting",
+                producer_started_monotonic=1.0,
+                producer_heartbeat_monotonic=10_799.9,
+                last_successful_scan_monotonic=10_799.0,
+                last_verified_scan_monotonic=10_799.0,
+            ),
+            now_monotonic=10_800.0,
+            now_wall=50_000.0,
+        )
+        self.assertEqual("healthy", result.status)
+        self.assertEqual(1.0, result.no_progress_seconds)
+
+    def test_fresh_heartbeat_cannot_hide_a_scan_that_never_completes(self) -> None:
+        """Use scan completion evidence separately from producer heartbeats.
+
+        Returns:
+            None: A responsive thread with no completed scan eventually stalls.
+        """
+        result = self.project(WatchHealthFacts(
+            capture_active=True,
+            producer_phase="scanning",
+            producer_started_monotonic=100.0,
+            producer_phase_started_monotonic=100.0,
+            producer_scan_started_monotonic=100.0,
+            producer_heartbeat_monotonic=199.9,
+            pending_count=0,
+        ))
+        self.assertEqual("stalled", result.status)
+        self.assertEqual("producer_no_progress", result.reason_id)
+        self.assertAlmostEqual(0.1, result.producer_heartbeat_age_seconds)
+        self.assertIsNone(result.producer_scan_age_seconds)
+        self.assertEqual(100.0, result.producer_phase_age_seconds)
+        self.assertEqual(100.0, result.no_progress_seconds)
+        self.assertEqual(100.0, result.blocker_age_seconds)
+
+    def test_filesystem_completion_does_not_verify_queue_reconciliation(self) -> None:
+        """Keep publication and discovery checkpoints independent.
+
+        Returns:
+            None: A recently enumerated folder cannot heal an unverified queue.
+        """
+        result = self.project(WatchHealthFacts(
+            capture_active=True, producer_phase="waiting",
+            producer_started_monotonic=100.0,
+            producer_heartbeat_monotonic=199.9,
+            last_completed_scan_monotonic=199.0,
+            last_completed_scan_wall=9_999.0,
+            last_successful_scan_monotonic=198.0,
+            last_successful_scan_wall=9_998.0,
+        ))
+        self.assertEqual("stalled", result.status)
+        self.assertEqual("producer_no_progress", result.reason_id)
+        self.assertIsNone(result.producer_scan_age_seconds)
+        self.assertIsNone(result.last_verified_scan_wall)
+        self.assertEqual(9_998.0, result.last_successful_scan_wall)
+
+    def test_stale_producer_heartbeat_remains_secondary_to_live_transport(self) -> None:
+        """Expose stale discovery while retaining a transport as primary owner.
+
+        Returns:
+            None: The active request remains the headline and producer stall stays
+                visible among simultaneous conditions.
+        """
+        result = self.project(WatchHealthFacts(
+            capture_active=True,
+            producer_phase="waiting",
+            producer_started_monotonic=1.0,
+            producer_heartbeat_monotonic=100.0,
+            last_verified_scan_monotonic=199.0,
+            pending_count=1,
+            first_pending_monotonic=198.0,
+            physical_transport_active=True,
+            transport_phase="request",
+        ))
+        self.assertEqual("waiting", result.status)
+        self.assertEqual("transport_active", result.reason_id)
+        self.assertTrue(any(
+            condition.owner == "producer"
+            and condition.reason_id == "producer_no_progress"
+            for condition in result.active_conditions
+        ))
 
     def test_publication_wait_exposes_phase_age_and_failed_outcome(self) -> None:
         """Project exact publication ownership without confusing timeout and success.

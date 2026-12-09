@@ -401,6 +401,7 @@ class _FileSegment:
         device (int): Filesystem device identity captured before streaming.
         inode (int): Filesystem inode or platform-equivalent file identity.
         modified_ns (int): Last-modified timestamp in nanoseconds at admission.
+        birth_ns (int): Native birth-time identity component, or zero when absent.
         expected_sha256 (str): Preflight hash of the original, or empty for
             a locally generated derivative without a separate inventory hash.
     """
@@ -410,16 +411,22 @@ class _FileSegment:
     device: int
     inode: int
     modified_ns: int
+    birth_ns: int
     expected_sha256: str
 
 
-def _file_segment(path: Path, expected_sha256: str = '') -> _FileSegment:
+def _file_segment(
+    path: Path, expected_sha256: str = '', *,
+    metadata: os.stat_result | None = None,
+) -> _FileSegment:
     """Capture a regular non-symlink file before calculating multipart length.
 
     Args:
         path (Path): Source file path selected by the existing upload owner.
         expected_sha256 (str): Expected lowercase source hash, or empty for a
             derivative not independently checked by server inventory.
+        metadata (os.stat_result | None): Exact lstat result already observed
+            by the caller, or None to read the current path metadata.
 
     Returns:
         _FileSegment: Size and identity used to detect a changed source.
@@ -428,24 +435,30 @@ def _file_segment(path: Path, expected_sha256: str = '') -> _FileSegment:
         LinkingError: The source is unsafe or exceeds its configured bound.
         OSError: The file metadata cannot be read.
     """
-    metadata = path.lstat()
+    metadata = path.lstat() if metadata is None else metadata
     if (not stat.S_ISREG(metadata.st_mode) or metadata.st_size < 0
             or (expected_sha256 and re.fullmatch(r'[a-f0-9]{64}', expected_sha256) is None)
             or metadata.st_size > LINKED_UPLOAD_FILE_MAX_BYTES):
         raise LinkingError('Upload source is unavailable or too large.')
+    birth_ns = _file_birth_time_ns(metadata)
     return _FileSegment(
         path, metadata.st_size, metadata.st_dev, metadata.st_ino,
-        metadata.st_mtime_ns, expected_sha256,
+        metadata.st_mtime_ns, birth_ns, expected_sha256,
     )
 
 
-def capture_linked_source(path: Path, expected_sha256: str, size: int) -> _FileSegment:
+def capture_linked_source(
+    path: Path, expected_sha256: str, size: int, *,
+    metadata: os.stat_result | None = None,
+) -> _FileSegment:
     """Capture the source identity before a linked inventory request.
 
     Args:
         path (Path): Original source selected for one linked upload.
         expected_sha256 (str): Previously computed lowercase source SHA-256.
         size (int): Previously observed source size in bytes.
+        metadata (os.stat_result | None): Exact metadata generation already
+            checked by the caller, or None to inspect the path now.
 
     Returns:
         _FileSegment: Validated snapshot to recheck before a duplicate skip.
@@ -457,7 +470,7 @@ def capture_linked_source(path: Path, expected_sha256: str, size: int) -> _FileS
     if (not isinstance(expected_sha256, str)
             or re.fullmatch(r'[a-f0-9]{64}', expected_sha256) is None):
         raise LinkingError('Linked source identity is unavailable.')
-    snapshot = _file_segment(path, expected_sha256)
+    snapshot = _file_segment(path, expected_sha256, metadata=metadata)
     if (type(size) is not int or size != snapshot.size or snapshot.inode <= 0):
         raise LinkingError('Linked source identity is unavailable.')
     return snapshot
@@ -476,6 +489,29 @@ def verify_linked_source(snapshot: _FileSegment) -> None:
         LinkingError: The source changed or its identity cannot be verified.
         OSError: The source cannot be opened or read.
     """
+    if re.fullmatch(r'[a-f0-9]{64}', snapshot.expected_sha256) is None:
+        raise LinkingError('Linked source identity is unavailable.')
+    read_verified_linked_source(snapshot)
+
+
+def read_verified_linked_source(snapshot: _FileSegment) -> str:
+    """Hash the exact captured file handle while checking its path identity.
+
+    Args:
+        snapshot (_FileSegment): Path, size and file identity captured before
+            this read. A nonempty expected digest is checked before returning.
+
+    Returns:
+        str: SHA-256 digest of the bytes read from the verified open handle.
+
+    Raises:
+        LinkingError: The source is unsafe, changed, truncated or has a different
+            digest from the nonempty expected value in the snapshot.
+        OSError: The source cannot be opened, inspected or read.
+    """
+    if (snapshot.expected_sha256
+            and re.fullmatch(r'[a-f0-9]{64}', snapshot.expected_sha256) is None):
+        raise LinkingError('Linked source identity is unavailable.')
     flags = os.O_RDONLY | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0)
     descriptor = os.open(snapshot.path, flags)
     try:
@@ -492,7 +528,9 @@ def verify_linked_source(snapshot: _FileSegment) -> None:
                 or (before.st_dev, before.st_ino) != (snapshot.device, snapshot.inode)
                 or (current.st_dev, current.st_ino) != (snapshot.device, snapshot.inode)
                 or before.st_mtime_ns != snapshot.modified_ns
-                or current.st_mtime_ns != snapshot.modified_ns):
+                or current.st_mtime_ns != snapshot.modified_ns
+                or _file_birth_time_ns(before) != snapshot.birth_ns
+                or _file_birth_time_ns(current) != snapshot.birth_ns):
             raise LinkingError('Linked source changed during inventory.')
         digest = hashlib.sha256()
         remaining = snapshot.size
@@ -510,8 +548,30 @@ def verify_linked_source(snapshot: _FileSegment) -> None:
                 or (final.st_dev, final.st_ino) != (snapshot.device, snapshot.inode)
                 or after.st_mtime_ns != snapshot.modified_ns
                 or final.st_mtime_ns != snapshot.modified_ns
-                or digest.hexdigest() != snapshot.expected_sha256):
+                or _file_birth_time_ns(after) != snapshot.birth_ns
+                or _file_birth_time_ns(final) != snapshot.birth_ns
+                or (snapshot.expected_sha256
+                    and digest.hexdigest() != snapshot.expected_sha256)):
             raise LinkingError('Linked source changed during inventory.')
+        return digest.hexdigest()
+
+
+def _file_birth_time_ns(metadata: os.stat_result) -> int:
+    """Return the birth-time identity component used by WatchSource signatures.
+
+    Args:
+        metadata (os.stat_result): One lstat/fstat result for the captured file.
+
+    Returns:
+        int: Native birth timestamp in nanoseconds, or zero when unavailable.
+    """
+    native_birth = getattr(metadata, 'st_birthtime', None)
+    if native_birth is None and os.name == 'nt':
+        native_birth = metadata.st_ctime
+    return getattr(
+        metadata, 'st_birthtime_ns',
+        int(native_birth * 1_000_000_000) if native_birth is not None else 0,
+    )
 
 
 def delete_verified_linked_source(snapshot: _FileSegment) -> None:
