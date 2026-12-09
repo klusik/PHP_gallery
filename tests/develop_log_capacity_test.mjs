@@ -19,6 +19,7 @@ import {
     readChangedPaths,
     readEquivalentCapacityInputs,
     sourceImpactPaths,
+    readCapacityImpact,
     qualifyLogCapacity,
     verifyLogCapacity,
     validateCapacityArtifact,
@@ -74,7 +75,34 @@ for (const path of ['app/services/admin_log_archive_jobs.php','scripts/audit_reg
 assert.throws(()=>readEquivalentCapacityInputs(base,retained,candidate,equivalentGit(integrationRepair,'d'.repeat(40))),/frozen develop/);
 
 const docsDiff='M\0docs/PRODUCTION_RELIABILITY.md\0M\0app/core-manifest.json\0';
-const docsExecute=(program,args)=>args[0]==='diff' ? docsDiff : '';
+const immutableObjects=new Map(),immutableEntries=new Map();
+const registerBlob=(path,bytes)=>{
+    const digest=createHash('sha1').update(`blob ${Buffer.byteLength(bytes,'utf8')}\0`).update(bytes).digest('hex');
+    immutableObjects.set(digest,bytes);
+    immutableEntries.set(path,digest);
+};
+registerBlob('app/core-manifest.json',readFileSync(new URL('../app/core-manifest.json',import.meta.url),'utf8'));
+registerBlob('app/runtime/modules.php',readFileSync(new URL('../app/runtime/modules.php',import.meta.url),'utf8'));
+registerBlob('app/views/picture_game.php',readFileSync(new URL('../app/views/picture_game.php',import.meta.url),'utf8'));
+const immutableGit=(delta)=>(program,args)=>{
+    if (args[0]==='diff') return delta;
+    if (args[0]==='ls-tree') {
+        const path=args.at(-1),digest=immutableEntries.get(path);
+        return digest ? `100644 blob ${digest}\t${path}\0` : '';
+    }
+    if (args[0]==='cat-file' && args[1]==='blob') return immutableObjects.get(args[2]) ?? '';
+    return '';
+};
+const docsExecute=immutableGit(docsDiff);
+const directImpact=readCapacityImpact(base,candidate,docsExecute);
+assert.deepEqual(directImpact.owners,[]);
+assert.deepEqual(directImpact.impact.decisions,{archive:'not_applicable',export:'not_applicable'});
+assert.ok(directImpact.impact.changes.some(change=>change.path==='docs/PRODUCTION_RELIABILITY.md'
+    && change.classification==='unrelated' && /documentation/.test(change.reason)));
+assert.ok(directImpact.impact.changes.some(change=>change.path==='app/core-manifest.json'
+    && change.reason==='generated-preparation-output'));
+assert.equal(directImpact.changedPaths.includes('app/core-manifest.json'),false,
+    'Generated manifest output is disclosed as filtered without becoming source impact.');
 const env={REPOSITORY:'owner/gallery',SOURCE_BRANCH:'feature/capacity-transport',
     CANDIDATE_SHA:candidate,DEVELOP_SHA:base};
 let apiCalls=0,dispatchCalls=0;
@@ -84,23 +112,28 @@ const adapters={
     dispatch:()=>{dispatchCalls++;throw new Error('unexpected workflow dispatch');},
 };
 const qualified=await qualifyLogCapacity(env,adapters);
-assert.deepEqual(qualified,{candidate_sha:candidate,base_sha:base,decision:'not_applicable',owners:[]});
+assert.equal(qualified.candidate_sha,candidate);
+assert.equal(qualified.base_sha,base);
+assert.equal(qualified.decision,'not_applicable');
+assert.deepEqual(qualified.owners,[]);
+assert.deepEqual(qualified.impact.decisions,{archive:'not_applicable',export:'not_applicable'});
+assert.equal(qualified.impact.capacity_jobs_dispatched,0);
+assert.ok(qualified.impact.sha256);
 const verifiedUnrelated=await verifyLogCapacity({
     ...env,
-    LAST_CAPACITY_REPORT:JSON.stringify({candidate_sha:candidate,base_sha:base,
-        decision:'not_applicable',owners:[]}),
+    LAST_CAPACITY_REPORT:JSON.stringify(qualified),
 },adapters);
 assert.deepEqual(verifiedUnrelated,qualified);
 assert.equal(apiCalls,0);
 assert.equal(dispatchCalls,0);
 
-const runtimePlan=readFileSync(new URL('../app/runtime/modules.php',import.meta.url),'utf8');
 const isolatedView=await qualifyLogCapacity(env,{
     ...adapters,
-    execute:(program,args)=>args[0]==='diff' ? 'M\0app/views/picture_game.php\0'
-        : args[0]==='show' ? runtimePlan : '',
+    execute:immutableGit('M\0app/views/picture_game.php\0'),
 });
-assert.deepEqual(isolatedView,qualified);
+assert.equal(isolatedView.decision,'not_applicable');
+assert.deepEqual(isolatedView.impact.decisions,{archive:'not_applicable',export:'not_applicable'});
+assert.equal(isolatedView.impact.capacity_jobs_dispatched,0);
 assert.equal(apiCalls,0);
 assert.equal(dispatchCalls,0);
 
@@ -112,10 +145,14 @@ const expectVerifyBlocked=async (receipt,label)=>{
     );
 };
 await expectVerifyBlocked('{malformed','Malformed prior capacity receipt must block verification.');
-await expectVerifyBlocked(JSON.stringify({candidate_sha:candidate,base_sha:'d'.repeat(40),
-    decision:'not_applicable',owners:[]}), 'Stale prior capacity receipt must block verification.');
-await expectVerifyBlocked(JSON.stringify({candidate_sha:candidate,base_sha:base,
-    decision:'verified',owners:['archive']}), 'Contradictory prior capacity evidence must block verification.');
+await expectVerifyBlocked(JSON.stringify({...qualified,base_sha:'d'.repeat(40)}),
+    'Stale prior capacity receipt must block verification.');
+await expectVerifyBlocked(JSON.stringify({...qualified,decision:'verified',owners:['archive'],
+    workflow_run:'490001',workflow_attempt:'1',workflow_sha:workflowSha,
+    source_branch:env.SOURCE_BRANCH,workflow_path:'.github/workflows/gallery-workflows.yml',
+    event:'workflow_dispatch',artifacts:[],impact:{...qualified.impact,dispatch:'new_run',
+        capacity_jobs_dispatched:3},}),
+    'Contradictory prior capacity evidence must block verification.');
 assert.equal(apiCalls,0);
 assert.equal(dispatchCalls,0);
 

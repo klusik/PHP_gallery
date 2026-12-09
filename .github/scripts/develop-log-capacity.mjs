@@ -11,19 +11,27 @@
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
-import {appendFileSync} from 'node:fs';
+import {appendFileSync,writeFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {command,api} from './release-promotion.mjs';
 import {readCoverageArtifact} from './coverage-artifacts.mjs';
 import {deriveRequiredCapacityOwners,verifyCapacityReports,logCapacityPolicy} from './log-capacity-policy.mjs';
 import {deriveRuntimeCapacityImpact} from './log-capacity-dependencies.mjs';
+import {deriveTestCapacityImpact} from './log-capacity-test-dependencies.mjs';
 
 /** Injectable hosted/Git transports used only by hermetic fixtures.
- * @typedef {{api?:(path:string,method?:string,payload?:unknown|null)=>unknown,dispatch?:(path:string,payload:unknown)=>unknown,execute?:(executable:string,args:string[])=>string,download?:(repository:string,artifactId:number)=>Buffer,pause?:(milliseconds:number)=>Promise<void>,now?:()=>number}} CapacityAdapters
+ * @typedef {{api?:(path:string,method?:string,payload?:unknown|null)=>unknown,dispatch?:(path:string,payload:unknown)=>unknown,execute?:(executable:string,args:string[])=>string,download?:(repository:string,artifactId:number)=>Buffer,pause?:(milliseconds:number)=>Promise<void>,now?:()=>number,reportImpact?:(report:object)=>void}} CapacityAdapters
  */
 /** Git and protected workflow identities for one capacity selection.
- * @typedef {{repository:string,sourceBranch:string,candidate:string,base:string,requiredOwners:string[],changedPaths:string[],runtimeImpact:Map<string,string[]>}} ExpectedCapacity
+ * @typedef {{repository:string,sourceBranch:string,candidate:string,base:string,requiredOwners:string[],changedPaths:string[],runtimeImpact:Map<string,string[]>,proofs:Map<string,{reason:string,evidence:string[]}>}} ExpectedCapacity
+ */
+/** Complete impact analysis retained separately from the compact seal.
+ * @typedef {{schema_version:number,base_sha:string,candidate_sha:string,changed_paths:string[],changes:Array<{path:string,statuses:string[],classification:string,reason:string,owners:string[],evidence:string[]}>,dependency_objects:object[],unresolved_paths:string[],required_owners:string[],decisions:Record<string,'required'|'not_applicable'>}} CapacityImpact
+ */
+/** Git object evidence exposed by the classifier's cached immutable input reader.
+ * @typedef {{readBlob:function(string,string):(?string),regularModification:function(string):boolean,objectEvidence:function():Array<{side:string,path:string,oid:string|null,mode:string|null}>}} CapacityInputReader
  */
 
 /** Fixed registered workflow which produces capacity evidence.
@@ -56,6 +64,27 @@ const CAPACITY_MAX_PAGES=10;
  * Rationale: fail closed on an unexpectedly broad delta instead of truncating impact evidence.
  */
 const CAPACITY_DIFF_MAX_BYTES=32*1024*1024;
+/** Bound one immutable Git source blob before semantic comparison.
+ * Type: number. Units: bytes. Scope: one classifier source or plan blob.
+ * Consumers: capacityGit. Rationale: four MiB matches the runtime graph bound.
+ */
+const CAPACITY_BLOB_MAX_BYTES=4*1024*1024;
+/** Bound one immutable Git blob read to the existing Git transport deadline.
+ * Type: number. Units: milliseconds. Scope: one local Git process.
+ * Consumers: capacityGit. Rationale: 60 seconds matches the repository transport limit.
+ */
+const CAPACITY_GIT_TIMEOUT_MS=60*1000;
+/** Version the proof retained with the integration receipt.
+ * Type: number. Units: schema version. Scope: capacity impact evidence.
+ * Consumers: impact analysis, receipt validation and retained workflow artifacts.
+ * Rationale: version 1 binds exact Git changes and per-owner reasons to the seal.
+ */
+const CAPACITY_IMPACT_SCHEMA=1;
+/** Identify the workflow artifact that carries the full classification report.
+ * Type: string. Units: artifact name. Scope: one integration run.
+ * Consumers: verifyImpactArtifact. Rationale: bind the sealed digest to a discoverable report.
+ */
+const CAPACITY_IMPACT_ARTIFACT='log-capacity-impact';
 /** Names of the original report and its bound attestation.
  * Type: string array. Units: ZIP entry names. Scope: one capacity artifact.
  * Consumers: artifact extraction and verification.
@@ -157,7 +186,7 @@ export function readChangedPaths(base,candidate,execute=command) {
     execute('git',['cat-file','-e',`${base}^{commit}`]);
     execute('git',['cat-file','-e',`${candidate}^{commit}`]);
     execute('git',['merge-base','--is-ancestor',base,candidate]);
-    const raw=execute('git',['diff','--name-status','-z','--find-renames',base,candidate]);
+    const raw=execute('git',['diff','--name-status','-z','--find-renames','--find-copies',base,candidate]);
     if (Buffer.byteLength(raw,'utf8')>CAPACITY_DIFF_MAX_BYTES) {
         throw new Error('BLOCKED immutable source delta exceeds its bounded evidence size.');
     }
@@ -213,35 +242,141 @@ export function sourceImpactPaths(changes) {
             ? [change.oldPath,change.newPath]
             : [change.path];
         for (const path of names) {
-            if (typeof path!=='string' || path.length===0) {
+            if (typeof path!=='string' || path.length===0 || path.startsWith('/')
+                || /[\u0000-\u001f\ufffd\\]/.test(path)
+                || path.split('/').some(part=>part==='' || part==='.' || part==='..')) {
                 throw new Error('BLOCKED immutable changed-path record is incomplete.');
             }
-            if (!GENERATED_PREPARATION_OUTPUTS.has(path)) paths.push(path);
+            if (change.status!=='M' || !GENERATED_PREPARATION_OUTPUTS.has(path)) paths.push(path);
         }
     }
     return [...new Set(paths)].sort();
 }
 
-/** Derive capacity impact from the immutable diff and reviewed runtime closures.
+/** Read Git metadata normally and return exact, untrimmed UTF-8 bytes for blobs.
+ * @param {string} executable Installed Git command.
+ * @param {string[]} args Literal Git arguments.
+ * @returns {string} Complete Git command output.
+ * @throws {Error} For unavailable, malformed or oversized object evidence.
+ */
+function capacityGit(executable,args) {
+    if (args[0]!=='cat-file' || args[1]!=='blob') return command(executable,args);
+    const result=spawnSync(executable,args,{maxBuffer:CAPACITY_BLOB_MAX_BYTES,
+        timeout:CAPACITY_GIT_TIMEOUT_MS});
+    if (result.error || result.status!==0) {
+        throw new Error('BLOCKED immutable capacity input blob is unavailable or oversized.');
+    }
+    return new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(result.stdout);
+}
+
+/** Read one exact literal Git tree entry and refuse ambiguous pathspec results.
+ * @param {string} sha Exact base or candidate Git commit.
+ * @param {string} path Canonical repository-relative file path.
+ * @param {function(string,string[]):string} execute Bounded Git transport.
+ * @returns {{mode:string,type:string,sha:string}|null} Exact entry, or null if absent.
+ */
+function capacityTreeEntry(sha,path,execute) {
+    const raw=execute('git',['ls-tree','-z','--full-tree',sha,'--',path]);
+    if (raw==='') return null;
+    const match=/^([0-7]{6}) (blob|tree|commit) ([a-f0-9]{40})\t([^\0]+)\0$/.exec(raw);
+    if (match?.[4]!==path) throw new Error('BLOCKED ambiguous immutable Git tree entry: '+path+'.');
+    return {mode:match[1],type:match[2],sha:match[3]};
+}
+
+/** Create a bounded immutable Git reader shared by dependency proofs.
  * @param {string} base Frozen develop commit.
  * @param {string} candidate Exact prepared feature commit.
- * @param {function(string,string[]):string} execute Bounded Git command adapter.
- * @returns {{changedPaths:string[],runtimeImpact:Map<string,string[]>,owners:string[]}} Effective owner selection and its inputs.
+ * @param {function(string,string[]):string} execute Bounded Git transport.
+ * @returns {CapacityInputReader} Cached byte reader, mode proof and exact input object identities.
  */
-function readCapacityImpact(base,candidate,execute) {
+function capacityInputs(base,candidate,execute) {
+    const entries=new Map();
+    const blobs=new Map();
+    const entry=(side,path)=>{
+        const key=side+'\0'+path;
+        if (!entries.has(key)) entries.set(key,capacityTreeEntry(side==='before'?base:candidate,path,execute));
+        return entries.get(key);
+    };
+    const regular=value=>value?.type==='blob' && (value.mode==='100644' || value.mode==='100755');
+    const regularModification=path=>{
+        const before=entry('before',path),after=entry('after',path);
+        return regular(before) && regular(after) && before.mode===after.mode;
+    };
+    const readBlob=(side,path)=>{
+        const selected=entry(side,path);
+        if (selected===null) return null;
+        if (!regular(selected)) throw new Error('BLOCKED capacity dependency is not a regular Git blob: '+path+'.');
+        if (!blobs.has(selected.sha)) {
+            const bytes=execute('git',['cat-file','blob',selected.sha]);
+            if (typeof bytes!=='string' || Buffer.byteLength(bytes,'utf8')>CAPACITY_BLOB_MAX_BYTES) {
+                throw new Error('BLOCKED capacity dependency blob exceeds its bound: '+path+'.');
+            }
+            const hash=createHash('sha1').update(`blob ${Buffer.byteLength(bytes,'utf8')}\0`).update(bytes).digest('hex');
+            if (hash!==selected.sha) throw new Error('BLOCKED capacity dependency blob hash differs: '+path+'.');
+            blobs.set(selected.sha,bytes);
+        }
+        return blobs.get(selected.sha);
+    };
+    const objectEvidence=()=>[...entries.keys()].sort().map(key=>{
+        const [side,path]=key.split('\0');
+        const item=entries.get(key);
+        return {side,path,oid:item?.sha ?? null,mode:item?.mode ?? null};
+    });
+    return {readBlob,regularModification,objectEvidence};
+}
+
+/** Derive capacity impact from complete immutable inputs and reviewed ownership.
+ * @param {string} base Frozen develop commit.
+ * @param {string} candidate Exact prepared feature commit.
+ * @param {function(string,string[]):string} [execute=capacityGit] Bounded Git command adapter preserving exact source bytes.
+ * @returns {{changedPaths:string[],runtimeImpact:Map<string,string[]>,proofs:Map<string,{reason:string,evidence:string[]}>,owners:string[],impact:CapacityImpact}} Selected owners and the complete explainable impact report.
+ */
+export function readCapacityImpact(base,candidate,execute=capacityGit) {
     const changes=readChangedPaths(base,candidate,execute);
-    const changedPaths=sourceImpactPaths(changes);
-    if (changedPaths.length===0) return {changedPaths,runtimeImpact:new Map(),owners:[]};
-    const initial=deriveRequiredCapacityOwners(changedPaths);
-    if (initial.owners.length===0) return {changedPaths,runtimeImpact:new Map(),owners:[]};
-    const runtimeImpact=deriveRuntimeCapacityImpact(
-        execute('git',['show',`${base}:app/runtime/modules.php`]),
-        execute('git',['show',`${candidate}:app/runtime/modules.php`]),
-        initial.paths,
-        new Set(changes.filter(change=>change.status==='M').map(change=>change.path)),
+    const {readBlob,regularModification,objectEvidence}=capacityInputs(base,candidate,execute);
+    const statuses=new Map();
+    for (const change of changes) {
+        const paths=change.path===undefined ? [change.oldPath,change.newPath] : [change.path];
+        for (const path of paths) statuses.set(path,[...new Set([...(statuses.get(path) ?? []),change.status])]);
+    }
+    const sourcePaths=sourceImpactPaths(changes);
+    const generated=[];
+    for (const {status,path} of changes) {
+        if (status!=='M' || !GENERATED_PREPARATION_OUTPUTS.has(path) || statuses.get(path).length!==1) continue;
+        if (!regularModification(path)) { sourcePaths.push(path);continue; }
+        generated.push({path,classification:'unrelated',reason:'generated-preparation-output',owners:[],
+            evidence:['regular artifact owned by mandatory candidate preparation and freshness checks']});
+    }
+    const changedPaths=[...new Set(sourcePaths)].sort();
+    const proofs=new Map();
+    const phpPaths=changedPaths.filter(path=>path.startsWith('app/') && path.endsWith('.php'));
+    const modifiedPaths=new Set(changes.filter(({status,path})=>status==='M' && phpPaths.includes(path)
+        && regularModification(path)).map(({path})=>path));
+    const runtimeImpact=phpPaths.length===0 && !statuses.has('app/runtime/modules.php')
+        ? new Map() : deriveRuntimeCapacityImpact(
+        readBlob('before','app/runtime/modules.php'),readBlob('after','app/runtime/modules.php'),
+        phpPaths,modifiedPaths,readBlob,proofs,
     );
-    const {owners}=deriveRequiredCapacityOwners(changedPaths,runtimeImpact);
-    return {changedPaths,runtimeImpact,owners};
+    const testPaths=changedPaths.filter(path=>path.startsWith('tests/'));
+    if (testPaths.length>0) {
+        const testProofs=new Map();
+        for (const [path,owners] of deriveTestCapacityImpact(testPaths,changes,readBlob,testProofs)) {
+            if (statuses.get(path)?.includes('M') && !regularModification(path) && owners.length===0) continue;
+            runtimeImpact.set(path,owners);
+        }
+        for (const [path,proof] of testProofs) proofs.set(path,proof);
+    }
+    const selection=changedPaths.length===0 ? {owners:[],unknownPaths:[],decisions:[]}
+        : deriveRequiredCapacityOwners(changedPaths,runtimeImpact,proofs);
+    const byPath=new Map([...selection.decisions,...generated].map(row=>[row.path,row]));
+    const changed_paths=[...statuses.keys()].sort();
+    const impact={schema_version:CAPACITY_IMPACT_SCHEMA,base_sha:base,candidate_sha:candidate,
+        changed_paths,changes:changed_paths.map(path=>({...byPath.get(path),statuses:statuses.get(path)})),
+        dependency_objects:objectEvidence(),unresolved_paths:selection.unknownPaths,required_owners:selection.owners,
+        decisions:Object.fromEntries(logCapacityPolicy().owners.map(owner=>[
+            owner,selection.owners.includes(owner)?'required':'not_applicable',
+        ]))};
+    return {changedPaths,runtimeImpact,proofs,owners:selection.owners,impact};
 }
 
 /** Read a bounded, complete GitHub REST collection and reject duplicate or truncated pages.
@@ -596,6 +731,7 @@ export function verifyCapacityRunEvidence(repository,run,owners,source,adapters=
     const policy=verifyCapacityReports({
         changedPaths:source.changedPaths,
         runtimeImpact:source.runtimeImpact,
+        proofs:source.proofs,
         reports:artifactEvidence.reports,
         sourceSha:source.candidate,
         baseSha:source.base,
@@ -643,23 +779,34 @@ export function parseLastCapacityReport(raw) {
  * @returns {void} Throws if fields are missing, extra or malformed.
  */
 function validatePriorReportShape(value) {
+    const impact=value.impact;
+    const impactKeys=['schema_version','sha256','decisions','dispatch','capacity_jobs_dispatched'];
+    if (!impact || typeof impact!=='object' || Array.isArray(impact)
+        || Object.keys(impact).sort().join('|')!==impactKeys.sort().join('|')
+        || impact.schema_version!==CAPACITY_IMPACT_SCHEMA || !DIGEST_PATTERN.test(impact.sha256 ?? '')
+        || !['none','new_run','matching_run','retained_equivalent'].includes(impact.dispatch)) {
+        throw new Error('BLOCKED prior capacity impact receipt is missing or malformed.');
+    }
     if (value.decision==='not_applicable') {
-        const keys=['candidate_sha','base_sha','decision','owners'];
+        const keys=['candidate_sha','base_sha','decision','owners','impact'];
         if (Object.keys(value).sort().join('|')!==keys.sort().join('|')
             || !SHA_PATTERN.test(value.candidate_sha ?? '') || !SHA_PATTERN.test(value.base_sha ?? '')
-            || !Array.isArray(value.owners) || value.owners.length!==0) {
+            || !Array.isArray(value.owners) || value.owners.length!==0 || impact.dispatch!=='none') {
             throw new Error('BLOCKED prior not-applicable capacity report shape differs.');
         }
         return;
     }
     const keys=['candidate_sha','base_sha','decision','owners','workflow_run','workflow_attempt',
-        'workflow_sha','source_branch','workflow_path','event','artifacts'];
+        'workflow_sha','source_branch','workflow_path','event','artifacts','impact'];
     if (Object.hasOwn(value,'evidence_candidate_sha')) {
         keys.push('evidence_candidate_sha','integration_only_paths');
         if (!SHA_PATTERN.test(value.evidence_candidate_sha ?? '') || !Array.isArray(value.integration_only_paths)
-            || !value.integration_only_paths.every(path=>INTEGRATION_ONLY_CAPACITY_REUSE_PATHS.has(path))) {
+            || !value.integration_only_paths.every(path=>INTEGRATION_ONLY_CAPACITY_REUSE_PATHS.has(path))
+            || impact.dispatch!=='retained_equivalent') {
             throw new Error('BLOCKED capacity reuse receipt has invalid source or integration-control paths.');
         }
+    } else if (!['new_run','matching_run'].includes(impact.dispatch)) {
+        throw new Error('BLOCKED verified capacity receipt has no exact dispatched workflow.');
     }
     if (Object.keys(value).sort().join('|')!==keys.sort().join('|')
         || value.decision!=='verified' || !SHA_PATTERN.test(value.candidate_sha ?? '')
@@ -670,6 +817,34 @@ function validatePriorReportShape(value) {
         || !Array.isArray(value.artifacts)) {
         throw new Error('BLOCKED prior verified capacity report shape differs.');
     }
+}
+
+/** Bind the complete impact analysis to the compact receipt used by publication.
+ * @param {ReturnType<typeof readCapacityImpact>} selection Immutable classification and reasons.
+ * @param {'none'|'new_run'|'matching_run'|'retained_equivalent'} dispatch How this invocation obtained evidence.
+ * @returns {{schema_version:number,sha256:string,decisions:object,dispatch:string,capacity_jobs_dispatched:number}} Digest and observed dispatch scope in the integration seal.
+ */
+function capacityImpactReceipt(selection,dispatch) {
+    return {schema_version:CAPACITY_IMPACT_SCHEMA,
+        sha256:'sha256:'+createHashHex(JSON.stringify(selection.impact)),decisions:selection.impact.decisions,
+        dispatch,capacity_jobs_dispatched:dispatch==='new_run'?selection.owners.length*logCapacityPolicy().engines.length:0};
+}
+
+/** Retain explanations separately from the compact workflow output.
+ * @param {Record<string,unknown>} receipt Original authenticated capacity result.
+ * @param {ReturnType<typeof readCapacityImpact>} selection Immutable classification and reasons.
+ * @param {'none'|'new_run'|'matching_run'|'retained_equivalent'} dispatch How this invocation obtained evidence.
+ * @param {CapacityAdapters} adapters Optional complete report callback.
+ * @returns {Record<string,unknown>} Original capacity result with a bound impact receipt.
+ */
+function retainCapacityImpact(receipt,selection,dispatch,adapters) {
+    const impact=capacityImpactReceipt(selection,dispatch);
+    const report={...receipt,impact};
+    const reuse_reason=dispatch==='matching_run' ? 'Existing workflow matches the exact source, base, owners and attempt.'
+        : dispatch==='retained_equivalent' ? 'Original verified candidate and prepared candidate share a frozen parent and differ only in reviewed integration controls.'
+            : null;
+    adapters.reportImpact?.({analysis:selection.impact,receipt:report,reuse_reason});
+    return report;
 }
 
 /** Write one trusted output row for the root workflow.
@@ -745,7 +920,7 @@ async function reuseEquivalentCapacity(runId,expected,adapters) {
     if (!/^[1-9]\d*$/.test(runId)) throw new Error('BLOCKED invalid retained capacity run ID.');
     const {repository,base,candidate,sourceBranch,requiredOwners}=expected;
     const call=adapters.api ?? api;
-    const execute=adapters.execute ?? command;
+    const execute=adapters.execute ?? capacityGit;
     const selected=call(`repos/${repository}/actions/runs/${runId}`);
     if (String(selected?.id)!==runId || selected.status!=='completed' || selected.conclusion!=='success') {
         throw new Error('BLOCKED retained capacity run is missing, unfinished or unsuccessful.');
@@ -759,7 +934,8 @@ async function reuseEquivalentCapacity(runId,expected,adapters) {
     if (call(`repos/${repository}/git/ref/heads/${encodedBranch(sourceBranch)}`)?.object?.sha!==candidate) {
         throw new Error('BLOCKED source branch no longer points at the prepared candidate.');
     }
-    const previous={...expected,candidate:retained,changedPaths:earlierImpact.changedPaths,runtimeImpact:earlierImpact.runtimeImpact};
+    const previous={...expected,candidate:retained,changedPaths:earlierImpact.changedPaths,
+        runtimeImpact:earlierImpact.runtimeImpact,proofs:earlierImpact.proofs};
     const {run,jobs}=await waitForSelectedCapacityRun(repository,selected,previous,adapters);
     const evidence=verifyCapacityRunEvidence(repository,run,requiredOwners,{...previous,jobs},adapters);
     return {...evidence,candidate_sha:candidate,evidence_candidate_sha:retained,integration_only_paths:integrationOnlyPaths};
@@ -779,18 +955,24 @@ export async function qualifyLogCapacity(env=process.env,adapters={}) {
         || !SHA_PATTERN.test(base ?? '')) {
         throw new Error('BLOCKED exact repository, candidate and develop base are required.');
     }
-    const execute=adapters.execute ?? command;
+    const execute=adapters.execute ?? capacityGit;
     const selection=readCapacityImpact(base,candidate,execute);
+    // Keep the reasons available even if a required workload later fails.
+    adapters.reportImpact?.({analysis:selection.impact,receipt:null,reuse_reason:null});
     if (selection.owners.length===0) {
         if (env.CAPACITY_EVIDENCE_RUN) throw new Error('BLOCKED capacity reuse was requested for an unrelated candidate.');
-        return {candidate_sha:candidate,base_sha:base,decision:'not_applicable',owners:[]};
+        return retainCapacityImpact({candidate_sha:candidate,base_sha:base,decision:'not_applicable',owners:[]},
+            selection,'none',adapters);
     }
     encodedBranch(sourceBranch);
     const ownerInput=capacityInputForOwners(selection.owners);
     const call=adapters.api ?? api;
     const expected={repository,sourceBranch,candidate,base,requiredOwners:selection.owners,
-        changedPaths:selection.changedPaths,runtimeImpact:selection.runtimeImpact};
-    if (env.CAPACITY_EVIDENCE_RUN) return reuseEquivalentCapacity(env.CAPACITY_EVIDENCE_RUN,expected,adapters);
+        changedPaths:selection.changedPaths,runtimeImpact:selection.runtimeImpact,proofs:selection.proofs};
+    if (env.CAPACITY_EVIDENCE_RUN) {
+        const receipt=await reuseEquivalentCapacity(env.CAPACITY_EVIDENCE_RUN,expected,adapters);
+        return retainCapacityImpact(receipt,selection,'retained_equivalent',adapters);
+    }
     const runsPath=`repos/${repository}/actions/workflows/gallery-workflows.yml/runs`
         +`?branch=${encodeURIComponent(sourceBranch)}&head_sha=${candidate}&event=workflow_dispatch`;
     const beforeRuns=completeRows(call,runsPath,'workflow_runs');
@@ -801,6 +983,7 @@ export async function qualifyLogCapacity(env=process.env,adapters={}) {
         throw new Error('BLOCKED multiple exact capacity workflow runs are ambiguous.');
     }
     let selected=matching[0] ?? null;
+    const dispatch=selected?'matching_run':'new_run';
     if (selected) {
         validateCapacityRun(selected,expected);
     } else {
@@ -825,7 +1008,7 @@ export async function qualifyLogCapacity(env=process.env,adapters={}) {
     const {run,jobs}=await waitForSelectedCapacityRun(repository,selected,expected,adapters);
     const verified=verifyCapacityRunEvidence(repository,run,selection.owners,
         {...expected,jobs},adapters);
-    return verified;
+    return retainCapacityImpact(verified,selection,dispatch,adapters);
 }
 
 /** Re-read one existing successful capacity run without dispatching a replacement.
@@ -851,12 +1034,16 @@ export async function verifyLogCapacity(env=process.env,adapters={}) {
         }
         return verified;
     }
-    const selection=readCapacityImpact(base,candidate,adapters.execute ?? command);
+    const selection=readCapacityImpact(base,candidate,adapters.execute ?? capacityGit);
+    const impact=capacityImpactReceipt(selection,prior.impact.dispatch);
+    if (JSON.stringify(impact)!==JSON.stringify(prior.impact)) {
+        throw new Error('BLOCKED immutable capacity input classification differs from the prior receipt.');
+    }
     if (selection.owners.length===0) {
         if (prior.decision!=='not_applicable') {
             throw new Error('BLOCKED prior report contradicts the unrelated source delta.');
         }
-        return {candidate_sha:candidate,base_sha:base,decision:'not_applicable',owners:[]};
+        return {candidate_sha:candidate,base_sha:base,decision:'not_applicable',owners:[],impact};
     }
     if (prior.decision!=='verified' || JSON.stringify(prior.owners)!==JSON.stringify(selection.owners)
         || typeof prior.workflow_run!=='string' || !/^[1-9]\d*$/.test(prior.workflow_run)
@@ -873,7 +1060,7 @@ export async function verifyLogCapacity(env=process.env,adapters={}) {
     }
     const expected={repository,sourceBranch:env.SOURCE_BRANCH,candidate,base,
         requiredOwners:selection.owners,changedPaths:selection.changedPaths,
-        runtimeImpact:selection.runtimeImpact};
+        runtimeImpact:selection.runtimeImpact,proofs:selection.proofs};
     const {run,jobs}=await waitForSelectedCapacityRun(repository,current,expected,adapters);
     const verified=verifyCapacityRunEvidence(repository,run,selection.owners,{...expected,jobs},adapters);
     const same=(left,right)=>JSON.stringify(left)===JSON.stringify(right);
@@ -882,7 +1069,23 @@ export async function verifyLogCapacity(env=process.env,adapters={}) {
         || !same(verified.artifacts,prior.artifacts)) {
         throw new Error('BLOCKED re-read capacity artifacts differ from the prior verified receipt.');
     }
-    return verified;
+    return {...verified,impact};
+}
+
+/** Bind the retained full report's original provider bytes to the verified receipt.
+ * @param {Record<string,string|undefined>} env Exact integration run and upload outputs.
+ * @param {Record<string,unknown>} receipt Independently revalidated compact capacity result.
+ * @returns {void} Throws if the provider artifact or its analysis differs.
+ */
+function verifyImpactArtifact(env,receipt) {
+    const reportFile=CAPACITY_IMPACT_ARTIFACT+'.json';
+    const report=readCoverageArtifact(env.REPOSITORY,Number(env.CAPACITY_IMPACT_ARTIFACT_ID),
+        env.GITHUB_RUN_ID,env.CAPACITY_IMPACT_ARTIFACT_DIGEST,CAPACITY_IMPACT_ARTIFACT,[reportFile]);
+    const artifact=parseJsonObject(report.entries.get(reportFile));
+    if (JSON.stringify(artifact.receipt)!==JSON.stringify(receipt)
+        || !artifact.analysis || 'sha256:'+createHashHex(JSON.stringify(artifact.analysis))!==receipt.impact.sha256) {
+        throw new Error('BLOCKED retained capacity impact report differs from the verified receipt.');
+    }
 }
 
 /** Select qualify or read-only verify mode and publish its result to GITHUB_OUTPUT.
@@ -896,10 +1099,19 @@ export async function main(argv=process.argv.slice(2),env=process.env) {
         throw new Error('Usage: node .github/scripts/develop-log-capacity.mjs qualify|verify');
     }
     const report=mode==='qualify'
-        ? await qualifyLogCapacity(env)
+        ? await qualifyLogCapacity(env,{reportImpact:impact=>{
+            if (env.CAPACITY_IMPACT_REPORT) {
+                writeFileSync(env.CAPACITY_IMPACT_REPORT,JSON.stringify(impact,null,2)+'\n');
+            }
+        }})
         : await verifyLogCapacity(env);
     if (typeof env.GITHUB_OUTPUT!=='string' || env.GITHUB_OUTPUT.length===0) {
         throw new Error('BLOCKED GitHub workflow output file is unavailable.');
+    }
+    if (mode==='verify') verifyImpactArtifact(env,report);
+    if (mode==='qualify' && env.GITHUB_STEP_SUMMARY) {
+        const {decisions,capacity_jobs_dispatched}=report.impact;
+        appendFileSync(env.GITHUB_STEP_SUMMARY,`Archive: ${decisions.archive}\n\nExport: ${decisions.export}\n\nCapacity jobs dispatched: ${capacity_jobs_dispatched}\n`);
     }
     writeWorkflowOutput(env.GITHUB_OUTPUT,report);
     return report;

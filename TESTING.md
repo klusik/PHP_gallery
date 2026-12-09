@@ -5218,6 +5218,20 @@ only complete exact PASS evidence. An unrelated change receives an explicit
 `not_applicable` decision and ordinary FULL coverage. See the
 [CI coverage contract](docs/CI_COVERAGE_REUSE_CONTRACT.md).
 
+The capacity decision is tied to actual workload impact. Version-only changes,
+routine application edits, ordinary regressions and generated integrity
+metadata must not qualify solely because their paths appear in a runtime
+closure. Decisions use immutable base/candidate contents, central test
+ownership and dependency evidence. A routine test outside the capacity owners
+must remain in FULL without dispatching archive or export. Reports explain the
+change and reason for each owner's decision, including unresolved dependencies
+and any evidence reuse. Policy changes receive one qualification under the
+currently trusted classifier; subsequent disjoint candidates use the trusted
+classifier. Preserve the current same-frozen-parent reuse boundary; do not
+introduce cross-base reuse without explicit owner authorization. The archive
+manifest stores `CMS_VERSION` as producer metadata. Capacity fixtures assert
+measured rows and verified output independently of that version label.
+
 The database maintenance schema-repair test uses a mutable PDO fixture to verify
 audit-table creation, absent thumbnail tables, partially compacted schemas,
 geometry migration before destructive DDL, obsolete index/foreign-key cleanup,

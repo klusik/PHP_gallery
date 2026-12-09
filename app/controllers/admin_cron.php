@@ -105,14 +105,16 @@ function admin_cron_next_label(
 /**
  * Link each task to its existing settings or operational owner.
  * @param string $task Stable scheduler task ID.
- * @return string Installation-correct Admin settings/control URL. Attachment
- * reconciliation has no separate preference, so it uses Maintenance Center.
+ * @return string Installation-correct Admin settings or control URL. Attachment
+ * reconciliation uses Maintenance Center because it has no separate preference.
+ * @throws \InvalidArgumentException If the task ID has no registered owner link.
  */
 function admin_cron_settings_url(string $task): string
 {
     return match ($task) {
         'updates' => url_for('admin_update'),
         'logs' => url_for('admin_logs', ['section' => 'maintenance']),
+        'log_exports' => url_for('admin_logs'),
         'site', 'cache', 'update_cache' => url_for('admin', [
             'dashboard_tab' => 'maintenance', 'maintenance_tab' => 'media',
         ]) . '#admin-tab-maintenance',

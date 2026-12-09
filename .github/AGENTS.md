@@ -47,6 +47,22 @@ or must receive an explicit reviewed resolution. A disjoint candidate records
 an authenticated `not_applicable` result for each capacity profile; this is a
 decision, not SKIP, PASS, a waiver or missing evidence.
 
+Require capacity work only for a demonstrated change to the workload, its
+actual runtime/test dependencies, or the qualification contract. New releases,
+version constants, routine application changes, ordinary regression assertions
+and generated integrity metadata do not establish impact. Runtime-closure
+membership alone is not evidence; compare immutable before/after content and
+document the behavioral impact using trusted test ownership and dependency
+evidence. Keep archive and export decisions independent. Resolve routine
+changes precisely while retaining fail-closed handling for genuinely unknown
+impact; do not introduce catch-all rules for tests, controllers, PHP files or
+version bumps. Reports must explain each owner's decision, changed inputs,
+evidence and unresolved dependencies. Qualify changes to the decision policy
+once under the currently trusted policy; later disjoint changes use that now
+trusted policy's ordinary decision. Retain the current strict reuse limit: no
+reuse across different frozen develop parents and no new cross-base reuse
+unless explicitly authorized.
+
 Required evidence is immutable and binds the base SHA, candidate SHA, workflow
 revision, central classification/admission policy, owner-selected dispatch,
 effective test inventory and arguments, required platform matrix, run/attempt,
