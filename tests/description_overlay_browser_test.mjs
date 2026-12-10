@@ -104,13 +104,34 @@ try {
             const capture = async (name, width = 1280) => {
                 await setViewport({width, height: viewportHeight});
                 const state = await evaluate(`(() => ({
-                    editors: Array.from(document.querySelectorAll('[data-description-overlay-editor]'), root => root.dataset.descriptionOverlayEditor),
+                    editors: Array.from(document.querySelectorAll('[data-description-overlay-editor]'), root => {
+                        const controls = root.querySelector('.description-overlay-controls').getBoundingClientRect();
+                        const preview = root.querySelector('.description-overlay-preview-wrap').getBoundingClientRect();
+                        return {
+                            owner: root.dataset.descriptionOverlayEditor,
+                            sideBySide: controls.top === preview.top && controls.right < preview.left,
+                            oneStyleRow: new Set(Array.from(root.querySelectorAll(
+                                '.description-overlay-basic :is(input, select)',
+                            ), field => field.getBoundingClientRect().bottom)).size === 1,
+                            stacked: controls.left === preview.left && controls.bottom < preview.top,
+                            fits: root.scrollWidth <= root.clientWidth,
+                        };
+                    }),
                     previews: Array.from(document.querySelectorAll('[data-description-overlay-preview]'), preview => ({width: preview.clientWidth, height: preview.clientHeight, imageLoaded: preview.querySelector('img')?.naturalWidth > 0, imageSrc: preview.querySelector('img')?.getAttribute('src'), description: preview.dataset.descriptionOverlayDescription})),
                     targets: Array.from(document.querySelectorAll('[data-description-overlay-target]'), target => ({hidden: target.hidden, text: target.textContent, pointerEvents: getComputedStyle(target).pointerEvents})),
                     inherited: document.querySelector('[data-description-overlay-editor="photo"] [data-description-overlay-effective]')?.textContent || document.querySelector('[data-description-overlay-editor="photo"] .description-overlay-effective')?.textContent || '',
                     pageWidth: document.documentElement.scrollWidth, pageHeight: document.documentElement.scrollHeight
                 }))()`);
-                assert.deepEqual(state.editors, ['gallery', 'photo'], 'Both production Admin editors must render');
+                assert.deepEqual(state.editors.map(editor => editor.owner), ['gallery', 'photo'], 'Both production Admin editors must render');
+                assert.ok(state.editors.every(editor => editor.fits), 'Editors keep their controls inside the panel');
+                if (width === 390) {
+                    assert.ok(state.editors.every(editor => editor.stacked), 'Mobile settings and previews stack at full width');
+                } else if (name === 'narrow-side-panel') {
+                    assert.ok(state.editors[0].stacked, 'A narrow panel stacks inside a wide browser');
+                } else {
+                    assert.ok(state.editors.every(editor => editor.sideBySide && editor.oneStyleRow),
+                        'Wide editors keep the basic fields in one row beside the preview');
+                }
                 assert.ok(state.previews.every(preview => preview.width > 0 && preview.height > 0), 'Both live preview stages must have real geometry');
                 assert.ok(state.previews.every(preview => preview.imageLoaded), 'Both synthetic photographs must be decoded before capture');
                 assert.equal(state.previews[0].description, 'Frozen lake below snow-covered mountains, photographed from the International Space Station.');
@@ -131,6 +152,29 @@ try {
                 return state;
             };
             await capture('gallery-editor-preview');
+            await evaluate("document.querySelector('[data-description-overlay-editor=gallery]').style.maxWidth = '540px'");
+            await capture('narrow-side-panel');
+            await evaluate("document.querySelector('[data-description-overlay-editor=gallery]').style.removeProperty('max-width')");
+            const galleryModes = await evaluate(`(() => {
+                const root = document.querySelector('[data-description-overlay-editor=gallery]');
+                const previewMode = root.querySelector('[data-description-overlay-preview-mode]');
+                const target = root.querySelector('[data-description-overlay-target]');
+                return Array.from(root.querySelectorAll('.description-overlay-modes [role=switch]'), control => {
+                    const mode = control.dataset.descriptionOverlayField;
+                    previewMode.value = mode;
+                    control.click();
+                    const off = target.hidden && new FormData(root.closest('form')).getAll(control.name).at(-1) === '0';
+                    const offStatus = root.querySelector('[data-description-overlay-status]').textContent;
+                    control.click();
+                    const on = !target.hidden && new FormData(root.closest('form')).getAll(control.name).at(-1) === '1';
+                    return {mode, off, on, offStatus, switchWidth: control.offsetWidth,
+                        otherModesOn: Array.from(root.querySelectorAll('.description-overlay-modes [role=switch]')).every(input => input.checked)};
+                });
+            })()`);
+            assert.deepEqual(galleryModes.map(mode => mode.mode), ['slideshow', 'fullscreen', 'lightbox']);
+            assert.ok(galleryModes.every(mode => mode.off && mode.on && mode.otherModesOn
+                && mode.offStatus === 'Overlay is off in this mode' && mode.switchWidth === 26),
+            'Gallery switches submit independent values and immediately update the selected preview');
             const photoMode = await evaluate(`(() => {
                 const root = document.querySelector('[data-description-overlay-editor="photo"]');
                 root.querySelector('[data-description-overlay-preview-mode]').value='lightbox';
@@ -147,6 +191,14 @@ try {
                 field.dispatchEvent(new Event('change', {bubbles: true}));
             })()`);
             await capture('disabled-comparison');
+            const reset = await evaluate(`(() => {
+                const root = document.querySelector('[data-description-overlay-editor=photo]');
+                root.querySelector('[data-description-overlay-reset]').click();
+                const modeValues = Array.from(root.querySelectorAll('.description-overlay-modes select'), select => select.value);
+                return {modeValues, showing: !root.querySelector('[data-description-overlay-target]').hidden};
+            })()`);
+            assert.deepEqual(reset, {modeValues: ['', '', ''], showing: true},
+                'Reset restores independent gallery inheritance and the inherited preview immediately');
             await evaluate(`(() => {
                 const form = document.querySelector('[data-description-overlay-editor="photo"]').closest('form');
                 const field = form.querySelector('[name="description"]');
@@ -158,9 +210,11 @@ try {
                 candidateSha,
                 captures,
             }, null, 2) + '\n');
+            await evaluate("document.querySelector('#results').textContent = 'BROWSER PASS Admin overlay layout, switches and inheritance'");
         },
     });
     assert.equal(exitCode, 0, String(result));
+    assert.match(result, /^BROWSER PASS /, 'Admin fixture reached its completed state');
     console.log('PASS production Admin description overlay screenshots: ' + evidenceDirectory);
 } finally {
     await new Promise(resolve => server.close(resolve));

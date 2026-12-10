@@ -2467,4 +2467,6 @@ return [
     'admin.logs.export_queue_unavailable' => "Den fullständiga exporten kunde inte köas. Försök igen.",
     'admin.logs.actions.export_session_expired' => "Din administratörssession har gått ut. Logga in igen och försök exportera på nytt.",
     'admin.logs.export_zip_too_large' => "ZIP-filen överskrider storleksgränsen för en begäran. Starta en fullständig TXT-export eller ladda ned en diagnostisk sammanställning med stickprov.",
+    'lightbox.help_label' => 'Visa kontroller och bildbeskrivning',
+    'admin.gallery_editor.description_overlay.mode_disabled' => 'Textöverlägget är avstängt i det här läget',
 ];

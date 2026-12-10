@@ -677,12 +677,6 @@
     min-width: 1.9rem;
     padding: 0.15rem 0.35rem;
 }
-.lightbox-description {
-    max-width: min(52rem, 100%);
-    margin: 0;
-    color: rgba(255, 253, 248, 0.9);
-    overflow-wrap: anywhere;
-}
 .lightbox-toolbar {
     display: flex;
     gap: 0.5rem;

@@ -397,12 +397,10 @@
     justify-items: center;
     max-width: min(58rem, 100%);
 }
-.lightbox-meta h2,
-.lightbox-description {
+.lightbox-meta h2 {
     margin: 0;
 }
-.lightbox-meta h2[hidden],
-.lightbox-description[hidden] {
+.lightbox-meta h2[hidden] {
     display: none !important;
 }
 .lightbox figure {
@@ -493,6 +491,7 @@
     inset: 0;
     z-index: 2;
     display: grid;
+    container-type: size;
     padding: max(1rem, env(safe-area-inset-top))
         max(1rem, env(safe-area-inset-right))
         max(1rem, env(safe-area-inset-bottom))
@@ -519,7 +518,9 @@
     justify-items: end;
 }
 .description-overlay-text {
-    display: block;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
     max-width: min(92%, 52rem);
     max-height: min(60%, 15rem);
     overflow: hidden;
@@ -528,6 +529,7 @@
     font-family: system-ui, sans-serif;
     font-size: clamp(16px, var(--description-overlay-size, 32px), 64px);
     font-size: clamp(16px, min(var(--description-overlay-size, 32px), 6vw), 64px);
+    font-size: clamp(14px, min(var(--description-overlay-size, 32px), 7cqi, 16cqb, 6vw), 64px);
     font-weight: var(--description-overlay-weight, 600);
     line-height: 1.2;
     text-align: center;
@@ -580,32 +582,22 @@
             color-mix(in srgb, var(--description-overlay-shadow-color, #000)
                 calc(var(--description-overlay-shadow-strength, 0.45) * 100%), transparent);
 }
-.lightbox:is(.is-fullscreen, .is-mobile-fullscreen) .description-overlay[data-position^="bottom"] {
-    padding-bottom: max(4.5rem, env(safe-area-inset-bottom));
+.lightbox:is(.is-fullscreen, .is-mobile-fullscreen)
+.description-overlay[data-position^="bottom"] .description-overlay-text {
+    margin-bottom: min(3.5rem, 15cqb);
 }
-.lightbox:is(.is-fullscreen, .is-mobile-fullscreen) .description-overlay[data-position^="top"] {
-    padding-top: max(4.5rem, env(safe-area-inset-top));
-}
-.lightbox-description.is-description-visually-hidden {
-    position: absolute !important;
-    width: 1px !important;
-    height: 1px !important;
-    padding: 0 !important;
-    margin: -1px !important;
-    overflow: hidden !important;
-    clip: rect(0, 0, 0, 0) !important;
-    white-space: nowrap !important;
-    border: 0 !important;
+.lightbox:is(.is-fullscreen, .is-mobile-fullscreen)
+.description-overlay[data-position^="top"] .description-overlay-text {
+    margin-top: min(3.5rem, 15cqb);
 }
 @media (max-height: 500px) {
-    .lightbox:is(.is-fullscreen, .is-mobile-fullscreen) .description-overlay[data-position^="bottom"] {
-        padding-bottom: max(2.5rem, env(safe-area-inset-bottom));
+    .lightbox:is(.is-fullscreen, .is-mobile-fullscreen)
+    .description-overlay[data-position^="bottom"] .description-overlay-text {
+        margin-bottom: min(1.5rem, 15cqb);
     }
-    .lightbox:is(.is-fullscreen, .is-mobile-fullscreen) .description-overlay[data-position^="top"] {
-        padding-top: max(2.5rem, env(safe-area-inset-top));
-    }
-    .description-overlay-text {
-        max-height: min(60%, 15rem);
+    .lightbox:is(.is-fullscreen, .is-mobile-fullscreen)
+    .description-overlay[data-position^="top"] .description-overlay-text {
+        margin-top: min(1.5rem, 15cqb);
     }
 }
 

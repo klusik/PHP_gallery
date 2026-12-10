@@ -2479,4 +2479,6 @@ return [
     'admin.logs.export_queue_unavailable' => "Der vollständige Export konnte nicht eingeplant werden. Bitte erneut versuchen.",
     'admin.logs.actions.export_session_expired' => "Ihre Admin-Sitzung ist abgelaufen. Melden Sie sich erneut an und starten Sie den Export noch einmal.",
     'admin.logs.export_zip_too_large' => "Die ZIP-Datei überschreitet das Limit für eine Anfrage. Starten Sie einen vollständigen TXT-Export oder laden Sie eine Diagnoseübersicht mit Stichproben herunter.",
+    'lightbox.help_label' => 'Steuerung und Fotobeschreibung anzeigen',
+    'admin.gallery_editor.description_overlay.mode_disabled' => 'Die Texteinblendung ist in diesem Modus aus',
 ];

@@ -468,13 +468,13 @@ function view_render_lightbox(array $viewModel): void
             . '<button type="button" class="lightbox-map-button" data-lightbox-map hidden>&#128205; '
             . e(t('lightbox.map', 'Map'))
             . '</button><button type="button" class="lightbox-help-button" data-lightbox-action="help" aria-expanded="false" aria-label="'
-            . e(t('lightbox.help_label', 'Show keyboard shortcuts'))
+            . e(t('lightbox.help_label', 'Show controls and photo description'))
             . '" title="'
-            . e(t('lightbox.help_label', 'Show keyboard shortcuts'))
+            . e(t('lightbox.help_label', 'Show controls and photo description'))
             . '">?</button>'
             . $viewerFavouriteHtml
             . $votePanelHtml
-            . '</div><h2 data-lightbox-title></h2><p class="lightbox-description" data-lightbox-description></p><p class="lightbox-source-gallery" data-lightbox-source-gallery data-source-gallery-label="'
+            . '</div><h2 data-lightbox-title></h2><p class="lightbox-source-gallery" data-lightbox-source-gallery data-source-gallery-label="'
             . e(t('smart_gallery.source_gallery', 'Source gallery'))
             . '" hidden></p><div class="lightbox-help-panel" data-lightbox-help-panel hidden><strong>'
             . e(t('lightbox.help_title', 'Controls'))
@@ -482,7 +482,8 @@ function view_render_lightbox(array $viewModel): void
             . e($helpShortcuts)
             . '</span><div class="lightbox-help-description" data-lightbox-help-description hidden><strong>'
             . e(t('lightbox.photo_description', 'Photo description'))
-            . '</strong><p data-lightbox-help-description-text></p></div></div></figcaption><div class="lightbox-map-split" data-lightbox-map-split hidden><button type="button" class="lightbox-map-split-close" data-lightbox-map-split-close aria-label="'
+            . '</strong><p id="lightbox-photo-description" data-lightbox-help-description-text></p>'
+            . '</div></div></figcaption><div class="lightbox-map-split" data-lightbox-map-split hidden><button type="button" class="lightbox-map-split-close" data-lightbox-map-split-close aria-label="'
             . e(t('lightbox.close_map_split', 'Close map split'))
             . '">'
             . e(t('lightbox.close_map', 'Close map'))

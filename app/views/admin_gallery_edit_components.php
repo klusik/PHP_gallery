@@ -934,7 +934,112 @@ function view_admin_description_overlay_format_value(
 }
 
 /**
- * Render the configurable description overlay controls and shared-renderer preview.
+ * Render a gallery mode or effect switch, or the corresponding photo override.
+ *
+ * @param array{prefix:string,values:array<string,mixed>,
+ *     inherited:array<string,mixed>|null,labels:array<string,string>} $form
+ *     Form prefix, editable values, optional inherited values and labels.
+ * @param string $field Overlay field key.
+ * @param string $fallback English field label.
+ * @return void Emit a switch or an Inherit/Show/Hide select.
+ */
+function view_render_admin_description_overlay_boolean(
+    array $form,
+    string $field,
+    string $fallback,
+): void {
+    $labels = $form['labels'];
+    $label = e(view_admin_description_overlay_label($field, $fallback, $labels));
+    $name = e($form['prefix'] . '[' . $field . ']');
+    $fieldAttribute = ' data-description-overlay-field="' . e($field) . '"';
+    $value = $form['values'][$field] ?? null;
+    if ($form['inherited'] !== null) {
+        $inherit = view_admin_description_overlay_label('inherit', 'Inherit', $labels);
+        $inherited = view_admin_description_overlay_format_value(
+            $field,
+            (bool) ($form['inherited'][$field] ?? false),
+            $labels,
+        );
+        echo '<label class="description-overlay-field">' . $label . '<select name="'
+            . $name . '"' . $fieldAttribute . '><option value=""'
+            . ($value === null ? ' selected' : '') . '>'
+            . e($inherit . ' · ' . $inherited)
+            . '</option><option value="1"' . ($value === true ? ' selected' : '')
+            . '>' . e(view_admin_description_overlay_label('show', 'Show', $labels))
+            . '</option><option value="0"' . ($value === false ? ' selected' : '')
+            . '>' . e(view_admin_description_overlay_label('hide', 'Hide', $labels))
+            . '</option></select></label>';
+        return;
+    }
+    echo '<input type="hidden" name="' . $name . '" value="0">'
+        . '<label class="description-overlay-switch">'
+        . '<input type="checkbox" class="ui-switch" role="switch" name="'
+        . $name . '" value="1"' . $fieldAttribute
+        . (!empty($value) ? ' checked' : '') . '><span>'
+        . $label . '</span></label>';
+}
+
+/**
+ * Render a bounded numeric overlay control with its localized label and unit.
+ *
+ * @param array{prefix:string,values:array<string,mixed>,
+ *     inherited:array<string,mixed>|null,labels:array<string,string>} $form
+ *     Form prefix, editable values, optional inherited values and labels.
+ * @param string $field Overlay field key.
+ * @param array{int,int,int,string,string} $bounds Minimum, maximum, step,
+ *     fallback English label and CSS unit (empty for unitless values).
+ * @return void Emit a number input with an inherited placeholder for photos.
+ */
+function view_render_admin_description_overlay_number(
+    array $form,
+    string $field,
+    array $bounds,
+): void {
+    [$min, $max, $step, $fallback, $unit] = $bounds;
+    $inherited = $form['inherited'];
+    $value = $form['values'][$field] ?? ($inherited === null ? $min : '');
+    echo '<label class="description-overlay-field"><span>'
+        . e(view_admin_description_overlay_label($field, $fallback, $form['labels']))
+        . ($unit !== '' ? ' <small class="muted">' . e($unit) . '</small>' : '')
+        . '</span><input type="number" name="' . e($form['prefix'] . '[' . $field . ']')
+        . '" min="' . $min . '" max="' . $max . '" step="' . $step . '" value="'
+        . e((string) $value) . '"' . ($inherited !== null
+            ? ' placeholder="' . e((string) ($inherited[$field] ?? '')) . '"'
+            : '') . ' data-description-overlay-field="' . e($field) . '"></label>';
+}
+
+/**
+ * Render a gallery color picker or a photo's optional hex color override.
+ *
+ * @param array{prefix:string,values:array<string,mixed>,
+ *     inherited:array<string,mixed>|null,labels:array<string,string>} $form
+ *     Form prefix, editable values, optional inherited values and labels.
+ * @param string $field Overlay field key.
+ * @param string $fallback English field label.
+ * @param string $default Default six-digit hex color including its hash prefix.
+ * @return void Emit a color input or an inheritable photo text field.
+ */
+function view_render_admin_description_overlay_color(
+    array $form,
+    string $field,
+    string $fallback,
+    string $default,
+): void {
+    $inherited = $form['inherited'];
+    $value = $form['values'][$field] ?? ($inherited === null ? $default : '');
+    echo '<label class="description-overlay-field">'
+        . e(view_admin_description_overlay_label($field, $fallback, $form['labels']))
+        . '<input type="'
+        . ($inherited === null ? 'color' : 'text') . '" name="'
+        . e($form['prefix'] . '[' . $field . ']') . '" value="' . e((string) $value)
+        . '"' . ($inherited !== null
+            ? ' pattern="#[0-9A-Fa-f]{6}" maxlength="7" placeholder="'
+                . e((string) ($inherited[$field] ?? $default)) . '"'
+            : '') . ' data-description-overlay-field="' . e($field) . '"></label>';
+}
+
+/**
+ * Render independent gallery switches or inherited photo choices with a live overlay preview.
  *
  * @param array<string,mixed> $model Prepared overlay values, effective values,
  *     labels, preview image URL and preview description.
@@ -974,7 +1079,7 @@ function view_render_admin_description_overlay_editor(
         ?? $model['description_overlay_preview_image_url']
         ?? ''
     );
-    if ($previewImage === '') {
+    if ($owner !== 'photo' && trim($previewDescription) === '') {
         $previewDescription = view_admin_description_overlay_label(
             'sample_caption',
             'A quiet moment, preserved in light.',
@@ -983,11 +1088,91 @@ function view_render_admin_description_overlay_editor(
     }
     $sources = (array) ($overlay['sources'] ?? $model['description_overlay_sources'] ?? []);
     $encodeFlags = JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP;
+    $form = [
+        'prefix' => $prefix,
+        'values' => $owner === 'photo' ? $overrides : $values,
+        'inherited' => $owner === 'photo' ? $baselineConfig : null,
+        'labels' => $labels,
+    ];
 
     echo '<section class="description-overlay-editor" data-description-overlay-editor="'
         . e($owner) . '"><header class="description-overlay-editor-head"><h3>'
         . e(view_admin_description_overlay_label('title', 'Description overlay', $labels))
-        . '</h3></header><div class="description-overlay-editor-layout">';
+        . '</h3></header><div class="description-overlay-editor-layout">'
+        . '<div class="description-overlay-controls">';
+
+    echo '<fieldset class="description-overlay-modes"><legend>'
+        . e(view_admin_description_overlay_label('modes', 'Viewer modes', $labels))
+        . '</legend><div class="description-overlay-mode-options">';
+    foreach ([
+        'slideshow' => 'Slideshow',
+        'fullscreen' => 'Fullscreen',
+        'lightbox' => 'Lightbox',
+    ] as $field => $fallback) {
+        view_render_admin_description_overlay_boolean($form, $field, $fallback);
+    }
+    echo '</div></fieldset><div class="description-overlay-basic">'
+        . '<div class="description-overlay-choices">';
+    $selects = [
+        'font' => ['sans' => 'Sans', 'serif' => 'Serif', 'mono' => 'Monospace'],
+        'position' => array_combine(
+            ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right'],
+            ['Top left', 'Top center', 'Top right', 'Bottom left', 'Bottom center', 'Bottom right'],
+        ),
+        'align' => ['left' => 'Left', 'center' => 'Center', 'right' => 'Right'],
+    ];
+    foreach ($selects as $field => $options) {
+        $value = $owner === 'photo' ? ($overrides[$field] ?? null) : ($values[$field] ?? '');
+        $fieldLabelKey = $field === 'font' ? 'typeface' : $field;
+        echo '<label class="description-overlay-field">'
+            . e(view_admin_description_overlay_label($fieldLabelKey, ucfirst($field), $labels))
+            . '<select name="'
+            . e($prefix . '[' . $field . ']') . '" data-description-overlay-field="'
+            . e($field) . '">';
+        if ($owner === 'photo') {
+            echo '<option value=""' . ($value === null ? ' selected' : '') . '>'
+                . e(view_admin_description_overlay_label('inherit', 'Inherit', $labels)) . ' · '
+                . e(view_admin_description_overlay_format_value($field, $baselineConfig[$field] ?? '', $labels))
+                . '</option>';
+        }
+        foreach ($options as $option => $optionLabel) {
+            $optionKey = $field === 'position'
+                ? 'position_' . str_replace('-', '_', (string) $option)
+                : ($field === 'align' ? 'align_' . $option : $field . '_' . $option);
+            echo '<option value="' . e((string) $option) . '"'
+                . ($value === $option ? ' selected' : '') . '>'
+                . e(view_admin_description_overlay_label($optionKey, $optionLabel, $labels)) . '</option>';
+        }
+        echo '</select></label>';
+    }
+    echo '</div><div class="description-overlay-text-settings">';
+    $numeric = [
+        'size' => [16, 64, 1, 'Size', 'px'],
+        'weight' => [300, 800, 100, 'Weight', ''],
+        'opacity' => [0, 100, 1, 'Text opacity', '%'],
+        'outline_width' => [0, 4, 1, 'Outline width', 'px'],
+        'shadow_blur' => [0, 24, 1, 'Shadow blur', 'px'],
+        'shadow_strength' => [0, 100, 1, 'Shadow strength', '%'],
+    ];
+    foreach (['size', 'weight', 'opacity'] as $field) {
+        view_render_admin_description_overlay_number($form, $field, $numeric[$field]);
+    }
+    view_render_admin_description_overlay_color($form, 'color', 'Text color', '#ffffff');
+    echo '</div></div><details class="description-overlay-advanced"><summary>'
+        . e(view_admin_description_overlay_label('advanced_effects', 'Advanced effects', $labels))
+        . '</summary><div class="description-overlay-effects">';
+    echo '<div>';
+    view_render_admin_description_overlay_boolean($form, 'outline', 'Outline');
+    echo '<div class="description-overlay-style-grid" data-effect-dependency="outline">';
+    view_render_admin_description_overlay_color($form, 'outline_color', 'Outline color', '#000000');
+    view_render_admin_description_overlay_number($form, 'outline_width', $numeric['outline_width']);
+    echo '</div></div><div>';
+    view_render_admin_description_overlay_boolean($form, 'shadow', 'Soft shadow');
+    echo '<div class="description-overlay-style-grid" data-effect-dependency="shadow">';
+    view_render_admin_description_overlay_color($form, 'shadow_color', 'Shadow color', '#000000');
+    view_render_admin_description_overlay_number($form, 'shadow_blur', $numeric['shadow_blur']);
+    view_render_admin_description_overlay_number($form, 'shadow_strength', $numeric['shadow_strength']);
+    echo '</div></div></div></details>';
     if ($owner === 'photo') {
         echo '<details class="description-overlay-effective"><summary>'
             . e(view_admin_description_overlay_label('effective_values', 'Effective values', $labels))
@@ -1009,150 +1194,15 @@ function view_render_admin_description_overlay_editor(
                 . ' <span class="muted">· ' . e(view_admin_description_overlay_label($sourceKey, ucfirst($source), $labels))
                 . '</span></dd></div>';
         }
-        echo '</dl></details>';
+        echo '</dl></details>'
+            . '<button type="button" class="description-overlay-reset" data-description-overlay-reset>'
+            . e(view_admin_description_overlay_label('reset_all', 'Reset photo overrides', $labels))
+            . '</button>';
     }
-    echo '<fieldset class="description-overlay-modes"><legend>'
-        . e(view_admin_description_overlay_label('modes', 'Viewer modes', $labels)) . '</legend>';
-    foreach ([
-        'slideshow' => 'Slideshow',
-        'fullscreen' => 'Fullscreen',
-        'lightbox' => 'Lightbox',
-    ] as $field => $fallback) {
-        $value = $owner === 'photo' ? ($overrides[$field] ?? null) : ($values[$field] ?? false);
-        if ($owner === 'photo') {
-            echo '<label><span>' . e(view_admin_description_overlay_label($field, $fallback, $labels)) . '</span><select name="'
-                . e($prefix . '[' . $field . ']') . '" data-description-overlay-field="'
-                . e($field) . '"><option value=""'
-                . ($value === null ? ' selected' : '') . '>' . e(view_admin_description_overlay_label('inherit', 'Inherit', $labels))
-                . '</option><option value="1"' . ($value === true ? ' selected' : '')
-                . '>' . e(view_admin_description_overlay_label('show', 'Show', $labels)) . '</option><option value="0"'
-                . ($value === false ? ' selected' : '') . '>' . e(view_admin_description_overlay_label('hide', 'Hide', $labels))
-                . '</option></select></label>';
-        } else {
-            echo '<input type="hidden" name="' . e($prefix . '[' . $field . ']') . '" value="0">';
-            echo '<label class="description-overlay-check"><input type="checkbox" name="'
-                . e($prefix . '[' . $field . ']') . '" value="1" data-description-overlay-field="'
-                . e($field) . '"' . (!empty($value) ? ' checked' : '') . '> '
-                . e(view_admin_description_overlay_label($field, $fallback, $labels)) . '</label>';
-        }
-    }
-    echo '</fieldset><div class="description-overlay-style-grid">';
-    $selects = [
-        'font' => ['sans' => 'Sans', 'serif' => 'Serif', 'mono' => 'Monospace'],
-        'position' => array_combine(
-            ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right'],
-            ['Top left', 'Top center', 'Top right', 'Bottom left', 'Bottom center', 'Bottom right'],
-        ),
-        'align' => ['left' => 'Left', 'center' => 'Center', 'right' => 'Right'],
-    ];
-    foreach ($selects as $field => $options) {
-        $value = $owner === 'photo' ? ($overrides[$field] ?? null) : ($values[$field] ?? '');
-        $fieldLabelKey = $field === 'font' ? 'typeface' : $field;
-        echo '<label>' . e(view_admin_description_overlay_label($fieldLabelKey, ucfirst($field), $labels)) . '<select name="'
-            . e($prefix . '[' . $field . ']') . '" data-description-overlay-field="'
-            . e($field) . '">';
-        if ($owner === 'photo') {
-            echo '<option value=""' . ($value === null ? ' selected' : '') . '>'
-                . e(view_admin_description_overlay_label('inherit', 'Inherit', $labels)) . ' · '
-                . e(view_admin_description_overlay_format_value($field, $effective[$field] ?? '', $labels)) . '</option>';
-        }
-        foreach ($options as $option => $optionLabel) {
-            $optionKey = $field === 'position'
-                ? 'position_' . str_replace('-', '_', (string) $option)
-                : ($field === 'align' ? 'align_' . $option : $field . '_' . $option);
-            echo '<option value="' . e((string) $option) . '"'
-                . ($value === $option ? ' selected' : '') . '>'
-                . e(view_admin_description_overlay_label($optionKey, $optionLabel, $labels)) . '</option>';
-        }
-        echo '</select></label>';
-    }
-    $numeric = [
-        'size' => [16, 64, 1, 'Size', 'px'],
-        'weight' => [300, 800, 100, 'Weight', ''],
-        'opacity' => [0, 100, 1, 'Text opacity', '%'],
-        'outline_width' => [0, 4, 1, 'Outline width', 'px'],
-        'shadow_blur' => [0, 24, 1, 'Shadow blur', 'px'],
-        'shadow_strength' => [0, 100, 1, 'Shadow strength', '%'],
-    ];
-    foreach (array_slice($numeric, 0, 3, true) as $field => [$min, $max, $step, $fallback, $unit]) {
-        $value = $owner === 'photo' ? ($overrides[$field] ?? null) : ($values[$field] ?? $min);
-        $shown = $value === null ? '' : (string) $value;
-        echo '<label>' . e(view_admin_description_overlay_label($field, $fallback, $labels)) . ' <span class="muted">'
-            . e($unit) . '</span><input type="number" name="' . e($prefix . '[' . $field . ']')
-            . '" min="' . $min . '" max="' . $max . '" step="' . $step . '" value="'
-            . e($shown) . '"' . ($owner === 'photo'
-                ? ' placeholder="' . e((string) ($effective[$field] ?? '')) . '"'
-                : '') . ' data-description-overlay-field="' . e($field) . '"></label>';
-    }
-    foreach ([
-        'color' => ['Text color', '#ffffff'],
-    ] as $field => [$fallback, $default]) {
-        $value = $owner === 'photo' ? ($overrides[$field] ?? null) : ($values[$field] ?? $default);
-        echo '<label>' . e(view_admin_description_overlay_label($field, $fallback, $labels)) . '<input type="'
-            . ($owner === 'photo' ? 'text' : 'color') . '" name="'
-            . e($prefix . '[' . $field . ']') . '" value="' . e((string) ($value ?? ''))
-            . '"' . ($owner === 'photo'
-                ? ' pattern="#[0-9A-Fa-f]{6}" maxlength="7" placeholder="'
-                    . e((string) ($effective[$field] ?? $default)) . '"'
-                : '') . ' data-description-overlay-field="' . e($field) . '"></label>';
-    }
-    echo '</div><details class="description-overlay-advanced"><summary>'
-        . e(view_admin_description_overlay_label('advanced_effects', 'Advanced effects', $labels))
-        . '</summary><div class="description-overlay-style-grid">';
-    foreach (array_slice($numeric, 3, null, true) as $field => [
-        $min,
-        $max,
-        $step,
-        $fallback,
-        $unit,
-    ]) {
-        $value = $owner === 'photo' ? ($overrides[$field] ?? null) : ($values[$field] ?? $min);
-        $shown = $value === null ? '' : (string) $value;
-        $effect = str_starts_with($field, 'outline_') ? 'outline' : 'shadow';
-        echo '<label data-effect-dependency="' . e($effect) . '">'
-            . e(view_admin_description_overlay_label($field, $fallback, $labels)) . ' <span class="muted">'
-            . e($unit) . '</span><input type="number" name="' . e($prefix . '[' . $field . ']')
-            . '" min="' . $min . '" max="' . $max . '" step="' . $step . '" value="'
-            . e($shown) . '"' . ($owner === 'photo'
-                ? ' placeholder="' . e((string) ($effective[$field] ?? '')) . '"'
-                : '') . ' data-description-overlay-field="' . e($field) . '"></label>';
-    }
-    foreach ([
-        'outline_color' => ['Outline color', '#000000'],
-        'shadow_color' => ['Shadow color', '#000000'],
-    ] as $field => [$fallback, $default]) {
-        $value = $owner === 'photo' ? ($overrides[$field] ?? null) : ($values[$field] ?? $default);
-        $effect = $field === 'outline_color' ? 'outline' : 'shadow';
-        echo '<label data-effect-dependency="' . e($effect) . '">'
-            . e(view_admin_description_overlay_label($field, $fallback, $labels)) . '<input type="'
-            . ($owner === 'photo' ? 'text' : 'color') . '" name="'
-            . e($prefix . '[' . $field . ']') . '" value="' . e((string) ($value ?? ''))
-            . '"' . ($owner === 'photo'
-                ? ' pattern="#[0-9A-Fa-f]{6}" maxlength="7" placeholder="'
-                    . e((string) ($effective[$field] ?? $default)) . '"'
-                : '') . ' data-description-overlay-field="' . e($field) . '"></label>';
-    }
-    foreach (['outline' => 'Outline', 'shadow' => 'Soft shadow'] as $field => $fallback) {
-        $value = $owner === 'photo' ? ($overrides[$field] ?? null) : ($values[$field] ?? false);
-        if ($owner === 'photo') {
-            echo '<label>' . e(view_admin_description_overlay_label($field, $fallback, $labels)) . '<select name="'
-                . e($prefix . '[' . $field . ']') . '" data-description-overlay-field="'
-                . e($field) . '"><option value=""' . ($value === null ? ' selected' : '')
-                . '>' . e(view_admin_description_overlay_label('inherit', 'Inherit', $labels)) . '</option><option value="1"'
-                . ($value === true ? ' selected' : '') . '>' . e(view_admin_description_overlay_label('show', 'Show', $labels))
-                . '</option><option value="0"' . ($value === false ? ' selected' : '') . '>'
-                . e(view_admin_description_overlay_label('hide', 'Hide', $labels)) . '</option></select></label>';
-        } else {
-            echo '<input type="hidden" name="' . e($prefix . '[' . $field . ']') . '" value="0">';
-            echo '<label class="description-overlay-check"><input type="checkbox" name="'
-                . e($prefix . '[' . $field . ']') . '" value="1" data-description-overlay-field="'
-                . e($field) . '"' . (!empty($value) ? ' checked' : '') . '> '
-                . e(view_admin_description_overlay_label($field, $fallback, $labels)) . '</label>';
-        }
-    }
-    echo '</div></details><div class="description-overlay-preview-wrap"><label>'
+    echo '</div><div class="description-overlay-preview-wrap">'
+        . '<label class="description-overlay-field description-overlay-preview-mode"><span>'
         . e(view_admin_description_overlay_label('preview_mode', 'Preview mode', $labels))
-        . '<select data-description-overlay-preview-mode>'
+        . '</span><select data-description-overlay-preview-mode>'
         . '<option value="slideshow">' . e(view_admin_description_overlay_label('slideshow', 'Slideshow', $labels)) . '</option>'
         . '<option value="fullscreen">' . e(view_admin_description_overlay_label('fullscreen', 'Fullscreen', $labels)) . '</option>'
         . '<option value="lightbox">' . e(view_admin_description_overlay_label('lightbox', 'Lightbox', $labels)) . '</option>'
@@ -1169,13 +1219,11 @@ function view_render_admin_description_overlay_editor(
         echo '<div class="description-overlay-fixture" aria-hidden="true"></div>';
     }
     echo '<div class="description-overlay"'
-        . ' data-description-overlay-target aria-hidden="true"></div>'
+        . ' data-description-overlay-target hidden aria-hidden="true"></div>'
         . '</div><div class="muted" data-description-overlay-status data-empty-label="'
         . e(view_admin_description_overlay_label('empty', 'No photo description to preview', $labels))
+        . '" data-disabled-label="'
+        . e(view_admin_description_overlay_label('mode_disabled', 'Overlay is off in this mode', $labels))
         . '" aria-live="polite"></div>';
-        if ($owner === 'photo') {
-        echo '<button type="button" class="description-overlay-reset" data-description-overlay-reset>'
-            . e(view_admin_description_overlay_label('reset_all', 'Reset photo overrides', $labels)) . '</button>';
-    }
     echo '</div></div></section>';
 }

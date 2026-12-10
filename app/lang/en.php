@@ -2580,4 +2580,6 @@ return [
     'admin.logs.export_queue_unavailable' => "Unable to queue the complete export. Please try again.",
     'admin.logs.actions.export_session_expired' => "Your Admin session ended. Sign in again and retry the export.",
     'admin.logs.export_zip_too_large' => "The ZIP exceeds the size limit for one request. Start a complete TXT export or download a sampled diagnostic summary.",
+    'lightbox.help_label' => 'Show controls and photo description',
+    'admin.gallery_editor.description_overlay.mode_disabled' => 'Overlay is off in this mode',
 ];

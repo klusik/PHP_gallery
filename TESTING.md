@@ -11602,6 +11602,20 @@ that assumed `PHPSESSID` without verifying the configured cookie name does not
 qualify same-session behavior; fresh no-cookie cohorts remain independently
 assessable.
 
+## Photo description overlay regressions
+
+The existing Admin and public Chromium owners render the production views
+with their stylesheet sets. The editor fixture checks one-row basic fields
+on wide panels, wrapping on narrow panels inside a desktop viewport, and
+stacking on mobile. It checks all three gallery switch values in the form
+and verifies that resetting photo overrides restores the inherited preview.
+
+The public fixture checks caption geometry against the visible photograph,
+exact photo identity, and a photo with only fullscreen enabled. It covers
+HUD dismissal, slideshow precedence, return to lightbox, and access to the
+complete description through Help even when the overlay is off. Captures
+remain in the existing `photo-description-overlays` evidence directory.
+
 ## Owned browser fixture reliability
 
 All repository headless Chromium owners share

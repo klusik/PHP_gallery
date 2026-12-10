@@ -136,6 +136,13 @@ and width devoted to the task. Inspect gaps, alignment, decoration, the narrow
 layout and focus behavior. Verify computed contrast and typography using the
 served application styles and the saved light and dark Theme settings.
 
+In the gallery Display tab, the Description overlay section uses the same
+group surface and native switches as the surrounding settings. Keep the
+basic style controls on one row when they fit. The preview places its mode
+selector beside the label. Stack the controls and preview by the editor's
+available width. Group outline and shadow with their own settings inside the
+advanced disclosure.
+
 ## Gallery inventory controls
 
 Show an indeterminate, accessible activity cue while the deferred Galleries

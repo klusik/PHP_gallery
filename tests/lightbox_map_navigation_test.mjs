@@ -167,6 +167,8 @@ function fixture() {
          * @return {void} Keeps this navigation fixture limited to order ownership.
          */
         updateLightboxCounters() {},
+        // Caption rendering is covered by the browser fixture.
+        updateLightboxDescriptionOverlay: () => {},
         document: {
             querySelectorAll: selector => selector === '[data-lightbox-image]' ? [visible] : [],
             querySelector: selector => selector === '[data-lightbox-config]'

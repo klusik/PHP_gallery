@@ -594,7 +594,8 @@ export function setupAdminGalleryCompactEditor() {
 
 /**
  * Update the editor preview through the shared public description renderer.
- * Empty photo fields inherit their prepared effective values until saved.
+ * Empty photo fields inherit the prepared gallery values. The preview reports
+ * when the selected viewer mode is disabled or the photo has no description.
  * @return {void} Bind each mounted gallery/photo form once and refresh its preview.
  */
 function setupDescriptionOverlayEditors() {
@@ -685,7 +686,7 @@ function setupDescriptionOverlayEditors() {
                         status.dataset.emptyLabel
                         || 'Enter a description to preview the overlay.',
                     )
-                    : '';
+                    : target.hidden ? String(status.dataset.disabledLabel || '') : '';
             }
         };
 
@@ -697,7 +698,6 @@ function setupDescriptionOverlayEditors() {
         }
         root.closest('form')?.querySelector('[name="description"]')
             ?.addEventListener('input', update);
-        modeSelect?.addEventListener('change', update);
         root.querySelector('[data-description-overlay-reset]')?.addEventListener('click', () => {
             for (const control of root.querySelectorAll('[data-description-overlay-field]')) {
                 if (control instanceof HTMLInputElement) control.value = '';

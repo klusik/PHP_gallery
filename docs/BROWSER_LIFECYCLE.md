@@ -4,23 +4,24 @@
 
 The shared lightbox renders the existing photo description as a transparent,
 non-interactive text layer. Empty descriptions produce no layer. Text is
-inserted through safe text APIs and keeps meaningful line breaks; the overlay
-does not replace the existing metadata description surface or intercept viewer
-input. Style values come from the normalized, bounded configuration and are
-applied through allowlisted semantic classes/variables.
+inserted through safe text APIs and keeps meaningful line breaks. The overlay
+stays within the visible part of the photograph during zoom and pan. It
+remains visible when the fullscreen controls hide, and pointer input passes
+through it to the viewer. Style values come from bounded configuration and
+use allowlisted classes and CSS variables.
 
-When an overlay is visible, the viewer's `?` Help control exposes the complete
-current photo description in the Controls panel. Opening that panel temporarily
-removes the image overlay and makes the existing in-viewer description
-visually hidden, avoiding duplicate captions while keeping the full text
-available for long descriptions. Closing Help restores the overlay for the
-current photo and mode.
+The viewer's `?` control exposes the complete current photo description in
+the Controls panel in every mode. While that panel is open, it holds the HUD
+visible and temporarily hides the overlay to avoid duplicate captions.
+Closing Help restores any enabled overlay. While the caption is on the
+photo, the viewer exposes the full text as the stage's accessible description.
 
 Gallery presentation can opt in independently for slideshow, manual fullscreen,
 and ordinary lightbox; all are disabled by default. When modes overlap,
 slideshow wins, followed by manual fullscreen, then ordinary lightbox. The
-shared viewer resolves this against the current mode on each transition. Each
-field uses an explicit photo override first, then the active presentation
+shared viewer resolves this against the current mode on each transition. An
+ordinary mobile lightbox uses the lightbox setting in its automatic viewport
+shell. Each field uses an explicit photo override, then the active presentation
 gallery setting, then the safe default. A sparse photo document preserves
 inheritance and explicit false values. The overlay follows the current image
 identity/generation and existing transition lifecycle, so stale descriptions do

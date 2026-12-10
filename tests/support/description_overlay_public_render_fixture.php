@@ -44,6 +44,8 @@ namespace Gallery\Views {
     }
 }
 namespace {
+    require_once dirname(__DIR__, 2) . '/app/controllers/shared_layout.php';
+    require_once dirname(__DIR__, 2) . '/app/services/gallery_lightbox_mode.php';
     require_once dirname(__DIR__, 2) . '/app/views/public_gallery_lightbox.php';
     $brightBytes = file_get_contents(
         dirname(__DIR__) . '/fixtures/description-overlay-photos/nasa-frozen-lake.jpg',
@@ -79,14 +81,20 @@ namespace {
             'description' => " \n  ", 'config' => $base],
         ['identity' => 'markup-description', 'id' => 503, 'kind' => 'gallery', 'src' => $bright,
             'description' => '<img src=x onerror=alert(1)> & description', 'config' => $base],
+        ['identity' => 'fullscreen-only-photo', 'id' => 504, 'kind' => 'gallery', 'src' => $dark,
+            'description' => 'The Alps in manual fullscreen.',
+            'config' => \Gallery\Services\description_overlay_resolve(
+                ['description_overlay' => array_replace($base, ['fullscreen' => false])],
+                ['version' => 1, 'fields' => [
+                    'slideshow' => false, 'fullscreen' => true, 'lightbox' => false,
+                ]],
+            )['config']],
     ];
     ?><!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <link rel="stylesheet" href="/public/assets/styles/base.css">
-    <link rel="stylesheet" href="/public/assets/styles/public.css">
-    <link rel="stylesheet" href="/public/assets/styles/lightbox.css">
-    <link rel="stylesheet" href="/public/assets/styles/ui-button.css">
-    <link rel="stylesheet" href="/public/assets/styles/ui-switch.css">
+    <?php foreach (\Gallery\Controllers\shared_layout_public_stylesheet_files() as $asset): ?>
+    <link rel="stylesheet" href="/public/<?= \Gallery\Core\e($asset) ?>">
+    <?php endforeach; ?>
     <link rel="stylesheet" href="/public/assets/styles/mobile-gallery.css">
     </head><body class="public-page"><pre id="results">RUNNING</pre><div data-lightbox-config data-lightbox-total="<?= count($rows) ?>" data-lightbox-window-size="12"></div><main id="cards">
     <?php foreach ($rows as $index => $row):
@@ -104,7 +112,7 @@ namespace {
     <?php endforeach; ?></main>
     <?php \Gallery\Views\view_render_lightbox(['slideshow_allowed' => true, 'presentation' => ['autoplay' => false, 'music' => false]]); ?>
     <script type="module">
-    import {setupGalleryLightbox, teardownGalleryLightbox} from '/public/assets/gallery-modules/lightbox.js?v=20261210-description-overlay-v1';
+    import {setupGalleryLightbox, teardownGalleryLightbox} from '/public/assets/gallery-modules/lightbox.js?v=20261210-description-overlay-v2';
     window.__overlayErrors = [];
     window.addEventListener('error', event => window.__overlayErrors.push(String(event.message || event.target?.currentSrc || 'unknown error').slice(0, 140)));
     window.addEventListener('unhandledrejection', event => window.__overlayErrors.push(String(event.reason).slice(0, 140)));
