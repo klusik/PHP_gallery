@@ -224,11 +224,11 @@ function smart_gallery_presentation_master_status(): array
 /**
  * Normalize a stored or submitted Smart Gallery presentation document.
  *
- * @param array<string,int|bool|string|null>|string|null $value Stored JSON,
- *     scalar presentation overrides or absent input; unsupported values/keys
+ * @param array<string,int|bool|string|null|array<string,mixed>>|string|null $value Stored JSON,
+ *     presentation overrides, including the independent overlay document, or absent input; unsupported values/keys
  *     are discarded by their individual validation rules.
- * @return array<string,int|bool|string|null> Valid named dimensions, bounds,
- *     modes and feature flags; omitted entries inherit current defaults.
+ * @return array<string,int|bool|string|null|array<string,mixed>> Valid named dimensions,
+ *     bounds, modes, flags and optional overlay document; omitted entries inherit.
  */
 function smart_gallery_normalize_presentation(mixed $value): array
 {
@@ -250,6 +250,12 @@ function smart_gallery_normalize_presentation(mixed $value): array
         return [];
 
     $normalized = [];
+    if (array_key_exists('description_overlay', $value)) {
+        $normalized['description_overlay'] =
+            \Gallery\Services\description_overlay_normalize(
+                $value['description_overlay'],
+            );
+    }
     if (
         array_key_exists('grid_columns', $value)
         && $value['grid_columns'] !== null
@@ -420,7 +426,7 @@ function smart_gallery_presentation_preferences(array $gallery): array
 /** Return effective Smart Gallery presentation values after explicit overrides and runtime capability policy.
  *
  * @param array{presentation?:mixed,presentation_json?:mixed,...} $gallery Smart Gallery row or preview state with optional presentation overrides.
- * @return array{grid_columns:int,grid_rows:int,pagination_enabled:bool,thumbnail_min_size:int|null,thumbnail_max_size:int|null,thumbnail_rendering_mode:string,card_layout:string,breadcrumb_style:string,metadata_visible:bool,source_gallery_visible:bool,map_enabled:bool,lightbox_enabled:bool,lightbox_browsing_mode:string,slideshow_enabled:bool,music_enabled:bool,download_enabled:bool,voting_enabled:bool,source:'theme'|'smart_gallery',grid_columns_enabled:true,items_per_page:int,grid_source:'theme'|'smart_gallery'} Resolved presentation preferences with capability masters applied to map, lightbox, slideshow, download and voting flags.
+ * @return array{grid_columns:int,grid_rows:int,pagination_enabled:bool,thumbnail_min_size:int|null,thumbnail_max_size:int|null,thumbnail_rendering_mode:string,card_layout:string,breadcrumb_style:string,metadata_visible:bool,source_gallery_visible:bool,map_enabled:bool,lightbox_enabled:bool,lightbox_browsing_mode:string,slideshow_enabled:bool,music_enabled:bool,download_enabled:bool,voting_enabled:bool,source:'theme'|'smart_gallery',grid_columns_enabled:true,items_per_page:int,grid_source:'theme'|'smart_gallery',description_overlay?:array<string,mixed>} Resolved presentation preferences with capability masters applied to map, lightbox, slideshow, download and voting flags.
  */
 function smart_gallery_effective_presentation(array $gallery): array
 {
@@ -2099,9 +2105,47 @@ function smart_gallery_save(array $input, int $id = 0): array
         $rules,
         JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR,
     );
-    $presentationJson = smart_gallery_presentation_json(
-        $input['presentation'] ?? $input['presentation_json'] ?? [],
-    );
+    $presentationInput = $input['presentation']
+        ?? $input['presentation_json']
+        ?? [];
+    if (is_string($presentationInput)) {
+        $decodedPresentation = json_decode($presentationInput, true);
+        $presentationInput = is_array($decodedPresentation)
+            ? $decodedPresentation
+            : [];
+    }
+    if (!is_array($presentationInput)) $presentationInput = [];
+    $preservedOverlay = null;
+    $preserveStoredOverlay = false;
+    if ($id > 0 && !array_key_exists('description_overlay', $presentationInput)) {
+        $existing = \Gallery\Models\smart_gallery_model_find($id);
+        $storedPresentation = $existing['presentation_json'] ?? null;
+        if (is_string($storedPresentation)) {
+            $storedPresentation = json_decode($storedPresentation, true);
+        }
+        if (is_array($storedPresentation)
+            && array_key_exists('description_overlay', $storedPresentation)) {
+            // Preserve a legacy or malformed nested document on unrelated
+            // Smart Gallery edits; public resolution remains fail-safe.
+            $presentationInput['description_overlay'] =
+                $storedPresentation['description_overlay'];
+            $preservedOverlay = $storedPresentation['description_overlay'];
+            $preserveStoredOverlay = true;
+        }
+    }
+    $presentationJson = smart_gallery_presentation_json($presentationInput);
+    if ($preserveStoredOverlay) {
+        $presentationDocument = json_decode($presentationJson, true);
+        if (is_array($presentationDocument)) {
+            $presentationDocument['description_overlay'] = $preservedOverlay;
+            $presentationJson = json_encode(
+                $presentationDocument,
+                JSON_UNESCAPED_SLASHES
+                    | JSON_UNESCAPED_UNICODE
+                    | JSON_THROW_ON_ERROR,
+            );
+        }
+    }
     $now = now_sql();
     $id = \Gallery\Models\smart_gallery_model_save([
         'title' => $title,

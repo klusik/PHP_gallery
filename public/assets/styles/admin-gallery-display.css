@@ -6,11 +6,12 @@
  * Module Type: Stylesheet
  *
  * Purpose:
- *   Compact Display settings and the Identity route disclosure in the gallery editor.
+ *   Compact Display settings, description-overlay editor and Identity route disclosure.
  *
  * Responsibilities:
  *   - Style compact Display tab controls
  *   - Style the route disclosure within gallery Identity settings
+ *   - Style photo-first overlay controls and shared-renderer Admin previews
  *
  * Author:
  *   Rudolf Klusal
@@ -186,6 +187,168 @@
     border: 1px solid currentColor;
     border-radius: 2px;
     background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.description-overlay-editor {
+    column-span: all;
+    min-width: 0;
+    margin: .35rem 0 .65rem;
+    padding: .35rem .65rem .5rem;
+    border-bottom: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+    background: color-mix(in srgb, var(--panel) 30%, transparent);
+    color: var(--ink);
+}
+.description-overlay-editor-head h3 {
+    margin: 0;
+    font-size: .9rem;
+}
+.description-overlay-editor-head p {
+    margin: .15rem 0 .4rem;
+    font-size: .78rem;
+}
+.description-overlay-editor-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(220px, .75fr);
+    gap: .55rem .8rem;
+    align-items: start;
+}
+.description-overlay-editor :is(fieldset, label, select, input, button, summary) {
+    color: var(--ink);
+    font-size: .8rem;
+}
+.description-overlay-editor fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: .2rem 0;
+    border: 0;
+}
+.description-overlay-editor legend {
+    margin-bottom: .15rem;
+    font-weight: 650;
+}
+.description-overlay-modes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem .75rem;
+}
+.description-overlay-check {
+    display: inline-flex;
+    align-items: center;
+    min-height: 30px;
+    gap: .35rem;
+}
+.description-overlay-style-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .35rem .5rem;
+}
+.description-overlay-style-grid label,
+.description-overlay-preview-wrap > label {
+    display: grid;
+    min-width: 0;
+    gap: .12rem;
+    font-weight: 600;
+}
+.description-overlay-style-grid label[data-effect-dependency][hidden] {
+    display: none !important;
+}
+.description-overlay-editor :is(input:not([type="checkbox"]), select) {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    min-height: 30px;
+    padding: .2rem .35rem;
+    border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+    border-radius: min(var(--radius, 8px), 6px);
+    background: color-mix(in srgb, var(--panel) 42%, transparent);
+}
+.description-overlay-editor input[type="color"] {
+    min-height: 32px;
+    padding: .1rem;
+}
+.description-overlay-editor :is(input, select, button, summary):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+.description-overlay-reset {
+    justify-self: start;
+    min-height: 32px;
+    padding: .2rem .35rem;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--accent);
+    cursor: pointer;
+}
+.description-overlay-preview-wrap {
+    display: grid;
+    gap: .3rem;
+}
+.description-overlay-preview {
+    position: relative;
+    overflow: hidden;
+    min-height: 150px;
+    aspect-ratio: 4 / 3;
+    isolation: isolate;
+    background: color-mix(in srgb, var(--ink) 85%, var(--panel));
+}
+.description-overlay-preview > img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+.description-overlay-fixture {
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(ellipse at 73% 27%, color-mix(in srgb, #f8dca8 82%, transparent) 0 7%, transparent 25%),
+        linear-gradient(180deg, #7a9fbd 0 43%, #d2b798 63%, #526d65 64% 100%);
+}
+.description-overlay-fixture::after {
+    position: absolute;
+    inset: 43% 0 0;
+    background: linear-gradient(154deg, transparent 0 27%, #445f59 27.5% 43%, transparent 43.5%),
+        linear-gradient(24deg, #314b48 0 37%, transparent 37.5%);
+    content: "";
+}
+.description-overlay-preview .description-overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+.description-overlay-effective { grid-column: 1 / -1; }
+.description-overlay-effective summary { cursor: pointer; }
+.description-overlay-advanced {
+    grid-column: 1 / -1;
+    min-width: 0;
+}
+.description-overlay-advanced > summary {
+    min-height: 30px;
+    padding: .25rem 0;
+    color: var(--ink);
+    cursor: pointer;
+    font-weight: 650;
+}
+.description-overlay-effective dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: .15rem .6rem;
+    margin: .25rem 0;
+}
+.description-overlay-effective dl > div {
+    display: flex;
+    justify-content: space-between;
+    gap: .4rem;
+    border-bottom: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.description-overlay-effective dt { font-weight: 600; }
+.description-overlay-effective dd { margin: 0; text-align: right; }
+.description-overlay-editor [data-description-overlay-status]:empty { display: none; }
+@media (max-width: 700px) {
+    .description-overlay-editor-layout { grid-template-columns: 1fr; }
+    .description-overlay-style-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .description-overlay-reset { min-height: 44px; }
 }
 
 #admin-edit-display .admin-inline-help { position: relative; margin: 0; }

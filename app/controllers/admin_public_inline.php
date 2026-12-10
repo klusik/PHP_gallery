@@ -1151,6 +1151,41 @@ function cms_admin_edit_image(): void
             'visibility' => $visibility,
             'sort_order' => (int) $_POST['sort_order'],
         ];
+        if (array_key_exists('description_overlay_overrides', $_POST)) {
+            if (!\Gallery\Services\description_overlay_photo_schema_ready()) {
+                admin_panel_error_response(
+                    t(
+                        'admin.gallery_editor.description_overlay.migration',
+                        'Photo description overlay settings require the pending database migration.',
+                    ),
+                    503,
+                );
+                return;
+            }
+            try {
+                $overlayOverrides =
+                    \Gallery\Services\description_overlay_overrides_normalize(
+                        $_POST['description_overlay_overrides'],
+                        true,
+                    );
+            } catch (\InvalidArgumentException) {
+                admin_panel_error_response(
+                    t(
+                        'admin.gallery_editor.description_overlay.invalid',
+                        'One or more photo description overlay settings are invalid.',
+                    ),
+                    422,
+                );
+                return;
+            }
+            $hasPhotoOverrides = count(array_filter(
+                $overlayOverrides['fields'],
+                static fn(mixed $value): bool => $value !== null,
+            )) > 0;
+            $fields['description_overlay_json'] = $hasPhotoOverrides
+                ? json_encode($overlayOverrides, JSON_THROW_ON_ERROR)
+                : null;
+        }
         if ($smartGalleriesEnabled && isset($_POST['editorial_rating'])) {
             $rating = max(0, min(5, (int) $_POST['editorial_rating']));
             $fields['editorial_rating'] = $rating > 0 ? $rating : null;
@@ -1196,6 +1231,19 @@ function cms_admin_edit_image(): void
             'saved' => 1,
         ]));
     }
+    $overlayGallery = find_gallery((int) ($image['gallery_id'] ?? 0));
+    $overlayPresentation = \Gallery\Services\description_overlay_resolve(
+        $overlayGallery['presentation_json'] ?? null,
+        null,
+    );
+    $overlayEffective = \Gallery\Services\description_overlay_resolve(
+        $overlayGallery['presentation_json'] ?? null,
+        $image['description_overlay_json'] ?? null,
+    );
+    $overlayOverrides =
+        \Gallery\Services\description_overlay_overrides_normalize(
+            $image['description_overlay_json'] ?? null,
+        );
     $thumbnailBoundsReady = thumbnail_bounds_schema_ready();
     \Gallery\Views\view_render_admin_edit_image([
         'image' => $image,
@@ -1221,5 +1269,15 @@ function cms_admin_edit_image(): void
         'has_gps' => image_has_gps($image),
         'ai_metadata' => admin_image_ai_metadata_view_model($image),
         'form_model' => admin_gallery_form_view_model('image', $image),
+        'description_overlay' => [
+            'ready' => \Gallery\Services\description_overlay_photo_schema_ready(),
+            'baseline' => $overlayPresentation['config'],
+            'config' => $overlayEffective['config'],
+            'effective' => $overlayEffective['config'],
+            'overrides' => $overlayOverrides['fields'],
+            'sources' => $overlayEffective['sources'],
+            'preview_image_url' => thumbnail_url($image, 800),
+            'preview_description' => (string) ($image['description'] ?? ''),
+        ],
     ]);
 }

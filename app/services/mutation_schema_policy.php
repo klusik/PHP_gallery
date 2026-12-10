@@ -635,6 +635,7 @@ function gallery_migration_schema_status(): array
             'created_at',
             'updated_at',
             'thumbnail_source_identity_version',
+            'description_overlay_json',
         ],
     ]);
 }

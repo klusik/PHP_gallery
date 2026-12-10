@@ -262,6 +262,9 @@ function fixture() {
         enterLightboxFullscreen: () => Promise.resolve(true),
         consent, confirm,
         syncLightboxSlideshowControls: () => {},
+        // The extracted timing owner calls this unrelated live-viewer renderer
+        // to refresh the mode-gated caption after stopping the slideshow.
+        updateLightboxDescriptionOverlay: () => {},
         lightboxPresentationIntro: null, stageLink: null,
         quickTagPopover,
         performance: {now: () => 0},

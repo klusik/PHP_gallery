@@ -894,6 +894,7 @@ function gallery_trash_restorable_gallery_columns(): array
     return [
         'title',
         'description',
+        'description_overlay_json',
         'slug',
         'sort_order',
         'visibility',

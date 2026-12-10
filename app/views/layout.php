@@ -1220,6 +1220,8 @@ function view_render_footer(string $page = 'home', array $model = []): void
                 . '/public/assets/gallery-modules/lightbox-deferred.js',
             dirname(__DIR__, 2) . '/public/assets/gallery-modules/lightbox.js',
             dirname(__DIR__, 2)
+                . '/public/assets/gallery-modules/description-overlay-renderer.js',
+            dirname(__DIR__, 2)
                 . '/public/assets/gallery-modules/public-modal-lifecycle.js',
             dirname(__DIR__, 2)
                 . '/public/assets/gallery-modules/lightbox-navigation-lifecycle.js',
@@ -1265,6 +1267,8 @@ function view_render_footer(string $page = 'home', array $model = []): void
             dirname(__DIR__, 2)
                 . '/public/assets/gallery-modules/public-thumbnail-render-diagnostics.js',
             dirname(__DIR__, 2) . '/public/assets/gallery-modules/lightbox.js',
+            dirname(__DIR__, 2)
+                . '/public/assets/gallery-modules/description-overlay-renderer.js',
             dirname(__DIR__, 2)
                 . '/public/assets/gallery-modules/public-modal-lifecycle.js',
             dirname(__DIR__, 2)

@@ -543,6 +543,17 @@ function presentation_gallery_settings_schema_status(): array
     ]);
 }
 
+/** Inspect nullable per-image description overlay override storage.
+ * @return array{state:string,feature:string,requirements:list<array{state:string,object_type:string,table:string,object:string,error_code:string,diagnostic:string}>} Read/write schema state.
+ */
+function presentation_image_description_overlay_schema_status(): array
+{
+    return presentation_schema_tables_status(
+        'presentation.image_description_overlay',
+        ['images' => ['description_overlay_json']],
+    );
+}
+
 /**
  * Observe persistent short-link storage without guessing from failed queries.
  * @return array{state:string,feature:string,requirements:list<array{state:string,

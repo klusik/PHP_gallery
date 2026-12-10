@@ -45,7 +45,7 @@ require_once __DIR__ . '/gallery_edit_concurrency.php';
  * Persist semantic image editor fields and update the row timestamp.
  *
  * @param int $imageId Image identifier.
- * @param array{title?:string|null,description?:string|null,visibility?:string,
+ * @param array{title?:string|null,description?:string|null,description_overlay_json?:string|null,visibility?:string,
  *     sort_order?:int,editorial_rating?:int|null,nsfw_enabled?:int,
  *     thumbnail_min_size?:int|null,thumbnail_max_size?:int|null} $fields
  *     Semantic fields admitted by the existing image model.

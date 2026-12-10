@@ -277,6 +277,7 @@ function image_model_count_for_gallery(int $galleryId): int
  * @param array{
  *     title?:string|null,
  *     description?:string|null,
+ *     description_overlay_json?:string|null,
  *     visibility?:string,
  *     sort_order?:int,
  *     editorial_rating?:int|null,
@@ -299,6 +300,7 @@ function image_model_update_fields(
     $allowedColumns = [
         'title',
         'description',
+        'description_overlay_json',
         'visibility',
         'sort_order',
         'editorial_rating',
@@ -1376,6 +1378,7 @@ function image_model_migration_upsert(
         'filename',
         'title',
         'description',
+        'description_overlay_json',
         'content_language',
         'width',
         'height',

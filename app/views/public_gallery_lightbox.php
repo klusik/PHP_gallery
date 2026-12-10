@@ -83,6 +83,16 @@ function view_lightbox_image_data_attributes(array $viewModel): string
         ))
         . '"'
         : '';
+    $descriptionOverlay = $viewModel['description_overlay'] ?? null;
+    $descriptionOverlayAttribute = is_array($descriptionOverlay)
+        ? ' data-description-overlay="'
+            . e(json_encode(
+                $descriptionOverlay,
+                JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT
+                    | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
+            ))
+            . '"'
+        : '';
     $sourceGalleryTitle = trim(
         (string) ($viewModel['source_gallery_title'] ?? ''),
     );
@@ -124,6 +134,7 @@ function view_lightbox_image_data_attributes(array $viewModel): string
             . e((string) ($viewModel['preview_url'] ?? ''))
             . '"'
             . $qualityAttribute
+        . $descriptionOverlayAttribute
             . ' data-page-url="'
             . e((string) ($viewModel['page_url'] ?? ''))
             . '"'
@@ -441,7 +452,7 @@ function view_render_lightbox(array $viewModel): void
             ))
             . '" role="status" aria-live="polite" hidden><span class="lightbox-initial-loader-label" data-lightbox-initial-loader-label>'
             . e(t('lightbox.initial_loader', 'Preparing gallery...'))
-            . '</span><span class="lightbox-initial-loader-track" aria-hidden="true"><span class="lightbox-initial-loader-fill" data-lightbox-initial-loader-fill></span></span><span class="lightbox-initial-loader-count" data-lightbox-initial-loader-count></span></span><span class="lightbox-zoom-surface" data-lightbox-zoom-surface><img decoding="async" data-lightbox-img alt=""></span></button><div class="lightbox-strip" data-lightbox-strip aria-label="'
+            . '</span><span class="lightbox-initial-loader-track" aria-hidden="true"><span class="lightbox-initial-loader-fill" data-lightbox-initial-loader-fill></span></span><span class="lightbox-initial-loader-count" data-lightbox-initial-loader-count></span></span><span class="lightbox-zoom-surface" data-lightbox-zoom-surface><img decoding="async" data-lightbox-img alt=""><span class="description-overlay" data-lightbox-description-overlay hidden aria-hidden="true"></span></span></button><div class="lightbox-strip" data-lightbox-strip aria-label="'
             . e(t('lightbox.picture_strip_label', 'Nearby photos'))
             . '" hidden><div class="lightbox-strip-track" data-lightbox-strip-track></div></div><figcaption class="lightbox-meta"><div class="lightbox-toolbar"><span class="lightbox-counter" data-lightbox-counter></span>'
             . $zoomControlsHtml
@@ -469,7 +480,9 @@ function view_render_lightbox(array $viewModel): void
             . e(t('lightbox.help_title', 'Controls'))
             . '</strong><span>'
             . e($helpShortcuts)
-            . '</span></div></figcaption><div class="lightbox-map-split" data-lightbox-map-split hidden><button type="button" class="lightbox-map-split-close" data-lightbox-map-split-close aria-label="'
+            . '</span><div class="lightbox-help-description" data-lightbox-help-description hidden><strong>'
+            . e(t('lightbox.photo_description', 'Photo description'))
+            . '</strong><p data-lightbox-help-description-text></p></div></div></figcaption><div class="lightbox-map-split" data-lightbox-map-split hidden><button type="button" class="lightbox-map-split-close" data-lightbox-map-split-close aria-label="'
             . e(t('lightbox.close_map_split', 'Close map split'))
             . '">'
             . e(t('lightbox.close_map', 'Close map'))

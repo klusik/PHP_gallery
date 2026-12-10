@@ -220,6 +220,9 @@ $registry = [
 
     // Most PHP tests are self-contained. Keep only true environment exceptions here.
     'php_test_requirements' => [
+        'description_overlay_contract_test.php' => [
+            'reason' => 'Checks bounded overlay normalization, sparse inheritance, explicit false and reset resolution.',
+        ],
         'admin_log_archive_crash_recovery_test.php' => [
             'extensions' => ['pdo_mysql', 'zip'],
             'missing_status' => 'BLOCKED',
@@ -552,6 +555,24 @@ $registry = [
             'browser' => true,
             'php_argument' => true,
             'timeout' => 60,
+        ],
+        // Purpose: Capture responsive public description-overlay modes and editor preview.
+        // Type: integer. Units: seconds. Scope: one isolated Chromium candidate fixture.
+        // Consumers: central browser-map suite and retained browser diagnostics.
+        // Rationale: two production-rendered pages, seven deterministic viewport/state captures and cleanup fit within this bound.
+        'description_overlay_browser_test.mjs' => [
+            'browser' => true,
+            'php_argument' => true,
+            'timeout' => 150,
+        ],
+        // Purpose: Capture production lightbox mode and current-photo overlay behavior.
+        // Type: integer. Units: seconds. Scope: one isolated public-view Chromium fixture.
+        // Consumers: central browser-map suite and retained candidate screenshots.
+        // Rationale: seven mode/photo captures plus actual PHP view rendering and bounded teardown fit within this owner deadline.
+        'description_overlay_public_browser_test.mjs' => [
+            'browser' => true,
+            'php_argument' => true,
+            'timeout' => 150,
         ],
         'theme_media_browser_test.mjs' => [
             'browser' => true,
