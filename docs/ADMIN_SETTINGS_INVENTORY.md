@@ -161,8 +161,11 @@ searchable only within those contextual editors. Secret values are never copied
 into the registry; only a safe setting name and destination are indexed.
 
 Photo description overlays are also contextual editor settings. The physical
-gallery editor stores gallery presentation defaults; the photo editor stores
-only explicit per-photo field overrides. Gallery and photo values are not
+gallery editor stores gallery presentation defaults. The photo editor stores
+only explicit per-photo field overrides. In Display, the three independent
+switches share a compact row, with the basic style fields and live preview
+beside each other when the panel has room. The photo editor shows each mode's
+inherited value alongside Show and Hide. Gallery and photo values are not
 global Theme settings or searchable global registry entries. All three viewer
 modes are opt-in and default off. When several viewer modes are active, slideshow
 settings take precedence over manual fullscreen, which takes precedence over

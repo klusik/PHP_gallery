@@ -104,7 +104,22 @@ try {
                     const viewer=document.querySelector('[data-lightbox]');
                     const target=viewer.querySelector('[data-lightbox-description-overlay]');
                     const image=viewer.querySelector('[data-lightbox-img]');
+                    const text=target.querySelector('[data-description-overlay-text]');
+                    const frame=target.parentElement.getBoundingClientRect();
+                    const stage=viewer.querySelector('[data-lightbox-stage]');
+                    const stageRect=stage.getBoundingClientRect();
+                    const caption=text?.getBoundingClientRect();
+                    const insidePhoto=caption && caption.width > 0 && caption.height > 0
+                        && caption.left >= Math.max(frame.left, stageRect.left)
+                        && caption.right <= Math.min(frame.right, stageRect.right)
+                        && caption.top >= Math.max(frame.top, stageRect.top)
+                        && caption.bottom <= Math.min(frame.bottom, stageRect.bottom);
                     return {hidden:target.hidden,text:target.textContent,photo:image.dataset.lightboxImageId,
+                        expectedPhoto:document.querySelector('[data-fixture-identity="${identity}"]').dataset.imageId,
+                        insidePhoto:!!insidePhoto, hudDescription:!!viewer.querySelector('[data-lightbox-description]'),
+                        helpOpen:!viewer.querySelector('[data-lightbox-help-panel]').hidden,
+                        accessibleDescription:stage.getAttribute('aria-describedby'),
+                        background:getComputedStyle(target).backgroundColor,
                         slideshow:viewer.classList.contains('is-slideshow'),
                         fullscreen:viewer.classList.contains('is-fullscreen') || viewer.classList.contains('is-css-fullscreen') || viewer.classList.contains('is-mobile-fullscreen'),
                         font:target.dataset.font,outline:target.classList.contains('is-outline-enabled'),
@@ -112,8 +127,15 @@ try {
                         pointerEvents:getComputedStyle(target).pointerEvents};
                 })()`);
                 assert.equal(state.hidden, mode === 'hidden', name + ' overlay visibility');
-                assert.equal(state.photo, String(identity === 'smart-photo' ? 401 : identity === 'physical-dark' ? 302 : identity === 'disabled-photo' ? 501 : identity === 'empty-photo' ? 502 : identity === 'markup-description' ? 503 : 301), name + ' current photo identity');
+                assert.equal(state.photo, state.expectedPhoto, name + ' current photo identity');
+                assert.equal(state.hudDescription, false, name + ' no description in the viewer toolbar');
+                assert.equal(state.helpOpen, false, name + ' full description remains on demand');
                 assert.equal(state.pointerEvents, 'none', name + ' overlay input pass-through');
+                if (mode === 'shown') {
+                    assert.equal(state.insidePhoto, true, name + ' caption is inside the visible photo');
+                    assert.equal(state.background, 'rgba(0, 0, 0, 0)', name + ' transparent overlay');
+                    assert.equal(state.accessibleDescription, 'lightbox-photo-description');
+                }
                 const expectedText = {
                     'physical-bright': 'Frozen lake below snow-covered mountains, photographed from the International Space Station.',
                     'physical-dark': 'The Alps illuminated at night, photographed from orbit.',
@@ -121,8 +143,9 @@ try {
                     'disabled-photo': '',
                     'empty-photo': '',
                     'markup-description': '<img src=x onerror=alert(1)> & description',
+                    'fullscreen-only-photo': 'The Alps in manual fullscreen.',
                 }[identity];
-                assert.equal(state.text, expectedText, name + ' exact description follows current image identity');
+                assert.equal(state.text, mode === 'hidden' ? '' : expectedText, name + ' exact description follows current image identity');
                 if (name === 'public-slideshow-bright') assert.equal(state.slideshow, true, 'Slideshow class is active before capture');
                 if (name === 'public-fullscreen-dark') assert.equal(state.fullscreen, true, 'Fullscreen mode is active before capture');
                 if (identity === 'physical-bright' && mode === 'shown') {
@@ -187,6 +210,13 @@ try {
             await waitFor('document.querySelector("[data-lightbox]").hidden');
             await open('disabled-photo');
             captures.push(await capture('public-disabled-comparison', 'disabled-photo', 'hidden'));
+            const disabledHelp = await evaluate(`(() => {
+                document.querySelector('[data-lightbox-action=help]').click();
+                const description = document.querySelector('[data-lightbox-help-description]:not([hidden])');
+                return description?.querySelector('p')?.textContent;
+            })()`);
+            assert.equal(disabledHelp, 'This description is intentionally hidden.',
+                'Help keeps the complete description available even when overlay modes are disabled');
             await evaluate("document.querySelector('[data-lightbox-action=close]').click()");
             await waitFor('document.querySelector("[data-lightbox]").hidden');
             await open('empty-photo');
@@ -205,6 +235,38 @@ try {
                 children: 0,
                 injected: false,
             }, 'Existing descriptions render as plain text with no interpreted child markup');
+            await evaluate("document.querySelector('[data-lightbox-action=close]').click()");
+            await waitFor('document.querySelector("[data-lightbox]").hidden');
+            await setViewport({width: 1280, height: viewportHeight});
+            await open('fullscreen-only-photo');
+            await waitFor("document.querySelector('[data-lightbox-help-description-text]').textContent === 'The Alps in manual fullscreen.'");
+            captures.push(await capture('public-photo-override-lightbox-off', 'fullscreen-only-photo', 'hidden'));
+            await evaluate(`(() => {
+                document.querySelector('.lightbox-toolbar [data-lightbox-action=fullscreen]').click();
+                document.querySelector('[data-lightbox]').dispatchEvent(new MouseEvent('mousemove'));
+            })()`);
+            await waitFor("!document.querySelector('[data-lightbox]').classList.contains('is-ui-visible')");
+            captures.push(await capture('public-photo-override-fullscreen-idle', 'fullscreen-only-photo', 'shown'));
+            await evaluate("document.querySelector('.lightbox-toolbar [data-lightbox-action=zoom-in]').click()");
+            await waitFor("document.querySelector('[data-lightbox]').classList.contains('is-zoomed') && !document.querySelector('[data-lightbox]').classList.contains('is-zoom-animating')");
+            captures.push(await capture('public-photo-override-fullscreen-zoom', 'fullscreen-only-photo', 'shown'));
+            await evaluate("document.querySelector('[data-lightbox-action=slideshow]').click()");
+            await waitFor("document.querySelector('[data-lightbox]').classList.contains('is-slideshow')");
+            assert.equal(await evaluate("document.querySelector('[data-lightbox-description-overlay]').hidden"), true,
+                'Slideshow uses its own explicit OFF even while fullscreen remains active');
+            await evaluate("document.querySelector('[data-lightbox-action=slideshow]').click()");
+            assert.equal(await evaluate("document.querySelector('[data-lightbox-description-overlay]').hidden"), false,
+                'Stopping slideshow restores the fullscreen override for the same photo');
+            await evaluate("document.querySelector('[data-lightbox-action=help]').click()");
+            assert.equal(await evaluate("document.querySelector('[data-lightbox-description-overlay]').hidden"), true,
+                'Opening the complete description avoids a second visible caption');
+            await evaluate("document.querySelector('[data-lightbox-action=help]').click()");
+            assert.equal(await evaluate("document.querySelector('[data-lightbox-description-overlay]').hidden"), false,
+                'Closing Help restores the on-photo caption');
+            await evaluate("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'}))");
+            await waitFor("!document.querySelector('[data-lightbox]').classList.contains('is-fullscreen')");
+            assert.equal(await evaluate("document.querySelector('[data-lightbox-description-overlay]').hidden"), true,
+                'Exiting fullscreen restores the independent lightbox override');
             await writeFile(path.join(evidenceDirectory, 'public-screenshots.json'), JSON.stringify({
                 candidateSha,
                 captures,
@@ -213,6 +275,7 @@ try {
         },
     });
     assert.equal(exitCode, 0, String(result));
+    assert.match(result, /^BROWSER PASS /, 'Public fixture reached its completed state');
     console.log('PASS production public description overlay screenshots: ' + evidenceDirectory);
 } finally {
     await new Promise(resolve => server.close(resolve));

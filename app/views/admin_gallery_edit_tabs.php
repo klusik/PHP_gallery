@@ -954,6 +954,7 @@ function view_render_admin_gallery_display_select(string $name, array $item): vo
  *     description_layout?:array{ready?:bool,current?:string|null,label?:string,
  *         inherit_label?:string,help?:string,migration_message?:string,
  *         options?:list<array{value:string,label:string}>},
+ *     description_overlay?:array{ready:bool,...<string,mixed>},
  *     count_badge?:array{ready?:bool,current?:string,label?:string,help?:string,
  *         migration_message?:string,options?:list<array{value:string,label:string}>},
  *     lightbox?:array{state?:string,current?:string,label?:string,help?:string,
@@ -1094,10 +1095,6 @@ function view_render_admin_gallery_display_tab(array $viewModel): void
     }
     echo '</section>';
 
-    if (!empty($viewModel['description_overlay']['ready'])) {
-        view_render_admin_description_overlay_editor($viewModel, 'gallery');
-    }
-
     echo '<section class="admin-display-group"><h3>'
         . e(t('admin.gallery_editor.display_gallery_cards', 'Gallery cards'))
         . '</h3>';
@@ -1198,6 +1195,9 @@ function view_render_admin_gallery_display_tab(array $viewModel): void
         }
     }
     echo '</div>';
+    if (!empty($viewModel['description_overlay']['ready'])) {
+        view_render_admin_description_overlay_editor($viewModel, 'gallery');
+    }
     view_render_admin_tab_panel(
         'admin-edit-display',
         (string) ob_get_clean(),

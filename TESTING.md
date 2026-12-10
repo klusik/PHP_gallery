@@ -1882,7 +1882,7 @@ migration ledger, administrator password verification, fresh layout defaults,
 lock release, and HTTP 403 after completion. The disposable workflow wrapper
 requires its PASS; an ordinary audit without that fixture reports explicit SKIP.
 
-This guide applies to PHP Gallery Version 1.12.0. Release verification uses the
+This guide applies to PHP Gallery Version 1.12.1. Release verification uses the
 central audit runner's `release` profile as the single authoritative automated
 qualification pass, plus any material environment-dependent/manual coverage
 reported by that profile and the retained Version 0.97 coverage: recoverable
@@ -11601,6 +11601,20 @@ admission invalidates the entire same-session cohort. Earlier runner evidence
 that assumed `PHPSESSID` without verifying the configured cookie name does not
 qualify same-session behavior; fresh no-cookie cohorts remain independently
 assessable.
+
+## Photo description overlay regressions
+
+The existing Admin and public Chromium owners render the production views
+with their stylesheet sets. The editor fixture checks one-row basic fields
+on wide panels, wrapping on narrow panels inside a desktop viewport, and
+stacking on mobile. It checks all three gallery switch values in the form
+and verifies that resetting photo overrides restores the inherited preview.
+
+The public fixture checks caption geometry against the visible photograph,
+exact photo identity, and a photo with only fullscreen enabled. It covers
+HUD dismissal, slideshow precedence, return to lightbox, and access to the
+complete description through Help even when the overlay is off. Captures
+remain in the existing `photo-description-overlays` evidence directory.
 
 ## Owned browser fixture reliability
 

@@ -1,5 +1,48 @@
 # Patch notes
 
+## Version 1.12.1
+
+Fixed caption placement in the web gallery and made the description overlay
+settings more compact.
+
+### Highlights
+
+#### Photo description overlays
+
+- Aligned the basic style fields in one row beside the live preview on wide
+  panels. Settings and preview stack on narrow panels.
+  [#500](https://github.com/klusik/PHP_gallery/issues/500)
+- Kept the caption directly on the displayed photo and visible when fullscreen
+  controls hide. The active viewer mode determines whether the caption appears.
+
+### Technical Details
+
+#### Frontend
+
+- Used the shared Theme switches for modes and effects. The editor preview
+  identifies when its selected mode is disabled.
+- Kept the caption inside the visible photo during zoom and pan. The mobile
+  lightbox applies the lightbox setting when it fills the screen automatically.
+- Kept the full description accessible while bounding the caption to three lines
+  and restoring it after the viewer's Controls panel closes.
+
+#### Tests
+
+- Extended the production-rendered Chromium fixtures for narrow panels, switch
+  values, per-photo inheritance, fullscreen idle and zoom, and mode transitions.
+
+### User Impact
+
+#### For visitors
+
+- Open the viewer's **?** control to read the complete description in any mode,
+  including when that mode's overlay is disabled.
+
+#### For administrators
+
+- Enable any combination of Slideshow, Fullscreen, and Lightbox for a gallery.
+  Set **Inherit**, **Show**, or **Hide** independently for a photo.
+
 ## Version 1.12.0
 
 Added configurable photo description overlays to the web gallery. Existing

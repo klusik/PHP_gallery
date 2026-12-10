@@ -36,7 +36,10 @@ namespace Gallery\Services {
 }
 
 namespace {
+    require_once dirname(__DIR__, 2) . '/app/controllers/shared_layout.php';
+    require_once dirname(__DIR__, 2) . '/app/views/admin_chrome.php';
     require_once dirname(__DIR__, 2) . '/app/views/admin_gallery_edit_components.php';
+    require_once dirname(__DIR__, 2) . '/app/views/admin_gallery_edit_tabs.php';
     $galleryConfig = [
         'version' => 1, 'slideshow' => true, 'fullscreen' => true,
         'lightbox' => true, 'font' => 'sans', 'size' => 32, 'weight' => 600,
@@ -56,23 +59,22 @@ namespace {
     $photoSources['outline'] = 'photo';
     ?><!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
-    <link rel="stylesheet" href="/public/assets/styles/base.css">
-    <link rel="stylesheet" href="/public/assets/styles/admin.css">
-    <link rel="stylesheet" href="/public/assets/styles/admin-layout.css">
-    <link rel="stylesheet" href="/public/assets/styles/admin-gallery-display.css">
-    <link rel="stylesheet" href="/public/assets/styles/lightbox.css">
-    <link rel="stylesheet" href="/public/assets/styles/ui-button.css">
-    <link rel="stylesheet" href="/public/assets/styles/ui-switch.css">
-    </head><body class="admin-page"><main><h1>Gallery editor</h1><form><textarea name="description">Frozen lake below snow-covered mountains, photographed from the International Space Station.</textarea>
-    <?php \Gallery\Views\view_render_admin_description_overlay_editor([
+    <?php foreach (\Gallery\Controllers\shared_layout_stylesheet_files_for_context('public-page', ['id' => 1], false) as $asset): ?>
+    <link rel="stylesheet" href="/public/<?= \Gallery\Core\e($asset) ?>">
+    <?php endforeach; ?>
+    </head><body class="public-page"><main><output id="results" hidden>RUNNING</output>
+    <h1>Gallery editor</h1><form class="admin-edit-card">
+    <?php \Gallery\Views\view_render_admin_gallery_display_tab([
+        'active' => true,
         'description_overlay' => [
+            'ready' => true,
             'config' => $galleryConfig,
             'effective' => $galleryConfig,
             'preview_description' => 'Frozen lake below snow-covered mountains, photographed from the International Space Station.',
             'preview_image_url' => '/fixtures/nasa-frozen-lake.jpg',
         ],
-    ], 'gallery'); ?></form>
-    <h2>Photo editor</h2><form><textarea name="description">The Alps illuminated at night, photographed from orbit.</textarea>
+    ]); ?></form>
+    <h2>Photo editor</h2><form class="admin-edit-card"><textarea name="description">The Alps illuminated at night, photographed from orbit.</textarea>
     <?php \Gallery\Views\view_render_admin_description_overlay_editor([
         'description_overlay' => [
             'config' => $galleryConfig,
@@ -83,7 +85,7 @@ namespace {
             'preview_image_url' => '/fixtures/nasa-alps-night.jpg',
         ],
     ], 'photo'); ?></form></main><script type="module">
-    import {setupAdminGalleryCompactEditor} from '/public/assets/gallery-modules/admin-gallery-compact-editor.js?v=20261210-description-overlay-v1';
+    import {setupAdminGalleryCompactEditor} from '/public/assets/gallery-modules/admin-gallery-compact-editor.js?v=20261210-description-overlay-admin-v2';
     setupAdminGalleryCompactEditor();
     </script></body></html><?php
 }

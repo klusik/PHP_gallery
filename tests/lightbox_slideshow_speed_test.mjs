@@ -266,7 +266,7 @@ function fixture() {
         // to refresh the mode-gated caption after stopping the slideshow.
         updateLightboxDescriptionOverlay: () => {},
         lightboxPresentationIntro: null, stageLink: null,
-        quickTagPopover,
+        quickTagPopover, lightboxHelpPanel: {hidden: true},
         performance: {now: () => 0},
         lightboxDefaultTransitionDuration: 160,
         overlay: {
@@ -510,7 +510,7 @@ test('elapsed timers waiting for decode cannot advance after repeated input or s
     assert.equal(context.currentLightboxTransitionDuration(), 160, 'Manual navigation retains its existing transition.');
 });
 
-test('HUD hides after inactivity despite focus/hover, but stays visible for a drag or active tag editor', () => {
+test('HUD hides after inactivity and stays visible for open Help, slider drag or tag editing', () => {
     const context = fixture();
     assert.equal(context.shouldKeepLightboxHudVisible(), false);
     context.document.activeElement = new Slider('transition', '1');
@@ -523,6 +523,14 @@ test('HUD hides after inactivity despite focus/hover, but stays visible for a dr
     context.isMobileTouchDevice = false;
     context.clearTimeout = context.window.clearTimeout;
     vm.runInContext([productionFunction('clearLightboxHudTimer'), productionFunction('showLightboxHud')].join('\n'), context);
+    context.showLightboxHud();
+    expire(context);
+    assert.equal(context.overlay.classList.contains('is-ui-visible'), false);
+    context.lightboxHelpPanel.hidden = false;
+    context.showLightboxHud();
+    assert.equal(context.timers.size, 0, 'Open Help keeps the full photo description available.');
+    assert.equal(context.overlay.classList.contains('is-ui-visible'), true);
+    context.lightboxHelpPanel.hidden = true;
     context.showLightboxHud();
     expire(context);
     assert.equal(context.overlay.classList.contains('is-ui-visible'), false);

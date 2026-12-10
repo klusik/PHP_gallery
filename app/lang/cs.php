@@ -2523,4 +2523,6 @@ return [
     'admin.logs.export_queue_unavailable' => "Úplný export se nepodařilo zařadit. Zkuste to znovu.",
     'admin.logs.actions.export_session_expired' => "Relace správce skončila. Znovu se přihlaste a export opakujte.",
     'admin.logs.export_zip_too_large' => "ZIP překračuje limit pro jeden požadavek. Spusťte úplný export TXT nebo si stáhněte diagnostický přehled se vzorky.",
+    'lightbox.help_label' => 'Zobrazit ovládání a popis fotografie',
+    'admin.gallery_editor.description_overlay.mode_disabled' => 'Překryv je v tomto režimu vypnutý',
 ];
