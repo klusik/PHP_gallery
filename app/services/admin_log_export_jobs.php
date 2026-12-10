@@ -35,6 +35,7 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
 use Throwable;
+use const Gallery\Core\ADMIN_LOG_EXPORT_MAX_SOURCE_ROW_BYTES;
 use function Gallery\Models\admin_log_export_job_model_batch;
 use function Gallery\Models\admin_log_export_job_model_snapshot;
 
@@ -70,14 +71,6 @@ const ADMIN_LOG_EXPORT_JOB_MAX_ARTIFACT_BYTES = 134217728;
  * Rationale: bound directory entries independently of compressibility and byte size.
  */
 const ADMIN_LOG_EXPORT_JOB_MAX_SEGMENTS = 2048;
-
-/** Bound one raw log row before a full worker batch can hydrate it.
- * Type: int. Units: UTF-8 bytes. Scope: one complete export source row.
- * Consumers: snapshot payload preflight and every export keyset batch.
- * Rationale: a row larger than 64 KiB is refused before PHP materializes it;
- *     complete fields are never silently truncated. Value: 65536 bytes.
- */
-const ADMIN_LOG_EXPORT_JOB_MAX_SOURCE_ROW_BYTES = 65536;
 
 /** Cap the combined old results, resumable segments, manifests and final TXT.
  * Type: int. Units: bytes. Scope: all retained Admin log export jobs.

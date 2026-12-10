@@ -16,7 +16,10 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 
 const labels = {selection_count: '{count} selected', select_first: 'Select a log.', copying: 'Copying', copied: 'Copied',
-    preparing: 'Download requested', export_failed: 'Export failed', manual_copy: 'Copy manually', copy_logs: 'Copy logs', close: 'Close'};
+    preparing: 'Download requested', export_failed: 'Export failed', export_queue_busy: 'Another export is active.',
+    export_queue_recovery: 'Export storage needs recovery.', export_queue_capacity: 'Export storage is full.',
+    export_session_expired: 'Admin session ended. Sign in again.',
+    manual_copy: 'Copy manually', copy_logs: 'Copy logs', close: 'Close'};
 const makeNode = (selectors = []) => {
     const listeners = new Map();
     const attributes = new Map();
@@ -39,11 +42,15 @@ let openedDialog = null;
 let allowNative = true;
 let allowAsync = false;
 let fetchOk = true;
+let fetchStatus = 200;
+let fetchRedirected = false;
+let queueReceipt = null;
 let asyncCalls = 0;
+let navigatedTo = '';
 let currentChoices = [makeNode(['[data-admin-log-export-choice]'])];
 currentChoices[0].checked = true;
-currentChoices[0].value = '10';
-currentChoices[0].dataset.exportToken = '10';
+currentChoices[0].value = 'group:fixture-hash';
+currentChoices[0].dataset.exportToken = '260:fixture-hash';
 const scope = makeNode(['[data-admin-log-export-scope]']);
 scope.value = 'selected';
 const state = makeNode();
@@ -51,15 +58,26 @@ const count = makeNode();
 const pageSelector = makeNode(['[data-admin-log-select-page]']);
 const copy = makeNode(['[data-admin-log-copy-selection]']);
 const save = makeNode(['[data-admin-log-save-selection]']);
+const groupCopy = makeNode(['[data-admin-log-copy-url]']);
+groupCopy.dataset = {adminLogCopyUrl: '/?page=admin_log_export&id=260&group=fixture-hash', adminLogCopyGroup: '1'};
+const groupRow = makeNode(['[data-admin-log-row]']);
+groupRow.querySelector = () => currentChoices[0];
+const groupCopyClosest = groupCopy.closest;
+groupCopy.closest = selector => selector.includes('data-admin-log-row')
+    ? groupRow
+    : groupCopyClosest(selector);
 const toolbar = makeNode();
 toolbar.dataset = {labels: JSON.stringify(labels), exportUrl: '/?page=admin_log_export'};
 toolbar.querySelector = selector => selector.includes('scope') ? scope : state;
 toolbar.querySelectorAll = () => [copy, save];
 const form = makeNode();
+const tokenMap = makeNode();
+tokenMap.name = 'export_tokens_json';
+form.children.push(tokenMap);
 form.querySelector = () => form.children.find(child => child.name === 'export_tokens_json') || null;
 const results = makeNode();
 results.querySelector = selector => selector.includes('select-page') ? pageSelector : selector.includes('selection-count') ? count : currentChoices.find(choice => choice.checked) || null;
-results.querySelectorAll = selector => selector.includes('copy-url') ? [copy] : selector.includes('export-choice') ? currentChoices : [];
+results.querySelectorAll = selector => selector.includes('copy-url') ? [groupCopy] : selector.includes('export-choice') ? currentChoices : [];
 const document = {activeElement: null, body: makeNode(),
     querySelector: selector => selector.includes('export-toolbar') ? toolbar : selector.includes('log-results') ? results : null,
     getElementById: () => form,
@@ -70,11 +88,48 @@ const document = {activeElement: null, body: makeNode(),
         return allowNative;
     }};
 const requests = [];
-const context = vm.createContext({document, console, HTMLElement: Object, WeakMap, JSON, Array, Object,
-    FormData: function () { return []; },
+const formFields = [
+    ['csrf_token', 'fixture-csrf'],
+    ['export_scope', 'selected'],
+    ['log_ids[]', 'group:fixture-hash'],
+    ['category', 'system'],
+    ['severities[]', 'info'],
+    ['q', 'Message 260'],
+];
+const context = vm.createContext({document, console, HTMLElement: Object, WeakMap, JSON, Array, Object, URL,
+    window: {location: {href: 'https://fixture.invalid/admin_logs', origin: 'https://fixture.invalid', assign: url => { navigatedTo = url; }}},
+    FormData: function (target) {
+        const values = target === form
+            ? [...formFields, [tokenMap.name, tokenMap.value]]
+            : [];
+        return {
+            entries: () => values[Symbol.iterator](),
+            delete: name => {
+                for (let index = values.length - 1; index >= 0; index--) {
+                    if (values[index][0] === name) values.splice(index, 1);
+                }
+            },
+            set: (name, value) => {
+                for (let index = values.length - 1; index >= 0; index--) {
+                    if (values[index][0] === name) values.splice(index, 1);
+                }
+                values.push([name, value]);
+            },
+            append: (name, value) => values.push([name, value]),
+        };
+    },
     fetch: async (url, options) => {
         requests.push({url, options});
-        return {ok: fetchOk, headers: {get: () => 'text/plain; charset=utf-8'}, text: async () => 'Complete Unicode context: Příliš žluťoučký'};
+        const receipt = queueReceipt;
+        queueReceipt = null;
+        return {
+            ok: fetchOk,
+            status: fetchStatus,
+            redirected: fetchRedirected,
+            headers: {get: () => receipt ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8'},
+            json: async () => receipt,
+            text: async () => 'Complete Unicode context: Příliš žluťoučký',
+        };
     },
     navigator: {clipboard: {writeText: async text => {
         asyncCalls++;
@@ -95,6 +150,23 @@ assert.equal(copiedText, 'Complete Unicode context: Příliš žluťoučký');
 assert.equal(asyncCalls, 0, 'Native clipboard transfer must not silently rely on a browser-session-only Clipboard API.');
 assert.equal(state.textContent, labels.copied);
 assert.equal(requests[0].options.method, 'POST');
+assert.deepEqual([...requests[0].options.body.entries()], [
+    ...formFields,
+    ['export_tokens_json', JSON.stringify({'group:fixture-hash': '260:fixture-hash'})],
+],
+    'Clipboard POST must preserve CSRF, exact selected group token and active filters.');
+assert.equal(requests[0].options.headers.Accept, 'application/json, text/plain');
+assert.equal(await click(groupCopy), true);
+assert.equal(requests[1].options.method, 'POST', 'Grouped row clipboard requests must carry CSRF and active filters through the bulk route.');
+assert.deepEqual([...requests[1].options.body.entries()], [
+    ['csrf_token', 'fixture-csrf'],
+    ['category', 'system'],
+    ['severities[]', 'info'],
+    ['q', 'Message 260'],
+    ['export_tokens_json', JSON.stringify({'group:fixture-hash': '260:fixture-hash'})],
+    ['export_scope', 'selected'],
+    ['log_ids[]', 'group:fixture-hash'],
+], 'Grouped copy must send only its exact group token, active filters, and CSRF token.');
 
 allowNative = false;
 allowAsync = true;
@@ -106,9 +178,28 @@ assert.ok(openedDialog, 'Denied clipboard access must expose complete manually s
 assert.equal(state.textContent, labels.manual_copy);
 assert.ok(openedDialog.children.some(child => child.value === 'Complete Unicode context: Příliš žluťoučký'));
 fetchOk = false;
+fetchStatus = 503;
 await click(copy);
 assert.equal(state.textContent, labels.export_failed, 'An HTTP failure must never be reported as a successful copy.');
 fetchOk = true;
+fetchStatus = 202;
+queueReceipt = {status: 'queued', url: '/?page=admin_logs&export_job=fixture-job'};
+await click(copy);
+assert.equal(navigatedTo, 'https://fixture.invalid/?page=admin_logs&export_job=fixture-job',
+    'A queued exact export must navigate to its authenticated progress and download page.');
+fetchOk = false;
+fetchStatus = 409;
+queueReceipt = {status: 'error', code: 'busy'};
+await click(copy);
+assert.equal(state.textContent, labels.export_queue_busy,
+    'A busy queue response must remain a useful, safe status instead of a clipboard error.');
+fetchOk = true;
+fetchStatus = 200;
+fetchRedirected = true;
+await click(copy);
+assert.equal(state.textContent, labels.export_session_expired,
+    'An authentication redirect must explain that the Admin session needs renewal.');
+fetchRedirected = false;
 allowNative = true;
 
 const replacement = makeNode(['[data-admin-log-copy-url]']);

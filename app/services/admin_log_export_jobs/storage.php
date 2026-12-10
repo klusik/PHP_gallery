@@ -15,6 +15,7 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
 use Throwable;
+use const Gallery\Core\ADMIN_LOG_EXPORT_MAX_SOURCE_ROW_BYTES;
 use function Gallery\Models\admin_log_export_job_model_batch;
 use function Gallery\Models\admin_log_export_job_model_snapshot;
 
@@ -209,7 +210,70 @@ function admin_log_export_job_storage_usage(): int
 }
 
 /**
- * Count root entries that cannot be reconciled to valid job checkpoints.
+ * Remove empty canonical job directories left before checkpoint publication.
+ *
+ * This function is called only while the installation-wide creation lease is
+ * held. It removes no regular file, symlink, nonempty workspace, or unknown
+ * root entry.
+ *
+ * @return int Number of empty pre-checkpoint job directories removed.
+ */
+function admin_log_export_job_recover_empty_allocations(): int
+{
+    $root = admin_log_export_job_ensure_root();
+    $children = scandir($root) ?: [];
+    if (count($children) > 40) {
+        return 0;
+    }
+    $removed = 0;
+    foreach ($children as $child) {
+        if (preg_match('/^[a-f0-9]{32}$/D', $child) !== 1) {
+            continue;
+        }
+        $directory = $root . DIRECTORY_SEPARATOR . $child;
+        if (!is_dir($directory) || is_link($directory)) {
+            continue;
+        }
+        $resolved = realpath($directory);
+        if (!is_string($resolved) || dirname($resolved) !== $root) {
+            continue;
+        }
+        $entries = array_values(array_diff(
+            scandir($resolved) ?: [],
+            ['.', '..'],
+        ));
+        if ($entries === []) {
+            if (@rmdir($resolved)) {
+                $removed++;
+            }
+            continue;
+        }
+        if ($entries !== ['segments']) {
+            continue;
+        }
+        $segments = $resolved . DIRECTORY_SEPARATOR . 'segments';
+        if (!is_dir($segments) || is_link($segments)) {
+            continue;
+        }
+        $resolvedSegments = realpath($segments);
+        if (!is_string($resolvedSegments)
+            || dirname($resolvedSegments) !== $resolved
+            || array_values(array_diff(
+                scandir($resolvedSegments) ?: [],
+                ['.', '..'],
+            )) !== []) {
+            continue;
+        }
+        if (@rmdir($resolvedSegments) && @rmdir($resolved)) {
+            $removed++;
+        }
+    }
+    return $removed;
+}
+
+/**
+ * Count entries that cannot be reconciled to valid job checkpoints.
+ *
  * @return int Number of invalid, interrupted or unsafe direct child entries.
  */
 function admin_log_export_job_orphan_count(): int
@@ -500,6 +564,7 @@ function admin_log_export_job_create_locked(
     if ($actorId <= 0) {
         throw new RuntimeException('An administrator is required.');
     }
+    admin_log_export_job_recover_empty_allocations();
     if (admin_log_export_job_orphan_count() > 0) {
         throw new RuntimeException('Export job storage requires recovery.');
     }
@@ -563,6 +628,11 @@ function admin_log_export_job_create_locked(
             ['queued', 'building', 'verifying', 'assembling', 'hashing', 'publishing', 'retrying'],
             true,
         )) {
+            if ((int) ($job['owner_id'] ?? 0) === $actorId
+                && ($job['filters'] ?? null) === $normalizedFilters
+                && ($job['selection'] ?? null) === $normalizedSelection) {
+                return admin_log_export_job_public_status($job);
+            }
             throw new RuntimeException('Another complete log export is active.');
         }
     }
@@ -581,7 +651,7 @@ function admin_log_export_job_create_locked(
         $normalizedSelection,
     );
     if ((int) ($snapshot['max_row_bytes'] ?? 0)
-        > ADMIN_LOG_EXPORT_JOB_MAX_SOURCE_ROW_BYTES) {
+        > ADMIN_LOG_EXPORT_MAX_SOURCE_ROW_BYTES) {
         throw new RuntimeException('An export row exceeds the complete job limit.');
     }
     $jobId = bin2hex(random_bytes(16));

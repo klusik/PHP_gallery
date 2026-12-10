@@ -140,6 +140,14 @@ const ADMIN_LOG_ARCHIVE_JOB_MAX_RECEIPT_BYTES = 65536;
  * Rationale: keep manifest decoding bounded even at the segment row limit.
  */
 const ADMIN_LOG_ARCHIVE_JOB_MAX_SEGMENT_MANIFEST_BYTES = 262144;
+/** Bound durable progress writes during the final staged-segment digest sweep.
+ * Type: integer. Units: verified segments per checkpoint write.
+ * Scope: publication integrity preflight for one archive day.
+ * Consumers: resumable pre-publication file hash validation.
+ * Rationale: checkpoint every small group so a hard exit does not restart the
+ *     full bounded day hash sweep.
+ */
+const ADMIN_LOG_ARCHIVE_JOB_PUBLISH_HASH_CHECKPOINT_SEGMENTS = 16;
 
 /**
  * Read a bounded JSON object without following a symlink or trusting a prior size check.
@@ -717,6 +725,7 @@ function admin_log_archive_job_repair_unverified_suffix(string $workspace, array
     $state['verified_rows'] = 0;
     $state['verified_first_id'] = 0;
     $state['verified_last_id'] = 0;
+    unset($state['publication_hash_cursor']);
     $state['last_safe_reason'] = 'unverified_segment_discarded_resume_confirmed_checkpoint';
     $state['updated_at'] = now_sql();
     admin_log_archive_job_write_state($workspace, $state);
@@ -1052,19 +1061,74 @@ function admin_log_archive_job_write_segment(string $workspace, array &$state, f
 }
 
 /**
- * Build the compact day index and atomically publish the completed directory.
+ * Validate the verified day identity, then atomically publish its compact index.
  * @param string $workspace Canonical active workspace path.
  * @param array<string,mixed> $state Verified job checkpoint.
  * @return array{ok:bool,published:bool,path:string,index:array<string,mixed>} Publication receipt.
  */
 function admin_log_archive_job_publish(string $workspace, array $state): array
 {
-    $snapshot = (array) $state['snapshot'];
+    $snapshot = (array) ($state['snapshot'] ?? []);
+    $stateDate = $state['date'] ?? null;
+    $snapshotDate = $snapshot['date'] ?? null;
+    if (!is_string($stateDate)
+        || !is_string($snapshotDate)
+        || !admin_log_archive_valid_date($stateDate)
+        || $stateDate !== $snapshotDate
+    ) {
+        throw new RuntimeException('Verified archive checkpoint date is inconsistent.');
+    }
+    $expectedBounds = admin_log_archive_day_bounds($stateDate);
+    if (($snapshot['period_start'] ?? null) !== $expectedBounds['start']
+        || ($snapshot['period_end'] ?? null) !== $expectedBounds['end']
+    ) {
+        throw new RuntimeException('Verified archive checkpoint period is inconsistent.');
+    }
+    $segments = (array) ($state['segments'] ?? []);
+    if (!array_is_list($segments)
+        || count($segments) > ADMIN_LOG_ARCHIVE_JOB_MAX_SEGMENTS
+    ) {
+        throw new RuntimeException('Verified archive checkpoint segment list is invalid.');
+    }
+    $segmentRows = 0;
+    $firstId = 0;
+    $lastId = 0;
+    foreach ($segments as $offset => $segment) {
+        if (!is_array($segment)) {
+            throw new RuntimeException('Verified archive checkpoint segment is invalid.');
+        }
+        $number = $offset + 1;
+        $segmentFirst = (int) ($segment['first_log_id'] ?? 0);
+        $segmentLast = (int) ($segment['last_log_id'] ?? 0);
+        $segmentCount = (int) ($segment['row_count'] ?? 0);
+        if (($segment['file'] ?? null) !== sprintf('segment-%06d.zip', $number)
+            || (int) ($segment['segment_number'] ?? 0) !== $number
+            || $segmentCount < 1
+            || $segmentFirst < 1
+            || $segmentLast < $segmentFirst
+            || ($lastId > 0 && $segmentFirst <= $lastId)
+            || (int) ($segment['bytes'] ?? 0) < 1
+            || (int) ($segment['bytes'] ?? 0) > ADMIN_LOG_ARCHIVE_JOB_MAX_SCRATCH_BYTES
+            || preg_match('/^[a-f0-9]{64}$/D', strtolower((string) ($segment['sha256'] ?? ''))) !== 1
+        ) {
+            throw new RuntimeException('Verified archive checkpoint segment is inconsistent.');
+        }
+        $segmentRows += $segmentCount;
+        $firstId = $firstId === 0 ? $segmentFirst : $firstId;
+        $lastId = $segmentLast;
+    }
     if (($state['phase'] ?? '') !== 'verified'
-        || (int) $state['verified_rows'] !== (int) $snapshot['row_count']
-        || ((int) $state['verified_rows'] > 0
-            && ((int) $state['verified_first_id'] !== (int) $snapshot['first_log_id']
-                || (int) $state['verified_last_id'] !== (int) $snapshot['last_log_id']))) {
+        || count($segments) < 1
+        || (int) ($state['verify_cursor'] ?? -1) !== count($segments)
+        || (int) ($state['confirmed_rows'] ?? -1) !== (int) ($snapshot['row_count'] ?? -2)
+        || $segmentRows !== (int) ($snapshot['row_count'] ?? -2)
+        || (int) ($state['verified_rows'] ?? -1)
+            !== (int) ($snapshot['row_count'] ?? -2)
+        || $firstId !== (int) ($snapshot['first_log_id'] ?? -1)
+        || $lastId !== (int) ($snapshot['last_log_id'] ?? -1)
+        || ((int) ($state['verified_rows'] ?? 0) > 0
+            && ((int) ($state['verified_first_id'] ?? 0) !== $firstId
+                || (int) ($state['verified_last_id'] ?? 0) !== $lastId))) {
         throw new RuntimeException('Segment row identities do not match the captured day snapshot.');
     }
     $index = [
@@ -1073,7 +1137,7 @@ function admin_log_archive_job_publish(string $workspace, array $state): array
         'published_at' => now_sql(),
         'snapshot' => $snapshot,
         'row_count' => (int) $state['confirmed_rows'],
-        'segments' => (array) $state['segments'],
+        'segments' => $segments,
     ];
     $indexJson = json_encode($index, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     if (!is_string($indexJson) || strlen($indexJson) + 1 > ADMIN_LOG_ARCHIVE_JOB_MAX_INDEX_BYTES
@@ -1132,9 +1196,15 @@ function admin_log_archive_job_publish(string $workspace, array $state): array
  * Verify one segment and advance the durable verification cursor.
  * @param string $workspace Canonical active workspace path.
  * @param array<string,mixed> $state Mutable durable job checkpoint.
- * @return array{complete:bool,rows:int} Verification progress.
+ * @param bool $repairInvalidSuffix Whether ordinary archive work may discard
+ *     an invalid unverified suffix and return to writing.
+ * @return array{complete:bool,rows:int,restarted?:bool,blocked?:bool} Verification progress.
  */
-function admin_log_archive_job_verify_next_segment(string $workspace, array &$state): array
+function admin_log_archive_job_verify_next_segment(
+    string $workspace,
+    array &$state,
+    bool $repairInvalidSuffix = true,
+): array
 {
     $segments = (array) ($state['segments'] ?? []);
     $cursor = max(0, (int) ($state['verify_cursor'] ?? 0));
@@ -1144,6 +1214,9 @@ function admin_log_archive_job_verify_next_segment(string $workspace, array &$st
             || ((int) ($state['verified_rows'] ?? 0) > 0
                 && ((int) ($state['verified_first_id'] ?? 0) !== (int) ($snapshot['first_log_id'] ?? -1)
                     || (int) ($state['verified_last_id'] ?? 0) !== (int) ($snapshot['last_log_id'] ?? -1)))) {
+            if (!$repairInvalidSuffix) {
+                return ['complete' => false, 'rows' => 0, 'blocked' => true];
+            }
             $state['verify_cursor'] = max(0, count($segments) - 1);
             $repair = admin_log_archive_job_repair_unverified_suffix($workspace, $state);
             if (empty($repair['ok'])) {
@@ -1158,7 +1231,21 @@ function admin_log_archive_job_verify_next_segment(string $workspace, array &$st
     $segment = (array) $segments[$cursor];
     $path = $workspace . DIRECTORY_SEPARATOR . (string) ($segment['file'] ?? '');
     $verification = admin_log_archive_job_verify_segment($path);
+    $expectedArchiveHash = strtolower((string) ($segment['sha256'] ?? ''));
+    $actualArchiveHash = is_file($path) && !is_link($path)
+        && (int) filesize($path) === (int) ($segment['bytes'] ?? -1)
+        ? hash_file('sha256', $path)
+        : false;
+    if (!is_string($actualArchiveHash)
+        || preg_match('/^[a-f0-9]{64}$/D', $expectedArchiveHash) !== 1
+        || !hash_equals($expectedArchiveHash, $actualArchiveHash)
+    ) {
+        $verification = ['ok' => false, 'reason' => 'segment_archive_hash_mismatch'];
+    }
     if (empty($verification['ok'])) {
+        if (!$repairInvalidSuffix) {
+            return ['complete' => false, 'rows' => 0, 'blocked' => true];
+        }
         $repair = admin_log_archive_job_repair_unverified_suffix($workspace, $state);
         if (empty($repair['ok'])) {
             throw new RuntimeException('unverified_segment_repair_blocked');
@@ -1175,6 +1262,9 @@ function admin_log_archive_job_verify_next_segment(string $workspace, array &$st
         || $first !== (int) ($segment['first_log_id'] ?? -2)
         || $last !== (int) ($segment['last_log_id'] ?? -2)
         || ($cursor > 0 && $first <= (int) ($state['verified_last_id'] ?? 0))) {
+        if (!$repairInvalidSuffix) {
+            return ['complete' => false, 'rows' => 0, 'blocked' => true];
+        }
         $repair = admin_log_archive_job_repair_unverified_suffix($workspace, $state);
         if (empty($repair['ok'])) {
             throw new RuntimeException('unverified_segment_repair_blocked');
@@ -1183,6 +1273,9 @@ function admin_log_archive_job_verify_next_segment(string $workspace, array &$st
     }
     foreach ($rows as $row) {
         if (preg_match('/^[a-f0-9]{64}$/D', strtolower((string) ($row['fingerprint'] ?? ''))) !== 1) {
+            if (!$repairInvalidSuffix) {
+                return ['complete' => false, 'rows' => 0, 'blocked' => true];
+            }
             $repair = admin_log_archive_job_repair_unverified_suffix($workspace, $state);
             if (empty($repair['ok'])) {
                 throw new RuntimeException('unverified_segment_repair_blocked');
@@ -1202,13 +1295,124 @@ function admin_log_archive_job_verify_next_segment(string $workspace, array &$st
     return ['complete' => $state['phase'] === 'verified', 'rows' => count($rows)];
 }
 
+/** Recheck staged segment file hashes before publishing their day index.
+ * @param string $workspace Canonical active workspace path.
+ * @param array<string,mixed> $state Mutable durable verified checkpoint.
+ * @param float $deadline Absolute microtime deadline for this opportunity.
+ * @return array{ok:bool,complete:bool,reason:string,segment_index?:int} Hash-sweep
+ *     progress or a fail-closed integrity reason. Progress is durably
+ *     checkpointed in small groups and the total read is bounded by job caps.
+ */
+function admin_log_archive_job_verify_publish_hashes(
+    string $workspace,
+    array &$state,
+    float $deadline,
+): array {
+    $segments = (array) ($state['segments'] ?? []);
+    if (!array_is_list($segments)
+        || count($segments) > ADMIN_LOG_ARCHIVE_JOB_MAX_SEGMENTS
+    ) {
+        return ['ok' => false, 'complete' => false, 'reason' => 'segment_list_invalid'];
+    }
+    $segmentBytes = 0;
+    foreach ($segments as $offset => $segment) {
+        $number = $offset + 1;
+        if (!is_array($segment)
+            || ($segment['file'] ?? null) !== sprintf('segment-%06d.zip', $number)
+            || (int) ($segment['bytes'] ?? 0) < 1
+            || (int) ($segment['bytes'] ?? 0) > ADMIN_LOG_ARCHIVE_JOB_MAX_SCRATCH_BYTES
+            || preg_match('/^[a-f0-9]{64}$/D', strtolower((string) ($segment['sha256'] ?? ''))) !== 1
+        ) {
+            return ['ok' => false, 'complete' => false, 'reason' => 'segment_metadata_invalid'];
+        }
+        $segmentBytes += (int) $segment['bytes'];
+        if ($segmentBytes > ADMIN_LOG_ARCHIVE_JOB_MAX_BYTES) {
+            return ['ok' => false, 'complete' => false, 'reason' => 'workspace_budget_exceeded'];
+        }
+    }
+    $cursor = max(0, (int) ($state['publication_hash_cursor'] ?? 0));
+    if ($cursor > count($segments)) {
+        return ['ok' => false, 'complete' => false, 'reason' => 'publication_hash_cursor_invalid'];
+    }
+    $persistedCursor = $cursor;
+    while ($cursor < count($segments)) {
+        if (microtime(true) >= $deadline) {
+            break;
+        }
+        $segment = (array) $segments[$cursor];
+        $path = $workspace . DIRECTORY_SEPARATOR . (string) $segment['file'];
+        if (!is_file($path)
+            || is_link($path)
+            || realpath($path) !== $path
+            || !admin_log_archive_job_file_is_single_link($path, $workspace)
+            || (int) filesize($path) !== (int) $segment['bytes']
+        ) {
+            return [
+                'ok' => false,
+                'complete' => false,
+                'reason' => 'publication_segment_identity_invalid',
+            ];
+        }
+        $actualHash = hash_file('sha256', $path);
+        if (!is_string($actualHash)
+            || !hash_equals((string) $segment['sha256'], $actualHash)
+        ) {
+            return [
+                'ok' => false,
+                'complete' => false,
+                'reason' => 'publication_segment_hash_mismatch',
+                'segment_index' => $cursor,
+            ];
+        }
+        $cursor++;
+        $state['publication_hash_cursor'] = $cursor;
+        if ($cursor % ADMIN_LOG_ARCHIVE_JOB_PUBLISH_HASH_CHECKPOINT_SEGMENTS === 0) {
+            admin_log_archive_job_write_state($workspace, $state);
+            $persistedCursor = $cursor;
+        }
+    }
+    if ($cursor !== $persistedCursor) {
+        $state['publication_hash_cursor'] = $cursor;
+        admin_log_archive_job_write_state($workspace, $state);
+    }
+    return [
+        'ok' => true,
+        'complete' => $cursor === count($segments),
+        'reason' => '',
+    ];
+}
+
 /**
  * Execute one bounded write or verification slice, or atomically publish its index.
- * @param array{snapshot?:array<string,mixed>,deadline?:float|int} $options Optional initial snapshot and absolute microtime deadline.
+ * @param array{snapshot?:array<string,mixed>,deadline?:float|int,continuation_mode?:string} $options Optional initial snapshot, absolute deadline, or restricted `verify_publish_only` mode. The restricted mode advances only an existing verifying or verified checkpoint.
  * @return array<string,mixed> Worker phase, confirmed progress, byte cap, and safe reason.
  */
 function admin_log_archive_job_run_slice(array $options = []): array
 {
+    $continuationModeProvided = array_key_exists(
+        'continuation_mode',
+        $options,
+    );
+    $rawContinuationMode = $continuationModeProvided
+        ? $options['continuation_mode']
+        : '';
+    $continuationModeIsString = !$continuationModeProvided
+        || is_string($rawContinuationMode);
+    $continuationMode = $continuationModeIsString
+        ? $rawContinuationMode
+        : '';
+    if (!$continuationModeIsString
+        || !in_array($continuationMode, ['', 'verify_publish_only'], true)
+        || ($continuationMode !== '' && isset($options['snapshot']))
+    ) {
+        return [
+            'ok' => false,
+            'worker_state' => 'blocked',
+            'confirmed_rows' => 0,
+            'capped_bytes' => 0,
+            'safe_reason' => 'continuation_options_invalid',
+        ];
+    }
     $deadline = min(
         (float) ($options['deadline'] ?? INF),
         microtime(true) + ADMIN_LOG_ARCHIVE_JOB_SLICE_SECONDS,
@@ -1233,11 +1437,25 @@ function admin_log_archive_job_run_slice(array $options = []): array
     if (!is_resource($lock)) {
         return ['ok' => true, 'worker_state' => 'busy', 'confirmed_rows' => 0, 'capped_bytes' => 0, 'safe_reason' => 'workspace_locked'];
     }
+    $cleanupNextSegmentScratch = $continuationMode !== 'verify_publish_only';
     try {
         $state = admin_log_archive_job_read_state($workspace);
         if ($state === []) {
             return ['ok' => false, 'worker_state' => 'blocked', 'confirmed_rows' => 0, 'capped_bytes' => 0, 'safe_reason' => 'checkpoint_invalid'];
         }
+        if ($continuationMode === 'verify_publish_only'
+            && !in_array((string) ($state['phase'] ?? ''), ['verifying', 'verified'], true)
+        ) {
+            return [
+                'ok' => false,
+                'worker_state' => (string) ($state['phase'] ?? 'blocked'),
+                'confirmed_rows' => (int) ($state['confirmed_rows'] ?? 0),
+                'verified_rows' => (int) ($state['verified_rows'] ?? 0),
+                'capped_bytes' => 0,
+                'safe_reason' => 'continuation_phase_not_allowed',
+            ];
+        }
+        $cleanupNextSegmentScratch = true;
         $recovery = admin_log_archive_job_reconcile_workspace($workspace, $state);
         if (empty($recovery['ok'])) {
             return [
@@ -1267,24 +1485,199 @@ function admin_log_archive_job_run_slice(array $options = []): array
                 'ok' => true, 'worker_state' => (string) $state['phase'],
                 'confirmed_rows' => (int) ($state['confirmed_rows'] ?? 0),
                 'verified_rows' => (int) ($state['verified_rows'] ?? 0),
+                'publication_hash_cursor' => (int) (
+                    $state['publication_hash_cursor'] ?? 0
+                ),
                 'capped_bytes' => (int) $recovery['active_bytes'],
                 'safe_reason' => 'slice_deadline',
             ];
         }
         if (($state['phase'] ?? 'writing') === 'verifying') {
-            $step = admin_log_archive_job_verify_next_segment($workspace, $state);
+            $step = admin_log_archive_job_verify_next_segment(
+                $workspace,
+                $state,
+                $continuationMode !== 'verify_publish_only',
+            );
             if (!empty($step['restarted'])) {
                 return ['ok' => true, 'worker_state' => 'writing', 'published' => false, 'confirmed_rows' => (int) $state['confirmed_rows'], 'capped_bytes' => min(ADMIN_LOG_ARCHIVE_JOB_MAX_BYTES, admin_log_archive_job_retained_bytes($workspace, $state)), 'safe_reason' => 'unverified_segment_discarded_resume_confirmed_checkpoint'];
             }
+            if (!empty($step['blocked'])) {
+                return [
+                    'ok' => false,
+                    'worker_state' => 'paused',
+                    'published' => false,
+                    'confirmed_rows' => (int) $state['confirmed_rows'],
+                    'verified_rows' => (int) ($state['verified_rows'] ?? 0),
+                    'capped_bytes' => min(
+                        ADMIN_LOG_ARCHIVE_JOB_MAX_BYTES,
+                        admin_log_archive_job_retained_bytes($workspace, $state),
+                    ),
+                    'safe_reason' => 'verification_repair_deferred',
+                ];
+            }
             if (!empty($step['complete'])) {
-                $publish = admin_log_archive_job_publish($workspace, $state);
-                return ['ok' => true, 'worker_state' => 'published', 'published' => true, 'confirmed_rows' => (int) $state['confirmed_rows'], 'verified_rows' => (int) ($state['verified_rows'] ?? 0), 'capped_bytes' => min(ADMIN_LOG_ARCHIVE_JOB_MAX_BYTES, (int) array_sum(array_column((array) $state['segments'], 'bytes'))), 'safe_reason' => '', 'archive' => $publish];
+                return [
+                    'ok' => true,
+                    'worker_state' => 'verified',
+                    'published' => false,
+                    'confirmed_rows' => (int) $state['confirmed_rows'],
+                    'verified_rows' => (int) ($state['verified_rows'] ?? 0),
+                    'capped_bytes' => min(
+                        ADMIN_LOG_ARCHIVE_JOB_MAX_BYTES,
+                        admin_log_archive_job_retained_bytes($workspace, $state),
+                    ),
+                    'safe_reason' => 'archive_verified_publication_pending',
+                ];
             }
             return ['ok' => true, 'worker_state' => 'verifying', 'published' => false, 'confirmed_rows' => (int) $state['confirmed_rows'], 'verified_rows' => (int) ($state['verified_rows'] ?? 0), 'capped_bytes' => min(ADMIN_LOG_ARCHIVE_JOB_MAX_BYTES, admin_log_archive_job_retained_bytes($workspace, $state)), 'safe_reason' => 'segment_verification_checkpointed'];
         }
         if (($state['phase'] ?? 'writing') === 'verified') {
+            $snapshot = (array) ($state['snapshot'] ?? []);
+            $stateDate = $state['date'] ?? null;
+            $snapshotDate = $snapshot['date'] ?? null;
+            $identityValid = is_string($stateDate)
+                && is_string($snapshotDate)
+                && admin_log_archive_valid_date($stateDate)
+                && $stateDate === $snapshotDate;
+            if ($identityValid) {
+                $expectedBounds = admin_log_archive_day_bounds($stateDate);
+                $identityValid = ($snapshot['period_start'] ?? null)
+                        === $expectedBounds['start']
+                    && ($snapshot['period_end'] ?? null)
+                        === $expectedBounds['end'];
+            }
+            if (!$identityValid) {
+                return [
+                    'ok' => false,
+                    'worker_state' => 'paused',
+                    'published' => false,
+                    'confirmed_rows' => (int) ($state['confirmed_rows'] ?? 0),
+                    'verified_rows' => (int) ($state['verified_rows'] ?? 0),
+                    'publication_hash_cursor' => (int) (
+                        $state['publication_hash_cursor'] ?? 0
+                    ),
+                    'capped_bytes' => min(
+                        ADMIN_LOG_ARCHIVE_JOB_MAX_BYTES,
+                        admin_log_archive_job_retained_bytes($workspace, $state),
+                    ),
+                    'safe_reason' => 'verified_checkpoint_identity_invalid',
+                ];
+            }
+            $integrity = admin_log_archive_job_verify_publish_hashes(
+                $workspace,
+                $state,
+                $deadline,
+            );
+            if (empty($integrity['ok'])) {
+                $snapshot = (array) ($state['snapshot'] ?? []);
+                $stateDate = $state['date'] ?? null;
+                $snapshotDate = $snapshot['date'] ?? null;
+                $segmentIndex = (int) ($integrity['segment_index'] ?? -1);
+                $segments = (array) ($state['segments'] ?? []);
+                $repairable = $continuationMode === ''
+                    && ($integrity['reason'] ?? '')
+                        === 'publication_segment_hash_mismatch'
+                    && is_string($stateDate)
+                    && is_string($snapshotDate)
+                    && admin_log_archive_valid_date($stateDate)
+                    && $stateDate === $snapshotDate
+                    && ($snapshot['period_start'] ?? null)
+                        === admin_log_archive_day_bounds($stateDate)['start']
+                    && ($snapshot['period_end'] ?? null)
+                        === admin_log_archive_day_bounds($stateDate)['end']
+                    && $segmentIndex >= 0
+                    && $segmentIndex < count($segments)
+                    && (int) ($state['verify_cursor'] ?? -1)
+                        === count($segments)
+                    && (int) ($state['verified_rows'] ?? -1)
+                        === (int) ($snapshot['row_count'] ?? -2)
+                    && (int) ($state['confirmed_rows'] ?? -1)
+                        === (int) ($snapshot['row_count'] ?? -2)
+                    && !file_exists(
+                        $workspace . DIRECTORY_SEPARATOR . 'day-index.json',
+                    );
+                if ($repairable) {
+                    $state['verify_cursor'] = $segmentIndex;
+                    $repair = admin_log_archive_job_repair_unverified_suffix(
+                        $workspace,
+                        $state,
+                    );
+                    if (!empty($repair['ok'])) {
+                        return [
+                            'ok' => true,
+                            'worker_state' => 'writing',
+                            'published' => false,
+                            'confirmed_rows' => (int) $repair['confirmed_rows'],
+                            'verified_rows' => 0,
+                            'publication_hash_cursor' => 0,
+                            'capped_bytes' => min(
+                                ADMIN_LOG_ARCHIVE_JOB_MAX_BYTES,
+                                admin_log_archive_job_retained_bytes(
+                                    $workspace,
+                                    $state,
+                                ),
+                            ),
+                            'safe_reason' => 'publication_hash_mismatch_suffix_repaired',
+                        ];
+                    }
+                    return [
+                        'ok' => false,
+                        'worker_state' => 'paused',
+                        'published' => false,
+                        'confirmed_rows' => (int) ($state['confirmed_rows'] ?? 0),
+                        'verified_rows' => (int) ($state['verified_rows'] ?? 0),
+                        'publication_hash_cursor' => (int) (
+                            $state['publication_hash_cursor'] ?? 0
+                        ),
+                        'capped_bytes' => min(
+                            ADMIN_LOG_ARCHIVE_JOB_MAX_BYTES,
+                            admin_log_archive_job_retained_bytes(
+                                $workspace,
+                                $state,
+                            ),
+                        ),
+                        'safe_reason' => 'publication_integrity_repair_blocked',
+                    ];
+                }
+                return [
+                    'ok' => false,
+                    'worker_state' => 'paused',
+                    'published' => false,
+                    'confirmed_rows' => (int) ($state['confirmed_rows'] ?? 0),
+                    'verified_rows' => (int) ($state['verified_rows'] ?? 0),
+                    'publication_hash_cursor' => (int) (
+                        $state['publication_hash_cursor'] ?? 0
+                    ),
+                    'capped_bytes' => min(
+                        ADMIN_LOG_ARCHIVE_JOB_MAX_BYTES,
+                        admin_log_archive_job_retained_bytes($workspace, $state),
+                    ),
+                    'safe_reason' => (string) (
+                        $integrity['reason'] ?? 'publication_integrity_failed'
+                    ),
+                ];
+            }
+            if (empty($integrity['complete']) || microtime(true) >= $deadline) {
+                return [
+                    'ok' => true,
+                    'worker_state' => 'verified',
+                    'published' => false,
+                    'confirmed_rows' => (int) ($state['confirmed_rows'] ?? 0),
+                    'verified_rows' => (int) ($state['verified_rows'] ?? 0),
+                    'publication_hash_cursor' => (int) (
+                        $state['publication_hash_cursor'] ?? 0
+                    ),
+                    'capped_bytes' => min(
+                        ADMIN_LOG_ARCHIVE_JOB_MAX_BYTES,
+                        admin_log_archive_job_retained_bytes($workspace, $state),
+                    ),
+                    'safe_reason' => empty($integrity['complete'])
+                        ? 'publication_integrity_checkpointed'
+                        : 'publication_integrity_budget_exhausted',
+                ];
+            }
             $publish = admin_log_archive_job_publish($workspace, $state);
-            return ['ok' => true, 'worker_state' => 'published', 'published' => true, 'confirmed_rows' => (int) $state['confirmed_rows'], 'verified_rows' => (int) ($state['verified_rows'] ?? 0), 'capped_bytes' => min(ADMIN_LOG_ARCHIVE_JOB_MAX_BYTES, (int) array_sum(array_column((array) $state['segments'], 'bytes'))), 'safe_reason' => '', 'archive' => $publish];
+            return ['ok' => true, 'worker_state' => 'published', 'published' => true, 'confirmed_rows' => (int) $state['confirmed_rows'], 'verified_rows' => (int) ($state['verified_rows'] ?? 0), 'publication_hash_cursor' => (int) ($state['publication_hash_cursor'] ?? 0), 'capped_bytes' => min(ADMIN_LOG_ARCHIVE_JOB_MAX_BYTES, (int) array_sum(array_column((array) $state['segments'], 'bytes'))), 'safe_reason' => '', 'archive' => $publish];
         }
         $step = admin_log_archive_job_write_segment($workspace, $state, $deadline);
         if (empty($step['ok'])) {
@@ -1305,8 +1698,18 @@ function admin_log_archive_job_run_slice(array $options = []): array
                 return ['ok' => true, 'worker_state' => 'writing', 'published' => false, 'confirmed_rows' => (int) $state['confirmed_rows'], 'capped_bytes' => min(ADMIN_LOG_ARCHIVE_JOB_MAX_BYTES, admin_log_archive_job_retained_bytes($workspace, $state)), 'safe_reason' => 'unverified_segment_discarded_resume_confirmed_checkpoint'];
             }
             if (!empty($step['complete'])) {
-                $publish = admin_log_archive_job_publish($workspace, $state);
-                return ['ok' => true, 'worker_state' => 'published', 'published' => true, 'confirmed_rows' => (int) $state['confirmed_rows'], 'verified_rows' => (int) ($state['verified_rows'] ?? 0), 'capped_bytes' => min(ADMIN_LOG_ARCHIVE_JOB_MAX_BYTES, (int) array_sum(array_column((array) $state['segments'], 'bytes'))), 'safe_reason' => '', 'archive' => $publish];
+                return [
+                    'ok' => true,
+                    'worker_state' => 'verified',
+                    'published' => false,
+                    'confirmed_rows' => (int) $state['confirmed_rows'],
+                    'verified_rows' => (int) ($state['verified_rows'] ?? 0),
+                    'capped_bytes' => min(
+                        ADMIN_LOG_ARCHIVE_JOB_MAX_BYTES,
+                        admin_log_archive_job_retained_bytes($workspace, $state),
+                    ),
+                    'safe_reason' => 'archive_verified_publication_pending',
+                ];
             }
             return ['ok' => true, 'worker_state' => 'verifying', 'published' => false, 'confirmed_rows' => (int) $state['confirmed_rows'], 'verified_rows' => (int) ($state['verified_rows'] ?? 0), 'capped_bytes' => min(ADMIN_LOG_ARCHIVE_JOB_MAX_BYTES, admin_log_archive_job_retained_bytes($workspace, $state)), 'safe_reason' => 'segment_verification_checkpointed'];
         }
@@ -1324,10 +1727,20 @@ function admin_log_archive_job_run_slice(array $options = []): array
         }
         return ['ok' => false, 'worker_state' => 'paused', 'confirmed_rows' => (int) ($fresh['confirmed_rows'] ?? 0), 'capped_bytes' => min(ADMIN_LOG_ARCHIVE_JOB_MAX_BYTES, $bytes), 'safe_reason' => $reason];
     } finally {
-        $nextSegment = sprintf('segment-%06d', count((array) ($state['segments'] ?? [])) + 1);
-        foreach (['.json.tmp', '.html.tmp', '.zip.tmp'] as $suffix) {
-            $scratch = $workspace . DIRECTORY_SEPARATOR . '.' . $nextSegment . $suffix;
-            admin_log_archive_job_safe_unlink($workspace, $scratch, '.' . $nextSegment . $suffix);
+        if ($cleanupNextSegmentScratch) {
+            $nextSegment = sprintf(
+                'segment-%06d',
+                count((array) ($state['segments'] ?? [])) + 1,
+            );
+            foreach (['.json.tmp', '.html.tmp', '.zip.tmp'] as $suffix) {
+                $scratch = $workspace
+                    . DIRECTORY_SEPARATOR . '.' . $nextSegment . $suffix;
+                admin_log_archive_job_safe_unlink(
+                    $workspace,
+                    $scratch,
+                    '.' . $nextSegment . $suffix,
+                );
+            }
         }
         @flock($lock, LOCK_UN);
         fclose($lock);

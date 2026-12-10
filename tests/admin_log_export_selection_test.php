@@ -33,6 +33,71 @@ namespace Gallery\Core {
     {
         return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
+
+    /**
+     * Require an explicit fixture token at the authenticated export boundary.
+     * @return void Returns only when the POST contains a CSRF token.
+     */
+    function verify_csrf(): void
+    {
+        if (!is_string($_POST['csrf_token'] ?? null)
+            || $_POST['csrf_token'] === '') {
+            throw new \RuntimeException('Fixture CSRF token missing.');
+        }
+        $GLOBALS['log_export_csrf_checks'] =
+            (int) ($GLOBALS['log_export_csrf_checks'] ?? 0) + 1;
+    }
+
+    /**
+     * Require the fixture administrator at the production route boundary.
+     * @return void Returns for the authenticated fixture administrator.
+     */
+    function require_admin(): void
+    {
+        $GLOBALS['log_export_admin_checks'] =
+            (int) ($GLOBALS['log_export_admin_checks'] ?? 0) + 1;
+    }
+
+    /**
+     * Return the fixture administrator identity to authenticated controllers.
+     * @return array{id:int} Authenticated fixture actor.
+     */
+    function current_user(): array
+    {
+        return ['id' => 7];
+    }
+
+    /**
+     * Build an installation-local route URL for controller response fixtures.
+     * @param string $route Canonical fixture route name.
+     * @param array<string,string|int|list<string>> $params Route query values.
+     * @return string Same-installation route URL.
+     */
+    function url_for(string $route, array $params = []): string
+    {
+        return '/?page=' . rawurlencode($route)
+            . ($params === [] ? '' : '&' . http_build_query($params));
+    }
+
+    /**
+     * Retain a controller flash call without writing user-facing output.
+     * @param string $type Flash kind or lookup key.
+     * @param string|null $message Optional message to retain.
+     * @return string Empty fixture flash value.
+     */
+    function flash_message(string $type, ?string $message = null): string
+    {
+        return '';
+    }
+
+    /**
+     * Capture redirects without ending the fixture process.
+     * @param string $url Same-installation destination URL.
+     * @return void Records no output in JSON-negotiated route tests.
+     */
+    function redirect_to(string $url): void
+    {
+    }
 }
 
 namespace {
@@ -45,8 +110,17 @@ namespace {
      */
     const ADMIN_LOG_EXPORT_JOB_TEST_MAX_SLICES = 100;
 
+    if (class_exists(\Pdo\Sqlite::class)) {
+        class_alias(\Pdo\Sqlite::class, 'AdminLogExportFixturePdoBase');
+    } else {
+        /** Provide the legacy PDO-backed fixture base on PHP before 8.4. */
+        class AdminLogExportFixturePdoBase extends \PDO
+        {
+        }
+    }
+
     /** Adapt the model's MySQL column inventory to the disposable SQLite schema. */
-    final class AdminLogExportFixturePdo extends \PDO
+    final class AdminLogExportFixturePdo extends AdminLogExportFixturePdoBase
     {
         /**
          * Initialize a disposable relational fixture with associative row results.
@@ -58,7 +132,10 @@ namespace {
                 \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
                 \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC,
             ]);
-            $this->sqliteCreateFunction(
+            $registerFunction = method_exists($this, 'createFunction')
+                ? 'createFunction'
+                : 'sqliteCreateFunction';
+            $this->{$registerFunction}(
                 'CONCAT_WS',
                 static fn(string $separator, mixed ...$values): string =>
                     implode($separator, array_map(
@@ -67,7 +144,7 @@ namespace {
                     )),
                 -1,
             );
-            $this->sqliteCreateFunction(
+            $this->{$registerFunction}(
                 'SHA2',
                 static fn(string $value, int $bits): string =>
                     $bits === 256 ? hash('sha256', $value) : '',
@@ -165,6 +242,7 @@ namespace {
     define('ADMIN_LOG_EXPORT_JOB_TEST_ROOT', $jobRoot);
     require_once __DIR__ . '/../app/services/admin_log_export_jobs.php';
     require_once __DIR__ . '/../app/views/admin_logs.php';
+    require_once __DIR__ . '/../app/controllers/admin_logs.php';
 
     $database = new AdminLogExportFixturePdo();
     $GLOBALS['log_export_fixture'] = $database;
@@ -175,6 +253,35 @@ namespace {
     $database->exec(
         'CREATE TABLE admin_logs (id INTEGER PRIMARY KEY, user_id INTEGER, created_at TEXT, status TEXT, event_key TEXT, level TEXT, severity TEXT, category TEXT, message TEXT, context_json TEXT, request_id TEXT, route_name TEXT, status_updated_at TEXT)',
     );
+    if (($argv[1] ?? '') === '--route-child') {
+        $database->exec(
+            "INSERT INTO admin_logs VALUES (260, 1, '2026-10-15 00:00:00', 'todo', 'fixture.alpha', 'info', 'info', 'system', 'Message 260', '{\"unicode\":\"Příliš žluťoučký\"}', 'request-260', 'admin_logs', NULL)",
+        );
+        $entry = \Gallery\Services\admin_log_find(260);
+        $hash = \Gallery\Services\admin_log_group_hash_for_entry($entry);
+        $_SERVER['REQUEST_METHOD'] = 'POST';
+        $_SERVER['HTTP_ACCEPT'] = 'application/json, text/plain';
+        $_POST = [
+            'csrf_token' => 'fixture-csrf',
+            'export_scope' => 'selected',
+            'export_tokens_json' => json_encode([
+                'group:' . $hash => '260:' . $hash,
+            ]),
+            'log_ids' => ['group:' . $hash],
+            'category' => 'system',
+            'severities' => ['info'],
+            'q' => 'Message 260',
+        ];
+        http_response_code(200);
+        \Gallery\Controllers\cms_admin_log_export();
+        fwrite(STDERR, json_encode([
+            'status' => http_response_code(),
+            'admin_checks' => $GLOBALS['log_export_admin_checks'] ?? 0,
+            'csrf_checks' => $GLOBALS['log_export_csrf_checks'] ?? 0,
+        ]) . "\n");
+        rmdir($jobRoot);
+        exit(0);
+    }
     $insert = $database->prepare(
         'INSERT INTO admin_logs VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)',
     );
@@ -416,6 +523,251 @@ namespace {
             ) === range(1, 260),
         'A complete job created from a validated group token must export every member exactly once.',
     );
+    \Gallery\Services\admin_log_export_job_remove_tree($completeJobId);
+    \Gallery\Services\admin_log_export_job_remove_tree((string) $groupJob['id']);
+
+    $groupFilters = [
+        'category' => 'system',
+        'severities' => ['info'],
+        'q' => 'Message 260',
+        'time_sort' => 'desc',
+    ];
+    $filteredGroup = implode(
+        '',
+        iterator_to_array(\Gallery\Services\admin_log_selection_text_chunks(
+            \Gallery\Services\admin_log_export_selection(['260:' . $hash]),
+            $groupFilters,
+        )),
+    );
+    assert_log_export(
+        log_export_ids($filteredGroup) === [260]
+            && str_contains($filteredGroup, 'Grouped entries: 1'),
+        'A selected group must export only members matching its active filters.',
+    );
+    $smallGroupText = \Gallery\Services\admin_log_small_group_clipboard_text(
+        \Gallery\Services\admin_log_export_selection(['260:' . $hash]),
+        $groupFilters,
+    );
+    assert_log_export(
+        is_string($smallGroupText)
+            && log_export_ids($smallGroupText) === [260],
+        'A small selected group must be captured completely for clipboard use.',
+    );
+    $routeProcess = proc_open(
+        [PHP_BINARY, __FILE__, '--route-child'],
+        [
+            0 => ['pipe', 'r'],
+            1 => ['pipe', 'w'],
+            2 => ['pipe', 'w'],
+        ],
+        $routePipes,
+    );
+    if (!is_resource($routeProcess)) {
+        throw new \RuntimeException('Could not start route output fixture.');
+    }
+    fclose($routePipes[0]);
+    $smallClipboardResponse = stream_get_contents($routePipes[1]);
+    $routeMetadataJson = stream_get_contents($routePipes[2]);
+    fclose($routePipes[1]);
+    fclose($routePipes[2]);
+    $routeExitCode = proc_close($routeProcess);
+    $routeMetadata = json_decode((string) $routeMetadataJson, true);
+    assert_log_export(
+        $routeExitCode === 0
+            && is_array($routeMetadata)
+            && ($routeMetadata['status'] ?? null) === 200
+            && log_export_ids($smallClipboardResponse) === [260]
+            && (int) ($routeMetadata['admin_checks'] ?? 0) === 1
+            && (int) ($routeMetadata['csrf_checks'] ?? 0) === 1,
+        'The authenticated clipboard route must return exact small-group text, not an HTML redirect.',
+    );
+    $updateMessage = $database->prepare(
+        'UPDATE admin_logs SET message = ? WHERE id = ?',
+    );
+    $updateMessage->execute([str_repeat('x', 65537), 260]);
+    $oversizedGroupCopy = \Gallery\Services\admin_log_small_group_clipboard_text(
+        \Gallery\Services\admin_log_export_selection(['260:' . $hash]),
+        ['category' => 'system', 'severities' => ['info'], 'q' => ''],
+    );
+    $updateMessage->execute(['Message 260', 260]);
+    assert_log_export(
+        $oversizedGroupCopy === null,
+        'An oversized group row must defer instead of materializing a partial clipboard response.',
+    );
+    http_response_code(200);
+    unset($_SERVER['HTTP_ACCEPT']);
+    $mixedSelection = \Gallery\Services\admin_log_export_selection([
+        '260:' . $hash,
+        '520',
+    ]);
+    $mixedSelectionJob = \Gallery\Services\admin_log_export_job_create(
+        $groupFilters,
+        7,
+        $mixedSelection,
+    );
+    $duplicateSelectionJob = \Gallery\Services\admin_log_export_job_create(
+        $groupFilters,
+        7,
+        $mixedSelection,
+    );
+    assert_log_export(
+        $mixedSelectionJob['id'] === $duplicateSelectionJob['id'],
+        'Reloading the same complete export request must reuse its active job.',
+    );
+    $differentOwnerRejected = false;
+    try {
+        \Gallery\Services\admin_log_export_job_create(
+            $groupFilters,
+            8,
+            $mixedSelection,
+        );
+    } catch (\RuntimeException) {
+        $differentOwnerRejected = true;
+    }
+    assert_log_export(
+        $differentOwnerRejected,
+        'An exact request from a different owner must not adopt the first owner’s job.',
+    );
+    $differentScopeRejected = false;
+    try {
+        \Gallery\Services\admin_log_export_job_create(
+            [],
+            7,
+            \Gallery\Services\admin_log_export_selection(['520']),
+        );
+    } catch (\RuntimeException) {
+        $differentScopeRejected = true;
+    }
+    assert_log_export(
+        $differentScopeRejected,
+        'A different selection must remain busy while another export is active.',
+    );
+    $mixedSelectionStatus = finish_admin_log_export_job(
+        (string) $mixedSelectionJob['id'],
+    );
+    $mixedSelectionDownload =
+        \Gallery\Services\admin_log_export_job_download_descriptor(
+            (string) $mixedSelectionJob['id'],
+            7,
+        );
+    assert_log_export(
+        ($mixedSelectionStatus['status'] ?? '') === 'completed'
+            && is_array($mixedSelectionDownload)
+            && log_export_ids(
+                (string) file_get_contents($mixedSelectionDownload['path']),
+            ) === [260, 520],
+        'Group members must obey active filters while explicitly selected rows remain exact.',
+    );
+    \Gallery\Services\admin_log_export_job_remove_tree(
+        (string) $mixedSelectionJob['id'],
+    );
+    $bulkInsert = $database->prepare(
+        'INSERT INTO admin_logs VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)',
+    );
+    for ($id = 521; $id <= 1521; $id++) {
+        $bulkInsert->execute([
+            $id,
+            '2026-10-16 00:00:00',
+            'todo',
+            'fixture.bulk',
+            'info',
+            'info',
+            'system',
+            'bulk-route ' . $id,
+            '{"source":"bulk-route"}',
+            'bulk-request-' . $id,
+            'admin_logs',
+        ]);
+    }
+    $_SERVER['REQUEST_METHOD'] = 'POST';
+    $_SERVER['HTTP_ACCEPT'] = 'application/json, text/plain';
+    $_POST = [
+        'csrf_token' => 'fixture-csrf',
+        'export_scope' => 'filtered',
+        'category' => 'system',
+        'severities' => ['info'],
+        'q' => 'bulk-route',
+    ];
+    ob_start();
+    \Gallery\Controllers\cms_admin_log_export();
+    $queuedResponse = (string) ob_get_clean();
+    $queuedReceipt = json_decode($queuedResponse, true);
+    assert_log_export(
+        http_response_code() === 202
+            && is_array($queuedReceipt)
+            && ($queuedReceipt['status'] ?? '') === 'queued'
+            && str_contains((string) ($queuedReceipt['url'] ?? ''), 'export_job='),
+        'Large filtered clipboard requests must receive a JSON progress receipt, not followed HTML.',
+    );
+    parse_str((string) parse_url((string) $queuedReceipt['url'], PHP_URL_QUERY), $queuedQuery);
+    $queuedJobId = (string) ($queuedQuery['export_job'] ?? '');
+    $queuedJobStatus = \Gallery\Services\admin_log_export_job_status(
+        $queuedJobId,
+        7,
+    );
+    assert_log_export(
+        ($queuedJobStatus['scope'] ?? '') === 'filtered'
+            && (int) ($queuedJobStatus['expected_rows'] ?? 0) === 1001,
+        'Filtered queue admission must pass a null selector and retain the full matching filter scope.',
+    );
+    http_response_code(200);
+    ob_start();
+    \Gallery\Controllers\cms_admin_log_export();
+    $reloadedResponse = (string) ob_get_clean();
+    $reloadedReceipt = json_decode($reloadedResponse, true);
+    assert_log_export(
+        ($reloadedReceipt['url'] ?? '') === ($queuedReceipt['url'] ?? ''),
+        'Repeated clipboard requests must reuse the same owner/filter job after reload.',
+    );
+    http_response_code(200);
+    $_POST['q'] = 'bulk';
+    ob_start();
+    \Gallery\Controllers\cms_admin_log_export();
+    $busyResponse = (string) ob_get_clean();
+    $busyReceipt = json_decode($busyResponse, true);
+    assert_log_export(
+        http_response_code() === 409
+            && ($busyReceipt['code'] ?? '') === 'busy',
+        'A different complete-export scope must receive a bounded busy response.',
+    );
+    \Gallery\Services\admin_log_export_job_remove_tree($queuedJobId);
+    $exportRoot = \Gallery\Services\admin_log_export_job_ensure_root();
+    $emptyWorkPath = $exportRoot . DIRECTORY_SEPARATOR . str_repeat('a', 32);
+    $emptySegmentsPath = $exportRoot . DIRECTORY_SEPARATOR . str_repeat('b', 32);
+    mkdir($emptyWorkPath, 0700);
+    mkdir($emptySegmentsPath, 0700);
+    mkdir($emptySegmentsPath . DIRECTORY_SEPARATOR . 'segments', 0700);
+    $unknownWorkPath = $exportRoot . DIRECTORY_SEPARATOR . 'unknown-work.json';
+    file_put_contents($unknownWorkPath, '{"preserve":true}');
+    $orphanRejected = false;
+    try {
+        \Gallery\Services\admin_log_export_job_create([], 7);
+    } catch (\RuntimeException $exception) {
+        $orphanRejected = $exception->getMessage()
+            === 'Export job storage requires recovery.';
+    }
+    assert_log_export(
+        $orphanRejected
+            && is_file($unknownWorkPath)
+            && !is_dir($emptyWorkPath)
+            && !is_dir($emptySegmentsPath),
+        'Empty pre-checkpoint work must be removed under the queue lease while ambiguous work stays untouched.',
+    );
+    unlink($unknownWorkPath);
+    $emptySegmentsOnly = $exportRoot . DIRECTORY_SEPARATOR . str_repeat('c', 32);
+    mkdir($emptySegmentsOnly, 0700);
+    mkdir($emptySegmentsOnly . DIRECTORY_SEPARATOR . 'segments', 0700);
+    $recoveredAdmission = \Gallery\Services\admin_log_export_job_create([], 7);
+    assert_log_export(
+        ($recoveredAdmission['status'] ?? '') === 'queued'
+            && !is_dir($emptySegmentsOnly),
+        'An empty segments-only allocation must recover and permit bounded admission.',
+    );
+    \Gallery\Services\admin_log_export_job_remove_tree(
+        (string) $recoveredAdmission['id'],
+    );
+    http_response_code(200);
+    unset($_SERVER['HTTP_ACCEPT']);
     $oversizedDiagnosticEntry = \Gallery\Services\admin_log_diagnostic_bounded_entry([
         'id' => 999,
         'message' => 'remember_token=message-secret ' . str_repeat('m', 5000),

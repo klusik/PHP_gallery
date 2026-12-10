@@ -4,8 +4,9 @@
  * Repository: https://github.com/klusik/PHP_gallery
  * File: tests/admin_log_archive_crash_recovery_test.php
  * Module Type: Disposable Database Integration Test
- * Purpose: Verify segmented archive recovery after physical process loss.
+ * Purpose: Verify segmented archive publication and recovery after process loss.
  * Responsibilities:
+ *   - Resume from a durable fully verified checkpoint in a fresh process
  *   - Kill an owned writer after publication and before row cleanup.
  *   - Kill an owned scheduler after exact deletion and before its receipt.
  *   - Verify receipt replay, exact row cleanup and idempotent retry.
@@ -83,13 +84,17 @@ function archive_crash_boot(string $root): void
 
 /** Publish all bounded segments for a supplied historical day.
  * @param string $date Canonical old fixture date.
+ * @param int $expectedRows Expected rows in the published day.
  * @return void Returns only when the day index is published.
  */
-function archive_crash_publish(string $date): void
+function archive_crash_publish(
+    string $date,
+    int $expectedRows = ARCHIVE_CRASH_DAY_ROWS,
+): void
 {
     $snapshot = Gallery\Services\admin_log_archive_day_snapshot($date);
     archive_crash_check(
-        (int) ($snapshot['row_count'] ?? 0) === ARCHIVE_CRASH_DAY_ROWS,
+        (int) ($snapshot['row_count'] ?? 0) === $expectedRows,
         'Archive crash fixture snapshot did not match its seeded day.',
     );
     $admission = Gallery\Services\admin_log_archive_job_begin_or_resume($snapshot);
@@ -104,6 +109,179 @@ function archive_crash_publish(string $date): void
         usleep(ARCHIVE_CRASH_POLL_MICROSECONDS);
     }
     throw new ArchiveCrashFixtureAssertion('Archive crash fixture publication timed out.');
+}
+
+/** Stop after durable full verification but before publication.
+ * @param string $date Canonical old fixture date.
+ * @return never Emits the verified checkpoint and exits the owned child.
+ */
+function archive_crash_verify_to_publication_boundary(string $date): never
+{
+    $snapshot = Gallery\Services\admin_log_archive_day_snapshot($date);
+    archive_crash_check(
+        (int) ($snapshot['row_count'] ?? 0) === ARCHIVE_CRASH_DAY_ROWS,
+        'Publication boundary snapshot did not match its seeded day.',
+    );
+    $admission = Gallery\Services\admin_log_archive_job_begin_or_resume(
+        $snapshot,
+    );
+    archive_crash_check(
+        !empty($admission['ok']),
+        'Publication boundary job admission failed.',
+    );
+    $workspace = Gallery\Services\admin_log_archive_job_workspace();
+    $checkpointPath = $workspace . DIRECTORY_SEPARATOR . 'checkpoint.json';
+    $checkpointBefore = hash_file('sha256', $checkpointPath);
+    $zipNamesBefore = array_map(
+        'basename',
+        glob($workspace . DIRECTORY_SEPARATOR . 'segment-*.zip') ?: [],
+    );
+    sort($zipNamesBefore);
+    $restrictedWrite = Gallery\Services\admin_log_archive_job_run_slice([
+        'continuation_mode' => 'verify_publish_only',
+    ]);
+    $zipNamesAfter = array_map(
+        'basename',
+        glob($workspace . DIRECTORY_SEPARATOR . 'segment-*.zip') ?: [],
+    );
+    sort($zipNamesAfter);
+    archive_crash_check(
+        empty($restrictedWrite['ok'])
+            && ($restrictedWrite['safe_reason'] ?? '') === 'continuation_phase_not_allowed'
+            && is_string($checkpointBefore)
+            && hash_equals(
+                $checkpointBefore,
+                (string) hash_file('sha256', $checkpointPath),
+            )
+            && $zipNamesAfter === $zipNamesBefore,
+        'Restricted continuation must not admit or advance a writing-phase job.',
+    );
+    $deadline = microtime(true) + ARCHIVE_CRASH_CHILD_TIMEOUT_SECONDS;
+    $repairRefusalChecked = false;
+    while (microtime(true) < $deadline) {
+        $result = Gallery\Services\admin_log_archive_job_run_slice([
+            'snapshot' => $snapshot,
+        ]);
+        archive_crash_check(
+            !empty($result['ok']),
+            'Publication boundary worker slice failed.',
+        );
+        $checkpoint = Gallery\Services\admin_log_archive_job_read_state(
+            $workspace,
+        );
+        if (!$repairRefusalChecked
+            && ($checkpoint['phase'] ?? '') === 'verifying'
+            && isset($checkpoint['segments'][$checkpoint['verify_cursor'] ?? 0])
+        ) {
+            $cursor = (int) $checkpoint['verify_cursor'];
+            $segment = (array) $checkpoint['segments'][$cursor];
+            $segmentPath = $workspace . DIRECTORY_SEPARATOR
+                . (string) $segment['file'];
+            $originalZip = file_get_contents($segmentPath);
+            archive_crash_check(
+                is_string($originalZip) && $originalZip !== '',
+                'Could not retain the owned unverified ZIP for the repair refusal control.',
+            );
+            $corruptZip = $originalZip;
+            $corruptZip[0] = chr(ord($corruptZip[0]) ^ 1);
+            archive_crash_check(
+                file_put_contents($segmentPath, $corruptZip, LOCK_EX)
+                    === strlen($originalZip),
+                'Could not corrupt the owned unverified ZIP for the repair refusal control.',
+            );
+            $checkpointHash = hash_file(
+                'sha256',
+                $workspace . DIRECTORY_SEPARATOR . 'checkpoint.json',
+            );
+            $zipNames = array_map(
+                'basename',
+                glob($workspace . DIRECTORY_SEPARATOR . 'segment-*.zip') ?: [],
+            );
+            sort($zipNames);
+            $refusedRepair = Gallery\Services\admin_log_archive_job_run_slice([
+                'continuation_mode' => 'verify_publish_only',
+            ]);
+            $zipNamesAfterRefusal = array_map(
+                'basename',
+                glob($workspace . DIRECTORY_SEPARATOR . 'segment-*.zip') ?: [],
+            );
+            sort($zipNamesAfterRefusal);
+            $checkpointAfterRefusal = hash_file(
+                'sha256',
+                $workspace . DIRECTORY_SEPARATOR . 'checkpoint.json',
+            );
+            $repairWasRefused = empty($refusedRepair['ok'])
+                && ($refusedRepair['safe_reason'] ?? '')
+                    === 'verification_repair_deferred';
+            $checkpointWasPreserved = is_string($checkpointHash)
+                && hash_equals($checkpointHash, (string) $checkpointAfterRefusal);
+            $segmentsWerePreserved = $zipNamesAfterRefusal === $zipNames;
+            archive_crash_check(
+                $repairWasRefused
+                    && $checkpointWasPreserved
+                    && $segmentsWerePreserved,
+                'Restricted verification changed state: '
+                    . json_encode([
+                        'result' => $refusedRepair,
+                        'checkpoint_preserved' => $checkpointWasPreserved,
+                        'segments_preserved' => $segmentsWerePreserved,
+                    ], JSON_UNESCAPED_SLASHES),
+            );
+            archive_crash_check(
+                file_put_contents($segmentPath, $originalZip, LOCK_EX)
+                    === strlen($originalZip)
+                    && hash_equals(
+                        (string) ($segment['sha256'] ?? ''),
+                        (string) hash_file('sha256', $segmentPath),
+                    ),
+                'Could not restore the owned segment after the repair refusal control.',
+            );
+            $repairRefusalChecked = true;
+        }
+        if (($result['worker_state'] ?? '') === 'verified') {
+            archive_crash_check(
+                $repairRefusalChecked,
+                'Restricted corruption refusal was not exercised before verification completed.',
+            );
+            archive_crash_worker_exit([
+                'worker_state' => 'verified',
+                'published' => !empty($result['published']),
+                'confirmed_rows' => (int) ($result['confirmed_rows'] ?? 0),
+                'verified_rows' => (int) ($result['verified_rows'] ?? 0),
+            ]);
+        }
+        archive_crash_check(
+            empty($result['published']),
+            'Worker published before returning the durable verified boundary.',
+        );
+        usleep(ARCHIVE_CRASH_POLL_MICROSECONDS);
+    }
+    throw new ArchiveCrashFixtureAssertion(
+        'Archive worker did not reach the durable verified boundary.',
+    );
+}
+
+/** Publish only an already verified durable workspace in a fresh process.
+ * @return never Emits publication evidence and exits the owned child.
+ */
+function archive_crash_publish_verified_workspace(): never
+{
+    $result = Gallery\Services\admin_log_archive_job_run_slice([
+        'continuation_mode' => 'verify_publish_only',
+    ]);
+    archive_crash_check(
+        !empty($result['ok'])
+            && !empty($result['published'])
+            && ($result['worker_state'] ?? '') === 'published',
+        'Fresh worker did not publish the verified archive checkpoint.',
+    );
+    archive_crash_worker_exit([
+        'worker_state' => (string) $result['worker_state'],
+        'published' => !empty($result['published']),
+        'verified_rows' => (int) ($result['verified_rows'] ?? 0),
+        'archive_date' => (string) ($result['archive']['index']['date'] ?? ''),
+        'row_count' => (int) ($result['archive']['index']['row_count'] ?? 0),
+    ]);
 }
 
 /** Emit one small JSON record and terminate a fixture child successfully.
@@ -129,7 +307,10 @@ function archive_crash_run_worker(array $arguments): never
     $mode = (string) ($arguments[1] ?? '');
     if ($mode === '--publish-and-hold') {
         $date = (string) ($arguments[2] ?? '');
-        archive_crash_publish($date);
+        $published = Gallery\Services\admin_log_archive_job_published_index($date);
+        if (empty($published['ok'])) {
+            archive_crash_publish($date);
+        }
         archive_crash_check(
             file_put_contents($root . '/tmp/archive-published.marker', 'published') !== false,
             'Could not publish the owned archive barrier marker.',
@@ -137,6 +318,14 @@ function archive_crash_run_worker(array $arguments): never
         while (true) {
             usleep(ARCHIVE_CRASH_POLL_MICROSECONDS);
         }
+    }
+    if ($mode === '--verify-to-publication-boundary') {
+        archive_crash_verify_to_publication_boundary(
+            (string) ($arguments[2] ?? ''),
+        );
+    }
+    if ($mode === '--publish-verified-workspace') {
+        archive_crash_publish_verified_workspace();
     }
     if ($mode === '--scheduler-owner') {
         $outcome = Gallery\Services\request_scheduler_execute_owner('logs', true);
@@ -193,15 +382,22 @@ function archive_crash_run_child(
         $status = proc_get_status($process);
     }
     $stdout .= (string) stream_get_contents($pipes[1]);
-    // Read stderr to prevent pipe pressure but never expose child diagnostics.
+    // Drain stderr continuously and retain only a small sanitized tail on failure.
     $stderr .= (string) stream_get_contents($pipes[2]);
     fclose($pipes[1]);
     fclose($pipes[2]);
     $exitCode = proc_close($process);
-    archive_crash_check(
-        ($status['exitcode'] ?? $exitCode) === 0,
-        'Owned archive child returned a nonzero exit status.',
-    );
+    if (($status['exitcode'] ?? $exitCode) !== 0) {
+        $stderr = preg_replace(
+            '/(password|passwd|pwd)\s*[=:]\s*[^\s,;]+/i',
+            '$1=[redacted]',
+            trim($stderr),
+        ) ?? '';
+        throw new ArchiveCrashFixtureAssertion(
+            'Owned archive child returned a nonzero exit status: '
+                . substr($stderr, -1200),
+        );
+    }
     $decoded = json_decode(trim($stdout), true);
     archive_crash_check(is_array($decoded), 'Owned archive child emitted invalid evidence.');
     return $decoded;
@@ -256,17 +452,184 @@ function archive_crash_make_due(string $root): void
 /** Count eligible rows for one fixture date.
  * @param PDO $pdo Connection owned by this disposable test.
  * @param string $date Canonical fixture date.
+ * @param string $eventKey Fixture event key selected for the date.
  * @return int Number of matching fixture rows.
  */
-function archive_crash_day_count(PDO $pdo, string $date): int
+function archive_crash_day_count(
+    PDO $pdo,
+    string $date,
+    string $eventKey = 'archive_crash_recovery',
+): int
 {
     $query = $pdo->prepare(
         'SELECT COUNT(*) FROM admin_logs WHERE event_key = ? AND created_at >= ? AND created_at < ?',
     );
     $start = $date . ' 00:00:00';
     $end = (new DateTimeImmutable($date))->modify('+1 day')->format('Y-m-d') . ' 00:00:00';
-    $query->execute(['archive_crash_recovery', $start, $end]);
+    $query->execute([$eventKey, $start, $end]);
     return (int) $query->fetchColumn();
+}
+
+/** Return the exact fixture log identities for one historical day.
+ * @param PDO $pdo Database connection owned by this disposable test.
+ * @param string $date Canonical fixture date.
+ * @param string $eventKey Fixture event key selected for the date.
+ * @return list<int> Ascending seeded row identities.
+ */
+function archive_crash_day_ids(
+    PDO $pdo,
+    string $date,
+    string $eventKey = 'archive_crash_recovery',
+): array
+{
+    $start = $date . ' 00:00:00';
+    $end = (new DateTimeImmutable($date))
+        ->modify('+1 day')
+        ->format('Y-m-d') . ' 00:00:00';
+    $query = $pdo->prepare(
+        'SELECT id FROM admin_logs WHERE event_key = ? AND created_at >= ? AND created_at < ? ORDER BY id ASC',
+    );
+    $query->execute([$eventKey, $start, $end]);
+    return array_map('intval', $query->fetchAll(PDO::FETCH_COLUMN));
+}
+
+/** Refuse publication when a verified checkpoint's day or period is corrupted.
+ * @param PDO $pdo Database connection owned by this disposable test.
+ * @param string $date Canonical date whose rows must remain live.
+ * @param string $workspace Canonical active workspace under the fixture app.
+ * @return void Verifies refusal and restores the original durable checkpoint.
+ */
+function archive_crash_reject_mismatched_verified_checkpoint(
+    PDO $pdo,
+    string $date,
+    string $workspace,
+): void {
+    $checkpointPath = $workspace . DIRECTORY_SEPARATOR . 'checkpoint.json';
+    $originalBytes = file_get_contents($checkpointPath);
+    $originalState = is_string($originalBytes)
+        ? json_decode($originalBytes, true)
+        : null;
+    archive_crash_check(
+        is_string($originalBytes) && is_array($originalState)
+            && ($originalState['phase'] ?? '') === 'verified',
+        'Could not load the owned fully verified checkpoint for date refusal checks.',
+    );
+    $originalFiles = archive_crash_hash_tree($workspace);
+    $mismatchedDate = $originalState;
+    $mismatchedDate['date'] = (new DateTimeImmutable($date))
+        ->modify('+1 day')
+        ->format('Y-m-d');
+    $mismatchedPeriod = $originalState;
+    $mismatchedPeriod['snapshot']['period_start'] =
+        $mismatchedDate['date'] . ' 00:00:00';
+    foreach ([$mismatchedDate, $mismatchedPeriod] as $corruptState) {
+        $corruptBytes = json_encode(
+            $corruptState,
+            JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES,
+        ) . "\n";
+        archive_crash_check(
+            file_put_contents($checkpointPath, $corruptBytes, LOCK_EX)
+                === strlen($corruptBytes),
+            'Could not write an owned mismatched verified checkpoint control.',
+        );
+        $filesBeforeRefusal = archive_crash_hash_tree($workspace);
+        $result = Gallery\Services\admin_log_archive_job_run_slice([
+            'continuation_mode' => 'verify_publish_only',
+        ]);
+        $workspacePreserved = archive_crash_hash_tree($workspace)
+            === $filesBeforeRefusal;
+        $indexAbsent = empty(
+            Gallery\Services\admin_log_archive_job_published_index($date)['ok']
+        );
+        $rowsPreserved = archive_crash_day_count($pdo, $date)
+            === ARCHIVE_CRASH_DAY_ROWS;
+        archive_crash_check(
+            empty($result['ok'])
+                && $workspacePreserved
+                && $indexAbsent
+                && $rowsPreserved,
+            'Mismatched checkpoint refusal failed: ' . json_encode([
+                'result' => $result,
+                'workspace_preserved' => $workspacePreserved,
+                'index_absent' => $indexAbsent,
+                'rows_preserved' => $rowsPreserved,
+            ], JSON_UNESCAPED_SLASHES),
+        );
+        archive_crash_check(
+            file_put_contents($checkpointPath, $originalBytes, LOCK_EX)
+                === strlen($originalBytes)
+                && archive_crash_hash_tree($workspace) === $originalFiles,
+            'Could not restore the original verified checkpoint after its mismatch control.',
+        );
+    }
+}
+
+/** Refuse publication if verified staged ZIP bytes changed at the same size.
+ * @param PDO $pdo Database connection owned by this disposable test.
+ * @param string $date Canonical date whose rows must remain live.
+ * @param string $workspace Canonical active workspace under the fixture app.
+ * @param array<string,mixed> $checkpoint Fully verified durable checkpoint.
+ * @return void Verifies refusal and restores the original owned segment bytes.
+ */
+function archive_crash_reject_modified_verified_segment(
+    PDO $pdo,
+    string $date,
+    string $workspace,
+    array $checkpoint,
+): void {
+    $segment = (array) (($checkpoint['segments'] ?? [])[0] ?? []);
+    $segmentPath = $workspace . DIRECTORY_SEPARATOR
+        . (string) ($segment['file'] ?? '');
+    $originalZip = file_get_contents($segmentPath);
+    archive_crash_check(
+        is_string($originalZip) && $originalZip !== ''
+            && hash_equals(
+                (string) ($segment['sha256'] ?? ''),
+                (string) hash_file('sha256', $segmentPath),
+            ),
+        'Could not load the owned verified segment for the publication hash control.',
+    );
+    $originalFiles = archive_crash_hash_tree($workspace);
+    $corruptZip = $originalZip;
+    $corruptZip[0] = chr(ord($corruptZip[0]) ^ 1);
+    archive_crash_check(
+        file_put_contents($segmentPath, $corruptZip, LOCK_EX)
+            === strlen($originalZip),
+        'Could not alter the verified staged segment for the publication hash control.',
+    );
+    $filesBeforeRefusal = archive_crash_hash_tree($workspace);
+    $checkpointHash = hash_file(
+        'sha256',
+        $workspace . DIRECTORY_SEPARATOR . 'checkpoint.json',
+    );
+    $result = Gallery\Services\admin_log_archive_job_run_slice([
+        'continuation_mode' => 'verify_publish_only',
+    ]);
+    archive_crash_check(
+        empty($result['ok'])
+            && ($result['safe_reason'] ?? '')
+                === 'publication_segment_hash_mismatch'
+            && archive_crash_hash_tree($workspace) === $filesBeforeRefusal
+            && is_string($checkpointHash)
+            && hash_equals(
+                $checkpointHash,
+                (string) hash_file(
+                    'sha256',
+                    $workspace . DIRECTORY_SEPARATOR . 'checkpoint.json',
+                ),
+            )
+            && empty(
+                Gallery\Services\admin_log_archive_job_published_index($date)['ok']
+            )
+            && archive_crash_day_count($pdo, $date) === ARCHIVE_CRASH_DAY_ROWS,
+        'Verified ZIP hash mismatch must preserve the checkpoint, workspace and source rows.',
+    );
+    archive_crash_check(
+        file_put_contents($segmentPath, $originalZip, LOCK_EX)
+            === strlen($originalZip)
+            && archive_crash_hash_tree($workspace) === $originalFiles,
+        'Could not restore the verified segment after its publication hash control.',
+    );
 }
 
 /** Snapshot all immutable archive paths and content hashes under the fixture root.
@@ -348,6 +711,9 @@ try {
     $dateReceipt = (new DateTimeImmutable('today'))
         ->modify('-' . ARCHIVE_CRASH_SECOND_DAY_AGE_DAYS . ' days')
         ->format('Y-m-d');
+    $dateDatabaseRetry = (new DateTimeImmutable($dateReceipt))
+        ->modify('-1 day')
+        ->format('Y-m-d');
     $insert = $pdo->prepare(
         "INSERT INTO admin_logs (user_id, level, event_key, message, context_json, created_at)"
             . " VALUES (NULL, 'warning', 'archive_crash_recovery', ?, '{}', ?)",
@@ -357,10 +723,371 @@ try {
             $insert->execute([$date . ' fixture row ' . $index, $date . ' 12:00:00']);
         }
     }
+    $databaseRetryEvent = 'archive_crash_database_retry';
+    $databaseRetryInsert = $pdo->prepare(
+        "INSERT INTO admin_logs (user_id, level, event_key, message, context_json, created_at)"
+            . " VALUES (NULL, 'warning', ?, ?, '{}', ?)",
+    );
+    $databaseRetryInsert->execute([
+        $databaseRetryEvent,
+        'Disposable transient database outage row',
+        $dateDatabaseRetry . ' 12:00:00',
+    ]);
     archive_crash_check(
         archive_crash_day_count($pdo, $datePublished) === ARCHIVE_CRASH_DAY_ROWS
             && archive_crash_day_count($pdo, $dateReceipt) === ARCHIVE_CRASH_DAY_ROWS,
         'Owned archive crash seed did not match both date counts.',
+    );
+
+    // Persist full verification in one process, then publish from that checkpoint
+    // in a separate process with a fresh worker budget.
+    $stage = 'verified checkpoint restart before publication';
+    $expectedPublishedIds = archive_crash_day_ids($pdo, $datePublished);
+    $boundary = archive_crash_run_child(
+        ['--verify-to-publication-boundary', $datePublished],
+        $environment,
+        $root,
+    );
+    archive_crash_check(
+        ($boundary['worker_state'] ?? '') === 'verified'
+            && empty($boundary['published'])
+            && (int) ($boundary['verified_rows'] ?? 0) === ARCHIVE_CRASH_DAY_ROWS,
+        'Worker did not stop at the durable, fully verified publication boundary.',
+    );
+    $workspace = Gallery\Services\admin_log_archive_job_workspace();
+    $verifiedCheckpoint = Gallery\Services\admin_log_archive_job_read_state($workspace);
+    archive_crash_check(
+        ($verifiedCheckpoint['phase'] ?? '') === 'verified'
+            && (int) ($verifiedCheckpoint['verified_rows'] ?? 0) === ARCHIVE_CRASH_DAY_ROWS
+            && empty(Gallery\Services\admin_log_archive_job_published_index($datePublished)['ok'])
+            && archive_crash_day_count($pdo, $datePublished) === ARCHIVE_CRASH_DAY_ROWS,
+        'Verified staging must remain unpublished and retain every live source row.',
+    );
+    archive_crash_reject_mismatched_verified_checkpoint(
+        $pdo,
+        $datePublished,
+        $workspace,
+    );
+    archive_crash_reject_modified_verified_segment(
+        $pdo,
+        $datePublished,
+        $workspace,
+        $verifiedCheckpoint,
+    );
+    $repairSegment = (array) $verifiedCheckpoint['segments'][0];
+    $repairSegmentPath = $workspace . DIRECTORY_SEPARATOR
+        . (string) $repairSegment['file'];
+    $repairOriginalZip = file_get_contents($repairSegmentPath);
+    archive_crash_check(
+        is_string($repairOriginalZip) && $repairOriginalZip !== '',
+        'Could not load the staged ZIP for normal verified-suffix recovery.',
+    );
+    $repairCorruptZip = $repairOriginalZip;
+    $repairCorruptZip[0] = chr(ord($repairCorruptZip[0]) ^ 1);
+    archive_crash_check(
+        file_put_contents($repairSegmentPath, $repairCorruptZip, LOCK_EX)
+            === strlen($repairOriginalZip),
+        'Could not alter the staged ZIP for normal verified-suffix recovery.',
+    );
+    $normalRepair = Gallery\Services\admin_log_archive_job_run_slice();
+    $repairedCheckpoint = Gallery\Services\admin_log_archive_job_read_state(
+        $workspace,
+    );
+    archive_crash_check(
+        !empty($normalRepair['ok'])
+            && ($normalRepair['worker_state'] ?? '') === 'writing'
+            && ($normalRepair['safe_reason'] ?? '')
+                === 'publication_hash_mismatch_suffix_repaired'
+            && ($repairedCheckpoint['phase'] ?? '') === 'writing'
+            && (int) ($repairedCheckpoint['confirmed_rows'] ?? -1) === 0
+            && (glob($workspace . DIRECTORY_SEPARATOR . 'segment-*.zip') ?: []) === []
+            && archive_crash_day_count($pdo, $datePublished)
+                === ARCHIVE_CRASH_DAY_ROWS,
+        'Normal eligible work must safely discard a corrupt unpublished suffix and retain live rows.',
+    );
+    $boundary = archive_crash_run_child(
+        ['--verify-to-publication-boundary', $datePublished],
+        $environment,
+        $root,
+    );
+    archive_crash_check(
+        ($boundary['worker_state'] ?? '') === 'verified'
+            && empty($boundary['published'])
+            && (int) ($boundary['verified_rows'] ?? 0) === ARCHIVE_CRASH_DAY_ROWS,
+        'Rebuilt archive did not reach its durable publication boundary.',
+    );
+    $verifiedCheckpoint = Gallery\Services\admin_log_archive_job_read_state(
+        $workspace,
+    );
+    unset($verifiedCheckpoint['publication_hash_cursor']);
+    Gallery\Services\admin_log_archive_job_write_state(
+        $workspace,
+        $verifiedCheckpoint,
+    );
+    $verifiedCheckpoint = Gallery\Services\admin_log_archive_job_read_state(
+        $workspace,
+    );
+    archive_crash_check(
+        ($verifiedCheckpoint['phase'] ?? '') === 'verified'
+            && !array_key_exists(
+                'publication_hash_cursor',
+                $verifiedCheckpoint,
+            ),
+        'Pre-cursor verified checkpoint shape was not retained before fresh-process resume.',
+    );
+    $stagedIds = [];
+    $stagedHashes = [];
+    foreach ((array) ($verifiedCheckpoint['segments'] ?? []) as $segment) {
+        $segmentName = (string) ($segment['file'] ?? '');
+        $segmentPath = $workspace . DIRECTORY_SEPARATOR . $segmentName;
+        $segmentHash = hash_file('sha256', $segmentPath);
+        $segmentVerification = Gallery\Services\admin_log_archive_job_verify_segment(
+            $segmentPath,
+        );
+        archive_crash_check(
+            is_string($segmentHash)
+                && hash_equals((string) ($segment['sha256'] ?? ''), $segmentHash)
+                && !empty($segmentVerification['ok']),
+            'Verified staged segment hash or payload validation changed before publication.',
+        );
+        $stagedHashes[] = $segmentHash;
+        foreach ((array) ($segmentVerification['manifest']['rows'] ?? []) as $row) {
+            $stagedIds[] = (int) ($row['id'] ?? 0);
+        }
+    }
+    archive_crash_check(
+        $stagedIds === $expectedPublishedIds,
+        'Verified staged segment identities differ from the live snapshot.',
+    );
+    $expiredPublication = Gallery\Services\admin_log_archive_job_run_slice([
+        'continuation_mode' => 'verify_publish_only',
+        'deadline' => microtime(true) - 1,
+    ]);
+    $expiredCheckpoint = Gallery\Services\admin_log_archive_job_read_state(
+        $workspace,
+    );
+    $expiredIndexAbsent = empty(
+        Gallery\Services\admin_log_archive_job_published_index(
+            $datePublished,
+        )['ok']
+    );
+    $expiredRowsPreserved = archive_crash_day_count($pdo, $datePublished)
+        === ARCHIVE_CRASH_DAY_ROWS;
+    $expiredCursorPreserved = (int) (
+        $expiredPublication['publication_hash_cursor'] ?? -1
+    ) === (int) ($expiredCheckpoint['publication_hash_cursor'] ?? 0);
+    archive_crash_check(
+        !empty($expiredPublication['ok'])
+            && ($expiredPublication['worker_state'] ?? '') === 'verified'
+            && empty($expiredPublication['published'])
+            && in_array(
+                $expiredPublication['safe_reason'] ?? '',
+                [
+                    'slice_deadline',
+                    'publication_integrity_budget_exhausted',
+                ],
+                true,
+            )
+            && $expiredCursorPreserved
+            && $expiredIndexAbsent
+            && $expiredRowsPreserved,
+        'Expired publication opportunity failed: ' . json_encode([
+            'result' => $expiredPublication,
+            'cursor_preserved' => $expiredCursorPreserved,
+            'index_absent' => $expiredIndexAbsent,
+            'rows_preserved' => $expiredRowsPreserved,
+        ], JSON_UNESCAPED_SLASHES),
+    );
+    $freshPublication = archive_crash_run_child(
+        ['--publish-verified-workspace'],
+        $environment,
+        $root,
+    );
+    $publishedIndex = Gallery\Services\admin_log_archive_job_published_index(
+        $datePublished,
+    );
+    archive_crash_check(
+        ($freshPublication['worker_state'] ?? '') === 'published'
+            && !empty($freshPublication['published'])
+            && ($freshPublication['archive_date'] ?? '') === $datePublished
+            && (int) ($freshPublication['row_count'] ?? 0) === ARCHIVE_CRASH_DAY_ROWS
+            && !empty($publishedIndex['ok'])
+            && archive_crash_day_count($pdo, $datePublished) === ARCHIVE_CRASH_DAY_ROWS,
+        'Fresh-budget publication must expose one complete index without deleting source rows.',
+    );
+    $publishedHashes = [];
+    $publishedIds = [];
+    foreach ((array) ($publishedIndex['index']['segments'] ?? []) as $segment) {
+        $segmentPath = (string) $publishedIndex['path']
+            . DIRECTORY_SEPARATOR . (string) ($segment['file'] ?? '');
+        $segmentHash = hash_file('sha256', $segmentPath);
+        $segmentVerification = Gallery\Services\admin_log_archive_job_verify_segment(
+            $segmentPath,
+        );
+        archive_crash_check(
+            is_string($segmentHash)
+                && hash_equals((string) ($segment['sha256'] ?? ''), $segmentHash)
+                && !empty($segmentVerification['ok']),
+            'Published segment hash or payload validation changed during atomic publication.',
+        );
+        $publishedHashes[] = $segmentHash;
+        foreach ((array) ($segmentVerification['manifest']['rows'] ?? []) as $row) {
+            $publishedIds[] = (int) ($row['id'] ?? 0);
+        }
+    }
+    archive_crash_check(
+        $publishedHashes === $stagedHashes
+            && $publishedIds === $expectedPublishedIds,
+        'Atomic publication changed segment hashes or exact archived row identities.',
+    );
+    $stage = 'temporary database outage before exact deletion';
+    archive_crash_publish($dateDatabaseRetry, 1);
+    $databaseRetryIndex = Gallery\Services\admin_log_archive_job_published_index(
+        $dateDatabaseRetry,
+    );
+    $databaseRetryIds = archive_crash_day_ids(
+        $pdo,
+        $dateDatabaseRetry,
+        $databaseRetryEvent,
+    );
+    archive_crash_check(
+        !empty($databaseRetryIndex['ok'])
+            && count($databaseRetryIds) === 1
+            && archive_crash_day_count(
+                $pdo,
+                $dateDatabaseRetry,
+                $databaseRetryEvent,
+            ) === 1,
+        'Transient database recovery day was not safely published with its live row.',
+    );
+    $databaseRetryZipHashes = [];
+    foreach ((array) ($databaseRetryIndex['index']['segments'] ?? []) as $segment) {
+        $segmentName = (string) ($segment['file'] ?? '');
+        $databaseRetryZipHashes[$segmentName] = hash_file(
+            'sha256',
+            (string) $databaseRetryIndex['path'] . DIRECTORY_SEPARATOR . $segmentName,
+        );
+    }
+    $databaseRetryReceipt = (string) $databaseRetryIndex['path']
+        . DIRECTORY_SEPARATOR . '.cleanup-state.json';
+    $tableRenamed = false;
+    try {
+        $pdo->exec(
+            'RENAME TABLE admin_logs TO admin_logs_temporarily_unavailable',
+        );
+        $tableRenamed = true;
+        $outageRefusedDeletion = false;
+        try {
+            Gallery\Services\admin_log_archive_job_delete_published_segment(
+                $dateDatabaseRetry,
+                1,
+            );
+        } catch (Throwable) {
+            $outageRefusedDeletion = true;
+        }
+    } finally {
+        if ($tableRenamed) {
+            $pdo->exec(
+                'RENAME TABLE admin_logs_temporarily_unavailable TO admin_logs',
+            );
+        }
+    }
+    $hashesAfterDatabaseFailure = [];
+    foreach ((array) ($databaseRetryIndex['index']['segments'] ?? []) as $segment) {
+        $segmentName = (string) ($segment['file'] ?? '');
+        $hashesAfterDatabaseFailure[$segmentName] = hash_file(
+            'sha256',
+            (string) $databaseRetryIndex['path'] . DIRECTORY_SEPARATOR . $segmentName,
+        );
+    }
+    archive_crash_check(
+        $outageRefusedDeletion
+            && archive_crash_day_count(
+                $pdo,
+                $dateDatabaseRetry,
+                $databaseRetryEvent,
+            ) === 1
+            && !file_exists($databaseRetryReceipt)
+            && !file_exists($databaseRetryReceipt . '.tmp')
+            && $databaseRetryZipHashes === $hashesAfterDatabaseFailure
+            && !empty(Gallery\Services\admin_log_archive_job_published_index(
+                $dateDatabaseRetry,
+            )['ok']),
+        'A transient PDO failure must preserve the published ZIP, cleanup receipt and exact live row.',
+    );
+    archive_crash_make_due($root);
+    $databaseRetryOwner = archive_crash_run_child(
+        ['--scheduler-owner'],
+        $environment,
+        $root,
+    );
+    $databaseRetryCleanup = Gallery\Services\admin_log_archive_job_published_index(
+        $dateDatabaseRetry,
+    );
+    $databaseRetryReceiptState = is_file($databaseRetryReceipt)
+        ? json_decode((string) file_get_contents($databaseRetryReceipt), true)
+        : null;
+    $hashesAfterDatabaseRetry = [];
+    foreach ((array) ($databaseRetryIndex['index']['segments'] ?? []) as $segment) {
+        $segmentName = (string) ($segment['file'] ?? '');
+        $hashesAfterDatabaseRetry[$segmentName] = hash_file(
+            'sha256',
+            (string) $databaseRetryIndex['path'] . DIRECTORY_SEPARATOR . $segmentName,
+        );
+    }
+    archive_crash_check(
+        ($databaseRetryOwner['outcome'] ?? '') !== 'failed'
+            && archive_crash_day_count(
+                $pdo,
+                $dateDatabaseRetry,
+                $databaseRetryEvent,
+            ) === 0
+            && !empty($databaseRetryCleanup['ok'])
+            && is_array($databaseRetryReceiptState)
+            && ($databaseRetryReceiptState['completed_segments'] ?? null) === [1]
+            && $databaseRetryZipHashes === $hashesAfterDatabaseRetry,
+        'The real logs owner must resume exact cleanup after the disposable database recovers.',
+    );
+    $corruptPath = (string) $publishedIndex['path']
+        . DIRECTORY_SEPARATOR
+        . (string) (($publishedIndex['index']['segments'][0]['file'] ?? ''));
+    $originalZip = file_get_contents($corruptPath);
+    archive_crash_check(
+        is_string($originalZip) && $originalZip !== '',
+        'Could not retain the owned ZIP bytes for the integrity negative control.',
+    );
+    $corruptZip = $originalZip;
+    $corruptZip[0] = chr(ord($corruptZip[0]) ^ 1);
+    archive_crash_check(
+        file_put_contents($corruptPath, $corruptZip, LOCK_EX) === strlen($originalZip),
+        'Could not alter the disposable segment for the integrity negative control.',
+    );
+    $corruptVerification = Gallery\Services\admin_log_archive_job_verify_published_segment(
+        $datePublished,
+        1,
+    );
+    $deleteRefused = false;
+    try {
+        Gallery\Services\admin_log_archive_job_delete_published_segment(
+            $datePublished,
+            1,
+        );
+    } catch (RuntimeException) {
+        $deleteRefused = true;
+    }
+    archive_crash_check(
+        empty($corruptVerification['ok'])
+            && $deleteRefused
+            && archive_crash_day_count($pdo, $datePublished) === ARCHIVE_CRASH_DAY_ROWS,
+        'A same-size segment hash mismatch must refuse exact-row deletion.',
+    );
+    archive_crash_check(
+        file_put_contents($corruptPath, $originalZip, LOCK_EX) === strlen($originalZip)
+            && hash_equals(
+                (string) ($publishedIndex['index']['segments'][0]['sha256'] ?? ''),
+                (string) hash_file('sha256', $corruptPath),
+            ),
+        'Could not restore the disposable segment after its integrity negative control.',
     );
 
     // Kill after publication, before the next maintenance opportunity can delete rows.
@@ -548,6 +1275,8 @@ try {
         'Archive crash recovery fixture exceeded its total runtime budget.',
     );
     echo 'PASS admin log crash recovery: ' . json_encode([
+        'verified_checkpoint_published_after_restart' => true,
+        'same_size_hash_mismatch_preserved_rows' => ARCHIVE_CRASH_DAY_ROWS,
         'post_publication_sigkill_preserved_rows' => ARCHIVE_CRASH_DAY_ROWS,
         'receipt_sigkill_deleted_rows_before_kill' => ARCHIVE_CRASH_SEGMENT_ROWS,
         'recovered_missing_segment_receipt' => true,

@@ -72,6 +72,8 @@ use function Gallery\Services\translation_load_language;
 require_once dirname(__DIR__) . '/policy_constants.php';
 use const Gallery\Core\ADMIN_LOG_GROUP_MEMBER_PAGE_SIZE;
 use const Gallery\Core\ADMIN_LOG_EXPORT_BATCH_SIZE;
+use const Gallery\Core\ADMIN_LOG_GROUP_CLIPBOARD_MAX_BYTES;
+use const Gallery\Core\ADMIN_LOG_EXPORT_MAX_SOURCE_ROW_BYTES;
 use const Gallery\Core\ADMIN_LOG_DEFAULT_RETENTION_DAYS;
 use const Gallery\Core\ADMIN_LOG_MIN_RETENTION_DAYS;
 use const Gallery\Core\ADMIN_LOG_MAX_RETENTION_DAYS;
@@ -714,6 +716,8 @@ function admin_log_group_member_page(
  * @param ?string $beforeCreatedAt Created-at cursor; null starts at the newest row.
  * @param int $beforeId Id cursor paired with beforeCreatedAt.
  * @param int $limit Maximum number of rows.
+ * @param array{category?:string,severities?:list<string>,q?:string,time_sort?:string}|null $filters Active filters to intersect with group members.
+ * @param int $maxRowBytes Raw payload byte ceiling, or zero to omit it.
  * @return list<array<string,int|string|null>> Descending keyset batch of raw log rows for the group.
  */
 function admin_log_group_member_export_batch(
@@ -721,6 +725,8 @@ function admin_log_group_member_export_batch(
     ?string $beforeCreatedAt = null,
     int $beforeId = 0,
     int $limit = ADMIN_LOG_EXPORT_BATCH_SIZE,
+    ?array $filters = null,
+    int $maxRowBytes = 0,
 ): array {
     if (!admin_log_schema_ready()) {
         return [];
@@ -730,6 +736,10 @@ function admin_log_group_member_export_batch(
         $beforeCreatedAt,
         $beforeId,
         $limit,
+        $filters,
+        array_keys(admin_log_category_options()),
+        array_keys(admin_log_severity_options()),
+        $maxRowBytes,
     );
 }
 
@@ -737,18 +747,83 @@ function admin_log_group_member_export_batch(
  * Return aggregate timestamps and count for one grouped admin log entry.
  *
  * @param array<string,int|string|null> $entry Representative grouped admin-log row.
- * @return array{group_count:int,first_created_at:string,latest_created_at:string} Aggregate member count and timestamp boundaries.
+ * @param array{category?:string,severities?:list<string>,q?:string,time_sort?:string}|null $filters Active filters to intersect with group members.
+ * @return array{group_count:int,first_created_at:string,latest_created_at:string,max_row_bytes:int} Aggregate member count, timestamp boundaries and greatest raw row size.
  */
-function admin_log_group_member_summary(array $entry): array
+function admin_log_group_member_summary(
+    array $entry,
+    ?array $filters = null,
+): array
 {
     if (!admin_log_schema_ready()) {
         return [
             'group_count' => 0,
             'first_created_at' => '',
             'latest_created_at' => '',
+            'max_row_bytes' => 0,
         ];
     }
-    return admin_log_model_group_member_summary($entry);
+    return admin_log_model_group_member_summary(
+        $entry,
+        $filters,
+        array_keys(admin_log_category_options()),
+        array_keys(admin_log_severity_options()),
+    );
+}
+
+/**
+ * Capture one small, filtered group as complete clipboard text.
+ *
+ * @param list<array{entry:array<string,int|string|null>,group:bool}> $selection One validated group selection.
+ * @param array{category?:string,severities?:list<string>,q?:string,time_sort?:string} $filters Active semantic log filters.
+ * @return ?string Complete text when the group fits the synchronous copy bound; null when it must use a resumable job.
+ */
+function admin_log_small_group_clipboard_text(
+    array $selection,
+    array $filters,
+): ?string {
+    if (count($selection) !== 1 || empty($selection[0]['group'])) {
+        return null;
+    }
+    $entry = $selection[0]['entry'] ?? null;
+    if (!is_array($entry)) {
+        return null;
+    }
+    $summary = admin_log_group_member_summary($entry, $filters);
+    $expectedRows = max(0, (int) ($summary['group_count'] ?? 0));
+    if ($expectedRows < 1
+        || $expectedRows > ADMIN_LOG_GROUP_MEMBER_PAGE_SIZE
+        || (int) ($summary['max_row_bytes'] ?? 0)
+            > ADMIN_LOG_EXPORT_MAX_SOURCE_ROW_BYTES) {
+        return null;
+    }
+    $rows = admin_log_group_member_export_batch(
+        $entry,
+        null,
+        0,
+        ADMIN_LOG_GROUP_MEMBER_PAGE_SIZE + 1,
+        $filters,
+        ADMIN_LOG_EXPORT_MAX_SOURCE_ROW_BYTES,
+    );
+    if (count($rows) !== $expectedRows) {
+        return null;
+    }
+    $lastRow = end($rows);
+    $entry['first_created_at'] = is_array($lastRow)
+        ? (string) ($lastRow['created_at'] ?? '')
+        : '';
+    $entry['latest_created_at'] = (string) ($rows[0]['created_at'] ?? '');
+    $text = admin_log_export_group_header_text($entry, $expectedRows);
+    foreach ($rows as $index => $row) {
+        $chunk = '[' . ($index + 1) . '/' . $expectedRows . "]\n"
+            . admin_log_export_text($row)
+            . "\n";
+        if (strlen($text) + strlen($chunk) > ADMIN_LOG_GROUP_CLIPBOARD_MAX_BYTES) {
+            return null;
+        }
+        $text .= $chunk;
+    }
+    return $text;
 }
 
 /**
@@ -1536,9 +1611,13 @@ function admin_log_export_selection(array $tokens): array
 /**
  * Yield complete diagnostic text for selected rows and entire selected groups.
  * @param array<int,array{entry:array<string,int|string|null>,group:bool}> $selection Validated, deduplicated selection.
+ * @param array{category?:string,severities?:list<string>,q?:string,time_sort?:string}|null $filters Active category, severity and query filters for groups, or null for the historical unfiltered selection behavior.
  * @return \Generator<int,string> Complete text chunks using bounded group reads.
  */
-function admin_log_selection_text_chunks(array $selection): \Generator
+function admin_log_selection_text_chunks(
+    array $selection,
+    ?array $filters = null,
+): \Generator
 {
     foreach ($selection as $item) {
         $entry = $item['entry'];
@@ -1546,7 +1625,7 @@ function admin_log_selection_text_chunks(array $selection): \Generator
             yield admin_log_export_text($entry) . "\n";
             continue;
         }
-        $summary = admin_log_group_member_summary($entry);
+        $summary = admin_log_group_member_summary($entry, $filters);
         $entry = array_merge($entry, $summary);
         yield admin_log_export_group_header_text(
             $entry,
@@ -1560,6 +1639,8 @@ function admin_log_selection_text_chunks(array $selection): \Generator
                 $entry,
                 $cursorTime,
                 $cursorId,
+                ADMIN_LOG_EXPORT_BATCH_SIZE,
+                $filters,
             );
             foreach ($batch as $member) {
                 $written++;

@@ -615,6 +615,59 @@ function admin_log_model_group_member_filter(
 }
 
 /**
+ * Build a group predicate intersected with the active export filters.
+ *
+ * @param array<string,int|string|null> $entry Representative row defining its group.
+ * @param array{category?:string,severity?:string,severities?:list<string>,q?:string} $filters Active semantic Admin log filters.
+ * @param list<string> $categories Supported log categories.
+ * @param list<string> $severities Supported log severities.
+ * @return array{where_sql:string,params:list<string>} Group and filter predicates with bound values.
+ */
+function admin_log_model_group_export_filter(
+    array $entry,
+    array $filters,
+    array $categories,
+    array $severities,
+): array {
+    $group = admin_log_model_group_member_filter($entry, 'l');
+    $active = admin_log_model_filter_sql(
+        null,
+        $filters,
+        [],
+        $categories,
+        $severities,
+    );
+    $activeWhere = trim((string) $active['where_sql']);
+    if (str_starts_with(strtoupper($activeWhere), 'WHERE ')) {
+        $activeWhere = substr($activeWhere, 6);
+    }
+    $where = '(' . $group['where_sql'] . ')';
+    if ($activeWhere !== '') {
+        $where .= ' AND (' . $activeWhere . ')';
+    }
+    return [
+        'where_sql' => $where,
+        'params' => array_merge($group['params'], $active['params']),
+    ];
+}
+
+/**
+ * Build the complete raw text byte expression for one log row.
+ *
+ * @return string SQL expression containing fixed, schema-checked column names.
+ */
+function admin_log_model_export_row_length_sql(): string
+{
+    $parts = [];
+    foreach (['message', 'context_json', 'resolution_note'] as $column) {
+        if (admin_log_model_column_exists($column)) {
+            $parts[] = 'COALESCE(OCTET_LENGTH(l.' . $column . '), 0)';
+        }
+    }
+    return $parts === [] ? '0' : '(' . implode(' + ', $parts) . ')';
+}
+
+/**
  * Return one bounded page of raw rows represented by a grouped Admin log entry.
  * @param array<string,int|string|null> $entry Representative grouped log row defining the group.
  * @param int $limit Maximum rows in the page before the model safety clamp.
@@ -647,6 +700,10 @@ function admin_log_model_group_member_page(
  * @param ?string $beforeCreatedAt Exclusive timestamp cursor, or null for the first batch.
  * @param int $beforeId Exclusive log-id cursor paired with the timestamp.
  * @param int $limit Maximum batch size before the model safety clamp.
+ * @param array{category?:string,severity?:string,severities?:list<string>,q?:string}|null $filters Active semantic filters, or null to preserve the unfiltered group export.
+ * @param list<string> $categories Supported log categories used to validate filters.
+ * @param list<string> $severities Supported log severities used to validate filters.
+ * @param int $maxRowBytes Optional raw payload byte ceiling, or zero to omit it.
  * @return list<array<string,int|string|null>> Descending keyset batch of raw group members.
  */
 function admin_log_model_group_member_export_batch(
@@ -654,8 +711,19 @@ function admin_log_model_group_member_export_batch(
     ?string $beforeCreatedAt,
     int $beforeId,
     int $limit,
+    ?array $filters = null,
+    array $categories = [],
+    array $severities = [],
+    int $maxRowBytes = 0,
 ): array {
-    $filter = admin_log_model_group_member_filter($entry, 'l');
+    $filter = $filters === null
+        ? admin_log_model_group_member_filter($entry, 'l')
+        : admin_log_model_group_export_filter(
+            $entry,
+            $filters,
+            $categories,
+            $severities,
+        );
     $whereSql = $filter['where_sql'];
     $params = $filter['params'];
     if ($beforeCreatedAt !== null && $beforeCreatedAt !== '' && $beforeId > 0) {
@@ -663,6 +731,10 @@ function admin_log_model_group_member_export_batch(
         $params[] = $beforeCreatedAt;
         $params[] = $beforeCreatedAt;
         $params[] = $beforeId;
+    }
+    if ($maxRowBytes > 0) {
+        $whereSql .= ' AND ' . admin_log_model_export_row_length_sql() . ' <= ?';
+        $params[] = $maxRowBytes;
     }
     $stmt = db()->prepare(
         'SELECT l.*, u.username FROM admin_logs l LEFT JOIN users u ON u.id = l.user_id'
@@ -678,13 +750,30 @@ function admin_log_model_group_member_export_batch(
 /**
  * Return aggregate timestamps and count for one grouped Admin log entry.
  * @param array<string,int|string|null> $entry Representative grouped log row defining the group.
- * @return array{group_count:int,first_created_at:string,latest_created_at:string} Aggregate size and timestamp boundaries for the group.
+ * @param array{category?:string,severity?:string,severities?:list<string>,q?:string}|null $filters Active semantic filters, or null to preserve the unfiltered group summary.
+ * @param list<string> $categories Supported log categories used to validate filters.
+ * @param list<string> $severities Supported log severities used to validate filters.
+ * @return array{group_count:int,first_created_at:string,latest_created_at:string,max_row_bytes:int} Aggregate size and timestamp boundaries for the group.
  */
-function admin_log_model_group_member_summary(array $entry): array
+function admin_log_model_group_member_summary(
+    array $entry,
+    ?array $filters = null,
+    array $categories = [],
+    array $severities = [],
+): array
 {
-    $filter = admin_log_model_group_member_filter($entry, 'l');
+    $filter = $filters === null
+        ? admin_log_model_group_member_filter($entry, 'l')
+        : admin_log_model_group_export_filter(
+            $entry,
+            $filters,
+            $categories,
+            $severities,
+        );
     $stmt = db()->prepare(
-        'SELECT COUNT(*) AS group_count, MIN(l.created_at) AS first_created_at, MAX(l.created_at) AS latest_created_at'
+        'SELECT COUNT(*) AS group_count, MIN(l.created_at) AS first_created_at, MAX(l.created_at) AS latest_created_at, COALESCE(MAX('
+            . admin_log_model_export_row_length_sql()
+            . '), 0) AS max_row_bytes'
             . ' FROM admin_logs l WHERE '
             . $filter['where_sql'],
     );
@@ -695,12 +784,14 @@ function admin_log_model_group_member_summary(array $entry): array
             'group_count' => 0,
             'first_created_at' => '',
             'latest_created_at' => '',
+            'max_row_bytes' => 0,
         ];
     }
     return [
         'group_count' => max(0, (int) ($summary['group_count'] ?? 0)),
         'first_created_at' => (string) ($summary['first_created_at'] ?? ''),
         'latest_created_at' => (string) ($summary['latest_created_at'] ?? ''),
+        'max_row_bytes' => max(0, (int) ($summary['max_row_bytes'] ?? 0)),
     ];
 }
 

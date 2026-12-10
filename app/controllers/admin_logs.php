@@ -103,6 +103,7 @@ use function Gallery\Services\admin_log_export_temp_path;
 use function Gallery\Services\admin_log_export_text;
 use function Gallery\Services\admin_log_export_selection;
 use function Gallery\Services\admin_log_selection_text_chunks;
+use function Gallery\Services\admin_log_small_group_clipboard_text;
 use function Gallery\Services\admin_log_filtered_text_chunks;
 use function Gallery\Services\admin_log_export_zip_filename;
 use function Gallery\Services\admin_log_find;
@@ -773,6 +774,7 @@ function admin_log_export_labels(): array
         'copying' => 'Copying…',
         'copied' => 'Copied.',
         'export_failed' => 'Unable to export logs. Please try again.',
+        'export_session_expired' => 'Your Admin session ended. Sign in again and retry the export.',
         'select_first' => 'Select at least one log.',
         'manual_copy' => 'Copy the text below with Ctrl+C or ⌘C.',
         'close' => 'Close',
@@ -785,6 +787,16 @@ function admin_log_export_labels(): array
             $fallback,
         );
     }
+    foreach ([
+        'busy' => 'Another complete export is active. Try again when it finishes.',
+        'recovery' => 'Export storage needs recovery. Existing work was left unchanged.',
+        'capacity' => 'Export storage is at capacity. Download or expire an existing result first.',
+    ] as $code => $fallback) {
+        $labels['export_queue_' . $code] = admin_log_english_t(
+            'admin.logs.export_queue_' . $code,
+            $fallback,
+        );
+    }
     return $labels;
 }
 
@@ -792,9 +804,13 @@ function admin_log_export_labels(): array
  * Prepare Admin log entries for presentation without leaking service calls into the view.
  *
  * @param array<int,array<string,int|string|null>> $logs Raw or grouped database rows with scalar fields.
+ * @param array{category?:string,severities?:list<string>,q?:string} $filters Active filters preserved by grouped export actions.
  * @return array<int,array<string,int|string|null>> Rows with selection tokens, export URLs and serialized presentation contexts.
  */
-function admin_log_table_row_view_models(array $logs): array
+function admin_log_table_row_view_models(
+    array $logs,
+    array $filters = [],
+): array
 {
     $viewModels = [];
     foreach ($logs as $entry) {
@@ -814,6 +830,15 @@ function admin_log_table_row_view_models(array $logs): array
         $exportParams = ['id' => (int) ($entry['id'] ?? 0)];
         if ($groupCount > 1 && !empty($entry['group_hash'])) {
             $exportParams['group'] = (string) $entry['group_hash'];
+            foreach ([
+                'category' => (string) ($filters['category'] ?? ''),
+                'severities' => (array) ($filters['severities'] ?? []),
+                'q' => (string) ($filters['q'] ?? ''),
+            ] as $name => $value) {
+                if ($value !== '' && $value !== []) {
+                    $exportParams[$name] = $value;
+                }
+            }
         }
         $entry['export_url'] = url_for('admin_log_export', $exportParams);
         $entry['export_token'] =
@@ -850,12 +875,17 @@ function admin_log_table_row_view_models(array $logs): array
  *
  * @param list<array<string,int|string|null>> $logs Raw or grouped log rows with id, event_key, message, context_json and optional category, timing and transport metadata.
  * @param string $query Active controller-normalized search text, empty for an unfiltered listing.
+ * @param array{category?:string,severities?:list<string>,q?:string} $filters Active filters preserved by grouped export actions.
  * @return string Escaped table-row markup with an optional indication of a match inside collapsed details.
  */
-function render_admin_log_table_rows(array $logs, string $query = ''): string
+function render_admin_log_table_rows(
+    array $logs,
+    string $query = '',
+    array $filters = [],
+): string
 {
     return view_render_admin_log_table_rows(
-        admin_log_table_row_view_models($logs),
+        admin_log_table_row_view_models($logs, $filters),
         admin_log_table_row_labels(),
         $query,
     );
@@ -982,6 +1012,12 @@ function admin_log_archive_policy_view_model(array $status): array
     $completedCleanup = is_array($status['completed_archive_cleanup'] ?? null)
         ? $status['completed_archive_cleanup']
         : [];
+    $archive = is_array($status['archive'] ?? null)
+        ? $status['archive']
+        : [];
+    $archiveCatchUp = is_array($status['archive_catch_up'] ?? null)
+        ? $status['archive_catch_up']
+        : [];
     $analysis = is_array($status['backlog'] ?? null)
         ? $status['backlog']
         : [];
@@ -990,6 +1026,7 @@ function admin_log_archive_policy_view_model(array $status): array
     $cleanupEnabled = admin_log_completed_archive_cleanup_enabled();
     $archiveDays = admin_log_completed_archive_retention_days();
     $nextRunAt = max(0, (int) ($status['next_run_at'] ?? 0));
+    $archiveNextRunAt = $nextRunAt;
     $orphanNextAt = max(0, (int) ($orphan['next_scan_at'] ?? 0));
     if ($orphanNextAt > 0 && ($nextRunAt === 0 || $orphanNextAt < $nextRunAt)) {
         $nextRunAt = $orphanNextAt;
@@ -1006,6 +1043,63 @@ function admin_log_archive_policy_view_model(array $status): array
     ) {
         $blockedReason = (string) ($job['reason'] ?? '');
     }
+    $cleanupPhase = (string) ($orphan['phase'] ?? '');
+    $cleanupPhaseLabel = $cleanupPhase === ''
+        ? null
+        : admin_log_english_t(
+            'admin.logs.archive_policy.cleanup_phase.' . $cleanupPhase,
+            $cleanupPhase,
+        );
+    $archivePhase = (string) ($archive['phase'] ?? '');
+    $archivePhaseLabel = $archivePhase === ''
+        ? null
+        : admin_log_english_t(
+            'admin.logs.archive_policy.phase.' . $archivePhase,
+            $archivePhase,
+        );
+    $cleanupInventory = is_array($orphan['inventory'] ?? null)
+        ? $orphan['inventory']
+        : [];
+    $cleanupPending = empty($cleanupInventory['complete'])
+        || !empty($orphan['cursor'])
+        || (string) ($orphan['retry_reason'] ?? '') !== '';
+    if ((string) ($archive['retry_reason'] ?? '') !== ''
+        && ($archive['retry_reason'] ?? '') !== 'archive_workspace_busy') {
+        $archiveState = 'failed';
+    } elseif (($archive['retry_reason'] ?? '') === 'archive_workspace_busy') {
+        $archiveState = 'waiting';
+    } elseif (($archive['phase'] ?? '') === 'caught_up') {
+        $archiveState = 'caught_up';
+    } elseif ((int) ($archive['no_progress_attempts'] ?? 0)
+            >= \Gallery\Services\ADMIN_LOG_ARCHIVE_STALLED_ATTEMPT_THRESHOLD
+        && !$cleanupPending) {
+        $archiveState = 'stalled';
+    } elseif ($cleanupPending || $nextRunAt > time()) {
+        $archiveState = 'waiting';
+    } else {
+        $archiveState = ($archive['last_attempt_at'] ?? '') !== ''
+            ? 'due'
+            : 'waiting';
+    }
+    $cleanupNextScan = $orphanNextAt > 0
+        ? date('Y-m-d H:i:s', $orphanNextAt)
+        : ((string) ($orphan['retry_reason'] ?? '') !== ''
+            && $nextRunAt > 0
+            ? date('Y-m-d H:i:s', $nextRunAt)
+            : ($cleanupPending
+                ? admin_log_english_t(
+                'admin.logs.archive_policy.next_eligible_request',
+                'Next eligible request',
+            )
+                : null));
+    $archiveNextRun = $archiveNextRunAt > 0
+        ? date('Y-m-d H:i:s', $archiveNextRunAt)
+        : ($archiveState === 'due'
+            ? admin_log_english_t(
+                'admin.logs.archive_policy.next_eligible_request',
+                'Next eligible request',
+            )
+            : null);
 
     $liveOptions = [];
     foreach (admin_log_archive_retention_options() as $days) {
@@ -1063,8 +1157,43 @@ function admin_log_archive_policy_view_model(array $status): array
             ? admin_dashboard_format_bytes(max(0, (int) $completedCleanup['removed_bytes']))
             : null,
         'last_cleanup_at' => $orphan['last_cleanup_at'] ?? null,
+        'cleanup_phase' => $cleanupPhaseLabel,
+        'cleanup_last_attempt_at' => $orphan['last_attempt_at'] ?? null,
+        'cleanup_last_progress_at' => $orphan['last_progress_at'] ?? null,
+        'cleanup_retry_reason' => (string) ($orphan['retry_reason'] ?? '') !== ''
+            ? (string) $orphan['retry_reason']
+            : null,
+        'cleanup_next_scan_at' => $cleanupNextScan,
         'next_check_at' => $nextRunAt > 0
             ? date('Y-m-d H:i:s', $nextRunAt)
+            : null,
+        'archive_last_attempt_at' => $archive['last_attempt_at'] ?? null,
+        'archive_state' => admin_log_english_t(
+            'admin.logs.archive_policy.archive_state.' . $archiveState,
+            ucfirst($archiveState),
+        ),
+        'archive_last_success_at' => $archive['last_success_at'] ?? null,
+        'archive_last_progress_at' => $archive['last_progress_at'] ?? null,
+        'archive_last_published_at' => $archive['last_published_at'] ?? null,
+        'archive_next_run_at' => $archiveNextRun,
+        'archive_retry_reason' => (string) ($archive['retry_reason'] ?? '') !== ''
+            ? (string) $archive['retry_reason']
+            : null,
+        'archive_phase' => $archivePhaseLabel,
+        'phase' => $archivePhaseLabel,
+        'archive_published_date' => (string) (
+            $archive['last_published_date'] ?? ''
+        ),
+        'archive_published_rows' => isset($archive['last_published_rows'])
+            ? (string) max(0, (int) $archive['last_published_rows'])
+            : null,
+        'catch_up_published_archives' => isset(
+            $archiveCatchUp['published_archives'],
+        )
+            ? (string) max(0, (int) $archiveCatchUp['published_archives'])
+            : null,
+        'catch_up_published_rows' => isset($archiveCatchUp['published_rows'])
+            ? (string) max(0, (int) $archiveCatchUp['published_rows'])
             : null,
         'backlog_rows' => ($analysis['available'] ?? true) !== false
             && isset($analysis['eligible_rows'])
@@ -1105,10 +1234,29 @@ function admin_log_archive_policy_view_model(array $status): array
         'expired_archives_removed' => admin_log_english_t('admin.logs.archive_workspace.expired_archives_removed', 'Files removed by archive expiry'),
         'expired_archive_bytes_removed' => admin_log_english_t('admin.logs.archive_workspace.expired_zip_bytes_removed', 'Bytes removed by archive expiry'),
         'last_cleanup_at' => admin_log_english_t('admin.logs.archive_policy.last_cleanup_at', 'Last successful cleanup'),
+        'cleanup_phase' => admin_log_english_t('admin.logs.archive_policy.cleanup_phase', 'Temporary inventory phase'),
+        'cleanup_last_attempt_at' => admin_log_english_t('admin.logs.archive_policy.cleanup_last_attempt_at', 'Last inventory attempt'),
+        'cleanup_last_progress_at' => admin_log_english_t('admin.logs.archive_policy.cleanup_last_progress_at', 'Last inventory progress'),
+        'cleanup_retry_reason' => admin_log_english_t('admin.logs.archive_policy.cleanup_retry_reason', 'Inventory retry reason'),
+        'cleanup_next_scan_at' => admin_log_english_t('admin.logs.archive_policy.cleanup_next_scan_at', 'Next inventory scan'),
         'next_check_at' => admin_log_english_t('admin.logs.archive_policy.next_check_at', 'Next scheduled check'),
+        'archive_last_attempt_at' => admin_log_english_t('admin.logs.archive_policy.archive_last_attempt_at', 'Last archive attempt'),
+        'archive_state' => admin_log_english_t('admin.logs.archive_policy.archive_state', 'Archive state'),
+        'archive_last_success_at' => admin_log_english_t('admin.logs.archive_policy.archive_last_success_at', 'Last successful archive step'),
+        'archive_last_progress_at' => admin_log_english_t('admin.logs.archive_policy.archive_last_progress_at', 'Last archive progress'),
+        'archive_last_published_at' => admin_log_english_t('admin.logs.archive_policy.archive_last_published_at', 'Last published archive'),
+        'archive_next_run_at' => admin_log_english_t('admin.logs.archive_policy.archive_next_run_at', 'Next archive opportunity'),
+        'archive_retry_reason' => admin_log_english_t('admin.logs.archive_policy.archive_retry_reason', 'Archive retry reason'),
+        'archive_phase' => admin_log_english_t('admin.logs.archive_policy.archive_phase', 'Archive phase'),
+        'archive_published_date' => admin_log_english_t('admin.logs.archive_policy.archive_published_date', 'Last published date'),
+        'archive_published_rows' => admin_log_english_t('admin.logs.archive_policy.archive_published_rows', 'Rows in last published archive'),
+        'catch_up_published_archives' => admin_log_english_t('admin.logs.archive_policy.catch_up_published_archives', 'Archives published in tracked backlog'),
+        'catch_up_published_rows' => admin_log_english_t('admin.logs.archive_policy.catch_up_published_rows', 'Rows published in tracked backlog'),
         'backlog_rows' => admin_log_english_t('admin.logs.archive_policy.backlog_rows', 'Eligible live-log backlog'),
         'current_job' => admin_log_english_t('admin.logs.archive_policy.current_job', 'Current archive job'),
         'reconciled_prefix' => admin_log_english_t('admin.logs.archive_policy.reconciled_prefix', 'Confirmed processed prefix'),
+        'prepared_prefix' => admin_log_english_t('admin.logs.archive_policy.prepared_prefix', 'Prepared'),
+        'verified_prefix' => admin_log_english_t('admin.logs.archive_policy.verified_prefix', 'Verified'),
         'blocked_reason' => admin_log_english_t('admin.logs.archive_policy.blocked_reason', 'Safely deferred'),
         'plan_parts' => admin_log_english_t('admin.logs.archive_policy.plan_parts', 'Archive segments'),
         'browse_segments' => admin_log_english_t('admin.logs.archive_policy.browse_segments', 'Browse segments'),
@@ -1272,6 +1420,10 @@ function admin_log_archive_day_view_model(
 function admin_log_archive_activity_view_model(array $status, array $policy): array
 {
     $last = (array) ($status['last_result'] ?? []);
+    $continuation = is_array($last['archive_continuation'] ?? null)
+        ? $last['archive_continuation']
+        : [];
+    $continuationWorker = (string) ($continuation['worker_state'] ?? '');
     $reason = (string) ($last['reason'] ?? '');
     $worker = (string) ($last['worker_state'] ?? '');
     $nextCheck = (int) ($status['next_run_at'] ?? 0);
@@ -1298,6 +1450,35 @@ function admin_log_archive_activity_view_model(array $status, array $policy): ar
                 'size' => admin_dashboard_format_bytes((int) $orphans['removed_bytes']),
             ],
         );
+    }
+    if ($continuation !== []) {
+        if (empty($continuation['ok'])) {
+            $continuationNote = admin_log_english_t(
+                'admin.logs.archive_workspace.continuation_deferred',
+                'Archive continuation is safely deferred; both saved checkpoints are retained.',
+            );
+        } elseif (!empty($continuation['busy'])) {
+            $continuationNote = admin_log_english_t(
+                'admin.logs.archive_workspace.continuation_busy',
+                'The archive workspace is busy; the saved checkpoint will be retried.',
+            );
+        } elseif (!empty($continuation['published'])) {
+            $continuationNote = admin_log_english_t(
+                'admin.logs.archive_workspace.published_during_cleanup',
+                'The verified archive was published while the temporary inventory continues.',
+            );
+        } elseif ($continuationWorker === 'verified') {
+            $continuationNote = admin_log_english_t(
+                'admin.logs.archive_workspace.verified_during_cleanup',
+                'Archive verification is complete; publication will continue with the next safe opportunity.',
+            );
+        } else {
+            $continuationNote = admin_log_english_t(
+                'admin.logs.archive_workspace.verifying_during_cleanup',
+                'The existing archive is being verified while temporary inventory continues.',
+            );
+        }
+        $note = trim($note . ' ' . $continuationNote);
     }
 
     $issue = match (true) {
@@ -1330,6 +1511,26 @@ function admin_log_archive_activity_view_model(array $status, array $policy): ar
 
     $label = match (true) {
         $issue !== '' => admin_log_english_t('admin.logs.archive_workspace.needs_attention', 'Needs attention'),
+        $continuation !== [] && empty($continuation['ok']) => admin_log_english_t(
+            'admin.logs.archive_workspace.continuation_deferred_label',
+            'Archive continuation deferred; cleanup continues',
+        ),
+        !empty($continuation['busy']) => admin_log_english_t(
+            'admin.logs.archive_workspace.continuation_busy_label',
+            'Archive workspace busy; cleanup continues',
+        ),
+        !empty($continuation['published']) => admin_log_english_t(
+            'admin.logs.archive_workspace.published_during_cleanup_label',
+            'Archive published; temporary inventory continues',
+        ),
+        $continuationWorker === 'verified' => admin_log_english_t(
+            'admin.logs.archive_workspace.verified_during_cleanup_label',
+            'Archive verified; publication is next',
+        ),
+        $continuationWorker === 'verifying' => admin_log_english_t(
+            'admin.logs.archive_workspace.verifying_during_cleanup_label',
+            'Verifying archive while inventory continues',
+        ),
         $reason === 'orphan_cleanup_progress'
             || ($orphans['phase'] ?? '') === 'verifying_cleanup' => admin_log_english_t(
                 'admin.logs.archive_workspace.cleaning_temporary',
@@ -1347,7 +1548,7 @@ function admin_log_archive_activity_view_model(array $status, array $policy): ar
             'admin.logs.archive_workspace.recovering',
             'Recovering interrupted archive work',
         ),
-        in_array($worker, ['writing', 'verifying', 'published'], true) && $pending => admin_log_english_t(
+        in_array($worker, ['writing', 'verifying', 'verified', 'published'], true) && $pending => admin_log_english_t(
             'admin.logs.archive_workspace.archiving',
             'Archiving older logs',
         ),
@@ -1766,7 +1967,7 @@ function cms_admin_logs(): void
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode([
             'ok' => true,
-            'rows_html' => render_admin_log_table_rows($logs, $query),
+            'rows_html' => render_admin_log_table_rows($logs, $query, $filters),
             'count' => count($logs),
             'total' => $totalRows,
             'count_text' => $countText,
@@ -1811,9 +2012,9 @@ function cms_admin_logs(): void
         ),
         'export_job_download_url' => url_for('admin_log_export'),
         'pagination_html' => $paginationHtml,
-        'rows_html' => render_admin_log_table_rows($logs, $query),
+        'rows_html' => render_admin_log_table_rows($logs, $query, $filters),
         'export_tokens' => array_column(
-            admin_log_table_row_view_models($logs),
+            admin_log_table_row_view_models($logs, $filters),
             'export_token',
             'selection_value',
         ),
@@ -2583,6 +2784,15 @@ function cms_admin_log_export(): void
         }
         $isGroupedExport = true;
     }
+    $groupFilters = [
+        'category' => is_string($_GET['category'] ?? null)
+            ? $_GET['category']
+            : '',
+        'severities' => admin_log_normalize_severity_filter(
+            $_GET['severities'] ?? [],
+        ),
+        'q' => is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '',
+    ];
 
     // $fileName stores a filesystem-safe diagnostic export name.
     $fileName =
@@ -2623,7 +2833,7 @@ function cms_admin_log_export(): void
     }
 
     // $summary stores scalar group metadata without materializing raw LONGTEXT contexts.
-    $summary = admin_log_group_member_summary($entry);
+    $summary = admin_log_group_member_summary($entry, $groupFilters);
     $groupCount = max(0, (int) ($summary['group_count'] ?? 0));
     $entry['first_created_at'] = (string) ($summary['first_created_at'] ?? '');
     $entry['latest_created_at'] = (string) (
@@ -2642,6 +2852,7 @@ function cms_admin_log_export(): void
             $beforeCreatedAt,
             $beforeId,
             $batchSize,
+            $groupFilters,
         );
         if ($members === []) {
             break;
@@ -2826,6 +3037,90 @@ function cms_admin_log_diagnostic_selection_export(): void
 }
 
 /**
+ * Return whether this export request asks for a negotiated JSON job receipt.
+ *
+ * @return bool True only when the caller explicitly accepts application/json.
+ */
+function cms_admin_log_export_wants_json(): bool
+{
+    return str_contains(
+        (string) ($_SERVER['HTTP_ACCEPT'] ?? ''),
+        'application/json',
+    );
+}
+
+/**
+ * Send a safe accepted-job response for browser clipboard requests or native forms.
+ *
+ * @param array<string,mixed> $job Safe owner-scoped export job status.
+ * @param bool $json Whether to return a negotiated JSON receipt instead of redirecting.
+ * @return void Returns a 202 receipt or redirects to the resumable job page.
+ */
+function cms_admin_log_export_job_accepted(array $job, bool $json): void
+{
+    flash_message('success', admin_log_english_t(
+        'admin.logs.export_job_started',
+        'Complete export queued. This page will show its progress and download when ready.',
+    ));
+    $jobUrl = url_for('admin_logs', [
+        'export_job' => (string) ($job['id'] ?? ''),
+    ]);
+    if (!$json) {
+        redirect_to($jobUrl);
+        return;
+    }
+    http_response_code(202);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo json_encode([
+        'status' => 'queued',
+        'url' => $jobUrl,
+    ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+}
+
+/**
+ * Return a bounded queue failure without exposing exception or filesystem details.
+ *
+ * @param Throwable $exception Internal queue refusal or storage failure.
+ * @param bool $json Whether the caller accepts the JSON status contract.
+ * @return void Sends an authenticated, no-store busy or unavailable response.
+ */
+function cms_admin_log_export_job_failure_response(
+    Throwable $exception,
+    bool $json,
+): void {
+    $code = match ($exception->getMessage()) {
+        'Another complete log export is active.' => 'busy',
+        'Another export job is being created.' => 'busy',
+        'Export job storage requires recovery.' => 'recovery',
+        'Export job storage is at capacity.' => 'capacity',
+        default => 'unavailable',
+    };
+    $fallback = match ($code) {
+        'busy' => 'Another complete export is active. Try again when it finishes.',
+        'recovery' => 'Export storage needs recovery. Existing work was left unchanged.',
+        'capacity' => 'Export storage is at capacity. Download or expire an existing result first.',
+        default => 'Unable to queue the complete export. Please try again.',
+    };
+    $message = admin_log_english_t(
+        'admin.logs.export_queue_' . $code,
+        $fallback,
+    );
+    http_response_code($code === 'busy' ? 409 : 503);
+    header('Cache-Control: no-store');
+    if ($json) {
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode([
+            'status' => 'error',
+            'code' => $code,
+        ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        return;
+    }
+    header('Content-Type: text/plain; charset=utf-8');
+    echo $message;
+}
+
+/**
  * Queue a complete export using the same validated filter and selector tokens
  * as the existing TXT download action.
  * @return void Redirects to the Admin logs page with an owner-scoped receipt.
@@ -2833,6 +3128,7 @@ function cms_admin_log_diagnostic_selection_export(): void
 function cms_admin_log_complete_export_selection(): void
 {
     verify_csrf();
+    $wantsJson = cms_admin_log_export_wants_json();
     $scope = is_string($_POST['export_scope'] ?? null)
         ? $_POST['export_scope']
         : 'selected';
@@ -2885,19 +3181,9 @@ function cms_admin_log_complete_export_selection(): void
             (int) (\Gallery\Core\current_user()['id'] ?? 0),
             $selection,
         );
-        flash_message('success', admin_log_english_t(
-            'admin.logs.export_job_started',
-            'Complete export queued. This page will show its progress and download when ready.',
-        ));
-        redirect_to(url_for('admin_logs', ['export_job' => $job['id']]));
-    } catch (Throwable) {
-        http_response_code(503);
-        header('Content-Type: text/plain; charset=utf-8');
-        header('Cache-Control: no-store');
-        echo admin_log_english_t(
-            'admin.logs.export_job_failed',
-            'Unable to queue the complete export. Please try again or use the sampled diagnostic summary.',
-        );
+        cms_admin_log_export_job_accepted($job, $wantsJson);
+    } catch (Throwable $exception) {
+        cms_admin_log_export_job_failure_response($exception, $wantsJson);
     }
 }
 
@@ -2946,6 +3232,7 @@ function cms_admin_log_export_job_download(string $jobId): void
 function cms_admin_log_export_selection(): void
 {
     verify_csrf();
+    $wantsJson = cms_admin_log_export_wants_json();
     $scope = (string) ($_POST['export_scope'] ?? 'selected');
     $tokens = [];
     $selection = [];
@@ -3011,29 +3298,39 @@ function cms_admin_log_export_selection(): void
         $selection,
         static fn(array $item): bool => !empty($item['group']),
     );
+    if ($wantsJson && $selectedGroups !== []) {
+        $smallGroupText = admin_log_small_group_clipboard_text(
+            $selection,
+            $filters,
+        );
+        if (is_string($smallGroupText)) {
+            while (ob_get_level() > 0) {
+                ob_end_clean();
+            }
+            header('Content-Type: text/plain; charset=utf-8');
+            header('X-Content-Type-Options: nosniff');
+            header('Cache-Control: no-store');
+            echo $smallGroupText;
+            return;
+        }
+    }
     $matchingCount = $scope === 'filtered'
         ? admin_log_count(null, $filters)
         : 0;
     if ($matchingCount > 1000 || $selectedGroups !== []) {
         try {
+            $jobSelection = $scope === 'filtered' ? null : $selection;
             $job = \Gallery\Services\admin_log_export_job_create(
                 $filters,
                 (int) (\Gallery\Core\current_user()['id'] ?? 0),
-                $selection,
+                $jobSelection,
             );
-            flash_message('success', admin_log_english_t(
-                'admin.logs.export_job_started',
-                'Complete export queued. This page will show its progress and download when ready.',
-            ));
-            redirect_to(url_for('admin_logs', ['export_job' => $job['id']]));
+            cms_admin_log_export_job_accepted($job, $wantsJson);
             return;
-        } catch (Throwable) {
-            http_response_code(503);
-            header('Content-Type: text/plain; charset=utf-8');
-            header('Cache-Control: no-store');
-            echo admin_log_english_t(
-                'admin.logs.export_job_failed',
-                'Unable to queue the complete export. Please try again or use the sampled diagnostic summary.',
+        } catch (Throwable $exception) {
+            cms_admin_log_export_job_failure_response(
+                $exception,
+                $wantsJson,
             );
             return;
         }
@@ -3051,7 +3348,7 @@ function cms_admin_log_export_selection(): void
     header('Cache-Control: no-store');
     $chunks = $scope === 'filtered'
         ? admin_log_filtered_text_chunks($filters)
-        : admin_log_selection_text_chunks($selection);
+        : admin_log_selection_text_chunks($selection, $filters);
     foreach ($chunks as $chunk) {
         echo $chunk;
         if (connection_aborted()) {

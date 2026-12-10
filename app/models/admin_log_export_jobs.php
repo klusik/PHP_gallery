@@ -35,10 +35,16 @@ use function Gallery\Core\db;
  * Compile a validated immutable row/group selection into model-owned predicates.
  *
  * @param array{row_ids?:list<int>,groups?:list<array<string,int|string|null>>}|null $selection Optional server-verified group and individual selection.
+ * @param array{category?:string,severities?:list<string>,q?:string} $filters Filters applied to grouped selections; explicit IDs remain exact.
+ * @param list<string> $categories Supported log categories used to validate filters.
+ * @param list<string> $severities Supported log severities used to validate filters.
  * @return array{where_sql:string,params:list<string|int>} SQL predicate and bound selector values.
  */
 function admin_log_export_job_model_selection_where(
     ?array $selection,
+    array $filters,
+    array $categories,
+    array $severities,
 ): array {
     if ($selection === null) {
         return ['where_sql' => '', 'params' => []];
@@ -60,7 +66,12 @@ function admin_log_export_job_model_selection_where(
         if (!is_array($group)) {
             continue;
         }
-        $predicate = admin_log_model_group_member_filter($group, 'l');
+        $predicate = admin_log_model_group_export_filter(
+            $group,
+            $filters,
+            $categories,
+            $severities,
+        );
         $parts[] = '(' . $predicate['where_sql'] . ')';
         array_push($params, ...$predicate['params']);
     }
@@ -107,14 +118,19 @@ function admin_log_export_job_model_snapshot(
             $categories,
             $severities,
         )
-        : admin_log_export_job_model_selection_where($selection);
+        : admin_log_export_job_model_selection_where(
+            $selection,
+            $filters,
+            $categories,
+            $severities,
+        );
     $where = trim($filter['where_sql']);
     if ($where === '') {
         $where = ' WHERE l.id <= ?';
     } else {
         $where = ' ' . $where . ' AND l.id <= ?';
     }
-    $rowLength = admin_log_export_job_model_row_length_sql();
+    $rowLength = admin_log_model_export_row_length_sql();
     $statement = db()->prepare(
         'SELECT COUNT(*) AS row_count, COALESCE(MAX('
             . $rowLength
@@ -135,22 +151,6 @@ function admin_log_export_job_model_snapshot(
         'row_count' => max(0, (int) ($summary['row_count'] ?? 0)),
         'max_row_bytes' => max(0, (int) ($summary['max_row_bytes'] ?? 0)),
     ];
-}
-
-/**
- * Build a bounded source-payload byte expression from supported text columns.
- *
- * @return string SQL expression containing only fixed schema-owned identifiers.
- */
-function admin_log_export_job_model_row_length_sql(): string
-{
-    $parts = [];
-    foreach (['message', 'context_json', 'resolution_note'] as $column) {
-        if (admin_log_model_column_exists($column)) {
-            $parts[] = 'COALESCE(OCTET_LENGTH(l.' . $column . '), 0)';
-        }
-    }
-    return $parts === [] ? '0' : '(' . implode(' + ', $parts) . ')';
 }
 
 /**
@@ -188,14 +188,19 @@ function admin_log_export_job_model_batch(
             $categories,
             $severities,
         )
-        : admin_log_export_job_model_selection_where($selection);
+        : admin_log_export_job_model_selection_where(
+            $selection,
+            $filters,
+            $categories,
+            $severities,
+        );
     $where = trim($filter['where_sql']);
     if ($where === '') {
         $where = ' WHERE l.id > ? AND l.id <= ?';
     } else {
         $where = ' ' . $where . ' AND l.id > ? AND l.id <= ?';
     }
-    $rowLength = admin_log_export_job_model_row_length_sql();
+    $rowLength = admin_log_model_export_row_length_sql();
     $where .= ' AND ' . $rowLength . ' <= ?';
     $selectedColumns = [];
     $columns = [

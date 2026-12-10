@@ -132,15 +132,23 @@ assert_admin_log_scaling(
 assert_admin_log_scaling(
     php_source_contains(
         $controllerSource,
-        'admin_log_group_member_export_batch($entry, $beforeCreatedAt, $beforeId, $batchSize)',
+        'admin_log_group_member_export_batch($entry, $beforeCreatedAt, $beforeId, $batchSize, $groupFilters)',
     )
         && php_source_contains(
             $serviceSource,
-            'admin_log_model_group_member_export_batch($entry, $beforeCreatedAt, $beforeId, $limit)',
+            'admin_log_model_group_member_export_batch($entry, $beforeCreatedAt, $beforeId, $limit, $filters, array_keys(admin_log_category_options()), array_keys(admin_log_severity_options()), $maxRowBytes)',
         )
         && php_source_contains(
             $modelSource,
             'l.created_at < ? OR (l.created_at = ? AND l.id < ?)',
+        )
+        && php_source_contains(
+            $modelSource,
+            'ORDER BY l.created_at DESC, l.id DESC LIMIT',
+        )
+        && php_source_contains(
+            $modelSource,
+            'max(50, min(2000, $limit))',
         ),
     'Grouped TXT export must use descending keyset batches rather than one unbounded fetch.',
 );

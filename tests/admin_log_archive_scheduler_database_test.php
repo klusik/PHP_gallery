@@ -9,6 +9,9 @@
  *   - Run a short default regression and an explicit 200,000-row capacity case.
  *   - Seed an owned MariaDB fixture with multiple eligible historical days.
  *   - Execute the actual request scheduler owner across process boundaries.
+ *   - Exercise fresh production logging and a complete export beside archive work.
+ *   - Continue a verified archive during an incomplete orphan inventory.
+ *   - Verify bounded publication hashes for every staged segment.
  *   - Verify orphan reclamation, fresh-row preservation, exact archive identities,
  *     persisted cadence, bounded work and idempotent caught-up retries.
  * Author: Rudolf Klusal
@@ -22,10 +25,10 @@ use function GalleryWorkflow\fixtureDatabase;
 
 require_once __DIR__ . '/support/gallery_workflow_safety.php';
 
-/** Fixed historical fixture volume. Type: int. Units: rows. Scope: owned scheduler database fixture. Consumers: synthetic incident seeding and exact archive verification. Rationale: exercise more than 200,000 logs while retaining the documented 169,275-row incident day. */
+/** Fixed historical fixture volume. Type: int. Units: rows. Scope: owned scheduler database fixture. Consumers: synthetic incident seeding and exact archive verification. Rationale: retain the authenticated 200,000-row archive capacity contract while keeping the observed 172,491-row active-job size. */
 const ARCHIVE_SCHEDULER_SEED_ROWS = 200000;
-/** Production-correlated day volume. Type: int. Units: rows. Scope: large eligible date in the owned fixture. Consumers: day distribution and exact row-count assertions. Rationale: preserve the supplied 19 November incident count. */
-const ARCHIVE_SCHEDULER_LARGE_DAY_ROWS = 169275;
+/** Production-correlated day volume. Type: int. Units: rows. Scope: large eligible date in the owned fixture. Consumers: day distribution and exact row-count assertions. Rationale: retain the supplied 172,491-row active archive job with the remaining 27,509 eligible rows on a second day. */
+const ARCHIVE_SCHEDULER_LARGE_DAY_ROWS = 172491;
 /** Bound one actual scheduler-owner process. Type: int. Units: seconds. Scope: one request-equivalent fixture process. Consumers: child runner timeout and the per-slice assertion. Rationale: shared-host request slices must finish well below a 90-second host limit. */
 const ARCHIVE_SCHEDULER_SLICE_TIMEOUT_SECONDS = 90;
 /** Bound total orchestration opportunities. Type: int. Units: owner calls. Scope: two-day segmented archive and cleanup fixture. Consumers: maintenance loop. Rationale: allows 401 segment writes, 401 segment verification calls, 401 exact-delete calls, orphan scan, day transitions and caught-up replay with margin. */
@@ -52,6 +55,10 @@ const ARCHIVE_SCHEDULER_WRITER_PAUSE_MICROSECONDS = 1000;
 const ARCHIVE_SCHEDULER_PROCESS_POLL_MICROSECONDS = 50000;
 /** Allow writer readiness. Type: int. Units: seconds. Scope: disposable concurrent-writer startup. Consumers: readiness deadline. Rationale: database startup is already complete before this child is launched. */
 const ARCHIVE_SCHEDULER_WRITER_READY_TIMEOUT_SECONDS = 10;
+/** Identify the owner of the concurrent disposable TXT export. Type: int. Units: administrator IDs. Scope: one isolated export job in the no-argument scheduler regression. Consumers: production export admission, status and download calls. Rationale: this positive synthetic identity is reserved to the test and has no production authority. */
+const ARCHIVE_SCHEDULER_EXPORT_OWNER_ID = 910010;
+/** Bound the incomplete orphan inventory fixture. Type: int. Units: files. Scope: no-argument scheduler liveness regression only. Consumers: legacy archive orphan scanner's 512-entry opportunities. Rationale: retain sufficient directory entries for repeated progress scans after the verified archive publishes. */
+const ARCHIVE_SCHEDULER_ORPHAN_SENTINEL_COUNT = 4096;
 /** Allow graceful writer stop. Type: int. Units: seconds. Scope: cleanup of the fixture-only writer. Consumers: writer join deadline. Rationale: stop promptly after the first real concurrent archive request. */
 const ARCHIVE_SCHEDULER_WRITER_STOP_TIMEOUT_SECONDS = 10;
 /** Default CLI regression workload. Type: int. Units: eligible historical rows. Scope: no-argument scheduler fixture. Consumers: seeded day distribution and exact ID verification. Rationale: both dates cross the first 500-row boundary and the larger day crosses the second. */
@@ -203,10 +210,20 @@ function archive_scheduler_db_run_worker(
     fclose($pipes[2]);
     $exitCode = proc_close($process);
     $elapsed = microtime(true) - $started;
+    $stderrSummary = trim($stderr);
+    foreach ($environment as $name => $value) {
+        if ($value !== ''
+            && preg_match('/(?:PASSWORD|SECRET|TOKEN|DSN|CREDENTIAL)/i', $name) === 1
+        ) {
+            $stderrSummary = str_replace($value, '[redacted]', $stderrSummary);
+        }
+    }
+    $stderrSummary = substr($stderrSummary, 0, 1000);
     archive_scheduler_db_check(
         ($status['exitcode'] ?? $exitCode) === 0,
         'Archive owner process failed with exit status '
-            . (string) ($status['exitcode'] ?? $exitCode) . '.',
+            . (string) ($status['exitcode'] ?? $exitCode)
+            . ($stderrSummary === '' ? '.' : ': ' . $stderrSummary),
     );
     $decoded = json_decode(trim($stdout), true);
     archive_scheduler_db_check(is_array($decoded), 'Archive owner emitted invalid evidence.');
@@ -232,6 +249,107 @@ function archive_scheduler_db_make_due(string $fixtureRoot): void
             && rename($temporary, $path),
         'Could not advance the isolated archive due checkpoint.',
     );
+}
+
+/** Restart the orphan cursor after adding fixture-owned entries between requests.
+ * @param string $fixtureRoot Validated disposable application root.
+ * @return void Persists an immediate fresh inventory opportunity.
+ */
+function archive_scheduler_db_restart_orphan_scan(string $fixtureRoot): void
+{
+    $path = $fixtureRoot . '/cache/admin-log-archive-maintenance-state.json';
+    $state = is_file($path)
+        ? json_decode((string) file_get_contents($path), true)
+        : [];
+    archive_scheduler_db_check(is_array($state), 'Archive maintenance state is unreadable.');
+    $orphan = is_array($state['orphan_cleanup'] ?? null)
+        ? $state['orphan_cleanup']
+        : [];
+    $orphan['cursor'] = null;
+    $orphan['next_scan_at'] = 0;
+    $state['orphan_cleanup'] = $orphan;
+    $state['next_run_at'] = 0;
+    $temporary = $path . '.test-tmp';
+    archive_scheduler_db_check(
+        file_put_contents($temporary, json_encode($state, JSON_THROW_ON_ERROR)) !== false
+            && rename($temporary, $path),
+        'Could not restart the isolated orphan scan after fixture changes.',
+    );
+}
+
+/** Persist one expired archive-attempt receipt beside a real workspace checkpoint.
+ * @param string $fixtureRoot Validated disposable application root.
+ * @param string $date Existing checkpoint date whose next real scheduler stage may resume.
+ * @param int $lastLogId Exact snapshot boundary for the stale receipt.
+ * @param array<string,mixed> $checkpoint Stable checkpoint summary expected before resumption.
+ * @return void Writes only the disposable maintenance receipt and test marker.
+ */
+function archive_scheduler_db_seed_expired_attempt(
+    string $fixtureRoot,
+    string $date,
+    int $lastLogId,
+    array $checkpoint,
+): void {
+    $path = $fixtureRoot . '/cache/admin-log-archive-maintenance-state.json';
+    $state = is_file($path)
+        ? json_decode((string) file_get_contents($path), true)
+        : [];
+    archive_scheduler_db_check(is_array($state), 'Archive maintenance state is unreadable.');
+    $startedAt = time() - 60;
+    $retryNotBefore = time() - 1;
+    $state['segment_attempt'] = [
+        'date' => $date,
+        'last_log_id' => $lastLogId,
+        'started_at' => $startedAt,
+        'retry_not_before' => $retryNotBefore,
+    ];
+    $temporary = $path . '.test-tmp';
+    archive_scheduler_db_check(
+        file_put_contents($temporary, json_encode($state, JSON_THROW_ON_ERROR)) !== false
+            && rename($temporary, $path),
+        'Could not persist the expired archive attempt receipt.',
+    );
+    archive_scheduler_db_check(
+        file_put_contents(
+            $fixtureRoot . '/tmp/archive-expired-attempt-expected.json',
+            json_encode([
+                'date' => $date,
+                'last_log_id' => $lastLogId,
+                'started_at' => $startedAt,
+                'retry_not_before' => $retryNotBefore,
+                'checkpoint' => $checkpoint,
+            ], JSON_THROW_ON_ERROR),
+        ) !== false,
+        'Could not persist expected stale-attempt recovery evidence.',
+    );
+}
+
+/** Reduce one durable archive checkpoint to allocation and cursor evidence.
+ * @param array<string,mixed> $state Production workspace state before/after a scheduler opportunity.
+ * @return array{phase:string,confirmed_rows:int,verified_rows:int,verify_cursor:int,segments:list<array{file:string,sha256:string,row_count:int,first_log_id:int,last_log_id:int}>} Stable state for proving restricted continuation did not allocate another segment.
+ */
+function archive_scheduler_db_checkpoint_summary(array $state): array
+{
+    $segments = [];
+    foreach ((array) ($state['segments'] ?? []) as $segment) {
+        if (!is_array($segment)) {
+            continue;
+        }
+        $segments[] = [
+            'file' => (string) ($segment['file'] ?? ''),
+            'sha256' => (string) ($segment['sha256'] ?? ''),
+            'row_count' => max(0, (int) ($segment['row_count'] ?? 0)),
+            'first_log_id' => max(0, (int) ($segment['first_log_id'] ?? 0)),
+            'last_log_id' => max(0, (int) ($segment['last_log_id'] ?? 0)),
+        ];
+    }
+    return [
+        'phase' => (string) ($state['phase'] ?? ''),
+        'confirmed_rows' => max(0, (int) ($state['confirmed_rows'] ?? 0)),
+        'verified_rows' => max(0, (int) ($state['verified_rows'] ?? 0)),
+        'verify_cursor' => max(0, (int) ($state['verify_cursor'] ?? 0)),
+        'segments' => $segments,
+    ];
 }
 
 /** Count files/bytes below one owned archive root without following links.
@@ -310,16 +428,18 @@ function archive_scheduler_db_stray_work_files(string $root): array
     return $strays;
 }
 
-/** Parse the verifier's exact two-date input and reject incomplete identities.
- * @param string $encoded JSON list of exactly two distinct calendar dates.
+/** Parse the verifier's one- or two-date input and reject incomplete identities.
+ * @param string $encoded JSON list of one or two distinct calendar dates.
  * @return list<string> Valid canonical dates.
  */
 function archive_scheduler_db_verifier_dates(string $encoded): array
 {
     $dates = json_decode($encoded, true);
-    if (!is_array($dates) || !array_is_list($dates) || count($dates) !== 2) {
+    if (!is_array($dates) || !array_is_list($dates)
+        || !in_array(count($dates), [1, 2], true)
+    ) {
         throw new ArchiveSchedulerFixtureAssertion(
-            'Verifier requires exactly two canonical archive dates.',
+            'Verifier requires one or two canonical archive dates.',
         );
     }
     foreach ($dates as $date) {
@@ -332,7 +452,7 @@ function archive_scheduler_db_verifier_dates(string $encoded): array
             );
         }
     }
-    if ($dates[0] === $dates[1]) {
+    if (count($dates) === 2 && $dates[0] === $dates[1]) {
         throw new ArchiveSchedulerFixtureAssertion(
             'Verifier archive dates must be distinct.',
         );
@@ -372,6 +492,21 @@ function archive_scheduler_db_worker(string $mode, array $arguments): never
             'Concurrent writer fixture configuration is invalid.',
         );
         $pdo = \Gallery\Core\db();
+        archive_scheduler_db_check(
+            file_put_contents($fixtureRoot . '/tmp/archive-writer-ready', 'ready') !== false,
+            'Could not announce the concurrent writer process.',
+        );
+        $waitStarted = microtime(true);
+        while (!is_file($fixtureRoot . '/tmp/archive-scheduler-active')
+            && microtime(true) - $waitStarted < ARCHIVE_SCHEDULER_WRITER_READY_TIMEOUT_SECONDS
+        ) {
+            usleep(ARCHIVE_SCHEDULER_PROCESS_POLL_MICROSECONDS);
+        }
+        archive_scheduler_db_check(
+            is_file($fixtureRoot . '/tmp/archive-scheduler-active'),
+            'Concurrent logger did not observe a real scheduler opportunity.',
+        );
+        $logged = 0;
         $insert = $pdo->prepare(
             "INSERT INTO admin_logs (user_id, level, event_key, message, context_json, created_at)"
                 . " VALUES (NULL, 'info', 'archive_scheduler_fresh', ?, ?, ?)",
@@ -388,6 +523,20 @@ function archive_scheduler_db_worker(string $mode, array $arguments): never
                 json_encode(['writer_index' => $index], JSON_THROW_ON_ERROR),
                 $date,
             ]);
+            if ($index % ARCHIVE_SCHEDULER_WRITER_BATCH_ROWS === 0) {
+                $receipt = \Gallery\Services\admin_log_event_result(
+                    'info',
+                    'archive_scheduler_fresh_logger',
+                    'Production logger wrote during archive maintenance ' . $index,
+                    ['writer_index' => $index],
+                    ['category' => 'system', 'actor_user_id' => null],
+                );
+                archive_scheduler_db_check(
+                    !empty($receipt['ok']),
+                    'Production logger failed during concurrent archive maintenance.',
+                );
+                $logged++;
+            }
             $written++;
             if ($written % ARCHIVE_SCHEDULER_WRITER_BATCH_ROWS === 0) {
                 $pdo->commit();
@@ -400,11 +549,213 @@ function archive_scheduler_db_worker(string $mode, array $arguments): never
             $pdo->commit();
         }
         file_put_contents($fixtureRoot . '/tmp/archive-writer-count', (string) $written);
-        echo json_encode(['written' => $written], JSON_THROW_ON_ERROR) . "\n";
+        archive_scheduler_db_check(
+            file_put_contents($fixtureRoot . '/tmp/archive-writer-done', 'done') !== false,
+            'Could not persist the concurrent writer completion marker.',
+        );
+        echo json_encode(['written' => $written, 'logged' => $logged], JSON_THROW_ON_ERROR) . "\n";
         exit(0);
+    }
+    if ($mode === '--export-worker') {
+        \Gallery\Core\cms_runtime_kernel()->load('archive-maintenance-work');
+        $waitStarted = microtime(true);
+        while ((!is_file($fixtureRoot . '/tmp/archive-writer-done')
+                || !is_file($fixtureRoot . '/tmp/archive-scheduler-ready'))
+            && microtime(true) - $waitStarted < ARCHIVE_SCHEDULER_WRITER_READY_TIMEOUT_SECONDS
+        ) {
+            usleep(ARCHIVE_SCHEDULER_PROCESS_POLL_MICROSECONDS);
+        }
+        archive_scheduler_db_check(
+            is_file($fixtureRoot . '/tmp/archive-writer-done')
+                && is_file($fixtureRoot . '/tmp/archive-scheduler-ready'),
+            'Concurrent logger or active scheduler did not reach export admission.',
+        );
+        $archiveState = \Gallery\Services\admin_log_archive_job_read_state(
+            \Gallery\Services\admin_log_archive_job_workspace(),
+        );
+        archive_scheduler_db_check(
+            in_array($archiveState['phase'] ?? '', ['writing', 'verifying', 'verified'], true),
+            'Complete TXT export did not overlap an active archive checkpoint.',
+        );
+        $job = \Gallery\Services\admin_log_export_job_create(
+            ['q' => 'Production logger wrote during archive maintenance'],
+            ARCHIVE_SCHEDULER_EXPORT_OWNER_ID,
+        );
+        $jobId = (string) ($job['id'] ?? '');
+        archive_scheduler_db_check(
+            $jobId !== '' && (int) ($job['expected_rows'] ?? 0) > 0,
+            'Complete TXT export did not snapshot production logger rows.',
+        );
+        archive_scheduler_db_check(
+            file_put_contents($fixtureRoot . '/tmp/archive-export-snapshot-ready', 'ready') !== false,
+            'Could not announce the complete TXT export snapshot.',
+        );
+        $waitStarted = microtime(true);
+        while (!is_file($fixtureRoot . '/tmp/archive-scheduler-tick-started')
+            && microtime(true) - $waitStarted < ARCHIVE_SCHEDULER_WRITER_READY_TIMEOUT_SECONDS
+        ) {
+            usleep(ARCHIVE_SCHEDULER_PROCESS_POLL_MICROSECONDS);
+        }
+        archive_scheduler_db_check(
+            is_file($fixtureRoot . '/tmp/archive-scheduler-tick-started'),
+            'Export worker did not overlap the production scheduler tick.',
+        );
+        $participantPath = $fixtureRoot . '/tmp/archive-export-participant';
+        archive_scheduler_db_check(
+            !file_exists($participantPath) || unlink($participantPath),
+            'Could not release export/scheduler synchronization.',
+        );
+        $status = null;
+        for ($slice = 0; $slice < 100; $slice++) {
+            $status = \Gallery\Services\admin_log_export_job_status(
+                $jobId,
+                ARCHIVE_SCHEDULER_EXPORT_OWNER_ID,
+            );
+            archive_scheduler_db_check(is_array($status), 'Complete TXT export status disappeared.');
+            if (($status['status'] ?? '') === 'completed') {
+                break;
+            }
+            archive_scheduler_db_check(
+                !in_array((string) ($status['status'] ?? ''), ['failed', 'cancelled'], true),
+                'Complete TXT export failed during concurrent archive maintenance.',
+            );
+            \Gallery\Services\admin_log_export_job_process_one($jobId);
+        }
+        archive_scheduler_db_check(
+            is_array($status) && ($status['status'] ?? '') === 'completed',
+            'Complete TXT export did not finish through resumable worker slices.',
+        );
+        $descriptor = \Gallery\Services\admin_log_export_job_download_descriptor(
+            $jobId,
+            ARCHIVE_SCHEDULER_EXPORT_OWNER_ID,
+        );
+        archive_scheduler_db_check(
+            is_array($descriptor) && is_file((string) ($descriptor['path'] ?? '')),
+            'Completed TXT export did not publish a downloadable artifact.',
+        );
+        $contents = file_get_contents((string) $descriptor['path']);
+        archive_scheduler_db_check(is_string($contents), 'Completed TXT export artifact could not be read.');
+        preg_match_all('/^ID: ([0-9]+)$/m', $contents, $matches);
+        archive_scheduler_db_check(file_put_contents(
+            $fixtureRoot . '/tmp/archive-export-result.json',
+            json_encode([
+                'expected_rows' => (int) ($job['expected_rows'] ?? 0),
+                'written_rows' => (int) ($status['written_rows'] ?? 0),
+                'archive_phase' => (string) ($archiveState['phase'] ?? ''),
+                'ids' => array_map('intval', $matches[1]),
+            ], JSON_THROW_ON_ERROR),
+        ) !== false, 'Could not persist the complete TXT export evidence.');
+        exit(0);
+    }
+    if ($mode === '--initial-status') {
+        \Gallery\Services\set_app_setting('admin_log_retention_days', '7');
+        $status = \Gallery\Services\admin_log_archive_status();
+        $policy = \Gallery\Controllers\admin_log_archive_policy_view_model($status);
+        echo json_encode([
+            'status' => $status,
+            'policy' => $policy,
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . "\n";
+        exit(0);
+    }
+    if ($mode === '--hold-archive-lock') {
+        $lock = \Gallery\Services\admin_log_archive_acquire_lock();
+        archive_scheduler_db_check(is_resource($lock), 'Could not own the isolated archive lock.');
+        try {
+            archive_scheduler_db_check(
+                file_put_contents($fixtureRoot . '/tmp/archive-lock-ready', 'ready') !== false,
+                'Could not announce the isolated archive lock owner.',
+            );
+            $waitStarted = microtime(true);
+            while (!is_file($fixtureRoot . '/tmp/archive-lock-release')
+                && microtime(true) - $waitStarted < ARCHIVE_SCHEDULER_WRITER_READY_TIMEOUT_SECONDS
+            ) {
+                usleep(ARCHIVE_SCHEDULER_PROCESS_POLL_MICROSECONDS);
+            }
+            archive_scheduler_db_check(
+                is_file($fixtureRoot . '/tmp/archive-lock-release'),
+                'The isolated archive lock owner did not receive release.',
+            );
+        } finally {
+            \Gallery\Services\admin_log_archive_release_lock($lock);
+        }
+        echo json_encode(['released' => true], JSON_THROW_ON_ERROR) . "\n";
+        exit(0);
+    }
+    if ($mode === '--backoff-logger') {
+        $receipt = \Gallery\Services\admin_log_event_result(
+            'warning',
+            'archive_scheduler_logger_backoff',
+            'Production logger wrote during scheduler lock backoff',
+            ['stage' => 'archive_lock_busy'],
+            ['category' => 'system', 'actor_user_id' => null],
+        );
+        echo json_encode($receipt, JSON_THROW_ON_ERROR) . "\n";
+        exit(empty($receipt['ok']) ? 2 : 0);
     }
     if ($mode === '--scheduler-owner') {
         $pdo = \Gallery\Core\db();
+        $workspace = \Gallery\Services\admin_log_archive_job_workspace();
+        $active = \Gallery\Services\admin_log_archive_job_read_state($workspace);
+        $checkpointBefore = archive_scheduler_db_checkpoint_summary($active);
+        $expiredAttemptExpectedPath = $fixtureRoot
+            . '/tmp/archive-expired-attempt-expected.json';
+        $expiredAttemptExpected = null;
+        if (is_file($expiredAttemptExpectedPath)) {
+            $expiredAttemptExpected = json_decode(
+                (string) file_get_contents($expiredAttemptExpectedPath),
+                true,
+            );
+            archive_scheduler_db_check(
+                is_array($expiredAttemptExpected)
+                    && ($expiredAttemptExpected['checkpoint'] ?? null) === $checkpointBefore,
+                'Expired-attempt recovery did not start from its exact persisted checkpoint.',
+            );
+            $maintenance = \Gallery\Services\admin_log_archive_state();
+            $staleAttempt = (array) ($maintenance['segment_attempt'] ?? []);
+            archive_scheduler_db_check(
+                ($staleAttempt['date'] ?? '') === ($expiredAttemptExpected['date'] ?? null)
+                    && (int) ($staleAttempt['last_log_id'] ?? 0)
+                        === (int) ($expiredAttemptExpected['last_log_id'] ?? -1)
+                    && (int) ($staleAttempt['started_at'] ?? 0)
+                        === (int) ($expiredAttemptExpected['started_at'] ?? -1)
+                    && (int) ($staleAttempt['retry_not_before'] ?? PHP_INT_MAX)
+                        === (int) ($expiredAttemptExpected['retry_not_before'] ?? -1)
+                    && (int) ($staleAttempt['retry_not_before'] ?? PHP_INT_MAX) < time(),
+                'Expired-attempt fixture did not retain the exact stale retry receipt.',
+            );
+            $lease = \Gallery\Services\admin_log_archive_acquire_lock();
+            archive_scheduler_db_check(
+                $lease !== false,
+                'Expired-attempt fixture unexpectedly retained the archive OS lease.',
+            );
+            \Gallery\Services\admin_log_archive_release_lock($lease);
+        }
+        if (in_array($active['phase'] ?? '', ['writing', 'verifying', 'verified'], true)) {
+            archive_scheduler_db_check(
+                file_put_contents($fixtureRoot . '/tmp/archive-scheduler-active', 'active') !== false,
+                'Could not announce the active archive scheduler opportunity.',
+            );
+            if (is_file($fixtureRoot . '/tmp/archive-export-participant')) {
+                archive_scheduler_db_check(
+                    file_put_contents($fixtureRoot . '/tmp/archive-scheduler-ready', 'ready') !== false,
+                    'Could not announce the export/scheduler synchronization point.',
+                );
+                $waitStarted = microtime(true);
+                while (!is_file($fixtureRoot . '/tmp/archive-export-snapshot-ready')
+                    && microtime(true) - $waitStarted < ARCHIVE_SCHEDULER_WRITER_READY_TIMEOUT_SECONDS
+                ) {
+                    usleep(ARCHIVE_SCHEDULER_PROCESS_POLL_MICROSECONDS);
+                }
+                archive_scheduler_db_check(
+                    is_file($fixtureRoot . '/tmp/archive-export-snapshot-ready'),
+                    'Complete TXT export did not admit its snapshot beside active archive work.',
+                );
+                archive_scheduler_db_check(
+                    file_put_contents($fixtureRoot . '/tmp/archive-scheduler-tick-started', 'started') !== false,
+                    'Could not release the concurrent scheduler and export workers.',
+                );
+            }
+        }
         $before = archive_scheduler_db_sql_status($pdo);
         $started = microtime(true);
         $tick = \Gallery\Services\request_scheduler_tick(
@@ -421,9 +772,42 @@ function archive_scheduler_db_worker(string $mode, array $arguments): never
         }
         $archiveState = \Gallery\Services\admin_log_archive_state();
         $schedulerState = \Gallery\Services\request_scheduler_read_state();
+        $checkpointAfter = archive_scheduler_db_checkpoint_summary(
+            \Gallery\Services\admin_log_archive_job_read_state($workspace),
+        );
+        $lastResult = (array) ($archiveState['last_result'] ?? []);
+        $archiveContinuation = (array) ($lastResult['archive_continuation'] ?? []);
+        $expiredAttemptRecovered = false;
+        if (is_array($expiredAttemptExpected)) {
+            $priorSegments = (array) ($expiredAttemptExpected['checkpoint']['segments'] ?? []);
+            $resumedSegments = (array) ($checkpointAfter['segments'] ?? []);
+            archive_scheduler_db_check(
+                ($lastResult['archive_date'] ?? '') === $expiredAttemptExpected['date']
+                    && ($lastResult['reason'] ?? '') !== 'previous_attempt_cooldown'
+                    && ($tick['outcome'] ?? '') === 'continued'
+                    && count($resumedSegments) >= count($priorSegments)
+                    && array_slice($resumedSegments, 0, count($priorSegments)) === $priorSegments
+                    && empty($archiveState['segment_attempt']),
+                'Expired attempt reset the checkpoint or failed to resume its permitted stage.',
+            );
+            $expiredAttemptRecovered = true;
+            unlink($expiredAttemptExpectedPath);
+        }
+        $publishedIndex = !empty($archiveContinuation['published'])
+            ? \Gallery\Services\admin_log_archive_job_published_index(
+                (string) ($archiveContinuation['archive_date'] ?? ''),
+            )
+            : [];
         echo json_encode([
             'tick' => $tick,
             'archive_state' => $archiveState,
+            'active_checkpoint_before' => $checkpointBefore,
+            'active_checkpoint_after' => $checkpointAfter,
+            'expired_attempt_recovered' => $expiredAttemptRecovered,
+            'published_index' => $publishedIndex,
+            'active_workspace_exists' => is_dir(
+                \Gallery\Services\admin_log_archive_job_workspace(),
+            ),
             'scheduler_state' => [
                 'task' => $schedulerState['task'] ?? '',
                 'expires_at' => $schedulerState['expires_at'] ?? 0,
@@ -492,6 +876,10 @@ function archive_scheduler_db_worker(string $mode, array $arguments): never
  */
 const ARCHIVE_SCHEDULER_WORKER_MODES = [
     '--fresh-writer',
+    '--export-worker',
+    '--initial-status',
+    '--hold-archive-lock',
+    '--backoff-logger',
     '--scheduler-owner',
     '--verify-archives',
 ];
@@ -542,6 +930,8 @@ require_once __DIR__ . '/support/gallery_workflow_safety.php';
 
 $fixture = null;
 $writer = null;
+$exportWorker = null;
+$archiveLockWorker = null;
 $stage = 'fixture startup';
 $checks = 0;
 $testStartedAt = microtime(true);
@@ -555,6 +945,7 @@ $metrics = [
     'max_archive_files' => 0,
     'max_archive_bytes' => 0,
     'max_active_work_bytes' => 0,
+    'max_publication_hash_cursor' => 0,
     'sql' => [],
     'cadence_short_calls' => 0,
     'cadence_daily_calls' => 0,
@@ -605,11 +996,25 @@ try {
     $checks++;
     $archiveRoot = $root . '/data/admin-log-archives';
     $cacheStatePath = $root . '/cache/admin-log-archive-maintenance-state.json';
-    $dateLarge = (new DateTimeImmutable('today'))->modify('-70 days')->format('Y-m-d');
-    $dateSmall = (new DateTimeImmutable('today'))->modify('-71 days')->format('Y-m-d');
+    $dateLarge = (new DateTimeImmutable('today'))->modify('-9 days')->format('Y-m-d');
+    $dateSmall = (new DateTimeImmutable('today'))->modify('-10 days')->format('Y-m-d');
     mkdir($root . '/tmp', 0700, true);
 
     $stage = '200,000-row MariaDB seed';
+    $initialStatus = archive_scheduler_db_run_worker(
+        __FILE__,
+        ['--initial-status'],
+        $environment,
+        $root,
+    );
+    $initialPolicyStatus = (array) ($initialStatus['policy']['status'] ?? []);
+    archive_scheduler_db_check(
+        (int) ($initialStatus['status']['retention_days'] ?? 0) === 7
+            && ($initialPolicyStatus['expired_archives_removed'] ?? null) === null
+            && ($initialPolicyStatus['expired_archive_bytes_removed'] ?? null) === null,
+        'The seven-day retention fixture or unknown archive-expiry history was not preserved.',
+    );
+    $checks++;
     $pdo->exec('TRUNCATE TABLE admin_logs');
     $insert = $pdo->prepare(
         "INSERT INTO admin_logs (user_id, level, event_key, message, context_json, created_at)"
@@ -646,7 +1051,7 @@ try {
     archive_scheduler_db_check(
         count($expectedByDate[$dateLarge]) === $configuration['large_day_rows'],
         $capacityMode
-            ? '169,275-row capacity day was not seeded.'
+            ? '172,491-row capacity day was not seeded.'
             : 'Default 1,001-row segment boundary day was not seeded.',
     );
     archive_scheduler_db_check(
@@ -666,6 +1071,94 @@ try {
     $orphanBytes = filesize($orphan);
     $orphanName = basename($orphan);
 
+    file_put_contents($cacheStatePath, json_encode([
+        'next_run_at' => 0,
+        'retention_days' => 7,
+    ], JSON_THROW_ON_ERROR));
+    $archiveLockWorker = proc_open(
+        [PHP_BINARY, __FILE__, '--hold-archive-lock'],
+        [
+            0 => ['pipe', 'r'],
+            1 => ['file', $root . '/tmp/archive-lock-owner.log', 'a'],
+            2 => ['file', $root . '/tmp/archive-lock-owner-error.log', 'a'],
+        ],
+        $archiveLockPipes,
+        $root,
+        $environment,
+        ['bypass_shell' => true],
+    );
+    archive_scheduler_db_check(
+        is_resource($archiveLockWorker),
+        'Could not start the disposable archive-lock owner.',
+    );
+    fclose($archiveLockPipes[0]);
+    $lockStarted = microtime(true);
+    while (!is_file($root . '/tmp/archive-lock-ready')
+        && microtime(true) - $lockStarted < ARCHIVE_SCHEDULER_WRITER_READY_TIMEOUT_SECONDS
+    ) {
+        usleep(ARCHIVE_SCHEDULER_PROCESS_POLL_MICROSECONDS);
+    }
+    archive_scheduler_db_check(
+        is_file($root . '/tmp/archive-lock-ready'),
+        'Disposable archive-lock owner did not become ready.',
+    );
+    archive_scheduler_db_make_due($root);
+    $busyTick = archive_scheduler_db_run_worker(
+        __FILE__,
+        ['--scheduler-owner'],
+        $environment,
+        $root,
+    );
+    $busyReceipt = (array) ($busyTick['scheduler_state']['receipt'] ?? []);
+    archive_scheduler_db_check(
+        ($busyTick['tick']['task'] ?? '') === 'logs'
+            && ($busyTick['tick']['outcome'] ?? '') === 'busy'
+            && ($busyReceipt['outcome'] ?? '') === 'busy',
+        'A held archive lease did not persist a busy logs-owner receipt.',
+    );
+    $backoffLogger = archive_scheduler_db_run_worker(
+        __FILE__,
+        ['--backoff-logger'],
+        $environment,
+        $root,
+    );
+    archive_scheduler_db_check(
+        !empty($backoffLogger['ok']),
+        'Production logger failed while the archive scheduler was in lock backoff.',
+    );
+    $backoffLoggerRows = $pdo->query(
+        "SELECT id, message, created_at FROM admin_logs "
+            . "WHERE event_key = 'archive_scheduler_logger_backoff' ORDER BY id ASC",
+    )->fetchAll(PDO::FETCH_ASSOC);
+    archive_scheduler_db_check(
+        count($backoffLoggerRows) === 1
+            && (int) ($backoffLoggerRows[0]['id'] ?? 0) > 0
+            && ($backoffLoggerRows[0]['message'] ?? '')
+                === 'Production logger wrote during scheduler lock backoff'
+            && str_starts_with(
+                (string) ($backoffLoggerRows[0]['created_at'] ?? ''),
+                date('Y-m-d'),
+            ),
+        'The backoff logger receipt did not correspond to one exact fresh live row.',
+    );
+    archive_scheduler_db_check(
+        file_put_contents($root . '/tmp/archive-lock-release', 'release') !== false,
+        'Could not release the disposable archive lock.',
+    );
+    $lockStatus = proc_get_status($archiveLockWorker);
+    while ($lockStatus['running']) {
+        usleep(ARCHIVE_SCHEDULER_PROCESS_POLL_MICROSECONDS);
+        $lockStatus = proc_get_status($archiveLockWorker);
+    }
+    $lockObservedExit = (int) ($lockStatus['exitcode'] ?? -1);
+    $lockExitCode = proc_close($archiveLockWorker);
+    $archiveLockWorker = null;
+    archive_scheduler_db_check(
+        $lockObservedExit === 0 || $lockExitCode === 0,
+        'Disposable archive-lock owner failed to release its lease.',
+    );
+    $checks += 3;
+
     $stage = 'concurrent fresh ineligible writer';
     $writer = proc_open(
         [PHP_BINARY, __FILE__, '--fresh-writer'],
@@ -678,19 +1171,49 @@ try {
     archive_scheduler_db_check(is_resource($writer), 'Could not start the concurrent fixture row writer.');
     fclose($writerPipes[0]);
     $writerStarted = microtime(true);
-    while (!is_file($root . '/tmp/archive-writer-count')
+    while (!is_file($root . '/tmp/archive-writer-ready')
         && microtime(true) - $writerStarted < ARCHIVE_SCHEDULER_WRITER_READY_TIMEOUT_SECONDS
     ) {
         usleep(ARCHIVE_SCHEDULER_PROCESS_POLL_MICROSECONDS);
     }
-    archive_scheduler_db_check(is_file($root . '/tmp/archive-writer-count'), 'Concurrent writer did not begin.');
+    archive_scheduler_db_check(is_file($root . '/tmp/archive-writer-ready'), 'Concurrent writer did not start.');
+    $exportWorker = proc_open(
+        [PHP_BINARY, __FILE__, '--export-worker'],
+        [
+            0 => ['pipe', 'r'],
+            1 => ['file', $root . '/tmp/archive-export-worker.log', 'a'],
+            2 => ['file', $root . '/tmp/archive-export-worker-error.log', 'a'],
+        ],
+        $exportPipes,
+        $root,
+        $environment,
+        ['bypass_shell' => true],
+    );
+    archive_scheduler_db_check(
+        is_resource($exportWorker),
+        'Could not start the concurrent complete TXT export worker.',
+    );
+    fclose($exportPipes[0]);
+    archive_scheduler_db_check(
+        file_put_contents($root . '/tmp/archive-export-participant', 'participating') !== false,
+        'Could not enable the isolated export/scheduler coordination.',
+    );
 
     $stage = 'bounded real scheduler owner slices';
     file_put_contents($cacheStatePath, json_encode([
         'next_run_at' => 0,
-        'retention_days' => 30,
+        'retention_days' => 7,
     ], JSON_THROW_ON_ERROR));
     $caughtUp = false;
+    $cleanupProgressSnapshots = [];
+    $verifiedCleanupContinuation = false;
+    $publishedDuringIncompleteCleanup = false;
+    $orphanSentinelsInstalled = false;
+    $expiredAttemptSeeded = false;
+    $expiredAttemptRecovered = false;
+    $priorArchiveAttemptAt = '';
+    $priorArchiveProgressAt = '';
+    $lastArchiveProgress = [];
     while ($metrics['owner_calls'] < $configuration['max_owner_calls']) {
         archive_scheduler_db_make_due($root);
         $worker = archive_scheduler_db_run_worker(
@@ -714,13 +1237,197 @@ try {
             (array) ($worker['sql'] ?? []),
         );
         $archiveState = (array) ($worker['archive_state'] ?? []);
+        $expiredAttemptRecovered = $expiredAttemptRecovered
+            || !empty($worker['expired_attempt_recovered']);
         $lastResult = (array) ($archiveState['last_result'] ?? []);
+        $archiveProgress = (array) ($archiveState['archive'] ?? []);
+        $continuationResult = (array) ($lastResult['archive_continuation'] ?? []);
+        $metrics['max_publication_hash_cursor'] = max(
+            (int) $metrics['max_publication_hash_cursor'],
+            (int) ($lastResult['publication_hash_cursor'] ?? 0),
+            (int) ($continuationResult['publication_hash_cursor'] ?? 0),
+            (int) ($archiveProgress['progress']['publication_hash_cursor'] ?? 0),
+        );
+        if (($lastResult['reason'] ?? '') !== 'orphan_cleanup_progress'
+            && (string) ($archiveProgress['last_attempt_at'] ?? '') !== ''
+        ) {
+            $priorArchiveAttemptAt = (string) $archiveProgress['last_attempt_at'];
+            $priorArchiveProgressAt = (string) ($archiveProgress['last_progress_at'] ?? '');
+            $lastArchiveProgress = (array) ($archiveProgress['last_progress'] ?? []);
+        }
+        if (!$capacityMode && !$orphanSentinelsInstalled
+            && ($lastResult['worker_state'] ?? '') === 'verified'
+            && ($lastResult['archive_date'] ?? '') === $dateLarge
+        ) {
+            $existingArchive = archive_scheduler_db_run_worker(
+                __FILE__,
+                ['--verify-archives', json_encode([$dateSmall], JSON_THROW_ON_ERROR)],
+                $environment,
+                $root,
+            );
+            $existingDate = (array) ($existingArchive[$dateSmall] ?? []);
+            archive_scheduler_db_check(
+                (int) ($existingDate['row_count'] ?? -1)
+                    === count($expectedByDate[$dateSmall])
+                    && (int) ($existingDate['index_row_count'] ?? -1)
+                        === count($expectedByDate[$dateSmall])
+                    && (string) file_get_contents(
+                        $root . '/tmp/exported-' . $dateSmall . '.ids',
+                    ) === implode("\n", $expectedByDate[$dateSmall]) . "\n",
+                'The previous automatic archive was not a valid exact-ID publication.',
+            );
+            for ($sentinelIndex = 0;
+                $sentinelIndex < ARCHIVE_SCHEDULER_ORPHAN_SENTINEL_COUNT;
+                $sentinelIndex++
+            ) {
+                $sentinel = sprintf(
+                    '%s/.fixture-unknown-%04d.bin',
+                    $newOrphanDirectory,
+                    $sentinelIndex,
+                );
+                archive_scheduler_db_check(
+                    file_put_contents($sentinel, '') !== false,
+                    'Could not create an unknown inventory sentinel.',
+                );
+            }
+            archive_scheduler_db_restart_orphan_scan($root);
+            $orphanSentinelsInstalled = true;
+        }
+        $orphanState = (array) ($archiveState['orphan_cleanup'] ?? []);
+        if (($lastResult['reason'] ?? '') === 'orphan_cleanup_progress') {
+            archive_scheduler_db_check(
+                !empty($lastResult['has_more'])
+                    && (int) ($orphanState['next_scan_at'] ?? 0) === 0,
+                'Incomplete orphan cleanup lost its immediate continuation.',
+            );
+            if (is_array($orphanState['cursor'] ?? null)) {
+                $cleanupProgressSnapshots[json_encode(
+                    $orphanState['last_progress'] ?? [],
+                    JSON_THROW_ON_ERROR,
+                )] = true;
+                archive_scheduler_db_check(
+                    (string) ($orphanState['last_attempt_at'] ?? '') !== ''
+                        && (string) ($orphanState['last_progress_at'] ?? '') !== '',
+                    'Incomplete cleanup did not persist separate attempt/progress times.',
+                );
+            }
+            $continuation = (array) ($lastResult['archive_continuation'] ?? []);
+            if (($worker['active_checkpoint_before']['phase'] ?? '') === 'verified') {
+                $verifiedCleanupContinuation = true;
+                archive_scheduler_db_check(
+                    is_array($orphanState['inventory'] ?? null)
+                        && empty($orphanState['inventory']['complete']),
+                    'Verified workspace continued after orphan cleanup had completed.',
+                );
+            }
+            if ($continuation === [] && $priorArchiveAttemptAt !== '') {
+                archive_scheduler_db_check(
+                    (string) ($archiveProgress['last_progress_at'] ?? '')
+                            === $priorArchiveProgressAt
+                        && ($worker['active_checkpoint_before'] ?? null)
+                            === ($worker['active_checkpoint_after'] ?? null),
+                    'Cleanup-only work changed archive progress or allocated a segment.',
+                );
+            }
+            if ($continuation !== []) {
+                $currentProgress = (array) ($archiveProgress['last_progress'] ?? []);
+                archive_scheduler_db_check(
+                    (string) ($archiveProgress['last_attempt_at'] ?? '') !== ''
+                        && (string) ($archiveProgress['last_progress_at'] ?? '') !== ''
+                        && $currentProgress !== $lastArchiveProgress,
+                    'Archive phase or verification cursor progress was not persisted independently.',
+                );
+                $lastArchiveProgress = $currentProgress;
+                $priorArchiveAttemptAt = (string) $archiveProgress['last_attempt_at'];
+                $priorArchiveProgressAt = (string) $archiveProgress['last_progress_at'];
+                if (in_array(
+                    $continuation['worker_state'] ?? '',
+                    ['verifying', 'verified'],
+                    true,
+                )) {
+                    archive_scheduler_db_check(
+                        ($worker['active_checkpoint_before']['segments'] ?? null)
+                            === ($worker['active_checkpoint_after']['segments'] ?? null),
+                        'Verified continuation allocated or changed an archive segment.',
+                    );
+                }
+            }
+            if (($continuation['worker_state'] ?? '') === 'verified'
+                && empty($continuation['published'])) {
+                $verifiedCleanupContinuation = true;
+                archive_scheduler_db_check(
+                    is_array($orphanState['inventory'] ?? null)
+                        && empty($orphanState['inventory']['complete']),
+                    'Verified workspace continued after orphan cleanup had completed.',
+                );
+            }
+            if (!empty($continuation['published'])) {
+                $expectedPublishedRows = count(
+                    $expectedByDate[(string) ($continuation['archive_date'] ?? '')] ?? [],
+                );
+                $index = (array) ($worker['published_index']['index'] ?? []);
+                $segments = (array) ($index['segments'] ?? []);
+                $checkpointSegments = (array) (
+                    $worker['active_checkpoint_before']['segments'] ?? []
+                );
+                $publishedIdentities = array_map(
+                    static fn(array $segment): array => [
+                        'file' => (string) ($segment['file'] ?? ''),
+                        'sha256' => (string) ($segment['sha256'] ?? ''),
+                        'row_count' => max(0, (int) ($segment['row_count'] ?? 0)),
+                        'first_log_id' => max(0, (int) ($segment['first_log_id'] ?? 0)),
+                        'last_log_id' => max(0, (int) ($segment['last_log_id'] ?? 0)),
+                    ],
+                    $segments,
+                );
+                archive_scheduler_db_check(
+                    $verifiedCleanupContinuation
+                        && ($continuation['worker_state'] ?? '') === 'published'
+                        && !empty($index)
+                        && (int) ($index['row_count'] ?? -1) === $expectedPublishedRows
+                        && count($segments) === (int) ceil(
+                            $expectedPublishedRows / ARCHIVE_SCHEDULER_SEGMENT_ROW_LIMIT,
+                        )
+                        && $publishedIdentities === $checkpointSegments
+                        && empty($orphanState['inventory']['complete'])
+                        && empty($worker['active_workspace_exists']),
+                    'Verified archive did not publish safely during an incomplete orphan scan.',
+                );
+                archive_scheduler_db_check(
+                    (string) ($archiveProgress['last_published_at'] ?? '') !== ''
+                        && (string) ($archiveProgress['last_published_date'] ?? '')
+                            === (string) ($continuation['archive_date'] ?? ''),
+                    'Confirmed publication time was not persisted separately.',
+                );
+                $date = (string) ($continuation['archive_date'] ?? '');
+                archive_scheduler_db_check(
+                    isset($expectedByDate[$date]),
+                    'Verified publication reported an unknown archive date.',
+                );
+                $start = $date . ' 00:00:00';
+                $end = (new DateTimeImmutable($date))
+                    ->modify('+1 day')
+                    ->format('Y-m-d') . ' 00:00:00';
+                $idsQuery->execute([
+                    'auth.schema_inspection_unavailable',
+                    $start,
+                    $end,
+                ]);
+                archive_scheduler_db_check(
+                    array_map('intval', $idsQuery->fetchAll(PDO::FETCH_COLUMN))
+                        === $expectedByDate[$date],
+                    'Verified publication deleted or changed live rows before cleanup completed.',
+                );
+                $publishedDuringIncompleteCleanup = true;
+            }
+        }
         $metrics['last_owner_progress'] = array_intersect_key(
             $lastResult,
             array_flip([
                 'reason', 'archive_date', 'worker_state', 'confirmed_rows',
                 'verified_rows', 'reconciled_rows', 'confirmed_deleted_rows',
                 'total_rows', 'active_work_bytes', 'cleanup_complete', 'has_more',
+                'publication_hash_cursor',
             ]),
         );
         $metrics['max_active_work_bytes'] = max(
@@ -764,6 +1471,23 @@ try {
         $metrics['max_archive_bytes'] = max($metrics['max_archive_bytes'], $tree['bytes']);
         $receipt = (array) ($worker['scheduler_state']['receipt'] ?? []);
         archive_scheduler_db_check(($receipt['outcome'] ?? '') !== 'failed', 'Scheduler persisted a failed logs owner receipt.');
+        $checkpointAfter = (array) ($worker['active_checkpoint_after'] ?? []);
+        $attemptDate = (string) ($lastResult['archive_date'] ?? '');
+        if (!$capacityMode && !$expiredAttemptSeeded
+            && $attemptDate === $dateLarge
+            && ($checkpointAfter['phase'] ?? '') === 'writing'
+            && !empty($checkpointAfter['segments'])
+        ) {
+            $attemptIds = $expectedByDate[$dateLarge];
+            archive_scheduler_db_check($attemptIds !== [], 'Stale-attempt fixture has no exact snapshot IDs.');
+            archive_scheduler_db_seed_expired_attempt(
+                $root,
+                $dateLarge,
+                max($attemptIds),
+                $checkpointAfter,
+            );
+            $expiredAttemptSeeded = true;
+        }
         $checks++;
         if (microtime(true) - $testStartedAt > $configuration['overall_deadline_seconds']) {
             throw new RuntimeException('Archive scheduler qualification exceeded its overall fixture budget.');
@@ -787,6 +1511,68 @@ try {
         $writer = null;
     }
     archive_scheduler_db_check($caughtUp, 'Archive backlog did not reach caught_up within the bounded owner-call limit.');
+    archive_scheduler_db_check(
+        $capacityMode || ($expiredAttemptSeeded && $expiredAttemptRecovered),
+        'Short scheduler run did not recover an expired attempt from its exact checkpoint.',
+    );
+    $expectedLargeSegments = (int) ceil(
+        $configuration['large_day_rows'] / ARCHIVE_SCHEDULER_SEGMENT_ROW_LIMIT,
+    );
+    archive_scheduler_db_check(
+        (int) $metrics['max_publication_hash_cursor'] >= $expectedLargeSegments,
+        'Publication did not hash every staged segment before completing the dominant day.',
+    );
+    if (!$capacityMode) {
+        archive_scheduler_db_check(
+            $verifiedCleanupContinuation
+                && $publishedDuringIncompleteCleanup
+                && count($cleanupProgressSnapshots) >= 2,
+            'Routine FULL did not prove verified publication and continuing orphan progress together.',
+        );
+        $metrics['verified_cleanup_continuation'] = true;
+        $metrics['published_during_incomplete_cleanup'] = true;
+        $metrics['incomplete_cleanup_progress_slices'] = count($cleanupProgressSnapshots);
+    }
+    if (is_resource($exportWorker)) {
+        $exportStarted = microtime(true);
+        $exportStatus = proc_get_status($exportWorker);
+        while ($exportStatus['running']) {
+            archive_scheduler_db_check(
+                microtime(true) - $exportStarted < ARCHIVE_SCHEDULER_OVERALL_DEADLINE_SECONDS,
+                'Concurrent complete TXT export exceeded the archive fixture deadline.',
+            );
+            usleep(ARCHIVE_SCHEDULER_PROCESS_POLL_MICROSECONDS);
+            $exportStatus = proc_get_status($exportWorker);
+        }
+        $exportObservedExit = (int) ($exportStatus['exitcode'] ?? -1);
+        $exportExitCode = proc_close($exportWorker);
+        $exportWorker = null;
+        archive_scheduler_db_check(
+            $exportObservedExit === 0 || $exportExitCode === 0,
+            'Concurrent complete TXT export worker failed.',
+        );
+        $exportResult = json_decode(
+            (string) file_get_contents($root . '/tmp/archive-export-result.json'),
+            true,
+        );
+        $loggerIds = $pdo->query(
+            "SELECT id FROM admin_logs WHERE event_key = 'archive_scheduler_fresh_logger' ORDER BY id ASC",
+        )->fetchAll(PDO::FETCH_COLUMN);
+        archive_scheduler_db_check(
+            is_array($exportResult)
+                && array_map('intval', (array) ($exportResult['ids'] ?? []))
+                    === array_map('intval', $loggerIds)
+                && (int) ($exportResult['expected_rows'] ?? -1) === count($loggerIds)
+                && (int) ($exportResult['written_rows'] ?? -1) === count($loggerIds)
+                && in_array(
+                    $exportResult['archive_phase'] ?? '',
+                    ['writing', 'verifying', 'verified'],
+                    true,
+                ),
+            'Concurrent complete TXT export did not include every exact fresh logger identity.',
+        );
+        $metrics['concurrent_export_rows'] = count($loggerIds);
+    }
 
     $stage = 'independent archive/index/ID verification';
     $verified = archive_scheduler_db_run_worker(
@@ -830,13 +1616,16 @@ try {
     $freshCount = (int) $pdo->query(
         "SELECT COUNT(*) FROM admin_logs WHERE event_key = 'archive_scheduler_fresh'",
     )->fetchColumn();
+    $freshLoggerCount = (int) $pdo->query(
+        "SELECT COUNT(*) FROM admin_logs WHERE event_key = 'archive_scheduler_fresh_logger' AND created_at >= CURRENT_DATE()",
+    )->fetchColumn();
     $writerCount = is_file($root . '/tmp/archive-writer-count')
         ? (int) file_get_contents($root . '/tmp/archive-writer-count') : -1;
     // Bind values through a prepared query so the test uses the same fixed cutoff as maintenance.
     $eligible = $pdo->prepare('SELECT COUNT(*) FROM admin_logs WHERE event_key = ? AND created_at < ?');
     $eligible->execute([
         'auth.schema_inspection_unavailable',
-        (new DateTimeImmutable('today'))->modify('-30 days')->format('Y-m-d 00:00:00'),
+        (new DateTimeImmutable('today'))->modify('-7 days')->format('Y-m-d 00:00:00'),
     ]);
     $eligibleRemaining = (int) $eligible->fetchColumn();
     archive_scheduler_db_check($eligibleRemaining === 0, 'Eligible seeded log rows remain after archive cleanup.');
@@ -846,6 +1635,10 @@ try {
         "SELECT COUNT(*) FROM admin_logs WHERE event_key = 'archive_scheduler_fresh' AND created_at >= CURRENT_DATE()",
     )->fetchColumn();
     archive_scheduler_db_check($freshRows === $freshCount, 'A concurrent current-day log was removed by historical cleanup.');
+    archive_scheduler_db_check(
+        $freshLoggerCount > 0,
+        'The production logger did not persist a fresh event during the actual scheduler opportunity.',
+    );
     archive_scheduler_db_check(!file_exists($orphan), 'Authentic old tempnam orphan was not reclaimed.');
     archive_scheduler_db_check($metrics['orphan_files_removed'] === 1, 'Expected exactly one historical tempnam orphan to be reclaimed.');
     archive_scheduler_db_check($metrics['orphan_bytes_removed'] === $orphanBytes, 'Orphan reclaim byte accounting did not match the removed file.');
@@ -910,7 +1703,10 @@ try {
     ];
     $metrics['segment_counts'] = [$dateSmall => $smallSegments, $dateLarge => $largeSegments];
     $metrics['verified_seed_rows'] = array_sum(array_map('count', $expectedByDate));
+    $metrics['capacity_dominant_day_rows'] = count($expectedByDate[$dateLarge]);
+    $metrics['capacity_second_day_rows'] = count($expectedByDate[$dateSmall]);
     $metrics['fresh_rows_retained'] = $freshCount;
+    $metrics['fresh_logger_rows_retained'] = $freshLoggerCount;
     $metrics['final_archive_files'] = count($archiveHashesAfter);
     $metrics['final_archive_bytes'] = array_sum(array_map(
         static fn(string $relative): int => filesize($archiveRoot . '/' . $relative) ?: 0,
@@ -934,6 +1730,18 @@ try {
 } finally {
     if ($fixture instanceof Fixture) {
         try {
+            if (is_resource($archiveLockWorker)) {
+                file_put_contents(
+                    $fixture->directory . '/tmp/archive-lock-release',
+                    'release',
+                );
+                proc_terminate($archiveLockWorker, 9);
+                proc_close($archiveLockWorker);
+            }
+            if (is_resource($exportWorker)) {
+                proc_terminate($exportWorker, 9);
+                proc_close($exportWorker);
+            }
             if (is_resource($writer)) {
                 file_put_contents($fixture->directory . '/tmp/archive-writer-stop', 'stop');
                 proc_terminate($writer, 9);
