@@ -53,6 +53,25 @@ recovery on your installation.
    A day that reaches the per-job byte or segment limit remains queued with
    its live records intact.
 
+## Maintenance diagnostics workflow
+
+Open **Advanced maintenance diagnostics** below the archive list. **Archive
+processing** shows the recorded state, eligible live rows, progress, last
+publication, and next eligible opportunity. Published counts show completed
+work. To see whether the backlog is shrinking, compare eligible counts over
+time with the same retention settings.
+
+**Inventory & cleanup** shows the temporary inventory phase, when cleanup last
+confirmed a removal, and the next scan. Read the retry context beside the
+affected work. The next eligible opportunity indicates when processing can
+continue after a wait.
+
+Open **Evidence and troubleshooting** for job counts, attempt times, retry
+codes, ZIP discovery, and removal receipts. A partial inventory covers the
+files observed so far. An unknown value indicates missing evidence. A reported
+zero indicates a measured count or size. Removal receipts report confirmed
+files and their logical bytes.
+
 ## Policy controls
 
 Live log retention supports 2, 7, 30 and 90 days or Forever. Expired live rows

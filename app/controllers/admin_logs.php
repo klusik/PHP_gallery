@@ -30,7 +30,7 @@
  *   - Prefer small, readable changes over broad rewrites.
  *
  * Last Updated:
- *   2026-05-04
+ *   2026-12-10
  */
 
 declare(strict_types=1);
@@ -988,8 +988,8 @@ function render_admin_log_archive_pagination(int $page, int $pages): string
 /**
  * Prepare localized retention settings and archive observability for the view.
  *
- * @param array{retention_days?:int,orphan_cleanup?:array<string,mixed>,job_progress?:array<string,mixed>,last_result?:array<string,mixed>,catalog?:array<string,mixed>,inventory?:array<string,mixed>,completed_archive_cleanup?:array<string,mixed>,backlog?:array<string,mixed>,next_run_at?:int} $status Observed maintenance state and configured live retention.
- * @return array{settings:array<string,int|string|bool>,summary:array<string,string>,status:array<string,mixed>,labels:array<string,string>,live_retention_options:list<array{value:string,label:string}>,archive_retention_options:list<array{value:string,label:string}>,action_url:string,csrf_html:string,run_effect:string,editing:bool} Localized policy controls and maintenance diagnostics.
+ * @param array{retention_days?:int,orphan_cleanup?:array<string,mixed>,job_progress?:array<string,mixed>,last_result?:array<string,mixed>,archive?:array<string,mixed>,archive_catch_up?:array<string,mixed>,catalog?:array<string,mixed>,completed_archive_cleanup?:array<string,mixed>,backlog?:array<string,mixed>,next_run_at?:int,phase?:string,blocked_reason?:string,safe_reason?:string,active_work_bytes?:int} $status Current scheduler observations, job and cleanup receipts, and configured live retention.
+ * @return array{settings:array<string,int|string|bool>,summary:array<string,string>,status:array<string,mixed>,labels:array<string,string>,live_retention_options:list<array{value:string,label:string}>,archive_retention_options:list<array{value:string,label:string}>,action_url:string,csrf_html:string,run_effect:string,editing:bool} Localized policy controls, compact progress and maintenance evidence.
  */
 function admin_log_archive_policy_view_model(array $status): array
 {
@@ -1021,8 +1021,14 @@ function admin_log_archive_policy_view_model(array $status): array
     $analysis = is_array($status['backlog'] ?? null)
         ? $status['backlog']
         : [];
+    $eligibleBacklogRows = ($analysis['available'] ?? true) !== false
+        && array_key_exists('eligible_rows', $analysis)
+        && $analysis['eligible_rows'] !== null
+        ? max(0, (int) $analysis['eligible_rows'])
+        : null;
     $liveDays = max(0, (int) ($status['retention_days'] ?? 30));
     $mode = admin_log_archive_retention_mode();
+    $archivingOff = $mode === 'delete' || $liveDays === 0;
     $cleanupEnabled = admin_log_completed_archive_cleanup_enabled();
     $archiveDays = admin_log_completed_archive_retention_days();
     $nextRunAt = max(0, (int) ($status['next_run_at'] ?? 0));
@@ -1068,10 +1074,12 @@ function admin_log_archive_policy_view_model(array $status): array
         $archiveState = 'failed';
     } elseif (($archive['retry_reason'] ?? '') === 'archive_workspace_busy') {
         $archiveState = 'waiting';
-    } elseif (($archive['phase'] ?? '') === 'caught_up') {
+    } elseif (($archive['phase'] ?? '') === 'caught_up'
+        && $eligibleBacklogRows === 0) {
         $archiveState = 'caught_up';
     } elseif ((int) ($archive['no_progress_attempts'] ?? 0)
             >= \Gallery\Services\ADMIN_LOG_ARCHIVE_STALLED_ATTEMPT_THRESHOLD
+        && ($archive['phase'] ?? '') !== 'caught_up'
         && !$cleanupPending) {
         $archiveState = 'stalled';
     } elseif ($cleanupPending || $nextRunAt > time()) {
@@ -1100,6 +1108,14 @@ function admin_log_archive_policy_view_model(array $status): array
                 'Next eligible request',
             )
             : null);
+    $archiveDisplayState = $archivingOff ? 'disabled' : $archiveState;
+    $storedPhase = (string) (
+        $status['phase']
+        ?? $job['worker_state']
+        ?? $job['reason']
+        ?? $orphan['phase']
+        ?? ''
+    );
 
     $liveOptions = [];
     foreach (admin_log_archive_retention_options() as $days) {
@@ -1127,6 +1143,14 @@ function admin_log_archive_policy_view_model(array $status): array
     $statusValues = [
         'completed_zip_count' => $zipCount !== null && ($zipCount > 0 || !empty($catalog['complete']))
             ? (string) $zipCount : null,
+        'temporary_inventory_state' => array_key_exists('complete', $orphanInventory)
+            ? admin_log_english_t(
+                !empty($orphanInventory['complete'])
+                    ? 'admin.logs.archive_policy.inventory_complete'
+                    : 'admin.logs.archive_policy.inventory_partial',
+                !empty($orphanInventory['complete']) ? 'Complete' : 'Partial',
+            )
+            : null,
         'inventory_state' => match ($catalog['state'] ?? null) {
             'complete' => admin_log_english_t('admin.logs.archive_policy.inventory_complete', 'Complete'),
             'partial' => admin_log_english_t('admin.logs.archive_policy.inventory_partial', 'Partial'),
@@ -1158,6 +1182,7 @@ function admin_log_archive_policy_view_model(array $status): array
             : null,
         'last_cleanup_at' => $orphan['last_cleanup_at'] ?? null,
         'cleanup_phase' => $cleanupPhaseLabel,
+        'cleanup_phase_raw' => $cleanupPhase !== '' ? $cleanupPhase : null,
         'cleanup_last_attempt_at' => $orphan['last_attempt_at'] ?? null,
         'cleanup_last_progress_at' => $orphan['last_progress_at'] ?? null,
         'cleanup_retry_reason' => (string) ($orphan['retry_reason'] ?? '') !== ''
@@ -1169,9 +1194,12 @@ function admin_log_archive_policy_view_model(array $status): array
             : null,
         'archive_last_attempt_at' => $archive['last_attempt_at'] ?? null,
         'archive_state' => admin_log_english_t(
-            'admin.logs.archive_policy.archive_state.' . $archiveState,
-            ucfirst($archiveState),
+            'admin.logs.archive_policy.archive_state.' . $archiveDisplayState,
+            $archiveDisplayState === 'disabled'
+                ? 'Archiving is off by policy'
+                : ucfirst($archiveDisplayState),
         ),
+        'archive_policy_off' => $archivingOff,
         'archive_last_success_at' => $archive['last_success_at'] ?? null,
         'archive_last_progress_at' => $archive['last_progress_at'] ?? null,
         'archive_last_published_at' => $archive['last_published_at'] ?? null,
@@ -1180,7 +1208,11 @@ function admin_log_archive_policy_view_model(array $status): array
             ? (string) $archive['retry_reason']
             : null,
         'archive_phase' => $archivePhaseLabel,
-        'phase' => $archivePhaseLabel,
+        'archive_phase_raw' => $archivePhase !== '' ? $archivePhase : null,
+        'archive_phase_summary' => $archivingOff
+            || $archivePhase === '' || $archivePhase === 'caught_up'
+            ? null
+            : $archivePhaseLabel,
         'archive_published_date' => (string) (
             $archive['last_published_date'] ?? ''
         ),
@@ -1195,16 +1227,28 @@ function admin_log_archive_policy_view_model(array $status): array
         'catch_up_published_rows' => isset($archiveCatchUp['published_rows'])
             ? (string) max(0, (int) $archiveCatchUp['published_rows'])
             : null,
-        'backlog_rows' => ($analysis['available'] ?? true) !== false
-            && isset($analysis['eligible_rows'])
-            ? (string) max(0, (int) $analysis['eligible_rows'])
+        'backlog_rows' => $eligibleBacklogRows !== null
+            ? (string) $eligibleBacklogRows
             : null,
         'job_progress' => $job,
         'reconciled_rows' => isset($job['reconciled_rows'])
             ? (string) max(0, (int) $job['reconciled_rows'])
             : null,
-        'phase' => (string) ($status['phase'] ?? $job['worker_state'] ?? $job['reason'] ?? $orphan['phase'] ?? ''),
-        'blocked_reason' => $blockedReason,
+        'phase' => $storedPhase !== '' ? $storedPhase : null,
+        'blocked_reason' => $blockedReason !== '' ? $blockedReason : null,
+        'archive_retry_message' => !$archivingOff
+            && ($archive['retry_reason'] ?? '') === 'archive_workspace_busy'
+            ? admin_log_english_t(
+                'admin.logs.archive_policy.archive_waiting_busy',
+                'Archive work is waiting for the workspace to become available.',
+            )
+            : null,
+        'cleanup_retry_message' => ($orphan['retry_reason'] ?? '') === 'orphan_cleanup_blocked'
+            ? admin_log_english_t(
+                'admin.logs.archive_policy.cleanup_waiting_safe',
+                'Temporary files are waiting for a safe cleanup check.',
+            )
+            : null,
     ];
 
     $labels = [
@@ -1212,6 +1256,12 @@ function admin_log_archive_policy_view_model(array $status): array
         'retention_title' => admin_log_english_t('admin.logs.archive_workspace.retention', 'Retention policy'),
         'edit_policy' => admin_log_english_t('admin.logs.archive_workspace.edit_policy', 'Edit retention'),
         'diagnostics' => admin_log_english_t('admin.logs.archive_workspace.diagnostics', 'Advanced maintenance diagnostics'),
+        'archive_processing' => admin_log_english_t('admin.logs.archive_policy.archive_processing', 'Archive processing'),
+        'inventory_cleanup' => admin_log_english_t('admin.logs.archive_policy.inventory_cleanup', 'Inventory & cleanup'),
+        'evidence_troubleshooting' => admin_log_english_t('admin.logs.archive_policy.evidence_troubleshooting', 'Evidence and troubleshooting'),
+        'archive_evidence' => admin_log_english_t('admin.logs.archive_policy.archive_evidence', 'Archive job and throughput'),
+        'inventory_evidence' => admin_log_english_t('admin.logs.archive_policy.inventory_evidence', 'Temporary-file inventory and confirmed removal receipts'),
+        'workspace_evidence' => admin_log_english_t('admin.logs.archive_policy.workspace_evidence', 'ZIP/workspace observations and expiry receipts'),
         'live_retention' => admin_log_english_t('admin.logs.archive_policy.live_retention', 'Keep live logs'),
         'processing_mode' => admin_log_english_t('admin.logs.archive_policy.processing_mode', 'Process expired logs'),
         'mode_archive' => admin_log_english_t('admin.logs.archive_policy.mode_archive', 'Archive to ZIP'),
@@ -1225,6 +1275,8 @@ function admin_log_archive_policy_view_model(array $status): array
         'policy_help_text' => admin_log_english_t('admin.logs.archive_policy.help_text', 'Live-log retention, expired-log processing and completed-archive retention are separate settings. Direct deletion is irreversible and only applies after explicit selection and confirmation.'),
         'completed_zip_count' => admin_log_english_t('admin.logs.archive_policy.completed_zip_count', 'Completed ZIPs observed'),
         'inventory_state' => admin_log_english_t('admin.logs.archive_policy.inventory_state', 'Inventory status'),
+        'temporary_inventory_state' => admin_log_english_t('admin.logs.archive_policy.temporary_inventory_state', 'Temporary inventory status'),
+        'archive_catalog_status' => admin_log_english_t('admin.logs.archive_policy.archive_catalog_status', 'Archive catalog status'),
         'active_work_bytes' => admin_log_english_t('admin.logs.archive_policy.active_work_bytes', 'Active work files'),
         'orphan_work_bytes' => admin_log_english_t('admin.logs.archive_policy.orphan_work_bytes', 'Orphan work files'),
         'unknown_bytes' => admin_log_english_t('admin.logs.archive_policy.unknown_bytes', 'Unknown or unverified data'),
@@ -1233,8 +1285,9 @@ function admin_log_archive_policy_view_model(array $status): array
         'confirmed_removed_bytes' => admin_log_english_t('admin.logs.archive_policy.confirmed_removed_bytes', 'Temporary file bytes removed'),
         'expired_archives_removed' => admin_log_english_t('admin.logs.archive_workspace.expired_archives_removed', 'Files removed by archive expiry'),
         'expired_archive_bytes_removed' => admin_log_english_t('admin.logs.archive_workspace.expired_zip_bytes_removed', 'Bytes removed by archive expiry'),
-        'last_cleanup_at' => admin_log_english_t('admin.logs.archive_policy.last_cleanup_at', 'Last successful cleanup'),
+        'last_cleanup_at' => admin_log_english_t('admin.logs.archive_policy.last_cleanup_at', 'Last confirmed removal'),
         'cleanup_phase' => admin_log_english_t('admin.logs.archive_policy.cleanup_phase', 'Temporary inventory phase'),
+        'raw_cleanup_phase' => admin_log_english_t('admin.logs.archive_policy.raw_cleanup_phase', 'Stored temporary inventory phase'),
         'cleanup_last_attempt_at' => admin_log_english_t('admin.logs.archive_policy.cleanup_last_attempt_at', 'Last inventory attempt'),
         'cleanup_last_progress_at' => admin_log_english_t('admin.logs.archive_policy.cleanup_last_progress_at', 'Last inventory progress'),
         'cleanup_retry_reason' => admin_log_english_t('admin.logs.archive_policy.cleanup_retry_reason', 'Inventory retry reason'),
@@ -1248,15 +1301,18 @@ function admin_log_archive_policy_view_model(array $status): array
         'archive_next_run_at' => admin_log_english_t('admin.logs.archive_policy.archive_next_run_at', 'Next archive opportunity'),
         'archive_retry_reason' => admin_log_english_t('admin.logs.archive_policy.archive_retry_reason', 'Archive retry reason'),
         'archive_phase' => admin_log_english_t('admin.logs.archive_policy.archive_phase', 'Archive phase'),
+        'raw_archive_phase' => admin_log_english_t('admin.logs.archive_policy.raw_archive_phase', 'Stored archive phase'),
         'archive_published_date' => admin_log_english_t('admin.logs.archive_policy.archive_published_date', 'Last published date'),
         'archive_published_rows' => admin_log_english_t('admin.logs.archive_policy.archive_published_rows', 'Rows in last published archive'),
         'catch_up_published_archives' => admin_log_english_t('admin.logs.archive_policy.catch_up_published_archives', 'Archives published in tracked backlog'),
         'catch_up_published_rows' => admin_log_english_t('admin.logs.archive_policy.catch_up_published_rows', 'Rows published in tracked backlog'),
         'backlog_rows' => admin_log_english_t('admin.logs.archive_policy.backlog_rows', 'Eligible live-log backlog'),
         'current_job' => admin_log_english_t('admin.logs.archive_policy.current_job', 'Current archive job'),
+        'stored_job_phase' => admin_log_english_t('admin.logs.archive_policy.stored_job_phase', 'Persisted job phase'),
         'reconciled_prefix' => admin_log_english_t('admin.logs.archive_policy.reconciled_prefix', 'Confirmed processed prefix'),
         'prepared_prefix' => admin_log_english_t('admin.logs.archive_policy.prepared_prefix', 'Prepared'),
         'verified_prefix' => admin_log_english_t('admin.logs.archive_policy.verified_prefix', 'Verified'),
+        'total_rows' => admin_log_english_t('admin.logs.archive_policy.total_rows', 'Total rows'),
         'blocked_reason' => admin_log_english_t('admin.logs.archive_policy.blocked_reason', 'Safely deferred'),
         'plan_parts' => admin_log_english_t('admin.logs.archive_policy.plan_parts', 'Archive segments'),
         'browse_segments' => admin_log_english_t('admin.logs.archive_policy.browse_segments', 'Browse segments'),
