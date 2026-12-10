@@ -16,6 +16,7 @@
  *   - Confirm archive creation is streamed, verified, and published before DB cleanup
  *   - Confirm authenticated Admin page loads use a lightweight 24-hour request counter and lock
  *   - Confirm the Admin Logs page exposes retention, manual maintenance, and archive-file actions
+ *   - Render and verify collapsed maintenance diagnostics, evidence and authorized controls
  *   - Confirm archive browsing has a passive refresh path and manual deletion requires consent
  *
  * Author:
@@ -32,7 +33,7 @@
  *   - Prefer small, readable changes over broad rewrites.
  *
  * Last Updated:
- *   2026-08-10
+ *   2026-12-10
  */
 
 declare(strict_types=1);
@@ -40,6 +41,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/support/php_source.php';
 
 use function Gallery\Controllers\admin_log_archive_activity_view_model;
+use function Gallery\Views\view_render_admin_log_archive_policy_diagnostics;
 use function Gallery\Services\admin_log_archive_day_bounds;
 use function Gallery\Services\admin_log_archive_catalog_current;
 use function Gallery\Services\admin_log_archive_catalog_empty;
@@ -54,6 +56,8 @@ use const Gallery\Services\ADMIN_LOG_ARCHIVE_SINGLE_FILE_BYTES;
 require_once __DIR__ . '/../app/services/logs.php';
 require_once __DIR__ . '/../app/services/admin_log_archives.php';
 require_once __DIR__ . '/../app/controllers/admin_logs.php';
+require_once __DIR__ . '/../app/helpers_request.php';
+require_once __DIR__ . '/../app/views/admin_log_archive_policy.php';
 
 /**
  * Throw when an Admin log archive maintenance expectation fails.
@@ -218,6 +222,159 @@ assert_admin_log_archive_maintenance(
         && $unavailable['label'] === 'Needs attention'
         && str_contains($unavailable['note'], 'Check database health'),
     'The archive overview must distinguish an unobserved schedule, a finished cycle and an actionable problem.',
+);
+
+$diagnosticViewModel = [
+    'action_url' => 'index.php?page=admin_log_archive_maintenance',
+    'csrf_html' => '<input type="hidden" name="csrf_token" value="test-token">',
+    'run_effect' => 'Uses the saved policy and performs one bounded step.',
+    'status' => [
+        'archive_state' => 'running',
+        'backlog_rows' => 0,
+        'archive_phase_summary' => 'verifying <checkpoint>',
+        'archive_phase_raw' => 'archive_verify <raw-reason>',
+        'archive_last_progress_at' => null,
+        'archive_last_published_at' => '2026-12-09 12:34:56 UTC',
+        'archive_published_date' => '',
+        'archive_next_run_at' => 0,
+        'archive_retry_message' => 'The saved checkpoint remains available.',
+        'cleanup_phase' => 'complete',
+        'last_cleanup_at' => null,
+        'confirmed_removed_files' => 0,
+        'confirmed_removed_bytes' => 0,
+        'cleanup_next_scan_at' => 0,
+        'phase' => 'verifying <raw-job>',
+        'job_progress' => [
+            'confirmed_rows' => 0,
+            'total_rows' => 23,
+            'verified_rows' => 17,
+            'reconciled_rows' => 0,
+        ],
+        'temporary_inventory_state' => 'partial',
+        'inventory_state' => 'complete',
+        'active_work_bytes' => 0,
+        'orphan_work_bytes' => 0,
+        'unknown_bytes' => null,
+        'eligible_bytes' => 0,
+        'cleanup_last_attempt_at' => '2026-12-09 12:30:00 UTC',
+        'cleanup_last_progress_at' => null,
+        'cleanup_retry_reason' => 'permission_denied',
+        'completed_zip_count' => 2,
+        'expired_archives_removed' => 0,
+        'expired_archive_bytes_removed' => 0,
+        'next_check_at' => 0,
+    ],
+    'plan_parts' => [[
+        'label' => '2026-12-09, part 2',
+        'view_url' => '/admin_logs?archive_part=2&kind=html',
+        'download_url' => '/admin_logs?archive_part=2&download=1',
+        'browse_url' => '/admin_logs?archive_date=2026-12-09',
+        'part_count' => 3,
+    ]],
+    'labels' => [
+        'diagnostics' => 'Advanced maintenance diagnostics',
+        'evidence_troubleshooting' => 'Evidence and troubleshooting',
+        'run_cleanup' => 'Run maintenance step',
+        'unknown' => 'Unknown',
+        'archive_state' => 'Archive state',
+        'backlog_rows' => 'Eligible live-log backlog',
+        'archive_phase' => 'Archive progress',
+        'raw_archive_phase' => 'Stored archive phase',
+        'archive_last_progress_at' => 'Last archive progress',
+        'archive_last_published_at' => 'Last archive publication',
+        'archive_published_date' => 'Last published date',
+        'archive_next_run_at' => 'Next archive run',
+        'cleanup_phase' => 'Temporary inventory phase',
+        'last_cleanup_at' => 'Last successful cleanup',
+        'confirmed_removed_files' => 'Temporary files removed',
+        'confirmed_removed_bytes' => 'Temporary bytes removed',
+        'cleanup_next_scan_at' => 'Next inventory scan',
+        'stored_job_phase' => 'Persisted job phase',
+        'prepared_prefix' => 'Prepared rows',
+        'total_rows' => 'Total rows',
+        'verified_prefix' => 'Verified rows',
+        'reconciled_prefix' => 'Reconciled rows',
+        'rows' => 'rows',
+        'temporary_inventory_state' => 'Temporary inventory status',
+        'archive_catalog_status' => 'Archive catalog status',
+        'active_work_bytes' => 'Active work bytes',
+        'orphan_work_bytes' => 'Orphan work bytes',
+        'unknown_bytes' => 'Unknown bytes',
+        'eligible_bytes' => 'Eligible bytes',
+        'cleanup_last_attempt_at' => 'Last inventory attempt',
+        'cleanup_last_progress_at' => 'Last inventory progress',
+        'cleanup_retry_reason' => 'Inventory retry reason',
+        'completed_zip_count' => 'Completed ZIPs observed',
+        'expired_archives_removed' => 'Archives removed by expiry',
+        'expired_archive_bytes_removed' => 'Archive bytes removed by expiry',
+        'next_check_at' => 'Next scheduled check',
+        'view_part' => 'View',
+        'download_part' => 'Download',
+        'browse_segments' => 'Browse segments',
+    ],
+];
+ob_start();
+view_render_admin_log_archive_policy_diagnostics($diagnosticViewModel);
+$diagnosticHtml = (string) ob_get_clean();
+$diagnosticSummary = strpos($diagnosticHtml, '<summary>Advanced maintenance diagnostics</summary>');
+$evidenceSummary = strpos($diagnosticHtml, '<summary>Evidence and troubleshooting</summary>');
+$evidenceClose = $evidenceSummary === false
+    ? false
+    : strpos($diagnosticHtml, '</details>', $evidenceSummary);
+$outerClose = strrpos($diagnosticHtml, '</details>');
+$escapedActionUrl = htmlspecialchars(
+    $diagnosticViewModel['action_url'],
+    ENT_QUOTES | ENT_SUBSTITUTE,
+    'UTF-8',
+);
+$runAction = '<form method="post" action="' . $escapedActionUrl
+    . '" class="admin-log-archive-policy-run-form">';
+assert_admin_log_archive_maintenance(
+    $diagnosticSummary !== false
+        && !str_contains($diagnosticHtml, '<details class="admin-log-archive-diagnostics" open')
+        && $evidenceSummary !== false
+        && !str_contains($diagnosticHtml, '<details class="admin-log-archive-evidence" open')
+        && $evidenceClose !== false
+        && $outerClose !== false
+        && $evidenceClose < $outerClose
+        && strpos($diagnosticHtml, 'verifying &lt;checkpoint&gt;') > $diagnosticSummary
+        && strpos($diagnosticHtml, 'archive_verify &lt;raw-reason&gt;') > $evidenceSummary
+        && strpos($diagnosticHtml, 'verifying &lt;raw-job&gt;') > $evidenceSummary
+        && str_contains($diagnosticHtml, 'admin-log-archive-state-chip'),
+    'Technical archive status and raw job detail must remain escaped inside collapsed diagnostics disclosures.',
+);
+$diagnosticDataChecks = [
+    'backlog' => str_contains($diagnosticHtml, '<dt>Eligible live-log backlog</dt><dd>0</dd>'),
+    'prepared' => str_contains($diagnosticHtml, '<dt>Prepared rows</dt><dd>0 rows</dd>'),
+    'total' => str_contains($diagnosticHtml, '<dt>Total rows</dt><dd>23 rows</dd>'),
+    'verified' => str_contains($diagnosticHtml, '<dt>Verified rows</dt><dd>17 rows</dd>'),
+    'reconciled' => str_contains($diagnosticHtml, '<dt>Reconciled rows</dt><dd>0 rows</dd>'),
+    'unknown_bytes' => str_contains($diagnosticHtml, '<dt>Unknown bytes</dt><dd><span class="admin-log-archive-value-unavailable">Unknown</span></dd>'),
+    'missing_progress' => str_contains($diagnosticHtml, '<dt>Last archive progress</dt><dd><span class="admin-log-archive-value-unavailable">Unknown</span></dd>'),
+    'missing_date' => str_contains($diagnosticHtml, '<dt>Last published date</dt><dd><span class="admin-log-archive-value-unavailable">Unknown</span></dd>'),
+    'raw_reason' => str_contains($diagnosticHtml, '<dt>Inventory retry reason</dt><dd>permission_denied</dd>'),
+    'catalog' => str_contains($diagnosticHtml, '<dt>Archive catalog status</dt><dd>complete</dd>'),
+];
+assert_admin_log_archive_maintenance(
+    !in_array(false, $diagnosticDataChecks, true),
+    'Diagnostics must preserve numeric, zero and missing values: '
+        . implode(', ', array_keys(array_filter(
+            $diagnosticDataChecks,
+            static fn (bool $passed): bool => !$passed,
+        ))),
+);
+assert_admin_log_archive_maintenance(
+    str_contains($diagnosticHtml, $runAction)
+        && str_contains($diagnosticHtml, 'name="archive_action" value="run_now"')
+        && str_contains($diagnosticHtml, 'name="csrf_token" value="test-token"')
+        && str_contains($diagnosticHtml, 'Uses the saved policy and performs one bounded step.')
+        && str_contains($diagnosticHtml, 'href="/admin_logs?archive_part=2&amp;kind=html"')
+        && str_contains($diagnosticHtml, 'href="/admin_logs?archive_part=2&amp;download=1"')
+        && str_contains($diagnosticHtml, 'href="/admin_logs?archive_date=2026-12-09"')
+        && !str_contains($diagnosticHtml, 'aria-busy')
+        && !str_contains($diagnosticHtml, 'data-archive-activity')
+        && !str_contains($diagnosticHtml, ' disabled'),
+    'Diagnostics must retain the exact authorized run form, policy effect and segment links without implying active work.',
 );
 
 assert_admin_log_archive_maintenance(

@@ -511,6 +511,248 @@
     font-size: .85rem;
 }
 
+/* Keep maintenance details compact and let long diagnostic values wrap. */
+.admin-page .admin-log-archive-diagnostics-panel {
+    min-width: 0;
+    margin: .55rem 0;
+}
+
+.admin-page .admin-log-archive-diagnostics > summary,
+.admin-page .admin-log-archive-evidence > summary {
+    min-height: 2.75rem;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    color: var(--admin-muted-text, #64717d);
+    font-size: .85rem;
+    font-weight: 650;
+}
+
+.admin-page .admin-log-archive-diagnostics > summary:focus-visible,
+.admin-page .admin-log-archive-evidence > summary:focus-visible {
+    outline: 2px solid var(--accent, #365fab);
+    outline-offset: 2px;
+}
+
+.admin-page .admin-log-archive-diagnostics > summary:hover,
+.admin-page .admin-log-archive-evidence > summary:hover {
+    color: var(--accent, #365fab);
+}
+
+.admin-page .admin-log-archive-diagnostics-content,
+.admin-page .admin-log-archive-evidence-content {
+    min-width: 0;
+}
+
+.admin-page .admin-log-archive-diagnostics[open] > .admin-log-archive-diagnostics-content {
+    margin-top: .5rem;
+    padding: .8rem 1rem;
+    border: 1px solid var(--admin-border, #d7dde3);
+    border-radius: min(var(--radius, 8px), 8px);
+    background: var(--admin-surface, var(--panel));
+}
+
+.admin-page .admin-log-archive-summary-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+    gap: .75rem 1.25rem;
+    min-width: 0;
+}
+
+.admin-page .admin-log-archive-diagnostic-section {
+    min-width: 0;
+    padding: .55rem 0;
+    border-bottom: 1px solid var(--admin-border, #dce4ee);
+}
+
+.admin-page .admin-log-archive-diagnostic-section h3 {
+    margin: 0 0 .35rem;
+    font-size: .9rem;
+}
+
+.admin-page .admin-log-archive-summary-grid > section {
+    border-bottom: 0;
+}
+
+.admin-page .admin-log-archive-summary-grid > section + section {
+    padding-inline-start: 1.1rem;
+    border-inline-start: 1px solid var(--admin-border, #d7dde3);
+}
+
+.admin-page .admin-log-archive-summary .admin-log-archive-metric-backlog dd {
+    font-size: .95rem;
+    font-weight: 700;
+}
+
+.admin-page .admin-log-archive-summary,
+.admin-page .admin-log-archive-policy-status {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .3rem 1rem;
+    margin: 0;
+    min-width: 0;
+}
+
+.admin-page .admin-log-archive-summary > div,
+.admin-page .admin-log-archive-policy-status > div {
+    display: grid;
+    grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+    gap: .35rem;
+    align-items: baseline;
+    min-width: 0;
+    padding: .2rem 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--admin-border, #d7dde3) 56%, transparent);
+}
+
+.admin-page .admin-log-archive-summary > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: .1rem;
+    align-content: start;
+}
+
+.admin-page .admin-log-archive-summary dt,
+.admin-page .admin-log-archive-policy-status dt {
+    color: var(--admin-muted-text, #64717d);
+    font-size: .78rem;
+    overflow-wrap: anywhere;
+}
+
+.admin-page .admin-log-archive-summary dd,
+.admin-page .admin-log-archive-policy-status dd {
+    min-width: 0;
+    margin: 0;
+    font-size: .82rem;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.admin-page .admin-log-archive-value-unavailable {
+    color: var(--muted, #626975);
+    font-weight: 400;
+}
+
+.admin-page .admin-log-archive-context-note {
+    margin: .35rem 0 0;
+    color: var(--admin-muted-text, #64717d);
+    font-size: .8rem;
+}
+
+.admin-page .admin-log-archive-state-chip {
+    display: inline-block;
+    max-width: 100%;
+    padding: .12rem .45rem;
+    border: 1px solid color-mix(in srgb, var(--admin-ink, #29313a) 22%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--admin-ink, #29313a) 5%, var(--admin-surface, #fff));
+    color: var(--admin-ink, #29313a);
+    font-size: .75rem;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+}
+
+.admin-page .admin-log-archive-evidence {
+    margin-top: .35rem;
+}
+
+.admin-page .admin-log-archive-evidence > summary {
+    position: relative;
+    padding-inline-end: 1.5rem;
+    list-style: none;
+}
+
+.admin-page .admin-log-archive-evidence > summary::-webkit-details-marker {
+    display: none;
+}
+
+.admin-page .admin-log-archive-evidence > summary::after {
+    content: "";
+    position: absolute;
+    inset-inline-end: .45rem;
+    inline-size: .4rem;
+    block-size: .4rem;
+    border-inline-end: 1px solid currentColor;
+    border-block-end: 1px solid currentColor;
+    transform: translateY(-.1rem) rotate(45deg);
+}
+
+.admin-page .admin-log-archive-evidence[open] > summary::after {
+    transform: translateY(.1rem) rotate(225deg);
+}
+
+.admin-page .admin-log-archive-evidence-content > section {
+    padding: .4rem 0;
+}
+
+.admin-page .admin-log-archive-policy-run-form {
+    padding: .55rem 0;
+}
+
+.admin-page .admin-log-archive-policy-run-form button {
+    min-height: 2.75rem;
+}
+
+.admin-page .admin-log-archive-run-effect {
+    flex: 1 1 18rem;
+    min-width: 0;
+    color: var(--admin-muted-text, #64717d);
+    font-size: .78rem;
+    overflow-wrap: anywhere;
+}
+
+.admin-page .admin-log-archive-plan-parts a {
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
+    padding: .25rem .4rem;
+    border-radius: .25rem;
+    color: var(--accent, #365fab);
+}
+
+.admin-page .admin-log-archive-plan-parts a:hover {
+    background: color-mix(in srgb, var(--accent, #365fab) 9%, transparent);
+}
+
+.admin-page .admin-log-archive-plan-parts a:focus-visible {
+    outline: 2px solid var(--accent, #365fab);
+    outline-offset: 2px;
+}
+
+@media (max-width: 700px) {
+    .admin-page .admin-log-archive-summary-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: .25rem;
+    }
+
+    .admin-page .admin-log-archive-summary,
+    .admin-page .admin-log-archive-policy-status {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .admin-page .admin-log-archive-summary > div,
+    .admin-page .admin-log-archive-policy-status > div {
+        grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+    }
+
+    .admin-page .admin-log-archive-summary > div {
+        grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+        gap: .35rem;
+    }
+
+    .admin-page .admin-log-archive-summary-grid > section + section {
+        padding-inline-start: 0;
+        border-inline-start: 0;
+        border-top: 1px solid var(--admin-border, #d7dde3);
+    }
+
+    .admin-page .admin-log-archive-policy-run-form {
+        align-items: stretch;
+    }
+
+    .admin-page .admin-log-archive-policy-run-form button {
+        width: 100%;
+    }
+}
+
 @media (max-width: 1350px) {
     .admin-page .admin-log-filter-grid {
         grid-template-columns: minmax(0, 1fr) 15.5rem;
@@ -604,41 +846,6 @@
     justify-self: start;
 }
 
-.admin-page .admin-log-archive-policy-status {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
-    gap: 0 .85rem;
-    margin: 0;
-}
-
-.admin-page .admin-log-archive-policy-status > div {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: baseline;
-    gap: .5rem;
-    padding: .35rem 0;
-    border-bottom: 1px solid var(--border);
-}
-
-.admin-page .admin-log-archive-policy-status dt {
-    font-size: .8rem;
-    font-weight: 500;
-    text-transform: none;
-}
-
-.admin-page .admin-log-archive-policy-status dd {
-    margin: 0;
-    font-size: .82rem;
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-}
-
-.admin-page .admin-log-archive-policy-progress,
-.admin-page .admin-log-archive-policy-blocked {
-    margin: 0;
-    font-size: .82rem;
-}
-
 .admin-page .admin-log-archive-plan-parts h3 {
     font-size: .85rem;
     margin: 0 0 .3rem;
@@ -681,7 +888,7 @@
     flex: 1 1 18rem;
     font-size: .78rem;
     line-height: 1.4;
-    color: color-mix(in srgb, var(--ink) 72%, var(--panel));
+    color: var(--admin-muted-text, #64717d);
 }
 
 .admin-page .admin-log-archive-policy-run-form button {
@@ -1090,10 +1297,6 @@
 .admin-page .admin-log-archive-diagnostics > summary {
     color: color-mix(in srgb, var(--ink) 72%, var(--panel));
     font-size: .875rem;
-}
-
-.admin-page .admin-log-archive-policy-status {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
 }
 
 .admin-page .admin-log-archive-workspace :focus-visible {

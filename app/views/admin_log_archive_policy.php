@@ -29,7 +29,7 @@
  *   - The controller prepares labels, action URLs, CSRF fields and values.
  *
  * Last Updated:
- *   2026-12-09
+ *   2026-12-10
  */
 
 declare(strict_types=1);
@@ -154,10 +154,10 @@ function view_render_admin_log_archive_policy(
 }
 
 /**
- * Render technical maintenance state below the archive workspace.
+ * Render the maintenance summary, bounded run action, and supporting evidence.
  *
- * @param array<string,mixed> $viewModel Prepared maintenance diagnostics and labels.
- * @return void Emits a collapsed diagnostics disclosure.
+ * @param array{status?:array<string,mixed>,labels?:array<string,string>,plan_parts?:list<array{label?:string,view_url?:string,download_url?:string,browse_url?:string,part_count?:int}>,action_url?:string,csrf_html?:string,run_effect?:string} $viewModel Prepared diagnostics, localized copy, and authorized form and segment links.
+ * @return void Emits closed diagnostics and evidence disclosures below the archive list.
  */
 function view_render_admin_log_archive_policy_diagnostics(array $viewModel): void
 {
@@ -166,93 +166,132 @@ function view_render_admin_log_archive_policy_diagnostics(array $viewModel): voi
     $parts = is_array($viewModel['plan_parts'] ?? null) ? $viewModel['plan_parts'] : [];
     $actionUrl = (string) ($viewModel['action_url'] ?? '');
     $csrfHtml = (string) ($viewModel['csrf_html'] ?? '');
-    echo '<section class="panel admin-log-archive-diagnostics-panel">'
+    echo '<section class="admin-log-archive-diagnostics-panel">'
         . '<details class="admin-log-archive-diagnostics"><summary>'
         . e((string) ($labels['diagnostics'] ?? 'Advanced maintenance diagnostics'))
-        . '</summary><dl class="admin-log-archive-policy-status">';
-    view_render_admin_log_archive_policy_metric($labels, 'inventory_state', $status['inventory_state'] ?? null);
-    view_render_admin_log_archive_policy_metric($labels, 'completed_zip_count', $status['completed_zip_count'] ?? null);
-    view_render_admin_log_archive_policy_metric($labels, 'active_work_bytes', $status['active_work_bytes'] ?? null);
-    view_render_admin_log_archive_policy_metric($labels, 'orphan_work_bytes', $status['orphan_work_bytes'] ?? null);
-    view_render_admin_log_archive_policy_metric($labels, 'unknown_bytes', $status['unknown_bytes'] ?? null);
-    view_render_admin_log_archive_policy_metric($labels, 'eligible_bytes', $status['eligible_bytes'] ?? null);
-    view_render_admin_log_archive_policy_metric($labels, 'confirmed_removed_files', $status['confirmed_removed_files'] ?? null);
-    view_render_admin_log_archive_policy_metric($labels, 'confirmed_removed_bytes', $status['confirmed_removed_bytes'] ?? null);
-    view_render_admin_log_archive_policy_metric($labels, 'expired_archives_removed', $status['expired_archives_removed'] ?? null);
-    view_render_admin_log_archive_policy_metric($labels, 'expired_archive_bytes_removed', $status['expired_archive_bytes_removed'] ?? null);
-    echo '</dl><form method="post" action="' . e($actionUrl)
+        . '</summary><div class="admin-log-archive-diagnostics-content">'
+        . '<div class="admin-log-archive-summary-grid">'
+        . '<section class="admin-log-archive-diagnostic-section" aria-labelledby="admin-log-archive-processing-title">'
+        . '<h3 id="admin-log-archive-processing-title">'
+        . e((string) ($labels['archive_processing'] ?? 'Archive processing'))
+        . '</h3><dl class="admin-log-archive-summary">';
+    view_render_admin_log_archive_policy_metric($labels, 'archive_state', $status['archive_state'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'backlog_rows', $status['backlog_rows'] ?? null);
+    if (($status['archive_phase_summary'] ?? null) !== null) {
+        view_render_admin_log_archive_policy_metric(
+            $labels,
+            'archive_phase',
+            $status['archive_phase_summary'],
+        );
+    }
+    view_render_admin_log_archive_policy_metric($labels, 'archive_last_progress_at', $status['archive_last_progress_at'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'archive_last_published_at', $status['archive_last_published_at'] ?? null);
+    if (empty($status['archive_policy_off'])) {
+        view_render_admin_log_archive_policy_metric(
+            $labels,
+            'archive_next_run_at',
+            $status['archive_next_run_at'] ?? null,
+        );
+    }
+    echo '</dl>';
+    if (!empty($status['archive_retry_message'])) {
+        echo '<p class="admin-log-archive-context-note">'
+            . e((string) $status['archive_retry_message']) . '</p>';
+    }
+    echo '</section><section class="admin-log-archive-diagnostic-section" aria-labelledby="admin-log-inventory-title">'
+        . '<h3 id="admin-log-inventory-title">'
+        . e((string) ($labels['inventory_cleanup'] ?? 'Inventory & cleanup'))
+        . '</h3><dl class="admin-log-archive-summary">';
+    view_render_admin_log_archive_policy_metric($labels, 'cleanup_phase', $status['cleanup_phase'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'last_cleanup_at', $status['last_cleanup_at'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'cleanup_next_scan_at', $status['cleanup_next_scan_at'] ?? null);
+    echo '</dl>';
+    if (!empty($status['cleanup_retry_message'])) {
+        echo '<p class="admin-log-archive-context-note">'
+            . e((string) $status['cleanup_retry_message']) . '</p>';
+    }
+    echo '</section></div><form method="post" action="' . e($actionUrl)
         . '" class="admin-log-archive-policy-run-form">' . $csrfHtml
         . '<input type="hidden" name="archive_action" value="run_now">'
         . '<button type="submit" class="secondary">'
         . e((string) ($labels['run_cleanup'] ?? 'Run safe cleanup now'))
         . '</button><span class="admin-log-archive-run-effect">'
         . e((string) ($viewModel['run_effect'] ?? ''))
-        . '</span></form><dl class="admin-log-archive-policy-status">';
-    view_render_admin_log_archive_policy_metric($labels, 'last_cleanup_at', $status['last_cleanup_at'] ?? null);
-    view_render_admin_log_archive_policy_metric($labels, 'next_check_at', $status['next_check_at'] ?? null);
-    view_render_admin_log_archive_policy_metric($labels, 'cleanup_phase', $status['cleanup_phase'] ?? null);
-    view_render_admin_log_archive_policy_metric($labels, 'cleanup_last_attempt_at', $status['cleanup_last_attempt_at'] ?? null);
-    view_render_admin_log_archive_policy_metric($labels, 'cleanup_last_progress_at', $status['cleanup_last_progress_at'] ?? null);
-    view_render_admin_log_archive_policy_metric($labels, 'cleanup_retry_reason', $status['cleanup_retry_reason'] ?? null);
-    view_render_admin_log_archive_policy_metric($labels, 'cleanup_next_scan_at', $status['cleanup_next_scan_at'] ?? null);
-    view_render_admin_log_archive_policy_metric($labels, 'archive_state', $status['archive_state'] ?? null);
+        . '</span></form><details class="admin-log-archive-evidence"><summary>'
+        . e((string) ($labels['evidence_troubleshooting'] ?? 'Evidence and troubleshooting'))
+        . '</summary><div class="admin-log-archive-evidence-content">'
+        . '<section class="admin-log-archive-diagnostic-section"><h3>'
+        . e((string) ($labels['archive_evidence'] ?? 'Archive job and throughput'))
+        . '</h3><dl class="admin-log-archive-policy-status">';
     view_render_admin_log_archive_policy_metric($labels, 'archive_last_attempt_at', $status['archive_last_attempt_at'] ?? null);
     view_render_admin_log_archive_policy_metric($labels, 'archive_last_success_at', $status['archive_last_success_at'] ?? null);
-    view_render_admin_log_archive_policy_metric($labels, 'archive_last_progress_at', $status['archive_last_progress_at'] ?? null);
-    view_render_admin_log_archive_policy_metric($labels, 'archive_last_published_at', $status['archive_last_published_at'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'archive_next_run_at', $status['archive_next_run_at'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'raw_archive_phase', $status['archive_phase_raw'] ?? null);
     view_render_admin_log_archive_policy_metric($labels, 'archive_published_date', $status['archive_published_date'] ?? null);
     view_render_admin_log_archive_policy_metric($labels, 'archive_published_rows', $status['archive_published_rows'] ?? null);
     view_render_admin_log_archive_policy_metric($labels, 'catch_up_published_archives', $status['catch_up_published_archives'] ?? null);
     view_render_admin_log_archive_policy_metric($labels, 'catch_up_published_rows', $status['catch_up_published_rows'] ?? null);
-    view_render_admin_log_archive_policy_metric($labels, 'archive_next_run_at', $status['archive_next_run_at'] ?? null);
     view_render_admin_log_archive_policy_metric($labels, 'archive_retry_reason', $status['archive_retry_reason'] ?? null);
-    view_render_admin_log_archive_policy_metric($labels, 'backlog_rows', $status['backlog_rows'] ?? null);
+    if (($status['blocked_reason'] ?? null) !== null) {
+        view_render_admin_log_archive_policy_metric(
+            $labels,
+            'blocked_reason',
+            $status['blocked_reason'],
+        );
+    }
+    view_render_admin_log_archive_policy_metric($labels, 'stored_job_phase', $status['phase'] ?? null);
     echo '</dl>';
-
     $progress = is_array($status['job_progress'] ?? null)
         ? $status['job_progress']
         : [];
-    $phase = (string) ($status['phase'] ?? $progress['phase'] ?? '');
-    if ($phase !== '' || $progress !== []) {
-        echo '<p class="admin-log-archive-policy-progress"><strong>'
-            . e((string) ($labels['current_job'] ?? 'Current archive job'))
-            . ':</strong> ' . e($phase !== '' ? $phase : (string) ($labels['idle'] ?? 'Idle'));
-        if (array_key_exists('confirmed_rows', $progress)
-            || array_key_exists('total_rows', $progress)) {
-            echo ' <span>· '
-                . e((string) ($labels['prepared_prefix'] ?? 'Prepared'))
-                . ': ' . e((string) ($progress['confirmed_rows'] ?? '0'))
-                . ' / ' . e((string) ($progress['total_rows'] ?? '?'))
-                . ' ' . e((string) ($labels['rows'] ?? 'rows'))
-                . '</span>';
-        }
-        if (array_key_exists('verified_rows', $progress)) {
-            echo ' <span>· '
-                . e((string) ($labels['verified_prefix'] ?? 'Verified'))
-                . ': ' . e((string) max(0, (int) $progress['verified_rows']))
-                . ' / ' . e((string) ($progress['total_rows'] ?? '?'))
-                . ' ' . e((string) ($labels['rows'] ?? 'rows'))
-                . '</span>';
-        }
-        $reconciledRows = $progress['reconciled_rows']
-            ?? $status['reconciled_rows']
-            ?? null;
-        if ($reconciledRows !== null) {
-            echo ' <span>· '
-                . e((string) ($labels['reconciled_prefix'] ?? 'Confirmed processed prefix'))
-                . ': ' . e((string) max(0, (int) $reconciledRows))
-                . ' ' . e((string) ($labels['rows'] ?? 'rows'))
-                . '</span>';
-        }
-        echo '</p>';
+    if (!array_key_exists('reconciled_rows', $progress)
+        && isset($status['reconciled_rows'])) {
+        $progress['reconciled_rows'] = $status['reconciled_rows'];
     }
-    $blockedReason = (string) ($status['blocked_reason'] ?? '');
-    if ($blockedReason !== '') {
-        echo '<p class="notice admin-log-archive-policy-blocked">'
-            . e((string) ($labels['blocked_reason'] ?? 'Safely deferred'))
-            . ': ' . e($blockedReason) . '</p>';
+    if ($progress !== []) {
+        echo '<dl class="admin-log-archive-policy-status">';
+        foreach ([
+            'confirmed_rows' => 'prepared_prefix',
+            'total_rows' => 'total_rows',
+            'verified_rows' => 'verified_prefix',
+            'reconciled_rows' => 'reconciled_prefix',
+        ] as $field => $labelKey) {
+            if (array_key_exists($field, $progress)) {
+                view_render_admin_log_archive_policy_metric(
+                    $labels,
+                    $labelKey,
+                    $progress[$field] === null
+                        ? null
+                        : max(0, (int) $progress[$field]) . ' '
+                            . (string) ($labels['rows'] ?? 'rows'),
+                );
+            }
+        }
+        echo '</dl>';
     }
-
+    echo '</section><section class="admin-log-archive-diagnostic-section"><h3>'
+        . e((string) ($labels['inventory_evidence'] ?? 'Temporary-file inventory and confirmed removal receipts'))
+        . '</h3><dl class="admin-log-archive-policy-status">';
+    view_render_admin_log_archive_policy_metric($labels, 'temporary_inventory_state', $status['temporary_inventory_state'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'raw_cleanup_phase', $status['cleanup_phase_raw'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'active_work_bytes', $status['active_work_bytes'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'orphan_work_bytes', $status['orphan_work_bytes'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'unknown_bytes', $status['unknown_bytes'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'eligible_bytes', $status['eligible_bytes'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'confirmed_removed_files', $status['confirmed_removed_files'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'confirmed_removed_bytes', $status['confirmed_removed_bytes'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'cleanup_last_attempt_at', $status['cleanup_last_attempt_at'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'cleanup_last_progress_at', $status['cleanup_last_progress_at'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'cleanup_retry_reason', $status['cleanup_retry_reason'] ?? null);
+    echo '</dl></section><section class="admin-log-archive-diagnostic-section"><h3>'
+        . e((string) ($labels['workspace_evidence'] ?? 'ZIP/workspace observations and expiry receipts'))
+        . '</h3><dl class="admin-log-archive-policy-status">';
+    view_render_admin_log_archive_policy_metric($labels, 'completed_zip_count', $status['completed_zip_count'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'archive_catalog_status', $status['inventory_state'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'expired_archives_removed', $status['expired_archives_removed'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'expired_archive_bytes_removed', $status['expired_archive_bytes_removed'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'next_check_at', $status['next_check_at'] ?? null);
+    echo '</dl>';
     if ($parts !== []) {
         echo '<div class="admin-log-archive-plan-parts"><h3>'
             . e((string) ($labels['plan_parts'] ?? 'Archive segments'))
@@ -281,7 +320,7 @@ function view_render_admin_log_archive_policy_diagnostics(array $viewModel): voi
         }
         echo '</ul></div>';
     }
-    echo '</details></section>';
+    echo '</section></div></details></div></details></section>';
 }
 
 /**
@@ -401,6 +440,18 @@ function view_render_admin_log_archive_policy_metric(
 ): void {
     $label = (string) ($labels[$key] ?? $key);
     $unknown = (string) ($labels['unknown'] ?? 'Unknown');
-    $display = $value === null ? $unknown : (string) $value;
-    echo '<div><dt>' . e($label) . '</dt><dd>' . e($display) . '</dd></div>';
+    $unavailable = $value === null || $value === '';
+    $display = $unavailable ? $unknown : (string) $value;
+    $itemClass = $key === 'backlog_rows'
+        ? ' admin-log-archive-metric-backlog'
+        : '';
+    $valueHtml = $unavailable
+        ? '<span class="admin-log-archive-value-unavailable">' . e($display) . '</span>'
+        : e($display);
+    if ($key === 'archive_state' && !$unavailable) {
+        $valueHtml = '<span class="admin-log-archive-state-chip">'
+            . $valueHtml . '</span>';
+    }
+    echo '<div class="admin-log-archive-metric' . $itemClass . '"><dt>'
+        . e($label) . '</dt><dd>' . $valueHtml . '</dd></div>';
 }

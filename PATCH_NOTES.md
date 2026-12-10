@@ -1,5 +1,46 @@
 # Patch notes
 
+## Version 1.11.7
+
+Improved **Advanced maintenance diagnostics** in Admin Logs so administrators
+can see the current archive and temporary-file status before opening the
+supporting evidence.
+
+### Highlights
+
+#### Maintenance diagnostics
+
+- Added separate summaries for archive processing and inventory cleanup.
+  The archive summary shows eligible live rows, the recorded checkpoint,
+  recent progress, and the next eligible opportunity. [PR #498](https://github.com/klusik/PHP_gallery/pull/498)
+- Grouped retry codes, job counts, ZIP observations, confirmed removal receipts,
+  and segment links in a single nested disclosure. Missing values use a quiet
+  unavailable treatment.
+
+### Technical Details
+
+#### Frontend
+
+- Updated `app/views/admin_log_archive_policy.php` and
+  `public/assets/styles/admin-logs.css` to pair labels and values in responsive
+  groups with native keyboard-accessible disclosures.
+- Updated the diagnostic copy in English, Czech, German, and Swedish.
+
+#### Tests
+
+- Extended `tests/admin_log_archive_maintenance_test.php` to cover disclosed
+  evidence, zero and missing values, the maintenance form, and segment links.
+- Verified narrow rendering, keyboard focus, and the authenticated maintenance
+  POST with CSRF validation.
+
+### User Impact
+
+#### For administrators
+
+- The first disclosure gives administrators a compact view of archive and
+  cleanup progress. **Run maintenance step** remains available beside its
+  policy effect.
+
 ## Version 1.11.6
 
 Improved Admin log archive recovery and progress reporting, and made selected
