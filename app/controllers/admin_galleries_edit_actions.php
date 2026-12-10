@@ -1218,6 +1218,22 @@ function admin_save_gallery_from_input(
             $input['gallery_breadcrumb_style'],
         );
     }
+    if (array_key_exists('description_overlay', $input)) {
+        \Gallery\Services\gallery_presentation_assert_writable(
+            'gallery.description_overlay.save',
+        );
+        if (!is_array($input['description_overlay'])) {
+            throw new RuntimeException(t(
+                'admin.gallery_editor.description_overlay.invalid',
+                'One or more photo description overlay settings are invalid.',
+            ));
+        }
+        $input['description_overlay'] =
+            \Gallery\Services\description_overlay_normalize(
+                $input['description_overlay'],
+                true,
+            );
+    }
     $lease = gallery_edit_begin(
         $gallery,
         $input['edit_revision'] ?? null,
@@ -1285,16 +1301,22 @@ function admin_save_gallery_owned_input(
     }
     // Validate explicit presentation writes before any folder/upload effects.
     // Older forms omit the marker and preserve the exact stored preferences.
+    $overlaySubmitted = array_key_exists('description_overlay', $input);
+    $playbackSubmitted = array_key_exists(
+        'gallery_presentation_present',
+        $input,
+    ) && feature_capability_effective_enabled('lightbox_modes');
     $presentationJson = null;
-    if (
-        array_key_exists('gallery_presentation_present', $input)
-        && feature_capability_effective_enabled('lightbox_modes')
-    ) {
+    if ($overlaySubmitted || $playbackSubmitted) {
         \Gallery\Services\gallery_presentation_assert_writable(
             'gallery.presentation.save',
         );
-        $presentationJson = json_encode(
-            \Gallery\Services\gallery_presentation_normalize([
+        $storedPresentation = $gallery['presentation_json'] ?? null;
+        if (is_string($storedPresentation)) {
+            $storedPresentation = json_decode($storedPresentation, true);
+        }
+        $nextPresentation = $playbackSubmitted
+            ? \Gallery\Services\gallery_presentation_normalize([
                 'version' => 1,
                 'enabled' =>
                     ($input['gallery_presentation_enabled'] ?? '') === '1',
@@ -1307,9 +1329,30 @@ function admin_save_gallery_owned_input(
                 'transition' => (string) (
                     $input['gallery_presentation_transition'] ?? ''
                 ),
-            ]),
-            JSON_THROW_ON_ERROR,
-        );
+            ])
+            : \Gallery\Services\gallery_presentation_settings($gallery);
+        if ($overlaySubmitted) {
+            if (!is_array($input['description_overlay'])) {
+                throw new RuntimeException(
+                    t(
+                        'admin.gallery_editor.description_overlay.invalid',
+                        'One or more photo description overlay settings are invalid.',
+                    ),
+                );
+            }
+            $nextPresentation['description_overlay'] =
+                \Gallery\Services\description_overlay_normalize(
+                    $input['description_overlay'],
+                    true,
+                );
+        } elseif (is_array($storedPresentation)
+            && array_key_exists('description_overlay', $storedPresentation)) {
+            // Preserve a legacy or malformed nested document byte-for-byte on
+            // unrelated playback edits; public resolution remains fail-safe.
+            $nextPresentation['description_overlay'] =
+                $storedPresentation['description_overlay'];
+        }
+        $presentationJson = json_encode($nextPresentation, JSON_THROW_ON_ERROR);
     }
     // Refuse explicit optional modes before folder, upload or branding effects.
     // A missing migration must never silently turn Automatic into a cleared

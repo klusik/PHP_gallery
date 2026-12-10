@@ -24,6 +24,16 @@ The same Smart Gallery may be attached beneath multiple physical galleries.
 Placements do not duplicate its result set and removing one placement does not
 change any other placement.
 
+Smart Gallery presentation can optionally override the photo description
+overlay through the independently versioned `description_overlay` member of
+`presentation_json`. This setting follows the same disabled default and
+per-field normalization as physical gallery presentation. If it is not
+overridden, the current presentation defaults apply; a physical parent never
+supplies Smart Gallery presentation. Sparse photo overrides remain attached to
+their authorized physical images and take precedence over the active
+presentation setting. Existing visibility and access checks still govern both
+the photo description and its overlay configuration.
+
 ## Cycle safety
 
 Smart Gallery relationships are validated as a mixed directed graph of stable

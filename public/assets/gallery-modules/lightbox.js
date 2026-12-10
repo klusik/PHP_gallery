@@ -76,6 +76,7 @@ import { currentLightboxVoteForm, syncLightboxVote, updateLightboxVoteButtons } 
 import { createLightboxPreloadLifecycle } from './lightbox-preload-lifecycle.js?v=20260920-lightbox-preload-lifecycle-v1-20261203-r1';
 import { createLightboxNavigationLifecycle } from './lightbox-navigation-lifecycle.js?v=20261006-lightbox-navigation-v1';
 import { createLightboxResourceLifecycle } from './lightbox-resource-lifecycle.js?v=20261011-resource-decode-v2';
+import {renderPhotoDescriptionOverlay} from './description-overlay-renderer.js?v=20261210-description-overlay-v1';
 import {openPublicModal, closePublicModal} from './public-modal-lifecycle.js?v=20261030-smart-paint-v5';
 import {
     LIGHTBOX_ZOOM_MAX_SCALE,
@@ -590,6 +591,10 @@ export function setupGalleryLightbox() {
         }
         card.dataset.title = String(item.title || '');
         card.dataset.description = String(item.description || '');
+        card.dataset.descriptionOverlay = item.description_overlay
+            && typeof item.description_overlay === 'object'
+            && !Array.isArray(item.description_overlay)
+            ? JSON.stringify(item.description_overlay) : '{}';
         card.dataset.score = String(item.score ?? '0');
         card.dataset.userVote = String(item.user_vote ?? '0');
         if (typeof item.viewer_favourite === 'boolean') {
@@ -1060,9 +1065,12 @@ export function setupGalleryLightbox() {
     const title = overlay.querySelector('[data-lightbox-title]');
     // Variable `description` stores this steps working value.
     const description = overlay.querySelector('[data-lightbox-description]');
+    const descriptionOverlay = overlay.querySelector('[data-lightbox-description-overlay]');
     const sourceGallery = overlay.querySelector('[data-lightbox-source-gallery]');
     // lightboxHelpPanel stores the optional keyboard shortcut help panel.
     const lightboxHelpPanel = overlay.querySelector('[data-lightbox-help-panel]');
+    const lightboxHelpDescription = overlay.querySelector('[data-lightbox-help-description]');
+    const lightboxHelpDescriptionText = overlay.querySelector('[data-lightbox-help-description-text]');
     // lightboxHelpButtons stores every shortcut help toggle button.
     const lightboxHelpButtons = Array.from(overlay.querySelectorAll('[data-lightbox-action="help"]'));
     // counters stores desktop and mobile counter hosts that mirror the same position text.
@@ -1401,6 +1409,13 @@ export function setupGalleryLightbox() {
     }
 
     galleryLightboxState.cleanup = () => {
+        renderPhotoDescriptionOverlay(descriptionOverlay, '', {}, 'none');
+        description?.classList.remove('is-description-visually-hidden');
+        if (description instanceof HTMLElement) {
+            description.textContent = '';
+            description.hidden = true;
+            description.removeAttribute('aria-hidden');
+        }
         musicPlayer.closeViewer();
         cancelLightboxMetadataRequests();
         controller.abort();
@@ -1888,6 +1903,13 @@ export function setupGalleryLightbox() {
         if (!transaction) {
             return -1;
         }
+        renderPhotoDescriptionOverlay(descriptionOverlay, '', {}, 'none');
+        description?.classList.remove('is-description-visually-hidden');
+        if (description instanceof HTMLElement) {
+            description.textContent = '';
+            description.hidden = true;
+            description.removeAttribute('aria-hidden');
+        }
         activeLightboxTransitionToken += 1;
         clearLightboxNavigationPending();
         clearLightboxNavigationFailure();
@@ -1926,6 +1948,7 @@ export function setupGalleryLightbox() {
         }
         clearLightboxNavigationFailure(token);
         markLightboxNavigationDiagnostic(index, token, 'displayed');
+        updateLightboxDescriptionOverlay();
         // Give rapid manual navigation a short coalescing window before downloading
         // a larger source that would otherwise be aborted by the next arrow/key press.
         scheduleLightboxQualityUpgrade();
@@ -4969,6 +4992,74 @@ export function setupGalleryLightbox() {
     }
 
     /**
+     * Resolve the live viewer mode and render the committed image's plain-text overlay.
+     * The navigation lifecycle is authoritative for displayed identity; target selection
+     * alone cannot expose a caption while the outgoing image or transition cover remains.
+     * @returns {void} Updates the stage overlay and avoids duplicating visible metadata text.
+     */
+    function updateLightboxDescriptionOverlay() {
+        if (!(descriptionOverlay instanceof HTMLElement)
+            || overlay.hidden
+            || lightboxNavigation.phase !== 'displayed'
+            || lightboxNavigation.index < 0) {
+            renderPhotoDescriptionOverlay(descriptionOverlay, '', {}, 'none');
+            description?.classList.remove('is-description-visually-hidden');
+            description?.removeAttribute('aria-hidden');
+            return;
+        }
+        const card = cards[lightboxNavigation.index];
+        if (!(card instanceof HTMLElement)
+            || String(image?.dataset.lightboxImageId || '')
+                !== String(card.dataset.imageId || lightboxNavigation.index)) {
+            renderPhotoDescriptionOverlay(descriptionOverlay, '', {}, 'none');
+            description?.classList.remove('is-description-visually-hidden');
+            description?.removeAttribute('aria-hidden');
+            return;
+        }
+        const descriptionText = (card.dataset.description || '').trim();
+        if (description instanceof HTMLElement) {
+            description.textContent = descriptionText;
+            description.hidden = descriptionText === '';
+        }
+        if (lightboxHelpDescriptionText instanceof HTMLElement) {
+            lightboxHelpDescriptionText.textContent = descriptionText;
+        }
+        let config = {};
+        try {
+            const parsed = JSON.parse(card.dataset.descriptionOverlay || '{}');
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) config = parsed;
+        } catch {
+            // Invalid or legacy markup safely retains the disabled default.
+        }
+        const mode = lightboxSlideshowActive
+            ? 'slideshow'
+            : isLightboxFullscreen() ? 'fullscreen' : 'lightbox';
+        renderPhotoDescriptionOverlay(
+            descriptionOverlay,
+            card.dataset.description || '',
+            config,
+            mode,
+        );
+        const descriptionDetailsOpen = lightboxHelpPanel instanceof HTMLElement
+            && !lightboxHelpPanel.hidden
+            && descriptionText !== ''
+            && !descriptionOverlay.hidden;
+        if (descriptionDetailsOpen) {
+            renderPhotoDescriptionOverlay(descriptionOverlay, '', {}, 'none');
+        }
+        if (lightboxHelpDescription instanceof HTMLElement) {
+            lightboxHelpDescription.hidden = !descriptionDetailsOpen;
+        }
+        if (description instanceof HTMLElement) {
+            if (descriptionDetailsOpen) description.setAttribute('aria-hidden', 'true');
+            else description.removeAttribute('aria-hidden');
+        }
+        description?.classList.toggle('is-description-visually-hidden',
+            (descriptionOverlay instanceof HTMLElement && !descriptionOverlay.hidden)
+            || descriptionDetailsOpen);
+    }
+
+    /**
      * Open the lightbox at a specific index.
      *
      * @param {number} index Zero-based image index.
@@ -5082,9 +5173,6 @@ export function setupGalleryLightbox() {
         const titleText = (card.dataset.title || '').trim();
         title.textContent = titleText;
         title.hidden = titleText === '';
-        const descriptionText = (card.dataset.description || '').trim();
-        description.textContent = descriptionText;
-        description.hidden = descriptionText === '';
         updateLightboxSourceGallery(card);
         updateLightboxCounters(`${normalizedIndex + 1} / ${cards.length}`);
         overlay.dataset.currentImageId = card.dataset.imageId || '';
@@ -5578,6 +5666,7 @@ export function setupGalleryLightbox() {
         resetLightboxZoom(false, true);
         applyLightboxZoomState(false);
         lightboxSlideshowActive = true;
+        updateLightboxDescriptionOverlay();
         syncLightboxSlideshowControls();
         if (musicOverride === false) {
             musicPlayer.start(false, true);
@@ -5606,6 +5695,7 @@ export function setupGalleryLightbox() {
             return;
         }
         lightboxSlideshowActive = false;
+        updateLightboxDescriptionOverlay();
         if (syncControls) {
             syncLightboxSlideshowControls();
         } else {
@@ -5637,9 +5727,13 @@ export function setupGalleryLightbox() {
         if (lightboxHelpPanel instanceof HTMLElement) {
             lightboxHelpPanel.hidden = true;
         }
+        if (lightboxHelpDescription instanceof HTMLElement) {
+            lightboxHelpDescription.hidden = true;
+        }
         lightboxHelpButtons.forEach((button) => {
             button.setAttribute('aria-expanded', 'false');
         });
+        updateLightboxDescriptionOverlay();
     }
 
     /**
@@ -5658,6 +5752,7 @@ export function setupGalleryLightbox() {
         if (shouldShow) {
             showLightboxHud();
         }
+        updateLightboxDescriptionOverlay();
     }
 
     /**
@@ -5665,6 +5760,13 @@ export function setupGalleryLightbox() {
      * @return {void} Clears active presentation and reusable resources while retaining the selected index.
      */
     function close() {
+        renderPhotoDescriptionOverlay(descriptionOverlay, '', {}, 'none');
+        description?.classList.remove('is-description-visually-hidden');
+        if (description instanceof HTMLElement) {
+            description.textContent = '';
+            description.hidden = true;
+            description.removeAttribute('aria-hidden');
+        }
         window.dispatchEvent(new Event('quickPhotoTagViewerClosed'));
         overlay.classList.remove('is-presentation-exclusive');
         if (lightboxBenchmarkDiagnosticsEnabled) {
@@ -6383,6 +6485,7 @@ export function setupGalleryLightbox() {
         prepareMobileLightboxOverlay();
         updateMobileLightboxViewport();
         overlay.classList.add('is-mobile-fullscreen');
+        updateLightboxDescriptionOverlay();
         overlay.classList.remove('is-fullscreen');
         document.documentElement.classList.add('has-mobile-lightbox');
         document.body.classList.add('has-mobile-lightbox');
@@ -6400,6 +6503,7 @@ export function setupGalleryLightbox() {
     async function enterLightboxFullscreen() {
         if (navigator.userActivation?.isActive) musicPlayer.resumeRequested();
         overlay.classList.add('is-fullscreen');
+        updateLightboxDescriptionOverlay();
         overlay.classList.remove('is-css-fullscreen');
         overlay.classList.remove('is-ui-visible');
         if (isMobileTouchDevice) {
@@ -6471,6 +6575,7 @@ export function setupGalleryLightbox() {
         overlay.classList.remove('is-fullscreen');
         overlay.classList.remove('is-css-fullscreen');
         overlay.classList.remove('is-mobile-fullscreen');
+        updateLightboxDescriptionOverlay();
         overlay.classList.remove('is-ui-visible');
         hideLightboxHelpPanel();
         closeLightboxMapSplit();
@@ -6499,6 +6604,7 @@ export function setupGalleryLightbox() {
             // Escape can be consumed by browser chrome without a page keydown.
             // Use exactly the same cleanup as F and the fullscreen control.
             restoreWindowedLightboxState();
+            updateLightboxDescriptionOverlay();
             debugLightbox('sync:browser-exit');
             return;
         }
@@ -6506,6 +6612,7 @@ export function setupGalleryLightbox() {
             overlay.classList.add('is-fullscreen');
             overlay.classList.remove('is-css-fullscreen');
             overlay.classList.remove('is-mobile-fullscreen');
+            updateLightboxDescriptionOverlay();
             document.documentElement.classList.remove('has-mobile-lightbox');
             document.body.classList.remove('has-mobile-lightbox');
             overlay.classList.remove('is-ui-visible');

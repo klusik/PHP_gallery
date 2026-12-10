@@ -192,6 +192,7 @@ use function Gallery\Services\admin_log_event;
  * @param ?array{id?:int|string,title?:string,breadcrumb?:string,url?:string} $sourceGalleryContext Optional Smart Gallery physical-source context.
  * @param bool $quickTagEnabled Whether the administrator quick-tag control is allowed for this photo.
  * @param list<array{id:int,name:string,slug:string}> $quickPhotoTags Direct image-tag snapshot for the photo.
+ * @param ?array<string,mixed> $overlayPresentation Current physical or Smart Gallery overlay presentation context.
  * @return string Text result for the caller.
  */
 function lightbox_image_data_attributes(
@@ -211,6 +212,7 @@ function lightbox_image_data_attributes(
     ?array $sourceGalleryContext = null,
     bool $quickTagEnabled = false,
     array $quickPhotoTags = [],
+    ?array $overlayPresentation = null,
 ): string {
     // $qualityCandidates stores only already-authorized thumbnail/media URLs with bounded source dimensions.
     $qualityCandidates = lightbox_zoom_quality_candidates(
@@ -231,6 +233,11 @@ function lightbox_image_data_attributes(
         'gallery_url' => gallery_public_url($gallery),
         'title' => $displayTitle,
         'description' => (string) ($image['description'] ?? ''),
+        'description_overlay' => \Gallery\Services\description_overlay_resolve(
+            $overlayPresentation
+                ?? ($gallery['presentation_json'] ?? null),
+            ($image['description_overlay_json'] ?? null),
+        )['config'],
         'score' => $score,
         'vote' => $vote,
         'image_width' => (int) ($image['width'] ?? 0),

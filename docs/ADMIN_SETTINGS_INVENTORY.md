@@ -160,6 +160,19 @@ Their controls depend on the selected gallery or photograph and remain
 searchable only within those contextual editors. Secret values are never copied
 into the registry; only a safe setting name and destination are indexed.
 
+Photo description overlays are also contextual editor settings. The physical
+gallery editor stores gallery presentation defaults; the photo editor stores
+only explicit per-photo field overrides. Gallery and photo values are not
+global Theme settings or searchable global registry entries. All three viewer
+modes are opt-in and default off. When several viewer modes are active, slideshow
+settings take precedence over manual fullscreen, which takes precedence over
+ordinary lightbox. Each photo field resolves independently from a photo override,
+the current presentation gallery setting, then the safe disabled/default value.
+Photo overrides use nullable `images.description_overlay_json`, introduced by
+`202612100001_photo_description_overlay.php`; `NULL` means full inheritance.
+Missing or invalid values follow the same fallback, and resetting one photo
+field restores inheritance without copying gallery values into photo records.
+
 Version 0.108 also adds optional **per-administrator** gallery creation
 defaults. SimBrief Pilot ID/name and source-content language are stored in
 `user_gallery_creation_preferences` by
@@ -291,6 +304,14 @@ defaults** disabled, the Smart Gallery uses the current global pagination,
 thumbnail-renderer, lightbox, and feature defaults. Invalid/missing override
 keys inherit those defaults. Sorting remains the Smart Gallery definition's
 existing `sort_mode`/`sort_direction`.
+
+Its optional `description_overlay` presentation member is independently
+versioned inside `presentation_json` and follows the same safe disabled default
+and per-field mode/style resolution as physical gallery presentation settings.
+It participates only when the corresponding Smart Gallery override is active;
+otherwise current presentation defaults apply. It never inherits settings from
+a physical parent placement. Per-photo overrides remain attached to the
+authorized physical photo and are resolved over the active presentation.
 
 A Smart Gallery never inherits presentation from a physical parent gallery.
 Since one virtual gallery may appear beneath several physical galleries, parent

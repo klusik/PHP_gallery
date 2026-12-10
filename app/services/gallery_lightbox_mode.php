@@ -57,6 +57,85 @@ const PRESENTATION_LINK_CODE_LENGTH = 8;
  */
 const PRESENTATION_LINK_INSERT_ATTEMPTS = 32;
 
+/** Bound one overlay body to a readable desktop-to-mobile type scale.
+ * Type: int. Units: CSS pixels. Scope: one description overlay.
+ * Consumers: description_overlay_normalize.
+ * Rationale: prevent unreadably small text and layout dominating the image.
+ */
+const DESCRIPTION_OVERLAY_SIZE_MIN = 16;
+/** Bound one overlay body to a readable desktop-to-mobile type scale.
+ * Type: int. Units: CSS pixels. Scope: one description overlay.
+ * Consumers: description_overlay_normalize.
+ * Rationale: prevent unbounded type from obscuring the photograph.
+ */
+const DESCRIPTION_OVERLAY_SIZE_MAX = 64;
+/** Restrict font weight to standard 100-step system-font weights.
+ * Type: int. Units: CSS font-weight. Scope: one description overlay.
+ * Consumers: description_overlay_normalize.
+ * Rationale: retain predictable local font rendering across supported stacks.
+ */
+const DESCRIPTION_OVERLAY_WEIGHT_MIN = 300;
+/** Restrict font weight to standard 100-step system-font weights.
+ * Type: int. Units: CSS font-weight. Scope: one description overlay.
+ * Consumers: description_overlay_normalize.
+ * Rationale: retain predictable local font rendering across supported stacks.
+ */
+const DESCRIPTION_OVERLAY_WEIGHT_MAX = 800;
+/** Restrict opacity and shadow strength to percentage values.
+ * Type: int. Units: percent. Scope: overlay text and shadow.
+ * Consumers: description_overlay_normalize.
+ * Rationale: keep transparency controls bounded and easy to understand.
+ */
+const DESCRIPTION_OVERLAY_PERCENT_MAX = 100;
+/** Bound outline thickness around overlay glyphs.
+ * Type: int. Units: CSS pixels. Scope: one description overlay.
+ * Consumers: description_overlay_normalize.
+ * Rationale: keep outlines as a restrained legibility aid.
+ */
+const DESCRIPTION_OVERLAY_OUTLINE_WIDTH_MAX = 4;
+/** Bound the soft shadow blur radius.
+ * Type: int. Units: CSS pixels. Scope: one description overlay.
+ * Consumers: description_overlay_normalize.
+ * Rationale: avoid a shadow becoming a background panel.
+ */
+const DESCRIPTION_OVERLAY_SHADOW_BLUR_MAX = 24;
+/** Use a compact but legible default overlay size.
+ * Type: int. Units: CSS pixels. Scope: new and legacy overlay documents.
+ * Consumers: description_overlay_defaults.
+ * Rationale: maintain photo dominance while remaining readable on mobile.
+ */
+const DESCRIPTION_OVERLAY_SIZE_DEFAULT = 32;
+/** Use a semibold default for contrast across local font stacks.
+ * Type: int. Units: CSS font-weight. Scope: new and legacy overlay documents.
+ * Consumers: description_overlay_defaults.
+ * Rationale: retain a restrained weight that remains readable on varied images.
+ */
+const DESCRIPTION_OVERLAY_WEIGHT_DEFAULT = 600;
+/** Keep the default text outline visually restrained.
+ * Type: int. Units: CSS pixels. Scope: new and legacy overlay documents.
+ * Consumers: description_overlay_defaults.
+ * Rationale: the default shadow supplies legibility, so the outline stays subtle.
+ */
+const DESCRIPTION_OVERLAY_OUTLINE_WIDTH_DEFAULT = 1;
+/** Use a soft shadow as the default contrast aid.
+ * Type: int. Units: CSS pixels. Scope: new and legacy overlay documents.
+ * Consumers: description_overlay_defaults.
+ * Rationale: a soft local shadow improves text contrast without a backdrop.
+ */
+const DESCRIPTION_OVERLAY_SHADOW_BLUR_DEFAULT = 8;
+/** Keep the default shadow visible but restrained.
+ * Type: int. Units: percent. Scope: new and legacy overlay documents.
+ * Consumers: description_overlay_defaults.
+ * Rationale: provide legibility on mixed imagery without opaque shadowing.
+ */
+const DESCRIPTION_OVERLAY_SHADOW_STRENGTH_DEFAULT = 45;
+/** Version the nested overlay grammar independently of gallery JSON.
+ * Type: int. Units: schema version. Scope: gallery, Smart Gallery and photo JSON.
+ * Consumers: overlay normalizers and resolvers.
+ * Rationale: future contract changes can preserve unrelated presentation fields.
+ */
+const DESCRIPTION_OVERLAY_VERSION = 1;
+
 /**
  * Validate the immutable public short-code grammar before any database work.
  * @param string $code Untrusted path, query or access-gate code.
@@ -249,10 +328,10 @@ function presentation_link_resolve(string $code, string $kind, int $galleryId): 
 /**
  * Normalize versioned defaults without changing existing gallery behavior.
  * @param array{version?:int,enabled?:bool,autoplay?:bool,music?:bool,interval?:string,
- *     transition?:string}|string|null $value Stored JSON, decoded settings,
+ *     transition?:string,description_overlay?:mixed}|string|null $value Stored JSON, decoded settings,
  *     or null for the existing enabled/music/medium defaults.
  * @return array{version:int,enabled:bool,autoplay:bool,music:bool,interval:string,
- *     transition:string} Complete bounded presentation preferences.
+ *     transition:string,description_overlay?:array<string,mixed>} Complete bounded preferences.
  */
 function gallery_presentation_normalize(array|string|null $value): array
 {
@@ -280,14 +359,255 @@ function gallery_presentation_normalize(array|string|null $value): array
             $defaults[$key] = $value[$key];
         }
     }
+    if (array_key_exists('description_overlay', $value)) {
+        $defaults['description_overlay'] = description_overlay_normalize(
+            $value['description_overlay'],
+        );
+    }
     return $defaults;
+}
+
+/**
+ * Return the safe default description overlay configuration.
+ * @return array{version:int,slideshow:bool,fullscreen:bool,lightbox:bool,
+ *     font:string,size:int,weight:int,color:string,opacity:int,position:string,
+ *     align:string,outline:bool,outline_color:string,outline_width:int,
+ *     shadow:bool,shadow_color:string,shadow_blur:int,shadow_strength:int}
+ *     Complete bounded version-one overlay settings.
+ */
+function description_overlay_defaults(): array
+{
+    return [
+        'version' => DESCRIPTION_OVERLAY_VERSION,
+        'slideshow' => false, 'fullscreen' => false,
+        'lightbox' => false, 'font' => 'sans',
+        'size' => DESCRIPTION_OVERLAY_SIZE_DEFAULT,
+        'weight' => DESCRIPTION_OVERLAY_WEIGHT_DEFAULT,
+        'color' => '#ffffff', 'opacity' => DESCRIPTION_OVERLAY_PERCENT_MAX, 'position' => 'bottom-center',
+        'align' => 'center', 'outline' => false, 'outline_color' => '#000000',
+        'outline_width' => DESCRIPTION_OVERLAY_OUTLINE_WIDTH_DEFAULT,
+        'shadow' => true, 'shadow_color' => '#000000',
+        'shadow_blur' => DESCRIPTION_OVERLAY_SHADOW_BLUR_DEFAULT,
+        'shadow_strength' => DESCRIPTION_OVERLAY_SHADOW_STRENGTH_DEFAULT,
+    ];
+}
+
+/**
+ * Normalize one version-one overlay document, using safe defaults for legacy
+ * or malformed stored data. Unknown keys never reach public markup.
+ * @param array{version?:mixed,slideshow?:mixed,fullscreen?:mixed,
+ *     lightbox?:mixed,font?:mixed,size?:mixed,weight?:mixed,color?:mixed,
+ *     opacity?:mixed,position?:mixed,align?:mixed,outline?:mixed,
+ *     outline_color?:mixed,outline_width?:mixed,shadow?:mixed,
+ *     shadow_color?:mixed,shadow_blur?:mixed,shadow_strength?:mixed,
+ *     ...<string,mixed>}|string|int|float|bool|null $value Persisted JSON text,
+ *     decoded overlay document/field map, or malformed scalar/null input.
+ * @param bool $strict Whether invalid submitted fields should be rejected.
+ * @return array{version:int,slideshow:bool,fullscreen:bool,lightbox:bool,
+ *     font:string,size:int,weight:int,color:string,opacity:int,position:string,
+ *     align:string,outline:bool,outline_color:string,outline_width:int,
+ *     shadow:bool,shadow_color:string,shadow_blur:int,shadow_strength:int}
+ *     Complete canonical configuration.
+ */
+function description_overlay_normalize(mixed $value, bool $strict = false): array
+{
+    if (is_string($value)) $value = json_decode($value, true);
+    if (!is_array($value)) {
+        if ($strict) throw new \InvalidArgumentException('Invalid overlay document.');
+        return description_overlay_defaults();
+    }
+    if (array_key_exists('version', $value)
+        && $value['version'] !== DESCRIPTION_OVERLAY_VERSION) {
+        if ($strict) throw new \InvalidArgumentException('Unsupported overlay version.');
+        return description_overlay_defaults();
+    }
+    $result = description_overlay_defaults();
+    if ($strict) {
+        foreach (array_keys($value) as $key) {
+            if (!array_key_exists($key, $result)) {
+                throw new \InvalidArgumentException('Unsupported overlay field.');
+            }
+        }
+    }
+    foreach (['slideshow', 'fullscreen', 'lightbox', 'outline', 'shadow'] as $key) {
+        if (!array_key_exists($key, $value)) continue;
+        $raw = $value[$key];
+        if ($strict && ($raw === '1' || $raw === 1)) $raw = true;
+        if ($strict && ($raw === '0' || $raw === 0)) $raw = false;
+        if (is_bool($raw)) $result[$key] = $raw;
+        elseif ($strict) throw new \InvalidArgumentException('Invalid overlay boolean.');
+    }
+    foreach (['font' => ['sans', 'serif', 'mono'],
+        'position' => ['top-left', 'top-center', 'top-right', 'bottom-left',
+            'bottom-center', 'bottom-right'],
+        'align' => ['left', 'center', 'right']] as $key => $allowed) {
+        if (is_string($value[$key] ?? null)
+            && in_array($value[$key], $allowed, true)) $result[$key] = $value[$key];
+        elseif ($strict && array_key_exists($key, $value))
+            throw new \InvalidArgumentException('Invalid overlay option.');
+    }
+    foreach ([
+        'size' => [DESCRIPTION_OVERLAY_SIZE_MIN, DESCRIPTION_OVERLAY_SIZE_MAX],
+        'weight' => [DESCRIPTION_OVERLAY_WEIGHT_MIN, DESCRIPTION_OVERLAY_WEIGHT_MAX],
+        'opacity' => [0, DESCRIPTION_OVERLAY_PERCENT_MAX],
+        'outline_width' => [0, DESCRIPTION_OVERLAY_OUTLINE_WIDTH_MAX],
+        'shadow_blur' => [0, DESCRIPTION_OVERLAY_SHADOW_BLUR_MAX],
+        'shadow_strength' => [0, DESCRIPTION_OVERLAY_PERCENT_MAX],
+    ] as $key => [$min, $max]) {
+        $number = $value[$key] ?? null;
+        if ($strict && is_string($number) && ctype_digit($number)) {
+            $number = (int) $number;
+        }
+        if (is_int($number) && $number >= $min && $number <= $max
+            && ($key !== 'weight' || $number % 100 === 0)) $result[$key] = $number;
+        elseif ($strict && array_key_exists($key, $value))
+            throw new \InvalidArgumentException('Invalid overlay number.');
+    }
+    foreach (['color', 'outline_color', 'shadow_color'] as $key) {
+        if (is_string($value[$key] ?? null)
+            && preg_match('/^#[0-9a-fA-F]{6}$/D', $value[$key])) {
+            $result[$key] = strtolower($value[$key]);
+        } elseif ($strict && array_key_exists($key, $value))
+            throw new \InvalidArgumentException('Invalid overlay color.');
+    }
+    return $result;
+}
+
+/**
+ * Normalize sparse per-photo fields; absent/null/empty values inherit.
+ * @param array{version?:mixed,fields?:array<string,mixed>,slideshow?:mixed,
+ *     fullscreen?:mixed,lightbox?:mixed,font?:mixed,size?:mixed,weight?:mixed,
+ *     color?:mixed,opacity?:mixed,position?:mixed,align?:mixed,
+ *     outline?:mixed,outline_color?:mixed,outline_width?:mixed,shadow?:mixed,
+ *     shadow_color?:mixed,shadow_blur?:mixed,shadow_strength?:mixed,
+ *     ...<string,mixed>}|string|int|float|bool|null $value Persisted JSON text,
+ *     decoded sparse override/field map, or malformed scalar/null input.
+ * @param bool $strict Whether invalid submitted fields should be rejected.
+ * @return array{version:int,fields:array{slideshow?:bool|null,
+ *     fullscreen?:bool|null,lightbox?:bool|null,font?:'sans'|'serif'|'mono'|null,
+ *     size?:int|null,weight?:int|null,color?:string|null,opacity?:int|null,
+ *     position?:'top-left'|'top-center'|'top-right'|'bottom-left'|
+ *         'bottom-center'|'bottom-right'|null,align?:'left'|'center'|'right'|null,
+ *     outline?:bool|null,outline_color?:string|null,outline_width?:int|null,
+ *     shadow?:bool|null,shadow_color?:string|null,shadow_blur?:int|null,
+ *     shadow_strength?:int|null}} Canonical sparse override.
+ * @throws InvalidArgumentException When a non-empty submitted value is invalid.
+ */
+function description_overlay_overrides_normalize(
+    mixed $value,
+    bool $strict = false,
+): array
+{
+    if (is_string($value)) {
+        $decoded = json_decode($value, true);
+        if ($strict && !is_array($decoded)) {
+            throw new \InvalidArgumentException('Invalid overlay document.');
+        }
+        $value = $decoded;
+    }
+    if (!is_array($value)) {
+        if ($strict) throw new \InvalidArgumentException('Invalid overlay document.');
+        return ['version' => DESCRIPTION_OVERLAY_VERSION, 'fields' => []];
+    }
+    if (array_key_exists('version', $value)
+        && $value['version'] !== DESCRIPTION_OVERLAY_VERSION) {
+        if ($strict) throw new \InvalidArgumentException('Unsupported overlay version.');
+        return ['version' => DESCRIPTION_OVERLAY_VERSION, 'fields' => []];
+    }
+    $fields = is_array($value['fields'] ?? null) ? $value['fields'] : $value;
+    $defaults = description_overlay_defaults();
+    $normalized = [];
+    foreach ($defaults as $key => $default) {
+        if ($key === 'version' || !array_key_exists($key, $fields)) continue;
+        $raw = $fields[$key];
+        if ($raw === null || $raw === '') { $normalized[$key] = null; continue; }
+        if (is_bool($default)) {
+            if ($raw === '1' || $raw === 1) $raw = true;
+            elseif ($raw === '0' || $raw === 0) $raw = false;
+            if (!is_bool($raw)) {
+                if ($strict) throw new \InvalidArgumentException('Invalid overlay boolean.');
+                continue;
+            }
+        } else {
+            if (is_int($default) && is_string($raw) && ctype_digit($raw)) $raw = (int) $raw;
+            $single = description_overlay_normalize([
+                'version' => DESCRIPTION_OVERLAY_VERSION,
+                $key => $raw,
+            ]);
+            if ($single[$key] !== $raw) {
+                if ($strict) throw new \InvalidArgumentException('Invalid overlay field.');
+                continue;
+            }
+            $raw = $single[$key];
+        }
+        $normalized[$key] = $raw;
+    }
+    foreach ($fields as $key => $_) {
+        if (!array_key_exists($key, $defaults) || $key === 'version') {
+            if ($strict) throw new \InvalidArgumentException('Unsupported overlay field.');
+        }
+    }
+    return [
+        'version' => DESCRIPTION_OVERLAY_VERSION,
+        'fields' => $normalized,
+    ];
+}
+
+/**
+ * Resolve photo overrides over the current gallery presentation and defaults.
+ * @param array{description_overlay?:array<string,mixed>,...<string,mixed>}|
+ *     array{version?:mixed,slideshow?:mixed,fullscreen?:mixed,lightbox?:mixed,
+ *     font?:mixed,size?:mixed,weight?:mixed,color?:mixed,opacity?:mixed,
+ *     position?:mixed,align?:mixed,outline?:mixed,outline_color?:mixed,
+ *     outline_width?:mixed,shadow?:mixed,shadow_color?:mixed,
+ *     shadow_blur?:mixed,shadow_strength?:mixed,...<string,mixed>}|
+ *     string|int|float|bool|null $presentation Persisted gallery/Smart JSON,
+ *     decoded context/document, or malformed scalar/null input.
+ * @param array{version?:mixed,fields?:array<string,mixed>,...<string,mixed>}|
+ *     array<string,mixed>|string|int|float|bool|null $photoOverrides Persisted
+ *     photo override JSON, decoded sparse field map, or malformed scalar/null input.
+ * @return array{config:array{version:int,slideshow:bool,fullscreen:bool,
+ *     lightbox:bool,font:string,size:int,weight:int,color:string,opacity:int,
+ *     position:string,align:string,outline:bool,outline_color:string,
+ *     outline_width:int,shadow:bool,shadow_color:string,shadow_blur:int,
+ *     shadow_strength:int},sources:array{slideshow:'photo'|'gallery'|'default',
+ *     fullscreen:'photo'|'gallery'|'default',lightbox:'photo'|'gallery'|'default',
+ *     font:'photo'|'gallery'|'default',size:'photo'|'gallery'|'default',
+ *     weight:'photo'|'gallery'|'default',color:'photo'|'gallery'|'default',
+ *     opacity:'photo'|'gallery'|'default',position:'photo'|'gallery'|'default',
+ *     align:'photo'|'gallery'|'default',outline:'photo'|'gallery'|'default',
+ *     outline_color:'photo'|'gallery'|'default',
+ *     outline_width:'photo'|'gallery'|'default',shadow:'photo'|'gallery'|'default',
+ *     shadow_color:'photo'|'gallery'|'default',
+ *     shadow_blur:'photo'|'gallery'|'default',
+ *     shadow_strength:'photo'|'gallery'|'default'}} Effective values and origin.
+ */
+function description_overlay_resolve(mixed $presentation, mixed $photoOverrides): array
+{
+    if (is_string($presentation)) $presentation = json_decode($presentation, true);
+    $gallery = is_array($presentation['description_overlay'] ?? null)
+        ? $presentation['description_overlay'] : $presentation;
+    $config = description_overlay_normalize($gallery);
+    $overrides = description_overlay_overrides_normalize($photoOverrides)['fields'];
+    $sources = [];
+    foreach ($config as $key => $value) {
+        if ($key === 'version') continue;
+        $photoValue = $overrides[$key] ?? null;
+        if ($photoValue !== null) { $config[$key] = $photoValue; $sources[$key] = 'photo'; }
+        elseif (is_array($gallery)
+            && ($gallery['version'] ?? null) === 1
+            && array_key_exists($key, $gallery)
+            && $gallery[$key] === $config[$key]) $sources[$key] = 'gallery';
+        else $sources[$key] = 'default';
+    }
+    return ['config' => $config, 'sources' => $sources];
 }
 
 /**
  * Resolve physical-gallery defaults from its already fetched row.
  * @param array{presentation_json?:string|null} $gallery Authorized gallery row.
  * @return array{version:int,enabled:bool,autoplay:bool,music:bool,interval:string,
- *     transition:string} Defaults without an additional public schema probe.
+ *     transition:string,description_overlay?:array<string,mixed>} Defaults without an additional public schema probe.
  */
 function gallery_presentation_settings(array $gallery): array
 {
@@ -326,6 +646,31 @@ function gallery_presentation_schema_ready(): bool
     return presentation_schema_render_available(
         presentation_gallery_settings_schema_status(),
         'gallery_presentation_render',
+    );
+}
+
+/** Return true only when photo override storage is verified present.
+ * @return bool Whether image.description_overlay_json can safely be read.
+ */
+function description_overlay_photo_schema_ready(): bool
+{
+    return presentation_schema_render_available(
+        presentation_image_description_overlay_schema_status(),
+        'description_overlay_photo_render',
+    );
+}
+
+/** Refuse an explicit photo override write unless its storage is verified.
+ * @param string $operation Stable operation name for diagnostics.
+ * @return void Returns only when the column is available.
+ * @throws PresentationSchemaUnavailableException When storage is missing/unknown.
+ */
+function description_overlay_photo_assert_writable(string $operation): void
+{
+    presentation_schema_assert_write_available(
+        presentation_image_description_overlay_schema_status(),
+        $operation,
+        t('presentation.migration'),
     );
 }
 

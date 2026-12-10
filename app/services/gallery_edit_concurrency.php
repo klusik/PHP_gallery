@@ -325,6 +325,7 @@ function gallery_edit_review_draft(array $input): array
         'gallery_presentation_music',
         'gallery_presentation_interval',
         'gallery_presentation_transition',
+        'description_overlay',
     ] as $key) {
         if (array_key_exists($key, $input)) {
             $draft[$key] = $input[$key];

@@ -124,6 +124,7 @@ use function Gallery\Services\public_render_profile_span;
 use function Gallery\Services\translation_active_language;
 use function Gallery\Services\content_localize_entities;
 use function Gallery\Services\thumbnail_sizes;
+use function Gallery\Services\thumbnail_url;
 use function Gallery\Services\admin_thumbnail_bound_slider_state;
 use function Gallery\Services\thumbnail_bound_pair_from_post;
 use function Gallery\Services\pagination_photo_thumbnail_sizes_attribute;
@@ -884,6 +885,13 @@ function smart_gallery_admin_input(): array
             ),
             'voting_enabled' => isset($_POST['presentation_voting_enabled']),
         ];
+        if (array_key_exists('presentation_description_overlay', $_POST)) {
+            $presentation['description_overlay'] =
+                \Gallery\Services\description_overlay_normalize(
+                    $_POST['presentation_description_overlay'],
+                    true,
+                );
+        }
     }
 
     return [
@@ -1125,6 +1133,9 @@ function smart_gallery_admin_editor_view_model(
             isset($presentationOverrides['breadcrumb_style'])
                 ? (string) $presentationOverrides['breadcrumb_style']
                 : null,
+            is_array($previewImages[0] ?? null)
+                ? $previewImages[0]
+                : null,
         ),
         'rules_json' => $rulesJson,
         'preview_count' => $previewCount,
@@ -1182,6 +1193,7 @@ function smart_gallery_render_editor(
  * @param bool $hasOverride Whether the Smart Gallery owns explicit presentation overrides.
  * @param ?array<string,bool> $masterStatus Site-wide capability masters that may suppress runtime behavior.
  * @param ?string $breadcrumbStyleOverride Explicit registered breadcrumb style, or null to inherit Theme.
+ * @param ?array<string,mixed> $previewImage First already-authorized preview result, if present.
  * @return array<string,mixed> Controller-prepared control state.
  */
 function smart_gallery_presentation_controls_view_model(
@@ -1189,6 +1201,7 @@ function smart_gallery_presentation_controls_view_model(
     bool $hasOverride,
     ?array $masterStatus = null,
     ?string $breadcrumbStyleOverride = null,
+    ?array $previewImage = null,
 ): array {
     $thumbnailModes = [];
     foreach (public_thumbnail_rendering_modes() as $mode) {
@@ -1249,9 +1262,30 @@ function smart_gallery_presentation_controls_view_model(
             : null,
     );
     $masterStatus ??= smart_gallery_presentation_master_status();
+    $overlayDocument = $presentation['description_overlay'] ?? null;
+    $overlayResolved = \Gallery\Services\description_overlay_resolve(
+        ['description_overlay' => $overlayDocument],
+        null,
+    );
 
     return [
         'presentation' => $presentation,
+        'description_overlay' => [
+            'ready' => true,
+            'config' => \Gallery\Services\description_overlay_normalize(
+                $overlayDocument,
+            ),
+            'baseline' => \Gallery\Services\description_overlay_defaults(),
+            'effective' => $overlayResolved['config'],
+            'overrides' => [],
+            'sources' => $overlayResolved['sources'],
+            'preview_image_url' => $previewImage !== null
+                ? thumbnail_url($previewImage, 800)
+                : '',
+            'preview_description' => (string) (
+                $previewImage['description'] ?? ''
+            ),
+        ],
         'has_override' => $hasOverride,
         'source_label' => $hasOverride
             ? t(
@@ -1493,6 +1527,7 @@ function smart_gallery_image_cards_view_model(
                     $sourceGalleryContext,
                     $quickTagEnabled,
                     $quickTags[$imageId] ?? [],
+                    $presentation,
                 ),
             );
         }
@@ -2453,6 +2488,7 @@ function cms_smart_gallery_lightbox_data(): void
             !empty($presentation['source_gallery_visible']),
             $quickTagEnabled,
             $quickTagsById[(int) $image['id']] ?? [],
+            $presentation,
         );
         if (
             is_array($viewerFavouriteStates)

@@ -222,6 +222,29 @@ function admin_edit_gallery_render_display_tab(
         ];
     }
 
+    $overlayPresentation = \Gallery\Services\description_overlay_resolve(
+        $gallery['presentation_json'] ?? null,
+        null,
+    );
+    $overlayPreviewImage = \Gallery\Services\gallery_cover_image(
+        (int) $gallery['id'],
+        false,
+    );
+    $descriptionOverlay = [
+        'ready' => \Gallery\Services\gallery_presentation_schema_ready(),
+        'config' => $overlayPresentation['config'],
+        'baseline' => $overlayPresentation['config'],
+        'effective' => $overlayPresentation['config'],
+        'overrides' => [],
+        'sources' => $overlayPresentation['sources'],
+        'preview_image_url' => $overlayPreviewImage
+            ? \Gallery\Services\thumbnail_url($overlayPreviewImage, 800)
+            : '',
+        'preview_description' => (string) (
+            $overlayPreviewImage['description'] ?? ''
+        ),
+    ];
+
     $countBadge = [
         'ready' => gallery_count_badge_schema_ready(),
         'migration_message' => t(
@@ -531,6 +554,7 @@ function admin_edit_gallery_render_display_tab(
         ],
         'gps' => $gps,
         'description_layout' => $descriptionLayout,
+        'description_overlay' => $descriptionOverlay,
         'count_badge' => $countBadge,
         'lightbox' => $lightbox,
         'breadcrumb_style' => $breadcrumbStyle,

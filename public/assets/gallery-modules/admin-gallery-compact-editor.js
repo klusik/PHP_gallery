@@ -4,7 +4,7 @@
  * File: public/assets/gallery-modules/admin-gallery-compact-editor.js
  * Module Type: Browser Module
  * Purpose: Keep compact gallery-editor controls usable in injected panels.
- * Responsibilities: Save isolated Display switches, anchor help, update language flags and copy API values.
+ * Responsibilities: Save isolated Display switches, preview description overlays, anchor help, update language flags and copy API values.
  * Author: Rudolf Klusal
  * License: MIT License
  */
@@ -13,6 +13,9 @@ import { i18nForElement } from './admin-core.js?v=20261003-scoped-i18n-v1-202612
 import { completeAdminMutation } from './admin-mutation-completion.js?v=20261021-smart-photo-tag-refresh-v1-20261203-r1';
 import { beginAdminPanelSave, acknowledgeAdminPanelSave } from './admin-panel-drafts.js?v=20261012-pdf-files-v1-20261203-r1';
 import { captureAdminPanelOwner } from './admin-panel-lifecycle.js?v=20260920-panel-lifecycle-v1';
+import {
+    renderPhotoDescriptionOverlay,
+} from './description-overlay-renderer.js?v=20261210-description-overlay-v1';
 
 /** Bound one isolated switch write without retrying an uncertain mutation.
  * Type: number. Units: milliseconds. Scope: gallery Display autosave.
@@ -319,9 +322,11 @@ export function setupAdminGalleryCompactEditor() {
     document.body.dataset.adminGalleryCompactEditorBound = '1';
 
     setupSmartAttachments();
+    setupDescriptionOverlayEditors();
     synchronizeGalleryDisplayMirrors();
     new MutationObserver(() => {
         setupSmartAttachments();
+        setupDescriptionOverlayEditors();
         synchronizeGalleryDisplayMirrors();
     }).observe(document.body, {childList: true, subtree: true});
     document.addEventListener('input', event => {
@@ -585,4 +590,121 @@ export function setupAdminGalleryCompactEditor() {
         const icon = button.querySelector('[aria-hidden="true"]');
         if (icon) icon.textContent = copied ? '✓' : '⧉';
     });
+}
+
+/**
+ * Update the editor preview through the shared public description renderer.
+ * Empty photo fields inherit their prepared effective values until saved.
+ * @return {void} Bind each mounted gallery/photo form once and refresh its preview.
+ */
+function setupDescriptionOverlayEditors() {
+    for (const root of document.querySelectorAll('[data-description-overlay-editor]')) {
+        if (root.dataset.descriptionOverlayBound === '1') continue;
+        const preview = root.querySelector('[data-description-overlay-preview]');
+        const target = root.querySelector('[data-description-overlay-target]');
+        const modeSelect = root.querySelector('[data-description-overlay-preview-mode]');
+        if (!(preview instanceof HTMLElement) || !(target instanceof HTMLElement)) continue;
+        const previewImage = preview.querySelector('img');
+        let inherited = {};
+        let baseline = {};
+        try {
+            inherited = JSON.parse(preview.dataset.descriptionOverlayConfig || '{}');
+            baseline = JSON.parse(preview.dataset.descriptionOverlayBaseline || '{}');
+        } catch { continue; }
+        root.dataset.descriptionOverlayBound = '1';
+
+        /**
+         * Compose the current controls over the prepared effective config and render.
+         * @return {void} Render the selected mode in this editor's preview stage.
+         */
+        const update = () => {
+            if (previewImage instanceof HTMLImageElement
+                && previewImage.naturalWidth > 0 && previewImage.naturalHeight > 0) {
+                const stage = preview.getBoundingClientRect();
+                const scale = Math.min(
+                    stage.width / previewImage.naturalWidth,
+                    stage.height / previewImage.naturalHeight,
+                );
+                const width = previewImage.naturalWidth * scale;
+                const height = previewImage.naturalHeight * scale;
+                target.style.inset = 'auto';
+                target.style.left = `${(stage.width - width) / 2}px`;
+                target.style.top = `${(stage.height - height) / 2}px`;
+                target.style.width = `${width}px`;
+                target.style.height = `${height}px`;
+            } else {
+                target.style.removeProperty('inset');
+                target.style.removeProperty('left');
+                target.style.removeProperty('top');
+                target.style.removeProperty('width');
+                target.style.removeProperty('height');
+            }
+            const config = {...inherited};
+            for (const control of root.querySelectorAll('[data-description-overlay-field]')) {
+                const field = control.dataset.descriptionOverlayField;
+                if (!field) continue;
+                if (control instanceof HTMLInputElement && control.type === 'checkbox') {
+                    config[field] = control.checked;
+                    continue;
+                }
+                const value = String(control.value ?? '');
+                if (value === '') {
+                    if (root.dataset.descriptionOverlayEditor === 'photo'
+                        && Object.prototype.hasOwnProperty.call(baseline, field)) {
+                        config[field] = baseline[field];
+                    }
+                    continue;
+                }
+                if (['slideshow', 'fullscreen', 'lightbox', 'outline', 'shadow'].includes(field)) {
+                    config[field] = value === '1';
+                } else if ([
+                    'size', 'weight', 'opacity', 'outline_width',
+                    'shadow_blur', 'shadow_strength',
+                ].includes(field)) {
+                    const number = Number(value);
+                    if (Number.isFinite(number)) config[field] = number;
+                } else {
+                    config[field] = value;
+                }
+            }
+            for (const dependent of root.querySelectorAll('[data-effect-dependency]')) {
+                dependent.hidden = config[dependent.dataset.effectDependency] !== true;
+            }
+            const descriptionField = root.dataset.descriptionOverlayEditor === 'photo'
+                ? root.closest('form')?.querySelector('[name="description"]')
+                : null;
+            const description = descriptionField instanceof HTMLTextAreaElement
+                ? descriptionField.value
+                : String(preview.dataset.descriptionOverlayDescription || '');
+            const mode = modeSelect instanceof HTMLSelectElement ? modeSelect.value : 'slideshow';
+            renderPhotoDescriptionOverlay(target, description, config, mode);
+            const status = root.querySelector('[data-description-overlay-status]');
+            if (status instanceof HTMLElement) {
+                status.textContent = description.trim() === ''
+                    ? String(
+                        status.dataset.emptyLabel
+                        || 'Enter a description to preview the overlay.',
+                    )
+                    : '';
+            }
+        };
+
+        root.addEventListener('input', update);
+        root.addEventListener('change', update);
+        previewImage?.addEventListener('load', update);
+        if (typeof ResizeObserver === 'function') {
+            new ResizeObserver(update).observe(preview);
+        }
+        root.closest('form')?.querySelector('[name="description"]')
+            ?.addEventListener('input', update);
+        modeSelect?.addEventListener('change', update);
+        root.querySelector('[data-description-overlay-reset]')?.addEventListener('click', () => {
+            for (const control of root.querySelectorAll('[data-description-overlay-field]')) {
+                if (control instanceof HTMLInputElement) control.value = '';
+                else if (control instanceof HTMLSelectElement) control.value = '';
+            }
+            update();
+        });
+        update();
+    }
 }

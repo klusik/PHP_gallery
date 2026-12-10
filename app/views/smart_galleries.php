@@ -857,6 +857,13 @@ function view_render_smart_gallery_presentation_controls(array $viewModel): void
                 . '</p>';
     }
     echo '</div>';
+    $overlay = (array) ($viewModel['description_overlay'] ?? []);
+    if (!empty($overlay['ready'])) {
+        view_render_admin_description_overlay_editor(
+            ['description_overlay' => $overlay],
+            'smart',
+        );
+    }
     echo '</div></fieldset>';
 }
 

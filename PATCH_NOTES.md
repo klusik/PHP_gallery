@@ -1,5 +1,58 @@
 # Patch notes
 
+## Version 1.12.0
+
+Added configurable photo description overlays to the web gallery. Existing
+photo descriptions can appear directly over the photograph during slideshows,
+manual fullscreen, and ordinary lightbox viewing.
+
+### Highlights
+
+#### Photo description overlays
+
+- Added independent switches for slideshow, fullscreen, and lightbox. All three
+  modes start disabled. [#500](https://github.com/klusik/PHP_gallery/issues/500)
+  [PR #501](https://github.com/klusik/PHP_gallery/pull/501)
+- Added live previews in the existing editors and controls for text placement,
+  alignment, and typography, including optional soft shadows and outlines.
+- Added individual and all-fields resets for photo overrides. Each inherited
+  field follows the gallery currently presenting the photo, including a Smart
+  Gallery.
+
+### Technical Details
+
+#### Frontend
+
+- Shared the same renderer between the Admin preview and the public viewer.
+  The viewer binds plain text to the displayed photo generation and preserves
+  access to the full description through the existing Help panel.
+
+#### Database
+
+- Retained gallery settings in the existing presentation JSON. Added
+  `202612100001_photo_description_overlay.php` to store sparse per-photo
+  overrides in a nullable `images.description_overlay_json` column. Legacy
+  reads use safe defaults. Writes to photo overlay settings require verified
+  storage and report a pending migration or unavailable schema.
+
+#### Tests
+
+- Added contract tests for inheritance, explicit disablement, reset, invalid
+  data, and serialization. Added Chromium coverage for the Admin preview,
+  public viewer modes, photo identity, and safe plain-text rendering.
+
+### User Impact
+
+#### For visitors
+
+- Enabled galleries can show captions on the photo itself. Long descriptions
+  remain available in the viewer's Help panel.
+
+#### For administrators
+
+- Configure captions from the existing gallery and photo editors, and preview
+  the styling before saving.
+
 ## Version 1.11.7
 
 Improved **Advanced maintenance diagnostics** in Admin Logs so administrators

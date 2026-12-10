@@ -66,7 +66,7 @@
 
 % Utgåvemetadata finns här så att en utgåveuppdatering kräver en enda
 % versionsändring.
-\newcommand{\version}{1.11.7}
+\newcommand{\version}{1.12.0}
 \newcommand{\manualdate}{10~december~2026}
 
 \hypersetup{
@@ -848,6 +848,28 @@ sparande bevarar utkast och blockerar hela formuläret tills den aktuella
 redigeraren granskats. Hjälpen öppnas bredvid frågetecknet; exempel på
 brödsmulor ligger kvar i en utfällbar sektion.
 Flygrutttext finns kvar bredvid SimBrief under \ui{Identitet}.
+
+\subsubsection{Överlägg för fotobeskrivning}
+
+Galleriredigerarens inställningar under \ui{Visning} innehåller
+\ui{Överlägg för beskrivning}.
+Det kan aktiveras separat för bildspel, manuellt helskärmsläge och vanlig
+ljuslåda; alla tre lägen är avstängda som standard. I fotoredigeraren kan
+överlägget ärvas, visas eller döljas, och enskilda stilfält kan åsidosättas.
+Typsnitt, storlek, vikt, textfärg, opacitet, position och justering kan väljas.
+Vit text med mjuk mörk skugga är standard; kontur är avstängd.
+Kontur och mjuk skugga är valfria
+kontrastförbättringar. Välj mellan vänster, mitten och höger upptill eller
+nedtill; standardläget är nedtill i mitten. Välj Ärv för att återställa ett
+fotofält till ärvda värden; Återställ fotoöverskrivningar tar bort alla egna
+fotovärden.
+Oförändrade fält ärvs från den aktiva galleriresentationen. Bildspel har
+företräde framför helskärm, som har företräde framför vanlig ljuslåda. Den
+befintliga fotobeskrivningen visas som genomskinlig text ovanpå bilden; en tom
+beskrivning ger inget överlägg. Förhandsvisningen i redigeraren visar resultatet
+för det valda fotot.
+Besökare kan öppna kontrollpanelen med \ui{?} i visningsverktygsfältet och läsa
+hela fotobeskrivningen där; överlägget döljs tillfälligt.
 
 I~\ui{Admin > Funktioner} är \ui{Galleriernas PDF-dokument}
 och~\ui{Gallerimusik} separata reglage. Båda är på för nya och~uppdaterade

@@ -1,5 +1,32 @@
 # Browser lifecycle ownership
 
+## Photo description overlay lifecycle
+
+The shared lightbox renders the existing photo description as a transparent,
+non-interactive text layer. Empty descriptions produce no layer. Text is
+inserted through safe text APIs and keeps meaningful line breaks; the overlay
+does not replace the existing metadata description surface or intercept viewer
+input. Style values come from the normalized, bounded configuration and are
+applied through allowlisted semantic classes/variables.
+
+When an overlay is visible, the viewer's `?` Help control exposes the complete
+current photo description in the Controls panel. Opening that panel temporarily
+removes the image overlay and makes the existing in-viewer description
+visually hidden, avoiding duplicate captions while keeping the full text
+available for long descriptions. Closing Help restores the overlay for the
+current photo and mode.
+
+Gallery presentation can opt in independently for slideshow, manual fullscreen,
+and ordinary lightbox; all are disabled by default. When modes overlap,
+slideshow wins, followed by manual fullscreen, then ordinary lightbox. The
+shared viewer resolves this against the current mode on each transition. Each
+field uses an explicit photo override first, then the active presentation
+gallery setting, then the safe default. A sparse photo document preserves
+inheritance and explicit false values. The overlay follows the current image
+identity/generation and existing transition lifecycle, so stale descriptions do
+not appear during navigation, quality promotion, close/reopen, or asynchronous
+metadata updates. It adds no image request or slideshow timer.
+
 ## Lightbox navigation transaction
 
 Active-image content detection is synchronous and bounded inside the guarded

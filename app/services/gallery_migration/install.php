@@ -780,6 +780,28 @@ function gallery_migration_upsert_image_metadata(
         'thumbnail_min_size' => $imageManifest['thumbnail_min_size'] ?? null,
         'thumbnail_max_size' => $imageManifest['thumbnail_max_size'] ?? null,
     ];
+    if (array_key_exists('description_overlay_json', $imageManifest)) {
+        $storedOverlay = $imageManifest['description_overlay_json'];
+        if ($storedOverlay === null || $storedOverlay === '') {
+            $base['description_overlay_json'] = null;
+        } elseif (is_string($storedOverlay)) {
+            $normalizedOverlay = \Gallery\Services\description_overlay_overrides_normalize(
+                $storedOverlay,
+                true,
+            );
+            $hasOverrides = count(array_filter(
+                $normalizedOverlay['fields'],
+                static fn(mixed $value): bool => $value !== null,
+            )) > 0;
+            $base['description_overlay_json'] = $hasOverrides
+                ? json_encode($normalizedOverlay, JSON_THROW_ON_ERROR)
+                : null;
+        } else {
+            throw new RuntimeException(
+                'Imported photo description overlay metadata is invalid.',
+            );
+        }
+    }
 
     $columns = [];
     foreach ($base as $column => $value) {

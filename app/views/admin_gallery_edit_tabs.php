@@ -1094,6 +1094,10 @@ function view_render_admin_gallery_display_tab(array $viewModel): void
     }
     echo '</section>';
 
+    if (!empty($viewModel['description_overlay']['ready'])) {
+        view_render_admin_description_overlay_editor($viewModel, 'gallery');
+    }
+
     echo '<section class="admin-display-group"><h3>'
         . e(t('admin.gallery_editor.display_gallery_cards', 'Gallery cards'))
         . '</h3>';

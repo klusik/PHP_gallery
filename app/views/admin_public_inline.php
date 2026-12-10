@@ -255,6 +255,9 @@ function view_render_admin_edit_image(array $viewModel): void
             . '<textarea name="description" data-openai-description-textarea>'
             . e((string) ($image['description'] ?? ''))
             . '</textarea></label>';
+    if (!empty($viewModel['description_overlay']['ready'])) {
+        view_render_admin_description_overlay_editor($viewModel, 'photo');
+    }
     $formModel = is_array($viewModel['form_model'] ?? null)
         ? $viewModel['form_model']
         : [];

@@ -214,6 +214,8 @@
     display: grid;
     gap: 0.15rem;
     max-width: min(32rem, calc(100vw - 2rem));
+    max-height: min(42vh, 18rem);
+    overflow-y: auto;
     padding: 0.45rem 0.7rem;
     border: 1px solid rgba(255, 253, 248, 0.16);
     border-radius: var(--radius, 16px);
@@ -231,6 +233,21 @@
 
 .lightbox-help-panel strong {
     color: #fffdf8;
+}
+.lightbox-help-description {
+    display: grid;
+    gap: 0.18rem;
+    padding-top: 0.35rem;
+    border-top: 1px solid rgba(255, 253, 248, 0.16);
+    text-align: left;
+}
+.lightbox-help-description[hidden] {
+    display: none !important;
+}
+.lightbox-help-description p {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
 .lightbox.is-fullscreen:not(.is-mobile-fullscreen) .lightbox-meta {
@@ -466,6 +483,130 @@
     grid-area: 1 / 1;
     user-select: none;
     -webkit-user-drag: none;
+}
+
+/* Shared by public viewing and the authorized editor preview. The surface is
+   the fitted photo frame, so the transparent text layer follows the photograph
+   during pan while never intercepting viewer gestures. */
+.description-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: grid;
+    padding: max(1rem, env(safe-area-inset-top))
+        max(1rem, env(safe-area-inset-right))
+        max(1rem, env(safe-area-inset-bottom))
+        max(1rem, env(safe-area-inset-left));
+    pointer-events: none;
+    user-select: none;
+}
+.description-overlay[hidden] {
+    display: none !important;
+}
+.description-overlay[data-position^="top"] {
+    align-items: start;
+}
+.description-overlay[data-position^="bottom"] {
+    align-items: end;
+}
+.description-overlay[data-position$="left"] {
+    justify-items: start;
+}
+.description-overlay[data-position$="center"] {
+    justify-items: center;
+}
+.description-overlay[data-position$="right"] {
+    justify-items: end;
+}
+.description-overlay-text {
+    display: block;
+    max-width: min(92%, 52rem);
+    max-height: min(60%, 15rem);
+    overflow: hidden;
+    color: var(--description-overlay-color, #fff);
+    opacity: var(--description-overlay-opacity, 1);
+    font-family: system-ui, sans-serif;
+    font-size: clamp(16px, var(--description-overlay-size, 32px), 64px);
+    font-size: clamp(16px, min(var(--description-overlay-size, 32px), 6vw), 64px);
+    font-weight: var(--description-overlay-weight, 600);
+    line-height: 1.2;
+    text-align: center;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+    -webkit-text-stroke: 0;
+    text-shadow: none;
+}
+.description-overlay[data-font="serif"] .description-overlay-text {
+    font-family: Georgia, "Times New Roman", serif;
+}
+.description-overlay[data-font="mono"] .description-overlay-text {
+    font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+}
+.description-overlay[data-align="left"] .description-overlay-text { text-align: left; }
+.description-overlay[data-align="center"] .description-overlay-text { text-align: center; }
+.description-overlay[data-align="right"] .description-overlay-text { text-align: right; }
+.description-overlay.is-outline-enabled .description-overlay-text {
+    -webkit-text-stroke: var(--description-overlay-outline-width, 1px)
+        var(--description-overlay-outline-color, #000);
+    text-shadow:
+        calc(var(--description-overlay-outline-width, 1px) * -1) 0
+            var(--description-overlay-outline-color, #000),
+        var(--description-overlay-outline-width, 1px) 0
+            var(--description-overlay-outline-color, #000),
+        0 calc(var(--description-overlay-outline-width, 1px) * -1)
+            var(--description-overlay-outline-color, #000),
+        0 var(--description-overlay-outline-width, 1px)
+            var(--description-overlay-outline-color, #000);
+}
+.description-overlay.is-shadow-enabled .description-overlay-text {
+    text-shadow: 0 2px var(--description-overlay-shadow-blur, 8px)
+        var(--description-overlay-shadow-color, #000);
+    text-shadow: 0 2px var(--description-overlay-shadow-blur, 8px)
+        color-mix(in srgb, var(--description-overlay-shadow-color, #000)
+            calc(var(--description-overlay-shadow-strength, 0.45) * 100%), transparent);
+}
+.description-overlay.is-outline-enabled.is-shadow-enabled .description-overlay-text {
+    text-shadow:
+        calc(var(--description-overlay-outline-width, 1px) * -1) 0
+            var(--description-overlay-outline-color, #000),
+        var(--description-overlay-outline-width, 1px) 0
+            var(--description-overlay-outline-color, #000),
+        0 calc(var(--description-overlay-outline-width, 1px) * -1)
+            var(--description-overlay-outline-color, #000),
+        0 var(--description-overlay-outline-width, 1px)
+            var(--description-overlay-outline-color, #000),
+        0 2px var(--description-overlay-shadow-blur, 8px)
+            color-mix(in srgb, var(--description-overlay-shadow-color, #000)
+                calc(var(--description-overlay-shadow-strength, 0.45) * 100%), transparent);
+}
+.lightbox:is(.is-fullscreen, .is-mobile-fullscreen) .description-overlay[data-position^="bottom"] {
+    padding-bottom: max(4.5rem, env(safe-area-inset-bottom));
+}
+.lightbox:is(.is-fullscreen, .is-mobile-fullscreen) .description-overlay[data-position^="top"] {
+    padding-top: max(4.5rem, env(safe-area-inset-top));
+}
+.lightbox-description.is-description-visually-hidden {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+}
+@media (max-height: 500px) {
+    .lightbox:is(.is-fullscreen, .is-mobile-fullscreen) .description-overlay[data-position^="bottom"] {
+        padding-bottom: max(2.5rem, env(safe-area-inset-bottom));
+    }
+    .lightbox:is(.is-fullscreen, .is-mobile-fullscreen) .description-overlay[data-position^="top"] {
+        padding-top: max(2.5rem, env(safe-area-inset-top));
+    }
+    .description-overlay-text {
+        max-height: min(60%, 15rem);
+    }
 }
 
 .lightbox.is-zoomed .lightbox-stage-link {

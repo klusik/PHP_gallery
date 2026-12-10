@@ -132,6 +132,7 @@ function cms_release_gallery_lightbox_session_lock(): void
  * @param bool $includeSourceGalleryContext Whether physical-source context should be exposed to the lightbox UI.
  * @param bool $quickTagEnabled Whether the active administrator may quick-tag this source image.
  * @param list<array{id:int,name:string,slug:string}> $quickPhotoTags Direct image-tag snapshot for this source image.
+ * @param ?array<string,mixed> $overlayPresentation Current physical or Smart Gallery overlay presentation context.
  * @return array{id:int,index:int,gallery_id:int,full_src:string,preview_src:string,quality_sources:list<array{src:string,width:int,height:int,kind:string}>,page_url:string,gallery_url:string,title:string,description:string,score:int,user_vote:int,width:int,height:int,map_point:?array{lat:float,lng:float},voting_allowed:bool,vote_form_html:string,source_gallery_id?:int,source_gallery_title?:string,source_gallery_breadcrumb?:string,source_gallery_url?:string,quick_tag_enabled:bool,quick_photo_tags:list<array{id:int,name:string,slug:string}>} JSON-ready item payload.
  */
 function gallery_lightbox_json_item(
@@ -144,6 +145,7 @@ function gallery_lightbox_json_item(
     bool $includeSourceGalleryContext = false,
     bool $quickTagEnabled = false,
     array $quickPhotoTags = [],
+    ?array $overlayPresentation = null,
 ): array {
     $thumbnailBundle = public_render_profile_with_thumbnail_purpose('lazy lightbox bundle discovery', static fn(): array => thumbnail_bundle(
         $image,
@@ -182,6 +184,11 @@ function gallery_lightbox_json_item(
         'gallery_url' => gallery_public_url($gallery),
         'title' => public_image_display_title($image, $gallery),
         'description' => (string) ($image['description'] ?? ''),
+        'description_overlay' => \Gallery\Services\description_overlay_resolve(
+            $overlayPresentation
+                ?? ($gallery['presentation_json'] ?? null),
+            $image['description_overlay_json'] ?? null,
+        )['config'],
         'score' => $score,
         'user_vote' => $vote,
         'width' => (int) ($image['width'] ?? 0),
