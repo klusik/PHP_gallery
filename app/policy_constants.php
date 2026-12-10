@@ -460,6 +460,22 @@ const RUNTIME_SUPPORT_SCHEDULE = [
 const ADMIN_LOG_GROUP_MEMBER_PAGE_SIZE = 50;
 
 /**
+ * Maximum raw payload fetched for one bounded log export row.
+ * @var int
+ * Units: UTF-8 bytes. Scope: one complete export source row, including the small-group clipboard path.
+ * Consumers: Admin log models and resumable export jobs. Rationale: refuse oversized rows before hydrating their LONGTEXT payloads. Value: 65536 bytes.
+ */
+const ADMIN_LOG_EXPORT_MAX_SOURCE_ROW_BYTES = 65536;
+
+/**
+ * Maximum encoded text for one synchronous selected-group clipboard copy.
+ * @var int
+ * Units: UTF-8 bytes. Scope: one complete selected-group clipboard response.
+ * Consumers: logs service. Rationale: keep common small groups convenient while larger exports use resumable jobs. Value: 1048576 bytes.
+ */
+const ADMIN_LOG_GROUP_CLIPBOARD_MAX_BYTES = 1048576;
+
+/**
  * Default keyset batch for bounded streamed CSV/JSON exports.
  * @var int
  * Units: rows. Scope: log export APIs. Consumers: logs service.

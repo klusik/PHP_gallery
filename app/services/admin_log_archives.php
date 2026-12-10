@@ -90,6 +90,37 @@ const ADMIN_LOG_ARCHIVE_INTERVAL_SECONDS = 86400;
 const ADMIN_LOG_ARCHIVE_MAINTENANCE_SLICE_SECONDS = 5.0;
 
 /**
+ * Reserve a bounded tail of an archive opportunity for verified-checkpoint
+ * continuation after the orphan scanner has made safe progress.
+ * Type: float. Units: seconds. Scope: one maintenance request with a verified
+ * active archive checkpoint and incomplete, error-free orphan cleanup.
+ * Consumers: orphan scan deadline and verify/publish continuation deadline.
+ * Rationale: let both owners advance without extending the existing five-second
+ * request budget or admitting another segment while inventory is incomplete.
+ */
+const ADMIN_LOG_ARCHIVE_CLEANUP_CONTINUATION_RESERVE_SECONDS = 1.0;
+
+/**
+ * Require useful time for both the orphan scan and its reserved continuation.
+ * Type: float. Units: seconds. Scope: selection of the split archive slice.
+ * Consumers: maintenance entrypoint before orphan inventory begins.
+ * Rationale: below two one-second windows, give the remaining time to cleanup
+ * alone rather than repeatedly starving either bounded owner with tiny slices.
+ */
+const ADMIN_LOG_ARCHIVE_SPLIT_SLICE_MINIMUM_SECONDS = 2.0;
+
+/**
+ * Require repeated archive opportunities without checkpoint progress before
+ * labelling the active job stalled in Admin diagnostics.
+ * Type: integer. Units: eligible archive attempts. Scope: one active archive
+ * date after orphan cleanup has stopped blocking its worker.
+ * Consumers: persisted no-progress counter and diagnostic status projection.
+ * Rationale: three due owner attempts distinguish a repeated stall from a
+ * single shared-host delay or transient no-op opportunity.
+ */
+const ADMIN_LOG_ARCHIVE_STALLED_ATTEMPT_THRESHOLD = 3;
+
+/**
  * Retry soon when eligible archive backlog remains after a bounded slice.
  * Type: integer. Units: seconds before retry.
  * Scope: Admin log archive scheduler after incomplete progress.
@@ -1671,21 +1702,153 @@ function admin_log_archive_schedule_after_result(
     }
     $state['next_run_at'] = $nextRun;
     $state['last_result'] = $result;
-    if (isset($result['reconciled_rows']) || isset($result['confirmed_rows'])) {
-        $state['last_segment_progress'] = array_intersect_key($result, array_flip([
-            'archive_date', 'confirmed_rows', 'total_rows', 'reconciled_rows', 'active_work_bytes',
-        ]));
+    $archiveResult = is_array($result['archive_continuation'] ?? null)
+        ? $result['archive_continuation']
+        : (isset($result['worker_state']) ? $result : []);
+    $recoveredPublication = false;
+    if ($archiveResult !== []
+        && !empty($archiveResult['archive_recovered_publication'])) {
+        $attempt = is_array($state['segment_attempt'] ?? null)
+            ? $state['segment_attempt']
+            : [];
+        $startedAt = max(0, (int) ($attempt['started_at'] ?? 0));
+        $publishedAt = strtotime((string) (
+            $archiveResult['published_at'] ?? ''
+        ));
+        $recoveredPublication = ($attempt['date'] ?? null)
+                === ($archiveResult['archive_date'] ?? null)
+            && $startedAt > 0
+            && $startedAt === (int) (
+                $archiveResult['archive_attempt_started_at'] ?? 0
+            )
+            && is_int($publishedAt)
+            && $publishedAt >= $startedAt;
+        if ($recoveredPublication) {
+            unset($state['segment_attempt']);
+        }
     }
-    if (!empty($result['archive_created']) || ($result['worker_state'] ?? '') === 'published') {
+    if ($archiveResult !== []) {
+        $archive = is_array($state['archive'] ?? null)
+            ? $state['archive']
+            : [];
+        $progress = array_intersect_key($archiveResult, array_flip([
+            'archive_date', 'worker_state', 'confirmed_rows', 'verified_rows',
+            'total_rows', 'reconciled_rows', 'publication_hash_cursor',
+        ]));
+        $archive['last_attempt_at'] = now_sql();
+        $archive['last_step_at'] = $archive['last_attempt_at'];
+        if (!empty($archiveResult['ok']) && empty($archiveResult['busy'])) {
+            $archive['last_success_at'] = $archive['last_attempt_at'];
+        }
+        $archive['phase'] = (string) ($archiveResult['worker_state'] ?? '');
+        $archive['date'] = (string) ($archiveResult['archive_date'] ?? '');
+        $archive['progress'] = $progress;
+        if ($progress !== (array) ($archive['last_progress'] ?? [])) {
+            $archive['last_progress_at'] = $archive['last_attempt_at'];
+            $archive['last_progress'] = $progress;
+            $archive['no_progress_attempts'] = 0;
+        } else {
+            $archive['no_progress_attempts'] = max(
+                0,
+                (int) ($archive['no_progress_attempts'] ?? 0),
+            ) + 1;
+        }
+        if (!empty($archiveResult['archive_created'])
+            || !empty($archiveResult['published'])
+            || $recoveredPublication) {
+            $archive['last_published_at'] = (string) (
+                $archiveResult['published_at'] ?? $archive['last_attempt_at']
+            );
+            $archive['last_published_date'] = $archive['date'];
+            $archive['last_published_rows'] = max(
+                0,
+                (int) ($progress['total_rows']
+                    ?? $progress['confirmed_rows'] ?? 0),
+            );
+        }
+        if (!empty($archiveResult['busy'])) {
+            $archive['retry_reason'] = 'archive_workspace_busy';
+        } elseif (empty($archiveResult['ok'])) {
+            $archive['retry_reason'] = (string) (
+                $archiveResult['reason']
+                    ?? $archiveResult['safe_reason']
+                    ?? 'archive_step_deferred'
+            );
+        } else {
+            unset($archive['retry_reason']);
+        }
+        $state['archive'] = $archive;
+        $catchUp = is_array($state['archive_catch_up'] ?? null)
+            ? $state['archive_catch_up']
+            : [
+                'started_at' => now_sql(),
+                'published_archives' => 0,
+                'published_rows' => 0,
+                'last_date' => '',
+            ];
+        if (!empty($archiveResult['archive_created'])
+            || $recoveredPublication) {
+            $publishedDate = (string) ($archiveResult['archive_date'] ?? '');
+            if (admin_log_archive_valid_date($publishedDate)
+                && $publishedDate !== ($catchUp['last_date'] ?? '')) {
+                $catchUp['published_archives'] = max(
+                    0,
+                    (int) ($catchUp['published_archives'] ?? 0),
+                ) + 1;
+                $catchUp['published_rows'] = max(
+                    0,
+                    (int) ($catchUp['published_rows'] ?? 0),
+                ) + max(
+                    0,
+                    (int) ($archiveResult['total_rows']
+                        ?? $archiveResult['confirmed_rows'] ?? 0),
+                );
+                $catchUp['last_date'] = $publishedDate;
+                $catchUp['last_published_at'] = (string) (
+                    $archiveResult['published_at'] ?? now_sql()
+                );
+            }
+        }
+        $state['archive_catch_up'] = $catchUp;
+    } elseif (($result['reason'] ?? '') === 'caught_up') {
+        $archive = is_array($state['archive'] ?? null)
+            ? $state['archive']
+            : [];
+        $archive['phase'] = 'caught_up';
+        $archive['no_progress_attempts'] = 0;
+        unset($archive['retry_reason']);
+        $state['archive'] = $archive;
+        if (is_array($state['archive_catch_up'] ?? null)) {
+            $state['last_archive_catch_up'] = $state['archive_catch_up'] + [
+                'completed_at' => now_sql(),
+            ];
+            unset($state['archive_catch_up']);
+        }
+    }
+    $segmentProgress = $archiveResult !== [] ? $archiveResult : $result;
+    if (isset($segmentProgress['reconciled_rows'])
+        || isset($segmentProgress['confirmed_rows'])) {
+        $state['last_segment_progress'] = array_intersect_key(
+            $segmentProgress,
+            array_flip([
+                'archive_date', 'worker_state', 'confirmed_rows',
+                'verified_rows', 'total_rows', 'reconciled_rows',
+                'active_work_bytes', 'publication_hash_cursor',
+            ]),
+        );
+    }
+    $archivePublished = !empty($archiveResult['archive_created'])
+        || ($archiveResult['worker_state'] ?? '') === 'published';
+    if ($archivePublished) {
         $dates = (array) ($state['recent_published_dates'] ?? []);
-        $date = (string) ($result['archive_date'] ?? '');
+        $date = (string) ($archiveResult['archive_date'] ?? '');
         if (admin_log_archive_valid_date($date)) {
             $dates[] = $date;
             $dates = array_values(array_unique($dates));
             rsort($dates, SORT_STRING);
             $state['recent_published_dates'] = array_slice($dates, 0, ADMIN_LOG_ARCHIVE_INDEX_DAYS);
             $catalog = admin_log_archive_catalog_current($state);
-            if ($catalog !== [] && !empty($result['archive_created'])) {
+            if ($catalog !== [] && !empty($archiveResult['archive_created'])) {
                 // A new publication can change a day the cursor already passed.
                 // Keep its links visible while discovery refreshes storage totals.
                 $knownDates = array_values(array_unique(array_merge(
@@ -1707,11 +1870,12 @@ function admin_log_archive_schedule_after_result(
                     'segment_bytes' => null,
                 ]);
             }
-            if (!empty($result['archive_created']) && !empty($result['published_segment_count'])) {
+            if (!empty($archiveResult['archive_created'])
+                && !empty($archiveResult['published_segment_count'])) {
                 $recent = (array) ($state['recent_segmented_publications'] ?? []);
                 $recent[$date] = [
-                    'count' => (int) $result['published_segment_count'],
-                    'bytes' => (int) ($result['published_zip_bytes'] ?? 0),
+                    'count' => (int) $archiveResult['published_segment_count'],
+                    'bytes' => (int) ($archiveResult['published_zip_bytes'] ?? 0),
                 ];
                 $state['recent_segmented_publications'] = array_slice($recent, -ADMIN_LOG_ARCHIVE_INDEX_DAYS, null, true);
             }
@@ -1742,6 +1906,40 @@ function admin_log_archive_schedule_after_result(
     ) {
         admin_log_incident_recover('admin_log.archive_maintenance_failed');
     }
+}
+
+/**
+ * Read an eligible existing verification checkpoint without creating a job.
+ *
+ * @param int $retentionDays Current live-log retention setting.
+ * @return array{date:string,snapshot:array<string,mixed>}|null An existing
+ *     verifying/verified checkpoint still within archive retention, or null.
+ */
+function admin_log_archive_verified_checkpoint(
+    int $retentionDays,
+): ?array {
+    if ($retentionDays <= 0
+        || admin_log_archive_retention_mode() !== 'archive') {
+        return null;
+    }
+    $workspace = admin_log_archive_job_workspace();
+    if (!is_dir($workspace) || is_link($workspace)
+        || realpath($workspace) !== $workspace) {
+        return null;
+    }
+    $checkpoint = admin_log_archive_job_read_state($workspace);
+    $snapshot = is_array($checkpoint['snapshot'] ?? null)
+        ? $checkpoint['snapshot']
+        : [];
+    $date = (string) ($checkpoint['date'] ?? '');
+    if (!in_array($checkpoint['phase'] ?? '', ['verifying', 'verified'], true)
+        || !admin_log_archive_valid_date($date)
+        || ($snapshot['date'] ?? '') !== $date
+        || admin_log_archive_day_bounds($date)['end']
+            > admin_log_archive_eligible_before($retentionDays)) {
+        return null;
+    }
+    return ['date' => $date, 'snapshot' => $snapshot];
 }
 
 /**
@@ -1784,10 +1982,32 @@ function admin_log_archive_drain_orphans(float $deadline, bool $force): ?array
     // Recheck the directory from a clean cursor after mutations, including
     // reordering of directory entries that cannot be observed by a read offset.
     $verifyAfterRemoval = $complete && $sweepErrors === 0 && $sweepRemoved > 0;
+    $cleanupPhase = (string) ($cleanup['phase'] ?? 'unknown');
+    $cleanupSafe = $sweepErrors === 0
+        && (in_array($cleanupPhase, ['scan', 'catalog_restart'], true)
+            || $verifyAfterRemoval);
+    $cleanupCursor = is_array($cleanup['cursor'] ?? null)
+        ? $cleanup['cursor']
+        : [];
+    $cleanupProgress = [
+        'phase' => (string) ($cleanup['phase'] ?? 'unknown'),
+        'year_index' => max(0, (int) ($cleanupCursor['year_index'] ?? 0)),
+        'month_index' => max(0, (int) ($cleanupCursor['month_index'] ?? 0)),
+        'entry_index' => max(0, (int) ($cleanupCursor['entry_index'] ?? 0)),
+        'removed_files' => (int) ($prior['removed_files'] ?? 0) + $removed,
+    ];
+    $cleanupLastProgressAt = (string) ($prior['last_progress_at'] ?? '');
+    if ($cleanupProgress !== (array) ($prior['last_progress'] ?? [])) {
+        $cleanupLastProgressAt = now_sql();
+    }
     $state['orphan_cleanup'] = [
-        'phase' => $verifyAfterRemoval ? 'verifying_cleanup' : (string) ($cleanup['phase'] ?? 'unknown'),
+        'phase' => $verifyAfterRemoval ? 'verifying_cleanup' : $cleanupPhase,
         'cursor' => $complete ? null : $cleanup['cursor'],
         'inventory' => is_array($cleanup['inventory'] ?? null) ? $cleanup['inventory'] : [],
+        'last_attempt_at' => now_sql(),
+        'last_progress_at' => $cleanupLastProgressAt,
+        'last_progress' => $cleanupProgress,
+        'retry_reason' => $cleanupSafe ? '' : 'orphan_cleanup_blocked',
         'sweep_errors' => $sweepErrors,
         'sweep_removed' => $sweepRemoved,
         'last_cleanup_at' => empty($cleanup['removed']) ? ($prior['last_cleanup_at'] ?? null) : now_sql(),
@@ -1807,11 +2027,93 @@ function admin_log_archive_drain_orphans(float $deadline, bool $force): ?array
         return null;
     }
     return [
-        'ok' => !$complete || $sweepErrors === 0,
+        'ok' => $cleanupSafe,
         'busy' => false,
         'enabled' => true,
         'has_more' => !$complete || $verifyAfterRemoval || $sweepErrors > 0,
-        'reason' => $complete && !$verifyAfterRemoval ? 'orphan_cleanup_blocked' : 'orphan_cleanup_progress',
+        'cleanup_errors' => $sweepErrors,
+        'safe_to_continue_existing_archive' => $cleanupSafe,
+        'reason' => !$cleanupSafe
+            ? 'orphan_cleanup_blocked'
+            : 'orphan_cleanup_progress',
+    ];
+}
+
+/**
+ * Continue only an existing verified-prefix checkpoint while safe cleanup scans.
+ *
+ * This narrow path cannot admit a snapshot, write a segment, or delete live rows.
+ * The worker rechecks the exact durable phase while holding its workspace lock.
+ *
+ * @param array<string,mixed> $cleanup Incomplete orphan-cleanup receipt from the
+ *     current maintenance opportunity.
+ * @param int $retentionDays Current positive archive-retention choice.
+ * @param float $deadline Absolute microtime deadline for bounded work.
+ * @return array<string,mixed>|null Verified or published checkpoint result, or
+ *     null when the cleanup status or existing job phase does not qualify.
+ */
+function admin_log_archive_continue_verified_checkpoint(
+    array $cleanup,
+    int $retentionDays,
+    float $deadline,
+): ?array {
+    if (empty($cleanup['safe_to_continue_existing_archive'])
+        || ($cleanup['reason'] ?? '') !== 'orphan_cleanup_progress'
+        || microtime(true) >= $deadline) {
+        return null;
+    }
+    $checkpoint = admin_log_archive_verified_checkpoint($retentionDays);
+    if ($checkpoint === null) {
+        return null;
+    }
+    $snapshot = $checkpoint['snapshot'];
+    $date = $checkpoint['date'];
+    $step = admin_log_archive_job_run_slice([
+        'continuation_mode' => 'verify_publish_only',
+        'deadline' => $deadline,
+    ]);
+    if (!empty($step['published'])) {
+        $state = admin_log_archive_state();
+        $orphan = is_array($state['orphan_cleanup'] ?? null)
+            ? $state['orphan_cleanup']
+            : [];
+        $inventory = is_array($orphan['inventory'] ?? null)
+            ? $orphan['inventory']
+            : [];
+        $inventory['complete'] = false;
+        $inventory['recent_archive_dates_complete'] = false;
+        $orphan['phase'] = 'publication_restart';
+        $orphan['cursor'] = null;
+        $orphan['inventory'] = $inventory;
+        $orphan['next_scan_at'] = 0;
+        $orphan['last_progress'] = [];
+        $state['orphan_cleanup'] = $orphan;
+        admin_log_archive_write_state($state);
+    }
+    return [
+        'ok' => !empty($step['ok']),
+        'busy' => !empty($step['busy']),
+        'archive_date' => $date,
+        'worker_state' => (string) ($step['worker_state'] ?? 'blocked'),
+        'published_at' => (string) (
+            $step['archive']['index']['published_at'] ?? ''
+        ),
+        'confirmed_rows' => max(0, (int) ($step['confirmed_rows'] ?? 0)),
+        'verified_rows' => max(0, (int) ($step['verified_rows'] ?? 0)),
+        'total_rows' => max(0, (int) ($snapshot['row_count'] ?? 0)),
+        'publication_hash_cursor' => max(
+            0,
+            (int) ($step['publication_hash_cursor'] ?? 0),
+        ),
+        'archive_created' => !empty($step['published']),
+        'published' => !empty($step['published']),
+        'published_segment_count' => count(
+            (array) ($step['archive']['index']['segments'] ?? []),
+        ),
+        'published_zip_bytes' => !empty($step['published'])
+            ? max(0, (int) ($step['capped_bytes'] ?? 0))
+            : 0,
+        'reason' => (string) ($step['safe_reason'] ?? ''),
     ];
 }
 
@@ -1874,9 +2176,33 @@ function admin_log_archive_maintenance_run(array $options = []): array
             }
             admin_log_archive_admission_complete();
         }
-        $orphans = admin_log_archive_drain_orphans($deadline, $force);
+        $cleanupDeadline = $deadline;
+        $remainingSeconds = $deadline - microtime(true);
+        if ($remainingSeconds > ADMIN_LOG_ARCHIVE_SPLIT_SLICE_MINIMUM_SECONDS) {
+            try {
+                if (admin_log_archive_verified_checkpoint($retentionDays) !== null) {
+                    $cleanupDeadline = $deadline
+                        - ADMIN_LOG_ARCHIVE_CLEANUP_CONTINUATION_RESERVE_SECONDS;
+                }
+            } catch (Throwable) {
+                // An unreadable active checkpoint never grants the reserved lane.
+            }
+        }
+        $orphans = admin_log_archive_drain_orphans($cleanupDeadline, $force);
         if ($orphans !== null) {
             $result = $orphans + ['retention_days' => $retentionDays, 'source' => $source];
+            $continuation = admin_log_archive_continue_verified_checkpoint(
+                $result,
+                $retentionDays,
+                $deadline,
+            );
+            if ($continuation !== null) {
+                $result['archive_continuation'] = $continuation;
+                if (empty($continuation['ok'])) {
+                    $result['next_run_at'] = time()
+                        + ADMIN_LOG_ARCHIVE_FAILURE_RETRY_SECONDS;
+                }
+            }
             admin_log_archive_schedule_after_result($result, $retentionDays);
             return $result;
         }
@@ -3035,6 +3361,12 @@ function admin_log_archive_status(): array
     $retentionDays = admin_log_archive_retention_days();
     $state = admin_log_archive_state();
     $last = is_array($state['last_result'] ?? null) ? $state['last_result'] : [];
+    $archive = is_array($state['archive'] ?? null)
+        ? $state['archive']
+        : [];
+    $jobProgress = $last
+        + (array) ($state['last_segment_progress'] ?? [])
+        + (array) ($archive['progress'] ?? []);
     return [
         'retention_days' => $retentionDays,
         'enabled' => $retentionDays !== 0,
@@ -3043,7 +3375,17 @@ function admin_log_archive_status(): array
         'last_attempt_at' => (string) ($state['last_attempt_at'] ?? ''),
         'last_success_at' => (string) ($state['last_success_at'] ?? ''),
         'last_result' => $last,
-        'job_progress' => $last + (array) ($state['last_segment_progress'] ?? []),
+        'archive' => $archive,
+        'archive_catch_up' => is_array($state['archive_catch_up'] ?? null)
+            ? $state['archive_catch_up']
+            : (is_array($state['last_archive_catch_up'] ?? null)
+                ? $state['last_archive_catch_up']
+                : []),
+        'job_progress' => $jobProgress,
+        'phase' => (string) ($archive['phase']
+            ?? $last['worker_state']
+            ?? $last['reason']
+            ?? ($state['orphan_cleanup']['phase'] ?? '')),
         'inventory' => admin_log_archive_cached_inventory($state),
         'catalog' => admin_log_archive_catalog_summary(
             admin_log_archive_catalog_current($state),

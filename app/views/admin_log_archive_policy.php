@@ -190,6 +190,22 @@ function view_render_admin_log_archive_policy_diagnostics(array $viewModel): voi
         . '</span></form><dl class="admin-log-archive-policy-status">';
     view_render_admin_log_archive_policy_metric($labels, 'last_cleanup_at', $status['last_cleanup_at'] ?? null);
     view_render_admin_log_archive_policy_metric($labels, 'next_check_at', $status['next_check_at'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'cleanup_phase', $status['cleanup_phase'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'cleanup_last_attempt_at', $status['cleanup_last_attempt_at'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'cleanup_last_progress_at', $status['cleanup_last_progress_at'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'cleanup_retry_reason', $status['cleanup_retry_reason'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'cleanup_next_scan_at', $status['cleanup_next_scan_at'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'archive_state', $status['archive_state'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'archive_last_attempt_at', $status['archive_last_attempt_at'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'archive_last_success_at', $status['archive_last_success_at'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'archive_last_progress_at', $status['archive_last_progress_at'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'archive_last_published_at', $status['archive_last_published_at'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'archive_published_date', $status['archive_published_date'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'archive_published_rows', $status['archive_published_rows'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'catch_up_published_archives', $status['catch_up_published_archives'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'catch_up_published_rows', $status['catch_up_published_rows'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'archive_next_run_at', $status['archive_next_run_at'] ?? null);
+    view_render_admin_log_archive_policy_metric($labels, 'archive_retry_reason', $status['archive_retry_reason'] ?? null);
     view_render_admin_log_archive_policy_metric($labels, 'backlog_rows', $status['backlog_rows'] ?? null);
     echo '</dl>';
 
@@ -201,13 +217,21 @@ function view_render_admin_log_archive_policy_diagnostics(array $viewModel): voi
         echo '<p class="admin-log-archive-policy-progress"><strong>'
             . e((string) ($labels['current_job'] ?? 'Current archive job'))
             . ':</strong> ' . e($phase !== '' ? $phase : (string) ($labels['idle'] ?? 'Idle'));
-        if (array_key_exists('confirmed_rows', $progress) || array_key_exists('total_rows', $progress)) {
-            echo ' <span>'
-                . e((string) ($progress['confirmed_rows'] ?? '0'))
-                . ' / '
-                . e((string) ($progress['total_rows'] ?? '?'))
-                . ' '
-                . e((string) ($labels['rows'] ?? 'rows'))
+        if (array_key_exists('confirmed_rows', $progress)
+            || array_key_exists('total_rows', $progress)) {
+            echo ' <span>· '
+                . e((string) ($labels['prepared_prefix'] ?? 'Prepared'))
+                . ': ' . e((string) ($progress['confirmed_rows'] ?? '0'))
+                . ' / ' . e((string) ($progress['total_rows'] ?? '?'))
+                . ' ' . e((string) ($labels['rows'] ?? 'rows'))
+                . '</span>';
+        }
+        if (array_key_exists('verified_rows', $progress)) {
+            echo ' <span>· '
+                . e((string) ($labels['verified_prefix'] ?? 'Verified'))
+                . ': ' . e((string) max(0, (int) $progress['verified_rows']))
+                . ' / ' . e((string) ($progress['total_rows'] ?? '?'))
+                . ' ' . e((string) ($labels['rows'] ?? 'rows'))
                 . '</span>';
         }
         $reconciledRows = $progress['reconciled_rows']

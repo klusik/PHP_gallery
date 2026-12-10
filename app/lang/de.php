@@ -2455,6 +2455,11 @@ return [
     'admin.logs.archive_policy.idle' => "Inaktiv",
     'admin.logs.complete_export' => "Vollständigen TXT-Export starten",
     'admin.logs.export_job_started' => "Der vollständige Export ist vorgemerkt. Diese Seite zeigt den Fortschritt und nach Abschluss den Download.",
-    'admin.logs.export_job_failed' => "Der vollständige Export konnte nicht eingeplant werden. Versuchen Sie es erneut oder verwenden Sie die Diagnoseübersicht mit Stichproben.",
+    'admin.logs.export_job_failed' => "Der vollständige Export konnte nicht eingeplant werden. Bitte erneut versuchen.",
+    'admin.logs.export_queue_busy' => "Ein anderer vollständiger Export läuft bereits. Versuchen Sie es nach dessen Abschluss erneut.",
+    'admin.logs.export_queue_recovery' => "Der Exportspeicher muss wiederhergestellt werden. Vorhandene Dateien blieben unverändert. Wenden Sie sich an die Administration.",
+    'admin.logs.export_queue_capacity' => "Der Exportspeicher ist voll. Laden Sie einen alten abgeschlossenen Export herunter oder entfernen Sie ihn vor dem nächsten Versuch.",
+    'admin.logs.export_queue_unavailable' => "Der vollständige Export konnte nicht eingeplant werden. Bitte erneut versuchen.",
+    'admin.logs.actions.export_session_expired' => "Ihre Admin-Sitzung ist abgelaufen. Melden Sie sich erneut an und starten Sie den Export noch einmal.",
     'admin.logs.export_zip_too_large' => "Die ZIP-Datei überschreitet das Limit für eine Anfrage. Starten Sie einen vollständigen TXT-Export oder laden Sie eine Diagnoseübersicht mit Stichproben herunter.",
 ];

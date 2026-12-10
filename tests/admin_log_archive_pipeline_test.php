@@ -377,6 +377,42 @@ try {
             );
             if ($hasFullDevice) {
                 $enospcAttempts++;
+                $healthyScratchPath = $workspace
+                    . DIRECTORY_SEPARATOR . '.segment-000001.json.tmp';
+                $healthyScratchBytes = 'healthy retry after simulated ENOSPC';
+                $healthyScratch = fopen($healthyScratchPath, 'wb');
+                assert_admin_log_archive_pipeline(
+                    is_resource($healthyScratch)
+                        && Gallery\Services\admin_log_archive_job_write_all(
+                            $healthyScratch,
+                            $healthyScratchBytes,
+                        ),
+                    'A healthy scratch write must succeed after simulated ENOSPC.',
+                );
+                fclose($healthyScratch);
+                assert_admin_log_archive_pipeline(
+                    file_get_contents($healthyScratchPath) === $healthyScratchBytes,
+                    'The healthy retry sink must retain its exact payload before reconciliation.',
+                );
+                $healthyRecovery = Gallery\Services\admin_log_archive_job_reconcile_workspace(
+                    $workspace,
+                    $state,
+                );
+                $healthyEntries = array_values(
+                    array_diff(scandir($workspace) ?: [], ['.', '..']),
+                );
+                sort($healthyEntries);
+                assert_admin_log_archive_pipeline(
+                    !empty($healthyRecovery['ok'])
+                        && (int) ($healthyRecovery['removed_files'] ?? 0) === 1
+                        && (int) ($healthyRecovery['removed_bytes'] ?? 0)
+                            === strlen($healthyScratchBytes)
+                        && file_get_contents(
+                            $workspace . DIRECTORY_SEPARATOR . 'checkpoint.json',
+                        ) === $checkpoint
+                        && $healthyEntries === ['.worker.lock', 'checkpoint.json'],
+                    'Healthy retry reconciliation must preserve the checkpoint and leave no extra artifact.',
+                );
             }
             fclose($full);
         }

@@ -1,5 +1,86 @@
 # Patch notes
 
+## Version 1.11.6
+
+Improved Admin log archive recovery and progress reporting, and made selected
+and complete log exports resumable and filter-consistent.
+
+### Highlights
+
+#### Archive recovery and progress
+
+- Separated temporary-file inventory status from archive backlog status. Admin
+  diagnostics reported cleanup and archive phases, attempts, progress,
+  retry reasons, next opportunities, published counts, and prepared, verified,
+  and reconciled row totals.
+- Let an existing safe verified archive continue within bounded maintenance
+  requests, even while incomplete inventory work yields. The continuation does
+  not create a new archive segment or delete live rows.
+- Rechecked staged segment hashes before atomic archive-index publication and
+  reconciled only the exact source rows represented by the published archive.
+  Durable checkpoints let interrupted verification and publication resume.
+
+#### Selected and complete exports
+
+- Applied active category, severity, and search filters to grouped selections
+  while honoring explicit row IDs exactly.
+- Kept small selected groups on the direct clipboard path and routed larger
+  copies through resumable export jobs with progress and download links.
+- Reused an active job for the same administrator and request scope. Returned
+  bounded busy, recovery, capacity, and expired-session statuses when an
+  export could not proceed.
+- Preserved unknown export-workspace entries and recovered only empty
+  pre-checkpoint job directories.
+
+### Technical Details
+
+#### Backend
+
+- Updated archive services to persist verify, publish, and reconcile phases;
+  validate checkpoint dates and periods; resume SHA-256 checks in bounded
+  groups of 16 segments; and keep exact-row deletion guards.
+- Updated the archive scheduler to distinguish inventory and archive timing
+  and to advance an existing verified checkpoint while a safe inventory scan
+  was incomplete.
+- Updated Admin export handling to preserve grouped filters, return accepted
+  job receipts, reuse matching owner and scope jobs, and report bounded failure
+  reasons without deleting unknown workspace data.
+- Bounded raw export rows to 64 KiB and synchronous group clipboard text to
+  1 MiB. Added matching Czech, German, English, and Swedish Admin messages.
+
+#### Frontend
+
+- Updated Admin log copy handling for plain-text results, queued JSON receipts,
+  same-origin progress navigation, authentication redirects, and actionable
+  queue statuses. Grouped copy requests carry selection tokens, CSRF data, and
+  active filters.
+
+#### Tests
+
+- Exercised archive restart from verified checkpoints, interrupted publication,
+  stale receipts, database outage and retry, mismatched checkpoint identities,
+  and same-size ZIP corruption. Checks preserved exact row IDs and archive
+  hashes and refused deletion until publication and reconciliation succeeded.
+- Exercised incomplete-inventory continuation and concurrent real log writes
+  with a complete export. Qualified archive and export capacity with the
+  200,000-row workloads on MariaDB 10.11, MariaDB 11.4, and MySQL 8.4.
+- Passed protected FULL qualification across PHP 8.1 and 8.5, all three
+  database engines, Chromium, Portable Node + WinApp, and Linux and Windows
+  production packages. A simulated ENOSPC case using `/dev/full` verified a
+  healthy scratch write, preserved the checkpoint, and reconciled the scratch
+  artifact without leaving extra workspace files.
+
+### User Impact
+
+#### For administrators
+
+- Admins could distinguish cleanup progress from archive progress and see when
+  archive work was waiting, failing, stalled, or caught up.
+- Admins could copy filtered groups, follow larger exports through a progress
+  page, and receive actionable status when an export was busy or needed recovery.
+- Production behavior was not independently verified during release
+  qualification; post-deployment acceptance remains pending.
+
 ## Version 1.11.5
 
 PHP Gallery 1.11.5 restores access to Admin Cron Overview and limits log

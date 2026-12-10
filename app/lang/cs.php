@@ -2499,6 +2499,11 @@ return [
     'admin.logs.archive_policy.idle' => "Nečinná",
     'admin.logs.complete_export' => "Spustit úplný export TXT",
     'admin.logs.export_job_started' => "Úplný export je ve frontě. Na této stránce uvidíte jeho průběh a po dokončení odkaz ke stažení.",
-    'admin.logs.export_job_failed' => "Úplný export se nepodařilo zařadit. Zkuste to znovu nebo použijte diagnostický přehled se vzorky.",
+    'admin.logs.export_job_failed' => "Úplný export se nepodařilo zařadit. Zkuste to znovu.",
+    'admin.logs.export_queue_busy' => "Jiný úplný export právě běží. Zkuste to znovu, až skončí.",
+    'admin.logs.export_queue_recovery' => "Exportní úložiště potřebuje obnovu. Stávající soubory zůstaly beze změny. Kontaktujte správce.",
+    'admin.logs.export_queue_capacity' => "Úložiště exportů je plné. Před dalším pokusem stáhněte nebo odstraňte starý dokončený export.",
+    'admin.logs.export_queue_unavailable' => "Úplný export se nepodařilo zařadit. Zkuste to znovu.",
+    'admin.logs.actions.export_session_expired' => "Relace správce skončila. Znovu se přihlaste a export opakujte.",
     'admin.logs.export_zip_too_large' => "ZIP překračuje limit pro jeden požadavek. Spusťte úplný export TXT nebo si stáhněte diagnostický přehled se vzorky.",
 ];

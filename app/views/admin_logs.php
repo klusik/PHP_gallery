@@ -689,7 +689,9 @@ function view_render_admin_log_export_actions(
     return (
         '<span class="admin-log-row-actions"><button type="button" class="admin-log-icon-button secondary" data-admin-log-copy-url="'
             . e($url)
-            . '" hidden title="'
+            . '"'
+            . ($group ? ' data-admin-log-copy-group="1"' : '')
+            . ' hidden title="'
             . e($copy)
             . '" aria-label="'
             . e($copy)

@@ -172,8 +172,15 @@ function admin_log_archive_segmented_slice(array $snapshot, float $deadline): ar
             'reason' => (string) ($step['safe_reason'] ?? 'archive_job_progress'),
             'archive_date' => $date,
             'worker_state' => (string) ($step['worker_state'] ?? ''),
+            'published_at' => (string) (
+                $step['archive']['index']['published_at'] ?? ''
+            ),
             'confirmed_rows' => (int) ($step['confirmed_rows'] ?? 0),
             'verified_rows' => (int) ($step['verified_rows'] ?? 0),
+            'publication_hash_cursor' => max(
+                0,
+                (int) ($step['publication_hash_cursor'] ?? 0),
+            ),
             'total_rows' => (int) ($snapshot['row_count'] ?? 0),
             'active_work_bytes' => empty($step['published']) ? (int) ($step['capped_bytes'] ?? 0) : 0,
             'archive_created' => !empty($step['published']),
@@ -184,6 +191,17 @@ function admin_log_archive_segmented_slice(array $snapshot, float $deadline): ar
 
     $index = $published['index'];
     $directory = (string) $published['path'];
+    $state = admin_log_archive_state();
+    $attempt = is_array($state['segment_attempt'] ?? null)
+        ? $state['segment_attempt']
+        : [];
+    $attemptStartedAt = max(0, (int) ($attempt['started_at'] ?? 0));
+    $indexPublishedAt = (string) ($index['published_at'] ?? '');
+    $indexPublishedTimestamp = strtotime($indexPublishedAt);
+    $recoveredPublication = ($attempt['date'] ?? null) === $date
+        && $attemptStartedAt > 0
+        && is_int($indexPublishedTimestamp)
+        && $indexPublishedTimestamp >= $attemptStartedAt;
     foreach (['checkpoint.json', '.worker.lock'] as $name) {
         if (!admin_log_archive_job_safe_unlink($directory, $directory . DIRECTORY_SEPARATOR . $name, $name)) {
             return [
@@ -230,6 +248,11 @@ function admin_log_archive_segmented_slice(array $snapshot, float $deadline): ar
         'reason' => $part <= $partCount ? 'segment_cleanup_progress' : 'segment_cleanup_complete',
         'archive_date' => $date,
         'worker_state' => 'published',
+        'published_at' => $indexPublishedAt,
+        'archive_recovered_publication' => $recoveredPublication,
+        'archive_attempt_started_at' => $recoveredPublication
+            ? $attemptStartedAt
+            : 0,
         'confirmed_rows' => (int) ($index['row_count'] ?? 0),
         'reconciled_rows' => $reconciled,
         'confirmed_deleted_rows' => $confirmedDeleted,

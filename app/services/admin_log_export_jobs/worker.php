@@ -15,6 +15,7 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
 use Throwable;
+use const Gallery\Core\ADMIN_LOG_EXPORT_MAX_SOURCE_ROW_BYTES;
 use function Gallery\Models\admin_log_export_job_model_batch;
 use function Gallery\Models\admin_log_export_job_model_snapshot;
 
@@ -241,7 +242,7 @@ function admin_log_export_job_build_slice(
         is_array($state['selection'] ?? null)
             ? $state['selection']
             : null,
-        ADMIN_LOG_EXPORT_JOB_MAX_SOURCE_ROW_BYTES,
+        ADMIN_LOG_EXPORT_MAX_SOURCE_ROW_BYTES,
     );
     if ($rows === []) {
         if ((int) ($state['written_rows'] ?? 0)
@@ -391,7 +392,7 @@ function admin_log_export_job_verify_slice(
             is_array($state['selection'] ?? null)
                 ? $state['selection']
                 : null,
-            ADMIN_LOG_EXPORT_JOB_MAX_SOURCE_ROW_BYTES,
+            ADMIN_LOG_EXPORT_MAX_SOURCE_ROW_BYTES,
         );
         if ($extra !== []
             || (int) ($state['verified_rows'] ?? 0)
@@ -448,7 +449,7 @@ function admin_log_export_job_verify_slice(
         is_array($state['selection'] ?? null)
             ? $state['selection']
             : null,
-        ADMIN_LOG_EXPORT_JOB_MAX_SOURCE_ROW_BYTES,
+        ADMIN_LOG_EXPORT_MAX_SOURCE_ROW_BYTES,
     );
     if (count($actualRows) !== $expectedCount) {
         return admin_log_export_job_fail($jobId, $state, 'dataset_changed');

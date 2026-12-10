@@ -379,13 +379,48 @@ function setupAdminLogExports() {
         try {
             let response;
             const rowUrl = button.dataset.adminLogCopyUrl;
-            if (rowUrl) {
-                response = await fetch(rowUrl, {headers: {'Accept': 'text/plain'}});
+            if (button.dataset.adminLogCopyGroup === '1') {
+                const row = button.closest('[data-admin-log-row]');
+                const choice = row?.querySelector('[data-admin-log-export-choice]');
+                if (!choice) throw new Error(labels.export_failed);
+                syncFilters();
+                const body = new FormData(bulkForm);
+                body.delete('log_ids[]');
+                body.set('export_scope', 'selected');
+                body.append('log_ids[]', choice.value);
+                response = await fetch(toolbar.dataset.exportUrl, {
+                    method: 'POST',
+                    body,
+                    headers: {'Accept': 'application/json, text/plain'},
+                });
+            } else if (rowUrl) {
+                response = await fetch(rowUrl, {headers: {'Accept': 'application/json, text/plain'}});
             } else {
                 syncFilters();
-                response = await fetch(toolbar.dataset.exportUrl, {method: 'POST', body: new FormData(bulkForm), headers: {'Accept': 'text/plain'}});
+                response = await fetch(toolbar.dataset.exportUrl, {method: 'POST', body: new FormData(bulkForm), headers: {'Accept': 'application/json, text/plain'}});
             }
-            if (!response.ok || !response.headers.get('content-type')?.startsWith('text/plain')) {
+            const contentType = response.headers.get('content-type') || '';
+            if (response.redirected || response.status === 401 || response.status === 403) {
+                throw new Error(labels.export_session_expired || labels.export_failed);
+            }
+            if (response.status === 202 && contentType.startsWith('application/json')) {
+                const receipt = await response.json();
+                const jobUrl = new URL(String(receipt.url || ''), window.location.href);
+                if (receipt.status !== 'queued' || jobUrl.origin !== window.location.origin) {
+                    throw new Error(labels.export_failed);
+                }
+                setStatus(labels.preparing);
+                window.location.assign(jobUrl.href);
+                return;
+            }
+            if (!response.ok && contentType.startsWith('application/json')) {
+                const receipt = await response.json();
+                const busy = labels.export_queue_busy || labels.export_failed;
+                const recovery = labels.export_queue_recovery || labels.export_failed;
+                const capacity = labels.export_queue_capacity || labels.export_failed;
+                throw new Error({busy, recovery, capacity}[receipt.code] || labels.export_failed);
+            }
+            if (!response.ok || !contentType.startsWith('text/plain')) {
                 throw new Error('Log export failed.');
             }
             const text = await response.text();
@@ -431,8 +466,17 @@ function setupAdminLogExports() {
                 textarea.select();
                 setStatus(labels.manual_copy);
             }
-        } catch {
-            setStatus(labels.export_failed);
+        } catch (error) {
+            const safeMessages = [
+                labels.export_failed,
+                labels.export_session_expired,
+                labels.export_queue_busy,
+                labels.export_queue_recovery,
+                labels.export_queue_capacity,
+            ];
+            setStatus(error instanceof Error && safeMessages.includes(error.message)
+                ? error.message
+                : labels.export_failed);
         } finally {
             button.disabled = false;
             button.removeAttribute('aria-busy');

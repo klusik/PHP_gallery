@@ -2443,6 +2443,11 @@ return [
     'admin.logs.archive_policy.idle' => "Inaktiv",
     'admin.logs.complete_export' => "Starta fullständig TXT-export",
     'admin.logs.export_job_started' => "Den fullständiga exporten är köad. Sidan visar förloppet och en länk för nedladdning när exporten är klar.",
-    'admin.logs.export_job_failed' => "Den fullständiga exporten kunde inte köas. Försök igen eller använd den diagnostiska sammanställningen med stickprov.",
+    'admin.logs.export_job_failed' => "Den fullständiga exporten kunde inte köas. Försök igen.",
+    'admin.logs.export_queue_busy' => "En annan fullständig export pågår redan. Försök igen när den är klar.",
+    'admin.logs.export_queue_recovery' => "Exportlagringen behöver återställas. Befintliga filer lämnades orörda. Kontakta en administratör.",
+    'admin.logs.export_queue_capacity' => "Exportlagringen är full. Hämta eller ta bort en gammal slutförd export innan du försöker igen.",
+    'admin.logs.export_queue_unavailable' => "Den fullständiga exporten kunde inte köas. Försök igen.",
+    'admin.logs.actions.export_session_expired' => "Din administratörssession har gått ut. Logga in igen och försök exportera på nytt.",
     'admin.logs.export_zip_too_large' => "ZIP-filen överskrider storleksgränsen för en begäran. Starta en fullständig TXT-export eller ladda ned en diagnostisk sammanställning med stickprov.",
 ];
