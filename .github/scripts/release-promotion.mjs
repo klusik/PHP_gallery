@@ -20,7 +20,7 @@ import {resolve} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {readCoverageArtifact} from './coverage-artifacts.mjs';
 import {bindTrustedBasicReport} from './trusted-basic.mjs';
-import {loadFeatureExecution,verifyFeatureBasic} from './feature-qualification.mjs';
+import {INTEGRATION_OPTIONAL_JOBS,loadFeatureExecution,verifyFeatureBasic} from './feature-qualification.mjs';
 import {verifyPredecessor,isMaintenanceMainBridge,verifyMaintenanceMainBridge} from './release-origin.mjs';
 import {requireBotPullRequest,effectiveOwnerReview,qualificationCheckBinding,integrationCheckBinding} from './release-owner-authorization.mjs';
 
@@ -384,7 +384,8 @@ export function verifyIntegrationEvidence(record,repository,adapters={}) {
         || auxiliaryJobs.some(job=>job.workflow_name!=='Integrate into develop'
             || job.run_id!==Number(identity.run_id) || job.run_attempt!==Number(identity.run_attempt)
             || job.status!=='completed' || job.conclusion!=='success')
-        || nonOwnerJobs.some(job=>job.name===releaseAudit
+        || INTEGRATION_OPTIONAL_JOBS.some(name=>nonOwnerJobs.filter(job=>job.name===name).length>1)
+        || nonOwnerJobs.some(job=>job.name===releaseAudit || INTEGRATION_OPTIONAL_JOBS.includes(job.name)
             ? job.workflow_name!=='Integrate into develop' || job.run_id!==Number(identity.run_id)
                 || job.run_attempt!==Number(identity.run_attempt) || job.status!=='completed' || job.conclusion!=='skipped'
             : !auxiliaryNames.includes(job.name) && !(job.name===inheritedJobName && !authorityMode))) {

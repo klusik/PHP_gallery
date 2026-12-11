@@ -10,6 +10,24 @@ unchanged for inherited evidence readers. Failure or incomplete coverage in
 either command fails the hosted BASIC job. `scripts/audit.php` and its registries
 remain the sole test orchestrator. BASIC does not replace complete integration.
 
+Before the reusable ordinary matrix starts, read-only `candidate-preflight`
+checks the exact checkout, generated-state freshness, workflow integrity and
+the cheap immutable-base changed-source native-header contract. That early
+header check is a narrow blocker; the shared `source-contracts` owner still
+runs the full source/header, declaration, inventory and policy contracts on
+the candidate. Do not remove or narrow shared coverage because the preflight
+found the same path.
+
+The prepared-BASIC dispatcher first adopts the newest authorized run for the
+exact feature branch and prepared SHA, whether it is queued, active or
+successful. A terminal failed/cancelled run blocks; it is not silently
+redispatched. After an ambiguous dispatch reply, reconcile the workflow-run
+index against branch, SHA, workflow path, event, owner/bot actor and attempt;
+bounded transient reads are allowed, but a second mutating dispatch is not.
+Provider visibility that cannot be reconciled blocks with a specific
+diagnostic. Once preparation changes the candidate SHA, only fresh BASIC for
+that final SHA can qualify it.
+
 ## Regression and capacity qualification
 
 Every effective test owner is classified in the central audit inventory by
@@ -234,6 +252,13 @@ concurrency. Required Linux/Windows packaging and every functional owner remain
 mandatory. Historical contracts 1–3 retain their original required macOS owner;
 verified immutable workflow bytes decide the contract, never a missing job.
 
+Before dispatch, it searches the exact branch/SHA for a matching workflow
+identity, immutable source base, provider actor/title and single advisory job.
+One authenticated queued/running job or successful completed job is adopted;
+failed/cancelled runs are not reused. Multiple or incomplete matching records
+produce a bounded nonblocking refusal. `fresh_advisory_macos` deliberately
+bypasses reuse and requests a new advisory run.
+
 The owner-selected feature dispatcher may publish the protected non-force FF
 after that complete qualification. A feature push or an unselected pull request
 does not authorize the write. GitHub branch protections remain enforced.
@@ -271,22 +296,96 @@ The unchanged required context is `Complete required CI matrix`, Actions app
 15368. The final integration record is retained for provenance and diagnostics.
 
 After the successful develop fast-forward and integration-record upload, the
-publisher automatically deletes only the selected remote `feature/*` branch.
-The deletion uses an exact candidate-SHA Git lease, so concurrent new commits
-refuse cleanup and remain intact. `qualify_only` and `recover_existing` keep the
-source ref. A cleanup failure does not undo the completed integration or its
-retained evidence; inspect the final step before retrying cleanup.
+publisher automatically deletes only the selected remote `feature/*` branch
+with an exact candidate-SHA lease, so concurrent new commits refuse cleanup and
+remain intact. `qualify_only` and `recover_existing` keep the source ref. If
+cleanup fails after publication, use the `cleanup_run` input in a new
+owner-dispatched workflow from protected `main`, naming the retained successful
+publication run. This cleanup-only path authenticates the original publication
+attempt, schema-2 integration record, exact successful checks/status and
+current `develop == candidate`, then deletes only the leased source ref. It
+cannot publish to develop or repeat FULL/capacity work. A cleanup failure does
+not undo the completed integration or its retained evidence; a moved source
+branch remains intact.
 
 The publisher exposes that verified FULL through both Checks and Commit
 Statuses.
 GitHub can omit dispatch-suite Checks from its branch-rule rollup despite their
 successful REST response. Only the privileged publisher has `statuses: write`;
-it authenticates the Actions creator in the creation response and binds the same
-required context to the exact SHA/run. Before every FF it rechecks that
-immutable
-status ID, successful state and workflow URL, retaining `matrix_status_id`.
-Combined Status omits creator; its unchanged ID binds the authenticated author.
-Both representations use the same real FULL.
+it creates the required context once, then reconciles the combined status and
+the bounded immutable status history to authenticate the Actions bot creator,
+exact SHA, state and workflow URL. It never blindly repeats a status POST after
+an ambiguous reply. Before every FF it rechecks that immutable status ID and
+provenance, retaining `matrix_status_id` and `matrix_status_target_url` in the
+record. Both Checks and Commit Statuses represent the same real FULL.
+
+`qualified_run` is publish-only recovery for an already sealed successful
+execution. It reuses the authenticated original BASIC and FULL provenance,
+including the FULL owner set, capacity decision/evidence, run and attempt,
+workflow identity, artifacts and candidate/base/tree. It does not generate a
+new candidate, dispatch FULL, or rerun capacity qualification. Preparation is
+skipped; the exact candidate and source/develop leases are revalidated before
+the protected publication. Any changed candidate, base, tree, invalid seal,
+missing original artifact or failed owner blocks reuse. If a later API reply is
+lost, reconcile provider state before attempting another protected write.
+
+## Integration diagnostics and timing observations (#476)
+
+The ordinary adverse-path diagnostics job is read-only, has no downstream
+consumers and cannot gate qualification or publication. It summarizes frozen
+S/P/A and workflow identities, current phase/run attempt, queue and elapsed
+times, owner start offsets/results, failed steps and available artifact
+identities. It runs for failed, cancelled, incomplete and missing-predecessor
+paths; it is not a continuous timing collector or a substitute for provider
+records. Provider/API reporting failure remains advisory. Separate setup,
+test, artifact and cross-workflow wait durations only when the provider records
+expose those boundaries; otherwise report them as unavailable rather than
+estimating them.
+
+Portable WinApp retains a progress report through discovery and each partition.
+It identifies the last started child and its log when execution stops before the
+complete report. Required Chromium retains its existing per-fixture diagnostics.
+
+The #476 long-term check is based on 30 naturally occurring, comparable
+ordinary FULL-plus-publish runs after the relevant change. Do not dispatch runs
+to fill the sample. Capture each parent workflow's exact run and attempt, source
+S, prepared candidate A, immutable develop base P, workflow SHA, final
+conclusion, `develop-integration-execution` seal and `develop-integration-record`. Fetch job
+records for the exact attempt (including paginated `/attempts/{attempt}/jobs`)
+and preserve native job IDs, names, conclusion, timestamps and URLs. Include a
+sample only when it completed the ordinary fresh FULL path and successful
+publication; exclude `qualify_only`, `qualified_run`, `recover_existing`,
+cleanup-only, failed/incomplete, diagnostic-only and fresh-capacity executions.
+Record exclusions and their timing and conclusions separately.
+
+For each included run report dispatch-to-completion elapsed time, parent
+workflow active span, FULL wall time and critical path, sum of native FULL job
+time, and per-owner queue/setup/test timing when available. Keep provider queue
+time and waits on other workflows separate from active runner work. Report
+provider-accounted minutes only when explicitly available; summed job seconds
+are runner time, not billed minutes. Report fresh capacity dispatch/runtime,
+advisory macOS, BASIC, and any queue/wait components in separate columns or
+tables; never fold them into ordinary FULL time. Preserve the raw run/job links
+and publication record identifiers alongside any derived table.
+
+At n=30, publish sample count and missing-field counts, median and nearest-rank
+P95 for elapsed and runner-time measures. Report per-run observations and
+relevant failures alongside the ordinary-success cohort. Compare with the preserved historical baseline
+and reference timing from run 48745783959 only as context, clearly labeling
+different contracts and non-comparable fields. Existing elapsed estimates or
+the 30-item timing helper alone do not prove this acceptance criterion.
+Until 30 comparable natural runs exist, leave the observation item open and
+make no claim that the elapsed-time goals have been met.
+
+The eight PHP source jobs use a depth-two checkout for an explicitly pinned
+ordinary develop integration. The job verifies A, its sole parent P and
+ancestry before the existing audit. It fetches full history if the available
+shallow objects cannot establish P, then checks the exact identities again.
+Other callers use full history. The matched diagnostic found checkout changes
+of 15.46s to 4.38s on PHP 8.1 Unicode and 11.53s to 3.46s on PHP 8.5 ASCII.
+Each pair used the same A/P/W and preserved all 114 selected child identities,
+invocations and expected skips in shard 1 of 4. These are sample checkout
+durations for two representative lanes. [Matched diagnostic](https://github.com/klusik/PHP_gallery/actions/runs/48758035254)
 
 ## Capacity admission and FULL failure lifecycle
 

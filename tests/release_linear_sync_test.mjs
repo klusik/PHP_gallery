@@ -49,8 +49,14 @@ for (const scenario of ['normal','advanced','equivalent-sibling','parent','tree'
             }
             if (path.endsWith('/status?per_page=100&page=1')) {
                 const status=statuses.get(path.split('/commits/')[1].split('/')[0]);
+                if (!status || scenario==='missing-status') return {total_count:0,statuses:[]};
                 const {creator,...combined}=status;
-                return {total_count:scenario==='missing-status'?0:1,statuses:scenario==='missing-status'?[]:[combined]};
+                return {total_count:1,statuses:[combined]};
+            }
+            if (path.includes('/commits/') && path.endsWith('/statuses?per_page=100&page=1')) {
+                const sha=path.split('/commits/')[1].split('/')[0];
+                const status=statuses.get(sha);
+                return status ? [status] : [];
             }
             if (path.endsWith('/git/ref/heads/develop') && ++developReads>1 && scenario==='develop-race') return {object:{sha:'f'.repeat(40)}};
             if (path.endsWith('/git/ref/heads/develop') && unreadableWrite) return {object:{sha:'f'.repeat(40)}};

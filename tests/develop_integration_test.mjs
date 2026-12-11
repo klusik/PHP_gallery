@@ -19,9 +19,12 @@ import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {runInNewContext} from 'node:vm';
 import {buildBootstrapCandidate,requireBrokenAuthority,resolveIntegrationBootstrap,verifyBootstrapChain,validateBootstrapSource} from '../.github/scripts/integration-bootstrap.mjs';
-import {integrateDevelop,recoverDevelop,publishPreparedCandidate,selectDevelopIntegration,validBranchName,validateDevelopIntegration,requireTrustedBasicEvidence,
+import {integrateDevelop,recoverDevelop,cleanupIntegratedBranch,publishPreparedCandidate,selectDevelopIntegration,validBranchName,validateDevelopIntegration,requireTrustedBasicEvidence,
     requireAuthorityUpdateSource,requireAuthorityUpdateSourcePaths,dispatchPreparedBasic,waitForPreparedBasic,
     requireWinappVersion,dispatchAdvisoryMacos} from '../.github/scripts/develop-integration.mjs';
+import {runAdvisoryMacos476Fixture} from './support/advisory_macos_476_fixture.mjs';
+import {runRetainedCapacity476Fixture} from './support/retained_capacity_476_fixture.mjs';
+import {runIntegrationDiagnostics476Fixture} from './support/integration_diagnostics_476_fixture.mjs';
 import {bindTrustedBasicRoot,bindTrustedBasicReport} from '../.github/scripts/trusted-basic.mjs';
 import {verifyIntegrationEvidence} from '../.github/scripts/release-promotion.mjs';
 import {ciOwnerWorkflowResponse} from './support/ci_owner_fixture.mjs';
@@ -282,36 +285,10 @@ assert.equal(fullMatrixOwners().length,18,
 assert.equal(fullMatrixLogicalOwners().length,27,
     'Contract 5 separately retains every logical result row.');
 
-{
-    const advisoryRequest={repository,branch:'feature/advisory',candidateSha,expectedDevelopSha:developSha};
-    const calls=[];
-    const provider=(path,method='GET',payload=null)=>{
-        calls.push({path,method,payload});
-        if (path===`repos/${repository}/git/ref/heads/feature/advisory`) {
-            return {object:{sha:candidateSha}};
-        }
-        assert.equal(path,`repos/${repository}/actions/workflows/gallery-workflows.yml/dispatches`,
-            'Advisory dispatch never polls its run or writes refs.');
-        assert.equal(method,'POST');
-        assert.deepEqual(payload,{ref:'feature/advisory',
-            inputs:{advisory_macos:true,checkout_ref:candidateSha,source_base:developSha},
-            return_run_details:true});
-        return {workflow_run_id:1001};
-    };
-    assert.deepEqual(dispatchAdvisoryMacos(advisoryRequest,context,provider),
-        {queued:true,runId:'1001',reason:'queued'});
-    assert.equal(calls.filter(call=>call.method==='POST').length,1);
-    assert.deepEqual(dispatchAdvisoryMacos(advisoryRequest,context,()=>({object:{sha:sourceSha}})),
-        {queued:false,reason:'source_moved'});
-    assert.deepEqual(dispatchAdvisoryMacos(advisoryRequest,context,(path,method,payload)=>{
-        if (method==='POST') throw new Error('Private provider diagnostics must not escape.');
-        return provider(path,method,payload);
-    }),{queued:false,reason:'dispatch_unavailable'});
-    assert.deepEqual(dispatchAdvisoryMacos(advisoryRequest,context,(path,method,payload)=>
-        method==='POST'?{}:provider(path,method,payload)),
-    {queued:false,reason:'run_unconfirmed'});
-    assert.throws(()=>dispatchAdvisoryMacos({...advisoryRequest,candidateSha:'moving-branch'},context,provider),/BLOCKED/);
-}
+runAdvisoryMacos476Fixture(dispatchAdvisoryMacos,
+    {repository,branch:'feature/advisory',candidateSha,expectedDevelopSha:developSha,context});
+runRetainedCapacity476Fixture();
+runIntegrationDiagnostics476Fixture();
 
 {
     const source='ebde37ae7bd5c80ad1cb8733b7fb8fd2acb6cac1',tree='4f01e2e5bf24bd5b34137a515075b4105889f87c';
@@ -532,6 +509,7 @@ function fixture(sourceHead=candidateSha) {
         if (path==='repos/'+repository+'/commits/'+candidateSha+'/status?per_page=100&page=1') {
             return {total_count:state.statuses.length,statuses:state.statuses.map(({creator,...status})=>status)};
         }
+        if (path==='repos/'+repository+'/commits/'+candidateSha+'/statuses?per_page=100&page=1') return state.statuses;
         if (path==='repos/'+repository+'/git/refs/heads/develop' && method==='PATCH') {
             state.updates.push({path,method,payload});state.develop=payload.sha;return {ref:'refs/heads/develop',object:{type:'commit',sha:payload.sha}};
         }
@@ -731,11 +709,53 @@ for (const [label,mutate] of [
 {
     const f=fixture();
     const result=integrateDevelop(request,context,repository,f.call);
+    assert.equal(result.state,'published');
     assert.equal(result.sha,candidateSha);
     assert.equal(result.record.check_run_id,3000);
     assert.equal(result.record.matrix_check_run_id,3001);
     assert.equal(result.record.matrix_status_id,4000);
+    assert.equal(result.record.matrix_status_target_url,`https://github.com/${repository}/actions/runs/${context.runId}`);
     assert.deepEqual(f.state.updates[0].payload,{sha:candidateSha,force:false});
+}
+
+{
+    const f=fixture(),original=f.call;
+    f.call=(path,method='GET',payload=null)=>{
+        const result=original(path,method,payload);
+        if (method==='POST' && (path==='repos/'+repository+'/check-runs'
+            || path==='repos/'+repository+'/statuses/'+candidateSha)) {
+            throw new Error('simulated lost provider write response');
+        }
+        return result;
+    };
+    const result=integrateDevelop(request,context,repository,f.call);
+    assert.equal(result.state,'published','read-after-write reconciliation completes exact publication');
+    assert.equal(f.state.checks.length,2,'lost check responses are reconciled without duplicate POST');
+    assert.equal(f.state.statuses.length,1,'lost status response is reconciled without replaying POST');
+    assert.equal(f.state.updates.length,1,'confirmed publication performs one develop update');
+}
+
+{
+    const f=fixture(),original=f.call;
+    f.call=(path,method='GET',payload=null)=>{
+        const result=original(path,method,payload);
+        if (method==='PATCH') throw new Error('GitHub API request failed: gh: read: connection reset by peer (ECONNRESET)');
+        return result;
+    };
+    const result=integrateDevelop(request,context,repository,f.call);
+    assert.equal(result.state,'published','lost PATCH reply is reconciled from exact current refs and checks');
+    assert.equal(f.state.updates.length,1,'ambiguous PATCH is never replayed');
+}
+
+{
+    const f=fixture(),original=f.call;
+    f.call=(path,method='GET',payload=null)=>{
+        const result=original(path,method,payload);
+        return method==='PATCH' ? {} : result;
+    };
+    assert.equal(integrateDevelop(request,context,repository,f.call).state,'published',
+        'a missing success body is resolved by exact read-after-write checks');
+    assert.equal(f.state.updates.length,1);
 }
 
 {
@@ -759,6 +779,51 @@ for (const [label,mutate] of [
     };
     assert.throws(()=>integrateDevelop(request,context,repository,f.call),/BLOCKED/);
     assert.equal(f.state.updates.length,0,'a status from another publisher cannot move develop');
+}
+
+{
+    const repository='owner/gallery',candidate='a'.repeat(40),workflowSha='b'.repeat(40),moved='c'.repeat(40);
+    const record={schema_version:2,repository,source_branch:'feature/cleanup',candidate_sha:candidate,
+        observed_develop_sha:candidate,ref_write:true,matrix_status_id:55,
+        matrix_status_target_url:`https://github.com/${repository}/actions/runs/900`,run_id:'900',run_attempt:'1',
+        workflow_sha:workflowSha,feature_qualification:{execution:{run_id:'900'}}};
+    const context={repository,workflowPath:'.github/workflows/develop-integration.yml',
+        workflowRef:'.github/workflows/develop-integration.yml@refs/heads/develop',eventName:'workflow_dispatch',
+        ref:'refs/heads/develop',runId:'910',runAttempt:'1',headSha:candidate};
+    const checks=['Develop integration qualification','Complete required CI matrix'].map((name,index)=>({
+        id:60+index,name,head_sha:candidate,external_id:`integration:900:1:${candidate}`,
+        status:'completed',conclusion:'success',app:{id:15368},check_suite:{id:70+index},details_url:null}));
+    const status={id:55,state:'success',context:'Complete required CI matrix',
+        target_url:record.matrix_status_target_url,creator:{login:'github-actions[bot]'}};
+    let deleteCalls=0;
+    const call=(path)=>{
+        if (path===`repos/${repository}/actions/runs/910/attempts/1`) return {id:910,run_attempt:1,
+            head_sha:candidate,head_branch:'develop',path:context.workflowPath,event:'workflow_dispatch',status:'in_progress',
+            actor:{login:'owner'},triggering_actor:{login:'owner'}};
+        if (path===`repos/${repository}/collaborators/owner/permission`) return {permission:'admin'};
+        if (path===`repos/${repository}/actions/runs/900/attempts/1`) return {id:900,run_attempt:1,
+            head_sha:workflowSha,path:context.workflowPath,status:'completed',conclusion:'success'};
+        if (path===`repos/${repository}/commits/${candidate}/check-runs?filter=all&per_page=100&page=1`)
+            return {total_count:checks.length,check_runs:checks};
+        if (path===`repos/${repository}/commits/${candidate}/status?per_page=100&page=1`)
+            return {total_count:1,statuses:[{id:55,state:'success',context:status.context,target_url:status.target_url}]};
+        if (path===`repos/${repository}/commits/${candidate}/statuses?per_page=100&page=1`) return [status];
+        if (path===`repos/${repository}/git/ref/heads/develop`) return {object:{sha:candidate}};
+        if (path===`repos/${repository}/git/ref/heads/feature/cleanup`) return {object:{sha:moved}};
+        throw new Error('Unexpected cleanup fixture request: '+path);
+    };
+    assert.throws(()=>cleanupIntegratedBranch(record,context,repository,call,()=>{deleteCalls++;}),/moved/,
+        'cleanup refuses a source branch that advanced after publication');
+    assert.equal(deleteCalls,0,'a moved branch never reaches the exact-lease deletion adapter');
+    const missing=(path)=>{
+        if (path===`repos/${repository}/git/ref/heads/feature/cleanup`) {
+            throw new Error('BLOCKED_API_NOT_FOUND: gh command failed (1).');
+        }
+        return call(path);
+    };
+    assert.equal(cleanupIntegratedBranch(record,context,repository,missing,()=>{deleteCalls++;}).state,
+        'cleanup_complete','an exact provider 404 proves the source branch is already absent');
+    assert.equal(deleteCalls,0);
 }
 
 // Reproduce the exact provider rejection from integration run 38899855917 without network or real delays.
@@ -975,6 +1040,19 @@ for (const [label,change] of [
     assert.throws(()=>publishPreparedCandidate(autoRequest,sourceOnly,autoApi,{api:autoApi,download:()=>archive}),/conditional feature branch update/);
     assert.equal(sourceRef,sourceSha,'a rejected atomic lease preserves the concurrent branch head');
     mutationFailure=false;
+    let refWrites=0;
+    const lostReply=(path,method,payload)=>{
+        const reply=autoApi(path,method,payload);
+        if (path==='graphql') {
+            refWrites++;
+            throw new Error('GitHub API POST failed: HTTP 503');
+        }
+        return reply;
+    };
+    const reconciled=publishPreparedCandidate(autoRequest,sourceOnly,lostReply,{api:lostReply,download:()=>archive});
+    assert.equal(reconciled.candidateSha,candidateSha,'an ambiguous leased write recovers the exact published candidate');
+    assert.equal(refWrites,1,'provider readback must never issue a second feature mutation');
+    sourceRef=sourceSha;
     assert.throws(()=>publishPreparedCandidate({...autoRequest,autoSquashGenerated:'true'},sourceOnly,autoApi,
         {api:autoApi,download:()=>archive}),/BLOCKED/,'non-boolean automatic rewrite consent is refused');
     const autoNoOp=(path,method,payload)=>path==='repos/'+repository+'/git/trees' ? {sha:sourceTree} : autoApi(path,method,payload);
@@ -988,14 +1066,17 @@ for (const [label,change] of [
 }
 
 /** Build an already squashed candidate with a freshly dispatched exact-SHA BASIC attempt.
+ * @param {boolean} [existing=false] Whether an authorized exact BASIC run is visible before a dispatch is attempted.
  * @returns {IntegrationFixture} Inert provider with one-commit ancestry and successful dispatch/native/custom BASIC metadata.
  */
-function preparedBasicFixture() {
+function preparedBasicFixture(existing=false) {
     const f=fixture(sourceSha),original=f.call;
+    let dispatched=existing;
     f.call=(path,method='GET',payload=null)=>{
         if (path==='repos/'+repository+'/actions/workflows/candidate-preparation.yml/dispatches') {
             assert.equal(method,'POST');
             assert.deepEqual(payload,{ref:branch,inputs:{maintenance_full:false},return_run_details:true});
+            dispatched=true;
             return {workflow_run_id:801};
         }
         if (path==='repos/'+repository+'/actions/runs/801/attempts/1/jobs?per_page=100&page=1') {
@@ -1003,9 +1084,13 @@ function preparedBasicFixture() {
             return {...response,jobs:response.jobs.map(job=>({...job,run_attempt:1}))};
         }
         const response=original(path,method,payload);
-        if (path==='repos/'+repository+'/actions/runs/801') return {...response,event:'workflow_dispatch',run_attempt:1};
+        if (path==='repos/'+repository+'/actions/runs/801') return {...response,event:'workflow_dispatch',run_attempt:1,
+            actor:{login:'github-actions[bot]'},triggering_actor:{login:'github-actions[bot]'}};
         if (path.includes('/actions/workflows/candidate-preparation.yml/runs?')) {
-            return {...response,workflow_runs:response.workflow_runs.map(run=>({...run,event:'workflow_dispatch',run_attempt:1}))};
+            if (!dispatched) return {total_count:0,workflow_runs:[]};
+            return {...response,workflow_runs:response.workflow_runs.map(run=>({...run,
+                path:'.github/workflows/candidate-preparation.yml',event:'workflow_dispatch',run_attempt:1,
+                actor:{login:'github-actions[bot]'},triggering_actor:{login:'github-actions[bot]'}}))};
         }
         if (path==='repos/'+repository+'/commits/'+sourceSha+'/check-runs?filter=all&per_page=100&page=1') {
             return {...response,check_runs:response.check_runs.map(check=>({...check,external_id:'basic:801:1:'+sourceSha}))};
@@ -1018,10 +1103,87 @@ function preparedBasicFixture() {
 {
     const preparedRequest={repository,branch,candidateSha:sourceSha,expectedDevelopSha:developSha};
     const f=preparedBasicFixture();
-    assert.equal(dispatchPreparedBasic(preparedRequest,context,f.call),'801');
-    assert.throws(()=>dispatchPreparedBasic(preparedRequest,{...context,authorityUpdate:true},f.call),/BLOCKED/);
-    assert.throws(()=>dispatchPreparedBasic(preparedRequest,context,(path,...args)=>path.endsWith('/dispatches')
-        ? {} : f.call(path,...args)),/run identity/,'dispatch must return an exact run ID');
+    assert.equal(await dispatchPreparedBasic(preparedRequest,context,f.call,()=>0,async()=>{}),'801');
+    await assert.rejects(()=>dispatchPreparedBasic(preparedRequest,{...context,authorityUpdate:true},f.call,()=>0,async()=>{}),/BLOCKED/);
+    const lostReply=preparedBasicFixture(),originalPost=lostReply.call;
+    lostReply.call=(path,...args)=>path.endsWith('/dispatches')
+        ? (()=>{originalPost(path,...args);throw new Error('socket hang up');})() : originalPost(path,...args);
+    assert.equal(await dispatchPreparedBasic(preparedRequest,context,lostReply.call,()=>0,async()=>{}),'801',
+        'a lost POST reply reconciles the exact server-created workflow run');
+    const malformedReply=preparedBasicFixture(),malformedCall=malformedReply.call;
+    malformedReply.call=(path,...args)=>path.endsWith('/dispatches')
+        ? (malformedCall(path,...args),undefined) : malformedCall(path,...args);
+    assert.equal(await dispatchPreparedBasic(preparedRequest,context,malformedReply.call,()=>0,async()=>{}),'801',
+        'a 204 response reconciles through the provider listing');
+    let missingReads=0;
+    const missingRun=preparedBasicFixture(),missingCall=missingRun.call;
+    missingRun.call=(path,...args)=>{
+        if (path.endsWith('/dispatches')) return (missingCall(path,...args),undefined);
+        if (path.includes('/actions/workflows/candidate-preparation.yml/runs?')) {
+            missingReads++;
+            return {total_count:0,workflow_runs:[]};
+        }
+        return missingCall(path,...args);
+    };
+    await assert.rejects(()=>dispatchPreparedBasic(preparedRequest,context,missingRun.call,()=>0,async()=>{}),/outcome was not visible/,
+        'a successful POST with no matching provider run fails after bounded discovery');
+    assert.equal(missingReads,4,'preflight plus three discovery reads are bounded independently of fake clock advancement');
+    const rejectedPost=preparedBasicFixture(),rejectedCall=rejectedPost.call;
+    rejectedPost.call=(path,...args)=>path.endsWith('/dispatches')
+        ? (()=>{throw new Error('HTTP 422 validation failed');})() : rejectedCall(path,...args);
+    await assert.rejects(()=>dispatchPreparedBasic(preparedRequest,context,rejectedPost.call,()=>0,async()=>{}),/HTTP 422/,
+        'definitive provider rejection is never reconciled as an ambiguous POST');
+    const badActor=preparedBasicFixture(),badActorCall=badActor.call;
+    badActor.call=(path,...args)=>{
+        const result=badActorCall(path,...args);
+        return path.includes('/actions/workflows/candidate-preparation.yml/runs?')
+            ? {...result,workflow_runs:result.workflow_runs.map(run=>({...run,actor:{login:'attacker'}}))} : result;
+    };
+    await assert.rejects(()=>dispatchPreparedBasic(preparedRequest,context,badActor.call,()=>0,async()=>{}),/unauthorized actor/,
+        'foreign actors cannot claim the exact candidate dispatch');
+    const existingSuccess=preparedBasicFixture(true),existingCall=existingSuccess.call;
+    existingSuccess.call=(path,...args)=>{
+        const result=existingCall(path,...args);
+        if (path.includes('/actions/workflows/candidate-preparation.yml/runs?'))
+            return {...result,workflow_runs:result.workflow_runs.map(run=>({...run,event:'push'}))};
+        return path==='repos/'+repository+'/actions/runs/801' ? {...result,event:'push'} : result;
+    };
+    assert.equal(await dispatchPreparedBasic(preparedRequest,context,existingSuccess.call,()=>0,async()=>{}),'801',
+        'an exact authorized existing successful BASIC may be adopted');
+    assert.equal((await waitForPreparedBasic({...preparedRequest,basicRunId:'801'},context,existingSuccess.call,
+        async()=>{},()=>0)).basicRunId,'801','the adopted authoritative push attempt remains the selected BASIC proof');
+    const terminalRed=preparedBasicFixture(true),redCall=terminalRed.call;
+    terminalRed.call=(path,...args)=>{
+        const result=redCall(path,...args);
+        return path.includes('/actions/workflows/candidate-preparation.yml/runs?')
+            ? {...result,workflow_runs:result.workflow_runs.map(run=>({...run,status:'completed',conclusion:'failure'}))} : result;
+    };
+    await assert.rejects(()=>dispatchPreparedBasic(preparedRequest,context,terminalRed.call,()=>0,async()=>{}),/terminal: failure/,
+        'an exact terminal failure is never adopted or retried');
+    const movedBeforeDispatch=preparedBasicFixture();
+    movedBeforeDispatch.state.source=candidateSha;
+    await assert.rejects(()=>dispatchPreparedBasic(preparedRequest,context,movedBeforeDispatch.call,()=>0,async()=>{}),/ref changed/,
+        'a moved source lease blocks dispatch');
+    let visibilityTime=0,listReads=0;
+    const delayedVisibility=preparedBasicFixture(),visibleCall=delayedVisibility.call;
+    delayedVisibility.call=(path,...args)=>{
+        if (path.includes('/actions/workflows/candidate-preparation.yml/runs?') && listReads++<2) {
+            return {total_count:0,workflow_runs:[]};
+        }
+        return visibleCall(path,...args);
+    };
+    assert.equal(await dispatchPreparedBasic(preparedRequest,context,delayedVisibility.call,
+        ()=>visibilityTime,async milliseconds=>{visibilityTime+=milliseconds;}),'801',
+    'provider indexing delay is retried within the original deadline');
+    const superseded=preparedBasicFixture(),supersededCall=superseded.call;
+    superseded.call=(path,...args)=>{
+        const result=supersededCall(path,...args);
+        return path.includes('/actions/workflows/candidate-preparation.yml/runs?') && result.total_count===1
+            ? {...result,total_count:2,workflow_runs:[...result.workflow_runs,
+                {...result.workflow_runs[0],id:802,run_attempt:2}]} : result;
+    };
+    await assert.rejects(()=>dispatchPreparedBasic(preparedRequest,context,superseded.call,()=>0,async()=>{}),/superseded/,
+        'a newer exact-SHA workflow attempt cannot be hidden behind the returned older ID');
 
     const waitRequest={...preparedRequest,basicRunId:'801'};
     let elapsed=0,polls=0;

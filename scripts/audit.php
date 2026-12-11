@@ -74,6 +74,7 @@ use function PhpGallery\Audit\process_status;
 use function PhpGallery\Audit\browser_required;
 use function PhpGallery\Audit\task_result;
 use function PhpGallery\Audit\write_text_file;
+use function PhpGallery\SourceContracts\changed_header_report;
 use const PhpGallery\Audit\STATUS_BLOCKED;
 use const PhpGallery\Audit\STATUS_FAIL;
 use const PhpGallery\Audit\STATUS_PASS;
@@ -84,6 +85,8 @@ gallery_require_cli_sapi();
 
 require_once __DIR__ . '/audit_lib.php';
 require_once __DIR__ . '/audit_source_evidence.php';
+require_once __DIR__ . '/source_contracts/inventory.php';
+require_once __DIR__ . '/source_contracts/changes.php';
 require_once __DIR__ . '/audit_route_performance.php';
 require_once __DIR__ . '/audit_winapp.php';
 require_once __DIR__ . '/source_contracts/debt_ratchet.php';
@@ -224,6 +227,16 @@ const AUDIT_WINAPP_TIMEOUT_SECONDS = 90;
 const AUDIT_WINAPP_PARTITIONED_TIMEOUT_SECONDS = 480;
 
 /**
+ * Bound the optional WinApp coordinator progress sidecar parser.
+ * @var int
+ * Units: bytes. Scope: one untrusted WinApp progress snapshot.
+ * Consumers: audit_run_winapp_partitioned().
+ * Rationale: this summary stores at most fourteen small child records and must
+ *     not allow a malformed sidecar to expand central audit memory use.
+ */
+const AUDIT_WINAPP_PROGRESS_REPORT_MAX_BYTES = 1_048_576;
+
+/**
  * Bound hosted Windows Qt diagnostic discovery without treating runner lag as
  * a functional failure or accepting an incomplete structured result.
  * @var int
@@ -290,7 +303,7 @@ if ($options['help']) {
       release  Full audit plus release consistency, manifest freshness, and Git validation.
       release-preflight  Cheap source-only authoring feedback, including debt budgets; no release actions.
       release-stage-b    Medium-cost source-only MVC and mutation contracts before release generation.
-      candidate-preflight  Read-only generated-artifact and CI-workflow integrity gate before heavy CI.
+      candidate-preflight  Read-only generated-artifact, CI-workflow and changed-source header gate before heavy CI.
       source-contracts  Shared whole-tree syntax, declaration, policy and architecture owners.
       portable  Shared full Node and WinApp owners.
       winapp-partitioned  Complete WinApp inventory in fourteen bounded child processes.
@@ -375,6 +388,7 @@ $knownSuites = [
     'source-contract-inventory',
     'python-import-policy',
     'source-documentation-changed',
+    'source-headers-changed',
     'source-policy-changed',
     'node-fast',
     'node-full',
@@ -1972,13 +1986,101 @@ function audit_run_winapp(?array $python, string $taskId = 'winapp'): array
 }
 
 /**
+ * Validate and project only safe identifiers from the optional coordinator checkpoint.
+ * @param array<string,mixed>|null $progress Decoded sidecar JSON, or null when absent/malformed.
+ * @return array{phase:string,last_started_child:?array{id:string,status:string,report_file:?string,log_file:?string,exit_code:?int,report_present:?bool,report_valid:?bool,coverage_complete:?bool},completed_children:list<array{id:string,status:string,report_file:?string,log_file:?string,exit_code:?int,report_present:?bool,report_valid:?bool,coverage_complete:?bool}>}|null Safe summary fields only; malformed evidence remains unavailable.
+ */
+function audit_winapp_partition_progress(?array $progress): ?array
+{
+    $phases = [
+        'discovering', 'partition-planning', 'baseline-inventory',
+        'partition-ready', 'partition-child-running',
+        'partition-child-complete', 'aggregate-report-written',
+        'baseline-inventory-verification', 'complete',
+        'coordinator-error', 'windows-collection',
+    ];
+    $statuses = ['running', 'completed', 'timed_out', 'outcome_unknown'];
+    if (!is_array($progress)
+        || ($progress['schema_version'] ?? null) !== 1
+        || !in_array($progress['phase'] ?? null, $phases, true)) {
+        return null;
+    }
+    $normalizeChild = static function (mixed $child, bool $isCompleted) use ($statuses): ?array {
+        if (!is_array($child)
+            || !is_string($child['id'] ?? null)
+            || !is_string($child['status'] ?? null)
+            || !in_array($child['status'], $statuses, true)
+            || ($isCompleted && !in_array($child['status'], ['completed', 'timed_out'], true))) {
+            return null;
+        }
+        $id = $child['id'];
+        if (!in_array($id, [
+            'canonical-discovery', 'baseline-inventory',
+            'baseline-inventory-verification', 'windows-collection',
+        ], true) && preg_match('/^partition-[1-9][0-9]*$/D', $id) !== 1) {
+            return null;
+        }
+        $reportFile = $child['report_file'] ?? null;
+        $logFile = $child['log_file'] ?? null;
+        $exitCode = $child['exit_code'] ?? null;
+        $reportPresent = $child['report_present'] ?? null;
+        $reportValid = $child['report_valid'] ?? null;
+        $coverageComplete = $child['coverage_complete'] ?? null;
+        if (($reportFile !== null && (!is_string($reportFile)
+                || preg_match('/^(?:partition-[1-9][0-9]*-report\.json|winapp-baseline-inventory\.json|winapp-partitioned-report\.json)$/D', $reportFile) !== 1))
+            || ($logFile !== null && (!is_string($logFile)
+                || preg_match('/^partition-[1-9][0-9]*\.log$/D', $logFile) !== 1))
+            || ($exitCode !== null && !is_int($exitCode))
+            || ($reportPresent !== null && !is_bool($reportPresent))
+            || ($reportValid !== null && !is_bool($reportValid))
+            || ($coverageComplete !== null && !is_bool($coverageComplete))) {
+            return null;
+        }
+        return [
+            'id' => $id,
+            'status' => $child['status'],
+            'report_file' => $reportFile,
+            'log_file' => $logFile,
+            'exit_code' => $exitCode,
+            'report_present' => $reportPresent,
+            'report_valid' => $reportValid,
+            'coverage_complete' => $coverageComplete,
+        ];
+    };
+    $lastChild = $progress['last_started_child'] ?? null;
+    if ($lastChild !== null && !is_array($normalizeChild($lastChild, false))) {
+        return null;
+    }
+    $completed = $progress['completed_children'] ?? [];
+    if (!is_array($completed) || !array_is_list($completed)
+        || count($completed) > \PhpGallery\Audit\AUDIT_WINAPP_PARTITION_COUNT) {
+        return null;
+    }
+    $normalizedCompleted = [];
+    foreach ($completed as $child) {
+        $normalized = $normalizeChild($child, true);
+        if ($normalized === null) {
+            return null;
+        }
+        $normalizedCompleted[] = $normalized;
+    }
+    return [
+        'phase' => $progress['phase'],
+        'last_started_child' => $lastChild === null
+            ? null
+            : $normalizeChild($lastChild, false),
+        'completed_children' => $normalizedCompleted,
+    ];
+}
+
+/**
  * Run complete WinApp discovery or an explicitly scoped Windows segment.
  *
  * Standard mode uses fourteen weighted processes; QtBackendTests is split into
  * eight exact selected-ID groups to stay within the native child budget.
  *
  * @param list<string>|null $python Python executable and option prefix, or null when unavailable.
- * @return array{id:'winapp-partitioned',label:string,status:'PASS'|'FAIL'|'BLOCKED'|'SKIP',duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array{}|array{problems:list<string>}|array{report_file:?string,report_schema_valid:bool,successful:?bool,runtime:array{python_version:string,python_implementation:string,platform:string,executable:string,suite_settings:array{start_directory:string,pattern:string,runner:string,verbosity:int}}|null,tests:list<array{id:string,status:string,reason:?string,duration_seconds:float,subtests:list<array{id:string,status:string,reason:string}>}>,fixture_errors:list<array{phase:string,id:string,reason:string}>,fixture_skips:list<array{phase:string,id:string,reason:string}>,partition_processes:list<array{partition:int,test_count:int,exit_code:?int,timed_out:bool,duration_seconds:float,report_present:bool,report_valid:bool,report_successful:?bool,coverage_complete:bool,expected_test_ids:list<string>,observed_test_ids:list<string>}>,partition_proof:array{partition_count:int,complete:bool,exact_union:bool,expected_test_ids:list<string>,observed_test_ids:list<string>,total_duration_seconds:int|float,delegated_test_ids?:list<string>,canonical_test_ids?:list<string>,windows_segment?:'first'|'second'}|null,delegated_test_ids:list<string>,canonical_test_ids:list<string>,gaps:list<string>,process:array{exit_code:?int,timed_out:bool,duration_seconds:float},result_reason:?string,problems:list<string>}} Complete-suite or explicitly partial segment outcomes, with exact process and identity evidence.
+ * @return array{id:'winapp-partitioned',label:string,status:'PASS'|'FAIL'|'BLOCKED'|'SKIP',duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array{}|array{problems:list<string>}|array{report_file:?string,progress_file:?string,progress_snapshot:array{phase:string,last_started_child:?array{id:string,status:string,report_file:?string,log_file:?string,exit_code:?int,report_present:?bool,report_valid:?bool,coverage_complete:?bool},completed_children:list<array{id:string,status:string,report_file:?string,log_file:?string,exit_code:?int,report_present:?bool,report_valid:?bool,coverage_complete:?bool}>}|null,report_schema_valid:bool,successful:?bool,runtime:array{python_version:string,python_implementation:string,platform:string,executable:string,suite_settings:array{start_directory:string,pattern:string,runner:string,verbosity:int}}|null,tests:list<array{id:string,status:string,reason:?string,duration_seconds:float,subtests:list<array{id:string,status:string,reason:string}>}>,fixture_errors:list<array{phase:string,id:string,reason:string}>,fixture_skips:list<array{phase:string,id:string,reason:string}>,partition_processes:list<array{partition:int,test_count:int,exit_code:?int,timed_out:bool,duration_seconds:float,report_present:bool,report_valid:bool,report_successful:?bool,coverage_complete:bool,expected_test_ids:list<string>,observed_test_ids:list<string>}>,partition_proof:array{partition_count:int,complete:bool,exact_union:bool,expected_test_ids:list<string>,observed_test_ids:list<string>,total_duration_seconds:int|float,delegated_test_ids?:list<string>,canonical_test_ids?:list<string>,windows_segment?:'first'|'second'}|null,delegated_test_ids:list<string>,canonical_test_ids:list<string>,gaps:list<string>,process:array{exit_code:?int,timed_out:bool,duration_seconds:float},result_reason:?string,problems:list<string>}} Complete-suite or explicitly partial segment outcomes, with an optional non-authoritative phase and child checkpoint.
  */
 function audit_run_winapp_partitioned(?array $python): array
 {
@@ -2042,6 +2144,7 @@ function audit_run_winapp_partitioned(?array $python): array
     }
 
     $reportPath = $runDirectory . '/' . $id . '-report.json';
+    $progressPath = $runDirectory . '/' . $id . '-progress.json';
     $command = array_merge($python, [
         '-m', 'scripts.audit_winapp_partitioned', $reportPath,
         (string) \PhpGallery\Audit\AUDIT_WINAPP_PARTITION_COUNT,
@@ -2064,6 +2167,14 @@ function audit_run_winapp_partitioned(?array $python): array
     $logPath = audit_write_log($id, [$label, $output]);
     $reportProduced = !$reportExistedBeforeRun && is_file($reportPath);
     $reportContents = $reportProduced ? file_get_contents($reportPath) : false;
+    $progressContents = is_file($progressPath)
+        ? file_get_contents($progressPath)
+        : false;
+    $progressDecoded = is_string($progressContents)
+        && strlen($progressContents) <= AUDIT_WINAPP_PROGRESS_REPORT_MAX_BYTES
+        ? json_decode($progressContents, true)
+        : null;
+    $progressSnapshot = audit_winapp_partition_progress($progressDecoded);
     $evaluated = audit_evaluate_winapp_report(
         is_string($reportContents) ? $reportContents : null,
         [
@@ -2092,6 +2203,9 @@ function audit_run_winapp_partitioned(?array $python): array
     if (!$persistReports && $reportProduced) {
         @unlink($reportPath);
     }
+    if (!$persistReports && is_file($progressPath)) {
+        @unlink($progressPath);
+    }
     $counts = $evaluated['counts'];
     $partitionLabel = match ($windowsMode) {
         'first' => 'PARTIAL: canonical Windows partitions 1–6',
@@ -2113,6 +2227,28 @@ function audit_run_winapp_partitioned(?array $python): array
     if (!$evaluated['valid']) {
         $summary = 'Partitioned WinApp structured report unavailable or invalid.';
     }
+    if ($evaluated['status'] !== STATUS_PASS && is_array($progressSnapshot)) {
+        $summary .= ' Coordinator checkpoint: '
+            . $progressSnapshot['phase'] . '.';
+        $lastChild = $progressSnapshot['last_started_child'];
+        if (is_array($lastChild)) {
+            $summary .= ' Last started '
+                . $lastChild['id'] . ' (' . $lastChild['status'] . ')';
+            if (is_int($lastChild['exit_code'])) {
+                $summary .= ' exit ' . $lastChild['exit_code'];
+            }
+            if (is_string($lastChild['log_file'])) {
+                $summary .= '; log ' . $lastChild['log_file'];
+            }
+            if (is_string($lastChild['report_file'])) {
+                $summary .= '; report ' . $lastChild['report_file'];
+            }
+            $summary .= '.';
+        }
+        $summary .= ' '
+            . count($progressSnapshot['completed_children'])
+            . ' child process(es) have completed.';
+    }
     return task_result(
         $id,
         $label,
@@ -2123,6 +2259,10 @@ function audit_run_winapp_partitioned(?array $python): array
         $logPath,
         [
             'report_file' => $adapterReportPath,
+            'progress_file' => $persistReports && is_array($progressSnapshot)
+                ? relative_path($progressPath, $root)
+                : null,
+            'progress_snapshot' => $progressSnapshot,
             'report_schema_valid' => $evaluated['valid'],
             'successful' => $evaluated['successful'],
             'runtime' => $evaluated['runtime'],
@@ -3245,6 +3385,61 @@ function audit_run_source_contract_inventory(): array
 }
 
 /**
+ * Enforce native headers for exact changed source paths before heavy owners.
+ * @return array{id:string,label:string,status:string,duration_seconds:float,counts:array<string,int>,summary:string,log:?string,details:array<string,mixed>} Normalized early header task with retained exact-path evidence.
+ */
+function audit_run_changed_source_headers(): array
+{
+    global $root, $runDirectory, $sourceIdentity;
+    $started = microtime(true);
+    $base = $sourceIdentity['comparison_base'] ?? null;
+    if (!is_string($base) || preg_match('/^[a-f0-9]{40}$/D', $base) !== 1) {
+        $report = [
+            'status' => 'BLOCKED',
+            'base' => null,
+            'summary' => ['changed_paths' => 0, 'checked_sources' => 0, 'finding_count' => 0],
+            'findings' => [],
+            'blocked' => ['Exact immutable comparison base is unavailable.'],
+        ];
+    } else {
+        $report = changed_header_report($root, $base);
+    }
+    $duration = microtime(true) - $started;
+    $path = $runDirectory . '/source-headers-changed.json';
+    write_text_file($path, json_encode(
+        $report + ['duration_seconds' => $duration],
+        JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR,
+    ) . "\n");
+    $status = match ($report['status']) {
+        'PASS' => STATUS_PASS,
+        'FAIL' => STATUS_FAIL,
+        default => STATUS_BLOCKED,
+    };
+    return task_result(
+        'source-headers-changed',
+        'Changed source native headers',
+        $status,
+        $duration,
+        [
+            'changed_paths' => $report['summary']['changed_paths'],
+            'checked_sources' => $report['summary']['checked_sources'],
+            'finding_count' => $report['summary']['finding_count'],
+        ],
+        $status === STATUS_PASS
+            ? 'Passed exact changed-source native header checks.'
+            : 'Changed-source native header admission did not pass.',
+        relative_path($path, $root),
+        ['problems' => array_merge(
+            $report['blocked'],
+            array_map(
+                static fn(array $finding): string => $finding['path'] . ': ' . $finding['rule'],
+                $report['findings'],
+            ),
+        )],
+    );
+}
+
+/**
  * Enforce a registered whole-tree or changed-source contract with normalized evidence.
  *
  * Existing debt is reported separately; this task never creates an allowlist.
@@ -3717,6 +3912,7 @@ function audit_suite_console_label(string $suiteId): string
         'source-contract-inventory' => 'Source contract inventory',
         'python-import-policy' => 'Python import policy (all sources)',
         'source-documentation-changed' => 'Changed declaration documentation',
+        'source-headers-changed' => 'Changed source native headers',
         'source-policy-changed' => 'Changed runtime policy documentation',
         'node-fast' => 'Node regression (fast)',
         'node-full' => 'Node regression',
@@ -3854,6 +4050,7 @@ foreach ($suiteIds as $suiteIndex => $suiteId) {
             'check_source_documentation.php',
             'changed_documentation_json',
         ),
+        'source-headers-changed' => audit_run_changed_source_headers(),
         'source-policy-changed' => audit_run_source_contract(
             'source-policy-changed',
             'Changed runtime policy documentation',

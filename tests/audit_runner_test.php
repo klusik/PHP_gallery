@@ -259,8 +259,8 @@ audit_test_assert(
     str_contains($workflowSource, "format('automatic-{0}', inputs.capacity_request)")
         && str_contains($workflowSource, "github.actor == 'github-actions[bot]' && inputs.capacity_request != ''")
         && str_contains($workflowSource, "format('manual-{0}', github.run_id)")
-        && str_contains($workflowSource, "cancel-in-progress: \${{ inputs.log_capacity == '' }}")
-        && str_contains($workflowSource, "inputs.advisory_macos && 'macos-advisory' || 'required'")
+        && str_contains($workflowSource, "format('macos-advisory-{0}', github.run_id)")
+        && str_contains($workflowSource, "cancel-in-progress: \${{ inputs.log_capacity == '' && !inputs.advisory_macos }}")
         && str_contains($workflowSource, "  log-capacity:\n    needs: capacity-input-check")
         && str_contains($workflowSource, "if report.get('status') != 'PASS':")
         && str_contains($workflowSource, 'image: ${{ matrix.engine.image }}@${{ matrix.engine.digest }}')
@@ -343,7 +343,11 @@ $legacyCandidatePreflight = [
     'ci-workflow-contract',
     'manifest',
 ];
-$parallelCandidatePreflight = ['ci-workflow-contract', 'manifest'];
+$parallelCandidatePreflight = [
+    'source-headers-changed',
+    'ci-workflow-contract',
+    'manifest',
+];
 $parallelSourceProfile = [
     'php-lint',
     'js-lint',

@@ -114,10 +114,14 @@ relevant changes.
    remote-head lease. `candidate-preparation.yml` is currently **Basic source
    checks** on ordinary feature pushes: BASIC `--changed`, no preparation/FULL.
 2. In **Integrate into develop**, select the intended main or feature workflow
-   ref
-   in GitHub and its source branch. The owner-selected feature workflow executes
-   its changed tests/CI; it needs no preliminary main installation. Select one S
-   directly above observed develop P and require fresh exact-SHA BASIC.
+   ref in GitHub and its source branch. The owner-selected feature workflow
+   executes its changed tests/CI; it needs no preliminary main installation.
+   Select one S directly above observed develop P. The prepared-BASIC dispatcher
+   adopts only the newest authorized run for that exact branch/SHA, including
+   queued or active work; a terminal failure blocks. After an ambiguous dispatch
+   reply, reconcile provider run identity and bounded visibility before deciding
+   whether evidence exists. Never blindly dispatch again. If preparation changes
+   S into A, authenticate BASIC for exact final A before FULL.
 3. Hosted preparation generates runtime modules, inventory and manifest;
    publishers
    recheck source/develop leases. The reviewed automatic mode conditionally
@@ -158,11 +162,30 @@ related class. Justify changed expectations against production behavior and
 retain
 negative/security assertions. This review does not replace hosted qualification.
 
-BASIC remains syntax plus changed named-declaration docs. The required shared
-source owner enforces complete inventory coverage and zero reliable findings on
-the exact candidate. Keep the historical evidence read-only. Header checking in an
-early gate is an unimplemented proposal, not installed coverage. Review complete
-new/moved headers before committing; existing scanners are the sole rule owner.
+BASIC remains syntax plus changed named-declaration docs. The read-only
+candidate preflight now runs the cheap immutable-base changed-source header
+check alongside generated-state and workflow integrity checks before expensive
+owners. The required shared source owner still enforces complete inventory,
+whole-tree header/source contracts and zero reliable findings on the exact
+candidate; the early subset does not replace or weaken it. Review complete
+new/moved headers before committing; existing scanners remain the rule owners.
+
+`qualified_run` is publish-only recovery: it skips candidate generation, FULL
+and capacity dispatch while authenticating the identical candidate/tree/base,
+original BASIC and FULL owners, capacity decision/evidence, run/attempt,
+workflow identity and original artifacts. Changed or incomplete provenance
+blocks. A lost provider reply requires authoritative state reconciliation
+before another protected write. A post-publication cleanup failure is separate:
+`cleanup_run` starts an owner-dispatched cleanup-only invocation, authenticates
+the retained successful publication record/checks/status and current
+`develop == candidate`, then deletes only the exact leased source branch. It
+cannot publish or rerun qualification; moved source refs remain intact.
+
+The adverse-path integration diagnostics job is read-only, advisory, and has
+no downstream consumers. It summarizes frozen S/P/A, run/attempt, phase,
+owner outcomes, available queue/elapsed timing, artifacts and a recovery hint.
+Unavailable provider fields remain unavailable; diagnostics never establish a
+missing required PASS.
 
 ## Squash checkpoint after preparation
 
@@ -205,13 +228,17 @@ final one-commit candidate that integration will fast-forward.
 - Current contract 5 requires Linux/Windows packaging among 18 native FULL
   owners. Three shared-fixture database jobs each retain one complete central
   regression/runtime report; the aggregate proves their exact four-way logical
-  test assignment, preserving 27 logical result rows without relabeling them
-  as native jobs. Contract 4 and earlier retain their historical owner maps.
-  Dispatch advisory macOS from the selected feature workflow on the exact
-  prepared SHA/base in a separate run. Preserve its real result; runner waits,
-  failure, timeout or dispatch refusal cannot block integration or share the
-  protected aggregate context/concurrency. Historical contracts 1–3 retain
-  mandatory macOS through authenticated immutable workflow bytes.
+  test assignment, preserving exactly 27 logical result rows without relabeling
+  them as native jobs. Contract 4 and earlier retain their historical owner
+  maps. Dispatch advisory macOS from the selected feature workflow on the exact
+  prepared SHA/base in a separate run. Unless `fresh_advisory_macos` is
+  explicitly selected, adopt one matching authenticated active or successful
+  run. Failed/cancelled runs are not reusable; an ambiguous matching history
+  returns a nonblocking refusal, and explicit fresh dispatch remains available.
+  Preserve its real result; runner waits, failure, timeout or
+  dispatch refusal cannot block integration or share the protected aggregate
+  context/concurrency. Historical contracts 1–3 retain mandatory macOS through
+  authenticated immutable workflow bytes.
 - Bind delegated suites and every PHP shard to the same exact candidate. Require
   all native owners in aggregates and authenticated readers. For contract 5,
   authenticate the database service image against its engine axis and prove

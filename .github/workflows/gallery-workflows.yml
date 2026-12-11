@@ -17,7 +17,7 @@
 # A separate advisory_macos dispatch runs only macOS packaging and cannot
 # publish the required aggregate or block the caller's integration.
 name: Isolated gallery workflows
-run-name: ${{ inputs.log_capacity != '' && format('Log capacity {0} {1}{2}', inputs.log_capacity, inputs.checkout_ref, inputs.capacity_request != '' && format(' | automatic {0}', inputs.capacity_request) || '') || inputs.advisory_macos && format('Advisory macOS package {0}', inputs.checkout_ref) || 'Isolated gallery workflows' }}
+run-name: ${{ inputs.log_capacity != '' && format('Log capacity {0} {1}{2}', inputs.log_capacity, inputs.checkout_ref, inputs.capacity_request != '' && format(' | automatic {0}', inputs.capacity_request) || '') || inputs.advisory_macos && format('Advisory macOS package {0} | base {1}', inputs.checkout_ref, inputs.source_base) || 'Isolated gallery workflows' }}
 
 # Entry points and typed inputs: these select when this workflow can run.
 on:
@@ -112,8 +112,9 @@ permissions:
 concurrency:
   # GitHub exposes the token actor to workflow expressions. Manual dispatches
   # use a unique group even if someone copies a valid-looking request marker.
-  group: gallery-qualification-${{ github.workflow }}-${{ github.ref }}-${{ github.actor == 'github-actions[bot]' && inputs.capacity_request != '' && format('automatic-{0}', inputs.capacity_request) || inputs.log_capacity != '' && format('manual-{0}', github.run_id) || inputs.advisory_macos && 'macos-advisory' || 'required' }}
-  cancel-in-progress: ${{ inputs.log_capacity == '' }}
+  # Advisory runs are per-run and never cancel existing advisory or required work.
+  group: gallery-qualification-${{ github.workflow }}-${{ github.ref }}-${{ github.actor == 'github-actions[bot]' && inputs.capacity_request != '' && format('automatic-{0}', inputs.capacity_request) || inputs.log_capacity != '' && format('manual-{0}', github.run_id) || inputs.advisory_macos && format('macos-advisory-{0}', github.run_id) || 'required' }}
+  cancel-in-progress: ${{ inputs.log_capacity == '' && !inputs.advisory_macos }}
 
 # The helper actions use Node 24; node-version below selects the separate test runtime.
 
@@ -128,8 +129,8 @@ env:
 # Steps inside one job run sequentially on that job's runner.
 jobs:
 
-  # Cheap read-only safety gate: confirm the exact checkout and canonical
-  # generated-state freshness before expensive dependent coverage starts.
+  # Cheap read-only safety gate: confirm exact checkout, changed-source headers
+  # and canonical generated-state freshness before dependent coverage starts.
   preflight:
     if: ${{ !inputs.advisory_macos && inputs.log_capacity == '' }}
     name: Read-only generated-state and source preflight
@@ -205,6 +206,7 @@ jobs:
             cache/test-audit/**/manifest.log
             cache/test-audit/**/source-documentation-changed.json
             cache/test-audit/**/source-policy-changed.json
+            cache/test-audit/**/source-headers-changed.json
             cache/test-audit/**/source-failures.md
             cache/test-audit/**/ci-workflow-contract.log
             cache/test-audit/**/source-documentation-changed.log
@@ -274,9 +276,9 @@ jobs:
   # Run registered portable Node and WinApp fixtures once for this candidate.
   # Declared image/PDF dependencies make missing capabilities fail visibly.
   portable:
+    needs: preflight
     if: ${{ !inputs.advisory_macos && inputs.log_capacity == '' }}
-    # Portable fixtures need no disposable DB or generated-state result; start
-    # beside preflight so they cannot queue behind the twenty PHP shard jobs.
+    # Keep portable functional work behind the cheap exact-candidate gate.
     name: Portable Node and WinApp
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -418,6 +420,8 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ inputs.checkout_ref || github.sha }}
+          # The exact-candidate guard below needs the immediate parent too.
+          fetch-depth: 2
           persist-credentials: false
 
       # Require a full immutable SHA and identical checkout, so advisory results
@@ -425,11 +429,17 @@ jobs:
       - name: Verify exact advisory candidate
         env:
           EXPECTED_SHA: ${{ inputs.checkout_ref }}
+          EXPECTED_BASE: ${{ inputs.source_base }}
         shell: bash
         run: |
           set -euo pipefail
           [[ "${EXPECTED_SHA}" =~ ^[a-f0-9]{40}$ ]]
+          [[ "${EXPECTED_BASE}" =~ ^[a-f0-9]{40}$ ]]
           test "$(git rev-parse HEAD)" = "${EXPECTED_SHA}"
+          read -r candidate parent extra < <(git rev-list --parents -n 1 HEAD)
+          test "${candidate}" = "${EXPECTED_SHA}"
+          test "${parent}" = "${EXPECTED_BASE}"
+          test -z "${extra:-}"
 
       # Provision the PHP runtime/extensions used by the following central helper.
       # coverage: none avoids collecting code-coverage instrumentation here.
@@ -943,8 +953,61 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ inputs.checkout_ref || github.sha }}
-          # Preserve history for the event's comparison SHA, including multi-commit pushes.
-          fetch-depth: 0
+          # Only the integration issuer's explicit one-parent A/P FULL run
+          # may use bounded history. All direct and multi-commit events keep
+          # the established complete-history checkout.
+          fetch-depth: ${{ github.workflow == 'Integrate into develop' && github.event_name == 'workflow_dispatch' && inputs.audit_profile == 'full' && inputs.checkout_ref != '' && inputs.source_base != '' && inputs.log_capacity == '' && inputs.capacity_request == '' && !inputs.advisory_macos && '2' || '0' }}
+          fetch-tags: false
+
+      # Prove the selected integration's exact immutable A/P relation before
+      # source audit. If a shallow boundary hides P, fetch A's full ancestry
+      # once and repeat the proof; an unrelated or malformed base still blocks.
+      - name: Verify selected integration source history
+        if: ${{ github.workflow == 'Integrate into develop' && github.event_name == 'workflow_dispatch' && inputs.audit_profile == 'full' && inputs.checkout_ref != '' && inputs.source_base != '' && inputs.log_capacity == '' && inputs.capacity_request == '' && !inputs.advisory_macos }}
+        env:
+          EXPECTED_SHA: ${{ inputs.checkout_ref }}
+          EXPECTED_BASE: ${{ inputs.source_base }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate="${EXPECTED_SHA}"
+          base="${EXPECTED_BASE}"
+          if [[ ! "${candidate}" =~ ^[a-f0-9]{40}$ \
+              || ! "${base}" =~ ^[a-f0-9]{40}$ \
+              || "${candidate}" == "${base}" ]]; then
+            echo 'BLOCKED integration history requires distinct full candidate/base commit SHAs.' >&2
+            exit 1
+          fi
+          actual="$(git rev-parse --verify HEAD^{commit})"
+          if [[ "${actual}" != "${candidate}" ]]; then
+            echo "BLOCKED expected candidate ${candidate}, checked out ${actual}." >&2
+            exit 1
+          fi
+          shallow="$(git rev-parse --is-shallow-repository)"
+          fallback=false
+          if ! git cat-file -e "${base}^{commit}" 2>/dev/null \
+              || ! git merge-base --is-ancestor "${base}" HEAD; then
+            if [[ "${shallow}" == true ]]; then
+              echo 'Shallow history did not establish the frozen base; fetching full candidate ancestry.'
+              git fetch --unshallow --no-tags origin "${candidate}"
+              fallback=true
+            else
+              echo 'BLOCKED frozen base is not available as an ancestor of the exact candidate.' >&2
+              exit 1
+            fi
+          fi
+          git cat-file -e "${base}^{commit}"
+          git merge-base --is-ancestor "${base}" HEAD
+          read -r -a ancestry <<< "$(git rev-list --parents -n1 HEAD)"
+          if [[ "${#ancestry[@]}" -ne 2 \
+              || "${ancestry[0]}" != "${candidate}" \
+              || "${ancestry[1]}" != "${base}" ]]; then
+            echo 'BLOCKED integration candidate must have exactly the frozen base as its sole parent.' >&2
+            exit 1
+          fi
+          printf 'Verified exact A/P history; fallback=%s, shallow=%s, objects=' \
+            "${fallback}" "$(git rev-parse --is-shallow-repository)"
+          git count-objects -vH
 
       # Provision the PHP runtime/extensions used by the following central helper.
       # coverage: none avoids collecting code-coverage instrumentation here.

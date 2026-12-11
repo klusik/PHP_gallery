@@ -151,8 +151,10 @@ local evidence never replaces hosted qualification.
 
 Finish source, tests and docs, commit, push the exact branch and check hosted
 **Basic source checks**. BASIC checks syntax and changed declarations. Review
-headers before commit. FULL owns inventory. An early header gate needs
-separate scanner and CI qualification.
+headers before commit. `candidate-preflight` also checks immutable-base changed
+source headers before the expensive matrix; the required shared source owner
+still performs complete source/header inventory and policy coverage. This
+early check does not replace or narrow FULL owners.
 
 Integration/release require separate approval and all candidate, seal, lease,
 owner, FULL, protected-FF, assembly and publication rules in

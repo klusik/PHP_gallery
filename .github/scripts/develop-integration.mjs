@@ -17,7 +17,7 @@ import {readCoverageArtifact,loadIntegrationQualification} from './coverage-arti
 import {fullMatrixOwners,requireCurrentWorkflowOwners,advisoryMatrixOwners} from './ci-owner-contract.mjs';
 import {requireOwnerRuleset} from './release-owner-authorization.mjs';
 import {bindTrustedBasicReport} from './trusted-basic.mjs';
-import {loadFeatureExecution,verifyFeatureOwners,verifyFeatureBasic,
+import {INTEGRATION_OPTIONAL_JOBS,loadFeatureExecution,verifyFeatureOwners,verifyFeatureBasic,
     verifyFeatureJobInventory} from './feature-qualification.mjs';
 import {createHash} from 'node:crypto';
 
@@ -52,6 +52,20 @@ const PREPARED_BASIC_POLL_INTERVAL_MS=5000;
  * Rationale: fifteen minutes leaves time within the twenty-minute publisher job for setup and evidence validation.
  */
 const PREPARED_BASIC_WAIT_TIMEOUT_MS=15*60*1000;
+/** Bound transient provider reads while reconciling one BASIC dispatch. Type: number. Units: attempts. Scope: one dispatch and wait. Consumers: prepared BASIC reconciliation. Rationale: delayed Actions indexes recover while a persistent outage fails closed. */
+const PREPARED_BASIC_READ_ATTEMPTS=3;
+/** Limit run-index discovery before the existing full BASIC wait begins. Type: number. Units: milliseconds. Scope: one post-dispatch run lookup. Consumers: dispatchPreparedBasic. Rationale: two polling intervals recover normal indexing delay without adding a second qualification-sized deadline. */
+const PREPARED_BASIC_DISCOVERY_TIMEOUT_MS=15_000;
+
+/** Admit only the owner or GitHub Actions bot as a BASIC workflow actor.
+ * @param {unknown} login Provider-reported actor login.
+ * @param {string} owner Exact configured repository owner.
+ * @returns {boolean} Whether the actor is authorized for a token-triggered candidate run.
+ */
+function trustedBasicActor(login,owner) {
+    return typeof login==='string'
+        && [owner.toLowerCase(),'github-actions[bot]'].includes(login.toLowerCase());
+}
 
 /** Bound retries for GitHub's delayed required-check enforcement after check creation.
  * Type: number. Units: attempts. Scope: one exact-candidate develop publication.
@@ -213,7 +227,7 @@ function requireFeatureDispatch(context,run,call) {
  * @typedef {{branch:string,sourceSha:string,candidateSha:string,expectedDevelopSha:string,sourceBase:string,basicRunId:number|string,basicRunAttempt:number|string,integrationCheckId?:number,matrixCheckId?:number,basicArtifactId?:number,basicArtifactDigest?:string,qualifiedRun?:string}} IntegrationRequest
  */
 /** Retained protocol shared by normal integration and no-ref-write owner recovery.
- * @typedef {{schema_version:1|2,repository:string,source_branch:string,source_sha:string,candidate_sha:string,candidate_tree:string,expected_develop_sha:string,source_base:string,workflow_sha:string,workflow_path:string,run_id:string,run_attempt:string,basic_profile:string[],native_owners:Array<{id:number,name:string,status:string,conclusion:string}>,check_run_id?:number,matrix_check_run_id?:number,matrix_status_id?:number,winapp_version?:WinappVersionProof,feature_qualification?:import('./feature-qualification.mjs').FeatureQualification,recovery_mode?:'existing-develop',observed_develop_sha?:string,ref_write?:false,authority_update?:{anchor:ReturnType<typeof loadIntegrationQualification>,inherited_basic:Record<string,unknown>}}} IntegrationEvidenceRecord
+ * @typedef {{schema_version:1|2,repository:string,source_branch:string,source_sha:string,candidate_sha:string,candidate_tree:string,expected_develop_sha:string,source_base:string,workflow_sha:string,workflow_path:string,run_id:string,run_attempt:string,basic_profile:string[],native_owners:Array<{id:number,name:string,status:string,conclusion:string}>,check_run_id?:number,matrix_check_run_id?:number,matrix_status_id?:number,matrix_status_target_url?:string,winapp_version?:WinappVersionProof,feature_qualification?:import('./feature-qualification.mjs').FeatureQualification,recovery_mode?:'existing-develop',observed_develop_sha?:string,ref_write?:boolean,authority_update?:{anchor:ReturnType<typeof loadIntegrationQualification>,inherited_basic:Record<string,unknown>}}} IntegrationEvidenceRecord
  */
 /** Protected workflow identity taken from the current GitHub Actions environment.
  * @typedef {{repository:string,workflowPath:string,workflowRef:string,eventName:string,ref:string,runId:number|string,runAttempt:number|string,headSha:string,authorityUpdate?:boolean,featureQualification?:boolean,capacityQualification?:boolean,stage?:'execution'|'publication',qualifiedRun?:string}} WorkflowContext
@@ -397,6 +411,27 @@ function completeRows(call,path,key) {
     throw new Error('BLOCKED '+key+' inventory exceeds the bounded page limit.');
 }
 
+/** Read the bounded commit-status history because the combined-status API omits creator identity.
+ * @param {GithubApi} call Authenticated GitHub API adapter.
+ * @param {string} repository Exact owner/repository.
+ * @param {string} candidate Exact commit SHA.
+ * @returns {Record<string,unknown>[]} All status rows within the bounded provider history.
+ * @throws {Error} Rejects malformed, duplicate or unbounded provider history.
+ */
+function commitStatusHistory(call,repository,candidate) {
+    const rows=[],ids=new Set();
+    for (let page=1;page<=20;page++) {
+        const response=call(`repos/${repository}/commits/${candidate}/statuses?per_page=100&page=${page}`);
+        if (!Array.isArray(response)) throw new Error('BLOCKED commit status history is unavailable.');
+        for (const row of response) {
+            if (!Number.isSafeInteger(row?.id) || ids.has(row.id)) throw new Error('BLOCKED commit status history is duplicate or unidentified.');
+            ids.add(row.id);rows.push(row);
+        }
+        if (response.length<100) return rows;
+    }
+    throw new Error('BLOCKED commit status history exceeds the bounded page limit.');
+}
+
 /** Prove the selected source is exactly one commit above develop and candidate is generated-only.
  * @param {GithubApi} call Authenticated GitHub API adapter.
  * @param {string} repository Owner/repository.
@@ -476,6 +511,35 @@ function exactCheck(call,repository,sha,prefix,externalId) {
         || check.status!=='completed' || check.conclusion!=='success'
         || check.app?.id!==15368) throw new Error('BLOCKED required check is not a successful GitHub Actions check on the exact SHA.');
     return check;
+}
+
+/** Create one integration check only when its exact server record is absent, then reconcile once.
+ * @param {GithubApi} call Authenticated GitHub API adapter.
+ * @param {string} repository Exact owner/repository.
+ * @param {string} sha Exact candidate commit.
+ * @param {string} name Exact required check name.
+ * @param {string} externalId Exact publisher run, attempt and candidate identity.
+ * @param {string} summary Authenticated factual check summary.
+ * @returns {VerifiedCheckRun} One exact successful Actions check run.
+ * @throws {Error} Rejects an ambiguous or unsuccessful write and never replays POST.
+ */
+function publishIntegrationCheck(call,repository,sha,name,externalId,summary) {
+    const path=`repos/${repository}/check-runs`;
+    const rows=()=>completeRows(call,`repos/${repository}/commits/${sha}/check-runs?filter=all`,'check_runs')
+        .filter(check=>check.name===name && check.external_id===externalId);
+    const existing=rows();
+    if (existing.length===1) return exactCheck(call,repository,sha,name,externalId);
+    if (existing.length>1) throw new Error('BLOCKED integration check publication is duplicated.');
+    let writeError=null;
+    try {
+        call(path,'POST',{name,head_sha:sha,external_id:externalId,status:'completed',conclusion:'success',
+            output:{title:name,summary}});
+    } catch (error) { writeError=error; }
+    try { return exactCheck(call,repository,sha,name,externalId); }
+    catch (readError) {
+        if (writeError) throw writeError;
+        throw readError;
+    }
 }
 
 /** Validate exact-S BASIC check identity and the suite owned by its native run.
@@ -761,11 +825,16 @@ export function validateDevelopIntegration(request,context,repository,call,recov
     }
     const allowed=new Set([...FULL_OWNERS.map(name=>'Develop integration / '+name),...auxiliaryNames,
         'Publish develop integration','Develop integration / Authoritative release audit','Inherited BASIC authority',
+        ...INTEGRATION_OPTIONAL_JOBS,
         ...advisoryMatrixOwners().map(name=>'Develop integration / '+name)]);
     if (jobs.some(job=>!allowed.has(job.name) || job.run_id!==Number(runId)
         || job.run_attempt!==Number(attempt) || job.workflow_name!=='Integrate into develop')
         || jobs.filter(job=>job.name==='Develop integration / Authoritative release audit').some(job=>
             job.status!=='completed' || job.conclusion!=='skipped')
+        || INTEGRATION_OPTIONAL_JOBS.some(name=>{
+            const optional=jobs.filter(job=>job.name===name);
+            return optional.length>1 || optional.some(job=>job.status!=='completed' || job.conclusion!=='skipped');
+        })
         || (!context.authorityUpdate && jobs.filter(job=>job.name==='Inherited BASIC authority').some(job=>
             job.status!=='completed' || job.conclusion!=='skipped'))) {
         throw new Error('BLOCKED unexpected integration job or release-only job outcome.');
@@ -891,7 +960,7 @@ function requirePreviousFull(call,repository,candidate,retained) {
  * @param {WorkflowContext} context Current main-owned workflow identity.
  * @param {string} repository Exact owner/repository.
  * @param {GithubApi} call Authenticated GitHub API adapter permitting check metadata, never ref mutation.
- * @returns {{branch:string,sha:string,record:IntegrationEvidenceRecord}} Fresh exact-candidate checks and backward-compatible retained evidence.
+ * @returns {{state:'existing_success',branch:string,sha:string,record:IntegrationEvidenceRecord}} Fresh exact-candidate checks and backward-compatible retained evidence.
  */
 export function recoverDevelop(request,context,repository,call) {
     const checked=validateDevelopIntegration(request,context,repository,call,true);
@@ -899,14 +968,12 @@ export function recoverDevelop(request,context,repository,call) {
     const ids=[];
     for (const name of ['Develop integration qualification','Complete required CI matrix']) {
         readHeads(call,repository,request.branch,request.candidateSha,request.candidateSha);
-        const check=call(`repos/${repository}/check-runs`,'POST',{name,head_sha:request.candidateSha,
-            external_id:externalId,status:'completed',conclusion:'success',output:{title:name,
-                summary:'Owner recovery: existing develop independently qualified by fresh main-owned FULL; no Git ref was written.'}});
-        if (!Number.isSafeInteger(check?.id) || check.id<1) throw new Error('BLOCKED recovery check publication was not confirmed.');
+        const check=publishIntegrationCheck(call,repository,request.candidateSha,name,externalId,
+            'Owner recovery: existing develop independently qualified by fresh main-owned FULL; no Git ref was written.');
         ids.push(check.id);
     }
     readHeads(call,repository,request.branch,request.candidateSha,request.candidateSha);
-    return {branch:'develop',sha:request.candidateSha,record:{...checked.record,check_run_id:ids[0],matrix_check_run_id:ids[1]}};
+    return {state:'existing_success',branch:'develop',sha:request.candidateSha,record:{...checked.record,check_run_id:ids[0],matrix_check_run_id:ids[1]}};
 }
 
 /** Wait for provider-side required-check enforcement before revalidating publication evidence.
@@ -924,22 +991,52 @@ function pauseRequiredCheckPropagation(milliseconds) {
  * @param {string} runId Actual verified integration workflow run ID.
  * @param {GithubApi} call Publisher's GitHub Actions provider with statuses:write.
  * @param {string} [description='All required native FULL owners verified for this exact commit.'] Factual verified qualification description; release synchronization identifies assembly instead of claiming new FULL execution.
+ * @param {Array<string>} priorRunIds Optional exact earlier publisher run IDs authenticated by the sealed qualified execution; permits reusing its already-published status after a lost later-stage run. The default is an empty array.
  * @returns {{id:number,targetUrl:string}} Confirmed Actions-created status identity and its bound original workflow URL; unavailable or altered creation throws.
  */
-export function publishIntegrationStatus(repository,candidate,runId,call,description='All required native FULL owners verified for this exact commit.') {
+export function publishIntegrationStatus(repository,candidate,runId,call,description='All required native FULL owners verified for this exact commit.',priorRunIds=[]) {
     if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || !/^[a-f0-9]{40}$/.test(candidate)
         || !/^[1-9]\d*$/.test(runId)) throw new Error('BLOCKED invalid integration status identity.');
     const targetUrl=`https://github.com/${repository}/actions/runs/${runId}`;
     // Dispatch check suites can be visible through Checks REST without entering the branch-rule rollup.
     // Publish the same real qualification through Commit Statuses; neither representation runs or replaces FULL.
-    const status=call(`repos/${repository}/statuses/${candidate}`,'POST',{state:'success',
-        context:'Complete required CI matrix',target_url:targetUrl,
-        description});
-    if (!Number.isSafeInteger(status?.id) || status.id<1 || status.creator?.login!=='github-actions[bot]'
-        || status.state!=='success' || status.context!=='Complete required CI matrix' || status.target_url!==targetUrl) {
-        throw new Error('BLOCKED integration commit status creation was not confirmed.');
+    const path=`repos/${repository}/statuses/${candidate}`;
+    const context='Complete required CI matrix';
+    const combinedPath=`repos/${repository}/commits/${candidate}/status`;
+    const current=()=>completeRows(call,combinedPath,'statuses').filter(status=>status.context===context);
+    const authenticate=(status,target=targetUrl)=>Number.isSafeInteger(status?.id) && status.id>0
+        && status.creator?.login==='github-actions[bot]' && status.state==='success'
+        && status.context===context && status.target_url===target;
+    // A previous attempt may have completed the POST before its runner lost
+    // the reply. The rollup identifies the latest row; history authenticates
+    // its creator, which the combined endpoint omits.
+    const prior=current();
+    if (prior.length) {
+        const history=commitStatusHistory(call,repository,candidate);
+        const priorHistory=history.filter(row=>row.id===prior[0].id);
+        if (prior.length!==1 || priorHistory.length!==1) throw new Error('BLOCKED existing integration status is ambiguous or unauthenticated.');
+        const existing={...prior[0],creator:priorHistory[0].creator};
+        const allowedTargets=[targetUrl,...priorRunIds.map(id=>`https://github.com/${repository}/actions/runs/${id}`)];
+        if (allowedTargets.some(target=>authenticate(existing,target))) return {id:prior[0].id,targetUrl:existing.target_url};
     }
-    return {id:status.id,targetUrl};
+    let postError=null;
+    try {
+        call(path,'POST',{state:'success',context,target_url:targetUrl,description});
+    } catch (error) { postError=error; }
+    // POST is never replayed. Whether its response arrived or not, accept only
+    // a latest exact row backed by creator-authenticated status history.
+    const after=current();
+    const history=commitStatusHistory(call,repository,candidate);
+    if (after.length!==1) {
+        if (postError) throw postError;
+        throw new Error('BLOCKED integration status read-after-write is missing or duplicated.');
+    }
+    const written=history.filter(row=>row.id===after[0].id);
+    if (written.length!==1 || !authenticate({...after[0],creator:written[0].creator})) {
+        if (postError) throw postError;
+        throw new Error('BLOCKED integration status read-after-write is missing, altered or unauthenticated.');
+    }
+    return {id:after[0].id,targetUrl:after[0].target_url};
 }
 
 /** Require the original successful Actions commit status before each protected ref update.
@@ -952,11 +1049,128 @@ export function publishIntegrationStatus(repository,candidate,runId,call,descrip
 export function requireIntegrationStatus(repository,candidate,expected,call) {
     const statuses=completeRows(call,`repos/${repository}/commits/${candidate}/status`,'statuses')
         .filter(status=>status.context==='Complete required CI matrix');
-    // Combined Status omits creator. Creation authenticated it; the immutable status ID binds that same publisher.
+    const history=commitStatusHistory(call,repository,candidate).filter(status=>status.id===expected.id);
+    // Combined Status omits creator; independently bind its immutable row to
+    // the authenticated Commit Status history record.
     if (statuses.length!==1 || statuses[0].id!==expected.id || statuses[0].state!=='success'
-        || statuses[0].target_url!==expected.targetUrl) {
+        || statuses[0].target_url!==expected.targetUrl || history.length!==1
+        || history[0].creator?.login!=='github-actions[bot]'
+        || history[0].state!=='success' || history[0].context!=='Complete required CI matrix'
+        || history[0].target_url!==expected.targetUrl) {
         throw new Error('BLOCKED integration commit status is missing, stale, failed or from another publisher.');
     }
+}
+
+/** Authenticate an existing status owner in the same sealed execution lineage.
+ * @param {string} repository Exact owner/repository of the protected workflow.
+ * @param {{candidate:string,tree:string,base:string}} selected Current immutable candidate, tree and base.
+ * @param {{run_id:string,run_attempt:string,workflow_sha:string}} execution The already authenticated native FULL execution.
+ * @param {string} targetUrl Immutable link attached to the existing status.
+ * @param {GithubApi} call Read-only GitHub provider for seal and check evidence.
+ * @param {typeof loadFeatureExecution} [readExecution=loadFeatureExecution] Authenticated retained seal adapter.
+ * @returns {string} The earlier publisher whose exact status can be retained.
+ */
+export function authenticatePriorStatusRun(repository,selected,execution,targetUrl,call,readExecution=loadFeatureExecution) {
+    const prefix=`https://github.com/${repository}/actions/runs/`;
+    const owner=typeof targetUrl==='string' && targetUrl.startsWith(prefix) ? targetUrl.slice(prefix.length) : '';
+    if (!/^[1-9]\d*$/.test(owner) || !execution) {
+        throw new Error('BLOCKED prior required status has no authenticated publisher identity.');
+    }
+    const {record}=readExecution(repository,owner,selected,{api:path=>call(path)});
+    const original=record.feature_qualification.execution;
+    if (original.run_id!==execution.run_id || original.run_attempt!==execution.run_attempt
+        || original.workflow_sha!==execution.workflow_sha) {
+        throw new Error('BLOCKED prior publisher belongs to a different FULL execution.');
+    }
+    const identity=`integration:${owner}:${record.run_attempt}:${selected.candidate}`;
+    exactCheck(call,repository,selected.candidate,'Develop integration qualification',identity);
+    exactCheck(call,repository,selected.candidate,'Complete required CI matrix',identity);
+    return owner;
+}
+
+/** Delete an integrated feature ref only from an authenticated exact publication record.
+ * @param {IntegrationEvidenceRecord} record Retained record produced by the protected publisher for this exact source and candidate.
+ * @param {WorkflowContext} context Current owner dispatched cleanup-only workflow identity.
+ * @param {string} repository Exact owner/repository.
+ * @param {GithubApi} call Authenticated GitHub API adapter with ref deletion permission.
+ * @param {function(string,string):void} leasedDelete Atomic Git lease deletion adapter receiving the exact feature branch and candidate SHA.
+ * @returns {{state:'cleanup_complete'|'cleanup_failed',branch:string,sha:string}} Machine-readable cleanup outcome; failed outcomes carry no authority to alter develop.
+ * @throws {Error} Rejects an unauthenticated record, moved ref, invalid branch, or unconfirmed deletion.
+ */
+export function cleanupIntegratedBranch(record,context,repository,call,leasedDelete) {
+    const branch=record?.source_branch,candidate=record?.candidate_sha;
+    if (!record || record.schema_version!==2 || record.repository!==repository
+        || !validBranchName(branch) || !branch.startsWith('feature/')
+        || !/^[a-f0-9]{40}$/.test(candidate||'')
+        || (record.observed_develop_sha!==undefined && record.observed_develop_sha!==candidate)
+        || record.ref_write===false || !record.matrix_status_id
+        || !/^[1-9]\d*$/.test(String(record.run_id)) || !/^[1-9]\d*$/.test(String(record.run_attempt))
+        || context.repository!==repository || context.workflowPath!==WORKFLOW_PATH
+        || context.eventName!=='workflow_dispatch' || context.ref!=='refs/heads/develop'
+        || context.headSha!==candidate
+        || ![WORKFLOW_PATH+'@refs/heads/develop',repository+'/'+WORKFLOW_PATH+'@refs/heads/develop'].includes(context.workflowRef)
+        || !/^[a-f0-9]{40}$/.test(record.workflow_sha||'') || typeof leasedDelete!=='function') {
+        throw new Error('BLOCKED cleanup requires the exact retained successful publication record and an exact lease delete adapter.');
+    }
+    const owner=repository.split('/')[0];
+    if (context.runId===undefined || context.runAttempt===undefined) {
+        throw new Error('BLOCKED cleanup workflow attempt identity is unavailable.');
+    }
+    const run=call(`repos/${repository}/actions/runs/${context.runId}/attempts/${context.runAttempt}`);
+    if (run?.id!==Number(context.runId) || String(run?.run_attempt)!==String(context.runAttempt)
+        || run?.head_sha!==candidate || run?.head_branch!=='develop' || run?.path!==WORKFLOW_PATH
+        || run?.event!=='workflow_dispatch' || run?.status!=='in_progress') {
+        throw new Error('BLOCKED cleanup must run in its exact active protected workflow attempt.');
+    }
+    if (run.actor?.login?.toLowerCase()!==owner.toLowerCase()
+        || run.triggering_actor?.login?.toLowerCase()!==owner.toLowerCase()) {
+        throw new Error('BLOCKED cleanup requires an explicit repository-owner dispatch.');
+    }
+    const permission=call(`repos/${repository}/collaborators/${encodeURIComponent(owner)}/permission`);
+    if (!['admin','maintain'].includes(permission?.permission)) throw new Error('BLOCKED cleanup owner permission is unavailable.');
+    const publicationRun=call(`repos/${repository}/actions/runs/${record.run_id}/attempts/${record.run_attempt}`);
+    if (publicationRun?.id!==Number(record.run_id) || String(publicationRun?.run_attempt)!==String(record.run_attempt)
+        || publicationRun?.head_sha!==record.workflow_sha || publicationRun?.path!==WORKFLOW_PATH
+        || publicationRun?.status!=='completed' || publicationRun?.conclusion!=='success') {
+        throw new Error('BLOCKED retained publication run is not the exact successful workflow attempt.');
+    }
+    const externalId=`integration:${record.run_id}:${record.run_attempt}:${candidate}`;
+    const integration=exactCheck(call,repository,candidate,'Develop integration qualification',externalId);
+    const matrix=exactCheck(call,repository,candidate,'Complete required CI matrix',externalId);
+    const statusTarget=record.matrix_status_target_url
+        || `https://github.com/${repository}/actions/runs/${record.run_id}`;
+    if (statusTarget!==`https://github.com/${repository}/actions/runs/${record.run_id}`) {
+        authenticatePriorStatusRun(repository,{candidate,tree:record.candidate_tree,base:record.expected_develop_sha},
+            record.feature_qualification?.execution,statusTarget,call);
+    }
+    requireIntegrationStatus(repository,candidate,{id:record.matrix_status_id,
+        targetUrl:statusTarget},call);
+    if (!integration || !matrix) throw new Error('BLOCKED exact publication checks are unavailable.');
+    if (call(`repos/${repository}/git/ref/heads/develop`)?.object?.sha!==candidate) {
+        throw new Error('BLOCKED cleanup requires the exact published candidate to remain current develop.');
+    }
+    const refPath=`repos/${repository}/git/ref/heads/${encodedBranch(branch)}`;
+    const readSource=()=>{
+        try { return call(refPath)?.object?.sha; }
+        catch (error) {
+            if (error instanceof Error && /^BLOCKED_API_NOT_FOUND(?:: |$)/.test(error.message)) return undefined;
+            throw error;
+        }
+    };
+    const current=readSource();
+    if (current===undefined) return {state:'cleanup_complete',branch,sha:candidate};
+    if (current!==candidate) throw new Error('BLOCKED source branch moved after publication; cleanup refused.');
+    try { leasedDelete(branch,candidate); }
+    catch (error) {
+        // The adapter uses git's atomic --force-with-lease. A failed or lost
+        // response is reconciled by reading the ref; this helper never retries.
+        const after=readSource();
+        if (after===undefined) return {state:'cleanup_complete',branch,sha:candidate};
+        return {state:'cleanup_failed',branch,sha:candidate};
+    }
+    const after=readSource();
+    if (after!==undefined) return {state:'cleanup_failed',branch,sha:candidate};
+    return {state:'cleanup_complete',branch,sha:candidate};
 }
 
 /** Publish exact-candidate checks/status and retry only explicit propagation rejection with fresh evidence.
@@ -965,18 +1179,29 @@ export function requireIntegrationStatus(repository,candidate,expected,call) {
  * @param {string} repository Configured repository.
  * @param {GithubApi} call Authenticated GitHub API adapter.
  * @param {function(number):void} [pause=pauseRequiredCheckPropagation] Synchronous delay accepting milliseconds; fixtures inject an inert implementation.
- * @returns {{branch:string,sha:string,record:IntegrationEvidenceRecord}} Completed synchronization and attached integration proof.
+ * @returns {{state:'published',branch:string,sha:string,record:IntegrationEvidenceRecord}} Completed synchronization and attached integration proof.
  * @throws {Error} Rejects stale or invalid evidence, changed refs/checks, unconfirmed writes, other API failures or exhausted propagation retries.
  */
 export function integrateDevelop(request,context,repository,call,pause=pauseRequiredCheckPropagation) {
     let checked=validateDevelopIntegration(request,context,repository,call);
     const runId=String(context.runId),attempt=String(context.runAttempt),externalId='integration:'+runId+':'+attempt+':'+request.candidateSha;
-    const makeCheck=name=>call('repos/'+repository+'/check-runs','POST',{name,head_sha:request.candidateSha,
-        external_id:externalId,status:'completed',conclusion:'success',output:{title:name,summary:'Exact source, ancestry and mandatory native owner evidence verified.'}});
-    const integrationId=makeCheck('Develop integration qualification')?.id;
-    const matrixId=makeCheck('Complete required CI matrix')?.id;
-    if (!Number.isSafeInteger(integrationId) || !Number.isSafeInteger(matrixId)) throw new Error('BLOCKED required check creation was not confirmed.');
-    const matrixStatus=publishIntegrationStatus(repository,request.candidateSha,runId,call);
+    const integrationCheck=publishIntegrationCheck(call,repository,request.candidateSha,
+        'Develop integration qualification',externalId,'Exact source, ancestry and mandatory native owner evidence verified.');
+    const matrixCheck=publishIntegrationCheck(call,repository,request.candidateSha,
+        'Complete required CI matrix',externalId,'Exact source, ancestry and mandatory native owner evidence verified.');
+    const integrationId=integrationCheck.id,matrixId=matrixCheck.id;
+    const priorRunIds=[];
+    if (request.qualifiedRun) {
+        const latest=completeRows(call,`repos/${repository}/commits/${request.candidateSha}/status`,'statuses')
+            .filter(status=>status.context==='Complete required CI matrix');
+        if (latest.length===1 && latest[0].target_url!==`https://github.com/${repository}/actions/runs/${runId}`) {
+            priorRunIds.push(authenticatePriorStatusRun(repository,{
+                candidate:request.candidateSha,tree:checked.record.candidate_tree,base:request.expectedDevelopSha,
+            },checked.record.feature_qualification?.execution,latest[0].target_url,call));
+        }
+    }
+    const matrixStatus=publishIntegrationStatus(repository,request.candidateSha,runId,call,
+        'All required native FULL owners verified for this exact commit.',priorRunIds);
     for (let attempt=1;attempt<=REQUIRED_CHECK_PROPAGATION_ATTEMPTS;attempt++) {
         if (attempt>1) checked=validateDevelopIntegration(request,context,repository,call);
         for (const [name,id] of [['Develop integration qualification',integrationId],['Complete required CI matrix',matrixId]]) {
@@ -990,6 +1215,23 @@ export function integrateDevelop(request,context,repository,call,pause=pauseRequ
             && call(`repos/${repository}/git/ref/heads/main`)?.object?.sha!==checked.record.winapp_version.main_sha) {
             throw new Error('BLOCKED main moved after WinApp version qualification; no develop write is permitted.');
         }
+        const confirmPublication=()=>{
+            if (call(`repos/${repository}/git/ref/heads/develop`)?.object?.sha!==request.candidateSha
+                || call(`repos/${repository}/git/ref/heads/${encodedBranch(request.branch)}`)?.object?.sha!==request.candidateSha) {
+                throw new Error('BLOCKED ambiguous develop write did not publish the exact candidate under its source lease.');
+            }
+            for (const [name,id] of [['Develop integration qualification',integrationId],['Complete required CI matrix',matrixId]]) {
+                if (exactCheck(call,repository,request.candidateSha,name,externalId).id!==id) {
+                    throw new Error('BLOCKED required check identity changed during develop publication.');
+                }
+            }
+            requireIntegrationStatus(repository,request.candidateSha,matrixStatus,call);
+            if (checked.record.winapp_version
+                && call(`repos/${repository}/git/ref/heads/main`)?.object?.sha!==checked.record.winapp_version.main_sha) {
+                throw new Error('BLOCKED main moved during WinApp publication reconciliation.');
+            }
+            return true;
+        };
         let updated;
         try {
             updated=call('repos/'+repository+'/git/refs/heads/develop','PATCH',{sha:request.candidateSha,force:false});
@@ -997,16 +1239,36 @@ export function integrateDevelop(request,context,repository,call,pause=pauseRequ
             // Only the observed, sole missing-context rejection proves no ref write occurred.
             // Mixed rule violations, transport failures and ambiguous responses remain fatal.
             const propagation=error instanceof Error && /^GitHub API request failed: gh: Repository rule violations found\s+Required status check "Complete required CI matrix" is expected\.\s+\(HTTP 422\)\s*$/.test(error.message);
-            if (!propagation || attempt===REQUIRED_CHECK_PROPAGATION_ATTEMPTS) throw error;
-            readHeads(call,repository,request.branch,request.candidateSha,request.expectedDevelopSha);
-            pause(REQUIRED_CHECK_PROPAGATION_DELAY_MS);
-            continue;
+            if (propagation && attempt<REQUIRED_CHECK_PROPAGATION_ATTEMPTS) {
+                readHeads(call,repository,request.branch,request.candidateSha,request.expectedDevelopSha);
+                pause(REQUIRED_CHECK_PROPAGATION_DELAY_MS);
+                continue;
+            }
+            const ambiguous=error instanceof Error
+                && /timed out|timeout|ECONNRESET|ECONNABORTED|EPIPE|socket hang up|fetch failed|HTTP 5\d\d/i.test(error.message);
+            if (ambiguous) {
+                try { confirmPublication(); }
+                catch (confirmationError) {
+                    if (call(`repos/${repository}/git/ref/heads/develop`)?.object?.sha===request.expectedDevelopSha) throw error;
+                    throw confirmationError;
+                }
+                const record={...checked.record,check_run_id:integrationId,matrix_check_run_id:matrixId,
+                    matrix_status_id:matrixStatus.id,matrix_status_target_url:matrixStatus.targetUrl,
+                    observed_develop_sha:request.candidateSha,ref_write:true};
+                return {state:'published',branch:'develop',sha:request.candidateSha,record};
+            }
+            throw error;
         }
-        if (updated?.object?.sha!==request.candidateSha) throw new Error('BLOCKED GitHub did not confirm the non-forced develop fast-forward.');
+        if (updated?.object?.sha!==request.candidateSha) {
+            try { confirmPublication(); }
+            catch (error) { throw new Error('BLOCKED GitHub did not confirm the non-forced develop fast-forward.',{cause:error}); }
+        }
         const after=call('repos/'+repository+'/git/ref/heads/develop');
         if (after?.object?.sha!==request.candidateSha) throw new Error('BLOCKED develop moved after fast-forward publication.');
-        const record={...checked.record,check_run_id:integrationId,matrix_check_run_id:matrixId,matrix_status_id:matrixStatus.id};
-        return {branch:'develop',sha:request.candidateSha,record};
+        const record={...checked.record,check_run_id:integrationId,matrix_check_run_id:matrixId,matrix_status_id:matrixStatus.id,
+            matrix_status_target_url:matrixStatus.targetUrl,
+            observed_develop_sha:request.candidateSha,ref_write:true};
+        return {state:'published',branch:'develop',sha:request.candidateSha,record};
     }
     throw new Error('BLOCKED required-check propagation attempts exhausted.');
 }
@@ -1105,6 +1367,17 @@ export function publishPreparedCandidate(request,context,call,adapters={}) {
     if (latest?.object?.sha!==sourceSha) throw new Error('BLOCKED source branch moved before generated candidate publication.');
     const latestDevelop=call('repos/'+repository+'/git/ref/heads/develop');
     if (latestDevelop?.object?.sha!==request.expectedDevelopSha) throw new Error('BLOCKED develop moved before generated candidate publication.');
+    const update=(path,method,payload)=>{
+        try { return call(path,method,payload); }
+        catch (error) {
+            const message=error instanceof Error ? error.message : '';
+            if (!/BLOCKED_API_PROVIDER|HTTP 5\d\d|timed out|ETIMEDOUT|ECONNRESET|socket hang up|fetch failed/i.test(message)) throw error;
+            // The one leased mutation may have succeeded. Confirm only its
+            // exact known commit and base, without repeating the request.
+            readHeads(call,repository,branch,commit.sha,request.expectedDevelopSha);
+            return null;
+        }
+    };
     if (autoSquashGenerated) {
         const repositoryInfo=call('repos/'+repository);
         if (repositoryInfo?.full_name!==repository
@@ -1116,7 +1389,7 @@ export function publishPreparedCandidate(request,context,call,adapters={}) {
         const mutationId='prepared:'+String(context.runId)
             +':'+String(context.runAttempt)+':'+commit.sha;
 
-        const result=call('graphql','POST',{
+        const result=update('graphql','POST',{
             query:'mutation ($input: UpdateRefsInput!) { updateRefs(input: $input) { clientMutationId } }',
             variables:{
                 input:{
@@ -1135,29 +1408,33 @@ export function publishPreparedCandidate(request,context,call,adapters={}) {
         const errors=result?.errors;
         if ((errors!==undefined
                 && (!Array.isArray(errors) || errors.length>0))
-            || result?.data?.updateRefs?.clientMutationId!==mutationId) {
+            || (result!==null && result?.data?.updateRefs?.clientMutationId!==mutationId)) {
             throw new Error('BLOCKED conditional feature branch update was not confirmed.');
         }
     } else {
-        const written=call('repos/'+repository+'/git/refs/heads/'+encodedBranch(branch),'PATCH',{sha:commit.sha,force:false});
-        if (written?.object?.sha!==commit.sha) {
+        const written=update('repos/'+repository+'/git/refs/heads/'+encodedBranch(branch),'PATCH',{sha:commit.sha,force:false});
+        if (written!==null && written?.object?.sha!==commit.sha) {
             throw new Error('BLOCKED generated candidate branch update failed.');
         }
     }
     const verified=call('repos/'+repository+'/git/ref/heads/'+encodedBranch(branch));
     if (verified?.object?.sha!==commit.sha) throw new Error('BLOCKED generated candidate branch changed after publication.');
+    const verifiedDevelop=call('repos/'+repository+'/git/ref/heads/develop');
+    if (verifiedDevelop?.object?.sha!==request.expectedDevelopSha) throw new Error('BLOCKED develop changed after generated candidate publication.');
     return {candidateSha:commit.sha,candidateTree:tree.sha,artifactId:request.artifactId,artifactDigest:request.artifactDigest};
 }
 
 /**
- * Request BASIC for a verified prepared candidate and return the dispatched run ID.
+ * Select exact existing BASIC evidence or dispatch and reconcile a fresh run.
  * @param {{repository:string,branch:string,candidateSha:string,expectedDevelopSha:string}} request Repository, feature branch, prepared commit and observed develop parent.
  * @param {WorkflowContext} context Exact active main-owned integration workflow context.
  * @param {GithubApi} call Authenticated GitHub API transport.
- * @returns {string} Decimal ID of the newly dispatched BASIC workflow run.
- * @throws {Error} Rejects untrusted context, stale heads, invalid ancestry or authority, failed dispatch or missing run identity.
+ * @param {function():number} [now] Monotonic millisecond clock for the bounded provider reconciliation deadline.
+ * @param {function(number):Promise<void>} [pause] Delay accepting the requested milliseconds between provider visibility reads.
+ * @returns {Promise<string>} Decimal ID of the exact authorized existing or newly dispatched BASIC workflow run.
+ * @throws {Error} Rejects untrusted context, stale heads, invalid ancestry or authority, terminal failure, ambiguous identity or unreconciled dispatch.
  */
-export function dispatchPreparedBasic(request,context,call) {
+export async function dispatchPreparedBasic(request,context,call,now=()=>performance.now(),pause=milliseconds=>new Promise(resolve=>setTimeout(resolve,milliseconds))) {
     if (!request || !context) {
         throw new Error('BLOCKED prepared BASIC request or context is missing.');
     }
@@ -1186,18 +1463,79 @@ export function dispatchPreparedBasic(request,context,call) {
     readHeads(call,repository,branch,candidateSha,expectedDevelopSha);
     verifyAncestry(call,repository,candidateSha,candidateSha,expectedDevelopSha,false,false,context.featureQualification);
 
-    const dispatched=call('repos/'+repository+'/actions/workflows/candidate-preparation.yml/dispatches','POST',{
-        ref:branch,
-        inputs:{maintenance_full:false},
-        return_run_details:true,
-    });
-
-    if (!Number.isSafeInteger(dispatched?.workflow_run_id)
-        || dispatched.workflow_run_id<1) {
-        throw new Error('BLOCKED dispatched BASIC run identity was not confirmed.');
+    const listPath='repos/'+repository+'/actions/workflows/candidate-preparation.yml/runs?branch='
+        +encodeURIComponent(branch)+'&head_sha='+candidateSha;
+    const owner=repository.split('/')[0];
+    const existingRows=completeRows(call,listPath,'workflow_runs');
+    const prior=existingRows.filter(run=>run.head_branch===branch && run.head_sha===candidateSha
+        && run.path===PREPARATION_PATH && ['push','workflow_dispatch'].includes(run.event));
+    if (prior.some(run=>!trustedBasicActor(run.actor?.login,owner)
+        || !trustedBasicActor(run.triggering_actor?.login,owner))) {
+        throw new Error('BLOCKED prepared BASIC candidate has an unauthorized actor.');
+    }
+    prior.sort((left,right)=>Number(right.id)-Number(left.id));
+    if (prior.length) {
+        const latest=prior[0];
+        if (latest.run_attempt!==1) throw new Error('BLOCKED prepared BASIC attempt changed.');
+        if (latest.status==='completed' && latest.conclusion!=='success')
+            throw new Error('BLOCKED prepared BASIC candidate is terminal: '+String(latest.conclusion));
+        if (latest.status==='completed' && latest.conclusion==='success'
+            || ['queued','in_progress','waiting','pending','requested'].includes(latest.status)) {
+            return String(latest.id);
+        }
+        throw new Error('BLOCKED prepared BASIC candidate returned an unsupported run state.');
     }
 
-    return String(dispatched.workflow_run_id);
+    let response,postError;
+    try {
+        response=call('repos/'+repository+'/actions/workflows/candidate-preparation.yml/dispatches','POST',{
+            ref:branch,inputs:{maintenance_full:false},return_run_details:true,
+        });
+    } catch (error) {
+        const message=error instanceof Error ? error.message : '';
+        if (!/BLOCKED_API_PROVIDER|HTTP 5\d\d|timed out|ETIMEDOUT|ECONNRESET|socket hang up|fetch failed/i.test(message)) throw error;
+        postError=error;
+    }
+    const knownId=Number.isSafeInteger(response?.workflow_run_id) && response.workflow_run_id>0
+        ? String(response.workflow_run_id) : null;
+    if (!postError && knownId===null && response!==undefined && response!==null) {
+        throw new Error('BLOCKED prepared BASIC dispatch returned a malformed run identity.');
+    }
+    const deadline=now()+PREPARED_BASIC_DISCOVERY_TIMEOUT_MS;
+    let transientReads=0;
+    for (let read=0; read<PREPARED_BASIC_READ_ATTEMPTS && now()<deadline; read++) {
+        try {
+            readHeads(call,repository,branch,candidateSha,expectedDevelopSha);
+            const rows=completeRows(call,listPath,'workflow_runs');
+            const allExact=rows.filter(run=>run.head_branch===branch && run.head_sha===candidateSha
+                && run.path===PREPARATION_PATH && ['push','workflow_dispatch'].includes(run.event));
+            if (allExact.some(run=>!trustedBasicActor(run.actor?.login,owner)
+                || !trustedBasicActor(run.triggering_actor?.login,owner))) {
+                throw new Error('BLOCKED prepared BASIC candidate has an unauthorized actor.');
+            }
+            const exact=allExact.filter(run=>run.event==='workflow_dispatch')
+                .sort((left,right)=>Number(right.id)-Number(left.id));
+            const attemptRows=exact.filter(run=>run.run_attempt===1);
+            if (!knownId && exact.length>1) throw new Error('BLOCKED prepared BASIC dispatch reconciliation is ambiguous.');
+            const candidate=knownId ? attemptRows.find(run=>String(run.id)===knownId) : attemptRows[0];
+            if (candidate) {
+                if (allExact.some(run=>String(run.id)!==String(candidate.id) && Number(run.id)>Number(candidate.id)))
+                    throw new Error('BLOCKED prepared BASIC attempt was superseded.');
+                if (candidate.run_attempt!==1) throw new Error('BLOCKED prepared BASIC attempt changed.');
+                if (candidate.status==='completed' && candidate.conclusion!=='success')
+                    throw new Error('BLOCKED prepared BASIC candidate is terminal: '+String(candidate.conclusion));
+                return String(candidate.id);
+            }
+            transientReads=0;
+        } catch (error) {
+            if (!/BLOCKED_API_(?:NOT_FOUND|PROVIDER)|HTTP (?:404|5\d\d)|timed out|ETIMEDOUT|ECONNRESET|fetch failed/i.test(error instanceof Error ? error.message : '')) throw error;
+            transientReads++;
+            if (transientReads>=PREPARED_BASIC_READ_ATTEMPTS) throw new Error('BLOCKED prepared BASIC dispatch outcome could not be reconciled.',{cause:error});
+        }
+        await pause(PREPARED_BASIC_POLL_INTERVAL_MS);
+    }
+    throw new Error('BLOCKED prepared BASIC dispatch outcome was not visible within the bounded discovery window'
+        +(postError ? ': '+postError.message : '.'));
 }
 
 /**
@@ -1208,10 +1546,10 @@ export function dispatchPreparedBasic(request,context,call) {
  * immutable commit/base. Provider refusal is a visible advisory receipt and
  * never changes required qualification or writes any Git ref.
  *
- * @param {{repository:string,branch:string,candidateSha:string,expectedDevelopSha:string}} request Prepared feature identity and immutable comparison base.
+ * @param {{repository:string,branch:string,candidateSha:string,expectedDevelopSha:string,fresh?:boolean}} request Prepared feature identity, immutable comparison base and optional deliberate fresh dispatch.
  * @param {WorkflowContext} context Authenticated integration publisher context.
  * @param {GithubApi} call Authenticated provider transport; only the dispatch is a mutation.
- * @returns {{queued:boolean,runId?:string,reason:string}} Confirmed run identity or a bounded nonblocking dispatch refusal.
+ * @returns {{queued:boolean,runId?:string,reason:string}} Confirmed or reused run identity, or a bounded nonblocking dispatch refusal.
  * @throws {Error} Rejects malformed or foreign inputs before any provider write.
  */
 export function dispatchAdvisoryMacos(request,context,call) {
@@ -1231,6 +1569,104 @@ export function dispatchAdvisoryMacos(request,context,call) {
         if (head?.object?.sha!==request.candidateSha) {
             return {queued:false,reason:'source_moved'};
         }
+        const commit=call(`repos/${request.repository}/git/commits/${request.candidateSha}`);
+        if (commit?.sha!==request.candidateSha || !Array.isArray(commit.parents)
+            || commit.parents.length!==1 || commit.parents[0]?.sha!==request.expectedDevelopSha) {
+            return {queued:false,reason:'base_mismatch'};
+        }
+        if (request.fresh!==true) {
+            const response=call(`repos/${request.repository}/actions/workflows/gallery-workflows.yml/runs?branch=${encodeURIComponent(request.branch)}&head_sha=${request.candidateSha}&event=workflow_dispatch&per_page=100`);
+            if (!Array.isArray(response?.workflow_runs)) return {queued:false,reason:'dispatch_unavailable'};
+            if (!Number.isSafeInteger(response.total_count)
+                || response.total_count!==response.workflow_runs.length) {
+                return {queued:false,reason:'duplicate_ambiguous'};
+            }
+            const eligible=[];
+            for (const run of response.workflow_runs) {
+                if (!run || run.head_sha!==request.candidateSha) {
+                    return {queued:false,reason:'duplicate_ambiguous'};
+                }
+                if (!Number.isSafeInteger(run.id) || run.id<1
+                    || !Number.isSafeInteger(run.run_attempt) || run.run_attempt<1
+                    || run.repository?.full_name!==request.repository
+                    || run.head_repository?.full_name!==request.repository
+                    || run.path!=='.github/workflows/gallery-workflows.yml'
+                    || run.event!=='workflow_dispatch' || run.head_branch!==request.branch) {
+                    return {queued:false,reason:'duplicate_ambiguous'};
+                }
+                const actor=run.actor?.login,trigger=run.triggering_actor?.login;
+                const repositoryOwner=request.repository.split('/')[0];
+                const knownActors=['github-actions[bot]',repositoryOwner];
+                if (!knownActors.includes(actor) || !knownActors.includes(trigger)) {
+                    return {queued:false,reason:'duplicate_ambiguous'};
+                }
+                if (actor===repositoryOwner && trigger===repositoryOwner) continue;
+                if (actor!=='github-actions[bot]' || trigger!=='github-actions[bot]') {
+                    return {queued:false,reason:'duplicate_ambiguous'};
+                }
+                const exactTitle=`Advisory macOS package ${request.candidateSha} | base ${request.expectedDevelopSha}`;
+                if (run.display_title!==exactTitle) {
+                    if (['queued','in_progress'].includes(run.status)) {
+                        return {queued:false,reason:'duplicate_ambiguous'};
+                    }
+                    if (run.status==='completed'
+                        && ['failure','cancelled','timed_out','action_required','startup_failure','stale','skipped','neutral'].includes(run.conclusion)) continue;
+                    if (run.status==='completed' && run.conclusion==='success') {
+                        return {queued:false,reason:'duplicate_ambiguous'};
+                    }
+                    return {queued:false,reason:'duplicate_ambiguous'};
+                }
+                if (['completed'].includes(run.status)
+                    && ['failure','cancelled','timed_out','action_required','startup_failure','stale','skipped','neutral'].includes(run.conclusion)) continue;
+                if (!['queued','in_progress','completed'].includes(run.status)
+                    || (['queued','in_progress'].includes(run.status) && run.conclusion!==null)
+                    || (run.status==='completed' && !['success','failure','cancelled','timed_out','action_required','startup_failure','stale','skipped','neutral'].includes(run.conclusion))) {
+                    return {queued:false,reason:'duplicate_ambiguous'};
+                }
+                if (run.status==='completed' && run.conclusion!=='success') continue;
+
+                const jobs=call(`repos/${request.repository}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`);
+                if (!Array.isArray(jobs?.jobs) || !Number.isSafeInteger(jobs.total_count)
+                    || jobs.total_count!==jobs.jobs.length) {
+                    return {queued:false,reason:'duplicate_ambiguous'};
+                }
+                const jobIds=new Set();
+                for (const job of jobs.jobs) {
+                    if (!Number.isSafeInteger(job?.id) || job.id<1 || jobIds.has(job.id)
+                        || String(job?.run_id)!==String(run.id)
+                        || (job.run_attempt!==undefined && String(job.run_attempt)!==String(run.run_attempt))
+                        || typeof job?.name!=='string' || job.name.length===0
+                        || !['queued','in_progress','completed'].includes(job?.status)
+                        || (job.status==='completed' && typeof job.conclusion!=='string')) {
+                        return {queued:false,reason:'duplicate_ambiguous'};
+                    }
+                    jobIds.add(job.id);
+                }
+                const advisory=jobs.jobs.filter(job=>job.name==='Advisory macOS production package');
+                if (['queued','in_progress'].includes(run.status) && jobs.jobs.length===0) {
+                    eligible.push({...run,advisory_state:'active'});
+                    continue;
+                }
+                if (advisory.length!==1) return {queued:false,reason:'duplicate_ambiguous'};
+                const macos=advisory[0];
+                if (run.status==='completed' && run.conclusion==='success') {
+                    if (macos.status!=='completed' || macos.conclusion!=='success'
+                        || jobs.jobs.some(job=>job.status!=='completed')) {
+                        return {queued:false,reason:'duplicate_ambiguous'};
+                    }
+                    eligible.push(run);
+                } else if (['queued','in_progress'].includes(run.status)
+                    && (['queued','in_progress'].includes(macos.status)
+                        || macos.status==='completed' && macos.conclusion==='success')) {
+                    eligible.push({...run,advisory_state:'active'});
+                } else {
+                    return {queued:false,reason:'duplicate_ambiguous'};
+                }
+            }
+            if (eligible.length>1) return {queued:false,reason:'duplicate_ambiguous'};
+            if (eligible.length===1) return {queued:true,runId:String(eligible[0].id),
+                reason:eligible[0].advisory_state==='active'?'already_active':'already_qualified'};
+        }
         const result=call(`repos/${request.repository}/actions/workflows/gallery-workflows.yml/dispatches`,'POST',{
             ref:request.branch,
             inputs:{advisory_macos:true,checkout_ref:request.candidateSha,
@@ -1248,7 +1684,7 @@ export function dispatchAdvisoryMacos(request,context,call) {
 
 /**
  * Await the dispatched BASIC run and authenticate the final one-commit selection.
- * @param {{repository:string,branch:string,candidateSha:string,expectedDevelopSha:string,basicRunId:string}} request Exact repository, feature branch, prepared commit, develop parent and dispatched BASIC run ID.
+ * @param {{repository:string,branch:string,candidateSha:string,expectedDevelopSha:string,basicRunId:string,startedAt?:number}} request Exact repository, feature branch, prepared commit, develop parent, BASIC run ID and optional original monotonic dispatch time in milliseconds.
  * @param {WorkflowContext} context Active main-owned integration context authenticated during final selection.
  * @param {GithubApi} call Authenticated GitHub API transport.
  * @param {function(number):Promise<void>} pause Delay implementation; defaults to a timer and accepts the requested milliseconds.
@@ -1276,23 +1712,37 @@ export async function waitForPreparedBasic(
         throw new Error('BLOCKED prepared BASIC wait inputs are invalid.');
     }
 
-    const deadline=now()+PREPARED_BASIC_WAIT_TIMEOUT_MS;
+    const observed=now();
+    const started=request.startedAt ?? observed;
+    if (!Number.isFinite(started) || started<0 || started>observed) {
+        throw new Error('BLOCKED prepared BASIC deadline is invalid.');
+    }
+    const deadline=started+PREPARED_BASIC_WAIT_TIMEOUT_MS;
+    let transientReads=0;
+    let lastStatus='not yet visible';
     while (now()<deadline) {
-        readHeads(call,repository,branch,candidateSha,expectedDevelopSha);
-
         let run;
         try {
+            readHeads(call,repository,branch,candidateSha,expectedDevelopSha);
             run=call('repos/'+repository+'/actions/runs/'+basicRunId);
         } catch (error) {
-            // A successful dispatch can return its run ID before REST exposes it.
-            // Keep the exact run ID and revalidate both leases on the next read.
-            if (!/\bHTTP 404\b/.test(error instanceof Error ? error.message : '')) throw error;
+            const message=error instanceof Error ? error.message : '';
+            if (/BLOCKED_API_NOT_FOUND|HTTP 404/.test(message)) {
+                // Actions can accept dispatch before its run ID is readable.
+                // Preserve the original deadline and exact ID while polling.
+                await pause(PREPARED_BASIC_POLL_INTERVAL_MS);
+                continue;
+            }
+            if (!/BLOCKED_API_PROVIDER|HTTP 5\d\d|timed out|ETIMEDOUT|ECONNRESET|fetch failed/i.test(message)) throw error;
+            if (++transientReads>=PREPARED_BASIC_READ_ATTEMPTS) throw new Error('BLOCKED prepared BASIC run could not be read reliably.',{cause:error});
             await pause(PREPARED_BASIC_POLL_INTERVAL_MS);
             continue;
         }
+        transientReads=0;
+        lastStatus=String(run?.status ?? 'unknown');
         if (String(run?.id)!==basicRunId
             || run.path!==PREPARATION_PATH
-            || run.event!=='workflow_dispatch'
+            || !['push','workflow_dispatch'].includes(run.event)
             || run.head_branch!==branch
             || run.head_sha!==candidateSha
             || run.run_attempt!==1) {
@@ -1302,6 +1752,12 @@ export async function waitForPreparedBasic(
         if (run.status==='completed') {
             if (run.conclusion!=='success') {
                 throw new Error('BLOCKED prepared BASIC did not succeed: '+String(run.conclusion));
+            }
+
+            const owner=repository.split('/')[0];
+            if (!trustedBasicActor(run.actor?.login,owner)
+                || !trustedBasicActor(run.triggering_actor?.login,owner)) {
+                throw new Error('BLOCKED prepared BASIC actor identity changed.');
             }
 
             const selected=selectDevelopIntegration(branch,context,repository,call);
@@ -1322,5 +1778,5 @@ export async function waitForPreparedBasic(
         await pause(PREPARED_BASIC_POLL_INTERVAL_MS);
     }
 
-    throw new Error('BLOCKED timed out waiting for prepared BASIC qualification.');
+    throw new Error(`BLOCKED timed out waiting for prepared BASIC run ${basicRunId} on ${candidateSha} (last status ${lastStatus}).`);
 }

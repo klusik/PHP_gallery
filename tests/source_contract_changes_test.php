@@ -16,6 +16,7 @@ declare(strict_types=1);
 require_once dirname(__DIR__) . '/scripts/check_source_documentation.php';
 
 use function PhpGallery\SourceContracts\changed_documentation_report;
+use function PhpGallery\SourceContracts\changed_header_report;
 use function PhpGallery\SourceContracts\changed_source_contracts;
 use function PhpGallery\SourceContracts\declaration_issues;
 use function PhpGallery\SourceContracts\php_declarations;
@@ -697,6 +698,44 @@ try {
             === 'BLOCKED',
         'Missing Git history must never pass as complete coverage.',
     );
+    source_changes_assert(
+        changed_header_report($root, str_repeat('b', 40), $unavailable)['status']
+            === 'BLOCKED',
+        'Missing immutable candidate history must block early header admission.',
+    );
+    $headerPaths = ['new.php', 'deleted.php'];
+    $headerGit = static function (array $arguments, string $directory) use ($headerPaths): array {
+        if ($arguments[0] === 'rev-parse') {
+            return ['status' => 0, 'stdout' => ($arguments[1] ?? '') === '--show-toplevel'
+                ? $directory . "\n"
+                : ((($arguments[2] ?? '') === str_repeat('b', 40) . '^{commit}')
+                    ? str_repeat('b', 40) . "\n"
+                    : str_repeat('c', 40) . "\n")];
+        }
+        if ($arguments[0] === 'diff') {
+            return ['status' => 0, 'stdout' => isset($arguments[5])
+                ? implode("\0", $headerPaths) . "\0"
+                : ''];
+        }
+        return ['status' => 0, 'stdout' => ''];
+    };
+    $headerReport = changed_header_report($root, str_repeat('b', 40), $headerGit);
+    source_changes_assert(
+        $headerReport['status'] === 'FAIL'
+            && $headerReport['summary']['checked_sources'] === 1
+            && in_array('header.file', array_column($headerReport['findings'], 'rule'), true),
+        'An added source with a missing native header must fail; deleted paths are excluded from current-tree checks.',
+    );
+    file_put_contents(
+        $root . '/new.php',
+        "<?php\n/**\n * Project: PHP Gallery\n * Repository: https://github.com/klusik/PHP_gallery\n * File: new.php\n * Module Type: Fixture\n * Purpose: Exercise early header admission.\n * Responsibilities: Prove exact changed-path header coverage.\n * Author: Rudolf Klusal\n * License: MIT License.\n */\n",
+    );
+    $headerReport = changed_header_report($root, str_repeat('b', 40), $headerGit);
+    source_changes_assert(
+        $headerReport['status'] === 'PASS'
+            && $headerReport['summary']['checked_sources'] === 1,
+        'A complete native header must pass while deleted paths remain outside current-source admission.',
+    );
 } finally {
     foreach ($paths as $path) {
         unlink($root . '/' . $path);
@@ -704,4 +743,4 @@ try {
     rmdir($root);
 }
 echo
-    "PASS source_contract_changes: declaration identities, typed contracts, read-only Git fixtures and blocked coverage.\n";
+    "PASS source_contract_changes: declaration/header identities, exact changed paths, read-only Git fixtures and blocked coverage.\n";

@@ -424,6 +424,23 @@ namespace {
     foreach ($jobMatches as $jobMatch) {
         $jobBlocks[$jobMatch[1]] = $jobMatch[2];
     }
+    foreach ([
+        'portable',
+        'production-package',
+        'real-database-browser',
+        'runtime-compatibility',
+        'browser-tests',
+        'release-audit',
+    ] as $admissionJob) {
+        check(
+            str_contains($jobBlocks[$admissionJob] ?? '', 'needs: preflight')
+                && preg_match(
+                    '/^ {4}if:.*\b(?:always|failure|cancelled)\s*\(/m',
+                    $jobBlocks[$admissionJob] ?? '',
+                ) !== 1,
+            'Required job ' . $admissionJob . ' must be skipped when exact-candidate preflight blocks admission.',
+        );
+    }
     // The hosted DB manifest delegation relies on the required native same-SHA
     // preflight. A standalone environment flag is never sufficient qualification.
     $preflightOwner = $jobBlocks['preflight'] ?? '';
@@ -443,6 +460,7 @@ namespace {
                 'php scripts/audit.php --profile=candidate-preflight',
             )
             && str_contains($preflightOwner, 'checkout_ref || github.sha')
+            && str_contains($preflightOwner, 'source-headers-changed.json')
             && str_contains($databaseOwner, 'needs: preflight')
             && str_contains($databaseOwner, 'checkout_ref || github.sha')
             && str_contains($sourceOwner, 'needs: preflight')
@@ -464,7 +482,7 @@ namespace {
                 $sourceContractsOwner,
                 'php scripts/audit.php --profile=source-contracts',
             )
-            && !str_contains($portableOwner, 'needs:')
+            && str_contains($portableOwner, 'needs: preflight')
             && str_contains($portableOwner, 'name: Portable Node and WinApp')
             && str_contains(
                 $portableOwner,
@@ -734,6 +752,66 @@ namespace {
             ),
         'Both PHP source environments must execute four strictly bound hosted-full shards.',
     );
+    $boundedHistoryScope =
+        "github.workflow == 'Integrate into develop' "
+        . "&& github.event_name == 'workflow_dispatch' "
+        . "&& inputs.audit_profile == 'full' "
+        . "&& inputs.checkout_ref != '' "
+        . "&& inputs.source_base != '' "
+        . "&& inputs.log_capacity == '' "
+        . "&& inputs.capacity_request == '' "
+        . '&& !inputs.advisory_macos';
+    check(
+        str_contains(
+            $sourceOwner,
+            'fetch-depth: ${{ ' . $boundedHistoryScope . " && '2' || '0' }}",
+        )
+            && str_contains($sourceOwner, 'fetch-tags: false')
+            && str_contains(
+                $sourceOwner,
+                '- name: Verify selected integration source history',
+            )
+            && str_contains($sourceOwner, 'EXPECTED_SHA: ${{ inputs.checkout_ref }}')
+            && str_contains($sourceOwner, 'EXPECTED_BASE: ${{ inputs.source_base }}')
+            && str_contains($sourceOwner, 'git rev-parse --verify HEAD^{commit}')
+            && str_contains($sourceOwner, 'git cat-file -e "${base}^{commit}"')
+            && str_contains(
+                $sourceOwner,
+                'git merge-base --is-ancestor "${base}" HEAD',
+            )
+            && str_contains(
+                $sourceOwner,
+                'git rev-list --parents -n1 HEAD',
+            )
+            && str_contains(
+                $sourceOwner,
+                'git fetch --unshallow --no-tags origin "${candidate}"',
+            )
+            && str_contains(
+                $sourceOwner,
+                'if [[ "${shallow}" == true ]]; then',
+            )
+            && str_contains($sourceOwner, '"${#ancestry[@]}" -ne 2')
+            && str_contains($sourceOwner, '"${ancestry[1]}" != "${base}"'),
+        'Bounded source history must be limited to explicit ordinary integration and prove exact one-parent A/P before audit, with a shallow-only full-history fallback.',
+    );
+    foreach ([
+        'preflight',
+        'source-contracts',
+        'portable',
+        'real-database-browser',
+        'browser-tests',
+        'release-audit',
+        'ci-gate',
+    ] as $otherOwner) {
+        check(
+            !str_contains(
+                $jobBlocks[$otherOwner] ?? '',
+                "&& '2' || '0'",
+            ),
+            'Source-specific bounded checkout must remain separate from ' . $otherOwner . '.',
+        );
+    }
     check(
         substr_count(
             $workflow,

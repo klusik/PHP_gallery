@@ -104,6 +104,16 @@ export function verifyFeatureOwners(repository,execution,retained,call) {
     return jobs;
 }
 
+/** Native optional integration jobs outside the ordinary publication path.
+ * Type: readonly string[]. Units: GitHub job labels. Scope: integration attempts.
+ * Consumers: execution, publication and release evidence readers.
+ * Rationale: compare the exact skipped names without changing historical owner counts.
+ */
+export const INTEGRATION_OPTIONAL_JOBS=Object.freeze([
+    'Retry integrated source cleanup',
+    'Adverse-path integration diagnostics',
+]);
+
 /** Validate the native job list at the feature execution seal or publisher.
  * @param {Array<{name:string,run_id:number,run_attempt:number,workflow_name:string,status:string,conclusion:string|null}>} jobs Native provider jobs for the current stage.
  * @param {Set<string>} expected Expected required and control job names.
@@ -115,6 +125,7 @@ export function verifyFeatureJobInventory(jobs,expected,runId,attempt) {
     const unexpected=jobs.filter(job=>!expected.has(job.name));
     const skippedPlaceholders=new Set([
         'Issue 445 exact prepared WinApp evidence',
+        ...INTEGRATION_OPTIONAL_JOBS,
         'Develop integration / Validate isolated capacity dispatch',
         'Develop integration / Log capacity ${{ matrix.owner }} / ${{ matrix.engine.slug }}',
     ]);

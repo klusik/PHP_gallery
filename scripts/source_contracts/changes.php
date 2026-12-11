@@ -739,3 +739,106 @@ function changed_documentation_report(
     }
     return $report;
 }
+
+/**
+ * Check native headers only for source files changed since the immutable base.
+ * @param string $root Repository working tree.
+ * @param string $base Immutable ancestor commit SHA.
+ * @param callable(list<string>,string):array{status:int,stdout:string}|null $git Injectable read-only Git runner.
+ * @return array{status:string,base:string,summary:array{changed_paths:int,checked_sources:int,finding_count:int},findings:list<array{path:string,rule:string}>,blocked:list<string>} Exact changed-path header evidence.
+ */
+function changed_header_report(
+    string $root,
+    string $base,
+    ?callable $git = null,
+): array {
+    $report = [
+        'status' => 'BLOCKED',
+        'base' => $base,
+        'summary' => [
+            'changed_paths' => 0,
+            'checked_sources' => 0,
+            'finding_count' => 0,
+        ],
+        'findings' => [],
+        'blocked' => [],
+    ];
+    try {
+        $changedPaths = [];
+        if (preg_match('/^[a-f0-9]{40}$/D', $base) !== 1) {
+            throw new \RuntimeException('Immutable base SHA is invalid.');
+        }
+        $root = realpath($root) ?: $root;
+        $git ??= __NAMESPACE__ . '\\source_git_read';
+        $top = $git(['rev-parse', '--show-toplevel'], $root);
+        if (
+            $top['status'] !== 0
+            || strcasecmp(
+                str_replace('\\', '/', trim($top['stdout'])),
+                str_replace('\\', '/', $root),
+            ) !== 0
+        ) {
+            throw new \RuntimeException('Git repository root unavailable.');
+        }
+        $baseCheck = $git(['rev-parse', '--verify', $base . '^{commit}'], $root);
+        $head = $git(['rev-parse', '--verify', 'HEAD^{commit}'], $root);
+        if (
+            $baseCheck['status'] !== 0
+            || trim($baseCheck['stdout']) !== $base
+            || $head['status'] !== 0
+            || preg_match('/^[a-f0-9]{40}$/D', trim($head['stdout'])) !== 1
+        ) {
+            throw new \RuntimeException('Immutable Git comparison is unavailable.');
+        }
+        $ancestry = $git(
+            ['merge-base', '--is-ancestor', $base, 'HEAD'],
+            $root,
+        );
+        if ($ancestry['status'] !== 0) {
+            throw new \RuntimeException('Base is not an ancestor of the candidate.');
+        }
+        foreach ([
+            ['diff', '--name-only', '-z', '--no-renames', $base, 'HEAD', '--'],
+            ['diff', '--name-only', '-z', '--no-renames', 'HEAD', '--'],
+            ['ls-files', '--others', '--exclude-standard', '-z'],
+        ] as $arguments) {
+            $changed = $git($arguments, $root);
+            if (
+                $changed['status'] !== 0
+                || (
+                    $changed['stdout'] !== ''
+                    && !str_ends_with($changed['stdout'], "\0")
+                )
+            ) {
+                throw new \RuntimeException('Changed-path inventory is incomplete.');
+            }
+            foreach (explode("\0", $changed['stdout']) as $path) {
+                if ($path !== '') {
+                    $changedPaths[$path] = true;
+                }
+            }
+        }
+        $inventory = inventory($root);
+        $paths = array_values(array_intersect(
+            array_keys($changedPaths),
+            array_keys($inventory['files']),
+        ));
+        sort($paths, SORT_STRING);
+        $report['summary']['changed_paths'] = count($changedPaths);
+        foreach ($paths as $path) {
+            $source = file_get_contents($root . '/' . $path);
+            if (!is_string($source)) {
+                throw new \RuntimeException('Changed source could not be read.');
+            }
+            $report['summary']['checked_sources']++;
+            foreach (header_issues($source, $path) as $rule) {
+                $report['findings'][] = ['path' => $path, 'rule' => $rule];
+            }
+        }
+        $report['summary']['finding_count'] = count($report['findings']);
+        $report['status'] = $report['findings'] === [] ? 'PASS' : 'FAIL';
+    } catch (\Throwable $error) {
+        $report['blocked'][] = 'Exact changed-source header coverage is unavailable.';
+    }
+    return $report;
+}

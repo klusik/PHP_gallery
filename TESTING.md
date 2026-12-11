@@ -1644,6 +1644,12 @@ qualification records retain their authenticated original matrix. The newest
 representative advances only through an explicit reviewed update. Reports use
 separate PHP/JS/MJS counts.
 
+Contract 5 ordinary FULL has exactly 18 physical/native owners and 27 logical
+result rows. The three database owners each run one complete shared-fixture
+central report; twelve database rows are derived by the authenticated
+four-way assignment, not separate Actions jobs. Keep both counts when reading
+aggregates or comparing timing.
+
 Ordinary feature BASIC checks complete PHP/JS/MJS files changed from the frozen
 ancestor base. Reports include separate language counts and an explicit reason
 for a whole-tree fallback when evaluator/parser/configuration inputs change.
@@ -1654,6 +1660,41 @@ CI-only main installations use the reusable `install_ci` qualification and bot
 PR.
 `tests/feature_qualification_test.mjs` covers selected feature execution, sealed
 publication recovery, adverse owners and release trust in protected develop.
+
+The selected integration first adopts an authorized `candidate-preparation`
+run for the exact prepared branch and SHA if it is queued, active or successful.
+Terminal failure blocks. If a dispatch response is lost, the workflow
+reconciles by run identity, workflow path, event, branch, candidate SHA, actor
+and attempt using bounded provider reads; it never blindly repeats dispatch.
+If preparation changes the candidate, fresh BASIC must bind the final SHA.
+Before expensive reusable FULL owners start, read-only `candidate-preflight`
+checks exact checkout, generated-state freshness, workflow integrity and cheap
+immutable-base changed-source headers. The shared source-contract owner still
+runs its whole-candidate contracts, so this early check is additional feedback
+and does not reduce required coverage.
+
+Advisory macOS packaging is dispatched independently on the exact prepared
+SHA/base. The dispatcher normally reuses one exact authenticated active or
+successful advisory run; failed/cancelled runs are not reused. Ambiguous
+matching history produces a nonblocking refusal, and `fresh_advisory_macos`
+explicitly requests a new diagnostic run. Unavailable dispatch does not block
+integration, and no advisory failure is treated as package success.
+The adverse-path integration diagnostics job reports S/P/A, run/attempt, phase,
+owner outcomes, queue and elapsed times, and available artifact identity. It is
+read-only and nonblocking; missing provider fields stay unknown and its report
+cannot turn missing qualification into PASS.
+
+`qualified_run` resumes publication from an original authenticated seal only:
+it verifies the same candidate/tree/base, BASIC and all FULL owner and relevant
+capacity evidence, run/attempt, workflow identity and original artifacts, then
+skips generation, FULL and capacity dispatch. Changed or incomplete provenance
+blocks. If publication succeeded but source cleanup failed, `cleanup_run` is a
+separate owner-dispatched cleanup-only mode. It authenticates the retained
+successful publication, exact checks/status and `develop == candidate`, and
+deletes only the source branch still at the candidate SHA. It cannot publish or
+qualify again. See the [CI evidence and #476 observation protocol](docs/CI_COVERAGE_REUSE_CONTRACT.md#integration-diagnostics-and-timing-observations-476)
+for lost-reply handling, event eligibility, timing fields and the 30-run
+natural-observation procedure.
 
 Admin import tests validate actual module targets, explicit revision values,
 shared URL identity and payload/importer invalidation against the immutable
