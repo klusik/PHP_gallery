@@ -300,9 +300,9 @@ publisher automatically deletes only the selected remote `feature/*` branch
 with an exact candidate-SHA lease, so concurrent new commits refuse cleanup and
 remain intact. `qualify_only` and `recover_existing` keep the source ref. If
 cleanup fails after publication, use the `cleanup_run` input in a new
-owner-dispatched workflow from protected `main`, naming the retained successful
+owner-dispatched workflow from protected `develop`, naming the retained successful
 publication run. This cleanup-only path authenticates the original publication
-attempt, schema-2 integration record, exact successful checks/status and
+attempt, schema-2 integration record, complete paginated Checks, exact status and
 current `develop == candidate`, then deletes only the leased source ref. It
 cannot publish to develop or repeat FULL/capacity work. A cleanup failure does
 not undo the completed integration or its retained evidence; a moved source
@@ -318,6 +318,9 @@ exact SHA, state and workflow URL. It never blindly repeats a status POST after
 an ambiguous reply. Before every FF it rechecks that immutable status ID and
 provenance, retaining `matrix_status_id` and `matrix_status_target_url` in the
 record. Both Checks and Commit Statuses represent the same real FULL.
+After creation, the publisher reads each Check's exact external ID and the
+Commit Status rollup and history within bounded windows. If GitHub temporarily
+omits a record, it waits for the exact ID using read-only requests.
 
 `qualified_run` is publish-only recovery for an already sealed successful
 execution. It reuses the authenticated original BASIC and FULL provenance,

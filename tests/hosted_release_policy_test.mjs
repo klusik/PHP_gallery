@@ -429,7 +429,7 @@ const schema3Call=path=>{
     if (path.endsWith('/actions/runs/456/attempts/1')) return {id:456,run_attempt:1,name:'Integrate into develop',
         path:'.github/workflows/develop-integration.yml',event:'workflow_dispatch',head_branch:'main',
         head_sha:'5'.repeat(40),status:'completed',conclusion:'success'};
-    if (path.endsWith(`/commits/${releaseA}/check-runs?per_page=100&filter=all`))
+    if (path.endsWith(`/commits/${releaseA}/check-runs?per_page=100&page=1&filter=all`))
         return {total_count:integrationChecks.length,check_runs:integrationChecks};
     if (path.endsWith(`/compare/${'5'.repeat(40)}...${'7'.repeat(40)}`))
         return {status:'ahead',merge_base_commit:{sha:'5'.repeat(40)}};
@@ -461,6 +461,31 @@ const schema3Adapters={api:schema3Call,
         {id:710,name:'Develop integration / Authoritative release audit',status:'completed',conclusion:'skipped'}]
         .map(job=>({...job,workflow_name:'Integrate into develop',run_id:456,run_attempt:1,
             html_url:'https://github.com/owner/gallery/actions/runs/456'}))};
+{
+    const checkPrefix=`/commits/${releaseA}/check-runs?per_page=100&page=`;
+    const first=Array.from({length:100},(_,index)=>({id:80000+index,name:'Other native check'}));
+    const stored=schema3Call(checkPrefix+'1&filter=all').check_runs;
+    for (const [outcome,error] of [
+        ['complete',null],['duplicate',/duplicate or malformed coverage provider row/],
+        ['truncated',/provider collection is incomplete/],
+        ['superseded',/integration qualification check is missing, stale or red/],
+    ]) {
+        const second=[...stored];
+        if (outcome==='duplicate') second.push(first[0]);
+        if (outcome==='superseded') second.push({...stored[0],id:99999,external_id:`integration:999:1:${releaseA}`});
+        const count=first.length+second.length;
+        const api=path=>{
+            if (path.endsWith(checkPrefix+'1&filter=all')) return {total_count:count,check_runs:first};
+            if (path.endsWith(checkPrefix+'2&filter=all')) {
+                return {total_count:count,check_runs:outcome==='truncated'?second.slice(1):second};
+            }
+            return schema3Call(path);
+        };
+        const verify=()=>verifyIntegrationEvidence(schema3Record,record.repository,{...schema3Adapters,api});
+        if (error) assert.throws(verify,error);
+        else assert.equal(verify().candidate_sha,releaseA);
+    }
+}
 const basicJobs=[workflowJob('Select release coverage owner',800),
     ...['Prepare release candidate','Basic release delta checks','Release qualification gate',
         'Prepare manual release assets','Open qualified release PR']
@@ -573,7 +598,7 @@ for (const currentVersion of [2,3]) {
             digest:checksum(inheritedArchive),size_in_bytes:inheritedArchive.length,workflow_run:{id:789}};
         if (path.endsWith('/collaborators/owner/permission')) return {permission:'maintain'};
         if (path.endsWith('/actions/runs/789/attempts/1')) return currentRun;
-        if (path.endsWith('/commits/'+integrated+'/check-runs?per_page=100&filter=all')) return {total_count:checks.length,check_runs:checks};
+        if (path.endsWith('/commits/'+integrated+'/check-runs?per_page=100&page=1&filter=all')) return {total_count:checks.length,check_runs:checks};
         if (path.endsWith('/commits/'+source)) return {sha:source,parents:[{sha:authority}],commit:{tree:{sha:sourceTree}}};
         if (path.endsWith('/commits/'+integrated)) return {sha:integrated,parents:[{sha:source}],commit:{tree:{sha:integratedTree}}};
         if (path.endsWith('/compare/'+authority+'...'+ '7'.repeat(40))) return {base_commit:{sha:authority},

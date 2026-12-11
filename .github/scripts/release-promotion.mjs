@@ -18,7 +18,7 @@ import {createHash} from 'node:crypto';
 import {readFileSync,writeFileSync,appendFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
-import {readCoverageArtifact} from './coverage-artifacts.mjs';
+import {completeCollection,readCoverageArtifact} from './coverage-artifacts.mjs';
 import {bindTrustedBasicReport} from './trusted-basic.mjs';
 import {INTEGRATION_OPTIONAL_JOBS,loadFeatureExecution,verifyFeatureBasic} from './feature-qualification.mjs';
 import {verifyPredecessor,isMaintenanceMainBridge,verifyMaintenanceMainBridge} from './release-origin.mjs';
@@ -276,13 +276,12 @@ export function verifyIntegrationEvidence(record,repository,adapters={}) {
             throw new Error('BLOCKED protected-develop authority update requires the repository owner with maintainer permission.');
         }
     }
-    const checkInventory=call(`repos/${repository}/commits/${identity.candidate_sha}/check-runs?per_page=100&filter=all`);
-    if (!Array.isArray(checkInventory?.check_runs) || checkInventory.total_count!==checkInventory.check_runs.length
-        || checkInventory.total_count>=100) throw new Error('BLOCKED exact-A integration check inventory is incomplete.');
+    const checkInventory=completeCollection(call,`repos/${repository}/commits/${identity.candidate_sha}/check-runs`,
+        'check_runs','filter=all');
     for (const name of ['Develop integration qualification','Complete required CI matrix']) {
-        const matches=checkInventory.check_runs.filter(check=>check.name===name
+        const matches=checkInventory.filter(check=>check.name===name
             && check.external_id===`integration:${identity.run_id}:${identity.run_attempt}:${identity.candidate_sha}`);
-        const newer=checkInventory.check_runs.some(check=>{
+        const newer=checkInventory.some(check=>{
             const binding=integrationCheckBinding(check.external_id);
             return check.name===name && check.app?.id===15368 && check.head_sha===identity.candidate_sha
                 && binding?.sha===identity.candidate_sha && check.id>matches[0]?.id;

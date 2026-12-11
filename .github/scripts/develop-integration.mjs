@@ -67,16 +67,16 @@ function trustedBasicActor(login,owner) {
         && [owner.toLowerCase(),'github-actions[bot]'].includes(login.toLowerCase());
 }
 
-/** Bound retries for GitHub's delayed required-check enforcement after check creation.
+/** Bound visibility reads and writes after an explicit required-check enforcement rejection.
  * Type: number. Units: attempts. Scope: one exact-candidate develop publication.
- * Consumers: integrateDevelop.
- * Rationale: six attempts permit short provider propagation without retrying a permanent rejection indefinitely.
+ * Consumers: readPublishedRecord and integrateDevelop.
+ * Rationale: six attempts allow a short provider propagation window and keep permanent failures bounded.
  */
 const REQUIRED_CHECK_PROPAGATION_ATTEMPTS=6;
 /** Separate rejected publication attempts while GitHub propagates the required check.
  * Type: number. Units: milliseconds. Scope: one exact-candidate develop publication.
- * Consumers: integrateDevelop and pauseRequiredCheckPropagation.
- * Rationale: two seconds avoids a tight write loop; at most five waits add ten seconds before fresh evidence reads.
+ * Consumers: readPublishedRecord, integrateDevelop and pauseRequiredCheckPropagation.
+ * Rationale: two seconds allows provider propagation between bounded reconciliation reads or publication attempts.
  */
 const REQUIRED_CHECK_PROPAGATION_DELAY_MS=2000;
 
@@ -500,11 +500,13 @@ export function requireAuthorityUpdateSourcePaths(source,base) {
  * @param {string} sha Exact commit whose checks are required.
  * @param {string} prefix Required current-workflow job prefix.
  * @param {string} externalId Exact check-run external ID.
- * @returns {VerifiedCheckRun} Exact unique successful check run.
+ * @param {boolean} [allowPendingVisibility=false] Admit an empty result during bounded publisher reconciliation.
+ * @returns {VerifiedCheckRun|null} Exact unique successful check run or a pending empty result when explicitly permitted.
  */
-function exactCheck(call,repository,sha,prefix,externalId) {
+function exactCheck(call,repository,sha,prefix,externalId,allowPendingVisibility=false) {
     const checks=completeRows(call,'repos/'+repository+'/commits/'+sha+'/check-runs?filter=all','check_runs');
     const matches=checks.filter(check=>check.name===prefix && check.external_id===externalId);
+    if (matches.length===0 && allowPendingVisibility) return null;
     if (matches.length!==1) throw new Error('BLOCKED exact required check is missing or duplicated.');
     const check=/** @type {VerifiedCheckRun} */ (matches[0]);
     if (!Number.isSafeInteger(check.id) || check.id<1 || check.head_sha!==sha
@@ -513,33 +515,61 @@ function exactCheck(call,repository,sha,prefix,externalId) {
     return check;
 }
 
-/** Create one integration check only when its exact server record is absent, then reconcile once.
+/** Reconcile one provider write through bounded read-only requests.
+ * @template T
+ * @param {function():T|null} read Independent reader returning null while the expected record is not visible.
+ * @param {function(number):void|null} pause Delay between visibility reads in milliseconds, or null for a single read.
+ * @param {string} description Operator-facing identity of the expected record.
+ * @param {Error|null} writeError Error from an unconfirmed or explicitly refused write.
+ * @returns {T} The independently authenticated record.
+ * @throws {Error} Rejects conflicting metadata, a definitive provider refusal or an exhausted visibility window.
+ */
+function readPublishedRecord(read,pause,description,writeError) {
+    let lastError=writeError;
+    const attempts=pause===null ? 1 : REQUIRED_CHECK_PROPAGATION_ATTEMPTS;
+    for (let attempt=1;attempt<=attempts;attempt++) {
+        let observed=null;
+        try { observed=read(); }
+        catch (error) {
+            if (!(error instanceof Error) || !/HTTP (?:429|5\d\d)|timed out|ETIMEDOUT|ECONNRESET|fetch failed/i.test(error.message)) throw error;
+            lastError=error;
+        }
+        if (observed) return observed;
+        if (writeError instanceof Error && /HTTP (?:400|401|403|404|409|422)/i.test(writeError.message)) throw writeError;
+        if (attempt<attempts) pause(REQUIRED_CHECK_PROPAGATION_DELAY_MS);
+    }
+    throw new Error('BLOCKED '+description+' did not become visible after creation.',{cause:lastError});
+}
+
+/** Create one integration check and wait for its unique exact record to become visible.
  * @param {GithubApi} call Authenticated GitHub API adapter.
  * @param {string} repository Exact owner/repository.
  * @param {string} sha Exact candidate commit.
  * @param {string} name Exact required check name.
  * @param {string} externalId Exact publisher run, attempt and candidate identity.
  * @param {string} summary Authenticated factual check summary.
+ * @param {function(number):void} [pause=pauseRequiredCheckPropagation] Bounded delay between read-only reconciliation requests.
  * @returns {VerifiedCheckRun} One exact successful Actions check run.
  * @throws {Error} Rejects an ambiguous or unsuccessful write and never replays POST.
  */
-function publishIntegrationCheck(call,repository,sha,name,externalId,summary) {
+function publishIntegrationCheck(call,repository,sha,name,externalId,summary,pause=pauseRequiredCheckPropagation) {
     const path=`repos/${repository}/check-runs`;
-    const rows=()=>completeRows(call,`repos/${repository}/commits/${sha}/check-runs?filter=all`,'check_runs')
-        .filter(check=>check.name===name && check.external_id===externalId);
-    const existing=rows();
-    if (existing.length===1) return exactCheck(call,repository,sha,name,externalId);
-    if (existing.length>1) throw new Error('BLOCKED integration check publication is duplicated.');
-    let writeError=null;
+    const existing=exactCheck(call,repository,sha,name,externalId,true);
+    if (existing) return existing;
+    let created=null,writeError=null;
     try {
-        call(path,'POST',{name,head_sha:sha,external_id:externalId,status:'completed',conclusion:'success',
+        created=call(path,'POST',{name,head_sha:sha,external_id:externalId,status:'completed',conclusion:'success',
             output:{title:name,summary}});
     } catch (error) { writeError=error; }
-    try { return exactCheck(call,repository,sha,name,externalId); }
-    catch (readError) {
-        if (writeError) throw writeError;
-        throw readError;
-    }
+    // GitHub can acknowledge the write before the commit's check listing exposes it.
+    // Reconcile the exact external ID using reads only, including after a lost reply.
+    return readPublishedRecord(()=>{
+        const observed=exactCheck(call,repository,sha,name,externalId,true);
+        if (observed && Number.isSafeInteger(created?.id) && observed.id!==created.id) {
+            throw new Error('BLOCKED required check identity differs from the acknowledged creation: '+name);
+        }
+        return observed;
+    },pause,'required check '+name,writeError);
 }
 
 /** Validate exact-S BASIC check identity and the suite owned by its native run.
@@ -976,12 +1006,12 @@ export function recoverDevelop(request,context,repository,call) {
     return {state:'existing_success',branch:'develop',sha:request.candidateSha,record:{...checked.record,check_run_id:ids[0],matrix_check_run_id:ids[1]}};
 }
 
-/** Wait for provider-side required-check enforcement before revalidating publication evidence.
- * @param {number} milliseconds Delay between rejected publication attempts in milliseconds.
+/** Wait for GitHub to propagate required publication metadata.
+ * @param {number} milliseconds Delay between checks of the provider's publication state.
  * @returns {void} Resumes the synchronous publisher after the bounded delay.
  */
 function pauseRequiredCheckPropagation(milliseconds) {
-    console.warn('Waiting '+milliseconds+' ms for GitHub required-check propagation before revalidating integration.');
+    console.warn('Waiting '+milliseconds+' ms for GitHub required-check propagation before revalidating publication.');
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,milliseconds);
 }
 
@@ -991,10 +1021,11 @@ function pauseRequiredCheckPropagation(milliseconds) {
  * @param {string} runId Actual verified integration workflow run ID.
  * @param {GithubApi} call Publisher's GitHub Actions provider with statuses:write.
  * @param {string} [description='All required native FULL owners verified for this exact commit.'] Factual verified qualification description; release synchronization identifies assembly instead of claiming new FULL execution.
- * @param {Array<string>} priorRunIds Optional exact earlier publisher run IDs authenticated by the sealed qualified execution; permits reusing its already-published status after a lost later-stage run. The default is an empty array.
+ * @param {Array<string>} priorRunIds Exact earlier publisher run IDs authenticated by the sealed execution, or an empty array by default.
+ * @param {function(number):void|null} [pause=null] Integration delay between status visibility reads; other callers keep their single read.
  * @returns {{id:number,targetUrl:string}} Confirmed Actions-created status identity and its bound original workflow URL; unavailable or altered creation throws.
  */
-export function publishIntegrationStatus(repository,candidate,runId,call,description='All required native FULL owners verified for this exact commit.',priorRunIds=[]) {
+export function publishIntegrationStatus(repository,candidate,runId,call,description='All required native FULL owners verified for this exact commit.',priorRunIds=[],pause=null) {
     if (!/^[\w.-]+\/[\w.-]+$/.test(repository) || !/^[a-f0-9]{40}$/.test(candidate)
         || !/^[1-9]\d*$/.test(runId)) throw new Error('BLOCKED invalid integration status identity.');
     const targetUrl=`https://github.com/${repository}/actions/runs/${runId}`;
@@ -1017,26 +1048,31 @@ export function publishIntegrationStatus(repository,candidate,runId,call,descrip
         if (prior.length!==1 || priorHistory.length!==1) throw new Error('BLOCKED existing integration status is ambiguous or unauthenticated.');
         const existing={...prior[0],creator:priorHistory[0].creator};
         const allowedTargets=[targetUrl,...priorRunIds.map(id=>`https://github.com/${repository}/actions/runs/${id}`)];
-        if (allowedTargets.some(target=>authenticate(existing,target))) return {id:prior[0].id,targetUrl:existing.target_url};
+        if (allowedTargets.some(target=>authenticate(existing,target) && authenticate(priorHistory[0],target))) {
+            return {id:prior[0].id,targetUrl:existing.target_url};
+        }
     }
-    let postError=null;
+    let created=null,postError=null;
     try {
-        call(path,'POST',{state:'success',context,target_url:targetUrl,description});
+        created=call(path,'POST',{state:'success',context,target_url:targetUrl,description});
     } catch (error) { postError=error; }
     // POST is never replayed. Whether its response arrived or not, accept only
     // a latest exact row backed by creator-authenticated status history.
-    const after=current();
-    const history=commitStatusHistory(call,repository,candidate);
-    if (after.length!==1) {
-        if (postError) throw postError;
-        throw new Error('BLOCKED integration status read-after-write is missing or duplicated.');
-    }
-    const written=history.filter(row=>row.id===after[0].id);
-    if (written.length!==1 || !authenticate({...after[0],creator:written[0].creator})) {
-        if (postError) throw postError;
-        throw new Error('BLOCKED integration status read-after-write is missing, altered or unauthenticated.');
-    }
-    return {id:after[0].id,targetUrl:after[0].target_url};
+    return readPublishedRecord(()=>{
+        const after=current();
+        if (after.length>1) throw new Error('BLOCKED integration status read-after-write is duplicated.');
+        const observed=after[0];
+        if (!observed || observed.id===prior[0]?.id) return null;
+        if (observed.target_url!==targetUrl || (Number.isSafeInteger(created?.id) && observed.id!==created.id)) {
+            throw new Error('BLOCKED integration status read-after-write has a different publisher or identity.');
+        }
+        const written=commitStatusHistory(call,repository,candidate).filter(row=>row.id===observed.id);
+        if (written.length===0) return null;
+        if (written.length!==1 || !authenticate(written[0]) || !authenticate({...observed,creator:written[0].creator})) {
+            throw new Error('BLOCKED integration status read-after-write is altered or unauthenticated.');
+        }
+        return {id:observed.id,targetUrl:observed.target_url};
+    },pause,'integration status',postError);
 }
 
 /** Require the original successful Actions commit status before each protected ref update.
@@ -1186,9 +1222,9 @@ export function integrateDevelop(request,context,repository,call,pause=pauseRequ
     let checked=validateDevelopIntegration(request,context,repository,call);
     const runId=String(context.runId),attempt=String(context.runAttempt),externalId='integration:'+runId+':'+attempt+':'+request.candidateSha;
     const integrationCheck=publishIntegrationCheck(call,repository,request.candidateSha,
-        'Develop integration qualification',externalId,'Exact source, ancestry and mandatory native owner evidence verified.');
+        'Develop integration qualification',externalId,'Exact source, ancestry and mandatory native owner evidence verified.',pause);
     const matrixCheck=publishIntegrationCheck(call,repository,request.candidateSha,
-        'Complete required CI matrix',externalId,'Exact source, ancestry and mandatory native owner evidence verified.');
+        'Complete required CI matrix',externalId,'Exact source, ancestry and mandatory native owner evidence verified.',pause);
     const integrationId=integrationCheck.id,matrixId=matrixCheck.id;
     const priorRunIds=[];
     if (request.qualifiedRun) {
@@ -1201,7 +1237,7 @@ export function integrateDevelop(request,context,repository,call,pause=pauseRequ
         }
     }
     const matrixStatus=publishIntegrationStatus(repository,request.candidateSha,runId,call,
-        'All required native FULL owners verified for this exact commit.',priorRunIds);
+        'All required native FULL owners verified for this exact commit.',priorRunIds,pause);
     for (let attempt=1;attempt<=REQUIRED_CHECK_PROPAGATION_ATTEMPTS;attempt++) {
         if (attempt>1) checked=validateDevelopIntegration(request,context,repository,call);
         for (const [name,id] of [['Develop integration qualification',integrationId],['Complete required CI matrix',matrixId]]) {

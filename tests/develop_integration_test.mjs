@@ -735,6 +735,65 @@ for (const [label,mutate] of [
     assert.equal(f.state.updates.length,1,'confirmed publication performs one develop update');
 }
 
+for (const [visibility,errorPattern,expectedWaits] of [
+    ['delayed',null,2],
+    ['missing',/required check Complete required CI matrix did not become visible after creation/,5],
+    ['duplicate',/required check is missing or duplicated/,0],
+]) {
+    const f=fixture(),call=f.call,waits=[];
+    const name='Complete required CI matrix';
+    const checkList=`repos/${repository}/commits/${candidateSha}/check-runs?filter=all&per_page=100&page=1`;
+    let readsAfterWrite=0;
+    const transport=(path,method='GET',payload=null)=>{
+        const response=call(path,method,payload);
+        if (visibility==='delayed' && method==='POST' && path===`repos/${repository}/check-runs` && payload.name===name) {
+            throw new Error('GitHub API request failed: ECONNRESET');
+        }
+        if (path!==checkList || !f.state.checks.some(check=>check.name===name)) return response;
+        readsAfterWrite++;
+        if (visibility==='delayed' && readsAfterWrite===1) throw new Error('GitHub API request failed: HTTP 503');
+        if (visibility==='duplicate') {
+            const duplicate={...response.check_runs.find(check=>check.name===name),id:3999};
+            return {total_count:response.total_count+1,check_runs:[...response.check_runs,duplicate]};
+        }
+        if (visibility==='missing' || readsAfterWrite===2) {
+            return {total_count:response.total_count-1,check_runs:response.check_runs.filter(check=>check.name!==name)};
+        }
+        return response;
+    };
+    const publish=()=>integrateDevelop(request,context,repository,transport,delay=>waits.push(delay));
+    if (errorPattern) {
+        assert.throws(publish,errorPattern);
+        assert.equal(f.state.statuses.length,0);
+        assert.equal(f.state.updates.length,0);
+    } else {
+        assert.equal(publish().record.matrix_check_run_id,3001);
+        assert.equal(f.state.updates.length,1);
+    }
+    assert.deepEqual(waits,Array(expectedWaits).fill(2000));
+    assert.equal(f.state.checks.length,2,'Each required check is created once during reconciliation.');
+}
+
+{
+    const f=fixture(),call=f.call,waits=[];
+    const combined=`repos/${repository}/commits/${candidateSha}/status?per_page=100&page=1`;
+    const history=`repos/${repository}/commits/${candidateSha}/statuses?per_page=100&page=1`;
+    let combinedReads=0,historyReads=0;
+    const transport=(path,method='GET',payload=null)=>{
+        const response=call(path,method,payload);
+        if (path===combined && f.state.statuses.length===1 && ++combinedReads===1) {
+            return {total_count:0,statuses:[]};
+        }
+        if (path===history && f.state.statuses.length===1 && ++historyReads===1) return [];
+        return response;
+    };
+    const result=integrateDevelop(request,context,repository,transport,delay=>waits.push(delay));
+    assert.deepEqual(waits,[2000,2000]);
+    assert.equal(result.record.matrix_status_id,4000);
+    assert.equal(f.state.statuses.length,1,'Delayed rollup and history are read again after a single status POST.');
+    assert.equal(f.state.updates.length,1);
+}
+
 {
     const f=fixture(),original=f.call;
     f.call=(path,method='GET',payload=null)=>{
@@ -1304,7 +1363,7 @@ const recoveryRequest={...request,candidateSha:sourceSha};
         if (path.endsWith('/actions/runs/901/attempts/2')) return {id:901,run_attempt:2,
             path:context.workflowPath,event:'workflow_dispatch',head_branch:'main',head_sha:workflowSha,
             name:'Integrate into develop',status:'completed',conclusion:'success'};
-        if (path.endsWith('/commits/'+sourceSha+'/check-runs?per_page=100&filter=all')) {
+        if (path.endsWith('/commits/'+sourceSha+'/check-runs?per_page=100&page=1&filter=all')) {
             return {total_count:f.state.checks.length,check_runs:f.state.checks};
         }
         if (path.endsWith('/commits/'+workflowSha)) return {sha:workflowSha};

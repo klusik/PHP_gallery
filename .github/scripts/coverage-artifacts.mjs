@@ -78,7 +78,7 @@ export function readCoverageArtifact(repository,artifactId,runId,expectedDigest,
  * @param {string} query Additional literal query string such as filter=all.
  * @returns {JsonValue[]} Complete uniquely identified rows; truncated or changing inventories throw.
  */
-function completeCollection(call,path,key,query='') {
+export function completeCollection(call,path,key,query='') {
     const rows=[],ids=new Set();
     let total=null;
     for (let page=1;page<=5;page++) {
