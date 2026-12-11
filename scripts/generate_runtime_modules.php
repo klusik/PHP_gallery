@@ -137,29 +137,7 @@ function compile_runtime_modules(string $root): array
     // quoted page/function pairs; it neither includes dispatch.php nor evaluates PHP.
     $dispatch = (string) file_get_contents($root
         . '/app/bootstrap/dispatch.php');
-    if (
-        preg_match('/\$routes\s*=\s*\[(.*?)\n\s*\];/s', $dispatch, $routeBlock)
-        !== 1
-    ) {
-        throw new \RuntimeException(
-            'Canonical route table is unavailable to the module compiler.',
-        );
-    }
-    preg_match_all(
-        "/'([a-z][a-z0-9_]*)'\\s*=>\\s*'([^']+)'/",
-        $routeBlock[1],
-        $pairs,
-        PREG_SET_ORDER,
-    );
-    $handlers = [];
-    foreach ($pairs as $pair) {
-        $handlers[$pair[1]] = ltrim(str_replace('\\\\', '\\', $pair[2]), '\\');
-    }
-    if ($handlers === []) {
-        throw new \RuntimeException(
-            'Canonical route table contains no handlers.',
-        );
-    }
+    $handlers = runtime_route_handlers_from_source($dispatch);
     $handlers['not_found'] = 'Gallery\\Controllers\\cms_not_found';
     $roots = $policy['modules'];
     $routeModules = [];
@@ -304,19 +282,13 @@ function compile_runtime_modules(string $root): array
                 throw new \RuntimeException('Unknown explicit runtime module dependency for '
                     . $consumer);
             }
-            if (
-                array_diff(
-                    $oracleClosures[$dependency],
-                    $oracleClosures[$consumer],
-                ) !== []
-            ) {
-                throw new \RuntimeException(
-                    'Explicit dependency closure is not contained by '
-                        . $consumer
-                        . ': '
-                        . $dependency,
-                );
-            }
+            runtime_assert_module_dependency_closure(
+                'Explicit',
+                $consumer,
+                $dependency,
+                $oracleClosures[$consumer],
+                $oracleClosures[$dependency],
+            );
             $dependencyGraph[$consumer][] = $dependency;
         }
     }
@@ -341,19 +313,13 @@ function compile_runtime_modules(string $root): array
             if ($consumer === $dependency) {
                 continue;
             }
-            if (
-                array_diff(
-                    $oracleClosures[$dependency],
-                    $oracleClosures[$consumer],
-                ) !== []
-            ) {
-                throw new \RuntimeException(
-                    'Route dependency closure is not contained by '
-                        . $consumer
-                        . ': '
-                        . $dependency,
-                );
-            }
+            runtime_assert_module_dependency_closure(
+                'Route',
+                $consumer,
+                $dependency,
+                $oracleClosures[$consumer],
+                $oracleClosures[$dependency],
+            );
             $dependencyGraph[$consumer][] = $dependency;
         }
     }
@@ -431,6 +397,88 @@ function compile_runtime_modules(string $root): array
 }
 
 /**
+ * Read the literal route-to-handler pairs without evaluating dispatch.php.
+ *
+ * @param string $dispatch PHP source for the canonical dispatcher.
+ * @return array<string,string> Unique route names mapped to fully qualified handlers.
+ * @throws \RuntimeException When the route table is absent, malformed, empty, or repeats a key.
+ */
+function runtime_route_handlers_from_source(string $dispatch): array
+{
+    if (
+        preg_match('/\\$routes\\s*=\\s*\\[(.*?)\\n\\s*\\];/s', $dispatch, $routeBlock)
+        !== 1
+    ) {
+        throw new \RuntimeException(
+            'Canonical route table is unavailable to the module compiler.',
+        );
+    }
+    preg_match_all(
+        "/'([a-z][a-z0-9_]*)'\\s*=>\\s*'([^']+)'/",
+        $routeBlock[1],
+        $pairs,
+        PREG_SET_ORDER,
+    );
+    preg_match_all(
+        "/'([a-z][a-z0-9_]*)'\\s*=>/",
+        $routeBlock[1],
+        $routeKeys,
+    );
+    if (count($routeKeys[1] ?? []) !== count($pairs)) {
+        throw new \RuntimeException(
+            'Canonical route table contains a handler that is not a literal string.',
+        );
+    }
+    $handlers = [];
+    foreach ($pairs as $pair) {
+        $route = $pair[1];
+        if (isset($handlers[$route])) {
+            throw new \RuntimeException(
+                'Canonical route table repeats route key: ' . $route,
+            );
+        }
+        $handlers[$route] = ltrim(
+            str_replace('\\\\', '\\', $pair[2]),
+            '\\',
+        );
+    }
+    if ($handlers === []) {
+        throw new \RuntimeException(
+            'Canonical route table contains no handlers.',
+        );
+    }
+    return $handlers;
+}
+
+/**
+ * Refuse a policy edge that widens the consumer's historic source closure.
+ *
+ * @param string $kind Human-readable dependency policy kind.
+ * @param string $consumer Logical module receiving the edge.
+ * @param string $dependency Logical module added as a dependency.
+ * @param list<string> $consumerClosure Consumer's original ordered file closure.
+ * @param list<string> $dependencyClosure Dependency's original ordered file closure.
+ * @return void Returns only when every dependency file already belongs to the consumer.
+ * @throws \RuntimeException When the proposed edge introduces new files.
+ */
+function runtime_assert_module_dependency_closure(
+    string $kind,
+    string $consumer,
+    string $dependency,
+    array $consumerClosure,
+    array $dependencyClosure,
+): void {
+    if (array_diff($dependencyClosure, $consumerClosure) !== []) {
+        throw new \RuntimeException(
+            $kind . ' dependency closure is not contained by '
+                . $consumer
+                . ': '
+                . $dependency,
+        );
+    }
+}
+
+/**
  * Order runtime source paths by the historic layer rank and lexical path.
  *
  * @param list<string> $paths Unique or repeated project-relative PHP paths.
@@ -492,6 +540,7 @@ function runtime_module_transitive_closure(array $plan, string $module): array
                     . $name);
             }
         }
+        $moduleFiles = [];
         foreach ($definition['files'] as $path) {
             if (
                 !is_string($path)
@@ -503,6 +552,12 @@ function runtime_module_transitive_closure(array $plan, string $module): array
                 throw new \InvalidArgumentException('Malformed runtime module file: '
                     . $name);
             }
+            if (isset($moduleFiles[$path])) {
+                throw new \InvalidArgumentException(
+                    'Duplicate direct runtime module file: ' . $name . ': ' . $path,
+                );
+            }
+            $moduleFiles[$path] = true;
             $allFiles[$path] = true;
         }
     }

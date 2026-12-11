@@ -59,8 +59,7 @@ return [
             'Gallery\\Services\\nsfw_guard_assert_public_policy_available',
         ],
         // PDF and audio attachments share this established attachment owner.
-        // Retain its historical machine name and full routing/access closure;
-        // a separate music root would exceed the consumed module allowance.
+        // Retain its established machine name and shared routing/access closure.
         // Music-tag titles and Trash catalog snapshots load it only on demand.
         'gallery-pdf-documents' => [
             'Gallery\\Services\\upload_flight_report_status',
@@ -233,8 +232,7 @@ return [
         'Gallery\\Controllers\\cms_gallery_ofp_pdf' => 'gallery-pdf-documents',
         'Gallery\\Controllers\\cms_gallery_music' => 'gallery-pdf-documents',
         // Music identities reuse the shared taxonomy administration owner.
-        // The 98-module allowance is already consumed; this keeps one catalog
-        // administration root without adding a transitive dependency edge.
+        // One catalog administration root owns the shared taxonomy operations.
         'Gallery\\Controllers\\cms_admin_music' => 'domain-admin-tags',
         // Support-grant routes share the already established Admin authentication owner.
         'Gallery\\Controllers\\cms_admin_support' => 'domain-admin-auth',
@@ -272,7 +270,7 @@ return [
         'domain-admin-images-reorder' => ['http-not-found'],
         // Setup's existing full response closure already contains every file
         // owned by the not-found renderer. Share that owner without widening
-        // setup's file set; this retains the duplicate ceiling while mail stays
+        // setup's file set; this avoids duplicate direct ownership while mail stays
         // only in account and updater consumers, not passive maintenance reads.
         'domain-setup' => ['http-not-found'],
         // Theme's gallery picker/preview already contains the complete access

@@ -262,7 +262,15 @@ Require the actual native FULL owners and independent BASIC on the final
 candidate;
 do not require candidate audit/registry bytes to equal main/develop. Preserve
 historical `authority_update` readers for old records, not as a prerequisite for
-new work. For a CI-only main installation, base the feature on main and dispatch
+new work. Runtime-plan qualification uses the comparator, route budgets, and
+historical snapshot from immutable develop P. Keep the paired request evidence
+for P and the exact prepared A in the native FULL reports. Review structural or
+policy changes against their retained dependency diff and measured resources.
+Bind the authorized owner's rationale to A and the comparison report digest.
+An unresolved review or missing required evidence blocks protected publication.
+Keep historical readers bound to the workflow that produced their evidence.
+
+For a CI-only main installation, base the feature on main and dispatch
 **Basic source checks** with `install_ci`: complete FULL plus release audit
 produces
 a bot PR under unchanged human-review protections. Squash onto observed main

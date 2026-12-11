@@ -765,6 +765,8 @@ jobs:
       GALLERY_WORKFLOW_CI_ROOT_PASSWORD: gallery-workflow-disposable-ci-only
       GALLERY_RUNTIME_NORMALIZATION: unicode
       GALLERY_SESSION_REQUIRED: '1'
+      PHP_GALLERY_ROUTE_BASE_SHA: ${{ inputs.source_base }}
+      PHP_GALLERY_ROUTE_CANDIDATE_SHA: ${{ inputs.checkout_ref || github.sha }}
     steps:
 
       # Check out the selected snapshot; with.ref pins source identity where set.
@@ -774,6 +776,23 @@ jobs:
           ref: ${{ inputs.checkout_ref || github.sha }}
           # Preserve history for the event's comparison SHA, including multi-commit pushes.
           fetch-depth: 0
+
+      # Stage the exact immutable base tree for paired live-HTTP fixture runs.
+      - name: Materialize runtime route baseline tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual_candidate="$(git rev-parse HEAD)"
+          candidate_ref="$(git rev-parse "${PHP_GALLERY_ROUTE_CANDIDATE_SHA}^{commit}")"
+          test "${actual_candidate}" = "${candidate_ref}"
+          base_sha="$(git rev-parse "${PHP_GALLERY_SOURCE_BASE}^{commit}")"
+          route_base_root="${RUNNER_TEMP}/runtime-route-base"
+          mkdir -p "${route_base_root}"
+          git archive "${base_sha}" | tar -x -C "${route_base_root}"
+          test -f "${route_base_root}/app/runtime/modules.php"
+          printf 'PHP_GALLERY_ROUTE_BASE_ROOT=%s\n' "${route_base_root}" >> "${GITHUB_ENV}"
+          printf 'PHP_GALLERY_ROUTE_BASE_SHA=%s\n' "${base_sha}" >> "${GITHUB_ENV}"
+          printf 'PHP_GALLERY_ROUTE_CANDIDATE_SHA=%s\n' "${actual_candidate}" >> "${GITHUB_ENV}"
 
       # Provision the PHP runtime/extensions used by the following central helper.
       # coverage: none avoids collecting code-coverage instrumentation here.
@@ -1096,8 +1115,8 @@ jobs:
         with:
           name: full-ci-logical-owner-proof
           path: cache/test-audit/full-ci-logical-owner-proof.json
-          if-no-files-found: ignore
-          retention-days: 30
+          if-no-files-found: error
+          retention-days: 90
 
   # Dedicated required Chromium fixtures use loopback assets and production
   # UI code. Real database/application journeys remain in their DB owners.

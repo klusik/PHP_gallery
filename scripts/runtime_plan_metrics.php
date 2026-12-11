@@ -5,8 +5,8 @@
  * Repository: https://github.com/klusik/PHP_gallery
  * File: scripts/runtime_plan_metrics.php
  * Module Type: Audit Measurement Model
- * Purpose: Measure schema-versioned runtime module plans and apply route growth ratchets.
- * Responsibilities: Derive deterministic route closures and compare them with reviewed metrics.
+ * Purpose: Compare canonical runtime plans from frozen source trees.
+ * Responsibilities: Report dependency changes and enforce route ownership and closure invariants.
  * Author: Rudolf Klusal
  * License: MIT License (see LICENSE file in repository)
  */
@@ -15,18 +15,33 @@ declare(strict_types=1);
 
 namespace PhpGallery\Audit;
 
+require_once __DIR__ . '/cli_guard.php';
+\gallery_guard_cli_entrypoint(__FILE__);
+require_once __DIR__ . '/generate_runtime_modules.php';
+
+use function Gallery\Tools\RuntimeModules\runtime_module_transitive_closure;
+
 /**
- * Build deterministic structural measurements for the registered runtime routes.
+ * Bound one comparison request carrying two decoded generated graphs.
+ * Type: int. Units: bytes. Scope: one CLI comparison request.
+ * Consumers: runtime_plan_metrics_cli.
+ * Rationale: 16 MiB accommodates two bounded generated plans and their identities.
+ */
+const RUNTIME_PLAN_REQUEST_MAX_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Build deterministic structural measurements for the selected runtime routes.
  *
- * @param array<string,mixed> $plan Reviewed generated runtime module plan.
- * @param array<string,string> $routes Route probe identifiers mapped to runtime route names.
- * @return array<string,array<string,mixed>> Per-probe root, transitive-module, file, and overlap metrics.
+ * @param array{schema_version:int,route_modules:array<string,string>,modules:array<string,array{depends:list<string>,files:list<string>}>,file_order:list<string>} $plan Generated runtime module plan.
+ * @param array<string,string> $routes Evidence identifiers mapped to canonical runtime route names.
+ * @return array<string,array{root_module:string,root_count:int,transitive_module_count:int,plan_file_count:int,shared_file_count:int,direct_file_entries:int,direct_duplicate_file_entries:int,modules:list<string>,files:list<string>,duplicate_owners:array<string,list<string>>}> Closure metrics and direct owners by route.
  */
 function runtime_plan_route_metrics(array $plan, array $routes): array
 {
     if (
         ($plan['schema_version'] ?? null) !== 2
         || !is_array($plan['route_modules'] ?? null)
+        || $plan['route_modules'] === []
         || !is_array($plan['modules'] ?? null)
         || !is_array($plan['file_order'] ?? null)
     ) {
@@ -34,444 +49,258 @@ function runtime_plan_route_metrics(array $plan, array $routes): array
             'Runtime module plan must use the complete schema-2 shape.',
         );
     }
-    require_once __DIR__ . '/generate_runtime_modules.php';
 
-    $closures = [];
-    $roots = [];
-    foreach ($routes as $probeId => $routeName) {
-        if (
-            !is_string($probeId)
-            || $probeId === ''
-            || !is_string($routeName)
-            || $routeName === ''
-        ) {
+    $metrics = [];
+    $fileUses = [];
+    foreach ($routes as $id => $route) {
+        if (!is_string($id) || $id === '' || !is_string($route) || $route === '') {
             throw new \UnexpectedValueException(
                 'Runtime route metric identities must be non-empty strings.',
             );
         }
-        $root = $plan['route_modules'][$routeName] ?? null;
+        $root = $plan['route_modules'][$route] ?? null;
         if (!is_string($root) || $root === '') {
             throw new \UnexpectedValueException(
-                'Runtime route has no valid root module: ' . $routeName . '.',
+                'Runtime route has no valid root module: ' . $route . '.',
             );
         }
-        $closure = \Gallery\Tools\RuntimeModules\runtime_module_transitive_closure(
-            $plan,
-            $root,
+        $closure = runtime_module_transitive_closure($plan, $root);
+        $directOwners = [];
+        $entries = 0;
+        foreach ($closure['modules'] as $module) {
+            foreach ($plan['modules'][$module]['files'] as $file) {
+                $directOwners[$file][] = $module;
+                $entries++;
+            }
+        }
+        $duplicates = array_filter(
+            $directOwners,
+            static fn(array $owners): bool => count($owners) > 1,
         );
-        if (
-            !is_array($closure)
-            || !is_array($closure['modules'] ?? null)
-            || !is_array($closure['files'] ?? null)
-            || !array_is_list($closure['modules'])
-            || !array_is_list($closure['files'])
-        ) {
-            throw new \UnexpectedValueException(
-                'Runtime module closure helper returned an invalid result.',
-            );
+        ksort($duplicates, SORT_STRING);
+        foreach ($duplicates as &$owners) {
+            sort($owners, SORT_STRING);
         }
-        $closures[$probeId] = [
-            'modules' => $closure['modules'],
-            'files' => $closure['files'],
-        ];
-        $roots[$probeId] = $root;
-    }
-
-    $allFileUses = [];
-    foreach ($closures as $closure) {
+        unset($owners);
         foreach ($closure['files'] as $file) {
-            if (!is_string($file) || $file === '') {
-                throw new \UnexpectedValueException(
-                    'Runtime module closure contains an invalid file path.',
-                );
-            }
-            $allFileUses[$file] = ($allFileUses[$file] ?? 0) + 1;
+            // Different request contexts for the same route share one planned closure.
+            $fileUses[$file][$route] = true;
         }
-    }
-
-    $metrics = [];
-    foreach ($closures as $probeId => $closure) {
-        $shared = 0;
-        $directEntries = 0;
-        $directFiles = [];
-        foreach ($closure['files'] as $file) {
-            if (($allFileUses[$file] ?? 0) > 1) {
-                $shared++;
-            }
-        }
-        foreach ($closure['modules'] as $moduleName) {
-            $module = $plan['modules'][$moduleName] ?? null;
-            if (
-                !is_array($module)
-                || !is_array($module['files'] ?? null)
-                || !array_is_list($module['files'])
-            ) {
-                throw new \UnexpectedValueException(
-                    'Runtime module closure references malformed direct file ownership.',
-                );
-            }
-            $directEntries += count($module['files']);
-            foreach ($module['files'] as $file) {
-                if (!is_string($file) || $file === '') {
-                    throw new \UnexpectedValueException(
-                        'Runtime module owns an invalid direct file path.',
-                    );
-                }
-                $directFiles[$file] = true;
-            }
-        }
-        $metrics[$probeId] = [
-            'root_module' => $roots[$probeId],
+        $metrics[$id] = [
+            'root_module' => $root,
             'root_count' => 1,
             'transitive_module_count' => count($closure['modules']),
             'plan_file_count' => count($closure['files']),
-            'shared_file_count' => $shared,
-            'direct_file_entries' => $directEntries,
-            'direct_duplicate_file_entries' =>
-                $directEntries - count($directFiles),
+            'shared_file_count' => 0,
+            'direct_file_entries' => $entries,
+            'direct_duplicate_file_entries' => $entries - count($directOwners),
+            'modules' => $closure['modules'],
+            'files' => $closure['files'],
+            'duplicate_owners' => $duplicates,
         ];
     }
+    foreach ($metrics as &$routeMetrics) {
+        foreach ($routeMetrics['files'] as $file) {
+            if (count($fileUses[$file]) > 1) {
+                $routeMetrics['shared_file_count']++;
+            }
+        }
+    }
+    unset($routeMetrics);
+    ksort($metrics, SORT_STRING);
     return $metrics;
 }
 
 /**
- * Measure global direct file ownership and duplicate entries in the generated plan.
+ * Measure plan-wide direct ownership and graph complexity after closure validation.
  *
- * @param array<string,mixed> $plan Reviewed generated runtime module plan.
- * @return array{module_count:int,direct_file_entries:int,unique_direct_file_count:int,direct_duplicate_file_entries:int} Plan-wide structural metrics.
+ * @param array{modules:array<string,array{depends:list<string>,files:list<string>}>} $plan Validated runtime module plan.
+ * @return array{module_count:int,direct_file_entries:int,unique_direct_file_count:int,direct_duplicate_file_entries:int,dependency_edge_count:int,max_dependency_fanout:int} Plan-wide structural measurements.
  */
 function runtime_plan_inventory_metrics(array $plan): array
 {
-    if (!is_array($plan['modules'] ?? null)) {
-        throw new \UnexpectedValueException(
-            'Runtime module plan has no module inventory.',
-        );
-    }
-    $directEntries = 0;
+    $entries = 0;
     $files = [];
-    foreach ($plan['modules'] as $name => $module) {
-        if (
-            !is_string($name)
-            || $name === ''
-            || !is_array($module)
-            || !is_array($module['files'] ?? null)
-            || !array_is_list($module['files'])
-        ) {
-            throw new \UnexpectedValueException(
-                'Runtime module inventory contains a malformed module.',
-            );
-        }
+    $edges = 0;
+    $fanout = 0;
+    foreach ($plan['modules'] as $module) {
+        $edges += count($module['depends']);
+        $fanout = max($fanout, count($module['depends']));
         foreach ($module['files'] as $file) {
-            if (!is_string($file) || $file === '') {
-                throw new \UnexpectedValueException(
-                    'Runtime module inventory contains an invalid file path.',
-                );
-            }
-            $directEntries++;
+            $entries++;
             $files[$file] = true;
         }
     }
     return [
         'module_count' => count($plan['modules']),
-        'direct_file_entries' => $directEntries,
+        'direct_file_entries' => $entries,
         'unique_direct_file_count' => count($files),
-        'direct_duplicate_file_entries' => $directEntries - count($files),
+        'direct_duplicate_file_entries' => $entries - count($files),
+        'dependency_edge_count' => $edges,
+        'max_dependency_fanout' => $fanout,
     ];
 }
 
 /**
- * Validate a structural route measurement against a reviewed baseline with narrow growth allowances.
+ * Explain set changes without depending on traversal order.
  *
- * File growth permits four PHP files or five percent, whichever is larger. Memory growth permits four
- * MiB to absorb allocator granularity changes between supported PHP builds. Module growth permits two
- * modules after the reviewed schema-2 composition. Wall time is observational.
- *
- * @param array<string,mixed> $current Current structural or captured lifecycle route metrics.
- * @param array<string,mixed> $baseline Reviewed post-composition structure plus pre-change lifecycle metrics where present.
- * @return array<int,string> Violations; an empty list means the route remains inside its ratchet.
+ * @param list<string> $before Trusted ordered dependency or path identities.
+ * @param list<string> $after Candidate ordered dependency or path identities.
+ * @return array{added:list<string>,removed:list<string>} Lexically ordered additions and removals.
  */
-function runtime_plan_ratchet_problems(array $current, array $baseline): array
+function runtime_plan_set_diff(array $before, array $after): array
 {
+    $added = array_values(array_diff($after, $before));
+    $removed = array_values(array_diff($before, $after));
+    sort($added, SORT_STRING);
+    sort($removed, SORT_STRING);
+    return ['added' => $added, 'removed' => $removed];
+}
+
+/**
+ * Compare independently read plans and distinguish growth review from invariant failure.
+ *
+ * @param array{schema_version:int,route_modules:array<string,string>,modules:array<string,array{depends:list<string>,files:list<string>}>,file_order:list<string>} $basePlan Plan read from protected develop.
+ * @param array{schema_version:int,route_modules:array<string,string>,modules:array<string,array{depends:list<string>,files:list<string>}>,file_order:list<string>} $candidatePlan Plan read from the exact integration candidate.
+ * @param list<string> $probes Required route names from the trusted probe registry.
+ * @return array{status:string,plan:array<string,array<string,int>>,routes:array<string,array<string,mixed>>,dependency_diff:array<string,mixed>,problems:list<string>} Structural disposition, measurements, causal changes and blocking problems.
+ */
+function runtime_plan_compare(array $basePlan, array $candidatePlan, array $probes): array
+{
+    $baseRoutes = array_keys($basePlan['route_modules'] ?? []);
+    $candidateRoutes = array_keys($candidatePlan['route_modules'] ?? []);
+    $before = runtime_plan_route_metrics($basePlan, array_combine($baseRoutes, $baseRoutes));
+    $after = runtime_plan_route_metrics($candidatePlan, array_combine($candidateRoutes, $candidateRoutes));
+
     $problems = [];
-    foreach ([
-        'plan_file_count',
-        'included_php_files',
-        'peak_memory_bytes',
-        'shared_file_count',
-    ] as $field) {
-        if (!array_key_exists($field, $current)) {
-            continue;
-        }
-        $value = $current[$field];
-        $old = $baseline[$field] ?? null;
-        $minimum = $field === 'shared_file_count' ? 0 : 1;
-        if (
-            !is_int($value)
-            || $value < $minimum
-            || !is_int($old)
-            || $old < $minimum
-        ) {
-            $problems[] =
-                $field
-                . ' must be an integer in both current metrics and baseline.';
-            continue;
-        }
-        $allowance = $field === 'peak_memory_bytes'
-            ? 4 * 1024 * 1024
-            : max(4, (int) ceil($old * 0.05));
-        if ($value > ($old + $allowance)) {
-            $problems[] =
-                $field
-                . '='
-                . $value
-                . ' exceeds baseline '
-                . $old
-                . ' plus allowance '
-                . $allowance
-                . '.';
+    foreach (array_unique($probes) as $route) {
+        if (!isset($before[$route], $after[$route])) {
+            $problems[] = 'Route ' . $route . ' is missing a required runtime owner.';
+        } elseif ($before[$route]['root_module'] !== $after[$route]['root_module']) {
+            $problems[] = 'Route ' . $route . ' must retain its trusted owner '
+                . $before[$route]['root_module'] . '. Candidate uses '
+                . $after[$route]['root_module'] . '.';
         }
     }
-    foreach ([
-        'root_count',
-        'transitive_module_count',
-        'direct_duplicate_file_entries',
-    ] as $field) {
-        if (array_key_exists($field, $current)) {
-            if (
-                !is_int($current[$field])
-                || $current[$field] < 0
-                || !is_int($baseline[$field] ?? null)
-                || $baseline[$field] < 0
-            ) {
-                $problems[] =
-                    $field
-                    . ' must be a non-negative integer in both current metrics and baseline.';
-            }
-        }
-    }
-    if (
-        isset($current['root_module'])
-        && (
-            !is_string($current['root_module'])
-            || $current['root_module'] === ''
-        )
-    ) {
-        $problems[] = 'root_module must be a non-empty string.';
-    }
-    if (
-        isset($current['root_module'])
-        && isset($baseline['root_module'])
-        && $current['root_module'] !== $baseline['root_module']
-    ) {
-        $problems[] = 'root_module differs from the reviewed route owner.';
-    }
-    if (
-        isset($current['root_count'])
-        && is_int($current['root_count'])
-        && is_int($baseline['root_count'] ?? null)
-        && $current['root_count'] !== $baseline['root_count']
-    ) {
-        $problems[] = 'root_count differs from the reviewed route root count.';
-    }
-    if (
-        isset($current['transitive_module_count'])
-        && is_int($current['transitive_module_count'])
-        && is_int($baseline['transitive_module_count'] ?? null)
-    ) {
-        // Two new modules allow a small follow-on split; larger fan-out needs baseline review.
-        if (
-            $current['transitive_module_count']
-            > ($baseline['transitive_module_count'] + 2)
-        ) {
-            $problems[] = 'transitive_module_count exceeds the reviewed decomposition allowance.';
-        }
-    }
-    if (
-        isset($current['direct_duplicate_file_entries'])
-        && is_int($current['direct_duplicate_file_entries'])
-        && is_int($baseline['direct_duplicate_file_entries'] ?? null)
-        && $current['direct_duplicate_file_entries']
-            > $baseline['direct_duplicate_file_entries']
-    ) {
-        $problems[] = 'direct_duplicate_file_entries exceeds the reviewed route baseline.';
-    }
-    return $problems;
-}
 
-/**
- * Validate the ratchet baseline document and return route metrics by stable probe identifier.
- *
- * @param array{schema_version?:int,scope?:string,routes?:array<string,array<string,int|string>>,plan?:array<string,int>}|array<array-key,scalar|array<array-key,scalar|array<array-key,scalar>>>|scalar|null $baseline Decoded JSON candidate; malformed values are rejected.
- * @param array<int,string> $probeIds Required registered probe identifiers.
- * @return array<string,array<string,mixed>> Validated baseline metrics keyed by probe identifier.
- */
-function runtime_plan_baseline_routes(mixed $baseline, array $probeIds): array
-{
-    if (
-        !is_array($baseline)
-        || ($baseline['schema_version'] ?? null) !== 1
-        || ($baseline['scope'] ?? null) !== 'runtime-plan-route-ratchet'
-        || !is_array($baseline['routes'] ?? null)
-        || !is_array($baseline['plan'] ?? null)
-    ) {
-        throw new \UnexpectedValueException(
-            'Runtime plan ratchet baseline has an invalid schema.',
-        );
-    }
-    runtime_plan_baseline_inventory($baseline);
-    $routes = $baseline['routes'];
-    $expected = $probeIds;
-    sort($expected, SORT_STRING);
-    $actual = array_keys($routes);
-    sort($actual, SORT_STRING);
-    if ($actual !== $expected) {
-        throw new \UnexpectedValueException(
-            'Runtime plan ratchet baseline probe identities do not match the registry.',
-        );
-    }
-    foreach ($routes as $probeId => $metrics) {
-        if (!is_string($probeId) || !is_array($metrics)) {
-            throw new \UnexpectedValueException(
-                'Runtime plan ratchet baseline route entry is malformed.',
-            );
-        }
-        foreach ([
-            'root_count',
-            'transitive_module_count',
-            'plan_file_count',
-            'shared_file_count',
-            'direct_file_entries',
-            'direct_duplicate_file_entries',
-            'included_php_files',
-            'peak_memory_bytes',
-        ] as $field) {
-            if (!is_int($metrics[$field] ?? null) || $metrics[$field] < 0) {
-                throw new \UnexpectedValueException(
-                    'Runtime plan ratchet baseline metric is invalid: '
-                        . $probeId
-                        . '.'
-                        . $field
-                        . '.',
-                );
-            }
-        }
-        if (
-            $metrics['plan_file_count'] < 1
-            || $metrics['included_php_files'] < 1
-            || $metrics['peak_memory_bytes'] < 1
-            || $metrics['root_count'] !== 1
-            || $metrics['transitive_module_count'] < 1
-            || $metrics['direct_file_entries']
-                < $metrics['direct_duplicate_file_entries']
-            || (
-                $metrics['direct_file_entries']
-                - $metrics['direct_duplicate_file_entries']
-            ) !== $metrics['plan_file_count']
-            || !is_string($metrics['root_module'] ?? null)
-            || $metrics['root_module'] === ''
-        ) {
-            throw new \UnexpectedValueException(
-                'Runtime plan ratchet baseline route entry is incomplete: '
-                    . $probeId
-                    . '.',
-            );
-        }
-    }
-    return $routes;
-}
-
-/**
- * Validate the baseline plan-wide ownership measurements.
- *
- * @param array{plan?:array{module_count?:int,direct_file_entries?:int,unique_direct_file_count?:int,direct_duplicate_file_entries?:int}}|array<array-key,scalar|array<array-key,scalar>>|scalar|null $baseline Decoded JSON candidate; malformed values are rejected.
- * @return array{module_count:int,direct_file_entries:int,unique_direct_file_count:int,direct_duplicate_file_entries:int} Validated plan inventory baseline.
- */
-function runtime_plan_baseline_inventory(mixed $baseline): array
-{
-    if (!is_array($baseline) || !is_array($baseline['plan'] ?? null)) {
-        throw new \UnexpectedValueException(
-            'Runtime plan ratchet baseline has no plan inventory.',
-        );
-    }
-    $plan = $baseline['plan'];
-    foreach ([
-        'module_count',
-        'direct_file_entries',
-        'unique_direct_file_count',
-        'direct_duplicate_file_entries',
-    ] as $field) {
-        if (!is_int($plan[$field] ?? null) || $plan[$field] < 0) {
-            throw new \UnexpectedValueException(
-                'Runtime plan baseline inventory metric is invalid: '
-                    . $field
-                    . '.',
-            );
-        }
-    }
-    if (
-        $plan['module_count'] < 1
-        || $plan['unique_direct_file_count'] < 1
-        || $plan['direct_file_entries'] < $plan['unique_direct_file_count']
-        || $plan['direct_duplicate_file_entries']
-            !== (
-                $plan['direct_file_entries'] - $plan['unique_direct_file_count']
-            )
-    ) {
-        throw new \UnexpectedValueException(
-            'Runtime plan baseline inventory metrics are inconsistent.',
-        );
-    }
-    return $plan;
-}
-
-/**
- * Ensure direct file ownership remains inside the reviewed post-composition inventory.
- *
- * @param array<string,mixed> $current Current plan-wide direct ownership metrics.
- * @param array<string,mixed> $baseline Reviewed post-composition plan inventory.
- * @return array<int,string> Structural duplicate ownership regressions.
- */
-function runtime_plan_inventory_problems(array $current, array $baseline): array
-{
-    foreach ([
-        'module_count',
-        'direct_file_entries',
-        'unique_direct_file_count',
-        'direct_duplicate_file_entries',
-    ] as $field) {
-        if (
-            !is_int($current[$field] ?? null)
-            || $current[$field] < 0
-            || !is_int($baseline[$field] ?? null)
-            || $baseline[$field] < 0
-        ) {
-            return ['Plan inventory metric is invalid: ' . $field . '.'];
-        }
-    }
-    $fileAllowance = max(
-        4,
-        (int) ceil($baseline['direct_file_entries'] * 0.05),
+    $routeDiff = runtime_plan_set_diff($baseRoutes, $candidateRoutes);
+    $moduleDiff = runtime_plan_set_diff(
+        array_keys($basePlan['modules']),
+        array_keys($candidatePlan['modules']),
     );
-    if (
-        $current['direct_file_entries']
-        > ($baseline['direct_file_entries'] + $fileAllowance)
-    ) {
-        return [
-            'Direct module file entries grew beyond the reviewed plan allowance.',
-        ];
+    $review = $routeDiff['added'] !== [] || $moduleDiff['added'] !== [];
+    $allRoutes = array_unique(array_merge($baseRoutes, $candidateRoutes));
+    sort($allRoutes, SORT_STRING);
+    $routes = [];
+    $changedRoutes = [];
+    foreach ($allRoutes as $route) {
+        $base = $before[$route] ?? null;
+        $candidate = $after[$route] ?? null;
+        $modules = runtime_plan_set_diff($base['modules'] ?? [], $candidate['modules'] ?? []);
+        $files = runtime_plan_set_diff($base['files'] ?? [], $candidate['files'] ?? []);
+        $ownerChanged = $base !== null && $candidate !== null
+            && $base['root_module'] !== $candidate['root_module'];
+
+        foreach ($candidate['duplicate_owners'] ?? [] as $file => $owners) {
+            // Reused closures can share files globally. Within a request, never add
+            // an extra direct owner for an already duplicated or newly duplicated path.
+            if (array_diff($owners, $base['duplicate_owners'][$file] ?? []) !== []) {
+                $problems[] = 'Route ' . $route . ' duplicates direct ownership of '
+                    . $file . ' in ' . implode(', ', $owners)
+                    . '. Move the file to its shared dependency owner.';
+            }
+        }
+        if ($base !== $candidate) {
+            $changedRoutes[$route] = ['modules' => $modules, 'files' => $files];
+        }
+        $review = $review || $ownerChanged || $files['added'] !== [] || $modules['added'] !== [];
+
+        unset($base['files'], $base['modules'], $base['duplicate_owners']);
+        unset($candidate['files'], $candidate['modules'], $candidate['duplicate_owners']);
+        $routes[$route] = ['base' => $base, 'candidate' => $candidate];
     }
-    if ($current['module_count'] > ($baseline['module_count'] + 2)) {
-        return [
-            'Logical module count grew beyond the reviewed plan allowance.',
-        ];
+
+    $allModules = array_unique(array_merge(
+        array_keys($basePlan['modules']),
+        array_keys($candidatePlan['modules']),
+    ));
+    sort($allModules, SORT_STRING);
+    $changedModules = [];
+    foreach ($allModules as $module) {
+        $base = $basePlan['modules'][$module] ?? null;
+        $candidate = $candidatePlan['modules'][$module] ?? null;
+        if ($base === $candidate) {
+            continue;
+        }
+        $depends = runtime_plan_set_diff($base['depends'] ?? [], $candidate['depends'] ?? []);
+        $files = runtime_plan_set_diff($base['files'] ?? [], $candidate['files'] ?? []);
+        $changedModules[$module] = ['dependencies' => $depends, 'direct_files' => $files];
+        $review = $review || $depends['added'] !== [] || $files['added'] !== [];
     }
-    if (
-        $current['direct_duplicate_file_entries']
-        > $baseline['direct_duplicate_file_entries']
-    ) {
-        return [
-            'Direct file ownership duplicates grew beyond the reviewed plan.',
-        ];
+
+    return [
+        'status' => match (true) {
+            $problems !== [] => 'FAIL',
+            $review => 'REVIEW_REQUIRED',
+            $changedRoutes !== [] || $changedModules !== [] => 'INFORMATIONAL',
+            default => 'PASS',
+        },
+        'plan' => [
+            'base' => runtime_plan_inventory_metrics($basePlan),
+            'candidate' => runtime_plan_inventory_metrics($candidatePlan),
+        ],
+        'routes' => $routes,
+        'dependency_diff' => [
+            'route_membership' => $routeDiff,
+            'module_membership' => $moduleDiff,
+            'routes' => $changedRoutes,
+            'modules' => $changedModules,
+        ],
+        'problems' => $problems,
+    ];
+}
+
+/**
+ * Return a JSON comparison for immutable graph data read by protected CI.
+ *
+ * @return int Zero on a valid report (including review requirements), one on a blocking violation.
+ */
+function runtime_plan_metrics_cli(): int
+{
+    $report = [
+        'schema_version' => 1,
+        'scope' => 'runtime-plan-qualification',
+        'base_sha' => null,
+        'candidate_sha' => null,
+    ];
+    try {
+        $bytes = stream_get_contents(STDIN, RUNTIME_PLAN_REQUEST_MAX_BYTES + 1);
+        if ($bytes === false || strlen($bytes) > RUNTIME_PLAN_REQUEST_MAX_BYTES) {
+            throw new \UnexpectedValueException('Runtime plan request is unreadable or oversized.');
+        }
+        $request = json_decode($bytes, true, flags: JSON_THROW_ON_ERROR);
+        foreach (['base_sha', 'candidate_sha'] as $key) {
+            if (!is_string($request[$key] ?? null) || preg_match('/\A[a-f0-9]{40}\z/', $request[$key]) !== 1) {
+                throw new \UnexpectedValueException('Missing immutable runtime plan identity: ' . $key . '.');
+            }
+            $report[$key] = $request[$key];
+        }
+        if (!is_array($request['base_plan'] ?? null) || !is_array($request['candidate_plan'] ?? null)) {
+            throw new \UnexpectedValueException('Both immutable runtime plans are required.');
+        }
+        $definitions = require __DIR__ . '/audit_route_probe_registry.php';
+        $probes = array_column($definitions, 'route');
+        $report += runtime_plan_compare($request['base_plan'], $request['candidate_plan'], $probes);
+    } catch (\Throwable $error) {
+        $report += ['status' => 'FAIL', 'problems' => [$error->getMessage()]];
     }
-    return [];
+    fwrite(STDOUT, json_encode($report, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n");
+    return $report['status'] === 'FAIL' ? 1 : 0;
+}
+
+if (
+    PHP_SAPI === 'cli'
+    && realpath((string) ($_SERVER['SCRIPT_FILENAME'] ?? '')) === __FILE__
+) {
+    exit(runtime_plan_metrics_cli());
 }

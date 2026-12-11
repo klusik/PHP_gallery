@@ -3046,6 +3046,7 @@
         "tests/runtime_kernel_test.php",
         "tests/runtime_module_plan_test.php",
         "tests/runtime_normalization_environment_test.php",
+        "tests/runtime_plan_admission_test.mjs",
         "tests/runtime_plan_ratchet_test.php",
         "tests/runtime_refactor_boundaries_test.php",
         "tests/runtime_route_probe_test.php",

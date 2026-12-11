@@ -59,6 +59,8 @@ const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
         'cli_http_boundary_test.php','gallery_workflow_browser_test.php',
         'public_widget_persistence_browser_test.php'].sort();
     const runtimeNames=['include_probe','route_probe'];
+    const registry={route_probe:{expected_outcome:'success',auth_mode:'anonymous',
+        max_peak_memory_bytes:32}};
     const cliSkip='SKIP: Built-in-server CLI SAPI and query-string checks passed; Apache protected-tree behavior requires the configured Apache fixture.';
     const gallerySkip='SKIP gallery workflow Chromium explicitly disabled by GALLERY_WORKFLOW_BROWSER';
     const widgetSkip='SKIP public widget persistence browser explicitly disabled by GALLERY_WORKFLOW_BROWSER';
@@ -74,6 +76,29 @@ const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
             +(name==='cli_http_boundary_test.php'
                 ? 'Public HTTP opportunities without Admin, cron, JavaScript or response detachment: '
                     +'PASS built-in-server checks passed: PASS '+reason:reason));
+        // Distinct nonces identify the independent first/warm samples for each tree.
+        const phpVersion='8.5.1',includes=['public/index.php'];
+        const cliReference=[{probe:'route_probe',http_status:200,actual_outcome:'success',
+            auth_mode:'anonymous',included_paths:includes,included_php_files:includes.length,
+            php_version:phpVersion,fatal_error:false,response_contract_matches:true,peak_memory_bytes:16}];
+        const sampleRoutes=role=>({route_probe:{expected_outcome:'success',
+            wall_ms:{summary_sample_count:3,median:2,mad:0},
+            samples:Array.from({length:4},(_,index)=>({sample_index:index,
+                nonce:(role+String(index)).padStart(32,'0'),
+                temperature:index===0?'first':'warm',php_version:phpVersion,sapi:'cli-server',
+                http_status:200,outcome:'success',response_contract_matches:true,included_paths:includes,
+                wall_ms:2,curl_total_time_ms:3,bootstrap_ms:1,peak_memory_scope:'request',peak_memory_bytes:16,
+                query_count:0,failed_query_count:0,
+                filesystem_activity:{observable:true,read_block_operations:0,write_block_operations:0}}))}});
+        const databaseVersion=database.split(':')[1]+'.1'+(database.startsWith('mariadb:')?'-MariaDB':'');
+        const routeEvidence={schema_version:2,scope:'disposable-mysql-cms-run-route-lifecycle',
+            status:'PASS',base_sha:base,baseline_observed_sha:base,candidate_sha:candidate,
+            observed_sha:candidate,php_version:phpVersion,database:{driver:'mysql',version:databaseVersion},
+            baseline_database:{driver:'mysql',version:databaseVersion},
+            fixture:{kind:'generated-migrated-disposable-mysql-application',gallery_count:1,image_count:2,cache_state:'warm'},
+            baseline_fixture:{gallery_count:1,image_count:2,cache_state:'warm'},
+            problems:[],routes:sampleRoutes('a'),baseline_routes:sampleRoutes('b'),
+            cli_reference:cliReference,baseline_cli_reference:cliReference};
         const report={status:'PASS',profile:'hosted-full-db',
             source:{head_sha:candidate,comparison_base:base,worktree_dirty:false},
             parallel_owner:{profile:'hosted-full-db',owner:'hosted-full-db',database,
@@ -87,7 +112,7 @@ const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
                     failed:0,blocked:0},details:{tests,gaps}},
                 {id:'runtime-performance',status:'PASS',counts:{total:runtimeNames.length,
                     passed:runtimeNames.length,skipped:0},
-                    details:{metrics:runtimeNames.map(probe=>({probe}))}},
+                    details:{metrics:runtimeNames.map(probe=>({probe})),route_evidence:routeEvidence}},
             ]};
         const reportBytes=Buffer.from(JSON.stringify(report));
         const logicalShards=Array.from({length:4},(_,offset)=>{
@@ -109,7 +134,7 @@ const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
         'real-database-browser':{result:'success'},'runtime-compatibility':{result:'success'},
         'browser-tests':{result:'success'}};
     const proofInput={results:ownerResults,databaseEvidence,candidate,base,
-        workflow:workflowSha,profile:'full'};
+        workflow:workflowSha,profile:'full',registry};
     const logicalProof=createFullOwnerLogicalProof(proofInput);
     assert.equal(logicalProof.logical_owners.length,27,
         'Logical aggregate retains 27 outcomes from 18 native owners.');
@@ -131,6 +156,36 @@ const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
         evidence.proof.raw_report_sha256=createHash('sha256')
             .update(evidence.reportBytes).digest('hex');
     };
+    assert.equal(logicalProof.runtime_route_evidence.length,3,
+        'Each database owner must retain its paired, source-bound runtime measurements.');
+    const noisyTiming=structuredClone(databaseEvidence);
+    // One slow warm observation leaves the median and median absolute deviation unchanged.
+    const slowSample=noisyTiming[0].report.tasks.find(task=>task.id==='runtime-performance')
+        .details.route_evidence.routes.route_probe.samples[1];
+    slowSample.wall_ms=800;
+    slowSample.curl_total_time_ms=801;
+    refreshReportDigest(noisyTiming[0]);
+    assert.equal(createFullOwnerLogicalProof({...proofInput,databaseEvidence:noisyTiming})
+        .runtime_route_evidence.length,3,'A slow warm request below the transport deadline is observational.');
+    for (const [field,change,problem] of [
+        ['baseline_observed_sha','d'.repeat(40),/bound to other sources/],
+        ['baseline_routes',{},/baseline route identities/],
+    ]) {
+        const altered=structuredClone(databaseEvidence);
+        altered[0].report.tasks.find(task=>task.id==='runtime-performance')
+            .details.route_evidence[field]=change;
+        refreshReportDigest(altered[0]);
+        assert.throws(()=>createFullOwnerLogicalProof({...proofInput,databaseEvidence:altered}),
+            problem,'Stale or missing runtime evidence must block the full logical proof.');
+    }
+    const resourceRegression=structuredClone(databaseEvidence);
+    resourceRegression[0].report.tasks.find(task=>task.id==='runtime-performance')
+        .details.route_evidence.routes.route_probe.samples[0].peak_memory_bytes
+        =registry.route_probe.max_peak_memory_bytes+1;
+    refreshReportDigest(resourceRegression[0]);
+    assert.throws(()=>createFullOwnerLogicalProof({...proofInput,databaseEvidence:resourceRegression}),
+        /HTTP memory budget exceeded/,
+        'A measured memory regression blocks qualification without any increase in files or modules.');
     const changedSkipReason=structuredClone(databaseEvidence);
     changedSkipReason[0].report.tasks.find(task=>task.id==='php-regression')
         .details.gaps[0]='cli_http_boundary_test.php: PASS built-in-server checks passed SKIP: changed reason';

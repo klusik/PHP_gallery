@@ -209,6 +209,20 @@ class LiteralParser {
     }
 }
 
+/** Parse one inert generated runtime plan for trusted cross-tree comparison.
+ * @param {string} source Raw generated `app/runtime/modules.php` bytes.
+ * @returns {Record<string,unknown>} Complete PHP literal plan; executable or malformed input throws.
+ */
+export function readRuntimePlan(source) {
+    const plan=new LiteralParser(source).parsePlan();
+    if (plan.schema_version!==2 || !plan.modules || typeof plan.modules!=='object' || Array.isArray(plan.modules)
+        || !plan.route_modules || typeof plan.route_modules!=='object' || Array.isArray(plan.route_modules)
+        || !Array.isArray(plan.file_order)) {
+        throw new Error('BLOCKED generated runtime plan schema is unavailable.');
+    }
+    return plan;
+}
+
 /** Read the capacity closures and registered files from the reviewed module graph.
  * @param {string} source Raw generated `app/runtime/modules.php` bytes.
  * @returns {RuntimeOwnerInventoryResult} Owner paths, graph evidence and a non-fingerprinted declaration index.

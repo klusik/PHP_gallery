@@ -10,18 +10,40 @@
  */
 import {isDeepStrictEqual} from 'node:util';
 import {readCoverageArtifact} from './coverage-artifacts.mjs';
-import {evidenceMatrixOwners} from './ci-owner-contract.mjs';
+import {evidenceMatrixOwners,fullMatrixLogicalOwners} from './ci-owner-contract.mjs';
 import {maintenanceRows} from './maintenance-authority.mjs';
 import {bindTrustedBasicReport} from './trusted-basic.mjs';
+import {verifyRuntimePlanAdmissionRecord} from './runtime-plan-admission.mjs';
+
+/** Bound immutable workflow source bytes used to classify retained BASIC schemas.
+ * Type: number. Units: bytes. Scope: one producing workflow SHA.
+ * Consumers: workflowRequiresRuntimePlan. Rationale: this YAML remains below the bound and incomplete proof blocks.
+ */
+const WORKFLOW_SOURCE_MAX_BYTES=1024*1024;
+/** Current workflow source marker for required runtime-plan evidence.
+ * Type: string. Units: exact workflow step title. Scope: one immutable workflow revision.
+ * Consumers: workflowRequiresRuntimePlan. Rationale: provider bytes distinguish modern evidence from historical two-file archives.
+ */
+const RUNTIME_PLAN_WORKFLOW_MARKER='Compare runtime plan under frozen develop policy';
+/** Supported physical database evidence owners in the hosted FULL contract.
+ * Type: readonly string[]. Units: engine image identifiers. Scope: one complete runtime-route proof.
+ * Consumers: loadFullOwnerRuntimeProof. Rationale: every supported MariaDB/MySQL lane contributes independent source-bound HTTP evidence.
+ */
+const RUNTIME_ROUTE_DATABASES=Object.freeze(['mariadb:10.11','mariadb:11.4','mysql:8.4']);
+/** Exact number of derived logical FULL result rows retained by the aggregate.
+ * Type: number. Units: rows. Scope: one full-ci logical proof.
+ * Consumers: loadFullOwnerRuntimeProof. Rationale: contract 5 preserves the complete 27-row logical matrix.
+ */
+const FULL_LOGICAL_OWNER_ROW_COUNT=27;
 
 /** Retained native execution identity, independent of the later publication attempt.
  * @typedef {{run_id:string,run_attempt:string,workflow_sha:string}} FullExecution
  */
-/** Independent BASIC evidence plus its original provider archive.
- * @typedef {import('./trusted-basic.mjs').TrustedBasicEvidence & {artifact_id:number,artifact_sha256:string}} FeatureBasic
+/** Independent BASIC evidence, optional runtime admission, and original provider archive.
+ * @typedef {import('./trusted-basic.mjs').TrustedBasicEvidence & {runtime_plan_admission?:Record<string,unknown>,artifact_id:number,artifact_sha256:string}} FeatureBasic
  */
 /** Feature evidence owned by a main dispatcher, with the complete candidate tree as the conservative input closure.
- * @typedef {{schema_version:1,input_tree:string,basic:FeatureBasic,execution:FullExecution}} FeatureQualification
+ * @typedef {{schema_version:1,input_tree:string,basic:FeatureBasic,execution:FullExecution,runtime_proof?:{artifact_id:number,artifact_digest:string,run_id:string}}} FeatureQualification
  */
 
 /** Verify an immutable trusted dispatcher is retained in current main history.
@@ -44,20 +66,74 @@ export function requireMainAuthority(repository,authority,call) {
  * @param {{authority:string,source:string,tree:string,base:string,run:string}} identity Frozen authority, candidate, input tree, comparison base and producing run.
  * @param {string} repository Exact owner/repository.
  * @param {import('./coverage-artifacts.mjs').ArtifactAdapters} adapters Complete provider and raw-archive readers.
- * @returns {void} Returns only for the exact original successful central report and bound source.
+ * @returns {boolean} Whether the exact producing workflow requires runtime-plan admission evidence.
  */
 export function verifyFeatureBasic(basic,identity,repository,adapters) {
     if (!basic || !Number.isSafeInteger(basic.artifact_id) || basic.artifact_id<1) throw new Error('BLOCKED missing independent feature BASIC.');
+    const runtimeRequired=workflowRequiresRuntimePlan(repository,identity.authority,adapters.api);
+    if (runtimeRequired!==Object.hasOwn(basic,'runtime_plan_admission')) {
+        throw new Error('BLOCKED runtime-plan evidence schema does not match the immutable producing workflow.');
+    }
     const transport=readCoverageArtifact(repository,basic.artifact_id,identity.run,basic.artifact_sha256,
-        'develop-integration-inherited-basic',['trusted-basic.json','trusted-basic.json.report.json'],adapters);
+        'develop-integration-inherited-basic',runtimeRequired?['trusted-basic.json','trusted-basic.json.report.json',
+            'runtime-plan-admission.json','runtime-plan-admission.json.report.json']
+            :['trusted-basic.json','trusted-basic.json.report.json'],adapters);
+    if (runtimeRequired) {
+        const admission=verifyRuntimePlanAdmissionRecord(
+            JSON.parse(transport.entries.get('runtime-plan-admission.json').toString('utf8')),
+            transport.entries.get('runtime-plan-admission.json.report.json'),
+            {base_sha:identity.base,candidate_sha:identity.source});
+        if (!isDeepStrictEqual(basic.runtime_plan_admission,admission)) {
+            throw new Error('BLOCKED runtime-plan admission differs from the original provider artifact.');
+        }
+    }
     const bytes=transport.entries.get('trusted-basic.json.report.json');
     const original=JSON.parse(transport.entries.get('trusted-basic.json').toString('utf8'));
+    const originalBasic={...original};delete originalBasic.runtime_plan_admission;
     const reproduced=bindTrustedBasicReport(JSON.parse(bytes.toString('utf8')),
         {authority:identity.authority,source:identity.source,tree:identity.tree,base:identity.base},bytes);
     const retained={...basic};delete retained.artifact_id;delete retained.artifact_sha256;
-    if (!isDeepStrictEqual(original,reproduced) || !isDeepStrictEqual(retained,reproduced)) {
+    delete retained.runtime_plan_admission;
+    if (!isDeepStrictEqual(originalBasic,reproduced) || !isDeepStrictEqual(retained,reproduced)) {
         throw new Error('BLOCKED independent feature BASIC differs from its original report.');
     }
+    return runtimeRequired;
+}
+
+/** Determine artifact-schema requirements from the producing workflow's immutable Git tree and source blob.
+ * @param {string} repository Exact owner/repository.
+ * @param {string} workflowSha Immutable workflow commit bound to the feature run.
+ * @param {function(string):Record<string,unknown>} call Authenticated provider API reader.
+ * @returns {boolean} Whether this exact workflow revision installed mandatory runtime-plan evidence.
+ */
+function workflowRequiresRuntimePlan(repository,workflowSha,call) {
+    if (!/^[a-f0-9]{40}$/.test(workflowSha ?? '')) throw new Error('BLOCKED malformed feature workflow SHA.');
+    const commit=call(`repos/${repository}/commits/${workflowSha}`);
+    const treeSha=commit?.commit?.tree?.sha;
+    if (!/^[a-f0-9]{40}$/.test(treeSha ?? '')) throw new Error('BLOCKED feature workflow commit tree is unavailable.');
+    const tree=call(`repos/${repository}/git/trees/${treeSha}?recursive=1`);
+    if (tree?.sha!==treeSha || tree.truncated!==false || !Array.isArray(tree.tree)) {
+        throw new Error('BLOCKED feature workflow tree is incomplete.');
+    }
+    const helper=tree.tree.find(row=>row.path==='.github/scripts/runtime-plan-admission.mjs');
+    if (!helper) return false;
+    if (helper.type!=='blob' || helper.mode!=='100644' || !/^[a-f0-9]{40}$/.test(helper.sha ?? '')) {
+        throw new Error('BLOCKED current runtime-plan helper identity is malformed.');
+    }
+    const workflow=tree.tree.find(row=>row.path==='.github/workflows/develop-integration.yml');
+    if (workflow?.type!=='blob' || workflow.mode!=='100644' || !/^[a-f0-9]{40}$/.test(workflow.sha ?? '')) {
+        throw new Error('BLOCKED current runtime-plan workflow source is unavailable.');
+    }
+    const blob=call(`repos/${repository}/git/blobs/${workflow.sha}`);
+    if (blob?.sha!==workflow.sha || blob.encoding!=='base64' || typeof blob.content!=='string'
+        || !Number.isSafeInteger(blob.size) || blob.size<1 || blob.size>WORKFLOW_SOURCE_MAX_BYTES) {
+        throw new Error('BLOCKED current runtime-plan workflow source is incomplete.');
+    }
+    const bytes=Buffer.from(blob.content.replace(/\s/g,''),'base64');
+    if (bytes.length!==blob.size || !bytes.toString('utf8').includes(RUNTIME_PLAN_WORKFLOW_MARKER)) {
+        throw new Error('BLOCKED runtime-plan helper is present without its required workflow admission step.');
+    }
+    return true;
 }
 
 /** Authenticate every required native FULL owner from its actual execution run and immutable dispatcher.
@@ -102,6 +178,53 @@ export function verifyFeatureOwners(repository,execution,retained,call) {
             || rows[0].workflow_name!=='Integrate into develop') throw new Error('BLOCKED unsuccessful feature FULL owner: '+name);
     }
     return jobs;
+}
+
+/** Authenticate the sealed paired HTTP runtime proof from the exact original FULL workflow run.
+ * @param {string} repository Exact owner/repository.
+ * @param {FullExecution} execution Original workflow run, attempt and workflow SHA W.
+ * @param {{candidate:string,base:string}} expected Exact prepared candidate A and immutable base P.
+ * @param {import('./coverage-artifacts.mjs').ArtifactAdapters} adapters Authenticated provider and complete artifact readers.
+ * @returns {{artifact_id:number,artifact_digest:string,run_id:string}} Provider-bound complete three-engine runtime proof identity.
+ */
+export function loadFullOwnerRuntimeProof(repository,execution,expected,adapters) {
+    const artifacts=maintenanceRows(adapters.api,
+        `repos/${repository}/actions/runs/${execution.run_id}/artifacts`,'artifacts')
+        .filter(row=>row.name==='full-ci-logical-owner-proof');
+    if (artifacts.length!==1) throw new Error('BLOCKED original FULL runtime owner proof is missing or ambiguous.');
+    const artifact=artifacts[0];
+    const transport=readCoverageArtifact(repository,artifact.id,execution.run_id,artifact.digest,
+        'full-ci-logical-owner-proof',['full-ci-logical-owner-proof.json'],adapters);
+    const proof=JSON.parse(new TextDecoder('utf-8',{fatal:true})
+        .decode(transport.entries.get('full-ci-logical-owner-proof.json')));
+    const exact=['schema','A','P','W','workflow_run','workflow_attempt','logical_owners','runtime_route_evidence'];
+    const logicalExpected=fullMatrixLogicalOwners(5);
+    if (!proof || JSON.stringify(Object.keys(proof).sort())!==JSON.stringify(exact.slice().sort())
+        || proof.schema!=='full-ci-logical-owner-proof-v1' || proof.A!==expected.candidate
+        || proof.P!==expected.base || proof.W!==execution.workflow_sha
+        || proof.workflow_run!==execution.run_id || proof.workflow_attempt!==execution.run_attempt
+        || !Array.isArray(proof.logical_owners) || proof.logical_owners.length!==FULL_LOGICAL_OWNER_ROW_COUNT
+        || JSON.stringify(proof.logical_owners.map(row=>row?.owner))!==JSON.stringify(logicalExpected)
+        || proof.logical_owners.some(row=>!row || row.result!=='success')
+        || !Array.isArray(proof.runtime_route_evidence) || proof.runtime_route_evidence.length!==RUNTIME_ROUTE_DATABASES.length) {
+        throw new Error('BLOCKED original FULL runtime owner proof has stale identity or incomplete logical coverage.');
+    }
+    const evidence=proof.runtime_route_evidence.slice().sort((left,right)=>left.database.localeCompare(right.database));
+    if (JSON.stringify(evidence.map(row=>row?.database))!==JSON.stringify(RUNTIME_ROUTE_DATABASES.slice().sort())) {
+        throw new Error('BLOCKED runtime owner proof omits, duplicates or adds a database engine.');
+    }
+    for (const row of evidence) {
+        const [,engineVersion]=row.database.split(':');
+        if (typeof row.php_version!=='string' || !row.php_version.startsWith('8.5.')
+            || typeof row.database_version!=='string' || !row.database_version.startsWith(engineVersion+'.')
+            || !Number.isSafeInteger(row.route_count) || row.route_count<1
+            || row.samples_per_route!==4 || !/^sha256:[a-f0-9]{64}$/.test(row.report_sha256 ?? '')
+            || row.routes!==undefined && (!row.routes || typeof row.routes!=='object' || Array.isArray(row.routes)
+                || Object.keys(row.routes).length!==row.route_count)) {
+            throw new Error('BLOCKED paired runtime evidence identity, samples or report digest are malformed.');
+        }
+    }
+    return {artifact_id:artifact.id,artifact_digest:artifact.digest,run_id:execution.run_id};
 }
 
 /** Native optional integration jobs outside the ordinary publication path.
@@ -171,7 +294,16 @@ export function loadFeatureExecution(repository,runId,expected,adapters) {
     if (seal.length!==1 || seal[0].status!=='completed' || seal[0].conclusion!=='success') {
         throw new Error('BLOCKED prior execution was not independently sealed.');
     }
-    verifyFeatureBasic(record.feature_qualification.basic,{authority:record.workflow_sha,source:expected.candidate,
-        tree:expected.tree,base:expected.base,run:runId},repository,adapters);
+    const runtimeRequired=verifyFeatureBasic(record.feature_qualification.basic,{authority:record.workflow_sha,
+        source:expected.candidate,tree:expected.tree,base:expected.base,run:runId},repository,adapters);
+    if (runtimeRequired) {
+        const runtimeProof=loadFullOwnerRuntimeProof(repository,record.feature_qualification.execution,
+            {candidate:expected.candidate,base:expected.base},adapters);
+        if (JSON.stringify(record.feature_qualification.runtime_proof)!==JSON.stringify(runtimeProof)) {
+            throw new Error('BLOCKED prior execution runtime-route proof differs from its authenticated provider artifact.');
+        }
+    } else if (Object.hasOwn(record.feature_qualification,'runtime_proof')) {
+        throw new Error('BLOCKED historical execution has unexpected runtime-route proof schema.');
+    }
     return {record,provider:transport.provider};
 }

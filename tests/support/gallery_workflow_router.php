@@ -100,6 +100,134 @@ if (getenv('PHP_GALLERY_LOADER_TRACE') === '1') {
         });
     });
 }
+$routeProbeToken = (string) ($_SERVER['HTTP_X_PHP_GALLERY_ROUTE_PROBE'] ?? '');
+$routeProbeNonce = (string) ($_SERVER['HTTP_X_PHP_GALLERY_ROUTE_PROBE_NONCE'] ?? '');
+if (
+    $routeProbeToken !== ''
+    && hash_equals($token, $routeProbeToken)
+    && preg_match('/^[a-f0-9]{32}$/D', $routeProbeNonce) === 1
+) {
+    $memoryResetAvailable = function_exists('memory_reset_peak_usage');
+    if ($memoryResetAvailable) {
+        memory_reset_peak_usage();
+    }
+    $routeProbeStarted = hrtime(true);
+    $routeProbeUsageBefore = function_exists('getrusage') ? getrusage() : false;
+    require_once __DIR__ . '/app/diagnostics/admin_test_run_early.php';
+    $GLOBALS['gallery_admin_test_run_early'] = [
+        'enabled' => true,
+        'adopted' => false,
+        'request_time_unix' => microtime(true),
+        'marks' => [],
+        'phases' => [],
+        'open_phases' => [],
+    ];
+    $GLOBALS['gallery_route_probe_query_count'] = 0;
+    $GLOBALS['gallery_route_probe_failed_query_count'] = 0;
+    $GLOBALS['app_linking_passive_sql_observer'] = static function (
+        float $elapsedMs,
+        bool $ok,
+    ): void {
+        $GLOBALS['gallery_route_probe_query_count']++;
+        if (!$ok) {
+            $GLOBALS['gallery_route_probe_failed_query_count']++;
+        }
+    };
+    register_shutdown_function(static function () use (
+        $routeProbeStarted,
+        $memoryResetAvailable,
+        $routeProbeNonce,
+        $routeProbeUsageBefore,
+    ): void {
+        $root = str_replace('\\', '/', __DIR__);
+        $paths = [];
+        foreach (get_included_files() as $included) {
+            $resolved = realpath($included);
+            if (!is_string($resolved)) {
+                continue;
+            }
+            $resolved = str_replace('\\', '/', $resolved);
+            if (!str_starts_with($resolved, $root . '/app/')) {
+                continue;
+            }
+            $relative = substr($resolved, strlen($root) + 1);
+            if (str_ends_with(strtolower($relative), '.php')) {
+                $paths[] = $relative;
+            }
+        }
+        if (in_array($root . '/public/index.php', get_included_files(), true)) {
+            $paths[] = 'public/index.php';
+        }
+        $paths = array_values(array_unique($paths));
+        sort($paths, SORT_STRING);
+        $phases = [];
+        $bootstrapMs = null;
+        foreach ($GLOBALS['gallery_admin_test_run_early']['phases'] ?? [] as $phase) {
+            if ($phase['name'] === 'app_bootstrap_include') {
+                $bootstrapMs = (float) $phase['duration_ms'];
+            }
+            if (!str_starts_with($phase['name'], 'runtime_loader.')) {
+                continue;
+            }
+            $entry = $phases[$phase['name']] ?? ['ms' => 0.0, 'calls' => 0];
+            $entry['ms'] += $phase['duration_ms'];
+            $entry['calls']++;
+            $phases[$phase['name']] = $entry;
+        }
+        $status = http_response_code();
+        $routeProbeUsageAfter = function_exists('getrusage') ? getrusage() : false;
+        $blockIo = is_array($routeProbeUsageBefore)
+            && is_array($routeProbeUsageAfter)
+            && is_int($routeProbeUsageBefore['ru_inblock'] ?? null)
+            && is_int($routeProbeUsageBefore['ru_oublock'] ?? null)
+            && is_int($routeProbeUsageAfter['ru_inblock'] ?? null)
+            && is_int($routeProbeUsageAfter['ru_oublock'] ?? null)
+            ? [
+                'observable' => true,
+                'read_block_operations' => max(
+                    0,
+                    $routeProbeUsageAfter['ru_inblock']
+                        - $routeProbeUsageBefore['ru_inblock'],
+                ),
+                'write_block_operations' => max(
+                    0,
+                    $routeProbeUsageAfter['ru_oublock']
+                        - $routeProbeUsageBefore['ru_oublock'],
+                ),
+            ]
+            : ['observable' => false];
+        $metric = [
+            'nonce' => $routeProbeNonce,
+            'uri' => (string) ($_SERVER['REQUEST_URI'] ?? ''),
+            'http_status' => is_int($status) && $status >= 100 ? $status : 200,
+            'wall_ms' => (hrtime(true) - $routeProbeStarted) / 1e6,
+            'bootstrap_ms' => $bootstrapMs,
+            'peak_memory_bytes' => memory_get_peak_usage(true),
+            'peak_memory_scope' => $memoryResetAvailable
+                ? 'request'
+                : 'server-worker-high-watermark',
+            'included_paths' => $paths,
+            'query_count' => (int) $GLOBALS['gallery_route_probe_query_count'],
+            'failed_query_count' => (int) $GLOBALS['gallery_route_probe_failed_query_count'],
+            'php_version' => PHP_VERSION,
+            'sapi' => PHP_SAPI,
+            'loader_phases' => $phases,
+            'opcache' => [
+                'extension_loaded' => extension_loaded('Zend OPcache'),
+                'enabled' => function_exists('opcache_get_status')
+                    && opcache_get_status(false) !== false,
+                'enable_cli' => ini_get('opcache.enable_cli'),
+                'validate_timestamps' => ini_get('opcache.validate_timestamps'),
+            ],
+            'filesystem_activity' => $blockIo,
+        ];
+        file_put_contents(
+            __DIR__ . '/route-probe-metrics.jsonl',
+            json_encode($metric, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES) . "\n",
+            FILE_APPEND | LOCK_EX,
+        );
+    });
+}
 if ($path === '/__workflow_' . $token . '/preview-error') {
     if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
         http_response_code(405);

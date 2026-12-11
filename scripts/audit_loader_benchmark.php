@@ -29,7 +29,7 @@ const LOADER_BENCHMARK_WARM_SAMPLES = 7;
  * Bound a benchmark fixture child below the existing outer workflow deadline.
  * Type: int. Units: seconds. Scope: one CLI route capture.
  * Consumers: Fixture::run() for the existing route probe.
- * Rationale: 180 seconds leaves ample time for nine real route requests and login.
+ * Rationale: 180 seconds leaves ample time for the bounded route matrix and fixture login.
  */
 const LOADER_BENCHMARK_ROUTE_TIMEOUT = 180;
 
@@ -109,7 +109,7 @@ try {
     }
     $stage = 'disposable fixture startup';
     $fixture->start($options);
-    // Existing probe owns context selection, real login and all nine CLI cases.
+    // The existing probe owns context selection, real login and the CLI cases.
     $stage = 'reference route capture';
     $fixture->run(
         [PHP_BINARY, __DIR__ . '/audit_route_performance.php', $label],
@@ -134,7 +134,7 @@ try {
     GalleryWorkflow\check($login['status'] === 302, 'Benchmark login failed.');
     $definitions = require __DIR__ . '/audit_route_probe_registry.php';
     $samples = [];
-    foreach ($reference['routes'] as $route) {
+    foreach ($reference['cli_reference'] as $route) {
         if (!in_array($route['probe'], ['robots', 'home', 'gallery', 'admin', 'admin_telemetry'], true)) {
             continue;
         }

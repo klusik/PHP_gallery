@@ -150,13 +150,12 @@ the existing owner is explicitly loaded. The deferred root explicitly owns
 the deferred scheduler entrypoints and their passive observation closure,
 the lightweight Maintenance Center claim observer and latest telemetry run
 reader; passive admission does not depend on an incidental heavy-worker load.
-The source adds six PHP files
-(controller, view, small trigger, planner and two owned planner parts); route/file
-closure deltas remain subject to hosted preparation and unchanged ratchets.
-The reviewed baseline allows 98 logical modules and 3653 duplicate direct file
-entries. Do not ship source-only hooks with a stale generated plan.
-Local include-regression recovery generated 98 logical modules and 3652
-duplicate direct file entries, within those unchanged limits; hosted preparation still owns
+The source added six PHP files
+(controller, view, small trigger, planner and two owned planner parts). The
+implementation-era review recorded 98 logical modules and 3,653 duplicate
+entries; local recovery recorded 98 and 3,652. These are historical values,
+not current limits. Do not ship source-only hooks with a stale generated plan.
+Hosted preparation still owns
 the complete final inventory/manifest and runtime qualification.
 
 Hosted source BASIC checks syntax/declaration contracts only. Runtime,

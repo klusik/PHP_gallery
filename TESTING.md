@@ -1704,13 +1704,26 @@ revision changes are accepted; missing targets, divergent coordinator instances
 and changed payloads behind unchanged revisions fail. Existing stage4,
 smart-gallery and side-panel tests own positive and negative cases.
 
+## Runtime plan qualification
+
+The protected workflow evaluates the exact prepared candidate A under
+immutable develop P. It retains `runtime-plan-admission.json` alongside the
+original `runtime-plan-admission.json.report.json`. The record binds P, A,
+policy inputs, the historical snapshot digest, and any authorized review
+of the comparison. The first transition proves that the generated graph
+and historical snapshot match P and runs P's legacy structural test.
+
+See the [request measurements](#route-lifecycle-performance-probes) and
+[baseline and review contract](#runtime-plan-qualification-and-review) for
+the route matrix, budgets, and #487 regression fixture.
+
 The runtime-plan test retains every composed/legacy isolated module child and
 route comparison. Compiler analysis is shared with dynamic-site review rather
 than parsing discarded tooling files or analyzing the application twice.
 Compact Dashboard help and factory-value renderers are loaded from the shared
 Admin UI owner, including isolated health fixtures. Theme's contained access
-policy dependency must preserve the existing file closure and duplicate cap;
-hosted preparation establishes the generated plan before the runtime ratchet.
+policy dependency is reviewed through the generated plan comparison; hosted
+preparation establishes the exact candidate plan before its report is consumed.
 Retained phase timings distinguish compilation from child process wall and
 summed child execution. A bounded numeric `AUDIT_METRICS` record is retained in
 each child's JSON metrics and compact log even after PASS; malformed emitted
@@ -3203,81 +3216,112 @@ counts, byte counts, and wall milliseconds.
 
 ### Route lifecycle performance probes
 
-The registered `runtime-performance` suite runs each route in a fresh isolated
-PHP child and exercises the real `public/index.php` request path through
-`cms_run()`. Its nine cases cover robots, home, a seeded public gallery, an
-authorized thumbnail, authorized media, authenticated Admin dashboard and
-telemetry, and anonymous denials for both Admin routes. The authenticated cases
-log in through the disposable fixture and use the session created by that real
-login. A successful route must return HTTP 2xx and a nonempty body that matches
-its registered content contract: robots directives, stable product-page markers,
-or recognized raster-image metadata. The child reports
-`response_contract_matches`, and a generic error page with HTTP 200 fails this
-guard. Content validation happens after capturing resource metrics. A denied
-Admin redirect may return HTTP 302 with an empty body. Route identity,
-authentication mode, expected and actual outcome, status, included application
-PHP paths/count, memory, response byte count/hash, content contract, and fatal
-status are validated in machine-readable JSON. Only included-file count and peak
-memory are regression ceilings; measured wall time remains observational.
+The central `runtime-performance` owner exercises the real
+`public/index.php` through the fixture's loopback PHP server. It retains a
+fresh isolated CLI request for every case to establish an independent PHP
+allocation peak. Each loopback case makes one first observation and three
+warm observations. Median and median absolute deviation use the warm samples.
+Each source tree starts with a newly migrated and seeded fixture. OS and
+database buffers warm naturally as the cases run.
 
-| Route case | Expected context | Maximum included PHP files | Peak-memory ceiling |
-| --- | --- | ---: | ---: |
-| `robots` | Anonymous success | 160 | 32 MiB |
-| `home` | Anonymous success | 230 | 40 MiB |
-| `gallery` | Anonymous success | 300 | 48 MiB |
-| `thumb` | Anonymous success | 200 | 40 MiB |
-| `media` | Anonymous success | 200 | 40 MiB |
-| `admin` | Authenticated success | 270 | 48 MiB |
-| `admin_telemetry` | Authenticated success | 200 | 40 MiB |
-| `admin_denied` | Anonymous denial; same route ceiling as Admin | 270 | 48 MiB |
-| `admin_telemetry_denied` | Anonymous denial; same route ceiling as telemetry | 200 | 40 MiB |
+| Route case | Expected context | Peak PHP allocation ceiling |
+| --- | --- | ---: |
+| `robots` | Anonymous robots directives | 32 MiB |
+| `home` | Anonymous gallery index | 40 MiB |
+| `gallery` | Anonymous seeded gallery | 48 MiB |
+| `thumb` | Anonymous thumbnail | 40 MiB |
+| `media` | Anonymous authorized media read | 40 MiB |
+| `admin` | Authenticated dashboard | 48 MiB |
+| `admin_telemetry` | Authenticated telemetry | 40 MiB |
+| `admin_denied` | Anonymous dashboard denial | 48 MiB |
+| `admin_telemetry_denied` | Anonymous telemetry denial | 40 MiB |
+| `admin_maintenance_center` | Authenticated read-only Maintenance Center | 48 MiB |
 
-These are in-process application lifecycle measurements, not HTTP-server,
-network, or TLS latency measurements. The child buffers the response to record
-body size and SHA-256; it does not retain page contents. When no owned
-`GALLERY_WORKFLOW_FIXTURE` is available, the route suite reports an explicit
-`SKIP` rather than treating include-only probes as route coverage.
+`scripts/audit_route_probe_registry.php` owns the route identities, outcomes,
+and MiB tiers. The 32 MiB robots tier bounds the small public text response.
+The 40 MiB tier covers the public index, media and telemetry paths. The 48 MiB
+tier covers the wider Gallery and Admin layouts, including the Maintenance
+Center read. Denials retain the ceiling of the route they protect. Each tier
+has space for allocator granularity, regular extension variation and the
+fixture instrumentation. A peak above the registered absolute byte ceiling is
+a resource failure. The PHP 8.1 server reports its worker high-water mark.
+The isolated child supplies the enforceable request peak on every supported
+version. PHP 8.2 and later also enforce the resettable HTTP allocation peak.
 
-For an explicitly requested local reproduction with a private MySQL server, the
-existing disposable workflow wrapper is available. Its result is diagnostic
-evidence, not hosted handoff qualification. Set
-`GALLERY_WORKFLOW_ENABLE=disposable-only` and `GALLERY_WORKFLOW_MYSQL_BIN` to a
-MySQL 8 `mysqld` executable, then run
-`php scripts/gallery_workflow_mysql.php --audit` for the full local profile,
-`--audit-quick` for fixture-backed quick feedback, or
-`--audit-php-regression` for the central `php-regression` suite alone. The last
-mode uses the same disposable fixture, requires its database-dependent workflow
-children, and does not select the WinApp suite, runtime probes or the full
-profile. Review the central report and each relevant child result; unrelated
-optional skips do not establish coverage. The wrapper initializes a
-private data directory, creates a dedicated generated database account, starts
-the migrated application copy and HTTP fixture, and cleans up its owned
-resources afterward. The quick and full modes require all nine route
-measurements; quick retains its curated regression subset, while full requires
-database/HTTP/concurrency and enabled browser workflow PASS records. This local
-MySQL wrapper does not qualify MariaDB; the required CI matrix runs the same
-central real-database workflow against each listed representative. Never point
-this workflow at the active Gallery configuration or database. Without this
-wrapper, ordinary quick/full/release audit runs still execute the include probes
-and mark the real-route suite `SKIP` when the fixture is absent. The historical
-`--quick` convenience flag still delegates directly without provisioning a
-fixture.
+The fixture uses the real Admin login and checks the expected HTTP status and
+response marker or raster format. Its nonce binds each response to a single
+server observation. The report retains actual PHP includes, PHP version, DB
+engine and version, fixture size, request context, cache observations, database
+operations reported by the existing PDO observer, bootstrap and loader
+timings, and server and client wall time. On supported runners it records
+the process's block input/output operation deltas from `getrusage()`.
+These counters measure block I/O. General filesystem syscall counts are
+unavailable through this instrument.
+Timings are descriptive. A request that exhausts the
+transport deadline fails to supply a response. The aggregate checks the raw
+samples and re-evaluates peak allocations against the budgets from protected
+develop. Structural include counts stay visible in the report.
 
-`scripts/runtime_plan_baseline.json` also protects the nine routes and the
-shipped
-module graph without requiring a database. The reviewed post-composition graph
-is
-the structural baseline; included-file counts and memory come from the
-disposable
-pre-change route capture. File counts and global direct entries allow the larger
-of four files or five percent; transitive and global module counts allow two
-additional modules. Route roots must stay unchanged, and duplicated direct file
-ownership cannot grow. Peak memory allows one 4 MiB allocation margin. Wall time
-is recorded without a threshold. The prior flat graph remains diagnostic
-evidence,
-not a permissive future limit. A deliberate ownership or budget change requires
-reviewing and updating this baseline rather than raising the broad route
-ceilings.
+In the shared FULL database owners, the same harness measures immutable P and
+A in separate migrated, seeded schemas on the same engine service. The route
+reports bind both observed SHAs, fixture counts, PHP version and engine version.
+The raw central `hosted-full-db` report retains the paired results under
+`runtime-performance` → `details.route_evidence`. The FULL aggregate binds
+their digests in `full-ci-logical-owner-proof.json`. Its three database owners
+use MySQL 8.4, MariaDB 10.11 and MariaDB 11.4 on PHP 8.5. The required runtime
+compatibility owners cover PHP 8.1 and PHP 8.5.
+
+For an explicitly requested local reproduction, the owned disposable MySQL
+wrapper can run `--audit-quick` or `--audit` with
+`GALLERY_WORKFLOW_ENABLE=disposable-only` and `GALLERY_WORKFLOW_MYSQL_BIN`
+pointing to the private MySQL 8 executable. The fixture generates its own
+configuration, database name, login and HTTP listener. Set
+`PHP_GALLERY_ROUTE_BASE_ROOT` to an archive of the exact comparison commit,
+`PHP_GALLERY_ROUTE_BASE_SHA` to that SHA and
+`PHP_GALLERY_ROUTE_CANDIDATE_SHA` to the checked-out candidate SHA for a
+paired run. The standalone `audit_route_performance.php` capture also
+allows an owned fixture-only diagnostic. It can write a labeled file
+`cache/test-audit/issue-69-routes-<label>.json`; when a base is supplied, the
+report contains both sides. A run without an owned fixture explicitly skips
+the database-dependent cases. Shared FULL requires all ten paired cases.
+
+### Runtime-plan qualification and review
+
+The tracked `scripts/runtime_plan_baseline.json` retains the October 2026
+composition and PHP 8.3.30 route history. The old gate used the larger of four
+files or 5 percent for planned, shared and included files and direct entries,
+two extra modules, and 4 MiB above the recorded peak. Global duplicate totals
+also froze the reviewed composition count. The current policy uses absolute
+request memory ceilings and exact owner validation. The early runtime's
+single-file, dependency-free boundary and the include-only bootstrap owner's
+existing 40-file and 16 MiB guards remain independent. Storage, work bounds,
+authorization, and data-integrity contracts continue under their own owners.
+
+The protected comparator reads the generated plans from P and A and records
+file membership, module membership, direct and shared overlap, dependency
+edge count and maximum fan-out. It reports added/removed closure paths and
+edges by route and module. `PASS` records an unchanged valid graph.
+`INFORMATIONAL` records a structural reduction. `REVIEW_REQUIRED` records
+growth, reassigned non-probe owners, or changed policy inputs.
+`FAIL` blocks malformed graphs, incorrect required route owners, new duplicate
+direct loading within one route, and other violations of the hard contracts.
+The trusted comparison preserves legitimate sharing between different routes.
+
+A structural or policy review uses the exact candidate and retained report
+digest. Review the dependency differences and paired HTTP resources, then
+provide the authorized owner's reason and bound approval through the
+protected integration workflow. An altered historical snapshot or a failed
+resource budget blocks qualification. A newly integrated graph becomes the
+comparison tree for the next exact candidate. The historical snapshot and
+the provider's qualified comparison receipts retain the previous provenance.
+
+The deterministic #487 fixture reproduces the old limit crossing from
+[run 48316788867](https://github.com/klusik/PHP_gallery/actions/runs/48316788867).
+The added incident dependency moves Gallery from 164 to 165 planned files
+and both telemetry contexts from 81 to 82. The fixture verifies the former
+failure and the new exact dependency review result. The incident record in
+[#489](https://github.com/klusik/PHP_gallery/issues/489) links the original
+source shards and resource-probe outcome.
 
 The module-plan fixture compares composed and flattened legacy loading in
 separate
@@ -3289,7 +3333,8 @@ The registered 240-second limit covers full graph compilation and both
 clean-child loaders; the measured Windows run took 72 seconds. The complete
 `runtime_module_plan_test.php` compiler/freshness and composed-versus-legacy
 clean-child matrix belongs to `full`/`release`. `quick` retains
-`runtime_dependencies_test.php`, `runtime_plan_ratchet_test.php`, runtime
+`runtime_dependencies_test.php`, `runtime_plan_ratchet_test.php` (the runtime
+plan structural comparison), runtime
 kernel/route contracts and fresh-process include probes, without starting every
 logical module in both loaders on each edit. This changes feedback scope only;
 full release coverage is unchanged.
@@ -3339,9 +3384,11 @@ hits and misses verify the cache state rather than assuming it from an INI flag.
 Wall times include tracing overhead and application/database/shutdown work.
 Disk and database buffers are not flushed; PHP built-in-server results do not
 establish Apache/FPM, remote-host or production latency. Included-file counts
-include nested application includes; peak bytes describe the PHP request
-allocator, excluding process RSS and shared OPcache memory. Compare the same
-plan/base and unchanged response semantics, counts and memory ceilings.
+include nested application includes and are structural observations. Peak bytes
+describe the PHP allocator, excluding process RSS and shared OPcache memory.
+Compare identical harness conditions and response semantics against the exact
+trusted-base capture; enforce only declared absolute memory ceilings. HTTP wall
+time and structural counts do not gate qualification.
 
 `runtime_kernel_test.php` retains legacy/composed invalid path, missing file,
 whole-plan cycle, canonical-order and partial-failure checks. Shared-path,

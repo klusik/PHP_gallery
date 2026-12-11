@@ -102,6 +102,14 @@ require_once __DIR__ . '/source_contracts/debt_ratchet.php';
 const AUDIT_PHP_COMMAND_TIMEOUT_SECONDS = 45;
 
 /**
+ * Require first plus three warmed HTTP observations per registered route.
+ * Type: int. Units: samples per route. Scope: runtime route evidence admission.
+ * Consumers: audit_run_runtime_performance().
+ * Rationale: repeat samples describe wall-time variability without load testing.
+ */
+const AUDIT_ROUTE_HTTP_SAMPLE_COUNT = 4;
+
+/**
  * Limit the explicit child deadlines for registered PHP regressions.
  * Type: int. Units: seconds. Scope: one central PHP regression child.
  * Consumers: PHP child scheduler through its registry timeout entries.
@@ -1294,6 +1302,7 @@ function audit_run_runtime_performance(array $registry): array
     $started = microtime(true);
     $definitions = $registry['performance_probes'] ?? [];
     $metrics = [];
+    $routeEvidence = null;
     $problems = [];
     $counts = [
         'passed' => 0,
@@ -1375,6 +1384,7 @@ function audit_run_runtime_performance(array $registry): array
         'admin_telemetry',
         'admin_denied',
         'admin_telemetry_denied',
+        'admin_maintenance_center',
     ];
     $routeDefinitions = $registry['route_performance_probes'] ?? null;
     $definitionIds = is_array($routeDefinitions)
@@ -1405,7 +1415,7 @@ function audit_run_runtime_performance(array $registry): array
         || getenv('GALLERY_WORKFLOW_FIXTURE') === ''
     ) {
         $counts['skipped'] += count($expectedRouteIds);
-        $log[] = '[SKIP] All nine real route lifecycles require an explicitly owned disposable workflow fixture.';
+        $log[] = '[SKIP] Registered real route lifecycles require an explicitly owned disposable workflow fixture.';
     } else {
         $process = run_process(
             [PHP_BINARY, $root . '/scripts/audit_route_performance.php'],
@@ -1414,36 +1424,138 @@ function audit_run_runtime_performance(array $registry): array
         );
         $report = json_decode($process['stdout'], true);
         $routeMetrics = is_array($report) ? $report['routes'] ?? null : null;
+        $cliMetrics = is_array($report)
+            ? $report['cli_reference'] ?? null
+            : null;
+        $baselineRoutes = is_array($report)
+            ? $report['baseline_routes'] ?? null
+            : null;
+        $baselineCliMetrics = is_array($report)
+            ? $report['baseline_cli_reference'] ?? null
+            : null;
+        $routeEvidence = $report;
+        $routeHead = run_process(['git', 'rev-parse', 'HEAD'], $root, 10);
+        $expectedObservedSha = trim((string) $routeHead['stdout']);
+        $expectedBaseSha = trim((string) getenv('PHP_GALLERY_ROUTE_BASE_SHA'));
+        $expectedCandidateSha = trim(
+            (string) getenv('PHP_GALLERY_ROUTE_CANDIDATE_SHA'),
+        );
+        if ($expectedCandidateSha === '') {
+            $expectedCandidateSha = $expectedObservedSha;
+        }
+        $baseComparisonRequired = $expectedBaseSha !== '';
+        $httpMemoryScope = str_starts_with(
+            (string) ($report['php_version'] ?? ''),
+            '8.1.',
+        )
+            ? 'server-worker-high-watermark'
+            : 'request';
+        $validBaseIdentity = $baseComparisonRequired
+            ? preg_match('/^[a-f0-9]{40,64}$/D', (string) ($report['base_sha'] ?? '')) === 1
+                && ($report['baseline_observed_sha'] ?? null) === $expectedBaseSha
+            : ($report['base_sha'] ?? null) === null
+                && ($report['baseline_observed_sha'] ?? null) === null;
         $validEnvelope =
             is_array($report)
-            && ($report['schema_version'] ?? null) === 1
+            && ($report['schema_version'] ?? null) === 2
             && ($report['scope'] ?? null)
                 === 'disposable-mysql-cms-run-route-lifecycle'
-            && ($report['status'] ?? null) === 'PASS';
+            && ($report['status'] ?? null) === 'PASS'
+            && preg_match('/^[a-f0-9]{40,64}$/D', (string) ($report['observed_sha'] ?? '')) === 1
+            && preg_match('/^[a-f0-9]{40,64}$/D', (string) ($report['candidate_sha'] ?? '')) === 1
+            && $validBaseIdentity
+            && ($report['observed_sha'] ?? null) === $expectedObservedSha
+            && ($report['candidate_sha'] ?? null) === $expectedCandidateSha
+            && ($report['base_sha'] ?? null) === ($expectedBaseSha === '' ? null : $expectedBaseSha)
+            && is_string($report['php_version'] ?? null)
+            && is_array($report['database'] ?? null)
+            && is_string($report['database']['driver'] ?? null)
+            && is_string($report['database']['version'] ?? null)
+            && is_array($report['fixture'] ?? null)
+            && is_int($report['fixture']['gallery_count'] ?? null)
+            && is_int($report['fixture']['image_count'] ?? null)
+            && is_array($report['filesystem_activity'] ?? null)
+            && ($report['filesystem_activity']['method'] ?? null) === 'getrusage'
+            && is_bool($report['filesystem_activity']['observable'] ?? null)
+            && is_string($report['filesystem_activity']['scope'] ?? null)
+            && is_array($report['measurement_limits'] ?? null)
+            && is_string($report['measurement_limits']['wall_time'] ?? null)
+            && is_string($report['measurement_limits']['http_memory'] ?? null)
+            && is_array($report['run_timing_seconds'] ?? null)
+            && (is_float($report['run_timing_seconds']['candidate_route_capture'] ?? null)
+                || is_int($report['run_timing_seconds']['candidate_route_capture'] ?? null))
+            && is_finite($report['run_timing_seconds']['candidate_route_capture'])
+            && (
+                !$baseComparisonRequired
+                || (
+                    is_array($report['baseline_database'] ?? null)
+                    && ($report['baseline_database']['version'] ?? null)
+                        === ($report['database']['version'] ?? null)
+                    && is_array($report['baseline_fixture'] ?? null)
+                    && ($report['baseline_fixture']['gallery_count'] ?? null)
+                        === ($report['fixture']['gallery_count'] ?? null)
+                    && ($report['baseline_fixture']['image_count'] ?? null)
+                        === ($report['fixture']['image_count'] ?? null)
+                )
+            );
         $validMatrix =
             process_status($process) === STATUS_PASS
             && $validEnvelope
             && is_array($routeMetrics)
-            && array_is_list($routeMetrics)
-            && count($routeMetrics) === count($expectedRouteIds);
+            && count($routeMetrics) === count($expectedRouteIds)
+            && is_array($cliMetrics)
+            && array_is_list($cliMetrics)
+            && count($cliMetrics) === count($expectedRouteIds)
+            && (
+                !$baseComparisonRequired
+                || (
+                    is_array($baselineRoutes)
+                    && count($baselineRoutes) === count($expectedRouteIds)
+                    && is_array($baselineCliMetrics)
+                    && array_is_list($baselineCliMetrics)
+                    && count($baselineCliMetrics) === count($expectedRouteIds)
+                )
+            );
         if (!$validEnvelope) {
             $problems[] = 'Real route matrix report envelope has an invalid schema, scope, or status.';
         }
-        if (!is_array($routeMetrics) || !array_is_list($routeMetrics)) {
-            $problems[] = 'Real route matrix must contain a list of measurements.';
+        if (
+            !is_array($routeMetrics)
+            || !is_array($cliMetrics)
+            || !array_is_list($cliMetrics)
+            || (
+                $baseComparisonRequired
+                && (
+                    !is_array($baselineRoutes)
+                    || !is_array($baselineCliMetrics)
+                    || !array_is_list($baselineCliMetrics)
+                )
+            )
+        ) {
+            $problems[] = 'Real route matrix must contain candidate and baseline HTTP evidence plus CLI references.';
         }
         $seen = [];
-        foreach (is_array($routeMetrics) ? $routeMetrics : [] as $metric) {
+        foreach (array_merge(
+            is_array($cliMetrics) ? $cliMetrics : [],
+            $baseComparisonRequired && is_array($baselineCliMetrics)
+                ? $baselineCliMetrics
+                : [],
+        ) as $metricIndex => $metric) {
             $id = is_array($metric) ? $metric['probe'] ?? '' : '';
+            $baselineMetric = $baseComparisonRequired
+                && $metricIndex >= count($expectedRouteIds);
             if (
                 !is_string($id)
-                || isset($seen[$id])
+                || (!$baselineMetric && isset($seen[$id]))
+                || ($baselineMetric && !isset($seen[$id]))
                 || !isset($routeDefinitions[$id])
             ) {
                 $validMatrix = false;
                 continue;
             }
-            $seen[$id] = true;
+            if (!$baselineMetric) {
+                $seen[$id] = true;
+            }
             $errors = \PhpGallery\Audit\route_metric_problems(
                 $metric,
                 $id,
@@ -1454,19 +1566,110 @@ function audit_run_runtime_performance(array $registry): array
                 foreach ($errors as $error)
                     $problems[] = $id . ': ' . $error;
             }
-            $metric['limits'] = $routeDefinitions[$id];
-            $metrics[] = $metric;
-            $log[] =
-                '['
-                . ($errors === [] ? STATUS_PASS : STATUS_FAIL)
-                . '] route '
-                . $id
-                . ' files='
-                . ($metric['included_php_files'] ?? '?')
-                . ' peak='
-                . ($metric['peak_memory_bytes'] ?? '?')
-                . ' wall_ms='
-                . ($metric['wall_ms'] ?? '?');
+            $httpRoute = $baselineMetric
+                ? ($baselineRoutes[$id] ?? null)
+                : ($routeMetrics[$id] ?? null);
+            $samples = is_array($httpRoute) ? $httpRoute['samples'] ?? null : null;
+            if (
+                !is_array($samples)
+                || !array_is_list($samples)
+                || count($samples)
+                    !== AUDIT_ROUTE_HTTP_SAMPLE_COUNT
+                || ($httpRoute['expected_outcome'] ?? null)
+                    !== $routeDefinitions[$id]['expected_outcome']
+            ) {
+                $validMatrix = false;
+                $problems[] = $id . ': HTTP sample set or expected outcome is missing.';
+                continue;
+            }
+            foreach ($samples as $sampleIndex => $sample) {
+                $status = is_array($sample) ? $sample['http_status'] ?? null : null;
+                $outcome = is_array($sample) ? $sample['outcome'] ?? null : null;
+                $paths = is_array($sample) ? $sample['included_paths'] ?? null : null;
+                $expectedOutcome = $routeDefinitions[$id]['expected_outcome'];
+                $statusMatches = $expectedOutcome === 'success'
+                    ? is_int($status) && $status >= 200 && $status < 300
+                    : in_array($status, [302, 401, 403, 404], true);
+                $safePaths = is_array($paths)
+                    && count(array_filter($paths, static fn(mixed $path): bool =>
+                        is_string($path)
+                            && !str_contains($path, '..')
+                            && !str_contains($path, '\\')
+                            && str_ends_with(strtolower($path), '.php')
+                            && (str_starts_with($path, 'app/')
+                                || $path === 'public/index.php')
+                    )) === count($paths)
+                    && count(array_unique($paths, SORT_STRING)) === count($paths);
+                if (
+                    !is_array($sample)
+                    || ($sample['sample_index'] ?? null) !== $sampleIndex
+                    || ($sample['temperature'] ?? null) !== ($sampleIndex === 0 ? 'first' : 'warm')
+                    || !$statusMatches
+                    || $outcome !== $expectedOutcome
+                    || !$safePaths
+                    || !array_is_list($paths)
+                    || !is_int($sample['peak_memory_bytes'] ?? null)
+                    || ($sample['peak_memory_scope'] ?? null) !== $httpMemoryScope
+                    || (
+                        $sample['peak_memory_scope'] === 'request'
+                        && $sample['peak_memory_bytes'] > $routeDefinitions[$id]['max_peak_memory_bytes']
+                    )
+                    || !is_int($sample['query_count'] ?? null)
+                    || !is_int($sample['failed_query_count'] ?? null)
+                    || $sample['query_count'] < 0
+                    || $sample['failed_query_count'] < 0
+                    || $sample['failed_query_count'] > $sample['query_count']
+                    || !is_string($sample['php_version'] ?? null)
+                    || ($sample['sapi'] ?? null) !== 'cli-server'
+                    || (!is_float($sample['wall_ms'] ?? null)
+                        && !is_int($sample['wall_ms'] ?? null))
+                    || !is_finite((float) $sample['wall_ms'])
+                    || (!is_float($sample['bootstrap_ms'] ?? null)
+                        && !is_int($sample['bootstrap_ms'] ?? null))
+                    || !is_finite((float) $sample['bootstrap_ms'])
+                    || !is_int($sample['http_status'])
+                    || !is_int($sample['sample_index'])
+                    || (!is_float($sample['client_elapsed_ms'] ?? null)
+                        && !is_int($sample['client_elapsed_ms'] ?? null))
+                    || !is_finite((float) $sample['client_elapsed_ms'])
+                    || (!is_float($sample['curl_total_time_ms'] ?? null)
+                        && !is_int($sample['curl_total_time_ms'] ?? null))
+                    || !is_finite((float) $sample['curl_total_time_ms'])
+                    || ($sample['response_contract_matches'] ?? null) !== true
+                    || !is_array($sample['filesystem_activity'] ?? null)
+                    || !is_bool($sample['filesystem_activity']['observable'] ?? null)
+                    || (
+                        ($sample['filesystem_activity']['observable'] ?? false)
+                        && (
+                            !is_int($sample['filesystem_activity']['read_block_operations'] ?? null)
+                            || !is_int($sample['filesystem_activity']['write_block_operations'] ?? null)
+                            || $sample['filesystem_activity']['read_block_operations'] < 0
+                            || $sample['filesystem_activity']['write_block_operations'] < 0
+                        )
+                    )
+                ) {
+                    $validMatrix = false;
+                    $problems[] = $id . ': malformed or over-budget HTTP sample ' . $sampleIndex . '.';
+                }
+            }
+            if (!$baselineMetric) {
+                $summaryMetric = array_merge($metric, $httpRoute);
+                $summaryMetric['probe'] = $id;
+                $summaryMetric['included_paths'] = $samples[0]['included_paths'];
+                $summaryMetric['included_php_files'] = count(
+                    $samples[0]['included_paths'] ?? [],
+                );
+                $summaryMetric['peak_memory_bytes'] = $metric['peak_memory_bytes'] ?? null;
+                $summaryMetric['wall_ms'] = $httpRoute['wall_ms']['median'] ?? null;
+                $summaryMetric['query_count'] = $samples[0]['query_count'] ?? null;
+                $metrics[] = $summaryMetric;
+            }
+            $log[] = '[' . ($errors === [] ? STATUS_PASS : STATUS_FAIL)
+                . '] route ' . $id
+                . ' samples=' . count($samples)
+                . ' files=' . count($samples[0]['included_paths'] ?? [])
+                . ' peak=' . ($samples[0]['peak_memory_bytes'] ?? '?')
+                . ' wall_median_ms=' . ($httpRoute['wall_ms']['median'] ?? '?');
         }
         if (count($seen) !== count($expectedRouteIds)) {
             $validMatrix = false;
@@ -1495,7 +1698,11 @@ function audit_run_runtime_performance(array $registry): array
             . $counts['skipped']
             . ' route cases skipped; wall time observational',
         audit_write_log('runtime-performance', $log),
-        ['problems' => $problems, 'metrics' => $metrics],
+        [
+            'problems' => $problems,
+            'metrics' => $metrics,
+            'route_evidence' => $routeEvidence,
+        ],
     );
 }
 

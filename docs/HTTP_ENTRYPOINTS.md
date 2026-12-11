@@ -153,6 +153,12 @@ and
 also expose a guarded direct CLI mode. The shared CLI guard does not reject an
 ordinary include.
 
+`scripts/runtime_plan_metrics.php` is an includeable comparison library with a
+guarded direct CLI JSON comparator. It reads bounded JSON from standard input,
+requires immutable base and candidate SHA identities with both generated plans,
+and reports hard graph violations separately from structural review. Its direct
+mode is CLI-only; it is not an HTTP endpoint.
+
 ## PHP command inventory
 
 Paths below are relative to `scripts/`. Support directories contain include-only
@@ -164,7 +170,7 @@ browser endpoint.
 | Operator CLI commands | `application_update.php`, `cooperative_renew.php`, `create_admin.php`, `migrate.php`, `reconcile_admin_operations.php`, `reconcile_image_moves.php`, `recovery.php`, `site_maintenance.php`, `telemetry_maintenance.php` |
 | Release/package CLI commands | `check_release.php`, `generate_manifest.php`, `generate_production_files.php`, `release_files.php`, `prepare_release.php`, `release_qualification.php` |
 | Audit/workflow CLI commands | `audit.php`, `audit_route_probe.php`, `audit_runtime_probe.php`, `benchmark_title_completion.php`, `check_admin_mutation_contracts.php`, `generate_source_debt_baseline.php`, `gallery_workflow_ci.php`, `gallery_workflow_mysql.php`, `gallery_workflow_run.php` |
-| Includeable tools with guarded direct CLI dispatch | `audit_route_performance.php`, `check_mvc_boundaries.php`, `check_policy_constants.php`, `check_python_import_policy.php`, `check_source_documentation.php`, `generate_runtime_modules.php`, `runtime_dependencies.php`, `runtime_dynamic_dependencies.php`, `recovery/cli.php`, `release_qualification/cli.php` |
+| Includeable tools with guarded direct CLI dispatch | `audit_route_performance.php`, `check_mvc_boundaries.php`, `check_policy_constants.php`, `check_python_import_policy.php`, `check_source_documentation.php`, `generate_runtime_modules.php`, `runtime_dependencies.php`, `runtime_dynamic_dependencies.php`, `runtime_plan_metrics.php`, `recovery/cli.php`, `release_qualification/cli.php` |
 | Include-only libraries and policy inputs | `audit_lib.php`, `audit_performance.php`, `audit_process.php`, `audit_performance_registry.php`, `audit_php_registry.php`, `audit_registry.php`, `audit_route_probe_registry.php`, `release_lib.php`, `release_qualification_lib.php`, `runtime_module_roots.php`; the remaining files in `recovery/`, `release_qualification/`, and `source_contracts/` |
 | Shared CLI boundary | `cli_guard.php`; its own direct URL also rejects HTTP |
 

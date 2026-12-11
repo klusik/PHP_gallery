@@ -15,6 +15,14 @@ declare(strict_types=1);
 require_once __DIR__ . '/../scripts/audit_lib.php';
 require_once __DIR__ . '/../scripts/audit_route_performance.php';
 
+/**
+ * Exercise structural observation above the largest former route count cap.
+ * Type: int. Units: included paths. Scope: synthetic route contract fixture.
+ * Consumers: the $overIncludes positive case below.
+ * Rationale: this remains larger than the retired 300-file ceiling.
+ */
+const ROUTE_PROBE_TEST_INCLUDED_PATHS = 301;
+
 $root = dirname(__DIR__);
 $registry = require $root . '/scripts/audit_route_probe_registry.php';
 $expectedProbeIds = [
@@ -27,6 +35,7 @@ $expectedProbeIds = [
     'admin_telemetry',
     'admin_denied',
     'admin_telemetry_denied',
+    'admin_maintenance_center',
 ];
 $actualProbeIds = array_keys($registry);
 sort($actualProbeIds, SORT_STRING);
@@ -193,7 +202,7 @@ $base = [
 ];
 
 $overIncludes = $base;
-$overIncludes['included_php_files'] = $robots['max_included_php_files'] + 1;
+$overIncludes['included_php_files'] = ROUTE_PROBE_TEST_INCLUDED_PATHS;
 $overIncludes['included_paths'] = ['public/index.php'];
 for ($index = 1; $index < $overIncludes['included_php_files']; $index++) {
     $overIncludes['included_paths'][] =
@@ -201,16 +210,17 @@ for ($index = 1; $index < $overIncludes['included_php_files']; $index++) {
 }
 $expect(
     \PhpGallery\Audit\route_metric_problems($overIncludes, 'robots', $robots)
-        !== [],
-    'Included-file ceiling and route ratchet must be hard failures.',
+        === [],
+    'Structural include count must remain observable without acting as a resource gate.',
 );
 
 $overMemory = $base;
 $overMemory['peak_memory_bytes'] = $robots['max_peak_memory_bytes'] + 1;
+$overMemory['wall_ms'] = 99999999999.0;
 $expect(
     \PhpGallery\Audit\route_metric_problems($overMemory, 'robots', $robots)
         !== [],
-    'Peak-memory ceiling and route ratchet must be hard failures.',
+    'Memory over budget must fail with unchanged includes despite noisy timing.',
 );
 
 $badSchema = $base;

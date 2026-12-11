@@ -68,6 +68,12 @@ on:
         type: string
         default: ''
 
+      runtime_plan_review:
+        description: Owner review JSON for a sealed runtime-plan report; bind candidate_sha, report_sha256, decision=approve and a reason.
+        required: false
+        type: string
+        default: ''
+
       cleanup_run:
         description: Retry only leased source branch cleanup for this already published integration run.
         required: false
@@ -356,6 +362,66 @@ jobs:
           node-version: '22'
           package-manager-cache: false
 
+      # Use only the protected base's parser, comparator and historical policy.
+      # The selected candidate contributes inert generated-plan bytes only.
+      - name: Compare runtime plan under frozen develop policy
+        env:
+          DEVELOP_SHA: ${{ needs.select.outputs.develop_sha }}
+          CANDIDATE_SHA: ${{ needs.publish-candidate.outputs.candidate_sha }}
+          RUNTIME_PLAN_REVIEW: ${{ inputs.runtime_plan_review }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          authority="${RUNNER_TEMP}/runtime-plan-authority"
+          mkdir -p "${authority}"
+          review_path=''
+          if [[ -n "${RUNTIME_PLAN_REVIEW}" ]]; then
+            review_path="${RUNNER_TEMP}/runtime-plan-review.json"
+            printf '%s' "${RUNTIME_PLAN_REVIEW}" > "${review_path}"
+          fi
+          review_arg=()
+          if [[ -n "${review_path}" ]]; then review_arg+=("--owner-review=${review_path}"); fi
+          git archive "${DEVELOP_SHA}" | tar -x -C "${authority}"
+          if [[ -f "${authority}/.github/scripts/runtime-plan-admission.mjs" ]]; then
+            node "${authority}/.github/scripts/runtime-plan-admission.mjs" \
+              --base-plan="${authority}/app/runtime/modules.php" \
+              --candidate-plan="${GITHUB_WORKSPACE}/app/runtime/modules.php" \
+              --baseline="${authority}/scripts/runtime_plan_baseline.json" \
+              --comparator="${authority}/scripts/runtime_plan_metrics.php" \
+              --output="${RUNNER_TEMP}/runtime-plan-admission.json" \
+              --base-sha="${DEVELOP_SHA}" --candidate-sha="${CANDIDATE_SHA}" "${review_arg[@]}"
+          else
+            # One-time transition: retain the legacy protected P test and only
+            # admit the candidate when its generated plan and old baseline are
+            # byte-identical to P. No new candidate-authored policy runs here.
+            if [[ -n "${RUNTIME_PLAN_REVIEW}" ]] || \
+              ! cmp -s "${authority}/app/runtime/modules.php" "${GITHUB_WORKSPACE}/app/runtime/modules.php" || \
+              ! cmp -s "${authority}/scripts/runtime_plan_baseline.json" "${GITHUB_WORKSPACE}/scripts/runtime_plan_baseline.json"; then
+              echo 'BLOCKED bootstrap requires byte-identical legacy plan and historical baseline.' >&2
+              exit 1
+            fi
+            php "${authority}/tests/runtime_plan_ratchet_test.php"
+            node --input-type=module - "${DEVELOP_SHA}" "${CANDIDATE_SHA}" \
+              "${authority}/scripts/runtime_plan_baseline.json" \
+              "${RUNNER_TEMP}/runtime-plan-admission.json" <<'NODE'
+          import {createHash} from 'node:crypto';
+          import {readFileSync,writeFileSync} from 'node:fs';
+          const [base,candidate,baselinePath,output]=process.argv.slice(2);
+          const digest=bytes=>'sha256:'+createHash('sha256').update(bytes).digest('hex');
+          const baseline=readFileSync(baselinePath);
+          const report={schema_version:1,scope:'runtime-plan-qualification',base_sha:base,
+            candidate_sha:candidate,status:'PASS',plan:{bootstrap:'legacy-identical-plan'},routes:{},
+            dependency_diff:{},problems:[]};
+          const reportBytes=Buffer.from(JSON.stringify(report)+'\n');
+          const admission={schema_version:1,scope:'runtime-plan-admission',base_sha:base,
+            candidate_sha:candidate,policy_sha:base,baseline_sha256:digest(baseline),
+            report_sha256:digest(reportBytes),policy_changes:[],status:'PASS',review:null};
+          writeFileSync(output,JSON.stringify({schema_version:1,scope:'runtime-plan-admission-record',
+            comparator:report,admission},null,2)+'\n');
+          writeFileSync(output+'.report.json',reportBytes);
+          NODE
+          fi
+
       # Extract audit helpers from the immutable selected workflow revision into
       # a separate directory, then evaluate final A without write credentials.
       - name: Evaluate source against trusted BASIC authority
@@ -387,6 +453,8 @@ jobs:
           path: |
             ${{ runner.temp }}/trusted-basic.json
             ${{ runner.temp }}/trusted-basic.json.report.json
+            ${{ runner.temp }}/runtime-plan-admission.json
+            ${{ runner.temp }}/runtime-plan-admission.json.report.json
           if-no-files-found: error
           retention-days: 90
 
@@ -948,7 +1016,7 @@ jobs:
             runId:process.env.WORKFLOW_RUN_ID,runAttempt:process.env.WORKFLOW_RUN_ATTEMPT,headSha:process.env.WORKFLOW_SHA,
             authorityUpdate:process.env.CI_AUTHORITY_UPDATE==='true',
             featureQualification:process.env.CI_AUTHORITY_UPDATE!=='true' && process.env.RECOVERY_MODE!=='true',
-            capacityQualification:process.env.RECOVERY_MODE!=='true'};
+            capacityQualification:process.env.RECOVERY_MODE!=='true',stage:'publication'};
           const request={branch:process.env.SOURCE_BRANCH,sourceSha:process.env.SOURCE_SHA,
             candidateSha:process.env.CANDIDATE_SHA,expectedDevelopSha:process.env.DEVELOP_SHA,
             sourceBase:process.env.DEVELOP_SHA,basicRunId:process.env.BASIC_RUN_ID,

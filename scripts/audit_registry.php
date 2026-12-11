@@ -467,6 +467,7 @@ $registry = [
         'gallery_consistency_browser_test.mjs' => [],
         'develop_integration_test.mjs' => [],
         'feature_qualification_test.mjs' => [],
+        'runtime_plan_admission_test.mjs' => [],
         'integration_status_test.mjs' => [],
         'release_linear_sync_test.mjs' => [],
         'release_delta_test.mjs' => [],

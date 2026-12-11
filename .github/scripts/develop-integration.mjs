@@ -17,7 +17,8 @@ import {readCoverageArtifact,loadIntegrationQualification} from './coverage-arti
 import {fullMatrixOwners,requireCurrentWorkflowOwners,advisoryMatrixOwners} from './ci-owner-contract.mjs';
 import {requireOwnerRuleset} from './release-owner-authorization.mjs';
 import {bindTrustedBasicReport} from './trusted-basic.mjs';
-import {INTEGRATION_OPTIONAL_JOBS,loadFeatureExecution,verifyFeatureOwners,verifyFeatureBasic,
+import {verifyRuntimePlanAdmissionRecord,sha256Evidence,RUNTIME_PLAN_POLICY_PATHS} from './runtime-plan-admission.mjs';
+import {INTEGRATION_OPTIONAL_JOBS,loadFeatureExecution,loadFullOwnerRuntimeProof,verifyFeatureOwners,verifyFeatureBasic,
     verifyFeatureJobInventory} from './feature-qualification.mjs';
 import {createHash} from 'node:crypto';
 
@@ -28,6 +29,16 @@ import {createHash} from 'node:crypto';
  * while refusing binary or unexpectedly large version inputs before decoding.
  */
 const WINAPP_VERSION_MAX_BYTES=64;
+/** Bound an immutable JSON baseline fetched through the GitHub contents API.
+ * Type: number. Units: bytes. Scope: one historical runtime-plan baseline.
+ * Consumers: loadTrustedBasicEvidence. Rationale: the committed baseline is small and must arrive complete.
+ */
+const RUNTIME_PLAN_BASELINE_MAX_BYTES=1024*1024;
+/** Bound one immutable policy source blob downloaded for independent receipt validation.
+ * Type: number. Units: bytes. Scope: one changed runtime-plan policy file.
+ * Consumers: runtimePlanPolicyChanges. Rationale: policy code is source-sized; oversized evidence is refused.
+ */
+const RUNTIME_PLAN_POLICY_BLOB_MAX_BYTES=8*1024*1024;
 
 /** Retain the immutable published baseline used to admit one WinApp candidate.
  * @typedef {{main_sha:string,main_version:string,candidate_version:string,inputs_changed:boolean}} WinappVersionProof
@@ -411,6 +422,58 @@ function completeRows(call,path,key) {
     throw new Error('BLOCKED '+key+' inventory exceeds the bounded page limit.');
 }
 
+/** Independently derive exact changed protected policy blobs from immutable provider trees.
+ * @param {string} repository Exact owner/repository.
+ * @param {string} base Frozen develop commit P.
+ * @param {string} candidate Exact prepared commit A.
+ * @param {GithubApi} call Authenticated read-only provider adapter.
+ * @returns {Array<{path:string,base_sha256:string|null,candidate_sha256:string|null}>} Sorted policy changes with content digests.
+ */
+function runtimePlanPolicyChanges(repository,base,candidate,call) {
+    const readTree=sha=>{
+        const commit=call(`repos/${repository}/commits/${sha}`);
+        const treeSha=commit?.commit?.tree?.sha;
+        if (!/^[a-f0-9]{40}$/.test(treeSha ?? '')) throw new Error('BLOCKED runtime-plan policy commit tree is unavailable.');
+        const tree=call(`repos/${repository}/git/trees/${treeSha}?recursive=1`);
+        if (tree?.sha!==treeSha || tree.truncated!==false || !Array.isArray(tree.tree)) {
+            throw new Error('BLOCKED runtime-plan policy tree is incomplete.');
+        }
+        const files=new Map();
+        for (const entry of tree.tree) {
+            if (![...RUNTIME_PLAN_POLICY_PATHS,'app/runtime/modules.php','scripts/runtime_plan_baseline.json']
+                .includes(entry?.path)) continue;
+            if (entry.type!=='blob' || entry.mode!=='100644' || !/^[a-f0-9]{40}$/.test(entry.sha ?? '')
+                || files.has(entry.path)) throw new Error('BLOCKED runtime-plan policy tree contains malformed or duplicate files.');
+            files.set(entry.path,entry.sha);
+        }
+        return files;
+    };
+    const readDigest=blob=>{
+        if (!blob) return null;
+        const value=call(`repos/${repository}/git/blobs/${blob}`);
+        if (value?.sha!==blob || value.encoding!=='base64' || typeof value.content!=='string'
+            || !Number.isSafeInteger(value.size) || value.size<0 || value.size>RUNTIME_PLAN_POLICY_BLOB_MAX_BYTES) {
+            throw new Error('BLOCKED runtime-plan policy blob is unavailable or oversized.');
+        }
+        const bytes=Buffer.from(value.content.replace(/\s/g,''),'base64');
+        if (bytes.length!==value.size) throw new Error('BLOCKED runtime-plan policy blob is truncated.');
+        return sha256Evidence(bytes);
+    };
+    const before=readTree(base),after=readTree(candidate),changes=[];
+    for (const path of RUNTIME_PLAN_POLICY_PATHS) {
+        const oldBlob=before.get(path)??null,newBlob=after.get(path)??null;
+        if (oldBlob!==newBlob) changes.push({path,base_sha256:readDigest(oldBlob),candidate_sha256:readDigest(newBlob)});
+    }
+    return {changes,source_blobs:{
+        base_plan:before.get('app/runtime/modules.php')??null,
+        candidate_plan:after.get('app/runtime/modules.php')??null,
+        base_baseline:before.get('scripts/runtime_plan_baseline.json')??null,
+        candidate_baseline:after.get('scripts/runtime_plan_baseline.json')??null,
+        base_admission_helper:before.get('.github/scripts/runtime-plan-admission.mjs')??null,
+        candidate_admission_helper:after.get('.github/scripts/runtime-plan-admission.mjs')??null,
+    }};
+}
+
 /** Read the bounded commit-status history because the combined-status API omits creator identity.
  * @param {GithubApi} call Authenticated GitHub API adapter.
  * @param {string} repository Exact owner/repository.
@@ -714,7 +777,8 @@ export function requireTrustedBasicEvidence(report,request,context,tree) {
  */
 function loadTrustedBasicEvidence(request,context,call) {
     const transport=readCoverageArtifact(context.repository,request.basicArtifactId,String(context.runId),request.basicArtifactDigest,
-        'develop-integration-inherited-basic',['trusted-basic.json','trusted-basic.json.report.json'],{api:path=>call(path)});
+        'develop-integration-inherited-basic',['trusted-basic.json','trusted-basic.json.report.json',
+            'runtime-plan-admission.json','runtime-plan-admission.json.report.json'],{api:path=>call(path)});
     const source=call(`repos/${context.repository}/commits/${request.sourceSha}`);
     const proof=JSON.parse(transport.entries.get('trusted-basic.json').toString('utf8'));
     const bytes=transport.entries.get('trusted-basic.json.report.json');
@@ -722,7 +786,40 @@ function loadTrustedBasicEvidence(request,context,call) {
         {authority:context.headSha,source:request.sourceSha,tree:source.commit.tree.sha,base:request.expectedDevelopSha},bytes);
     if (JSON.stringify(proof)!==JSON.stringify(rebuilt)) throw new Error('BLOCKED inherited BASIC report bytes differ from retained proof.');
     requireTrustedBasicEvidence(proof,request,context,source.commit.tree.sha);
-    return {...proof,artifact_id:request.basicArtifactId,artifact_sha256:request.basicArtifactDigest};
+    const admissionRecord=JSON.parse(transport.entries.get('runtime-plan-admission.json').toString('utf8'));
+    const comparatorBytes=transport.entries.get('runtime-plan-admission.json.report.json');
+    const admission=verifyRuntimePlanAdmissionRecord(admissionRecord,comparatorBytes,
+        {base_sha:request.expectedDevelopSha,candidate_sha:request.sourceSha});
+    const baseline=call(`repos/${context.repository}/contents/scripts/runtime_plan_baseline.json?ref=${request.expectedDevelopSha}`);
+    if (baseline?.type!=='file' || baseline.encoding!=='base64' || typeof baseline.content!=='string'
+        || !Number.isSafeInteger(baseline.size) || baseline.size<1 || baseline.size>RUNTIME_PLAN_BASELINE_MAX_BYTES) {
+        throw new Error('BLOCKED trusted runtime-plan historical baseline is unavailable from immutable P.');
+    }
+    const baselineBytes=Buffer.from(baseline.content.replace(/\s/g,''),'base64');
+    if (baselineBytes.length!==baseline.size || sha256Evidence(baselineBytes)!==admission.baseline_sha256) {
+        throw new Error('BLOCKED runtime-plan admission does not bind the exact historical baseline from P.');
+    }
+    const policyEvidence=runtimePlanPolicyChanges(context.repository,request.expectedDevelopSha,
+        request.sourceSha,call);
+    if (policyEvidence.source_blobs.base_baseline!==policyEvidence.source_blobs.candidate_baseline) {
+        throw new Error('BLOCKED historical runtime-plan baseline differs between immutable P and A.');
+    }
+    const bootstrap=admissionRecord.comparator?.plan?.bootstrap==='legacy-identical-plan';
+    if (bootstrap) {
+        if (policyEvidence.source_blobs.base_plan!==policyEvidence.source_blobs.candidate_plan
+            || policyEvidence.source_blobs.base_admission_helper!==null
+            || policyEvidence.source_blobs.candidate_admission_helper===null
+            || admission.status!=='PASS' || admission.review!==null) {
+            throw new Error('BLOCKED legacy bootstrap lacks identical P/A plan and baseline or exact installed helper transition.');
+        }
+    } else if (JSON.stringify(admission.policy_changes)!==JSON.stringify(policyEvidence.changes)) {
+        throw new Error('BLOCKED runtime-plan policy-change receipt differs from immutable P/A provider trees.');
+    }
+    if (admission.status==='REVIEW_REQUIRED' && context.stage==='publication' && !admission.review) {
+        throw new Error('BLOCKED runtime-plan structural review is required before publication.');
+    }
+    return {...proof,runtime_plan_admission:admission,artifact_id:request.basicArtifactId,
+        artifact_sha256:request.basicArtifactDigest};
 }
 
 /** Resolve source and BASIC, admitting WinApp against the published main baseline.
@@ -903,14 +1000,27 @@ function validateFeatureIntegration(request,context,call,tree,basic,develop) {
     let execution={run_id:runId,run_attempt:attempt,workflow_sha:context.headSha};
     let owners=jobs.filter(job=>FULL_OWNERS.some(name=>job.name==='Develop integration / '+name))
         .map(job=>({id:job.id,name:job.name,status:job.status,conclusion:job.conclusion}));
+    let runtimeProof=null;
+    let prior=null;
     if (request.qualifiedRun) {
-        const prior=loadFeatureExecution(repository,String(request.qualifiedRun),
+        prior=loadFeatureExecution(repository,String(request.qualifiedRun),
             {candidate:request.candidateSha,tree,base:request.expectedDevelopSha},{api:path=>call(path)});
         execution=prior.record.feature_qualification.execution;owners=prior.record.native_owners;
     }
     verifyFeatureOwners(repository,execution,owners,path=>call(path));
-    verifyFeatureBasic(basic,{authority:context.headSha,source:request.sourceSha,tree,
+    const runtimeRequired=verifyFeatureBasic(basic,{authority:context.headSha,source:request.sourceSha,tree,
         base:request.expectedDevelopSha,run:runId},repository,{api:path=>call(path)});
+    if (runtimeRequired) {
+        runtimeProof=prior?.record.feature_qualification.runtime_proof
+            ?? loadFullOwnerRuntimeProof(repository,execution,
+                {candidate:request.candidateSha,base:request.expectedDevelopSha},{api:path=>call(path)});
+        if (runtimeProof.run_id!==execution.run_id || !Number.isSafeInteger(runtimeProof.artifact_id)
+            || !/^sha256:[a-f0-9]{64}$/.test(runtimeProof.artifact_digest ?? '')) {
+            throw new Error('BLOCKED runtime-route proof identity does not bind the exact FULL execution.');
+        }
+    } else if (prior && Object.hasOwn(prior.record.feature_qualification,'runtime_proof')) {
+        throw new Error('BLOCKED historical execution has unexpected runtime-route proof schema.');
+    }
     const auxiliary=['Select squashed source','Prepare integration artifacts','Publish prepared integration candidate','Inherited BASIC authority'];
     if (context.capacityQualification) auxiliary.push('Verify applicable log capacity');
     if (context.stage!=='execution') auxiliary.push('Retain integration execution');
@@ -934,7 +1044,8 @@ function validateFeatureIntegration(request,context,call,tree,basic,develop) {
         candidate_sha:request.candidateSha,candidate_tree:tree,expected_develop_sha:request.expectedDevelopSha,
         source_base:request.sourceBase,workflow_sha:context.headSha,workflow_path:WORKFLOW_PATH,
         run_id:runId,run_attempt:attempt,basic_profile:BASIC_PROFILE,native_owners:owners,
-        feature_qualification:{schema_version:1,input_tree:tree,basic,execution},
+        feature_qualification:{schema_version:1,input_tree:tree,basic,execution,
+            ...(runtimeProof?{runtime_proof:runtimeProof}:{})},
         winapp_version:winappVersion};
     return {plan:{branch:'develop',oldSha:develop,newSha:request.candidateSha},record};
 }

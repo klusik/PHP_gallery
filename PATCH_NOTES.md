@@ -1,5 +1,13 @@
 # Patch notes
 
+## Maintainer note — runtime qualification policy
+
+Replaced historical runtime-plan growth caps with explicit graph invariants,
+per-route absolute PHP allocation limits, and auditable structural/resource
+evidence. Structural growth now receives an explicit review outcome; it cannot
+silently reset its own baseline. This affects maintainer qualification only and
+has no impact on gallery use or administration.
+
 ## Version 1.12.1
 
 Fixed caption placement in the web gallery and made the description overlay
